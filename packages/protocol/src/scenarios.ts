@@ -1,0 +1,230 @@
+import type { PushOp, PushResult } from './records.js';
+
+/** One push in a scenario, and what must come back. `$ann` in ids stands for that person's id. */
+export interface ScenarioStep {
+  as: string;
+  op: Omit<PushOp, 'opId' | 'project'>;
+  ok: boolean;
+  /** Part of the refusal text. */
+  error?: string;
+  /** Fields the stored record must have afterwards (`conflict` is checked by field name only). */
+  data?: Record<string, unknown>;
+  deleted?: boolean;
+  version?: number;
+}
+export interface Scenario {
+  name: string;
+  /** Who takes part and their role in the project (null: not a member). */
+  people: Record<string, 'owner' | 'member' | null>;
+  /** Runs in a private workspace (servers with workspaces only). */
+  personal?: boolean;
+  steps: ScenarioStep[];
+}
+const note = (uid: string, patch: Record<string, unknown>, before?: Record<string, unknown>) => ({
+  kind: 'note' as const,
+  uid,
+  patch,
+  ...(before ? { before } : {}),
+});
+const base = { type: 'fact', status: 'active', source: 'session', learned: 1 };
+
+/** The sync rules as examples. Every server (and the stand-in used in client tests) must pass them. */
+export const SCENARIOS: Scenario[] = [
+  {
+    name: 'an author creates and edits a note; a teammate may only change its status',
+    people: { ann: 'owner', bob: 'member' },
+    steps: [
+      { as: 'ann', op: note('n1', { ...base, text: 'Use pnpm.' }), ok: true, version: 1 },
+      {
+        as: 'ann',
+        op: note('n1', { text: 'Use pnpm 10.' }, { text: 'Use pnpm.' }),
+        ok: true,
+        data: { text: 'Use pnpm 10.' },
+        version: 2,
+      },
+      { as: 'bob', op: note('n1', { text: 'Use npm.' }), ok: false, error: "note's text" },
+      { as: 'bob', op: note('n1', { status: 'retired' }), ok: true, data: { status: 'retired' } },
+    ],
+  },
+  {
+    name: 'someone outside the project is refused',
+    people: { ann: 'owner', out: null },
+    steps: [
+      { as: 'ann', op: note('n1', { ...base, text: 'Deploy on Fridays.' }), ok: true },
+      { as: 'out', op: note('n1', { status: 'retired' }), ok: false, error: 'not a member' },
+      { as: 'out', op: note('n2', { ...base, text: 'Hello.' }), ok: false, error: 'not a member' },
+    ],
+  },
+  {
+    name: 'two edits of the same text at once: the first stays, the second is kept as a conflict',
+    people: { ann: 'owner' },
+    steps: [
+      { as: 'ann', op: note('n1', { ...base, text: 'Port 8080.' }), ok: true },
+      { as: 'ann', op: note('n1', { text: 'Port 9090.' }, { text: 'Port 8080.' }), ok: true },
+      {
+        as: 'ann',
+        op: note('n1', { text: 'Port 7070.' }, { text: 'Port 8080.' }),
+        ok: true,
+        data: { text: 'Port 9090.', conflict: { field: 'text', value: 'Port 7070.' } },
+      },
+    ],
+  },
+  {
+    name: 'research and web notes wait for a teammate, who can OK them; the author cannot',
+    people: { ann: 'owner', bob: 'member' },
+    steps: [
+      {
+        as: 'ann',
+        op: note('n1', { ...base, source: 'research', text: 'Batch 64 is faster.' }),
+        ok: true,
+        data: { held: true },
+      },
+      { as: 'ann', op: note('n1', { held: false }), ok: false, error: 'teammate has to OK' },
+      { as: 'bob', op: note('n1', { held: true }), ok: false, error: 'Only the author can hold' },
+      { as: 'bob', op: note('n1', { held: false }), ok: true, data: { held: false } },
+    ],
+  },
+  {
+    name: 'in a private workspace nothing waits for an OK',
+    people: { ann: 'owner' },
+    personal: true,
+    steps: [
+      {
+        as: 'ann',
+        op: note('n1', { ...base, source: 'web', text: 'The docs moved.' }),
+        ok: true,
+        data: { source: 'web' },
+      },
+    ],
+  },
+  {
+    name: "a note's source never changes, and an edit from another computer is still accepted",
+    people: { ann: 'owner' },
+    steps: [
+      { as: 'ann', op: note('n1', { ...base, source: 'manual', text: 'Tabs.' }), ok: true },
+      {
+        as: 'ann',
+        op: note('n1', { text: 'Spaces.', source: 'session' }, { text: 'Tabs.' }),
+        ok: true,
+        data: { text: 'Spaces.', source: 'manual' },
+      },
+    ],
+  },
+  {
+    name: 'a deleted note keeps no text; only its author can bring it back',
+    people: { ann: 'owner', bob: 'member' },
+    steps: [
+      { as: 'bob', op: note('n1', { ...base, text: 'A draft idea.' }), ok: true },
+      { as: 'bob', op: { kind: 'note', uid: 'n1', deleted: true }, ok: true, deleted: true },
+      { as: 'bob', op: { kind: 'note', uid: 'n1', deleted: true }, ok: true, deleted: true },
+      { as: 'ann', op: note('n1', { ...base, text: 'Mine now.' }), ok: false, error: 'deleted' },
+      {
+        as: 'bob',
+        op: note('n1', { ...base, text: 'Back again.' }),
+        ok: true,
+        data: { text: 'Back again.' },
+      },
+    ],
+  },
+  {
+    name: 'an owner can delete a teammate’s note; a member cannot',
+    people: { ann: 'owner', bob: 'member', cat: 'member' },
+    steps: [
+      { as: 'bob', op: note('n1', { ...base, text: 'Wrong note.' }), ok: true },
+      { as: 'cat', op: { kind: 'note', uid: 'n1', deleted: true }, ok: false, error: 'author' },
+      { as: 'ann', op: { kind: 'note', uid: 'n1', deleted: true }, ok: true, deleted: true },
+    ],
+  },
+  {
+    name: 'votes and runs carry their owner in the id; unknown fields and secrets are refused',
+    people: { ann: 'owner', bob: 'member' },
+    steps: [
+      { as: 'ann', op: note('n1', { ...base, text: 'Cache the build.' }), ok: true },
+      {
+        as: 'bob',
+        op: { kind: 'vote', uid: 'n1:$ann', patch: { note: 'n1', value: 1 } },
+        ok: false,
+        error: 'your id',
+      },
+      {
+        as: 'bob',
+        op: { kind: 'vote', uid: 'n1:$bob', patch: { note: 'n1', value: 1 } },
+        ok: true,
+      },
+      {
+        as: 'bob',
+        op: { kind: 'run', uid: '$ann:r1', patch: { name: 'speed' } },
+        ok: false,
+        error: 'your id',
+      },
+      {
+        as: 'bob',
+        op: { kind: 'run', uid: '$bob:r1', patch: { name: 'speed', goal: 'faster', best: 3.5 } },
+        ok: true,
+      },
+      {
+        as: 'ann',
+        op: { kind: 'run', uid: '$bob:r1', patch: { name: 'x' } },
+        ok: false,
+        error: 'author',
+      },
+      { as: 'ann', op: note('n2', { ...base, text: 'x', colour: 'red' }), ok: false },
+      {
+        as: 'ann',
+        op: note('n3', { ...base, text: 'key sk-ant-abcdefgh12345678' }),
+        ok: false,
+        error: 'seems to contain',
+      },
+      {
+        as: 'ann',
+        op: { kind: 'comment', uid: 'c1', patch: { on: 'note:n1', text: 'Thanks.' } },
+        ok: true,
+      },
+    ],
+  },
+];
+
+/**
+ * Run one scenario. `push` sends an op as a person and returns the server's answer; `id` gives a
+ * person's user id. Returns a list of what went wrong (empty when the scenario passes).
+ */
+export async function runScenario(
+  scenario: Scenario,
+  io: {
+    id(person: string): string;
+    push(person: string, op: Omit<PushOp, 'opId' | 'project'>): Promise<PushResult>;
+  },
+): Promise<string[]> {
+  const problems: string[] = [];
+  const fill = (text: string) => text.replace(/\$(\w+)/g, (_, name: string) => io.id(name));
+  for (const [i, step] of scenario.steps.entries()) {
+    const where = `${scenario.name}, step ${i + 1}`;
+    const result = await io.push(step.as, { ...step.op, uid: fill(step.op.uid) });
+    if (result.ok !== step.ok) {
+      problems.push(`${where}: expected ok=${step.ok}, got ${JSON.stringify(result)}`);
+      continue;
+    }
+    if (step.error && !(result.error ?? '').includes(step.error))
+      problems.push(`${where}: expected "${step.error}" in "${result.error}"`);
+    const record = result.record;
+    if (step.version !== undefined && record?.version !== step.version)
+      problems.push(`${where}: expected version ${step.version}, got ${record?.version}`);
+    if (step.deleted !== undefined) {
+      if (!!record?.deleted !== step.deleted) problems.push(`${where}: deleted flag differs`);
+      if (step.deleted && Object.keys(record?.data ?? {}).length)
+        problems.push(`${where}: a deleted record still carries data`);
+    }
+    for (const [key, value] of Object.entries(step.data ?? {})) {
+      const got = record?.data[key];
+      const matches =
+        key === 'conflict' && value && typeof value === 'object'
+          ? Object.entries(value).every(
+              ([k, v]) => (got as Record<string, unknown> | undefined)?.[k] === v,
+            )
+          : JSON.stringify(got) === JSON.stringify(value);
+      if (!matches)
+        problems.push(`${where}: ${key} is ${JSON.stringify(got)}, not ${JSON.stringify(value)}`);
+    }
+  }
+  return problems;
+}

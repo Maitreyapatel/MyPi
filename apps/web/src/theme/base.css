@@ -1,0 +1,163 @@
+* {
+  box-sizing: border-box;
+}
+html {
+  font-size: 16px;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--chalk-2);
+  font: 400 1rem / 1.55 var(--font-sans);
+  font-optical-sizing: auto;
+  background:
+    radial-gradient(1100px 520px at 18% 4%, rgb(237 239 232 / 0.045), transparent 62%),
+    radial-gradient(900px 600px at 86% 38%, rgb(237 239 232 / 0.03), transparent 60%), var(--board);
+}
+/* Chalk dust over everything; never in the way. */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  background-image: var(--dust);
+  background-size: 256px;
+  opacity: 0.07;
+}
+:is(h1, h2, h3, h4) {
+  margin: 0;
+  color: var(--chalk);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(1.9rem, 1.4rem + 1.6vw, 2.7rem);
+  letter-spacing: -0.035em;
+}
+h2 {
+  font-size: 1.35rem;
+}
+h3 {
+  font-size: 1.08rem;
+  line-height: 1.25;
+}
+/* Big headings look written in chalk. */
+.page-head h1 {
+  -webkit-mask-image: var(--grain);
+  mask-image: var(--grain);
+  -webkit-mask-size: 256px;
+  mask-size: 256px;
+}
+a {
+  color: var(--sky);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+a:hover {
+  color: var(--chalk);
+}
+:is(code, kbd, pre, samp) {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+code {
+  padding: 0.08em 0.36em;
+  border-radius: 6px;
+  color: var(--chalk);
+  background: rgb(237 239 232 / 0.08);
+}
+pre {
+  margin: 0.6rem 0;
+  padding: 0.9rem 1rem;
+  overflow-x: auto;
+  white-space: pre;
+  border: 1px solid var(--board-line);
+  border-radius: var(--radius);
+  color: var(--chalk-2);
+  background: #0d110f;
+  line-height: 1.6;
+}
+pre code {
+  padding: 0;
+  background: none;
+}
+kbd {
+  padding: 0.05em 0.42em;
+  border: 1px solid var(--board-line-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  color: var(--chalk);
+}
+::selection {
+  color: var(--lime-ink);
+  background: var(--lime);
+}
+:focus-visible {
+  outline: 3px solid var(--lime);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.muted {
+  color: var(--chalk-dim);
+}
+.small {
+  font-size: 0.86rem;
+}
+.tiny {
+  font-size: 0.78rem;
+}
+.good {
+  color: var(--lime);
+}
+.strike {
+  text-decoration: line-through;
+}
+.center {
+  max-width: 32rem;
+  margin: 15vh auto;
+  text-align: center;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.row.spread {
+  justify-content: space-between;
+}
+.grow {
+  flex: 1;
+  min-width: 10rem;
+}
+.clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+ul.plain {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+ul.plain li {
+  padding: 0.4rem 0;
+  border-bottom: 1px dashed var(--board-line);
+}
+.empty {
+  padding: 3rem 1rem;
+  text-align: center;
+  color: var(--chalk-dim);
+  font-family: var(--font-hand);
+  font-size: 1.15rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(*, *::before, *::after) {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,531 @@
+import { existsSync } from 'node:fs';
+import { cp, mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
+import {
+  errorMessage,
+  type ExperimentView,
+  type FindingView,
+  type IdeaView,
+  type ReviewItem,
+} from '@mypi/shared';
+import {
+  runAgent,
+  type AgentHandle,
+  type AgentOptions,
+  type AgentResult,
+  type ModelChoice,
+} from './agent.js';
+import type { Board } from './board.js';
+import {
+  addDetachedWorktree,
+  changedFiles,
+  commitAll,
+  git,
+  moveRef,
+  readRef,
+  resetTo,
+} from './git.js';
+import { Findings } from './explore.js';
+import {
+  runExperiment,
+  type CriticInput,
+  type Outcome,
+  type RunContext,
+  type Work,
+} from './lane.js';
+import { measure, type MeasureOptions, type MetricRun } from './metric.js';
+import { Measurements, noiseFrom, type MeasureKind, type MeasureWhere } from './measurements.js';
+import { confirmAgain, finish } from './finish.js';
+import { writeFailedReport } from './journal.js';
+import { lintSpec } from './review.js';
+import { runBaseline } from './baseline.js';
+import type { Spec } from './spec.js';
+import { listHosts, setSshState } from './hosts.js';
+import { autoFocus, budgetReason, Mutex, Semaphore } from './schedule.js';
+import { allowance, hardLimit, maybeRaise, paceFull, readPace, softLimit } from './pace.js';
+import { runIsolated, type Isolation, type SandboxConfig } from './sandbox.js';
+import { counted, type Lane, type TaskRecord, type TaskStore } from './store.js';
+
+export interface CoordinatorDeps {
+  store: TaskStore;
+  board: Board;
+  artifacts: string;
+  worktrees: string;
+  agentDir: string;
+  model: ModelChoice;
+  protect: string[];
+  /** Hard stop (SIGTERM): abort agents now, still write the report. */
+  signal?: AbortSignal;
+  memorySearch?: (query: string) => Promise<string>;
+  teamPlaybook?: RunContext['teamPlaybook'];
+  summarize?: (
+    task: TaskRecord,
+    experiments: ExperimentView[],
+    signal: AbortSignal,
+    findings: FindingView[],
+  ) => Promise<{ lessons: string[]; next: string[]; synthesis?: string }>;
+  saveLessons?: (task: TaskRecord, lessons: string[]) => Promise<void>;
+  agent?: (options: AgentOptions) => Promise<AgentResult>;
+  /** Reviews the spec for loopholes before agents start (one model call). */
+  reviewSpec?: (spec: Spec) => Promise<ReviewItem[]>;
+  /** Reviews winning diffs for metric gaming (one model call per kept change). */
+  critic?: (input: CriticInput) => Promise<string | null>;
+  /** Hooks for the planning layer (ideas, lead, questions); absent means one free-choice lane. */
+  plan?: Planner;
+  /** Most agents this run may use, whatever the owner asks for. */
+  maxAgents?: number;
+  tickMs?: number;
+  graceMs?: number;
+  /** Waits for metric retries (tests make them short). */
+  retry?: Pick<MeasureOptions, 'waits' | 'retryMs'>;
+  /** The CLI's name, for "resume with …" hints (default mypi). */
+  command?: string;
+}
+/** Chooses work for idle lanes and reacts to results (ideas, lead, questions plug in here). */
+export interface Planner {
+  /** Work for one idle lane, or null when there is nothing to start right now. */
+  next(run: RunContext, busy: Map<number, Work>): Work | null;
+  done?(run: RunContext, work: Work, outcome: Outcome): void;
+  tick?(run: RunContext, busy: Map<number, Work>): Promise<void>;
+  prompt?(run: RunContext, agent: string, idea: IdeaView | null): string;
+  tools?(run: RunContext, agent: string, idea: IdeaView | null): ToolDefinition[];
+  /** A winning change the reviewer flagged was held back (Ask mode). */
+  flagged?(run: RunContext, n: number, hypothesis: string, reason: string, patch: string): void;
+  finish?(run: RunContext): Promise<void>;
+}
+const STOP_NOTE =
+  '[Owner] Please stop now: submit your current change with submit_experiment, or stop if you have none.';
+
+/** Run (or resume) one research run until it finishes, pauses, or is stopped. */
+export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Promise<TaskRecord> {
+  const { store, board } = deps;
+  let task = store.get(taskId)!;
+  const spec = task.spec!;
+  const dir = join(deps.artifacts, task.id);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const hard = deps.signal ?? new AbortController().signal;
+  const emit = (type: string, data: Record<string, unknown> = {}) =>
+    board.event(task.id, type, { name: task.name, ...data });
+  const setState = (state: TaskRecord['state'], extra: Record<string, unknown> = {}) => {
+    store.update(task.id, { state, ...extra });
+    emit('research.state', { state, ...extra });
+  };
+  /** End the run as failed. It keeps its state, so `research resume` can continue it later. */
+  const fail = async (error: string) => {
+    const command = deps.command ?? 'mypi';
+    store.update(task.id, { state: 'failed', error, ended: Date.now(), agentsBusy: 0 });
+    emit('research.failed', { error, resume: `${command} research resume ${task.id.slice(0, 8)}` });
+    const failed = store.get(task.id)!;
+    await writeFailedReport(dir, failed, store.experiments(task.id), command).catch(() => {});
+    return failed;
+  };
+  const measurements = new Measurements(board.db);
+  let ctxRef: RunContext | null = null;
+  /** Pool every repeated run into the noise the keep rule uses; say so when it rises. */
+  const refreshNoise = () => {
+    const cal = store.get(task.id)!.calibration;
+    if (!cal) return;
+    const noise = noiseFrom(measurements.list(task.id), cal.sd);
+    const before = store.get(task.id)!.noise?.used ?? cal.sd;
+    store.update(task.id, { noise });
+    if (ctxRef) ctxRef.noise = noise.used;
+    if (noise.used > before * 1.2)
+      emit('research.noise', {
+        before,
+        after: noise.used,
+        runs: noise.runs,
+        versions: noise.versions,
+      });
+  };
+  const record =
+    (kind: MeasureKind, where: MeasureWhere) =>
+    (run: MetricRun): void => {
+      measurements.record(task.id, kind, where, run, {
+        items: run.items ?? null,
+        notes: run.notes ?? null,
+      });
+      if (run.value !== null) refreshNoise();
+    };
+  const sandboxBase = {
+    isolation: task.isolation as Isolation,
+    data: spec.scope.data,
+    path: spec.scope.path,
+    network: spec.scope.network,
+    cache: join(dir, 'cache'),
+    protect: deps.protect,
+  };
+  let common: string | undefined;
+  // Commands may run on another machine over ssh; agents and their edits stay here.
+  setSshState(join(deps.artifacts, '..', 'ssh'));
+  const host =
+    task.host !== 'local' ? listHosts(board.db).find((h) => h.id === task.host) : undefined;
+  if (task.host !== 'local' && !host)
+    return fail(`The machine "${task.host}" is not set up any more.`);
+  const gpus =
+    host?.gpus
+      .split(',')
+      .map((g) => g.trim())
+      .filter(Boolean) ?? [];
+  const sandbox = (worktree: string): SandboxConfig => {
+    const k = Number(/l(\d+)$/.exec(worktree)?.[1] ?? 1);
+    return {
+      ...sandboxBase,
+      worktree,
+      readOnly: [],
+      gitCommonDir: common,
+      ...(host ? { host, ...(gpus.length ? { gpu: gpus[(k - 1) % gpus.length] } : {}) } : {}),
+    };
+  };
+  // Heartbeat (the daemon restarts a silent coordinator) and active time for the hours budget.
+  let lastBeat = Date.now();
+  const beat = () => {
+    const now = Date.now();
+    const t = store.get(task.id);
+    const active = t?.state === 'running' && readPace(board.db, now).cooldownUntil <= now;
+    store.beat(task.id, active ? now - lastBeat : 0);
+    lastBeat = now;
+  };
+  const heartbeat = setInterval(beat, 15_000);
+  try {
+    return await coordinate();
+  } finally {
+    clearInterval(heartbeat);
+    beat();
+  }
+  async function coordinate(): Promise<TaskRecord> {
+    // Recovery from an interrupted coordinator.
+    store.cancelRunning(task.id);
+    board.closeOrphans(task.id);
+    store.update(task.id, { agentsBusy: 0 });
+
+    // Prepare: a result branch at HEAD and a first lane.
+    if (!task.branch || !task.bestCommit) {
+      setState('preparing', { started: task.started ?? Date.now() });
+      const branch = `mypi/research/${task.name}-${task.id.slice(0, 6)}`;
+      const head = await git(task.repo, 'rev-parse', 'HEAD');
+      await git(task.repo, 'branch', branch, head).catch(() => {});
+      const base = await readRef(task.repo, branch);
+      store.update(task.id, { branch, baseCommit: base, bestCommit: base });
+      task = store.get(task.id)!;
+    }
+    const branch = task.branch!;
+    // The branch ref is the truth: adopt a commit that landed just before a crash.
+    const ref = await readRef(task.repo, branch);
+    if (ref !== task.bestCommit) store.update(task.id, { bestCommit: ref, bestRuns: [] });
+    common = resolve(task.repo, await git(task.repo, 'rev-parse', '--git-common-dir'));
+    const lanes = new Map<number, Lane>(task.lanes.map((l) => [l.k, l]));
+    const saveLanes = () =>
+      store.update(task.id, { lanes: [...lanes.values()], worktree: lanes.get(1)?.path ?? null });
+    const ensureLane = async (k: number, commitSetup: boolean): Promise<Lane> => {
+      const known = lanes.get(k);
+      const best = store.get(task.id)!.bestCommit!;
+      if (known && existsSync(known.path)) {
+        await resetTo(known.path, best);
+        return known;
+      }
+      const lane = { k, path: join(deps.worktrees, task.id, `l${k}`) };
+      await mkdir(join(deps.worktrees, task.id), { recursive: true, mode: 0o700 });
+      await addDetachedWorktree(task.repo, lane.path, best);
+      // Files kept with the spec (e.g. a metric script) join the result branch once.
+      const support = join(task.repo, '.mypi', 'research', spec.name);
+      if (commitSetup && existsSync(support)) {
+        await cp(support, join(lane.path, '.mypi', 'research', spec.name), { recursive: true });
+        if ((await changedFiles(lane.path, best)).length) {
+          const commit = await commitAll(lane.path, 'mypi: research files');
+          if (await moveRef(lane.path, branch, commit, best))
+            store.update(task.id, { bestCommit: commit });
+        }
+      }
+      if (spec.setup) {
+        const setup = await runIsolated({ ...sandbox(lane.path), network: true }, spec.setup, {
+          timeout: 30 * 60_000,
+          signal: hard,
+        });
+        await writeFile(join(dir, `setup-l${k}.log`), `${setup.stdout}\n${setup.stderr}`, {
+          mode: 0o600,
+        });
+        if (setup.code !== 0)
+          throw new Error(
+            `Setup command failed in lane ${k} (exit ${setup.code}). See setup-l${k}.log.`,
+          );
+        const current = store.get(task.id)!.bestCommit!;
+        if (commitSetup && (await changedFiles(lane.path, current)).length) {
+          const commit = await commitAll(lane.path, 'mypi: setup');
+          if (await moveRef(lane.path, branch, commit, current))
+            store.update(task.id, { bestCommit: commit });
+        }
+        await resetTo(lane.path, store.get(task.id)!.bestCommit!);
+      }
+      lanes.set(k, lane);
+      saveLanes();
+      return lane;
+    };
+    try {
+      await ensureLane(1, store.get(task.id)!.baseline === null);
+    } catch (error) {
+      return fail(errorMessage(error));
+    }
+    task = store.get(task.id)!;
+    if (task.confirmRequest)
+      return confirmAgain(
+        task.id,
+        deps,
+        {
+          sandbox,
+          record,
+          signal: hard,
+          emit,
+          dir,
+          ...(deps.retry ? { retry: deps.retry } : {}),
+        },
+        lanes.get(1)!,
+      );
+    if (!task.review.length && spec.kind !== 'explore') {
+      const review = [
+        ...lintSpec(spec),
+        ...((await deps.reviewSpec?.(spec).catch(() => [])) ?? []),
+      ];
+      if (review.length) {
+        store.update(task.id, { review });
+        emit('research.review', {
+          items: review.length,
+          high: review.filter((r) => r.severity === 'high').length,
+        });
+      }
+    }
+    if (spec.kind !== 'explore' && (task.baseline === null || !task.bestRuns.length)) {
+      setState('baseline');
+      const lane = lanes.get(1)!;
+      const error = await runBaseline({
+        task,
+        spec,
+        dir,
+        store,
+        lanePath: lane.path,
+        sandbox: sandbox(lane.path),
+        signal: hard,
+        emit,
+        record,
+        saved: (commit) => measurements.saved(task.id, 'calibration', commit),
+        retry: deps.retry,
+      });
+      if (error) return fail(error);
+    }
+    setState('running', { resumeAt: null, error: null });
+
+    const live = new Map<string, AgentHandle>();
+    const stopped = new Set<string>();
+    const integrateLock = new Mutex();
+    const metricSlots = new Semaphore(Math.max(1, spec.budget.metricSlots ?? 1));
+    const busy = new Map<number, Work>();
+    const running = new Map<number, Promise<void>>();
+    const ctx: RunContext = {
+      id: task.id,
+      name: task.name,
+      spec,
+      dir,
+      branch,
+      store,
+      board,
+      agentDir: deps.agentDir,
+      model: deps.model,
+      signal: hard,
+      emit,
+      live,
+      stopped,
+      integrate: (fn) => integrateLock.run(fn),
+      measureSlot: (fn) => metricSlots.run(fn),
+      sandbox,
+      agent: deps.agent ?? runAgent,
+      memorySearch: deps.memorySearch,
+      teamPlaybook: deps.teamPlaybook,
+      findings: new Findings(board.db),
+      canary: async () => {
+        const lane = await ensureLane(99, false);
+        const commit = store.get(task.id)!.bestCommit;
+        const m = await measure(
+          { ...spec, metric: { ...spec.metric, repeat: 1 } },
+          sandbox(lane.path),
+          hard,
+          { ...deps.retry, trusted: true, onRun: record('canary', { commit }) },
+        );
+        return {
+          ok: m.ok,
+          error: m.error
+            ? `${m.error}: ${m.output.trim().split('\n').slice(-2).join(' ').slice(0, 160)}`
+            : null,
+        };
+      },
+      noise: store.get(task.id)!.noise?.used ?? store.get(task.id)!.calibration?.sd,
+      record,
+      ...(deps.retry ? { retry: deps.retry } : {}),
+      critic: deps.critic,
+      others: (k) =>
+        [...busy.entries()]
+          .filter(([lane]) => lane !== k)
+          .map(
+            ([lane, work]) =>
+              `agent ${lane}: ${work.idea ? `idea “${work.idea.title}”` : 'free choice'}`,
+          ),
+    };
+    ctxRef = ctx;
+    refreshNoise();
+    const plan = deps.plan;
+    if (plan?.flagged)
+      ctx.onFlag = (n, h, reason, patch) => plan.flagged!(ctx, n, h, reason, patch);
+    if (plan?.prompt) ctx.extraPrompt = (agent, idea) => plan.prompt!(ctx, agent, idea);
+    if (plan?.tools) ctx.extraTools = (agent, idea) => plan.tools!(ctx, agent, idea);
+    const tick = deps.tickMs ?? 2000;
+    const grace = deps.graceMs ?? 120_000;
+    let drain: {
+      reason: string;
+      kind: 'stop' | 'pause' | 'budget' | 'cooldown';
+      deadline: number;
+    } | null = null;
+    let infraErrors = 0;
+    let lastFocus = '';
+    const refreshFocus = (note?: string) => {
+      const t = store.get(task.id)!;
+      if (t.focus?.by === 'lead' && Date.now() - t.focus.at < 30 * 60_000 && !note) return;
+      const focus = autoFocus(t, store.experiments(task.id), busy.size, note);
+      const key = `${focus.headline}|${focus.narrative}`;
+      if (key === lastFocus) return;
+      lastFocus = key;
+      store.update(task.id, { focus });
+      emit('research.focus', { focus });
+    };
+    const from = (note: { author: string }) =>
+      note.author === 'lead' ? '[Lead note]' : '[Owner note]';
+    const deliverNotes = () => {
+      for (const note of board.undelivered(task.id)) {
+        if (note.target.startsWith('agent:')) {
+          const handle = live.get(note.target.slice(6));
+          if (handle) handle.steer(`${from(note)} ${note.text}`);
+          board.delivered(note.id);
+        } else if (note.target === 'task' || note.target === 'all') {
+          for (const [agent, handle] of live)
+            if (!agent.includes('-lead-')) handle.steer(`${from(note)} ${note.text}`);
+          board.delivered(note.id);
+        } else if (note.target.startsWith('idea:')) {
+          const idea = Number(note.target.slice(5));
+          for (const a of board.agents(task.id))
+            if (a.ended === null && a.idea === idea)
+              live.get(a.id)?.steer(`${from(note)} ${note.text}`);
+          board.delivered(note.id);
+        } else if (!task.lead) board.delivered(note.id);
+      }
+      for (const id of board.stopRequests(task.id)) {
+        if (stopped.has(id)) continue;
+        stopped.add(id);
+        live.get(id)?.abort();
+      }
+    };
+    const startLane = (k: number, work: Work) => {
+      busy.set(k, work);
+      store.update(task.id, { agentsBusy: busy.size });
+      const promise = (async () => {
+        try {
+          const lane = await ensureLane(k, false);
+          const outcome = await runExperiment(ctx, lane, work);
+          if (outcome.limit) {
+            const pace = hardLimit(board.db, outcome.limit);
+            emit('research.limit', {
+              limit: pace.limit,
+              cooldownUntil: pace.cooldownUntil,
+              message: outcome.limit.message,
+            });
+          } else if (outcome.softLimits) {
+            const pace = softLimit(board.db);
+            emit('research.limit', { limit: pace.limit, cooldownUntil: pace.cooldownUntil });
+          }
+          infraErrors = outcome.infraError ? infraErrors + 1 : 0;
+          deps.plan?.done?.(ctx, work, outcome);
+        } catch (error) {
+          infraErrors++;
+          emit('research.error', { lane: k, error: errorMessage(error) });
+        } finally {
+          busy.delete(k);
+          running.delete(k);
+          store.update(task.id, { agentsBusy: busy.size });
+          refreshFocus();
+        }
+      })();
+      running.set(k, promise);
+    };
+    const cap = () => Math.max(1, Math.min(deps.maxAgents ?? 16, spec.budget.maxAgents ?? 16));
+    for (;;) {
+      const now = Date.now();
+      const cooling = readPace(board.db, now).cooldownUntil;
+      deliverNotes();
+      await deps.plan?.tick?.(ctx, busy);
+      const t = store.get(task.id)!;
+      if (hard.aborted && !drain) drain = { reason: 'stopped by you', kind: 'stop', deadline: now };
+      if (!drain) {
+        const reason = t.stopRequested
+          ? 'stopped by you'
+          : t.pauseRequested
+            ? 'paused by you'
+            : budgetReason(t, store.experiments(task.id), busy.size);
+        if (reason) {
+          const kind = t.stopRequested ? 'stop' : t.pauseRequested ? 'pause' : 'budget';
+          drain = { reason, kind, deadline: kind === 'budget' ? Infinity : now + grace };
+          if (kind !== 'budget') for (const handle of live.values()) handle.steer(STOP_NOTE);
+          refreshFocus(kind === 'budget' ? `Finishing: ${reason}` : `Stopping: ${reason}`);
+        } else if (cooling - now > 20 * 60_000 && !busy.size) {
+          drain = { reason: 'waiting for the model provider', kind: 'cooldown', deadline: now };
+        }
+      }
+      if (infraErrors >= 3 && !drain) {
+        for (const handle of live.values()) handle.abort();
+        await Promise.allSettled(running.values());
+        return fail('Three experiments in a row failed inside MyPi. See coordinator.log.');
+      }
+      if (drain) {
+        if (now >= drain.deadline)
+          for (const [id, handle] of live) {
+            stopped.add(id);
+            handle.abort();
+          }
+        if (!running.size) break;
+      } else if (cooling > now) {
+        refreshFocus(
+          `Waiting for the model provider until ${new Date(cooling).toLocaleTimeString()}`,
+        );
+      } else {
+        const target = Math.min(t.agentsTarget, cap());
+        let free = allowance(board.db, now);
+        const max = t.maxExperiments ?? spec.budget.experiments;
+        let left = max - store.experiments(task.id).filter(counted).length - busy.size;
+        for (let k = 1; k <= target && free > 0 && left > 0; k++) {
+          if (busy.has(k)) continue;
+          const work = deps.plan ? deps.plan.next(ctx, busy) : { idea: null };
+          if (!work) break;
+          startLane(k, work);
+          free--;
+          left--;
+        }
+        maybeRaise(board.db, cap(), paceFull(busy.size, target, free));
+        refreshFocus();
+      }
+      await Promise.race([sleep(tick), ...running.values()]);
+    }
+    await Promise.allSettled(running.values());
+    const final = store.get(task.id)!;
+    if (drain?.kind === 'pause' || drain?.kind === 'cooldown') {
+      const resumeAt = drain.kind === 'cooldown' ? readPace(board.db).cooldownUntil : null;
+      store.update(task.id, { pauseRequested: false, resumeAt });
+      setState('paused', { resumeAt });
+      refreshFocus(
+        drain.kind === 'cooldown'
+          ? `Paused until ${new Date(resumeAt!).toLocaleTimeString()} (provider limit)`
+          : 'Paused by you',
+      );
+      emit('research.paused', { resumeAt, reason: drain.reason });
+      return store.get(task.id)!;
+    }
+    store.update(task.id, { stopReason: drain?.reason ?? final.stopReason });
+    return finish(task.id, deps, ctx, [...lanes.values()], drain?.kind === 'stop');
+  }
+}

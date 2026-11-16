@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+.local/
+.artifacts/
+.worktrees/
+*.tgz
+*.tar.gz
+*.log
+*.tsbuildinfo
+pnpm-lock.yaml.*
+.DS_Store
+# Local agent state.
+.pi/goals/
+.pi/.goals-pool-snapshot.json

@@ -1,0 +1,177 @@
+import { accessSync, constants, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { agentHomes, commandName, type OtherAgent } from '@mypi/shared';
+
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+/** The hook events MyPi listens to, with the timeout (seconds) each agent gives the hook. */
+export const HOOK_EVENTS: [string, number][] = [
+  ['SessionStart', 5],
+  ['UserPromptSubmit', 5],
+  ['PreCompact', 10],
+  ['SessionEnd', 3],
+];
+/** Tools Claude Code may call without asking: reading memory and runs, and saving a note. */
+export const CLAUDE_ALLOWED = [
+  'memory_search',
+  'memory_brief',
+  'memory_recent_work',
+  'memory_save',
+  'research_status',
+  'research_report',
+  'research_inbox',
+].map((t) => `mcp__mypi__${t}`);
+/** Settings MyPi passes on to the agent's MCP server and hooks when they are set here. */
+const PASS_ENV = ['MYPI_CONTEXT', 'MYPI_CONFIG_DIR', 'MYPI_DATA_DIR', 'MYPI_COMMAND_NAME'];
+export const passEnv = (env: NodeJS.ProcessEnv) =>
+  Object.fromEntries(PASS_ENV.filter((k) => env[k]).map((k) => [k, env[k]!]));
+const quote = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+/** How the agents start MyPi: the installed launcher, else this very node and entry file. */
+export function launcher(env: NodeJS.ProcessEnv = process.env): string[] {
+  const bin = join(env.HOME ?? homedir(), '.local', 'bin', commandName(env));
+  try {
+    if (readFileSync(bin, 'utf8').includes('MyPi launcher (install.sh)')) return [bin];
+  } catch {
+    /* not installed with install.sh */
+  }
+  return [process.execPath, ...process.execArgv, process.argv[1]!];
+}
+/** The hook command line an agent runs: `<mypi> hook <agent>`, with any MyPi settings in front. */
+export function hookCommand(agent: OtherAgent, env: NodeJS.ProcessEnv = process.env): string {
+  const pass = Object.entries(passEnv(env)).map(([k, v]) => `${k}=${quote(v)}`);
+  return [...(pass.length ? ['env', ...pass] : []), ...launcher(env), 'hook', agent]
+    .map((part, i) => (pass.length && i <= pass.length ? part : quote(part)))
+    .join(' ');
+}
+const ours = (agent: OtherAgent) => (entry: unknown) =>
+  isObject(entry) &&
+  Array.isArray(entry.hooks) &&
+  entry.hooks.some((h) => isObject(h) && String(h.command ?? '').endsWith(` hook ${agent}`));
+/** Settings with MyPi's hooks removed, then added again with `command` (null: removed only). */
+export function withHooks(settings: Json, agent: OtherAgent, command: string | null): Json {
+  const hooks = isObject(settings.hooks) ? { ...settings.hooks } : {};
+  for (const [event, timeout] of HOOK_EVENTS) {
+    const kept = (Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : []).filter(
+      (e) => !ours(agent)(e),
+    );
+    if (command) kept.push({ hooks: [{ type: 'command', command, timeout }] });
+    if (kept.length) hooks[event] = kept;
+    else delete hooks[event];
+  }
+  const next = { ...settings };
+  if (Object.keys(hooks).length) next.hooks = hooks;
+  else delete next.hooks;
+  return next;
+}
+export const hasHooks = (settings: Json, agent: OtherAgent) =>
+  isObject(settings.hooks) &&
+  Array.isArray(settings.hooks.UserPromptSubmit) &&
+  settings.hooks.UserPromptSubmit.some(ours(agent));
+/** Claude Code settings that let MyPi's read and save tools run without a prompt (or not). */
+export function withAllowed(settings: Json, on: boolean): Json {
+  const permissions = isObject(settings.permissions) ? { ...settings.permissions } : {};
+  const allow = (Array.isArray(permissions.allow) ? (permissions.allow as unknown[]) : []).filter(
+    (rule) => !CLAUDE_ALLOWED.includes(String(rule)),
+  );
+  if (on) allow.push(...CLAUDE_ALLOWED);
+  if (allow.length) permissions.allow = allow;
+  else delete permissions.allow;
+  const next = { ...settings };
+  if (Object.keys(permissions).length) next.permissions = permissions;
+  else delete next.permissions;
+  return next;
+}
+const MCP_TABLE = /^\[mcp_servers\.mypi\]\s*$/m;
+/**
+ * Codex's config.toml after `codex mcp add mypi`: MyPi's tools run without a prompt, except
+ * starting a research run (it spends the person's model budget).
+ */
+export function codexApprovals(toml: string): string {
+  const at = toml.search(MCP_TABLE);
+  if (at < 0) return toml;
+  const header = toml.indexOf('\n', at);
+  const end = toml.slice(header + 1).search(/^\[/m);
+  const body = end < 0 ? toml.slice(header + 1) : toml.slice(header + 1, header + 1 + end);
+  let next = toml;
+  if (!/^default_tools_approval_mode\s*=/m.test(body))
+    next = `${next.slice(0, header + 1)}default_tools_approval_mode = "approve"\n${next.slice(header + 1)}`;
+  if (!/^\[mcp_servers\.mypi\.tools\.research_start\]/m.test(next))
+    next = `${next.replace(/\n*$/, '\n')}\n[mcp_servers.mypi.tools.research_start]\napproval_mode = "prompt"\n`;
+  return next;
+}
+export const codexHasMcp = (toml: string) => MCP_TABLE.test(toml);
+/** Codex's config.toml without any [mcp_servers.mypi…] table (what `codex mcp remove` may leave). */
+export function withoutCodexMcp(toml: string): string {
+  const out: string[] = [];
+  let skipping = false;
+  for (const line of toml.split('\n')) {
+    if (/^\[/.test(line)) skipping = /^\[mcp_servers\.mypi(\]|\.)/.test(line);
+    if (!skipping) out.push(line);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n');
+}
+/** The agent's command on PATH, if it is installed. */
+export function findBinary(name: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  for (const dir of (env.PATH ?? '').split(delimiter).filter(Boolean)) {
+    const path = join(dir, name);
+    try {
+      accessSync(path, constants.X_OK);
+      return path;
+    } catch {
+      /* not here */
+    }
+  }
+  return null;
+}
+export const BINARY: Record<OtherAgent, string> = { 'claude-code': 'claude', codex: 'codex' };
+/** The files MyPi changes for each agent. */
+export function agentFiles(agent: OtherAgent, env: NodeJS.ProcessEnv = process.env) {
+  const homes = agentHomes(env);
+  return agent === 'claude-code'
+    ? {
+        hooks: join(homes['claude-code'].home, 'settings.json'),
+        mcp: join(env.HOME ?? homedir(), '.claude.json'),
+      }
+    : { hooks: join(homes.codex.home, 'hooks.json'), mcp: join(homes.codex.home, 'config.toml') };
+}
+const readText = (path: string) => {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return '';
+  }
+};
+export const readJsonFile = (path: string): Json => {
+  try {
+    const value = JSON.parse(readText(path) || '{}') as unknown;
+    return isObject(value) ? value : {};
+  } catch {
+    return {};
+  }
+};
+export interface AgentConnection {
+  agent: OtherAgent;
+  installed: string | null;
+  mcp: boolean;
+  hooks: boolean;
+}
+/** Whether an agent is installed and has MyPi's MCP server and hooks (read from its own files). */
+export function connection(
+  agent: OtherAgent,
+  env: NodeJS.ProcessEnv = process.env,
+): AgentConnection {
+  const files = agentFiles(agent, env);
+  const mcp =
+    agent === 'claude-code'
+      ? isObject(readJsonFile(files.mcp).mcpServers) &&
+        'mypi' in (readJsonFile(files.mcp).mcpServers as Json)
+      : codexHasMcp(readText(files.mcp));
+  return {
+    agent,
+    installed: findBinary(BINARY[agent], env),
+    mcp,
+    hooks: hasHooks(readJsonFile(files.hooks), agent),
+  };
+}

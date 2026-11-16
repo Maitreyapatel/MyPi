@@ -1,0 +1,348 @@
+/**
+ * Every MyPi command in one table: help, `<command> --help`, typo suggestions and the generated
+ * docs/user/commands.md all come from here. Lines: a marker (`*` short help, `-` internal, `/`
+ * inside Pi, space otherwise), words (`a|b` for aliases), arguments, two spaces, a summary.
+ * Indented lines starting with `--` are that command's flags.
+ */
+import { distance, SETTINGS, UserError } from '@mypi/shared';
+import { COMMAND, VERSION } from '../version.js';
+
+const TABLE = `
+# Start
+* [PROMPT]                      Start Pi with memory; every Pi option works
+* status                        What MyPi knows and is doing, and what to do next
+* doctor                        Check the install and show how to fix problems
+* ui                            Open the browser view (Home, Memories, Research, Team, Help, Ask MyPi)
+    --print                     Print the address instead of opening a browser
+* help [all|GROUP]              This help; help all lists every command
+# Other agents
+* connect [claude-code|codex|all]  Use MyPi in Claude Code and Codex: tools, notes with each prompt, learning
+    --remove                    Take MyPi out of them again (your notes stay)
+    --dry-run                   Show what would change and change nothing
+    --backfill                  Also learn from the 30 days before, without asking
+    --no-backfill               Only learn from sessions from now on
+- mcp-server                    Internal: MyPi's MCP server, started by Claude Code and Codex
+- hook                          Internal: brings notes to each prompt, run by Claude Code and Codex
+# Memory
+* remember "TEXT"               Save a note
+    --global                    About you, in every project
+    --project                   Only for this repository
+    --type TYPE                 preference, convention, decision, lesson, fact or command
+* recall "WORDS"                Search your notes
+    --all                       Also search past conversations
+  memory list                   Notes for this project and about you
+    --everywhere                Notes from every project
+    --all                       Include replaced and retired notes
+  memory map                    Your memories by project and topic, with summaries
+  memory organize               Group each project's notes into topics now (undo with memory undo)
+  memory show N                 One note with its source and how often it was used
+  memory edit N "TEXT"          Correct a note (the old text is kept as replaced)
+  memory forget N               Delete a note (undo brings it back)
+    --purge                     Also delete the undo copy
+    --yes                       Do not ask
+  memory private N              Keep a project note off the team (removes it there if it was shared)
+  memory share N                Share a project note that MyPi kept private because it looked personal
+  memory wrong N                Mark a note wrong so it is no longer recalled (also for teammates' notes)
+  memory ok N                   OK a teammate's note learned from research or the web, so agents recall it
+  memory pin N                  Always recall this note
+  memory unpin N                Recall it only when relevant again
+  memory undo [ID]              Undo the last change, or the change with this id from memory journal
+  memory journal                Recent changes, including automatic ones
+    --limit N                   How many changes to show
+  memory pause                  Stop learning new notes (recall keeps working)
+  memory resume                 Start learning again
+  memory learn                  Learn from the latest session now
+    --session ID                Learn from a specific session
+  memory tidy                   Merge duplicate notes and drop weak ones (uses the model)
+    --calls N                   At most N model calls
+  memory eval                   Measure how well recall finds the right notes
+    --build                     Create the test set first
+    --full                      Also run each prompt through the whole recall (brief, notes, sessions)
+    --calls N                   At most N model calls
+  memory install-search         Download the local search model (about 90 MB; better matching)
+- memory settings               The same as settings
+# Research
+* research setup [GOAL]         Agree on a goal and a metric with an agent; it starts the run
+  research init [NAME]          Write a spec template to .mypi/research/NAME.md
+  research run|start [NAME]     Start or resume a run in the background
+    --agents N                  How many agents work at once
+    --mode ask|auto|full        How much the run waits for you
+    --lead                      Use a lead agent that plans the work
+    --no-lead                   Run without a lead
+    --host NAME                 Run commands on a machine added with research hosts add
+    --fresh                     Start over instead of resuming
+    --worktree-only             Use git worktrees without the sandbox
+    --private                   Keep this run off your team (no live card, no shared result)
+    --follow                    Keep printing progress
+* research status|list [NAME]   All runs, or one run's agents and experiments
+    --follow                    Keep printing progress
+    --all                       Every experiment, not just the last 12
+  research steer|tell NAME "NOTE"  Tell the team something; running agents see it after their current step
+    --agent N                   Tell only agent N (the number in research status)
+  research inbox [NAME]         Questions waiting for you
+  research answer ID "TEXT"     Answer a question
+    --default                   Accept its default
+  research mode NAME MODE       ask, auto or full
+  research agents NAME N        How many agents work at once
+  research pause NAME           Pause after the current step
+  research resume NAME          Continue a paused, stopped or failed run
+  research confirm NAME         Check a finished result again: measure baseline and best alternately
+    --pairs N                   How many more pairs (1 to 8, default 3)
+  research stop NAME            Stop; agents get 2 minutes to submit
+    --now                       Stop at once
+  research log NAME             Timeline of the run
+  research report NAME          The report (also written to disk)
+  research pr NAME              Open a draft pull request from the result branch (needs gh)
+  research remove NAME          Delete the run's records (its branch stays)
+    --yes                       Do not ask
+  research ask "QUESTION"       A background investigation of the repo and the web with a cited report
+    --follow                    Keep printing progress
+  research hosts|machines       Machines that can run experiment commands over ssh
+  research hosts add NAME TARGET  Add a machine (TARGET is user@host)
+    --dir PATH                  Folder for runs on that machine
+    --gpus LIST                 GPUs to use, one per agent (for example 0,1)
+  research hosts test NAME      Check that a machine works
+  research hosts remove NAME    Forget a machine
+- research worker               Internal: runs one research task
+# Team
+* team join LINK                Join your team with an invite link (opens the browser)
+    --no-browser                Create the account on another device and approve this computer with a code
+  team login [SERVER]           Sign this computer in to your team with a code
+  team logout                   Sign this computer out (your notes stay)
+    --all                       Sign out on every computer
+  team status                   Your team, your projects and who is in them
+  team share                    Share this repository's notes with your team (shows what goes first)
+    --yes                       Do not ask
+  team invite                   Make an invite link for this repository's team project
+    --owner                     The person becomes an owner (can remove people)
+    --days N                    How long the link works (default 3)
+  team members                  Who is in this repository's team project
+  team runs                     Research results your teammates shared
+  team experts "WORDS"          Who on the team knows about something (from their notes and runs)
+  team remove EMAIL             Remove someone from this repository's team project (owners)
+    --notes                     Also delete the notes they shared
+  team leave                    Leave this repository's team project (your notes stay here)
+    --yes                       Do not ask
+# Pi packages
+* install SOURCE                Install a Pi package (npm:name, git:host/repo, a URL or a folder)
+    -l                          Only for this project
+  remove|uninstall SOURCE       Remove a package
+  list|packages                 Installed packages
+  update [SOURCE]               Update packages (MyPi updates Pi itself)
+    --all                       Also refresh model lists
+  config                        Choose which parts of installed packages load
+  mcp ARGS                      MCP servers (Pi's mcp command)
+  pi [ARGS]                     Pi's own command line, for example pi --help; alone, Pi without memory
+# Settings
+* settings [NAME [VALUE]]       Show or change MyPi settings (models, learning, alerts, browser)
+  notify test                   Send a test alert to your desktop and phone
+# Advanced
+  setup                         Create or select a memory by name (the first mypi does this for you)
+    --name NAME                 Memory name (default Personal)
+    --path PATH                 Memory folder (default ~/MyPi/NAME)
+  context [list]                Your memories (most people have one)
+  context use NAME              Switch to another memory (or add --context NAME to any command)
+  daemon stop                   Stop the background service (it starts again when needed)
+  daemon restart                Restart the background service
+- daemon run                    Internal: the background service
+# Inside Pi
+/ /memory                       What was recalled for your last message, and fixes
+/ /remember TEXT                Save a note now
+/ /forget N                     Forget the Nth recalled note (or /forget words)
+/ /research                     Research commands inside Pi (/research help)
+/ /mypi                         Status
+`;
+export interface Flag {
+  names: string[];
+  arg: string;
+  summary: string;
+}
+export interface CommandSpec {
+  words: string[];
+  aliases: string[][];
+  args: string;
+  summary: string;
+  group: string;
+  flags: Flag[];
+  top: boolean;
+  hidden: boolean;
+  slash: boolean;
+}
+/** Flags every command accepts. */
+export const GLOBAL_FLAGS = ['--json', '--help', '--context'];
+function parse(): CommandSpec[] {
+  const specs: CommandSpec[] = [];
+  let group = '';
+  for (const line of TABLE.split('\n')) {
+    if (!line.trim()) continue;
+    if (line.startsWith('# ')) {
+      group = line.slice(2);
+      continue;
+    }
+    const [usage = '', summary = ''] = line
+      .slice(2)
+      .trim()
+      .split(/\s{2,}/);
+    if (/^\s{4}-/.test(line)) {
+      const tokens = usage.split(/\s+/);
+      const names: string[] = [];
+      while (tokens[0]?.startsWith('-')) names.push(tokens.shift()!.replace(/,$/, ''));
+      specs.at(-1)!.flags.push({ names, arg: tokens.join(' '), summary });
+      continue;
+    }
+    const tokens = usage.trim().split(/\s+/);
+    const words: string[] = [];
+    while (tokens.length && /^[a-z/][a-z0-9|/-]*$/.test(tokens[0]!)) words.push(tokens.shift()!);
+    const variants = words.map((w) => w.split('|'));
+    const main = variants.map((v) => v[0]!);
+    const aliases = variants.flatMap((v, i) =>
+      v.slice(1).map((alt) => main.map((m, j) => (j === i ? alt : m))),
+    );
+    specs.push({
+      words: main,
+      aliases,
+      args: tokens.join(' '),
+      summary,
+      group,
+      flags: [],
+      top: line[0] === '*',
+      hidden: line[0] === '-',
+      slash: line[0] === '/',
+    });
+  }
+  return specs;
+}
+export const COMMANDS = parse();
+const names = (s: CommandSpec) => [s.words, ...s.aliases];
+/** The command a list of arguments names (longest match), and the arguments after it. */
+export function findCommand(args: string[]): { spec: CommandSpec; rest: string[] } | null {
+  let best: { spec: CommandSpec; rest: string[] } | null = null;
+  for (const spec of COMMANDS.filter((s) => !s.slash && s.words.length))
+    for (const words of names(spec))
+      if (words.every((w, i) => args[i] === w) && (!best || words.length > best.spec.words.length))
+        best = { spec, rest: args.slice(words.length) };
+  return best;
+}
+/** "Did you mean": a close spelling, or the same word under another command (`forget` → `memory forget`). */
+export function suggest(words: string[], prefix: string[] = []): string | null {
+  const word = words[0] ?? '';
+  const candidates = COMMANDS.filter(
+    (s) => !s.hidden && !s.slash && s.words.length > prefix.length,
+  ).flatMap(names);
+  const scoped = candidates.filter((c) => prefix.every((p, i) => c[i] === p));
+  const next = (c: string[]) => c[prefix.length]!;
+  const close = scoped.filter((c) => distance(next(c), word) <= (word.length > 4 ? 2 : 1));
+  const elsewhere = prefix.length ? [] : candidates.filter((c) => c.length > 1 && c[1] === word);
+  const hit =
+    close.sort((a, b) => distance(next(a), word) - distance(next(b), word))[0] ?? elsewhere[0];
+  return hit
+    ? hit.slice(0, Math.max(prefix.length + 1, hit === elsewhere[0] ? 2 : 1)).join(' ')
+    : null;
+}
+const usage = (s: CommandSpec, command: string) =>
+  s.slash
+    ? s.words.join(' ') + (s.args ? ` ${s.args}` : '')
+    : [command, ...s.words, s.args].filter(Boolean).join(' ');
+/** Plain-text help: short (the essentials), all, or one group or command word. */
+export function renderHelp(scope: string, command: string, title: string): string {
+  const groups = [...new Set(COMMANDS.map((s) => s.group))];
+  const pick = (s: CommandSpec) =>
+    !s.hidden &&
+    (scope === 'all' ||
+      (scope === 'short' ? s.top : s.group.toLowerCase() === scope || s.words[0] === scope));
+  const lines: string[] = scope === 'short' || scope === 'all' ? [title, ''] : [];
+  for (const group of groups) {
+    const specs = COMMANDS.filter((s) => s.group === group && pick(s));
+    if (!specs.length) continue;
+    lines.push(`${group}:`);
+    const width = Math.min(44, Math.max(...specs.map((s) => usage(s, command).length)) + 2);
+    for (const s of specs) {
+      const u = usage(s, command);
+      lines.push(
+        `  ${u.padEnd(width)}${u.length >= width ? '\n' + ' '.repeat(width + 2) : ''}${s.summary}`,
+      );
+      if (scope !== 'short')
+        for (const f of s.flags)
+          lines.push(
+            `      ${[f.names.join(', '), f.arg]
+              .filter(Boolean)
+              .join(' ')
+              .padEnd(width - 4)}${f.summary}`,
+          );
+    }
+    lines.push('');
+  }
+  if (scope === 'short')
+    lines.push(
+      `More: ${command} help all · ${command} help memory · ${command} help research · ${command} <command> --help`,
+    );
+  return lines.join('\n').trimEnd();
+}
+/** `mypi help [all|GROUP]`. */
+export const helpText = (scope = 'short') =>
+  renderHelp(
+    scope,
+    COMMAND,
+    `MyPi ${VERSION}: Pi that remembers how you work and runs experiments while you sleep.`,
+  );
+/** The error for an unknown subcommand, with a suggestion. */
+export function unknown(group: string, sub: string) {
+  const hint = suggest([sub], [group]);
+  return new UserError(
+    `Unknown ${group} command "${sub}".${hint ? ` Did you mean \`${COMMAND} ${hint}\`?` : ''}`,
+    `See \`${COMMAND} help ${group}\`.`,
+  );
+}
+/** Help for one command: usage, summary, flags. */
+export function renderCommand(spec: CommandSpec, command: string): string {
+  const flag = (f: Flag) => [f.names.join(', '), f.arg].filter(Boolean).join(' ');
+  const width = Math.max(0, ...spec.flags.map((f) => flag(f).length)) + 2;
+  return [
+    usage(spec, command),
+    `  ${spec.summary}`,
+    ...spec.aliases.map((a) => `  Also: ${command} ${a.join(' ')}`),
+    ...spec.flags.map((f) => `  ${flag(f).padEnd(width)}${f.summary}`),
+  ].join('\n');
+}
+/** Throw for a subcommand that does not exist (before asking for anything else). */
+export function requireKnown(group: string, sub: string) {
+  if (!findCommand([group, sub])) throw unknown(group, sub);
+}
+/** docs/user/commands.md: every command, grouped, with flags (generated; do not edit by hand). */
+export function renderMarkdown(command = 'mypi'): string {
+  const out = [
+    '# Commands',
+    '',
+    `<!-- Generated by \`pnpm docs:commands\` from apps/mypi/src/commands/registry.ts. Do not edit. -->`,
+    '',
+    `Every command also takes \`--json\` (where it prints data), \`--context NAME\` and \`--help\`.`,
+  ];
+  for (const group of [...new Set(COMMANDS.map((s) => s.group))]) {
+    out.push('', `## ${group}`, '', '| Command | What it does |', '| --- | --- |');
+    for (const s of COMMANDS.filter((c) => c.group === group && !c.hidden)) {
+      const flags = s.flags.map(
+        (f) =>
+          `\`${[f.names.join(', '), f.arg].filter(Boolean).join(' ')}\` ${f.summary.toLowerCase()}`,
+      );
+      const also = s.aliases.map((a) => `\`${[command, ...a].join(' ')}\``);
+      const extra = [...(also.length ? [`Also ${also.join(', ')}.`] : []), ...flags];
+      out.push(
+        `| \`${usage(s, command).replace(/\|/g, '\\|')}\` | ${s.summary}${extra.length ? `<br>${extra.join('<br>')}` : ''} |`,
+      );
+    }
+  }
+  out.push(
+    '',
+    '## Every setting',
+    '',
+    `Change one with \`${command} settings NAME VALUE\`; \`default\` resets it.`,
+    '',
+    '| Setting | Default | What it does |',
+    '| --- | --- | --- |',
+    ...SETTINGS.map(
+      (x) =>
+        `| \`${x.cli}\` | ${x.default === null ? '-' : x.default === true ? 'on' : x.default === false ? 'off' : String(x.default)} | ${x.summary} |`,
+    ),
+  );
+  return `${out.join('\n')}\n`;
+}

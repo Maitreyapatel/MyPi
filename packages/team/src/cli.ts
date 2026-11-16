@@ -1,0 +1,335 @@
+import { projectIdentity } from '@mypi/memory';
+import {
+  ipc,
+  UserError,
+  versionProblem,
+  type InfoResponse,
+  type TeamProjectInfo,
+  type TeamUser,
+} from '@mypi/shared';
+import { serverUrl, TeamApi, TeamError } from './api.js';
+import { joinWithBrowser, loginWithCode, parseInvite, type SignedIn } from './auth.js';
+import {
+  deleteToken,
+  loadToken,
+  readLink,
+  removeLink,
+  saveToken,
+  writeLink,
+  type TeamLink,
+} from './credentials.js';
+
+/** What `mypi team …` needs from the mypi command line. */
+export interface Cli {
+  command: string;
+  state: string;
+  config: string;
+  socket: string;
+  flags: { json: boolean; values: Map<string, string | true>; positionals: string[] };
+  call: <T = unknown>(path: string, body?: unknown, timeout?: number) => Promise<T>;
+  out: (text?: string) => void;
+  emit: (flags: Cli['flags'], value: unknown, render: () => string | string[]) => void;
+  confirm: (question: string, yes: boolean) => Promise<boolean>;
+  open: (url: string) => void;
+  flag: (key: string) => string | undefined;
+}
+interface Me {
+  user: TeamUser;
+  team: string;
+  projects: TeamProjectInfo[];
+}
+/** Tell a running background service to pick up the change (it reads team.json when it starts). */
+const reload = (cli: Cli) => ipc(cli.socket, '/team/reload', {}, { timeout: 5000 }).catch(() => {});
+/** The signed-in team API for a memory, or a clear error. */
+export async function teamApi(cli: Cli) {
+  const link = await readLink(cli.state);
+  if (!link)
+    throw new UserError(
+      'This memory is not in a team.',
+      `Join one with \`${cli.command} team join LINK\` (ask a teammate for an invite link).`,
+    );
+  const token = await loadToken(cli.config, link.server);
+  if (!token)
+    throw new UserError('You are signed out of the team.', `Run \`${cli.command} team login\`.`);
+  return { link, api: new TeamApi(link.server, token) };
+}
+/** Stop early, in words, when this MyPi and the server cannot talk to each other. */
+async function compatible(server: string) {
+  const info = await new TeamApi(server, null).get<InfoResponse>('info').catch(() => null);
+  const problem = info && versionProblem(info);
+  if (problem) throw new UserError(problem);
+}
+async function signedIn(cli: Cli, server: string, result: SignedIn) {
+  const where = await saveToken(cli.config, server, result.token);
+  const link: TeamLink = { server, team: result.team, user: result.user, joined: Date.now() };
+  await writeLink(cli.state, link);
+  // Start the background service so your team's notes arrive before your next prompt.
+  await cli.call('/team/reload', {}, 60_000).catch(() => {});
+  const me = await new TeamApi(server, result.token).get<Me>('me');
+  cli.out(`Signed in to ${result.team} as ${result.user.name} (${result.user.email}).`);
+  cli.out(
+    `Your sign-in is kept in ${where === 'keyring' ? 'the desktop keyring' : 'a private file'}.`,
+  );
+  projectsLine(cli, me.projects);
+  cli.out(
+    me.projects.length
+      ? `Notes in these projects now reach your teammates (notes about you never do). See \`${cli.command} team status\`.`
+      : `Next: in a repository, run \`${cli.command} team share\` to share its notes with the team.`,
+  );
+}
+function projectsLine(cli: Cli, projects: TeamProjectInfo[]) {
+  if (projects.length)
+    cli.out(
+      `Projects: ${projects.map((p) => `${p.name} (${p.role}, ${p.members} ${p.members === 1 ? 'person' : 'people'})`).join(', ')}`,
+    );
+}
+async function notLinkedElsewhere(cli: Cli, server: string) {
+  const link = await readLink(cli.state);
+  if (link && link.server !== server)
+    throw new UserError(
+      `This memory already syncs with ${link.team} (${link.server}).`,
+      `Run \`${cli.command} team logout\` first, or use another memory with --context NAME.`,
+    );
+}
+
+interface Preview {
+  project: { name: string; remote: string };
+  team: { id: string } | null;
+  groups: Record<'shared' | 'private' | 'blocked', { id: number; text: string; why?: string }[]>;
+}
+interface SyncStatus {
+  state: string;
+  error: string | null;
+  projects: { id: string; project: string; name: string; role: string }[];
+  pending: { count: number; next: number | null };
+}
+/** The team project for the repository you are in. */
+async function here(cli: Cli) {
+  const identity = projectIdentity(process.cwd());
+  const status = await cli.call<SyncStatus>('/team/status');
+  const project = status.projects.find((p) => p.project === identity.id);
+  if (!project)
+    throw new UserError(
+      `${identity.name} is not a team project.`,
+      `Share it with \`${cli.command} team share\`, or run this inside a shared repository.`,
+    );
+  return project;
+}
+interface Member {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+const short = (text: string) => (text.length > 90 ? `${text.slice(0, 89)}…` : text);
+
+/** `mypi team …`: join, login, logout, status, share, invite, members, remove, leave. */
+export async function teamCli(sub: string, cli: Cli) {
+  const { flags } = cli;
+  switch (sub) {
+    case 'join': {
+      const linkArg = flags.positionals[0];
+      if (!linkArg) throw new UserError(`Usage: ${cli.command} team join LINK`);
+      const { server, invite } = parseInvite(linkArg);
+      await notLinkedElsewhere(cli, server);
+      await compatible(server);
+      const info = await new TeamApi(server, null)
+        .get<{ team: string }>(`invite?token=${invite}`)
+        .then((r) => ({ name: r.team }))
+        .catch((error: unknown) => {
+          throw error instanceof TeamError && error.status === 410
+            ? new UserError((error as Error).message)
+            : error;
+        });
+      let result: SignedIn;
+      if (flags.values.has('no-browser')) {
+        cli.out(
+          `Open this link on any device to create your ${info.name} account:\n  ${linkArg}\n`,
+        );
+        cli.out('Then approve this computer:');
+        result = await loginWithCode(server, cli.out);
+      } else {
+        cli.out(`Opening ${info.name} in your browser to create your account or sign in…`);
+        result = await joinWithBrowser(linkArg, (url) => {
+          cli.open(url);
+          cli.out(`If no browser opened, open this on this computer:\n  ${url}`);
+        });
+      }
+      return signedIn(cli, server, result);
+    }
+    case 'login': {
+      const link = await readLink(cli.state);
+      const raw = flags.positionals[0] ?? link?.server;
+      if (!raw) throw new UserError(`Usage: ${cli.command} team login SERVER`);
+      const server = serverUrl(raw);
+      await notLinkedElsewhere(cli, server);
+      await compatible(server);
+      return signedIn(cli, server, await loginWithCode(server, cli.out));
+    }
+    case 'logout': {
+      const link = await readLink(cli.state);
+      if (!link) return cli.out('This memory is not in a team.');
+      const token = await loadToken(cli.config, link.server);
+      if (token)
+        await new TeamApi(link.server, token)
+          .post('auth/revoke', { all: flags.values.has('all') })
+          .catch(() => {});
+      await deleteToken(cli.config, link.server);
+      await removeLink(cli.state);
+      await reload(cli);
+      return cli.out(
+        `Signed out of ${link.team}${flags.values.has('all') ? ' on every computer' : ''}. Your notes stay on this computer.`,
+      );
+    }
+    case 'status': {
+      const link = await readLink(cli.state);
+      if (!link)
+        return cli.emit(flags, { team: null }, () => [
+          'Not in a team.',
+          `Join one with \`${cli.command} team join LINK\` (ask a teammate for an invite link).`,
+        ]);
+      const { api: signed } = await teamApi(cli);
+      const me = await signed.get<Me>('me').catch((error: unknown) => {
+        if (error instanceof TeamError && error.status === 401)
+          throw new UserError(
+            'You are signed out of the team.',
+            `Run \`${cli.command} team login\`.`,
+          );
+        throw error;
+      });
+      const sync = await cli.call<SyncStatus>('/team/status').catch(() => null);
+      return cli.emit(flags, { ...link, ...me, sync }, () => {
+        const lines = [
+          `${me.team} at ${link.server}, signed in as ${me.user.name} (${me.user.email}).`,
+        ];
+        if (sync?.pending.count)
+          lines.push(
+            `${sync.pending.count} change${sync.pending.count === 1 ? '' : 's'} waiting to go out${sync.pending.next ? ` (next ${new Date(sync.pending.next).toLocaleTimeString('en-GB')})` : ''}.`,
+          );
+        if (sync && sync.state !== 'ok')
+          lines.push(`Sync: ${sync.state}${sync.error ? ` (${sync.error})` : ''}`);
+        if (!me.projects.length)
+          lines.push(`No shared projects yet. In a repository: \`${cli.command} team share\`.`);
+        for (const p of me.projects)
+          lines.push(
+            `  ${p.name.padEnd(24)} ${p.role.padEnd(7)} ${p.members} ${p.members === 1 ? 'person' : 'people'}  ${p.remote}`,
+          );
+        return lines;
+      });
+    }
+  }
+  const { api } = await teamApi(cli);
+  switch (sub) {
+    case 'share': {
+      const preview = await cli.call<Preview>('/team/share/preview', { cwd: process.cwd() });
+      const { shared, private: kept, blocked } = preview.groups;
+      cli.out(
+        `${preview.team ? 'Sharing more of' : 'Making a team project of'} ${preview.project.name} (${preview.project.remote}).`,
+      );
+      cli.out(`${shared.length} of your notes here go to the team.`);
+      for (const n of kept.slice(0, 5))
+        cli.out(`  stays private (${n.why}): #${n.id} ${short(n.text)}`);
+      for (const n of blocked.slice(0, 5))
+        cli.out(`  not shared (${n.why}): #${n.id} ${short(n.text)}`);
+      if (kept.length + blocked.length > 10)
+        cli.out(`  …and ${kept.length + blocked.length - 10} more`);
+      cli.out('Notes about you never leave this computer.');
+      if (!(await cli.confirm('Share?', flags.values.has('yes'))))
+        return cli.out('Nothing shared. Run it again with --yes to share without asking.');
+      const result = await cli.call<{ project: TeamProjectInfo }>('/team/share', {
+        cwd: process.cwd(),
+      });
+      return cli.out(
+        `Shared ${shared.length} notes in ${result.project.name}. Invite teammates with \`${cli.command} team invite\`.`,
+      );
+    }
+    case 'runs': {
+      const runs = await cli.call<Record<string, unknown>[]>('/team/runs');
+      return cli.emit(flags, runs, () =>
+        runs.length
+          ? runs.map(
+              (r) =>
+                `  ${String(r.name).padEnd(22)} ${String(r.by).padEnd(16)} ${String(r.metric ?? '')} ${String(r.baseline ?? '?')} → ${String(r.best ?? '?')}${r.verdict ? ` (${String(r.verdict)})` : ''}  ${String(r.goal ?? '').slice(0, 60)}`,
+            )
+          : [
+              'No shared research results yet. Runs in team projects share a summary when they finish.',
+            ],
+      );
+    }
+    case 'experts': {
+      const query = flags.positionals.join(' ');
+      if (!query) throw new UserError(`Usage: ${cli.command} team experts "WORDS"`);
+      const people = await cli.call<
+        { name: string; notes: number; runs: number; examples: string[] }[]
+      >('/team/experts', { query });
+      return cli.emit(flags, people, () =>
+        people.length
+          ? people.flatMap((p) => [
+              `${p.name}: ${p.notes} notes${p.runs ? `, ${p.runs} runs` : ''}`,
+              ...p.examples.map((e) => `    ${short(e)}`),
+            ])
+          : [`Nobody's notes mention "${query}" yet.`],
+      );
+    }
+    case 'invite': {
+      const project = await here(cli);
+      const days = Number(cli.flag('days') ?? 3);
+      const invite = await api.post<{ link: string; expires: number }>(
+        `projects/${project.id}/invites`,
+        {
+          role: flags.values.has('owner') ? 'owner' : 'member',
+          days,
+        },
+      );
+      return cli.emit(flags, invite, () => [
+        `Invite link for ${project.name} (single use, until ${new Date(invite.expires).toLocaleDateString('en-GB')}):`,
+        `  ${invite.link}`,
+        `They join with: ${cli.command} team join ${invite.link}`,
+      ]);
+    }
+    case 'members': {
+      const project = await here(cli);
+      const info = await api.get<{ members: Member[] }>(`projects/${project.id}`);
+      return cli.emit(flags, info, () =>
+        info.members.map((m) => `  ${m.name.padEnd(24)} ${m.email.padEnd(30)} ${m.role}`),
+      );
+    }
+    case 'remove':
+    case 'leave': {
+      const project = await here(cli);
+      const info = await api.get<{ members: Member[] }>(`projects/${project.id}`);
+      const email = flags.positionals[0];
+      const meId = (await readLink(cli.state))?.user.id;
+      const who =
+        sub === 'leave'
+          ? info.members.find((m) => m.id === meId)
+          : info.members.find((m) => m.email.toLowerCase() === email?.toLowerCase());
+      if (!who)
+        throw new UserError(
+          sub === 'leave'
+            ? 'You are not a member.'
+            : `Usage: ${cli.command} team remove EMAIL (see team members)`,
+        );
+      const question =
+        sub === 'leave'
+          ? `Leave ${project.name}? Teammates' notes are removed from this computer; yours stay.`
+          : `Remove ${who.name} from ${project.name}?`;
+      if (!(await cli.confirm(question, flags.values.has('yes'))))
+        return cli.out('Nothing changed.');
+      const result = await api.request<{ deleted: number }>(
+        'DELETE',
+        `projects/${project.id}/members/${who.id}`,
+        {
+          notes: flags.values.has('notes') ? 'delete' : 'keep',
+        },
+      );
+      await cli.call('/team/sync').catch(() => {});
+      return cli.out(
+        sub === 'leave'
+          ? `You left ${project.name}.`
+          : `Removed ${who.name}${result.deleted ? ` and ${result.deleted} notes they shared` : ''}.`,
+      );
+    }
+  }
+  throw new UserError(`\`${cli.command} team ${sub}\` is not available yet.`);
+}

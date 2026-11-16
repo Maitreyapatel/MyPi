@@ -1,0 +1,344 @@
+import { join } from 'node:path';
+import {
+  agentHomes,
+  commandName,
+  OTHER_AGENTS,
+  type OtherAgent,
+  type ItemKind,
+  type ItemType,
+  type MemoryItem,
+  type MemoryStatus,
+  type RecallRequest,
+  type RecallResponse,
+  type RecallWhy,
+} from '@mypi/shared';
+import { callsToday, getMeta, openDb, setMeta, type Db, type Row } from './db.js';
+import type { Embedder } from './embeddings.js';
+import { episodeCount } from './episodes.js';
+import { extractSession, type ExtractResult } from './extract.js';
+import { Items } from './items.js';
+import { recall, type RecallOptions } from './recall.js';
+import type { Llm } from './llm.js';
+import { cachedProjectIdentity, labelItems, projectName, upsertProject } from './projects.js';
+import { retrieveItems, retrievalParams, searchArchive, toEpisode, VectorIndex } from './search.js';
+import {
+  indexSessions,
+  markExtracted,
+  recordCitations,
+  sessionWindow,
+  type SourceRoot,
+} from './sessions.js';
+
+export interface MemoryOptions {
+  /** Directory holding mypi.sqlite (the personal vault directory). */
+  vault: string;
+  /** Pi session directory for this context. */
+  sessions: string;
+  /** Where other agents keep transcripts (default: their own folders, see agentHomes). */
+  agentSessions?: Partial<Record<OtherAgent, string>>;
+  embedder?: Embedder | undefined;
+}
+/** When MyPi started reading an agent's sessions, and whether it learns from the 30 days before. */
+export interface SourceState {
+  baseline: number;
+  from: number;
+  backfill: boolean;
+}
+const LOOKBACK = 30 * 24 * 3600 * 1000;
+const LEARN_KEY: Record<OtherAgent, 'learnClaudeCode' | 'learnCodex'> = {
+  'claude-code': 'learnClaudeCode',
+  codex: 'learnCodex',
+};
+/** Infer a sensible kind/type for text a person asked to remember. */
+export function classify(text: string, inProject: boolean): { kind: ItemKind; type: ItemType } {
+  if (/^\s*(\$ |`)/.test(text) || /^\s*(pnpm|npm|uv|pip|python|make|cargo|go|git) /.test(text))
+    return { kind: inProject ? 'project' : 'profile', type: 'command' };
+  if (/\b(i|me|my|i'm|i’d|i'd)\b|\b(always|never|prefer|please)\b/i.test(text))
+    return { kind: 'profile', type: 'preference' };
+  return inProject
+    ? { kind: 'project', type: 'convention' }
+    : { kind: 'profile', type: 'preference' };
+}
+export class Memory {
+  readonly items: Items;
+  readonly vectors: VectorIndex;
+  embedder: Embedder | undefined;
+  constructor(
+    readonly db: Db,
+    readonly options: MemoryOptions,
+  ) {
+    this.items = new Items(db);
+    this.vectors = new VectorIndex(db);
+    this.embedder = options.embedder;
+  }
+  static open(options: MemoryOptions): Memory {
+    const db = openDb(join(options.vault, 'mypi.sqlite'));
+    return new Memory(db, options);
+  }
+  close() {
+    this.db.close();
+  }
+  /** The project a folder belongs to (merges followed), with its display name. */
+  project(cwd: string) {
+    const identity = cachedProjectIdentity(cwd);
+    const id = upsertProject(this.db, identity);
+    return { ...identity, id, name: projectName(this.db, id) ?? identity.name };
+  }
+  /** Build the memory block for one prompt: brief on the first prompt, plus relevant notes. */
+  recall(request: RecallRequest, options: RecallOptions = {}): Promise<RecallResponse> {
+    return recall(this, request, options);
+  }
+  /** Record which recalled notes the assistant cited ([m:ID]); citations boost future ranking. */
+  used(session: string, cited: string[]) {
+    return recordCitations(this.db, session, cited);
+  }
+  remember(
+    text: string,
+    options: { cwd: string; kind?: ItemKind; type?: ItemType; source?: string; batch?: string },
+  ): MemoryItem {
+    const identity = this.project(options.cwd);
+    const inferred = classify(text, identity.root !== null && !identity.id.startsWith('path:'));
+    const kind =
+      options.kind ?? (options.type && options.type !== inferred.type ? 'project' : inferred.kind);
+    const type = options.type ?? inferred.type;
+    return this.items.add(
+      {
+        kind,
+        type,
+        project: kind === 'profile' ? null : identity.id,
+        text,
+        source: options.source ?? 'user',
+        confidence: 0.9,
+      },
+      options.source ?? 'user',
+      ...(options.batch ? [options.batch] : []),
+    );
+  }
+  async search(
+    query: string,
+    options: { cwd?: string; project?: string; archive?: boolean; limit?: number } = {},
+  ) {
+    const project = options.project ?? (options.cwd ? this.project(options.cwd).id : null);
+    const scored = await retrieveItems(this.db, {
+      project,
+      // Neither a folder nor a project: search everything.
+      everywhere: !options.project && !options.cwd,
+      query,
+      embedder: this.embedder,
+      vectors: this.vectors,
+      loose: true,
+      params: { ...retrievalParams(this.db), tau: 0.05, cosGate: 0.2 },
+    });
+    const items = labelItems(
+      this.db,
+      scored.slice(0, options.limit ?? 10).map((s) => s.item),
+    );
+    const archive = options.archive ? searchArchive(this.db, query, options.limit ?? 6) : [];
+    return { items, archive };
+  }
+  lastRecall(session?: string) {
+    const row = (
+      session
+        ? this.db
+            .prepare('SELECT * FROM recalls WHERE session = ? ORDER BY id DESC LIMIT 1')
+            .get(session)
+        : this.db.prepare('SELECT * FROM recalls ORDER BY id DESC LIMIT 1').get()
+    ) as Row | undefined;
+    if (!row) return null;
+    const refs = JSON.parse(String(row.refs)) as string[];
+    const items = refs
+      .filter((r) => r.startsWith('m:'))
+      .map((r) => this.items.get(Number(r.slice(2))))
+      .filter((i): i is MemoryItem => !!i);
+    const episodes = refs
+      .filter((r) => r.startsWith('e:'))
+      .map(
+        (r) =>
+          this.db.prepare('SELECT * FROM episodes WHERE id = ?').get(Number(r.slice(2))) as
+            | Row
+            | undefined,
+      )
+      .filter((r): r is Row => Boolean(r))
+      .map(toEpisode);
+    return {
+      at: Number(row.at),
+      session: String(row.session),
+      refs,
+      cited: JSON.parse(String(row.cited)) as string[],
+      items,
+      episodes,
+      why: row.why ? (JSON.parse(String(row.why)) as RecallWhy[]) : [],
+    };
+  }
+  index() {
+    return indexSessions(this.db, this.sourceRoots());
+  }
+  /** Pi's folder always; another agent's only while learning from it is on. */
+  sourceRoots(): SourceRoot[] {
+    const roots: SourceRoot[] = [{ agent: 'pi', root: this.options.sessions, since: 0 }];
+    const homes = agentHomes();
+    for (const agent of OTHER_AGENTS) {
+      const state = this.sourceState(agent);
+      if (state)
+        roots.push({
+          agent,
+          root: this.options.agentSessions?.[agent] ?? homes[agent].sessions,
+          since: state.from,
+        });
+    }
+    return roots;
+  }
+  /** The reading state of another agent's sessions, or null while learning from it is off. */
+  sourceState(agent: OtherAgent): SourceState | null {
+    if (this.settings()[LEARN_KEY[agent]] !== true) return null;
+    const all = getMeta<Record<string, SourceState>>(this.db, 'sources') ?? {};
+    if (all[agent]) return all[agent];
+    const now = Date.now();
+    const state = { baseline: now, from: now - LOOKBACK, backfill: false };
+    setMeta(this.db, 'sources', { ...all, [agent]: state });
+    return state;
+  }
+  /** Move past the next window of a session without learning from it (it failed twice). */
+  async skipWindow(session: string) {
+    const window = await sessionWindow(this.db, session);
+    if (window) markExtracted(this.db, session, window.lastEntry, window.endOffset);
+  }
+  /** Learn from the 30 days before MyPi started reading this agent (under its own daily cap). */
+  setBackfill(agent: OtherAgent, on: boolean) {
+    const state = this.sourceState(agent);
+    if (!state) return null;
+    const next = { ...state, backfill: on };
+    setMeta(this.db, 'sources', {
+      ...(getMeta<Record<string, SourceState>>(this.db, 'sources') ?? {}),
+      [agent]: next,
+    });
+    return next;
+  }
+  /**
+   * Sessions whose unseen part is ready to learn from: idle for `idleMs` (or asked for), new since
+   * MyPi started reading their agent. Backfill sessions are the 30 days before, newest first.
+   */
+  dueSessions(idleMs: number, soon: Set<string> = new Set()) {
+    const piBaseline = getMeta<number>(this.db, 'baseline-at') ?? 0;
+    const rows = this.db
+      .prepare(
+        `SELECT id, agent, last_activity FROM sessions WHERE paused = 0 AND forgotten = 0
+         AND indexed_offset > coalesce(extracted_offset, -1) ORDER BY last_activity DESC`,
+      )
+      .all() as Row[];
+    const live: string[] = [];
+    const backfill: string[] = [];
+    const idleBefore = Date.now() - idleMs;
+    for (const row of rows) {
+      const id = String(row.id);
+      const at = Number(row.last_activity ?? 0);
+      if (!soon.has(id) && at >= idleBefore) continue;
+      const agent = String(row.agent ?? 'pi');
+      if (agent === 'pi') {
+        if (at > piBaseline) live.push(id);
+        continue;
+      }
+      const state = this.sourceState(agent as OtherAgent);
+      if (!state) continue;
+      if (at > state.baseline) live.push(id);
+      else if (state.backfill && at > state.from) backfill.push(id);
+    }
+    return { live, backfill };
+  }
+  /** Embed notes and episodes that have no vector yet. */
+  async embedPending(limit = 32): Promise<number> {
+    if (!this.embedder) return 0;
+    const rows = this.db
+      .prepare(
+        `SELECT 'item' AS owner, id, text FROM items WHERE status IN ('active','pinned') AND id NOT IN (SELECT id FROM vectors WHERE owner = 'item' AND model = ?)
+         UNION ALL SELECT 'episode', id, coalesce(goal,'') || ' ' || summary FROM episodes WHERE id NOT IN (SELECT id FROM vectors WHERE owner = 'episode' AND model = ?)
+         LIMIT ?`,
+      )
+      .all(this.embedder.key, this.embedder.key, limit) as Row[];
+    let done = 0;
+    for (const row of rows) {
+      const vector = await this.embedder.embed(String(row.text));
+      this.vectors.put(row.owner as 'item' | 'episode', Number(row.id), this.embedder.key, vector);
+      done++;
+    }
+    return done;
+  }
+  extract(
+    session: string,
+    llm: Llm,
+    signal?: AbortSignal,
+    purpose: 'extract' | 'backfill' = 'extract',
+  ): Promise<ExtractResult | null> {
+    return extractSession(
+      {
+        db: this.db,
+        items: this.items,
+        llm,
+        embedder: this.embedder,
+        vectors: this.vectors,
+        ...(signal ? { signal } : {}),
+      },
+      session,
+      purpose,
+    );
+  }
+  settings() {
+    return {
+      dailyExtractions: 30,
+      recallTokens: 800,
+      extraction: true,
+      ...(getMeta<Record<string, unknown>>(this.db, 'settings') ?? {}),
+    } as {
+      dailyExtractions: number;
+      recallTokens: number;
+      extraction: boolean;
+      learnClaudeCode?: boolean;
+      learnCodex?: boolean;
+      backfillCalls?: number;
+      relevantBrief?: boolean;
+      lastSessionDays?: number;
+    };
+  }
+  updateSettings(patch: Partial<ReturnType<Memory['settings']>>) {
+    // A null value resets the setting to its default.
+    const next = { ...this.settings(), ...patch } as Record<string, unknown>;
+    for (const [key, value] of Object.entries(next)) if (value === null) delete next[key];
+    setMeta(this.db, 'settings', next);
+    // Turning an agent on starts its clock: sessions after now are live, the 30 days before are history.
+    for (const agent of OTHER_AGENTS) if (patch[LEARN_KEY[agent]] === true) this.sourceState(agent);
+    if (patch.recallTokens)
+      setMeta(this.db, 'retrieval', {
+        ...(getMeta(this.db, 'retrieval') ?? {}),
+        maxTokens: patch.recallTokens,
+      });
+  }
+  status(
+    context: string,
+    extras: { model: string | null; embeddings: MemoryStatus['embeddings'] },
+  ): MemoryStatus {
+    const one = (sql: string) => Number((this.db.prepare(sql).get() as Row).n);
+    const last = this.lastRecall();
+    const settings = this.settings();
+    return {
+      command: commandName(),
+      context,
+      vault: this.options.vault,
+      items: this.items.counts(),
+      episodes: episodeCount(this.db),
+      sessions: one('SELECT count(*) AS n FROM sessions'),
+      archived: one('SELECT count(*) AS n FROM archive'),
+      extraction: {
+        enabled: settings.extraction,
+        model: extras.model,
+        callsToday: callsToday(this.db, 'extract'),
+        dailyLimit: settings.dailyExtractions,
+        pending: one(
+          `SELECT count(*) AS n FROM sessions WHERE paused = 0 AND forgotten = 0 AND (extracted_at IS NULL OR last_activity > extracted_at)
+           AND last_activity > coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'baseline-at'), 0)`,
+        ),
+      },
+      embeddings: extras.embeddings,
+      lastRecall: last ? { at: last.at, refs: last.refs } : null,
+    };
+  }
+}

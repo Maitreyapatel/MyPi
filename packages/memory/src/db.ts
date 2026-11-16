@@ -1,0 +1,288 @@
+import { getMeta, setMeta, transaction } from '@mypi/shared';
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import { closeSync, openSync } from 'node:fs';
+
+export type Db = DatabaseSync;
+export type Row = Record<string, unknown>;
+
+const SCHEMA = [
+  `CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, root TEXT, remote TEXT,
+     legacy_ids TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, last_seen INTEGER NOT NULL)`,
+  `CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT,
+     kind TEXT NOT NULL CHECK(kind IN ('profile','project')),
+     type TEXT NOT NULL CHECK(type IN ('preference','convention','decision','lesson','fact','command')),
+     project TEXT, text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 600), quote TEXT,
+     source TEXT NOT NULL,
+     status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','pinned','retired','superseded')),
+     superseded_by INTEGER, confidence REAL NOT NULL DEFAULT 0.7 CHECK(confidence BETWEEN 0 AND 1),
+     created INTEGER NOT NULL, updated INTEGER NOT NULL, last_used INTEGER,
+     use_count INTEGER NOT NULL DEFAULT 0, injected INTEGER NOT NULL DEFAULT 0,
+     helpful INTEGER NOT NULL DEFAULT 0, unhelpful INTEGER NOT NULL DEFAULT 0,
+     CHECK((kind = 'profile') = (project IS NULL)))`,
+  `CREATE INDEX items_scope ON items(status, kind, project)`,
+  `CREATE UNIQUE INDEX items_import ON items(source) WHERE source LIKE 'import:%'`,
+  `CREATE VIRTUAL TABLE items_fts USING fts5(text, content='items', content_rowid='id', tokenize='porter unicode61')`,
+  `CREATE TRIGGER items_ai AFTER INSERT ON items BEGIN
+     INSERT INTO items_fts(rowid, text) VALUES (new.id, new.text); END`,
+  `CREATE TRIGGER items_ad AFTER DELETE ON items BEGIN
+     INSERT INTO items_fts(items_fts, rowid, text) VALUES ('delete', old.id, old.text); END`,
+  `CREATE TRIGGER items_au AFTER UPDATE OF text ON items BEGIN
+     INSERT INTO items_fts(items_fts, rowid, text) VALUES ('delete', old.id, old.text);
+     INSERT INTO items_fts(rowid, text) VALUES (new.id, new.text); END`,
+  `CREATE TABLE vectors(owner TEXT NOT NULL CHECK(owner IN ('item','episode')), id INTEGER NOT NULL,
+     model TEXT NOT NULL, vector BLOB NOT NULL, PRIMARY KEY(owner, id))`,
+  `CREATE TABLE episodes(id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT, session TEXT NOT NULL,
+     source TEXT NOT NULL CHECK(source IN ('compaction','extract','research','import')),
+     started INTEGER, ended INTEGER, goal TEXT, summary TEXT NOT NULL,
+     decisions TEXT NOT NULL DEFAULT '[]', open_threads TEXT NOT NULL DEFAULT '[]', next_step TEXT,
+     UNIQUE(session, source, ended))`,
+  `CREATE VIRTUAL TABLE episodes_fts USING fts5(goal, summary, next_step, content='episodes', content_rowid='id', tokenize='porter unicode61')`,
+  `CREATE TRIGGER episodes_ai AFTER INSERT ON episodes BEGIN
+     INSERT INTO episodes_fts(rowid, goal, summary, next_step) VALUES (new.id, new.goal, new.summary, new.next_step); END`,
+  `CREATE TRIGGER episodes_ad AFTER DELETE ON episodes BEGIN
+     INSERT INTO episodes_fts(episodes_fts, rowid, goal, summary, next_step) VALUES ('delete', old.id, old.goal, old.summary, old.next_step); END`,
+  `CREATE TABLE journal(id INTEGER PRIMARY KEY AUTOINCREMENT, batch TEXT NOT NULL, at INTEGER NOT NULL,
+     op TEXT NOT NULL, item INTEGER NOT NULL, before TEXT, after TEXT, cause TEXT NOT NULL,
+     undone INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE INDEX journal_batch ON journal(batch)`,
+  `CREATE TABLE sessions(id TEXT PRIMARY KEY, file TEXT NOT NULL, project TEXT, cwd TEXT,
+     indexed_offset INTEGER NOT NULL DEFAULT 0, extracted_entry TEXT, extracted_at INTEGER,
+     started INTEGER, last_activity INTEGER, paused INTEGER NOT NULL DEFAULT 0,
+     forgotten INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE archive(id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, entry TEXT NOT NULL,
+     role TEXT NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL, UNIQUE(session, entry))`,
+  `CREATE VIRTUAL TABLE archive_fts USING fts5(text, content='archive', content_rowid='id', tokenize='porter unicode61')`,
+  `CREATE TRIGGER archive_ai AFTER INSERT ON archive BEGIN
+     INSERT INTO archive_fts(rowid, text) VALUES (new.id, new.text); END`,
+  `CREATE TRIGGER archive_ad AFTER DELETE ON archive BEGIN
+     INSERT INTO archive_fts(archive_fts, rowid, text) VALUES ('delete', old.id, old.text); END`,
+  `CREATE TABLE recalls(id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, at INTEGER NOT NULL,
+     refs TEXT NOT NULL, tokens INTEGER NOT NULL, cited TEXT NOT NULL DEFAULT '[]')`,
+  `CREATE TABLE budget(day TEXT NOT NULL, purpose TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0,
+     input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0,
+     PRIMARY KEY(day, purpose))`,
+  `CREATE TABLE jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
+     payload TEXT NOT NULL, run_after INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT)`,
+  `CREATE TABLE tasks(id TEXT PRIMARY KEY, name TEXT NOT NULL, project TEXT, repo TEXT NOT NULL,
+     spec_path TEXT NOT NULL, spec_hash TEXT NOT NULL, spec TEXT NOT NULL,
+     mode TEXT NOT NULL CHECK(mode IN ('loop','investigate')),
+     state TEXT NOT NULL, isolation TEXT NOT NULL, worktree TEXT, branch TEXT, base_commit TEXT,
+     best_commit TEXT, direction TEXT, baseline REAL, best REAL, best_runs TEXT,
+     experiments INTEGER NOT NULL DEFAULT 0, kept INTEGER NOT NULL DEFAULT 0,
+     tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0,
+     cost REAL NOT NULL DEFAULT 0, stop_requested INTEGER NOT NULL DEFAULT 0, resume_at INTEGER,
+     stop_reason TEXT, error TEXT, pid INTEGER, created INTEGER NOT NULL, started INTEGER, ended INTEGER)`,
+  `CREATE TABLE experiments(task TEXT NOT NULL, n INTEGER NOT NULL, status TEXT NOT NULL,
+     hypothesis TEXT, summary TEXT, metric REAL, runs TEXT NOT NULL DEFAULT '[]', delta REAL,
+     commit_sha TEXT, patch_path TEXT, log_path TEXT, tokens_in INTEGER, tokens_out INTEGER, cost REAL,
+     started INTEGER NOT NULL, duration_ms INTEGER, note TEXT, PRIMARY KEY(task, n))`,
+];
+/** v0.6: research teams (lanes, agents, events, notes, questions, ideas, findings). Additive only. */
+const RESEARCH_TEAMS = [
+  `ALTER TABLE tasks ADD COLUMN kind TEXT NOT NULL DEFAULT 'optimize'`,
+  `UPDATE tasks SET kind = 'explore' WHERE mode = 'investigate'`,
+  `ALTER TABLE tasks ADD COLUMN autonomy TEXT NOT NULL DEFAULT 'auto'`,
+  `ALTER TABLE tasks ADD COLUMN host TEXT NOT NULL DEFAULT 'local'`,
+  `ALTER TABLE tasks ADD COLUMN lanes TEXT NOT NULL DEFAULT '[]'`,
+  `ALTER TABLE tasks ADD COLUMN lanes_target INTEGER NOT NULL DEFAULT 1`,
+  `ALTER TABLE tasks ADD COLUMN lanes_busy INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE tasks ADD COLUMN heartbeat INTEGER`,
+  `ALTER TABLE tasks ADD COLUMN active_ms INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE tasks ADD COLUMN pause_requested INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE tasks ADD COLUMN focus TEXT`,
+  `ALTER TABLE tasks ADD COLUMN notebook TEXT`,
+  `ALTER TABLE tasks ADD COLUMN lead INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE tasks ADD COLUMN lead_state TEXT NOT NULL DEFAULT '{}'`,
+  `ALTER TABLE tasks ADD COLUMN budget_extra TEXT NOT NULL DEFAULT '{}'`,
+  `UPDATE tasks SET lanes = json_array(json_object('k', 1, 'path', worktree)) WHERE worktree IS NOT NULL`,
+  `ALTER TABLE experiments ADD COLUMN lane INTEGER NOT NULL DEFAULT 1`,
+  `ALTER TABLE experiments ADD COLUMN node INTEGER`,
+  `ALTER TABLE experiments ADD COLUMN agent TEXT`,
+  `ALTER TABLE experiments ADD COLUMN base_commit TEXT`,
+  `ALTER TABLE experiments ADD COLUMN ideas TEXT NOT NULL DEFAULT '[]'`,
+  `UPDATE experiments SET status = 'cancelled', note = 'interrupted by an upgrade' WHERE status = 'running'`,
+  `CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT, task TEXT, type TEXT NOT NULL,
+     at INTEGER NOT NULL, data TEXT NOT NULL)`,
+  `CREATE INDEX events_task ON events(task, seq)`,
+  `CREATE TABLE agents(id TEXT PRIMARY KEY, task TEXT NOT NULL, role TEXT NOT NULL,
+     lane INTEGER, node INTEGER, experiment INTEGER, host TEXT NOT NULL DEFAULT 'local',
+     state TEXT NOT NULL, activity TEXT, session_path TEXT,
+     tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0,
+     stop_requested INTEGER NOT NULL DEFAULT 0, started INTEGER NOT NULL, updated INTEGER NOT NULL, ended INTEGER)`,
+  `CREATE INDEX agents_task ON agents(task, ended)`,
+  `CREATE INDEX agents_updated ON agents(updated)`,
+  `CREATE TABLE notes(id INTEGER PRIMARY KEY AUTOINCREMENT, task TEXT NOT NULL, target TEXT NOT NULL,
+     text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 2000), author TEXT NOT NULL,
+     sticky INTEGER NOT NULL DEFAULT 1, delivered INTEGER, retired INTEGER, created INTEGER NOT NULL)`,
+  `CREATE INDEX notes_task ON notes(task, delivered)`,
+  `CREATE TABLE questions(id INTEGER PRIMARY KEY AUTOINCREMENT, task TEXT NOT NULL, agent TEXT, node INTEGER,
+     asked_by TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'question',
+     text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 2000), options TEXT NOT NULL DEFAULT '[]',
+     default_answer TEXT, blocking INTEGER NOT NULL DEFAULT 0, deadline INTEGER,
+     status TEXT NOT NULL DEFAULT 'open', answer TEXT, answered_by TEXT, answered_via TEXT,
+     delivered INTEGER, reminded INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, answered_at INTEGER)`,
+  `CREATE INDEX questions_open ON questions(status, task)`,
+  `CREATE TABLE nodes(id INTEGER PRIMARY KEY AUTOINCREMENT, task TEXT NOT NULL, parent INTEGER,
+     kind TEXT NOT NULL DEFAULT 'optimize', title TEXT NOT NULL, brief TEXT NOT NULL DEFAULT '',
+     status TEXT NOT NULL DEFAULT 'queued', priority INTEGER NOT NULL DEFAULT 2,
+     max_agents INTEGER NOT NULL DEFAULT 1, created_by TEXT NOT NULL,
+     experiments INTEGER NOT NULL DEFAULT 0, kept INTEGER NOT NULL DEFAULT 0, best_delta REAL,
+     failures INTEGER NOT NULL DEFAULT 0, retries INTEGER NOT NULL DEFAULT 0, summary TEXT,
+     created INTEGER NOT NULL, updated INTEGER NOT NULL)`,
+  `CREATE INDEX nodes_task ON nodes(task, status, priority)`,
+  `CREATE TABLE findings(id INTEGER PRIMARY KEY AUTOINCREMENT, task TEXT NOT NULL, node INTEGER, agent TEXT,
+     text TEXT NOT NULL, sources TEXT NOT NULL DEFAULT '[]', confidence TEXT,
+     status TEXT NOT NULL DEFAULT 'active', merged_into INTEGER, created INTEGER NOT NULL)`,
+  `CREATE INDEX findings_task ON findings(task, status)`,
+];
+/** v0.7: memory map (topics per profile/project, curated summaries). */
+const MEMORY_MAP = [
+  `CREATE TABLE topics(id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL,
+     name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 80), summary TEXT NOT NULL DEFAULT '',
+     cites TEXT NOT NULL DEFAULT '[]', position INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0,
+     merged_into INTEGER, archived INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL)`,
+  `CREATE INDEX topics_scope ON topics(scope, archived, position)`,
+  `ALTER TABLE items ADD COLUMN topic INTEGER`,
+  `ALTER TABLE items ADD COLUMN topic_by TEXT`,
+  `CREATE INDEX items_topic ON items(topic)`,
+  `CREATE TABLE curation(scope TEXT PRIMARY KEY, summary TEXT NOT NULL DEFAULT '[]', digest TEXT,
+     curated_at INTEGER, full_at INTEGER, batch TEXT, error TEXT)`,
+];
+/** v0.7: research rigor (calibration, confirmation, review, playbook, failure classes, digests). */
+const RESEARCH_RIGOR = [
+  `ALTER TABLE tasks ADD COLUMN calibration TEXT`,
+  `ALTER TABLE tasks ADD COLUMN confirmation TEXT`,
+  `ALTER TABLE tasks ADD COLUMN review TEXT`,
+  `ALTER TABLE tasks ADD COLUMN digest_state TEXT NOT NULL DEFAULT '{}'`,
+  `ALTER TABLE experiments ADD COLUMN model TEXT`,
+  `ALTER TABLE experiments ADD COLUMN failure TEXT`,
+  `ALTER TABLE agents ADD COLUMN model TEXT`,
+  `ALTER TABLE nodes ADD COLUMN owner_at INTEGER`,
+  `CREATE TABLE playbook(id INTEGER PRIMARY KEY AUTOINCREMENT, task TEXT NOT NULL, section TEXT NOT NULL,
+     text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 400), source TEXT NOT NULL, refs TEXT NOT NULL DEFAULT '[]',
+     retired INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL)`,
+  `CREATE INDEX playbook_task ON playbook(task, retired, section)`,
+];
+/** v0.7: chats with the assistant and the lead, and the actions they took or proposed. */
+const ASSISTANT = [
+  `CREATE TABLE chats(id TEXT PRIMARY KEY, scope TEXT NOT NULL, ref TEXT, title TEXT NOT NULL,
+     session_path TEXT, state TEXT NOT NULL DEFAULT 'idle', seen_seq INTEGER NOT NULL DEFAULT 0,
+     turns INTEGER NOT NULL DEFAULT 0, tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0,
+     created INTEGER NOT NULL, updated INTEGER NOT NULL, archived INTEGER)`,
+  `CREATE INDEX chats_recent ON chats(scope, archived, updated)`,
+  `CREATE TABLE actions(id INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT, turn INTEGER, at INTEGER NOT NULL,
+     kind TEXT NOT NULL, summary TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}', undo TEXT,
+     status TEXT NOT NULL, decided INTEGER)`,
+  `CREATE INDEX actions_chat ON actions(chat, turn)`,
+];
+/** v0.9: team projects. Notes get a stable uid, an author and a sharing state; records mirror the server. */
+const TEAM = [
+  `ALTER TABLE items ADD COLUMN uid TEXT`,
+  `UPDATE items SET uid = 'n_' || lower(hex(randomblob(8)))`,
+  `CREATE UNIQUE INDEX items_uid ON items(uid)`,
+  `CREATE TRIGGER items_uid AFTER INSERT ON items WHEN new.uid IS NULL BEGIN
+     UPDATE items SET uid = 'n_' || lower(hex(randomblob(8))) WHERE id = new.id; END`,
+  `ALTER TABLE items ADD COLUMN author TEXT`,
+  `ALTER TABLE items ADD COLUMN share TEXT NOT NULL DEFAULT 'local'`,
+  `ALTER TABLE items ADD COLUMN held INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE items ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE items ADD COLUMN votes INTEGER NOT NULL DEFAULT 0`,
+  `CREATE TABLE team_projects(id TEXT PRIMARY KEY, project TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+     remote TEXT NOT NULL, role TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0, joined INTEGER NOT NULL)`,
+  `CREATE TABLE team_users(id TEXT PRIMARY KEY, name TEXT NOT NULL)`,
+  `CREATE TABLE team_records(kind TEXT NOT NULL, uid TEXT NOT NULL, team TEXT NOT NULL, author TEXT NOT NULL,
+     updated_by TEXT NOT NULL, version INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL,
+     seq INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(kind, uid))`,
+  `CREATE INDEX team_records_team ON team_records(team, kind)`,
+  `CREATE TABLE team_outbox(kind TEXT NOT NULL, uid TEXT NOT NULL, team TEXT NOT NULL, op TEXT NOT NULL,
+     base TEXT, due INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, error TEXT, PRIMARY KEY(kind, uid))`,
+  `ALTER TABLE tasks ADD COLUMN private INTEGER NOT NULL DEFAULT 0`,
+];
+/** v0.10: one folder, one project. An old project points at the one its notes moved into. */
+const PROJECTS = [
+  `ALTER TABLE projects ADD COLUMN merged_into TEXT`,
+  `ALTER TABLE projects ADD COLUMN label TEXT`,
+];
+/** v0.12: drop what nothing uses any more (the jobs table, legacy ids, pre-0.7 run drafts). */
+const PRUNE = [
+  `DROP TABLE IF EXISTS jobs`,
+  `ALTER TABLE projects DROP COLUMN legacy_ids`,
+  ...['experiments', 'agents', 'notes', 'questions', 'nodes', 'findings', 'events', 'playbook'].map(
+    (table) => `DELETE FROM ${table} WHERE task IN (SELECT id FROM tasks WHERE kind = 'draft')`,
+  ),
+  `DELETE FROM tasks WHERE kind = 'draft'`,
+];
+/** v0.12: sessions of other agents (Claude Code, Codex), learned in windows by byte offset. */
+const AGENTS = [
+  `ALTER TABLE sessions ADD COLUMN agent TEXT NOT NULL DEFAULT 'pi'`,
+  `ALTER TABLE sessions ADD COLUMN extracted_offset INTEGER`,
+  `CREATE INDEX sessions_agent ON sessions(agent, last_activity)`,
+  `CREATE INDEX sessions_file ON sessions(file)`,
+];
+/** v0.13: every metric run of a research run (noise, rechecks, per-item results). */
+const MEASUREMENTS = [
+  `CREATE TABLE measurements(id INTEGER PRIMARY KEY AUTOINCREMENT, task TEXT NOT NULL, at INTEGER NOT NULL,
+     kind TEXT NOT NULL, commit_sha TEXT, experiment INTEGER, value REAL, ms INTEGER, error TEXT,
+     items TEXT, notes TEXT)`,
+  `CREATE INDEX measurements_task ON measurements(task, kind)`,
+  `ALTER TABLE tasks ADD COLUMN noise TEXT`,
+];
+/** v0.13: "Check again" on a finished run (a request the worker picks up, kept across restarts). */
+const CONFIRM_AGAIN = [`ALTER TABLE tasks ADD COLUMN confirm_request TEXT`];
+/** v0.13: why each recalled note came (shown in Memories → History → Last recall). */
+const RECALL_WHY = [`ALTER TABLE recalls ADD COLUMN why TEXT`];
+/** v0.13: notes that may need a look (a possible conflict, or long unused); never changes them. */
+const REVIEW = [`ALTER TABLE items ADD COLUMN review TEXT`];
+const MIGRATIONS: string[][] = [
+  SCHEMA,
+  RESEARCH_TEAMS,
+  MEMORY_MAP,
+  RESEARCH_RIGOR,
+  ASSISTANT,
+  TEAM,
+  PROJECTS,
+  PRUNE,
+  AGENTS,
+  MEASUREMENTS,
+  CONFIRM_AGAIN,
+  RECALL_WHY,
+  REVIEW,
+];
+
+/** Open (and create/migrate) MyPi's own database. */
+export function openDb(path: string): Db {
+  closeSync(openSync(path, 'a', 0o600));
+  const db = new DatabaseSync(path);
+  db.exec(
+    'PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;',
+  );
+  const version = Number((db.prepare('PRAGMA user_version').get() as Row).user_version);
+  for (let v = version; v < MIGRATIONS.length; v++)
+    transaction(db, () => {
+      for (const statement of MIGRATIONS[v]!) db.exec(statement);
+      db.exec(`PRAGMA user_version=${v + 1}`);
+    });
+  return db;
+}
+export { getMeta, setMeta, transaction };
+export const newBatch = (prefix: string) => `${prefix}:${Date.now()}:${randomUUID().slice(0, 8)}`;
+export const today = (at = Date.now()) => new Date(at).toISOString().slice(0, 10);
+export function countBudget(
+  db: Db,
+  purpose: string,
+  usage: { input?: number; output?: number; cost?: number },
+) {
+  db.prepare(
+    `INSERT INTO budget(day, purpose, calls, input, output, cost) VALUES (?, ?, 1, ?, ?, ?)
+     ON CONFLICT(day, purpose) DO UPDATE SET calls = calls + 1, input = input + excluded.input,
+       output = output + excluded.output, cost = cost + excluded.cost`,
+  ).run(today(), purpose, usage.input ?? 0, usage.output ?? 0, usage.cost ?? 0);
+}
+export function callsToday(db: Db, purpose: string): number {
+  const row = db
+    .prepare('SELECT calls FROM budget WHERE day = ? AND purpose = ?')
+    .get(today(), purpose) as Row | undefined;
+  return Number(row?.calls ?? 0);
+}

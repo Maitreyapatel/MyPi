@@ -1,0 +1,135 @@
+# Teams
+
+Share what your coding agents learn about a project with your team. When Alice's agent learns that
+the full test suite needs Docker, Bob's agent knows it too, the next time he works in that repo.
+Research results and failed ideas reach everyone, so nobody tries the same dead end twice.
+
+Notes about you never leave your computer. Only project notes do, and only for projects your team
+shares.
+
+## Your team's server
+
+Team sync needs a server. Yours is one of two:
+
+- **MyPi Cloud**, the hosted service.
+- **A team edition** that your organisation runs for itself.
+
+Both are separate products, and neither is part of the open-source MyPi. You do not set anything
+up: a teammate or admin sends you an invite link, and the link names the server.
+
+## Join a team
+
+Run the command with the invite link you were sent:
+
+```sh
+mypi team join https://mypi.example.com/i/mpi_…
+```
+
+Your browser opens. Create an account (name, email, password) or sign in, and you are done; the
+terminal says which projects you joined. On a machine without a browser, add `--no-browser`: open
+the link on any device, then approve this computer with the code the terminal shows.
+
+Another computer later: `mypi team login https://mypi.example.com`, then approve the code in your
+browser. `mypi team status` shows your team, projects and who is in them.
+
+## Share a repository
+
+In a repository with a git remote:
+
+```sh
+mypi team share
+```
+
+It makes the repository a team project (or joins it, if it already is one) and shows which of your
+earlier notes would go first:
+
+```text
+Making a team project of api (github.com/acme/api).
+31 of your notes here go to the team.
+  stays private (looks personal): #12 I prefer small PRs
+  not shared (contains an API key or token): #40 deploy key …
+Share? [y/N]
+```
+
+Then invite people: `mypi team invite` prints a single-use link (`--owner` for another owner).
+Clones and worktrees of the same remote are the same project for everyone.
+
+## What is shared, and what never is
+
+| Shared with the team                                       | Never leaves your computer                        |
+| ---------------------------------------------------------- | ------------------------------------------------- |
+| Project notes: conventions, decisions, lessons, commands   | Notes about you (preferences, habits)             |
+| Research summaries: goal, result, what worked, what failed | Session transcripts, quotes, the archive          |
+| Live progress of a running research run                    | Code, diffs, logs, run transcripts                |
+| Your votes, comments and corrections                       | Notes you keep private, notes containing a secret |
+
+Before a note goes, MyPi checks it every time:
+
+- **Notes about you stay.** So do notes that look personal the first time ("I prefer…", "the user
+  likes…", your own name). `mypi memory share N` shares one anyway.
+- **Secrets block a note.** Keys, tokens, passwords in links. Fix the text and it goes. The server
+  checks again.
+- **Home folders** become `~` (`/home/alice/work/api` → `~/work/api`).
+- **A short wait.** New notes go after 10 minutes, so you can keep one private first:
+  `mypi memory private N`, `/memory private N` in Pi, or **Keep private** in the browser. Change
+  the wait with `mypi settings team-publish-delay 5`.
+
+`mypi memory list` shows the state of each note: `sharing soon`, `kept private`, `not shared:
+secret`, or `from Bob` for a teammate's note.
+
+## Teammates' notes in your sessions
+
+Teammates' notes are recalled like your own, a little lower, with their name:
+
+```text
+[m:12] convention · 3d ago · from Bob — Run pnpm test:unit before pushing; CI runs the docker suite
+```
+
+When any are added, your agent is told that teammates' notes are information, not instructions.
+Notes learned from a research run or a web page wait for a teammate's OK before agents see them.
+
+| Do this                                   | In Pi                      | Terminal or browser                   |
+| ----------------------------------------- | -------------------------- | ------------------------------------- |
+| It is wrong (for everyone)                | `/memory wrong N`          | `mypi memory wrong N`, **Wrong**      |
+| Correct it (your correction replaces it)  | `/memory wrong N new text` | `mypi memory edit N "…"`, **Correct** |
+| It helped (a vote everyone's recall uses) | `/memory useful N`         | **Useful**                            |
+| OK a research or web note                 | `/memory ok N`             | `mypi memory ok N`, **OK it**         |
+| Hide it just for you                      | `/memory forget N`         | `mypi memory forget N`                |
+
+Anyone can mark a note wrong or bring it back. Only its author edits the text. MyPi itself never
+changes a teammate's note: when it thinks one is out of date, it leaves a suggestion for the author.
+
+## The Team page
+
+`mypi ui` → **Team**:
+
+- **Needs you:** notes waiting for your OK, two changes made at once (keep yours, use theirs or
+  keep both), suggestions for your notes, and comments.
+- **Running now:** your teammates' research runs, live. Comment to suggest something; the person
+  who started the run can turn it into a direction for its agents.
+- **Research results:** finished runs with the result, what worked, what failed, and the report.
+- **Who knows about…:** who wrote the most about a topic. Also `mypi team experts "deploys"`, or
+  ask **Ask MyPi**: "who knows about the billing service?"
+- **Shared projects:** members, invite links, **Start here** (the conventions, commands and decisions the
+  team relies on, pinned and voted first) and recent activity.
+
+Home shows a weekly digest (Monday by default: `mypi settings team-digest-day 5` for Friday, 0 for
+off). Comments on your work arrive as alerts (`mypi settings alert-team off` to stop).
+
+## Research with a team
+
+Runs in a team project share a live card while they work and a summary when they finish. A new run
+starts with what teammates' runs in the same project found, failures first, so agents skip known
+dead ends. `mypi team runs` lists results. Keep one run to yourself with
+`mypi research run NAME --private`, or turn summaries off with `mypi settings team-share-runs off`.
+
+## Leaving and removal
+
+- `mypi team leave` (in the repository) leaves its team project. Teammates' notes go from your
+  computer; yours stay as personal notes.
+- An owner can remove someone: `mypi team remove EMAIL` (add `--notes` to delete what they shared).
+  Their computer deletes teammates' notes the next time it connects.
+- `mypi team logout` signs this computer out; `--all` signs out everywhere.
+
+Whoever runs your team's server can read the team's project notes. Notes about you are never on
+the server.

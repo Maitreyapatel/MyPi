@@ -1,0 +1,126 @@
+/* Series colours live in theme/tokens.css. */
+.viz {
+  margin: 0.5rem 0 1rem;
+}
+.viz-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  align-items: baseline;
+  margin-bottom: 0.3rem;
+}
+.viz-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
+  color: var(--chalk-dim);
+  flex: 1;
+}
+.viz-head .link {
+  margin-left: auto;
+}
+.viz .key {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 3px;
+  vertical-align: -1px;
+  background: currentColor;
+}
+.viz .key.line,
+.viz .key.step {
+  height: 2px;
+  vertical-align: 3px;
+}
+.viz .key.dots {
+  border-radius: 50%;
+}
+.viz .key.band {
+  background: var(--board-3);
+  border: 1px dashed var(--chalk-dim);
+}
+.viz-plot {
+  position: relative;
+  overflow-x: auto;
+}
+.viz svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.viz .grid {
+  stroke: var(--board-line);
+  stroke-width: 1;
+}
+.viz .axis {
+  stroke: var(--chalk-dim);
+  stroke-width: 1;
+}
+.viz .tick {
+  fill: var(--chalk-dim);
+  font: 11px var(--font-mono);
+}
+.viz .tick.label {
+  fill: var(--chalk);
+  font-size: 12px;
+}
+.viz .band {
+  fill: var(--board-3);
+  stroke: var(--board-line);
+  stroke-dasharray: 4 3;
+}
+.viz .crosshair {
+  stroke: var(--chalk-dim);
+  stroke-dasharray: 3 3;
+}
+.viz .hit {
+  fill: transparent;
+}
+.viz .line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.viz .area {
+  fill: currentColor;
+  opacity: 0.15;
+}
+.viz .dot {
+  fill: currentColor;
+  stroke: var(--board-2);
+  stroke-width: 2;
+}
+.viz .bar {
+  fill: currentColor;
+  stroke: var(--board-2);
+  stroke-width: 1;
+}
+.viz-tip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 10px));
+  background: var(--board-3);
+  color: var(--chalk);
+  border: 1px solid var(--board-line-strong);
+  border-radius: 8px;
+  padding: 0.3rem 0.55rem;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+  font: 0.8rem / 1.4 var(--font-mono);
+  z-index: 2;
+}
+.viz-table {
+  overflow-x: auto;
+  max-height: 20rem;
+}
+.viz-table table {
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.viz-table th,
+.viz-table td {
+  padding: 0.2rem 0.6rem;
+  border-bottom: 1px solid var(--board-line);
+  text-align: left;
+}

@@ -1,0 +1,132 @@
+#!/usr/bin/env node
+import { errorMessage, UserError } from '@mypi/shared';
+import { Contexts } from './context.js';
+import { PI_COMMANDS, piCommand } from './pi.js';
+import { contextCommand, doctor, settingsCommand, setup, status } from './commands/basics.js';
+import { memoryCommand, recall, remember } from './commands/memory.js';
+import {
+  findCommand,
+  helpText,
+  renderCommand,
+  renderMarkdown,
+  suggest,
+} from './commands/registry.js';
+import { ensureDaemon } from './daemon/client.js';
+import { launchPi, PI_VERSION } from './launch.js';
+import { modelStatus } from './models.js';
+import { openUrl, out } from './output.js';
+import { COMMAND, VERSION } from './version.js';
+import { researchCommand } from './commands/research.js';
+
+async function main(argv: string[]) {
+  // --context NAME works with every command (the same as MYPI_CONTEXT=NAME).
+  const args = [...argv];
+  const at = args.indexOf('--context');
+  if (at >= 0 && args[at + 1] && args[0] !== '--') {
+    process.env.MYPI_CONTEXT = args[at + 1];
+    args.splice(at, 2);
+  }
+  const contexts = new Contexts();
+  const [command, ...rest] = args;
+  if (command === 'help' || command === '--help' || command === '-h')
+    return out(rest[0] === '--markdown' ? renderMarkdown(COMMAND) : helpText(rest[0]));
+  // `mypi <command> --help` explains that command; Pi's own commands answer for themselves.
+  const asked = rest.includes('--help') || rest.includes('-h');
+  const known = command && asked ? findCommand(args) : null;
+  if (asked && ['memory', 'research', 'team'].includes(command ?? '') && !known)
+    return out(helpText(command));
+  if (known && known.spec.group !== 'Pi packages') return out(renderCommand(known.spec, COMMAND));
+  // Pi's own command line: packages, settings, MCP, and `mypi pi …` for anything else.
+  if (command && (PI_COMMANDS.has(command) || command === 'pi')) {
+    process.exitCode = await piCommand(command, rest);
+    return;
+  }
+  switch (command) {
+    case '--version':
+    case '-v':
+      return out(`mypi ${VERSION} (Pi ${PI_VERSION})`);
+    case 'setup':
+      return setup(contexts, rest);
+    case 'status':
+      return status(contexts, rest);
+    case 'doctor':
+      return doctor(contexts);
+    case 'connect': {
+      const { connectCommand } = await import('./commands/connect.js');
+      return connectCommand(contexts, rest);
+    }
+    case 'remember':
+      return remember(contexts, rest);
+    case 'recall':
+      return recall(contexts, rest);
+    case 'memory':
+      return rest[0] === 'help' ? out(helpText('memory')) : memoryCommand(contexts, rest);
+    case 'context':
+      return contextCommand(contexts, rest);
+    case 'settings':
+      return settingsCommand(contexts, rest);
+    case 'notify': {
+      if (rest[0] !== 'test') throw new UserError(`Usage: ${COMMAND} notify test`);
+      const { call } = await import('./daemon/client.js');
+      const { sent } = await call<{ sent: string[] }>(await contexts.require(), '/notify/test');
+      return out(
+        sent.length
+          ? `Sent to: ${sent.join(', ')}.`
+          : 'No alerts are set up. See `mypi settings` (Alerts).',
+      );
+    }
+    case 'ui': {
+      const context = await contexts.require();
+      const { call } = await import('./daemon/client.js');
+      const { url } = await call<{ url: string }>(context, '/ui/open');
+      if (!rest.includes('--print')) openUrl(url);
+      return out(
+        `MyPi is open at ${url}\nBookmark ${url.split('#')[0]} — it keeps working for 7 days while MyPi runs.`,
+      );
+    }
+    case 'team': {
+      const { teamCommand } = await import('./commands/team.js');
+      return teamCommand(contexts, rest);
+    }
+    case 'research':
+      return rest[0] === 'help' ? out(helpText('research')) : researchCommand(contexts, rest);
+    case 'daemon': {
+      if (rest[0] === 'stop' || rest[0] === 'restart') {
+        const context = await contexts.require();
+        const { ipc } = await import('@mypi/shared');
+        await ipc(context.dirs.socket, '/shutdown', {}).catch(() => {});
+        if (rest[0] === 'stop') return out('Stopped the MyPi background service.');
+        await new Promise((r) => setTimeout(r, 500));
+        await ensureDaemon(context);
+        return out('Restarted the MyPi background service.');
+      }
+      if (rest[0] !== 'run') throw new UserError('Usage: mypi daemon run --context ID');
+      const context = await contexts.require(rest[2]);
+      const { runDaemon } = await import('./daemon/main.js');
+      await import('./daemon/plugins.js');
+      return runDaemon(context);
+    }
+  }
+  // A bare word that is not a command is almost always a typo, not a prompt for Pi.
+  if (command && /^[a-z][a-z0-9-]*$/.test(command)) {
+    const hint = suggest(args);
+    throw new UserError(
+      `Unknown command "${command}".${hint ? ` Did you mean \`${COMMAND} ${hint}\`?` : ''}`,
+      `See \`${COMMAND} help\`. To send it to Pi as a prompt: \`${COMMAND} -- ${args.join(' ')}\``,
+    );
+  }
+  const context = await contexts.require();
+  // In the terminal UI, say what to do when no model can be used yet (usually: /login).
+  if (!args.some((a) => ['--mode', '-p', '--print'].includes(a))) {
+    const model = await modelStatus(context.dirs.agent);
+    if (!model.ok) process.stderr.write(`${model.fix}\n`);
+  }
+  const socket = await ensureDaemon(context);
+  process.exitCode = await launchPi(context, socket, args);
+}
+main(process.argv.slice(2)).catch((error) => {
+  if (error instanceof UserError) {
+    process.stderr.write(`${error.message}${error.fix ? `\n${error.fix}` : ''}\n`);
+  } else process.stderr.write(`MyPi failed: ${errorMessage(error)}\n`);
+  process.exitCode = 1;
+});

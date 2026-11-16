@@ -1,0 +1,23 @@
+{
+  "name": "@mypi/shared",
+  "version": "0.14.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "development": "./src/index.ts",
+    "types": "./dist/index.d.ts",
+    "default": "./dist/index.js"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "package.json"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@mypi/protocol": "workspace:*"
+  }
+}

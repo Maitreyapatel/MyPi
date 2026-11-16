@@ -1,0 +1,289 @@
+/** Research runs: tasks, experiments, agents, ideas and what the browser shows of them. */
+export type TaskState =
+  | 'created'
+  | 'preparing'
+  | 'baseline'
+  | 'running'
+  | 'paused'
+  | 'finishing'
+  | 'done'
+  | 'failed'
+  | 'stopped';
+/** States in which a research run has (or should have) a live coordinator process. */
+export const ACTIVE_STATES: readonly TaskState[] = [
+  'created',
+  'preparing',
+  'baseline',
+  'running',
+  'finishing',
+];
+export type ExperimentStatus =
+  | 'running'
+  | 'kept'
+  | 'discarded'
+  | 'crashed'
+  | 'timeout'
+  | 'rejected'
+  | 'cancelled'
+  /** The agent closed it on purpose, with a reason (v0.13); not counted toward the budget. */
+  | 'withdrawn';
+export type ResearchKind = 'optimize' | 'explore' | 'build';
+export type Autonomy = 'ask' | 'auto' | 'full';
+export const AUTONOMY: readonly Autonomy[] = ['ask', 'auto', 'full'];
+export interface Focus {
+  headline: string;
+  narrative: string;
+  next: string[];
+  by: 'lead' | 'auto';
+  at: number;
+}
+export interface CalibrationView {
+  commit: string;
+  runs: number[];
+  mean: number;
+  sd: number;
+  runMs: number;
+  repeat: number;
+  threshold: number;
+  applied: boolean;
+  warning: string | null;
+}
+/** Run-to-run noise, pooled from every version that was measured more than once. */
+export interface NoiseView {
+  /** Pooled standard deviation of repeated runs of one version. */
+  sd: number;
+  /** Degrees of freedom behind it: runs minus versions. */
+  df: number;
+  runs: number;
+  versions: number;
+  calibrationSd: number;
+  /** What the keep rule uses: the larger of the pooled and the calibration values. */
+  used: number;
+}
+export interface ConfirmationView {
+  pairs: [number, number][];
+  effect: number;
+  relative: number | null;
+  ci: [number, number];
+  verdict: 'confirmed' | 'not confirmed' | 'worse' | 'skipped' | 'incomplete';
+  note: string | null;
+  line: string;
+  /** Why an incomplete confirmation stopped (v0.13). */
+  error?: string | null;
+  /** Pairs planned; fewer were measured when incomplete (v0.13). */
+  planned?: number;
+}
+export interface ReviewItem {
+  severity: 'high' | 'medium' | 'low';
+  text: string;
+  source: 'lint' | 'critic';
+}
+export interface TaskView {
+  id: string;
+  name: string;
+  kind: ResearchKind;
+  goal: string;
+  state: TaskState;
+  repo: string;
+  project: string | null;
+  isolation: 'bwrap' | 'worktree';
+  host: string;
+  branch: string | null;
+  direction: 'minimize' | 'maximize' | null;
+  metricName: string | null;
+  baseline: number | null;
+  best: number | null;
+  experiments: number;
+  kept: number;
+  maxExperiments: number | null;
+  tokensIn: number;
+  tokensOut: number;
+  cost: number;
+  autonomy: Autonomy;
+  agentsTarget: number;
+  agentsBusy: number;
+  activeMs: number;
+  maxHours: number | null;
+  lead: boolean;
+  focus: Focus | null;
+  openQuestions: number;
+  calibration: CalibrationView | null;
+  /** Noise measured during the run (v0.13); absent on older runs. */
+  noise?: NoiseView | null;
+  confirmation: ConfirmationView | null;
+  review: ReviewItem[];
+  stopReason: string | null;
+  error: string | null;
+  created: number;
+  started: number | null;
+  ended: number | null;
+  reportPath: string | null;
+  /** Kept off the team (no live card, no shared result). */
+  private?: boolean;
+}
+export interface ExperimentView {
+  task: string;
+  n: number;
+  status: ExperimentStatus;
+  lane: number;
+  idea: number | null;
+  agent: string | null;
+  hypothesis: string | null;
+  summary: string | null;
+  metric: number | null;
+  /** Every metric run behind `metric` (v0.13). */
+  runs?: number[];
+  delta: number | null;
+  commit: string | null;
+  patchPath: string | null;
+  tokensIn: number | null;
+  tokensOut: number | null;
+  cost: number | null;
+  started: number;
+  durationMs: number | null;
+  note: string | null;
+}
+export type AgentRole = 'lead' | 'experiment' | 'explore' | 'build' | 'critic';
+export interface AgentView {
+  id: string;
+  task: string;
+  role: AgentRole;
+  lane: number | null;
+  idea: number | null;
+  experiment: number | null;
+  host: string;
+  state: string;
+  activity: string | null;
+  tokensIn: number;
+  tokensOut: number;
+  started: number;
+  updated: number;
+  ended: number | null;
+}
+export interface NoteView {
+  id: number;
+  task: string;
+  /** 'task' (every agent and the lead), 'lead', 'idea:N' or 'agent:ID'. */
+  target: string;
+  text: string;
+  author: 'owner' | 'lead';
+  sticky: boolean;
+  delivered: number | null;
+  retired: number | null;
+  created: number;
+}
+export type QuestionStatus = 'open' | 'answered' | 'expired' | 'cancelled';
+export interface QuestionView {
+  id: number;
+  task: string;
+  taskName?: string;
+  agent: string | null;
+  idea: number | null;
+  askedBy: 'worker' | 'lead' | 'system';
+  kind: string;
+  text: string;
+  options: string[];
+  defaultAnswer: string | null;
+  blocking: boolean;
+  deadline: number | null;
+  status: QuestionStatus;
+  answer: string | null;
+  answeredBy: 'owner' | 'lead' | 'default' | null;
+  answeredVia: string | null;
+  created: number;
+  answeredAt: number | null;
+}
+export type IdeaStatus =
+  | 'proposed'
+  | 'queued'
+  | 'running'
+  | 'blocked'
+  | 'paused'
+  | 'positive'
+  | 'negative'
+  | 'abandoned';
+export interface IdeaView {
+  id: number;
+  task: string;
+  parent: number | null;
+  kind: 'optimize' | 'explore' | 'build';
+  title: string;
+  brief: string;
+  status: IdeaStatus;
+  priority: number;
+  maxAgents: number;
+  createdBy: string;
+  experiments: number;
+  kept: number;
+  bestDelta: number | null;
+  failures: number;
+  summary: string | null;
+  created: number;
+  updated: number;
+}
+export interface FindingView {
+  id: number;
+  task: string;
+  idea: number | null;
+  text: string;
+  sources: string[];
+  confidence: string | null;
+  status: 'active' | 'merged' | 'rejected';
+  created: number;
+}
+export type PlaybookSection = 'worked' | 'failed' | 'avoid' | 'env' | 'note';
+export interface PlaybookEntry {
+  id: number;
+  task: string;
+  section: PlaybookSection;
+  text: string;
+  source: 'auto' | 'lead' | 'owner' | 'memory' | 'team';
+  refs: number[];
+  created: number;
+  updated: number;
+}
+export interface TranscriptEntry {
+  at: number;
+  role: 'user' | 'assistant' | 'tool' | 'error';
+  text: string;
+  tool?: string;
+}
+export interface TimelineItem {
+  seq: number;
+  at: number;
+  type: string;
+  text: string;
+}
+/** One item of a metric that reports per-item results (a test, a task, a case). */
+export interface ItemRow {
+  name: string;
+  /** Mean on the unchanged code (calibration runs). */
+  baseline: number | null;
+  /** Mean on the current best version. */
+  best: number | null;
+  /** The most recent value measured. */
+  latest: number | null;
+  min: number;
+  max: number;
+  runs: number;
+  /** The same value in every run: this item tells the metric nothing. */
+  constant: boolean;
+}
+export interface ResearchSnapshot {
+  task: TaskView;
+  experiments: ExperimentView[];
+  agents: AgentView[];
+  notes: NoteView[];
+  questions: QuestionView[];
+  ideas: IdeaView[];
+  findings: FindingView[];
+  timeline: TimelineItem[];
+  playbook: PlaybookEntry[];
+  /** Per-item results, when the metric reports them (v0.13). */
+  items?: ItemRow[];
+  /** Recent notes from the metric (v0.13). */
+  metricNotes?: { at: number; experiment: number | null; text: string }[];
+  /** Shared model-provider pacing: how many agents may run, and any wait. */
+  pace: { limit: number; cooldownUntil: number };
+  seq: number;
+}

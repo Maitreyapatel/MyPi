@@ -1,0 +1,559 @@
+import { randomBytes } from 'node:crypto';
+import { newBatch, transaction, type Memory, type Row } from '@mypi/memory';
+import {
+  errorMessage,
+  localProjectId,
+  type MemoryItem,
+  type PushOp,
+  type PushResult,
+  type TeamProjectInfo,
+  type TeamRecord,
+} from '@mypi/shared';
+import { TeamApi, TeamError } from './api.js';
+import { loadToken, readLink, type TeamLink } from './credentials.js';
+import { applyRecord } from './apply.js';
+import { shareCheck, sourceKind } from './guard.js';
+
+export interface SyncOptions {
+  memory: Memory;
+  /** Context state folder (team.json) and config folder (tokens). */
+  state: string;
+  config: string;
+  /** Minutes a new note waits before it is shared. */
+  publishMinutes: () => number;
+  log: (line: string) => void;
+  emit: (event: string, data: unknown) => void;
+}
+export type SyncState = 'off' | 'ok' | 'offline' | 'signed-out' | 'error';
+const opId = () => randomBytes(12).toString('base64url');
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const NOTE_FIELDS = ['text', 'type', 'status', 'supersededBy', 'source', 'learned'];
+
+/** Keeps a memory's team projects in step with the team server. */
+export class TeamSync {
+  link: TeamLink | null = null;
+  api: TeamApi | null = null;
+  state: SyncState = 'off';
+  error: string | null = null;
+  private timer: NodeJS.Timeout | undefined;
+  private abort: AbortController | null = null;
+  private lastPull = 0;
+  private pulling: Promise<void> | null = null;
+  private pushing: Promise<void> | null = null;
+  /** The first sync after start (start itself never waits for the network). */
+  ready: Promise<void> = Promise.resolve();
+  constructor(readonly options: SyncOptions) {}
+  /** @internal */
+  get db() {
+    return this.options.memory.db;
+  }
+  /** @internal */
+  get items() {
+    return this.options.memory.items;
+  }
+  get me() {
+    return this.link?.user.id ?? '';
+  }
+  /** Your own names: notes that mention them are about you. */
+  names() {
+    return (this.link?.user.name ?? '').split(/\s+/).filter((w) => /^[\p{L}'-]+$/u.test(w));
+  }
+
+  async start() {
+    this.link = await readLink(this.options.state);
+    const token = this.link && (await loadToken(this.options.config, this.link.server));
+    if (!this.link) return void (this.state = 'off');
+    if (!token) return void (this.state = 'signed-out');
+    this.api = new TeamApi(this.link.server, token);
+    this.items.onChange = (before, after) => this.changed(before, after);
+    this.items.onSuggest = (item, patch, cause) => this.suggest(item, patch, cause);
+    this.abort = new AbortController();
+    this.timer = setInterval(() => void this.tick(), 2000);
+    this.timer.unref?.();
+    this.ready = this.sync().catch(() => {});
+    void this.listen(this.abort.signal);
+  }
+  stop() {
+    clearInterval(this.timer);
+    this.abort?.abort();
+    this.items.onChange = undefined;
+    this.items.onSuggest = undefined;
+    this.api = null;
+    this.state = 'off';
+  }
+  async reload() {
+    this.stop();
+    await this.start();
+  }
+  /** Refresh projects, pull, push. */
+  async sync() {
+    await this.guard(async () => {
+      await this.refresh();
+      await this.pull();
+      await this.push();
+    });
+  }
+  /** Projects with any notes still waiting to go out (keeps the background service running). */
+  pending() {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS n, MIN(due) AS due FROM team_outbox')
+      .get() as Row;
+    return { count: Number(row.n), next: row.due == null ? null : Number(row.due) };
+  }
+  status() {
+    return {
+      state: this.state,
+      error: this.error,
+      server: this.link?.server ?? null,
+      team: this.link?.team ?? null,
+      user: this.link?.user ?? null,
+      projects: this.projects(),
+      pending: this.pending(),
+    };
+  }
+  projects() {
+    return (this.db.prepare('SELECT * FROM team_projects ORDER BY name').all() as Row[]).map(
+      (r) => ({
+        id: String(r.id),
+        project: String(r.project),
+        name: String(r.name),
+        remote: String(r.remote),
+        role: String(r.role),
+        joined: Number(r.joined),
+      }),
+    );
+  }
+  teamOf(project: string | null) {
+    return project
+      ? ((this.db.prepare('SELECT * FROM team_projects WHERE project = ?').get(project) as
+          | Row
+          | undefined) ?? null)
+      : null;
+  }
+  private async guard(work: () => Promise<void>) {
+    try {
+      await work();
+      this.state = 'ok';
+      this.error = null;
+    } catch (error) {
+      if (error instanceof TeamError && error.status === 401) this.state = 'signed-out';
+      else if (error instanceof TeamError && error.status === 0) this.state = 'offline';
+      else this.state = 'error';
+      this.error = errorMessage(error);
+      throw error;
+    }
+  }
+  private async tick() {
+    if (!this.api) return;
+    const { count, next } = this.pending();
+    if (count && next !== null && next <= Date.now())
+      await this.push().catch((error: unknown) =>
+        this.options.log(`team: push failed: ${errorMessage(error)}`),
+      );
+    if (Date.now() - this.lastPull > 300_000) await this.sync().catch(() => {});
+  }
+  private async listen(signal: AbortSignal) {
+    let wait = 1000;
+    while (!signal.aborted && this.api) {
+      try {
+        await this.api.events((event, data) => {
+          wait = 1000;
+          if (event === 'nudge') void this.pullSoon();
+          if (event === 'member') void this.sync().catch(() => {});
+          if (event === 'live') this.options.emit('team.live', data);
+        }, signal);
+      } catch {
+        if (signal.aborted) return;
+      }
+      await new Promise((r) => setTimeout(r, wait).unref?.());
+      wait = Math.min(60_000, wait * 2);
+      if (!signal.aborted) await this.sync().catch(() => {});
+    }
+  }
+  pullSoon() {
+    return this.guard(() => this.pull()).catch(() => {});
+  }
+
+  /** Your team projects from the server; projects you left or were removed from are cleaned up. */
+  async refresh() {
+    const me = await this.api!.get<{
+      projects: TeamProjectInfo[];
+      user: { id: string; name: string };
+    }>('me');
+    this.upsertUsers({ [me.user.id]: me.user.name });
+    transaction(this.db, () => {
+      for (const p of me.projects) this.addProject(p);
+      const keep = new Set(me.projects.map((p) => p.id));
+      for (const p of this.projects()) if (!keep.has(p.id)) this.removeProject(p.id);
+    });
+    // Teammates' names, also for those who have not shared anything yet (projects of one skip this).
+    for (const p of me.projects.filter((project) => project.members > 1)) {
+      const info = await this.api!.get<{ members: { id: string; name: string }[] }>(
+        `projects/${p.id}`,
+      );
+      this.upsertUsers(Object.fromEntries(info.members.map((m) => [m.id, m.name])));
+    }
+  }
+  addProject(p: TeamProjectInfo) {
+    this.db
+      .prepare(
+        `INSERT INTO team_projects(id, project, name, remote, role, joined) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, role = excluded.role`,
+      )
+      .run(p.id, localProjectId(p.remote), p.name, p.remote, p.role, Date.now());
+  }
+  /** After leaving or removal: teammates' notes go, your own stay here as personal notes. */
+  private removeProject(team: string) {
+    const row = this.db.prepare('SELECT project FROM team_projects WHERE id = ?').get(team) as
+      | Row
+      | undefined;
+    if (!row) return;
+    const batch = newBatch('team-leave');
+    for (const r of this.db
+      .prepare('SELECT uid FROM items WHERE project = ? AND author IS NOT NULL')
+      .all(String(row.project)) as Row[])
+      this.items.applyRemote(String(r.uid), null, batch);
+    this.db.prepare("UPDATE items SET share = 'local' WHERE project = ?").run(String(row.project));
+    for (const table of ['team_records', 'team_outbox'])
+      this.db.prepare(`DELETE FROM ${table} WHERE team = ?`).run(team);
+    this.db.prepare('DELETE FROM team_projects WHERE id = ?').run(team);
+    this.options.emit('memory.changed', { op: 'team' });
+  }
+  private upsertUsers(users: Record<string, string>) {
+    const statement = this.db.prepare(
+      'INSERT INTO team_users(id, name) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name',
+    );
+    for (const [id, name] of Object.entries(users)) statement.run(id, name);
+  }
+
+  // Outgoing: every change to a note in a team project is queued, then sent after a short delay.
+  private changed(before: MemoryItem | null, after: MemoryItem | null) {
+    const item = after ?? before;
+    if (!item?.uid || item.kind !== 'project') return;
+    const team = this.teamOf(item.project);
+    if (!team) return;
+    // Notes from before you joined stay put until `mypi team share`; new ones are shared by default.
+    if (!item.author && item.share === 'local' && item.created < Number(team.joined) - 60_000)
+      return;
+    const fresh = !before && !item.author;
+    if (fresh && after)
+      this.db
+        .prepare("UPDATE items SET share = 'pending' WHERE id = ? AND share = 'local'")
+        .run(after.id);
+    this.queue(
+      'note',
+      item.uid,
+      String(team.id),
+      fresh ? this.options.publishMinutes() * 60_000 : 2000,
+    );
+  }
+  queue(kind: string, uid: string, team: string, delay: number) {
+    const shadow = this.db
+      .prepare('SELECT data FROM team_records WHERE kind = ? AND uid = ? AND deleted = 0')
+      .get(kind, uid) as Row | undefined;
+    this.db
+      .prepare(
+        `INSERT INTO team_outbox(kind, uid, team, op, base, due) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(kind, uid) DO UPDATE SET due = max(team_outbox.due, excluded.due)`,
+      )
+      .run(
+        kind,
+        uid,
+        team,
+        opId(),
+        (shadow?.data as string | undefined) ?? null,
+        Date.now() + delay,
+      );
+  }
+  /** Automation found a teammate's note outdated: leave a suggestion instead of changing it. */
+  private suggest(item: MemoryItem, patch: Record<string, unknown>, cause: string) {
+    const team = this.teamOf(item.project);
+    if (!team || !item.uid) return;
+    const text =
+      patch.status === 'retired'
+        ? `MyPi thinks this note is out of date (${cause}).`
+        : patch.text
+          ? `MyPi suggests: ${String(patch.text)}`
+          : `MyPi suggests a change (${cause}).`;
+    this.comment(String(team.id), `note:${item.uid}`, text, { suggestion: { ...patch, cause } });
+  }
+  /** Tell you when a teammate comments on your note or run. */
+  /** @internal */
+  commented(r: TeamRecord) {
+    const on = String(r.data.on ?? '');
+    const note = on.startsWith('note:')
+      ? (this.db.prepare('SELECT author FROM items WHERE uid = ?').get(on.slice(5)) as
+          | Row
+          | undefined)
+      : undefined;
+    if (!(note && note.author == null) && !on.startsWith(`run:${this.me}:`)) return;
+    const who = this.db.prepare('SELECT name FROM team_users WHERE id = ?').get(r.author) as
+      | Row
+      | undefined;
+    const message = `${String(who?.name ?? 'A teammate')} commented on your ${note ? 'note' : 'research run'}: ${String(r.data.text).slice(0, 200)}`;
+    this.options.emit('notify', { message });
+    this.options.emit('team.comment', { message, on });
+  }
+  /** Write a record of your own (comment, vote, run) here and queue it for the server. */
+  put(kind: 'comment' | 'vote' | 'run', uid: string, team: string, data: Record<string, unknown>) {
+    this.db
+      .prepare(
+        `INSERT INTO team_records(kind, uid, team, author, updated_by, version, data, seq, created, updated)
+         VALUES (?, ?, ?, ?, ?, 0, ?, 0, ?, ?)
+         ON CONFLICT(kind, uid) DO UPDATE SET data = excluded.data, deleted = 0, updated = excluded.updated`,
+      )
+      .run(
+        kind,
+        uid,
+        team,
+        this.me,
+        this.me,
+        JSON.stringify({ ...data, local: true }),
+        Date.now(),
+        Date.now(),
+      );
+    this.queue(kind, uid, team, kind === 'vote' ? 2000 : 0);
+    return uid;
+  }
+  /** A comment (or suggestion) on a note or run. */
+  comment(team: string, on: string, text: string, extra: Record<string, unknown> = {}) {
+    return this.put('comment', `c_${opId()}`, team, { on, text, ...extra });
+  }
+  /** Your vote on a team note (+1 useful, -1 not useful, 0 none). */
+  vote(item: MemoryItem, value: number) {
+    const team = this.teamOf(item.project);
+    if (!team || !item.uid) return;
+    this.put('vote', `${item.uid}:${this.me}`, String(team.id), { note: item.uid, value });
+    this.countVotes(item.uid);
+  }
+  /** @internal */
+  countVotes(note: string) {
+    const sum = this.db
+      .prepare(
+        "SELECT coalesce(sum(json_extract(data, '$.value')), 0) AS n FROM team_records WHERE kind = 'vote' AND deleted = 0 AND json_extract(data, '$.note') = ?",
+      )
+      .get(note) as Row;
+    this.db.prepare('UPDATE items SET votes = ? WHERE uid = ?').run(Number(sum.n), note);
+  }
+  /** Send one change now (for choices made on the Team page). */
+  async send(op: Omit<PushOp, 'opId'>) {
+    const [result] = (
+      await this.api!.post<{ results: PushResult[] }>('push', { ops: [{ ...op, opId: opId() }] })
+    ).results;
+    if (result?.record) this.saveRecord(result.record);
+    if (!result?.ok) throw new Error(result?.error ?? 'The team server refused the change.');
+    this.options.emit('team.changed', {});
+  }
+  record(kind: string, uid: string) {
+    const row = this.db
+      .prepare('SELECT * FROM team_records WHERE kind = ? AND uid = ?')
+      .get(kind, uid) as Row | undefined;
+    return row
+      ? ({ ...row, data: JSON.parse(String(row.data)) } as Row & { data: Record<string, unknown> })
+      : undefined;
+  }
+  private live(kind: string, uid: string) {
+    return !!this.db
+      .prepare(
+        'SELECT 1 FROM team_records WHERE kind = ? AND uid = ? AND deleted = 0 AND version > 0',
+      )
+      .get(kind, uid);
+  }
+  /** The op to send for one queued record; null: nothing to send; undefined: wait a moment. */
+  private buildOp(row: Row): PushOp | null | undefined {
+    const kind = String(row.kind) as PushOp['kind'];
+    const uid = String(row.uid);
+    const shadow = this.db
+      .prepare('SELECT * FROM team_records WHERE kind = ? AND uid = ?')
+      .get(kind, uid) as Row | undefined;
+    const base = { opId: String(row.op), kind, uid, project: String(row.team) };
+    const old = shadow ? (JSON.parse(String(shadow.data)) as Record<string, unknown>) : null;
+    const live = shadow && !shadow.deleted && Number(shadow.version) > 0;
+    if (kind !== 'note') {
+      // Local comments, votes and runs: send the whole record (the server keeps the author).
+      if (!shadow) return live ? { ...base, deleted: true } : null;
+      const { local: _local, ...data } = old!;
+      return shadow.deleted ? (live ? { ...base, deleted: true } : null) : { ...base, patch: data };
+    }
+    const found = this.db.prepare('SELECT id FROM items WHERE uid = ?').get(uid) as Row | undefined;
+    const item = found ? this.items.get(Number(found.id)) : undefined;
+    const mine = !item?.author || item.author === this.me;
+    if (!item)
+      return live && String(shadow!.author) === this.me ? { ...base, deleted: true } : null;
+    const decision = shareCheck(item, true, this.names());
+    if (!item.author && item.share !== decision.share)
+      this.db.prepare('UPDATE items SET share = ? WHERE id = ?').run(decision.share, item.id);
+    if (decision.share !== 'shared') return live && mine ? { ...base, deleted: true } : null;
+    const superseding = item.supersededBy
+      ? ((
+          this.db.prepare('SELECT uid FROM items WHERE id = ?').get(item.supersededBy) as
+            | Row
+            | undefined
+        )?.uid ?? null)
+      : null;
+    // A correction travels with the note it replaces: send the new note first.
+    if (superseding && !this.live('note', String(superseding))) {
+      const waiting = this.db
+        .prepare("UPDATE team_outbox SET due = min(due, ?) WHERE kind = 'note' AND uid = ?")
+        .run(Date.now(), String(superseding));
+      if (Number(waiting.changes)) return undefined;
+    }
+    const data: Record<string, unknown> = item.author
+      ? { status: item.status, supersededBy: superseding, ...(item.held ? {} : { held: false }) }
+      : {
+          text: decision.text,
+          type: item.type,
+          status: item.status,
+          supersededBy: superseding,
+          source: sourceKind(item.source),
+          learned: item.created,
+        };
+    const patch: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(data))
+      if (!live || !same(value, old?.[key])) patch[key] = value;
+    if (!live && !item.author) for (const key of NOTE_FIELDS) patch[key] ??= data[key];
+    if (live && item.author && patch.held === false && !old?.held) delete patch.held;
+    // Where a note came from never changes; a note that arrived from your other computer has no
+    // local source to compare.
+    if (live) delete patch.source;
+    if (!Object.keys(patch).length) return null;
+    const from = row.base ? (JSON.parse(String(row.base)) as Record<string, unknown>) : old;
+    const before =
+      live && from ? Object.fromEntries(Object.keys(patch).map((k) => [k, from[k] ?? null])) : null;
+    return { ...base, patch, before };
+  }
+  /** Send queued changes that are due. */
+  async push() {
+    if (this.pushing) return this.pushing;
+    this.pushing = (async () => {
+      const ops: PushOp[] = [];
+      const due = () =>
+        this.db
+          .prepare('SELECT * FROM team_outbox WHERE due <= ? ORDER BY due LIMIT 200')
+          .all(Date.now()) as Row[];
+      for (const row of [...due(), ...due()]) {
+        if (ops.some((o) => o.kind === row.kind && o.uid === row.uid)) continue;
+        const op = this.buildOp(row);
+        const key = [row.kind as string, row.uid as string] as const;
+        if (op) ops.push(op);
+        else if (op === null)
+          this.db.prepare('DELETE FROM team_outbox WHERE kind = ? AND uid = ?').run(...key);
+      }
+      if (!ops.length) return;
+      let results: PushResult[];
+      try {
+        results = (await this.api!.post<{ results: PushResult[] }>('push', { ops })).results;
+      } catch (error) {
+        for (const op of ops)
+          this.db
+            .prepare(
+              'UPDATE team_outbox SET attempts = attempts + 1, due = ? + min(3600000, 2000 * (1 << min(attempts, 10))), error = ? WHERE kind = ? AND uid = ?',
+            )
+            .run(Date.now(), errorMessage(error), op.kind, op.uid);
+        throw error;
+      }
+      transaction(this.db, () => {
+        for (const [i, result] of results.entries()) {
+          const op = ops[i]!;
+          this.db
+            .prepare('DELETE FROM team_outbox WHERE kind = ? AND uid = ?')
+            .run(op.kind, op.uid);
+          if (result.record) this.saveRecord(result.record);
+          if (!result.ok) {
+            this.options.log(`team: ${op.kind} ${op.uid} not shared: ${result.error}`);
+            if (op.kind === 'note' && /secret/.test(result.error ?? ''))
+              this.db
+                .prepare("UPDATE items SET share = 'blocked' WHERE uid = ? AND author IS NULL")
+                .run(op.uid);
+            continue;
+          }
+          if (op.kind === 'note')
+            this.db
+              .prepare(
+                "UPDATE items SET share = CASE WHEN ? THEN 'private' ELSE 'shared' END WHERE uid = ? AND author IS NULL AND share IN ('pending','shared','local')",
+              )
+              .run(Number(!!op.deleted), op.uid);
+          // A change made while this was on its way goes out in the next round.
+          const again = this.buildOp({
+            kind: op.kind,
+            uid: op.uid,
+            team: op.project,
+            op: opId(),
+            base: null,
+          });
+          if (again && op.kind === 'note') this.queue(op.kind, op.uid, op.project, 2000);
+        }
+      });
+      this.options.emit('team.changed', {});
+    })().finally(() => (this.pushing = null));
+    return this.pushing;
+  }
+
+  // Incoming: records newer than each project's cursor, applied in order.
+  async pull() {
+    if (this.pulling) return this.pulling;
+    this.pulling = (async () => {
+      for (let page = 0; page < 50; page++) {
+        const since = this.projects()
+          .map(
+            (p) =>
+              `${p.id}:${String((this.db.prepare('SELECT cursor FROM team_projects WHERE id = ?').get(p.id) as Row).cursor)}`,
+          )
+          .join(',');
+        const result = await this.api!.get<{
+          records: TeamRecord[];
+          cursors: Record<string, number>;
+          more: boolean;
+          removed: string[];
+          users: Record<string, string>;
+          projects: TeamProjectInfo[];
+        }>(`pull?since=${encodeURIComponent(since)}`);
+        let notes = 0;
+        transaction(this.db, () => {
+          this.upsertUsers(result.users);
+          for (const p of result.projects) if (p) this.addProject(p);
+          const batch = newBatch('team');
+          for (const record of result.records) notes += this.apply(record, batch);
+          for (const [team, cursor] of Object.entries(result.cursors))
+            this.db
+              .prepare('UPDATE team_projects SET cursor = max(cursor, ?) WHERE id = ?')
+              .run(cursor, team);
+          for (const team of result.removed) this.removeProject(team);
+        });
+        if (notes) this.options.emit('memory.changed', { op: 'team', count: notes });
+        if (result.records.length) this.options.emit('team.changed', {});
+        if (!result.more) break;
+      }
+      this.lastPull = Date.now();
+    })().finally(() => (this.pulling = null));
+    return this.pulling;
+  }
+  /** @internal */
+  saveRecord(r: TeamRecord) {
+    this.db
+      .prepare(
+        `INSERT INTO team_records(kind, uid, team, author, updated_by, version, deleted, data, seq, created, updated)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(kind, uid) DO UPDATE SET author = excluded.author, updated_by = excluded.updated_by,
+           version = excluded.version, deleted = excluded.deleted, data = excluded.data, seq = excluded.seq,
+           updated = excluded.updated WHERE excluded.version >= team_records.version`,
+      )
+      .run(
+        r.kind,
+        r.uid,
+        r.project,
+        r.author,
+        r.updatedBy,
+        r.version,
+        Number(r.deleted),
+        JSON.stringify(r.data),
+        r.seq,
+        r.created,
+        r.updated,
+      );
+  }
+  /** Apply one record from the server; returns 1 when a note changed here. */
+  private apply(r: TeamRecord, batch: string): number {
+    return applyRecord(this, r, batch);
+  }
+}

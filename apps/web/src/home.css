@@ -1,0 +1,56 @@
+.home {
+  max-width: 64rem;
+}
+.home .summary p:first-child {
+  font-size: 1.05rem;
+  margin-top: 0;
+}
+.quick-ask {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1rem 0 1.5rem;
+}
+.quick-ask input {
+  flex: 1;
+}
+.run-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.8rem;
+}
+.run-card p {
+  margin: 0;
+}
+.metric-line .badge {
+  margin-left: 0.4rem;
+}
+.spark polyline {
+  fill: none;
+  stroke: var(--lime);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.home h2 a {
+  font-weight: normal;
+  margin-left: 0.5rem;
+}
+.home :is(.summary, .get-started) {
+  margin: 0.8rem 0 1.2rem;
+}
+.get-started h2 {
+  margin: 0;
+}
+.get-started ol {
+  list-style: none;
+  padding: 0;
+  margin: 0.4rem 0 0;
+}
+.get-started li {
+  margin: 0.35rem 0;
+}
+.get-started li.done {
+  color: var(--chalk-dim);
+}
+.get-started li.done strong {
+  font-weight: normal;
+}

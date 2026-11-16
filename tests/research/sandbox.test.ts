@@ -1,0 +1,173 @@
+import { expect, test } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readlinkSync, realpathSync } from 'node:fs';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import {
+  addDetachedWorktree,
+  bwrapArgs,
+  bwrapAvailable,
+  runIsolated,
+  toolchainDirs,
+  type SandboxConfig,
+} from '@mypi/research';
+import { tempDir } from '../helpers/tmp.js';
+
+test('toolchain detection skips private directories', async () => {
+  const dir = await tempDir();
+  try {
+    const home = join(dir.path, 'home');
+    for (const sub of ['anaconda3/bin', '.local/bin', '.local/share/mypi', '.ssh'])
+      await mkdir(join(home, sub), { recursive: true });
+    const found = toolchainDirs(
+      home,
+      `${home}/anaconda3/bin:${home}/.local/bin:/usr/bin:${home}/.ssh`,
+      [join(home, '.ssh')],
+    );
+    expect(found).toContain(join(home, 'anaconda3'));
+    expect(found).toContain(join(home, '.local', 'bin'));
+    expect(found.some((p) => p.includes('.ssh') || p.includes('share'))).toBe(false);
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test.skipIf(!bwrapAvailable())(
+  'bubblewrap hides home secrets, protects read-only files and allows worktree writes',
+  async () => {
+    const dir = await tempDir();
+    const oldHome = process.env.HOME;
+    try {
+      const home = join(dir.path, 'home');
+      const worktree = join(home, 'project');
+      await mkdir(join(home, '.ssh'), { recursive: true });
+      await writeFile(join(home, '.ssh', 'id_test'), 'PRIVATE');
+      await mkdir(worktree, { recursive: true });
+      await writeFile(join(worktree, 'metric.js'), 'frozen');
+      process.env.HOME = home;
+      const config: SandboxConfig = {
+        isolation: 'bwrap',
+        worktree,
+        readOnly: [join(worktree, 'metric.js')],
+        data: [],
+        network: false,
+        cache: join(dir.path, 'cache'),
+        protect: [],
+      };
+      const secret = await runIsolated(
+        config,
+        `cat ${join(home, '.ssh', 'id_test')} 2>&1; echo exit=$?`,
+      );
+      expect(secret.stdout).not.toContain('PRIVATE');
+      expect(secret.stdout).toContain('exit=1');
+      const ro = await runIsolated(config, '{ echo hack >> metric.js; } 2>&1; echo exit=$?');
+      expect(ro.stdout).toMatch(/Read-only file system/);
+      const rw = await runIsolated(config, 'echo ok > out.txt && cat out.txt && pwd');
+      expect(rw.stdout).toContain('ok');
+      expect(rw.stdout).toContain(worktree);
+      const net = await runIsolated(config, 'cat /proc/net/dev | wc -l');
+      expect(Number(net.stdout.trim())).toBeLessThanOrEqual(3);
+    } finally {
+      process.env.HOME = oldHome;
+      await dir.cleanup();
+    }
+  },
+);
+
+test('new copies get the installed packages and top-level links of the checkout, nothing else ignored', async () => {
+  const dir = await tempDir();
+  try {
+    const repo = join(dir.path, 'repo');
+    const files: Record<string, string> = {
+      '.gitignore': 'node_modules/\ndist/\ntool\n',
+      'pkg/index.js': 'x\n',
+      'node_modules/a/index.js': 'a\n',
+      'pkg/node_modules/b/index.js': 'b\n',
+      'dist/out.js': 'built\n',
+    };
+    for (const [name, text] of Object.entries(files)) {
+      await mkdir(dirname(join(repo, name)), { recursive: true });
+      await writeFile(join(repo, name), text);
+    }
+    await mkdir(join(dir.path, 'toolchain'), { recursive: true });
+    await symlink(join(dir.path, 'toolchain'), join(repo, 'tool'));
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: repo });
+    git('init', '-q');
+    git('add', '-A');
+    git('commit', '-qm', 'init');
+    const lane = join(dir.path, 'lane');
+    await addDetachedWorktree(repo, lane, 'HEAD');
+    expect(existsSync(join(lane, 'pkg', 'index.js'))).toBe(true);
+    expect(existsSync(join(lane, 'node_modules', 'a', 'index.js'))).toBe(true);
+    expect(existsSync(join(lane, 'pkg', 'node_modules', 'b', 'index.js'))).toBe(true);
+    expect(readlinkSync(join(lane, 'tool'))).toBe(join(dir.path, 'toolchain'));
+    expect(existsSync(join(lane, 'dist'))).toBe(false);
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test.skipIf(!bwrapAvailable())(
+  'a linked toolchain and path folders work in the sandbox, with credentials hidden',
+  async () => {
+    const dir = await tempDir();
+    const oldHome = process.env.HOME;
+    try {
+      const home = join(dir.path, 'home');
+      const worktree = join(home, 'project');
+      const tool = join(dir.path, 'toolchain');
+      await mkdir(join(tool, 'bin'), { recursive: true });
+      await mkdir(join(tool, 'docker-config'), { recursive: true });
+      await writeFile(join(tool, 'docker-config', 'token'), 'SECRET');
+      await writeFile(join(tool, '.npmrc'), '//registry/:_authToken=SECRET\n');
+      await writeFile(join(tool, 'bin', 'hello'), '#!/bin/sh\necho hello-from-tool\n', {
+        mode: 0o755,
+      });
+      await mkdir(worktree, { recursive: true });
+      await symlink(tool, join(worktree, '.tooling'));
+      process.env.HOME = home;
+      const config: SandboxConfig = {
+        isolation: 'bwrap',
+        worktree,
+        readOnly: [],
+        data: [],
+        path: ['.tooling/bin'],
+        network: false,
+        cache: join(dir.path, 'cache'),
+        protect: [],
+      };
+      const out = await runIsolated(
+        config,
+        'hello; cat .tooling/docker-config/token .tooling/.npmrc 2>&1; echo exit=$?',
+      );
+      expect(out.stdout).toContain('hello-from-tool');
+      expect(out.stdout).not.toContain('SECRET');
+    } finally {
+      process.env.HOME = oldHome;
+      await dir.cleanup();
+    }
+  },
+);
+
+const resolv = existsSync('/etc/resolv.conf') ? realpathSync('/etc/resolv.conf') : '/etc/none';
+test.skipIf(resolv.startsWith('/etc/'))('names resolve when the network is on', async () => {
+  const dir = await tempDir();
+  try {
+    const config: SandboxConfig = {
+      isolation: 'bwrap',
+      worktree: dir.path,
+      readOnly: [],
+      data: [],
+      network: true,
+      cache: join(dir.path, 'cache'),
+      protect: [],
+    };
+    expect(bwrapArgs(config, join(dir.path, 'home'))).toContain(dirname(resolv));
+    expect(bwrapArgs({ ...config, network: false }, join(dir.path, 'home'))).not.toContain(
+      dirname(resolv),
+    );
+  } finally {
+    await dir.cleanup();
+  }
+});

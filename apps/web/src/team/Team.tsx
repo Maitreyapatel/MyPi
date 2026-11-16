@@ -1,0 +1,445 @@
+import { toast } from '../ui/Toast.js';
+import { useCallback, useEffect, useState } from 'react';
+import type { MemoryItem } from '@mypi/shared';
+import { api } from '../api.js';
+import { onEvent } from '../store.js';
+import { ago, fmt } from '../util.js';
+
+interface Member {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+interface Activity {
+  seq: number;
+  at: number;
+  action: string;
+  actor: string | null;
+  detail: { name?: string } | null;
+}
+interface Project {
+  id: string;
+  name: string;
+  remote: string;
+  role: string;
+  notes: number;
+  members: Member[];
+  activity: Activity[];
+  start: { conventions: Note[]; commands: Note[]; decisions: Note[] };
+}
+interface Comment {
+  uid: string;
+  on: string;
+  text: string;
+  by: string;
+  at: number;
+  note?: MemoryItem;
+}
+interface Note {
+  id: number;
+  text: string;
+  authorName?: string | null;
+}
+interface RunRow {
+  uid: string;
+  by: string;
+  name: string;
+  goal: string;
+  state: string;
+  metric: string | null;
+  baseline: number | null;
+  best: number | null;
+  verdict: string | null;
+}
+interface View {
+  live: {
+    uid: string;
+    by: string;
+    project: string;
+    card: {
+      name: string;
+      state: string;
+      metric: string | null;
+      best: number | null;
+      baseline: number | null;
+      experiments: number;
+    };
+  }[];
+  runs: RunRow[];
+  status: {
+    state: string;
+    error: string | null;
+    server: string | null;
+    team: string | null;
+    user: { name: string; email: string } | null;
+    pending: { count: number; next: number | null };
+  };
+  needs: {
+    held: MemoryItem[];
+    conflicts: { uid: string; field: string; current?: string; other?: string; by: string }[];
+    suggestions: Comment[];
+    comments: Comment[];
+  } | null;
+  projects: Project[];
+}
+const ACTIONS: Record<string, string> = {
+  'note.create': 'shared a note',
+  'note.update': 'changed a note',
+  'note.delete': 'removed a note',
+  'note.restore': 'brought back a note',
+  'comment.create': 'commented',
+  'run.create': 'shared a research result',
+  'run.update': 'updated a research result',
+  'member.join': 'joined',
+  'member.leave': 'left',
+  'member.remove': 'removed',
+  'member.role': 'changed a role',
+  'invite.join': 'made an invite link',
+  'invite.cancel': 'cancelled an invite',
+  'project.create': 'started the project',
+};
+const STATE: Record<string, string> = {
+  ok: 'in sync',
+  offline: "can't reach the server; changes wait",
+  'signed-out': 'signed out — run mypi team login',
+  error: 'sync problem',
+};
+
+export function TeamPage() {
+  const [view, setView] = useState<View | null>(null);
+  const [links, setLinks] = useState<Record<string, string>>({});
+  const [who, setWho] = useState('');
+  const [experts, setExperts] = useState<
+    { name: string; notes: number; runs: number; examples: string[] }[] | null
+  >(null);
+  const load = useCallback(() => void api<View>('team/view').then(setView, () => {}), []);
+  useEffect(() => {
+    load();
+    return onEvent((e) => {
+      if (e.type === 'team.changed' || e.type === 'memory.changed' || e.type === 'team.live')
+        load();
+    });
+  }, [load]);
+  const run = async (route: string, body: object, message: string) => {
+    try {
+      await api(route, body);
+      toast(message);
+      load();
+    } catch (error) {
+      toast((error as Error).message);
+    }
+  };
+  if (!view) return <p className="muted">Loading…</p>;
+  const { status, needs } = view;
+  if (!status.server)
+    return (
+      <section className="team">
+        <h1>Team</h1>
+        <p>
+          Share what your coding agents learn about a project with your team. Notes about you never
+          leave this computer.
+        </p>
+        <ol className="steps">
+          <li>A teammate sends you an invite link.</li>
+          <li>
+            You run <code>mypi team join LINK</code>, then <code>mypi team share</code> in a
+            repository.
+          </li>
+        </ol>
+      </section>
+    );
+  const waiting = needs
+    ? needs.held.length + needs.conflicts.length + needs.suggestions.length + needs.comments.length
+    : 0;
+  return (
+    <section className="team">
+      <h1>{status.team}</h1>
+      <p className="muted small">
+        {status.server} · signed in as {status.user?.name} · {STATE[status.state] ?? status.state}
+        {status.pending.count ? ` · ${status.pending.count} waiting to go out` : ''}
+      </p>
+      {needs && waiting > 0 && (
+        <>
+          <h2>Needs you</h2>
+          <ul className="cards">
+            {needs.held.map((n) => (
+              <li key={n.id} className="card">
+                <span className="small muted">
+                  From {n.authorName ?? 'a teammate'}, learned from research or the web · waiting
+                  for a teammate's OK
+                </span>
+                <p>{n.text}</p>
+                <div className="row actions">
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      void run('memory/ok', { id: n.id }, 'Recalled for everyone now.')
+                    }
+                  >
+                    OK — recall it
+                  </button>
+                  <button
+                    onClick={() =>
+                      void run('memory/wrong', { id: n.id }, 'Marked wrong for the team.')
+                    }
+                  >
+                    Wrong
+                  </button>
+                </div>
+              </li>
+            ))}
+            {needs.conflicts.map((c) => (
+              <li key={c.uid} className="card">
+                <span className="small muted">
+                  {c.by} changed this note at the same time as you
+                  {c.field === 'supersededBy' ? ' (two replacements)' : ''}
+                </span>
+                <p>
+                  <strong>Now:</strong> {c.current ?? '—'}
+                </p>
+                <p>
+                  <strong>Theirs:</strong> {c.other ?? '—'}
+                </p>
+                <div className="row actions">
+                  <button
+                    onClick={() =>
+                      void run('team/conflict', { uid: c.uid, choice: 'keep' }, 'Kept.')
+                    }
+                  >
+                    Keep now
+                  </button>
+                  <button
+                    onClick={() =>
+                      void run('team/conflict', { uid: c.uid, choice: 'other' }, 'Switched.')
+                    }
+                  >
+                    Use theirs
+                  </button>
+                  {c.field === 'text' && (
+                    <button
+                      onClick={() =>
+                        void run('team/conflict', { uid: c.uid, choice: 'both' }, 'Kept both.')
+                      }
+                    >
+                      Keep both
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+            {[...needs.suggestions, ...needs.comments].map((c) => (
+              <li key={c.uid} className="card">
+                <span className="small muted">
+                  {c.by} · {ago(c.at)} · on{' '}
+                  {c.note ? `your note #${c.note.id}` : 'your research run'}
+                </span>
+                {c.note && <p className="muted">{c.note.text}</p>}
+                <p>{c.text}</p>
+                <div className="row actions">
+                  {c.on.startsWith('run:') && (
+                    <button
+                      className="primary"
+                      onClick={() =>
+                        void run(
+                          'team/direction',
+                          { uid: c.uid },
+                          'Sent to the run as a direction.',
+                        )
+                      }
+                    >
+                      Use as direction
+                    </button>
+                  )}
+                  {needs.suggestions.includes(c) && (
+                    <button
+                      className="primary"
+                      onClick={() =>
+                        void run('team/suggestion', { uid: c.uid, apply: true }, 'Applied.')
+                      }
+                    >
+                      Apply
+                    </button>
+                  )}
+                  <button onClick={() => void run('team/dismiss', { uid: c.uid }, 'Dismissed.')}>
+                    Dismiss
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {view.live.length > 0 && (
+        <>
+          <h2>Running now</h2>
+          <ul className="cards">
+            {view.live.map((c) => (
+              <li key={c.uid} className="card">
+                <strong>{c.card.name}</strong>
+                <span className="small muted">
+                  {c.by} · {c.card.state} · {c.card.experiments} experiments
+                  {c.card.metric
+                    ? ` · ${c.card.metric} ${fmt(c.card.baseline)} → ${fmt(c.card.best)}`
+                    : ''}
+                </span>
+                {c.by !== 'You' && (
+                  <form
+                    className="row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const input = e.currentTarget.elements.namedItem('text') as HTMLInputElement;
+                      const text = input.value;
+                      input.value = '';
+                      void run(
+                        'team/comment',
+                        { on: `run:${c.uid}`, team: c.project, text },
+                        `Sent to ${c.by}.`,
+                      );
+                    }}
+                  >
+                    <input
+                      name="text"
+                      className="grow"
+                      placeholder="Suggest something to try"
+                      aria-label="Comment"
+                    />
+                    <button>Comment</button>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {view.runs.length > 0 && (
+        <>
+          <h2>Research results</h2>
+          <ul className="cards">
+            {view.runs.map((r) => (
+              <li key={r.uid}>
+                <a className="card" href={`#/team/run/${encodeURIComponent(r.uid)}`}>
+                  <strong>{r.name}</strong>
+                  <span className="small muted">
+                    {r.by} · {r.state}
+                    {r.metric ? ` · ${r.metric} ${fmt(r.baseline)} → ${fmt(r.best)}` : ''}
+                    {r.verdict ? ` · ${r.verdict}` : ''}
+                  </span>
+                  <span className="small">{r.goal}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h2>Who knows about…</h2>
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void api<typeof experts>('team/experts', { query: who }).then(setExperts, (err: Error) =>
+            toast(err.message),
+          );
+        }}
+      >
+        <input
+          className="grow"
+          value={who}
+          onChange={(e) => setWho(e.target.value)}
+          placeholder="deploys, the billing service, flaky tests…"
+          aria-label="Topic"
+        />
+        <button disabled={!who.trim()}>Find</button>
+      </form>
+      {experts && (
+        <ul className="team-activity small">
+          {experts.length ? (
+            experts.map((x) => (
+              <li key={x.name}>
+                <strong>{x.name}</strong>: {x.notes} notes{x.runs ? `, ${x.runs} runs` : ''} —{' '}
+                {x.examples[0]}
+              </li>
+            ))
+          ) : (
+            <li>Nobody's notes mention that yet.</li>
+          )}
+        </ul>
+      )}
+      <h2>Shared projects</h2>
+      {!view.projects.length && (
+        <p className="muted">
+          No shared projects yet. In a repository, run <code>mypi team share</code>.
+        </p>
+      )}
+      <ul className="cards">
+        {view.projects.map((p) => (
+          <li key={p.id} className="card team-project">
+            <div className="row spread">
+              <strong>{p.name}</strong>
+              <span className="small muted">
+                {p.remote} · you are {p.role === 'owner' ? 'an owner' : 'a member'} · {p.notes}{' '}
+                notes
+              </span>
+            </div>
+            <p className="small">
+              {p.members.map((m) => `${m.name}${m.role === 'owner' ? ' (owner)' : ''}`).join(', ')}
+            </p>
+            {[...p.start.conventions, ...p.start.commands, ...p.start.decisions].length > 0 && (
+              <details>
+                <summary className="small">Start here: what the team agreed on</summary>
+                {(['conventions', 'commands', 'decisions'] as const).map((k) =>
+                  p.start[k].length ? (
+                    <div key={k}>
+                      <h3>{k[0]!.toUpperCase() + k.slice(1)}</h3>
+                      <ul className="small">
+                        {p.start[k].map((n) => (
+                          <li key={n.id}>
+                            {n.text}
+                            {n.authorName ? <span className="muted"> · {n.authorName}</span> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null,
+                )}
+              </details>
+            )}
+            {links[p.id] ? (
+              <p className="small">
+                Send this link (single use, 3 days): <code>{links[p.id]}</code>{' '}
+                <button onClick={() => void navigator.clipboard?.writeText(links[p.id]!)}>
+                  Copy
+                </button>
+              </p>
+            ) : (
+              <div className="row actions">
+                <button
+                  onClick={() =>
+                    void api<{ link: string }>('team/invite', { project: p.id }).then(
+                      (r) => setLinks((l) => ({ ...l, [p.id]: r.link })),
+                      (e: Error) => toast(e.message),
+                    )
+                  }
+                >
+                  Invite someone
+                </button>
+              </div>
+            )}
+            {p.activity.length > 0 && (
+              <ul className="team-activity small muted">
+                {p.activity.slice(0, 8).map((a) => (
+                  <li key={a.seq}>
+                    {a.actor ?? 'The server'} {ACTIONS[a.action] ?? a.action}
+                    {a.action === 'member.remove' && a.detail?.name
+                      ? ` ${a.detail.name}`
+                      : ''} · {ago(a.at)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

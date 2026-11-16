@@ -1,0 +1,101 @@
+# Contributing
+
+Thanks for helping with MyPi. Read [AGENTS.md](AGENTS.md) first: its rules apply to every change,
+whether a person or an agent writes it.
+
+## Set up
+
+You need Node 24.22 or newer (`.node-version` names the tested one), pnpm 10 and git. On Linux,
+install `bubblewrap` too, so the sandbox tests run.
+
+```sh
+pnpm install
+pnpm repo:setup          # once per clone: installs the git hooks
+pnpm check               # build, types, lint, format, tests, docs links, style
+bin/mypi-dev doctor      # run the CLI from the sources, no build needed
+```
+
+`pnpm check` takes a few minutes. Run it before you open a pull request and paste its summary.
+
+## Branches and pull requests
+
+- Work on a topic branch. The hooks block commits on `main`, secrets, files over 2 MiB and
+  whitespace errors. The pre-push hook runs `pnpm check`.
+- `main` only moves by merge commits: open a pull request, get a review, merge with `--no-ff`.
+- Say what changed, what you deleted and what you ran. A change in behaviour needs a run with a
+  real model once; say that you did it.
+- Update the docs with the code: `README.md`, `docs/user`, and a `CHANGELOG.md` entry of at most
+  two sentences.
+
+## Plain language
+
+Every sentence a user reads is short and plain: at most 25 words, saying what happened and what to
+do next. `pnpm check:style` checks the strings in the code for length and for a list of stiff
+words, and the user docs for the same words. It also keeps source files under 600 non-blank lines.
+Write docs the same way.
+
+## Where things live
+
+| Folder               | What it holds                                                                |
+| -------------------- | ---------------------------------------------------------------------------- |
+| `apps/mypi`          | The CLI, the launcher and the background service                             |
+| `apps/web`           | The dashboard (React), with the user docs bundled as Help                    |
+| `packages/shared`    | Paths, the socket client, types, the settings table                          |
+| `packages/memory`    | The database, notes, session readers, search, learning                       |
+| `packages/research`  | Specs, the sandbox, agents, the metric, the coordinator, the lead            |
+| `packages/assistant` | The chats in the dashboard and their tools                                   |
+| `packages/extension` | The extension Pi loads; it talks only to the background service              |
+| `packages/mcp`       | The prompt hook and the MCP server for Claude Code and Codex                 |
+| `packages/team`      | The team client: sign-in, the sharing guard, sync                            |
+| `packages/protocol`  | The contract with servers: wire types, limits, merge rules, scenario table   |
+| `tests`              | Unit and end-to-end tests; `tests/helpers` has the stand-in server and fakes |
+| `docs/user`          | The user guides; `commands.md` is generated                                  |
+
+The [architecture](docs/dev/architecture.md) page explains how the parts fit together.
+
+## Add a command
+
+1. Add one line to the table in `apps/mypi/src/commands/registry.ts`. Help, typo suggestions and
+   the docs come from it.
+2. Write the handler: `apps/mypi/src/index.ts` for a top-level command,
+   `apps/mypi/src/commands/memory.ts` or `research.ts` for those groups, `packages/team/src/cli.ts`
+   for `mypi team`.
+3. Run `pnpm docs:commands` to regenerate `docs/user/commands.md`. A test fails until you do. It
+   also checks that every `mypi …` command in the docs exists.
+
+## Add a setting
+
+Add one line to the table in `packages/shared/src/settings.ts`. `mypi settings`, the checks in the
+background service and the settings reference all read that table. Then run `pnpm docs:commands`.
+
+## Change the sync contract
+
+`packages/protocol` is the contract between this client and every server. Servers are separate
+products and cannot change in the same commit as the client.
+
+- A change there needs a version note in `CHANGELOG.md` that says what servers must do.
+- Raise `TEAM_API` in `packages/protocol/src/version.ts` when an older server or client could not
+  follow the change.
+- Add or update a row in the scenario table (`packages/protocol/src/scenarios.ts`) for every rule.
+- Keep the package free of dependencies.
+
+See [ADR 0001](docs/adr/0001-open-client-closed-platform.md).
+
+## Memory changes
+
+A change to search or learning needs a before and after: the synthetic eval in
+`tests/memory/recall.test.ts`, and `mypi memory eval` on your own notes.
+
+## Releases
+
+Tag `vX.Y.Z` on a clean tree. `pnpm release:pack` then names the archive
+`mypi-X.Y.Z-linux-x64.tar.gz` and puts `install.sh` next to it. `pnpm release:verify --archive FILE`
+checks it, and `pnpm release:next` installs a local build side by side as `mypi-next`.
+
+## Security
+
+Do not open a public issue for a security problem. See [SECURITY.md](SECURITY.md).
+
+## License
+
+MyPi is [MIT licensed](LICENSE). By contributing you agree that your work is released under it.

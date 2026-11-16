@@ -1,0 +1,105 @@
+import { join } from 'node:path';
+import { ChatService, chatScopes, pageOf } from '@mypi/assistant';
+import { bwrapAvailable } from '@mypi/research';
+import type { ChatScope } from '@mypi/shared';
+import { UserError } from '@mypi/shared';
+import { contextDefaultModel, parseModelRef, readSettings } from '../models.js';
+import { int, optStr, str } from './body.js';
+import type { DaemonContext } from './main.js';
+
+type ChatSettings = { chatModel?: string; researchModel?: string; chatDailyTurns?: number };
+const SCOPES: ChatScope[] = ['global', 'run', 'setup'];
+/** The only routes the assistant's tools may call (reads, steering, and proposals the owner applied). */
+const ALLOWED =
+  /^\/(home|research\/(specs|list|get|snapshot|report|note|note\/retire|plan|mode|agents|pause|resume|budget|stop|remove|start|launch)|team\/(runs|experts|digest))$/;
+/** Chats with the assistant: routes for the browser, sessions kept in the daemon. */
+export function chatPlugin(d: DaemonContext) {
+  const { memory, routes, events } = d;
+  const settings = () => memory.settings() as ChatSettings;
+  const call = async (route: string, body: Record<string, unknown>) => {
+    const handler = ALLOWED.test(route) ? routes.get(route) : undefined;
+    if (!handler) throw new UserError(`MyPi cannot do ${route} here.`);
+    return handler(body);
+  };
+  const service = new ChatService({
+    db: memory.db,
+    dir: join(d.context.dirs.state, 'chats'),
+    agentDir: d.context.dirs.agent,
+    model: () =>
+      parseModelRef(settings().chatModel) ??
+      parseModelRef(settings().researchModel) ??
+      contextDefaultModel(readSettings(d.context.dirs.agent)),
+    emit: (type, data) => events.emit(type, data),
+    memory: {
+      db: memory.db,
+      items: memory.items,
+      search: async (query, scope) =>
+        (
+          await memory.search(query, {
+            ...(scope && scope !== 'profile' ? { project: scope } : {}),
+            limit: 12,
+          })
+        ).items,
+      changed: () => events.emit('memory.changed', { op: 'assistant' }),
+    },
+    call,
+    dailyTurns: () => settings().chatDailyTurns ?? 200,
+    scope: (chat, env) => scopes(chat, env),
+  });
+  const scopes = chatScopes({
+    db: memory.db,
+    worktrees: d.context.dirs.worktrees,
+    isolation: () => (bwrapAvailable() ? 'bwrap' : 'worktree'),
+    protect: [d.context.vault, d.context.paths.config, d.context.paths.data, d.context.dirs.agent],
+    seen: (chat, seq) => service.seen(chat, seq),
+  });
+  d.addBusy(() => service.busy);
+  routes.set('/chat/list', (b) => ({
+    chats: service.list(
+      SCOPES.includes(b.scope as ChatScope) ? (b.scope as ChatScope) : undefined,
+      optStr(b, 'ref', 100),
+    ),
+  }));
+  routes.set('/chat/new', async (b) => {
+    const scope = SCOPES.includes(b.scope as ChatScope) ? (b.scope as ChatScope) : 'global';
+    if (scope === 'run') throw new UserError('Use chat/lead for a run.', undefined, 'BAD_REQUEST');
+    // A setup chat works in a repo the owner may use (the same check as the launch form).
+    const ref =
+      scope === 'setup'
+        ? ((await call('/research/specs', { repo: str(b, 'repo', 4096) })) as { repo: string }).repo
+        : null;
+    return { chat: service.create(scope, ref, scope === 'setup' ? 'New research' : 'New chat') };
+  });
+  /** The run's chat with its lead (one per run). */
+  routes.set('/chat/lead', async (b) => {
+    const { task } = (await call('/research/get', { task: str(b, 'task', 100) })) as {
+      task: { id: string; name: string };
+    };
+    return {
+      chat:
+        service.list('run', task.id)[0] ?? service.create('run', task.id, `Lead of ${task.name}`),
+    };
+  });
+  routes.set('/chat/get', (b) => service.detail(str(b, 'chat', 100)));
+  routes.set('/chat/send', (b) =>
+    service.send(str(b, 'chat', 100), str(b, 'text', 8000), pageOf(b.page)),
+  );
+  routes.set('/chat/stop', (b) => {
+    service.stop(str(b, 'chat', 100));
+    return { ok: true };
+  });
+  routes.set('/chat/undo', (b) =>
+    service.undo(str(b, 'chat', 100), {
+      ...(b.action !== undefined ? { action: int(b, 'action') } : {}),
+      ...(b.turn !== undefined ? { turn: int(b, 'turn') } : {}),
+    }),
+  );
+  routes.set('/chat/decide', (b) =>
+    service.decide(str(b, 'chat', 100), int(b, 'action'), b.apply === true),
+  );
+  routes.set('/chat/archive', (b) => {
+    service.archive(str(b, 'chat', 100));
+    return { ok: true };
+  });
+  return service;
+}

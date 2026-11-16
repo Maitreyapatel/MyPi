@@ -1,0 +1,277 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { counted, type Lane, type TaskRecord } from './store.js';
+import type { CoordinatorDeps } from './coordinator.js';
+import { errorMessage, type ConfirmationView } from '@mypi/shared';
+import { git, removeWorktree, resetTo } from './git.js';
+import { writeExploreReport, writeReport } from './journal.js';
+import { fmt, type RunContext } from './lane.js';
+import { measure } from './metric.js';
+import { confirm, confirmationPairs, incomplete } from './rigor.js';
+import { Measurements } from './measurements.js';
+import { itemTable } from './per-item.js';
+
+/**
+ * Before reporting, re-run the baseline and the best result alternately and test the difference,
+ * so the report says whether the gain is real or within noise. Builds re-run the acceptance check.
+ */
+async function confirmResult(id: string, deps: CoordinatorDeps, ctx: RunContext, lane: Lane) {
+  const { store } = deps;
+  const task = store.get(id)!;
+  const spec = task.spec!;
+  const cal = task.calibration;
+  if (!task.bestCommit || (spec.kind !== 'optimize' && spec.kind !== 'build')) return;
+  if (spec.kind === 'optimize' && (!cal || cal.commit === task.bestCommit)) return;
+  ctx.emit('research.focus', {});
+  store.update(id, {
+    focus: {
+      headline: 'Confirming the result',
+      narrative: 'Re-running the baseline and the best version alternately.',
+      next: [],
+      by: 'auto',
+      at: Date.now(),
+    },
+  });
+  const sandbox = ctx.sandbox(lane.path);
+  const once = { ...spec, metric: { ...spec.metric, repeat: 1 } };
+  const runMs = cal?.runMs ?? 60_000;
+  const n = confirmationPairs(task.maxHours ?? spec.budget.hours, runMs);
+  const run = async (commit: string) => {
+    await resetTo(lane.path, commit);
+    return measure(once, sandbox, ctx.signal, {
+      ...ctx.retry,
+      trusted: true,
+      ...(ctx.record ? { onRun: ctx.record('confirm', { commit }) } : {}),
+    });
+  };
+  if (spec.kind === 'build') {
+    let passed = 0;
+    for (let i = 0; i < 3; i++) if ((await run(task.bestCommit)).passed) passed++;
+    const confirmation: ConfirmationView = {
+      pairs: [],
+      effect: passed,
+      relative: null,
+      ci: [passed, passed],
+      verdict: passed === 3 ? 'confirmed' : 'not confirmed',
+      note: null,
+      line:
+        passed === 3
+          ? 'The acceptance command passed 3 of 3 times: confirmed.'
+          : `The acceptance command passed ${passed} of 3 times: flaky.`,
+    };
+    store.update(id, { confirmation });
+    ctx.emit('research.confirmed', { verdict: confirmation.verdict, line: confirmation.line });
+    return;
+  }
+  const result = await runPairs(ctx, lane, task, n, []);
+  store.update(id, { confirmation: result });
+  ctx.emit('research.confirmed', { verdict: result.verdict, line: result.line });
+}
+/**
+ * Measure baseline and best alternately for `n` more pairs, after `earlier` ones. A failed
+ * measurement (after one retry) stops early: the pairs so far are kept with the error.
+ */
+export async function runPairs(
+  ctx: Pick<RunContext, 'sandbox' | 'record' | 'retry' | 'signal'>,
+  lane: Lane,
+  task: TaskRecord,
+  n: number,
+  earlier: [number, number][],
+): Promise<ConfirmationView> {
+  const spec = task.spec!;
+  const cal = task.calibration!;
+  const best = task.bestCommit!;
+  const sandbox = ctx.sandbox(lane.path);
+  const once = { ...spec, metric: { ...spec.metric, repeat: 1 } };
+  const pairs = [...earlier];
+  const planned = earlier.length + n;
+  const margin = spec.metric.minImprovement.percent
+    ? (spec.metric.minImprovement.value / 100) * Math.abs(cal.mean)
+    : spec.metric.minImprovement.value;
+  for (let i = 0; i < n; i++) {
+    const order = (earlier.length + i) % 2 ? [best, cal.commit] : [cal.commit, best];
+    const results: Record<string, number> = {};
+    for (const commit of order) {
+      await resetTo(lane.path, commit);
+      const m = await measure(once, sandbox, ctx.signal, {
+        ...ctx.retry,
+        trusted: true,
+        ...(ctx.record ? { onRun: ctx.record('confirm', { commit }) } : {}),
+      });
+      if (!m.ok || m.mean === null)
+        return incomplete(
+          pairs,
+          planned,
+          `the metric failed: ${m.error ?? 'no value'}`,
+          spec.metric.direction,
+          margin,
+        );
+      results[commit] = m.mean;
+    }
+    pairs.push([results[cal.commit]!, results[best]!]);
+  }
+  return confirm(pairs, spec.metric.direction, margin);
+}
+/** Lessons, report and cleanup. Uses its own time budget, so it also runs after a stop. */
+export async function finish(
+  id: string,
+  deps: CoordinatorDeps,
+  ctx: RunContext,
+  lanes: Lane[],
+  stopped: boolean,
+): Promise<TaskRecord> {
+  const { store } = deps;
+  store.update(id, { state: 'finishing', agentsBusy: 0 });
+  ctx.emit('research.state', { state: 'finishing' });
+  if (!stopped && lanes[0])
+    await confirmResult(id, deps, ctx, lanes[0]).catch((error: unknown) => {
+      // Never lose the confirmation: keep what was measured and say what stopped it.
+      const task = store.get(id)!;
+      const spec = task.spec!;
+      if (spec.kind !== 'optimize' || !task.calibration) return;
+      const confirmation = incomplete(
+        task.confirmation?.pairs ?? [],
+        confirmationPairs(task.maxHours ?? spec.budget.hours, task.calibration.runMs),
+        `MyPi hit an error: ${errorMessage(error)}`,
+        spec.metric.direction,
+        0,
+      );
+      store.update(id, { confirmation });
+      ctx.emit('research.confirmed', { verdict: confirmation.verdict, line: confirmation.line });
+    });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3 * 60_000);
+  let task = store.get(id)!;
+  const experiments = store.experiments(id);
+  await deps.plan?.finish?.(ctx).catch(() => {});
+  const summary =
+    deps.summarize && experiments.some(counted)
+      ? await deps
+          .summarize(task, experiments, controller.signal, ctx.findings.list(id))
+          .catch(() => ({ lessons: [] as string[], next: [] as string[], synthesis: '' }))
+      : { lessons: [] as string[], next: [] as string[], synthesis: '' };
+  clearTimeout(timer);
+  // Kept so "Check again" can rewrite the report later without asking the model again.
+  await writeFile(
+    join(ctx.dir, 'summary.json'),
+    JSON.stringify({ lessons: summary.lessons, next: summary.next }),
+    { mode: 0o600 },
+  ).catch(() => {});
+  if (summary.lessons.length && deps.saveLessons)
+    await deps.saveLessons(task, summary.lessons).catch(() => {});
+  task = store.get(id)!;
+  const diffStat =
+    task.baseCommit && task.bestCommit && task.baseCommit !== task.bestCommit
+      ? await git(task.repo, 'diff', '--stat', task.baseCommit, task.bestCommit).catch(() => '')
+      : '';
+  const report =
+    task.spec?.kind === 'explore'
+      ? await writeExploreReport(
+          ctx.dir,
+          task,
+          experiments,
+          ctx.findings.list(id),
+          summary.synthesis ?? '',
+        )
+      : await writeReport(ctx.dir, task, experiments, {
+          diffStat,
+          items: task.spec?.metric.items
+            ? itemTable(new Measurements(deps.board.db).list(id), task, experiments)
+            : [],
+          lessons: summary.lessons,
+          nextIdeas: summary.next,
+          notes: deps.board
+            .notes(id)
+            .filter((n) => n.author === 'owner')
+            .map((n) => n.text),
+        });
+  for (const lane of lanes) await removeWorktree(task.repo, lane.path);
+  await git(task.repo, 'worktree', 'prune').catch(() => {});
+  const final = store.get(id)!;
+  const state = stopped || final.stopRequested ? 'stopped' : 'done';
+  const change =
+    final.baseline !== null && final.best !== null && final.baseline !== 0
+      ? ` (${(((final.best - final.baseline) / Math.abs(final.baseline)) * 100).toFixed(1)}%)`
+      : '';
+  store.update(id, {
+    focus: {
+      headline: `${state === 'done' ? 'Done' : 'Stopped'}: ${final.metricName ?? 'metric'} ${fmt(final.baseline)} → ${fmt(final.best)}${change}`,
+      narrative: `${final.kept} of ${experiments.filter(counted).length} experiments kept (${final.stopReason ?? state}). The result is on branch ${final.branch}.`,
+      next: summary.next.slice(0, 3),
+      by: 'auto',
+      at: Date.now(),
+    },
+  });
+  store.update(id, {
+    state,
+    ended: Date.now(),
+    lanes: [],
+    worktree: null,
+    agentsBusy: 0,
+    stopRequested: false,
+  });
+  ctx.emit('research.done', {
+    state,
+    report,
+    best: final.best,
+    baseline: final.baseline,
+    kept: final.kept,
+    experiments: experiments.filter(counted).length,
+  });
+  return store.get(id)!;
+}
+/**
+ * "Check again" on a finished run: measure more baseline/best pairs, add them to the earlier ones,
+ * rewrite the report, and put the run back in its finished state.
+ */
+export async function confirmAgain(
+  id: string,
+  deps: CoordinatorDeps,
+  ctx: Pick<RunContext, 'sandbox' | 'record' | 'retry' | 'signal' | 'emit' | 'dir'>,
+  lane: Lane,
+): Promise<TaskRecord> {
+  const { store } = deps;
+  const task = store.get(id)!;
+  const request = task.confirmRequest!;
+  try {
+    const earlier = task.confirmation?.pairs ?? [];
+    const result = await runPairs(ctx, lane, task, request.pairs, earlier);
+    store.update(id, { confirmation: result });
+    ctx.emit('research.confirmed', { verdict: result.verdict, line: result.line, again: true });
+    const after = store.get(id)!;
+    const experiments = store.experiments(id);
+    const summary = JSON.parse(
+      await readFile(join(ctx.dir, 'summary.json'), 'utf8').catch(() => '{}'),
+    ) as { lessons?: string[]; next?: string[] };
+    const diffStat =
+      after.baseCommit && after.bestCommit && after.baseCommit !== after.bestCommit
+        ? await git(after.repo, 'diff', '--stat', after.baseCommit, after.bestCommit).catch(
+            () => '',
+          )
+        : '';
+    await writeReport(ctx.dir, after, experiments, {
+      diffStat,
+      lessons: summary.lessons ?? [],
+      nextIdeas: summary.next ?? [],
+      items: after.spec?.metric.items
+        ? itemTable(new Measurements(deps.board.db).list(id), after, experiments)
+        : [],
+      notes: deps.board
+        .notes(id)
+        .filter((n) => n.author === 'owner')
+        .map((n) => n.text),
+    });
+  } finally {
+    await removeWorktree(task.repo, lane.path).catch(() => {});
+    await git(task.repo, 'worktree', 'prune').catch(() => {});
+    store.update(id, {
+      state: request.from,
+      confirmRequest: null,
+      lanes: [],
+      worktree: null,
+      agentsBusy: 0,
+    });
+    ctx.emit('research.state', { state: request.from });
+  }
+  return store.get(id)!;
+}

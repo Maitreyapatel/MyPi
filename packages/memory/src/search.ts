@@ -1,0 +1,323 @@
+import { ago, estimateTokens, truncate, type MemoryItem, type Episode } from '@mypi/shared';
+import type { Db, Row } from './db.js';
+import { getMeta } from './db.js';
+import { toItem } from './items.js';
+import { cosine, fromBlob, type Embedder } from './embeddings.js';
+
+export interface RetrievalParams {
+  k: number;
+  cosGate: number;
+  tau: number;
+  tauEpisode: number;
+  maxItems: number;
+  maxTokens: number;
+  recencyDays: number;
+}
+export const DEFAULT_RETRIEVAL: RetrievalParams = {
+  k: 10,
+  cosGate: 0.32,
+  tau: 0.22,
+  tauEpisode: 0.3,
+  maxItems: 6,
+  maxTokens: 800,
+  recencyDays: 120,
+};
+export function retrievalParams(db: Db): RetrievalParams {
+  return { ...DEFAULT_RETRIEVAL, ...(getMeta<Partial<RetrievalParams>>(db, 'retrieval') ?? {}) };
+}
+import { queryTerms } from './terms.js';
+const ftsQuery = (terms: string[]) => terms.map((t) => `"${t.replace(/"/g, '""')}"`).join(' OR ');
+const stemLike = (term: string) =>
+  term.slice(0, Math.max(3, Math.min(term.length, term.length - 2)));
+export const matchedTerms = (text: string, terms: string[]) => {
+  const lower = text.toLowerCase();
+  return terms.filter((t) => lower.includes(stemLike(t))).length;
+};
+
+/** Caches vectors per owner so recall doesn't re-read blobs on every prompt. */
+export class VectorIndex {
+  private cache = new Map<string, { version: number; vectors: Map<number, Float32Array> }>();
+  private version = 0;
+  constructor(private readonly db: Db) {}
+  invalidate() {
+    this.version++;
+  }
+  get(owner: 'item' | 'episode', model: string): Map<number, Float32Array> {
+    const key = `${owner}:${model}`;
+    const hit = this.cache.get(key);
+    if (hit && hit.version === this.version) return hit.vectors;
+    const vectors = new Map<number, Float32Array>();
+    for (const row of this.db
+      .prepare('SELECT id, vector FROM vectors WHERE owner = ? AND model = ?')
+      .all(owner, model) as Row[])
+      vectors.set(Number(row.id), fromBlob(row.vector as Uint8Array));
+    this.cache.set(key, { version: this.version, vectors });
+    return vectors;
+  }
+  put(owner: 'item' | 'episode', id: number, model: string, vector: ArrayLike<number>) {
+    this.db
+      .prepare('INSERT OR REPLACE INTO vectors(owner, id, model, vector) VALUES (?, ?, ?, ?)')
+      .run(owner, id, model, Buffer.from(Float32Array.from(vector).buffer));
+    this.invalidate();
+  }
+}
+export interface Scored {
+  item: MemoryItem;
+  score: number;
+  rel: number;
+  cos: number;
+  fts: boolean;
+  /** Words of the query found in the note. */
+  matched: number;
+}
+interface Candidate {
+  fts?: number;
+  vec?: number;
+  cos: number;
+  matched: number;
+}
+export interface RetrieveOptions {
+  project: string | null;
+  query: string;
+  exclude?: Set<number>;
+  embedder?: Embedder | undefined;
+  vectors?: VectorIndex | undefined;
+  params?: RetrievalParams;
+  now?: number;
+  /** Return every scored candidate (for eval/debug), not just those above the threshold. */
+  all?: boolean;
+  /** Explicit searches: one matching word is enough. */
+  loose?: boolean;
+  /** Search every project, not just this one and notes about you. */
+  everywhere?: boolean;
+}
+async function queryVector(embedder: Embedder | undefined, text: string) {
+  if (!embedder) return undefined;
+  try {
+    return await embedder.embed(text);
+  } catch {
+    return undefined;
+  }
+}
+/** Hybrid retrieval: BM25 + cosine fused by reciprocal rank, then recency/usefulness/confidence. */
+export async function retrieveItems(db: Db, options: RetrieveOptions): Promise<Scored[]> {
+  const params = options.params ?? retrievalParams(db);
+  const now = options.now ?? Date.now();
+  const terms = queryTerms(options.query);
+  const candidates = new Map<number, Candidate>();
+  const scope = `i.status IN ('active','pinned') AND i.held = 0 AND i.hidden = 0 AND (? OR i.kind = 'profile' OR i.project IS ?)`;
+  const where = [Number(!!options.everywhere), options.project];
+  if (terms.length) {
+    const rows = db
+      .prepare(
+        `SELECT i.id, i.text FROM items_fts f JOIN items i ON i.id = f.rowid
+         WHERE items_fts MATCH ? AND ${scope} ORDER BY bm25(items_fts) LIMIT 40`,
+      )
+      .all(ftsQuery(terms), ...where) as Row[];
+    rows.forEach((row, rank) =>
+      candidates.set(Number(row.id), {
+        fts: rank,
+        cos: 0,
+        matched: matchedTerms(String(row.text), terms),
+      }),
+    );
+  }
+  const qv = await queryVector(options.embedder, options.query);
+  if (qv && options.vectors && options.embedder) {
+    const vectors = options.vectors.get('item', options.embedder.key);
+    const allowed = new Set(
+      (db.prepare(`SELECT i.id FROM items i WHERE ${scope}`).all(...where) as Row[]).map((r) =>
+        Number(r.id),
+      ),
+    );
+    const sims: [number, number][] = [];
+    for (const [id, vector] of vectors) if (allowed.has(id)) sims.push([id, cosine(qv, vector)]);
+    sims.sort((a, b) => b[1] - a[1]);
+    sims.slice(0, 40).forEach(([id, cos], rank) => {
+      const c = candidates.get(id) ?? { cos: 0, matched: 0 };
+      c.vec = rank;
+      c.cos = cos;
+      candidates.set(id, c);
+    });
+  }
+  if (!candidates.size) return [];
+  const rrfMax = 2 / (params.k + 1);
+  const ids = [...candidates.keys()];
+  const rows = db
+    .prepare(
+      `SELECT i.*, coalesce(p.label, p.name) AS project_name, u.name AS author_name FROM items i LEFT JOIN projects p ON p.id = i.project
+       LEFT JOIN team_users u ON u.id = i.author WHERE i.id IN (${ids.map(() => '?').join(',')})`,
+    )
+    .all(...ids) as Row[];
+  const scored: Scored[] = [];
+  for (const row of rows) {
+    const item = toItem(row);
+    if (options.exclude?.has(item.id)) continue;
+    const c = candidates.get(item.id)!;
+    const fts = c.fts !== undefined;
+    const gate =
+      c.cos >= params.cosGate ||
+      (fts && c.matched >= (options.loose ? 1 : Math.min(2, terms.length)));
+    if (!gate && !options.all) continue;
+    const rel =
+      ((c.fts !== undefined ? 1 / (params.k + c.fts + 1) : 0) +
+        (c.vec !== undefined ? 1 / (params.k + c.vec + 1) : 0)) /
+      (qv && options.vectors ? rrfMax : rrfMax / 2);
+    const pinned = item.status === 'pinned';
+    const days = (now - Math.max(item.updated, item.lastUsed ?? 0)) / 86_400_000;
+    const recency = pinned ? 1 : 0.6 + 0.4 * Math.exp(-days / params.recencyDays);
+    // Your own project notes first, then teammates' (slightly lower), then notes about you.
+    const scope = item.kind === 'project' ? (item.author ? 0.95 : 1) : 0.9;
+    const useful = Math.min(
+      1.4,
+      Math.max(
+        0.4,
+        0.8 +
+          (0.4 * (item.useCount + 1)) / (item.injected + 2) +
+          0.15 * item.helpful +
+          0.1 * Math.max(-3, Math.min(3, item.votes ?? 0)) -
+          0.3 * item.unhelpful,
+      ),
+    );
+    const conf = 0.5 + 0.5 * item.confidence;
+    // How much of the request the note actually covers (lexically or semantically).
+    const coverage = Math.max(
+      terms.length ? Math.min(1, c.matched / Math.min(3, terms.length)) : 0,
+      Math.min(1, c.cos / 0.6),
+    );
+    const score =
+      Math.min(1, rel) *
+      (0.5 + 0.5 * coverage) *
+      recency *
+      scope *
+      useful *
+      conf *
+      (pinned ? 1.3 : 1);
+    if (score >= params.tau || options.all)
+      scored.push({ item, score, rel, cos: c.cos, fts, matched: c.matched });
+  }
+  return scored.sort((a, b) => b.score - a.score);
+}
+export function toEpisode(row: Row): Episode {
+  return {
+    id: Number(row.id),
+    project: (row.project as string | null) ?? null,
+    session: String(row.session),
+    source: row.source as Episode['source'],
+    started: row.started == null ? null : Number(row.started),
+    ended: row.ended == null ? null : Number(row.ended),
+    goal: (row.goal as string | null) ?? null,
+    summary: String(row.summary),
+    decisions: JSON.parse(String(row.decisions)) as string[],
+    openThreads: JSON.parse(String(row.open_threads)) as string[],
+    nextStep: (row.next_step as string | null) ?? null,
+  };
+}
+/** Best matching earlier session for this project, if it clears the episode threshold. */
+export async function retrieveEpisode(
+  db: Db,
+  options: RetrieveOptions & { excludeSession?: string },
+) {
+  const params = options.params ?? retrievalParams(db);
+  const terms = queryTerms(options.query);
+  if (!terms.length || !options.project) return undefined;
+  const rows = db
+    .prepare(
+      `SELECT e.* FROM episodes_fts f JOIN episodes e ON e.id = f.rowid
+       WHERE episodes_fts MATCH ? AND e.project = ? AND e.session != ? ORDER BY bm25(episodes_fts) LIMIT 5`,
+    )
+    .all(ftsQuery(terms), options.project, options.excludeSession ?? '') as Row[];
+  const now = options.now ?? Date.now();
+  for (const [rank, row] of rows.entries()) {
+    const episode = toEpisode(row);
+    if (!episodeMatches(episode, terms)) continue;
+    const text = `${episode.goal ?? ''} ${episode.summary} ${episode.nextStep ?? ''}`;
+    const matched = matchedTerms(text, terms);
+    const score =
+      (1 / (rank + 1)) *
+      Math.min(1, matched / Math.min(3, terms.length)) *
+      episodeRecency(episode, now);
+    if (score >= params.tauEpisode && !options.exclude?.has(-episode.id)) return episode;
+  }
+  return undefined;
+}
+/** Sessions fade: half the weight after two weeks, never below 0.4. */
+export const episodeRecency = (episode: Episode, now: number) =>
+  0.4 +
+  0.6 * 0.5 ** (Math.max(0, now - (episode.ended ?? episode.started ?? now)) / (14 * 86_400_000));
+/**
+ * A session is about the prompt when enough of the prompt's words appear in it: two, or three for
+ * a long prompt (a couple of common words like "run" and "tests" match almost any session).
+ */
+export const episodeMatches = (episode: Episode, terms: string[]) =>
+  matchedTerms(`${episode.goal ?? ''} ${episode.summary} ${episode.nextStep ?? ''}`, terms) >=
+  Math.min(terms.length, Math.max(2, Math.min(3, Math.ceil(terms.length / 3))));
+export function latestEpisode(
+  db: Db,
+  project: string | null,
+  excludeSession = '',
+): Episode | undefined {
+  if (!project) return undefined;
+  const row = db
+    .prepare(
+      'SELECT * FROM episodes WHERE project = ? AND session != ? ORDER BY coalesce(ended, started, id) DESC LIMIT 1',
+    )
+    .get(project, excludeSession) as Row | undefined;
+  return row ? toEpisode(row) : undefined;
+}
+export interface ArchiveHit {
+  session: string;
+  entry: string;
+  role: string;
+  at: number;
+  snippet: string;
+  /** The agent the session ran in: pi, claude-code or codex. */
+  agent: string;
+}
+/** Raw transcript search (tool use only; never injected automatically). */
+export function searchArchive(db: Db, query: string, limit = 8): ArchiveHit[] {
+  const terms = queryTerms(query);
+  if (!terms.length) return [];
+  return (
+    db
+      .prepare(
+        `SELECT a.session, a.entry, a.role, a.at, snippet(archive_fts, 0, '«', '»', '…', 24) AS snippet,
+           coalesce(s.agent, 'pi') AS agent
+         FROM archive_fts JOIN archive a ON a.id = archive_fts.rowid LEFT JOIN sessions s ON s.id = a.session
+         WHERE archive_fts MATCH ? ORDER BY bm25(archive_fts) LIMIT ?`,
+      )
+      .all(ftsQuery(terms), limit) as Row[]
+  ).map((r) => ({
+    session: String(r.session),
+    entry: String(r.entry),
+    role: String(r.role),
+    at: Number(r.at),
+    snippet: String(r.snippet),
+    agent: String(r.agent),
+  }));
+}
+export const itemLine = (item: MemoryItem, now = Date.now()) =>
+  `[m:${item.id}] ${item.type} · ${ago(item.updated, now)}${item.author ? ` · from ${item.authorName ?? 'a teammate'}` : ''} — ${item.text}`;
+/** One line for a session; `next` adds its planned next step (only the latest, recent one). */
+export const episodeLine = (episode: Episode, now = Date.now(), next = true) =>
+  `[e:${episode.id}] earlier session · ${ago(episode.ended ?? episode.started, now)} — ${truncate(
+    [
+      episode.goal && `Goal: ${episode.goal}.`,
+      next && episode.nextStep && `Next: ${episode.nextStep}`,
+      !episode.goal && !(next && episode.nextStep) && episode.summary,
+    ]
+      .filter(Boolean)
+      .join(' '),
+    400,
+  )}`;
+export function fitTokens<T>(entries: T[], render: (entry: T) => string, budget: number): T[] {
+  const kept: T[] = [];
+  let used = 0;
+  for (const entry of entries) {
+    const cost = estimateTokens(render(entry)) + 2;
+    if (used + cost > budget) continue;
+    kept.push(entry);
+    used += cost;
+  }
+  return kept;
+}

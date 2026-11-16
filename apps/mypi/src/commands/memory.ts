@@ -1,0 +1,382 @@
+import { helpText, requireKnown, unknown } from './registry.js';
+import { settingsCommand } from './basics.js';
+import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import {
+  buildGolden,
+  evaluate,
+  evaluateRecall,
+  installEmbeddingModel,
+  loadGolden,
+  LocalEmbedder,
+  Memory,
+  type GoldenCase,
+  type RecallCase,
+  retrieveItems,
+  verifyEmbeddingModel,
+} from '@mypi/memory';
+import {
+  agentNote,
+  ago,
+  estimateTokens,
+  UserError,
+  type JournalEntry,
+  type MemoryItem,
+} from '@mypi/shared';
+import type { Contexts, ResolvedContext } from '../context.js';
+import { call } from '../daemon/client.js';
+import { contextLlm } from '../models.js';
+import {
+  confirm,
+  emit,
+  flag,
+  itemDetail,
+  itemRow,
+  out,
+  parseFlags,
+  type Flags,
+} from '../output.js';
+import { COMMAND } from '../version.js';
+
+const parseId = (value: string | undefined) => {
+  const id = Number(String(value ?? '').replace(/^#|^m:|^\[m:|\]$/g, ''));
+  if (!Number.isInteger(id) || id <= 0)
+    throw new UserError('Give a memory number, like 42 or m:42.');
+  return id;
+};
+const textArg = (flags: Flags) => flags.positionals.join(' ').trim();
+
+export async function remember(contexts: Contexts, args: string[]) {
+  const flags = parseFlags(args, ['global', 'project', 'json']);
+  const context = await contexts.require();
+  const text = textArg(flags);
+  if (!text) throw new UserError(`Usage: ${COMMAND} remember "what to remember"`);
+  const kind = flags.values.has('global')
+    ? 'profile'
+    : flags.values.has('project')
+      ? 'project'
+      : undefined;
+  const item = await call<MemoryItem>(context, '/memory/save', {
+    text,
+    cwd: process.cwd(),
+    ...(kind ? { kind } : {}),
+    ...(flag(flags, 'type') ? { type: flag(flags, 'type') } : {}),
+  });
+  emit(
+    flags,
+    item,
+    () =>
+      `Saved #${item.id} (${item.type}, about ${item.kind === 'profile' ? 'you' : (item.projectName ?? 'this project')}). Undo with \`${COMMAND} memory undo\`.`,
+  );
+}
+export async function recall(contexts: Contexts, args: string[]) {
+  const flags = parseFlags(args, ['all', 'json']);
+  const context = await contexts.require();
+  const query = textArg(flags);
+  if (!query) throw new UserError(`Usage: ${COMMAND} recall "words"`);
+  const result = await call<{
+    items: MemoryItem[];
+    archive: { session: string; role: string; at: number; snippet: string; agent?: string }[];
+  }>(context, '/memory/search', {
+    query,
+    cwd: process.cwd(),
+    archive: flags.values.has('all'),
+  });
+  emit(flags, result, () => {
+    const lines = result.items.map(itemRow);
+    if (result.archive.length)
+      lines.push(
+        '',
+        'From past conversations:',
+        ...result.archive.map(
+          (h) => `  ${ago(h.at)} (${h.role}${agentNote(h.agent)}): ${h.snippet}`,
+        ),
+      );
+    return lines.length ? lines : `Nothing in memory matches "${query}".`;
+  });
+}
+function journalRow(entry: JournalEntry) {
+  const text = entry.after?.text ?? entry.before?.text ?? '';
+  return `    ${entry.op.padEnd(9)} #${String(entry.item).padEnd(5)} ${entry.undone ? '(undone) ' : ''}${text.slice(0, 70)}`;
+}
+/** Changes grouped by batch, each with the short id `memory undo ID` takes. */
+function journalLines(entries: JournalEntry[]) {
+  const batches = new Map<string, JournalEntry[]>();
+  for (const e of entries) batches.set(e.batch, [...(batches.get(e.batch) ?? []), e]);
+  return [...batches].flatMap(([batch, list]) => [
+    `${batch.slice(-8)}  ${ago(list[0]!.at)} · ${list[0]!.cause}${list.every((e) => e.undone) ? ' (undone)' : `  →  ${COMMAND} memory undo ${batch.slice(-8)}`}`,
+    ...list.map(journalRow),
+  ]);
+}
+/** Messages that need nothing from memory; any note recalled for them is noise. */
+const OFF_TOPIC = [
+  'thanks, that worked',
+  'write a haiku about autumn leaves',
+  'what time zone is Tokyo in?',
+];
+/** The test prompts through the whole recall path, as a session's first message (changes nothing). */
+async function fullRecallEval(memory: Memory, cases: GoldenCase[]) {
+  const ask = (prompt: string, project: string | null, first: boolean) =>
+    memory.recall(
+      { session: 'eval', cwd: memory.options.vault, prompt, first },
+      { project: project ?? 'none', dryRun: true },
+    );
+  const projectOf = new Map<RecallCase, string | null>();
+  for (const c of cases)
+    projectOf.set(
+      { name: c.query, prompt: c.query, first: true, expected: c.expected.map((id) => `m:${id}`) },
+      c.project,
+    );
+  const report = await evaluateRecall('full recall', [...projectOf.keys()], async (c) => {
+    const r = await ask(c.prompt, projectOf.get(c) ?? null, true);
+    return { refs: r.lines.map((l) => l.ref), tokens: r.tokens };
+  });
+  const projects = [...new Set(cases.map((c) => c.project).filter((p) => p !== null))];
+  let offTopic = 0;
+  for (const project of projects)
+    for (const prompt of OFF_TOPIC)
+      if ((await ask(prompt, project, false)).lines.length) offTopic++;
+  return { report, offTopic, offTopicCases: projects.length * OFF_TOPIC.length };
+}
+async function runEval(context: ResolvedContext, flags: Flags) {
+  const golden = join(context.vault, 'eval', 'golden.jsonl');
+  const models = join(context.paths.data, 'models');
+  let embedder: LocalEmbedder | undefined;
+  try {
+    await verifyEmbeddingModel(models);
+    embedder = new LocalEmbedder(models);
+  } catch {
+    embedder = undefined;
+  }
+  const memory = Memory.open({ vault: context.vault, sessions: context.dirs.sessions, embedder });
+  try {
+    if (flags.values.has('build') || !existsSync(golden)) {
+      const llm = await contextLlm(context.dirs.agent);
+      if (!llm)
+        throw new UserError('Building the test set needs a model login.', 'Run mypi, then /login.');
+      out(`Writing test prompts for your notes with ${llm.label}…`);
+      const cases = await buildGolden(memory.db, memory.items, llm, golden, {
+        maxCalls: Number(flag(flags, 'calls') ?? 4),
+      });
+      out(`Saved ${cases.length} test prompts to ${golden} (private; never committed).`);
+    }
+    const cases = await loadGolden(golden, memory.db);
+    const v5 = await evaluate('MyPi', cases, async (c) => {
+      const scored = await retrieveItems(memory.db, {
+        project: c.project,
+        query: c.query,
+        embedder,
+        vectors: memory.vectors,
+      });
+      const ids = scored.slice(0, 6).map((s) => s.item.id);
+      return {
+        ids,
+        tokens: scored.slice(0, 6).reduce((n, s) => n + estimateTokens(s.item.text) + 12, 0),
+      };
+    });
+    const reports = [v5];
+    const full = flags.values.has('full') ? await fullRecallEval(memory, cases) : null;
+    emit(flags, full ? { reports, full } : reports, () => [
+      `${cases.length} test prompts from your own notes:`,
+      ...reports.map(
+        (r) =>
+          `  ${r.name.padEnd(16)} found the right note in top 5: ${(r.recallAt5 * 100).toFixed(0)}% · MRR ${r.mrr.toFixed(2)} · tokens mean ${r.meanTokens.toFixed(0)}, p95 ${r.p95Tokens}`,
+      ),
+      ...(full
+        ? [
+            `As a first message (brief, notes and sessions together):`,
+            `  found the right note: ${(full.report.found * 100).toFixed(0)}% · ${full.report.meanLines.toFixed(1)} notes, ${full.report.meanTokens.toFixed(0)} tokens on average (p95 ${full.report.p95Tokens})`,
+            `  off-topic messages that still got notes: ${full.offTopic} of ${full.offTopicCases}`,
+          ]
+        : []),
+    ]);
+  } finally {
+    await embedder?.close();
+    memory.close();
+  }
+}
+export async function memoryCommand(contexts: Contexts, args: string[]) {
+  const [sub = 'list', ...rest] = args;
+  const flags = parseFlags(rest, ['all', 'everywhere', 'purge', 'json', 'yes', 'build', 'full']);
+  if (sub === 'help' || sub === '--help') return out(helpText('memory'));
+  requireKnown('memory', sub);
+  if (sub === 'install-search') {
+    const dir = join(contexts.paths.data, 'models');
+    out('Downloading the local search model (about 90 MB, once)…');
+    await installEmbeddingModel(dir);
+    const running = await contexts.current().catch(() => null);
+    if (running) await call(running, '/memory/search-model/load', {}, 60_000).catch(() => {});
+    return out('Installed. Recall now matches by meaning as well as by words.');
+  }
+  const context = await contexts.require();
+  const cwd = process.cwd();
+  switch (sub) {
+    case 'organize':
+    case 'map': {
+      type View = {
+        scope: string;
+        name: string;
+        notes: number;
+        summary: { text: string }[];
+        topics: { name: string; count: number }[];
+      };
+      let map = await call<{ profile: View; projects: View[] }>(context, '/memory/map');
+      if (sub === 'organize' || flags.values.has('organize')) {
+        for (const scope of [map.profile, ...map.projects]
+          .filter((s) => s.notes >= 6)
+          .map((s) => s.scope)) {
+          const r = await call<{ mode: string; reason?: string; topics: number }>(
+            context,
+            '/memory/curate',
+            { scope, full: true },
+            180_000,
+          );
+          out(`${scope}: ${r.mode === 'skip' ? `skipped (${r.reason})` : `${r.topics} topics`}`);
+        }
+        map = await call<{ profile: View; projects: View[] }>(context, '/memory/map');
+      }
+      const show = (v: View) => [
+        `${v.name} · ${v.notes} notes`,
+        ...v.summary.map((b) => `  • ${b.text}`),
+        ...v.topics.map((t) => `  ${t.name} (${t.count})`),
+      ];
+      return out(
+        [map.profile, ...map.projects]
+          .filter((v) => v.notes)
+          .flatMap(show)
+          .join('\n') || 'No notes yet.',
+      );
+    }
+    case 'list': {
+      const items = await call<MemoryItem[]>(context, '/memory/list', {
+        cwd,
+        all: flags.values.has('all'),
+        everywhere: flags.values.has('everywhere'),
+      });
+      return emit(flags, items, () =>
+        items.length
+          ? items.map(itemRow)
+          : `No notes yet. Save one with \`${COMMAND} remember "…"\`, or just work in mypi.`,
+      );
+    }
+    case 'show': {
+      const item = await call<MemoryItem>(context, '/memory/get', {
+        id: parseId(flags.positionals[0]),
+      });
+      return emit(flags, item, () => itemDetail(item));
+    }
+    case 'edit': {
+      const id = parseId(flags.positionals[0]);
+      const text = flags.positionals.slice(1).join(' ').trim();
+      if (!text) throw new UserError(`Usage: ${COMMAND} memory edit N "corrected text"`);
+      const item = await call<MemoryItem>(context, '/memory/edit', { id, text });
+      return emit(flags, item, () => `Replaced #${id} with #${item.id}: ${item.text}`);
+    }
+    case 'forget': {
+      const id = parseId(flags.positionals[0]);
+      const item = await call<MemoryItem>(context, '/memory/get', { id });
+      if (
+        !(await confirm(
+          `Forget #${id} "${item.text.slice(0, 60)}"?`,
+          flags.values.has('yes') || flags.json,
+        ))
+      )
+        return out('Kept.');
+      await call(context, '/memory/forget', { id, purge: flags.values.has('purge') });
+      return emit(
+        flags,
+        { ok: true },
+        () =>
+          `Forgot #${id}.${flags.values.has('purge') ? '' : ` Undo with \`${COMMAND} memory undo\`.`}`,
+      );
+    }
+    case 'private':
+    case 'share':
+    case 'wrong':
+    case 'ok': {
+      const item = await call<MemoryItem>(context, `/memory/${sub}`, {
+        id: parseId(flags.positionals[0]),
+      });
+      const done = {
+        private: 'stays on this computer',
+        share: 'will be shared with your team',
+        wrong: 'is marked wrong (undo with memory undo)',
+        ok: 'is now recalled for everyone',
+      }[sub];
+      return emit(flags, item, () => `#${item.id} ${done}.`);
+    }
+    case 'pin':
+    case 'unpin': {
+      const item = await call<MemoryItem>(context, '/memory/pin', {
+        id: parseId(flags.positionals[0]),
+        pinned: sub === 'pin',
+      });
+      return emit(flags, item, () => `${sub === 'pin' ? 'Pinned' : 'Unpinned'} #${item.id}.`);
+    }
+    case 'undo': {
+      const id = flag(flags, 'batch') ?? flags.positionals[0];
+      const result = await call<{ batch: string; changes: number }>(context, '/memory/undo', {
+        ...(id ? { batch: id } : {}),
+      });
+      return emit(
+        flags,
+        result,
+        () => `Undid ${result.changes} change${result.changes === 1 ? '' : 's'} (${result.batch}).`,
+      );
+    }
+    case 'journal': {
+      const entries = await call<JournalEntry[]>(context, '/memory/journal', {
+        limit: Number(flag(flags, 'limit') ?? 30),
+      });
+      return emit(flags, entries, () =>
+        entries.length ? journalLines(entries) : 'No memory changes yet.',
+      );
+    }
+    case 'pause':
+    case 'resume': {
+      await call(context, '/memory/settings', { patch: { extraction: sub === 'resume' } });
+      return out(
+        sub === 'pause'
+          ? `Learning is paused everywhere (recall still works). \`${COMMAND} memory resume\` turns it back on; /memory pause in Pi pauses one session.`
+          : 'Learning is on again.',
+      );
+    }
+    case 'learn': {
+      const results = await call<unknown[]>(
+        context,
+        '/memory/extract',
+        { ...(flag(flags, 'session') ? { session: flag(flags, 'session') } : {}) },
+        180_000,
+      );
+      return emit(flags, results, () =>
+        results.map((r) => {
+          if (!r) return 'Nothing new to learn from that session.';
+          const x = r as { added: number; updated: number; retired: number; skipped: number };
+          return `Learned: ${x.added} new, ${x.updated} updated, ${x.retired} retired, ${x.skipped} skipped.`;
+        }),
+      );
+    }
+    case 'tidy': {
+      const result = await call<{
+        batch: string;
+        kept: number;
+        rewritten: number;
+        merged: number;
+        retired: number;
+        calls: number;
+      }>(context, '/memory/tidy', { maxCalls: Number(flag(flags, 'calls') ?? 10) }, 600_000);
+      return emit(
+        flags,
+        result,
+        () =>
+          `Tidied with ${result.calls} model calls: ${result.rewritten} rewritten, ${result.merged} merged, ${result.retired} retired. Undo: \`${COMMAND} memory undo --batch ${result.batch}\``,
+      );
+    }
+    case 'eval':
+      return runEval(context, flags);
+    case 'settings':
+      return settingsCommand(contexts, rest);
+    default:
+      throw unknown('memory', sub);
+  }
+}

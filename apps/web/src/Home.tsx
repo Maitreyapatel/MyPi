@@ -1,0 +1,236 @@
+import { useEffect, useState } from 'react';
+import type { GetStarted, HomeRun, HomeView } from '@mypi/shared';
+import { api } from './api.js';
+import { onEvent } from './store.js';
+import { ago, fmt, pct } from './util.js';
+
+const KEY = 'mypi.lastHome';
+const lastVisit = () => {
+  try {
+    return Number(localStorage.getItem(KEY)) || Date.now() - 86_400_000;
+  } catch {
+    return Date.now() - 86_400_000;
+  }
+};
+/** Best value after each experiment: a small line, lower or higher is better per the run. */
+function Spark({ values }: { values: number[] }) {
+  if (values.length < 2) return null;
+  const w = 140;
+  const h = 34;
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const y = (v: number) => h - 3 - ((v - lo) / (hi - lo || 1)) * (h - 6);
+  const points = values.map((v, i) => `${(i / (values.length - 1)) * w},${y(v)}`).join(' ');
+  return (
+    <svg className="spark" viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
+      <polyline points={points} />
+    </svg>
+  );
+}
+function RunCard({ run }: { run: HomeRun }) {
+  return (
+    <a className="card run-card" href={`#/research/${run.id}`}>
+      <div className="row spread">
+        <strong>{run.name}</strong>
+        <span className={`badge state ${run.state}`}>{run.state}</span>
+      </div>
+      {run.kind === 'optimize' ? (
+        <p className="metric-line">
+          {run.metricName ?? 'metric'} {fmt(run.baseline)} → <strong>{fmt(run.best)}</strong>{' '}
+          <span className="muted">{pct(run.baseline, run.best)}</span>
+          {run.verdict && (
+            <span className={`badge verdict ${run.verdict.replace(' ', '-')}`}>{run.verdict}</span>
+          )}
+        </p>
+      ) : (
+        <p className="metric-line">{run.kept} results</p>
+      )}
+      <Spark values={run.spark} />
+      <p className="small muted">
+        {run.experiments}/{run.maxExperiments ?? '?'} experiments · {run.kept} kept
+        {run.openQuestions ? ` · ${run.openQuestions} waiting for you` : ''}
+      </p>
+      {run.focus && <p className="small clamp">{run.focus}</p>}
+    </a>
+  );
+}
+/** Text with `code` spans. */
+const withCode = (text: string) =>
+  text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
+/** Get started: the first steps, ticked off as MyPi sees them done. */
+function Checklist({ start, onHide }: { start: GetStarted; onHide: () => void }) {
+  const left = start.steps.filter((s) => !s.done).length;
+  return (
+    <section className="card get-started" aria-label="Get started">
+      <div className="row spread">
+        <h2>Get started</h2>
+        <button className="link small" onClick={onHide}>
+          Hide
+        </button>
+      </div>
+      <p className="muted small">
+        {left} of {start.steps.length} steps left. They tick off on their own.
+      </p>
+      <ol>
+        {start.steps.map((s) => (
+          <li key={s.id} className={s.done ? 'done' : ''}>
+            <span aria-hidden="true">{s.done ? '✓' : '○'}</span> <strong>{s.label}</strong>
+            {!s.done && (
+              <span className="small">
+                {' '}
+                · {withCode(s.how)} {s.href && <a href={s.href}>Open</a>}
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+/** Home: what changed since you were last here, and a quick way to ask. */
+/** The weekly team digest, and a pointer to the starter pack for new members. */
+function TeamDigest() {
+  const [digest, setDigest] = useState<{ text: string | null; newMember: boolean } | null>(null);
+  useEffect(() => void api<typeof digest>('team/digest').then(setDigest, () => {}), []);
+  if (!digest?.text) return null;
+  return (
+    <div className="summary card">
+      <p>{digest.text}</p>
+      <p className="muted small">
+        {digest.newMember ? 'New here? Open Team → Start here for what your team agreed on. ' : ''}
+        <a href="#/team">Team</a>
+      </p>
+    </div>
+  );
+}
+export function HomePage() {
+  const [view, setView] = useState<HomeView | null>(null);
+  const [since] = useState(lastVisit);
+  const [ask, setAsk] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const load = () =>
+      api<HomeView>('home', { since }).then(setView, (e: Error) => setError(e.message));
+    void load();
+    const off = onEvent((e) => {
+      if (e.type === 'research.done' || e.type === 'research.kept' || e.type === 'mypi.summary')
+        void load();
+    });
+    return () => {
+      off();
+      try {
+        localStorage.setItem(KEY, String(Date.now()));
+      } catch {
+        /* private window */
+      }
+    };
+  }, [since]);
+  if (!view)
+    return error ? <p className="notice error">{error}</p> : <p className="muted">Loading…</p>;
+  const m = view.memory;
+  return (
+    <section className="home">
+      {view.start && !view.start.dismissed && view.start.steps.some((s) => !s.done) && (
+        <Checklist
+          start={view.start}
+          onHide={() =>
+            void api('memory/settings', { patch: { getStarted: false } }).then(() =>
+              setView({ ...view, start: { ...view.start!, dismissed: true } }),
+            )
+          }
+        />
+      )}
+      <TeamDigest />
+      <h1>Since you were away</h1>
+      <p className="muted small">Changes after {new Date(view.since).toLocaleString()}</p>
+      <div className="summary card">
+        {view.summary ? (
+          <>
+            <p>{view.summary.text}</p>
+            <p className="muted small">Morning summary · {ago(view.summary.at)}</p>
+          </>
+        ) : (
+          <p className="muted">The morning summary appears here each day.</p>
+        )}
+        <button
+          className="link small"
+          onClick={() =>
+            void api<HomeView['summary']>('home/summary').then((s) =>
+              setView({ ...view, summary: s }),
+            )
+          }
+        >
+          Write it now
+        </button>
+      </div>
+      <form
+        className="quick-ask"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!ask.trim()) return;
+          dispatchEvent(new CustomEvent('mypi:ask', { detail: ask.trim() }));
+          setAsk('');
+        }}
+      >
+        <input
+          type="text"
+          value={ask}
+          placeholder="Ask MyPi about your notes or research…"
+          onChange={(e) => setAsk(e.target.value)}
+        />
+        <button className="primary" disabled={!ask.trim()}>
+          Ask
+        </button>
+      </form>
+      {view.questions.length > 0 && (
+        <section>
+          <h2>
+            Waiting for you{' '}
+            <a className="small" href="#/research/inbox">
+              open the inbox
+            </a>
+          </h2>
+          <ul className="plain">
+            {view.questions.map((q) => (
+              <li key={q.id}>
+                <strong>{q.name}:</strong> {q.text}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <h2>Research</h2>
+      {view.runs.length ? (
+        <div className="run-cards">
+          {view.runs.map((r) => (
+            <RunCard key={r.id} run={r} />
+          ))}
+        </div>
+      ) : (
+        <p className="muted">
+          No recent runs. <a href="#/research/new">Start one</a>.
+        </p>
+      )}
+      {view.findings.length > 0 && (
+        <section>
+          <h2>New findings</h2>
+          <ul className="plain">
+            {view.findings.map((f, i) => (
+              <li key={i}>
+                <a href={`#/research/${f.task}`}>{f.name}</a>: {f.text}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <h2>Memory</h2>
+      <p>
+        {m.added || m.changed || m.forgot
+          ? `${m.added} new notes, ${m.changed} changed, ${m.forgot} forgotten.`
+          : 'No changes to your notes.'}
+        {m.topics ? ` Topics refreshed in ${m.topics} project${m.topics === 1 ? '' : 's'}.` : ''}{' '}
+        <a href="#/memories">Open your memories</a>
+      </p>
+    </section>
+  );
+}

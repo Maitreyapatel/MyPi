@@ -1,0 +1,33 @@
+# Troubleshooting
+
+Start with `mypi doctor`. Each line is ✓ (fine), ✗ (needs fixing, with the fix below it) or ○
+(optional). It only fails for ✗.
+
+| Symptom                                      | Fix                                                                                                                                                               |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mypi: command not found`                    | `~/.local/bin` is not on your PATH: `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc`, then open a new terminal.                                         |
+| The installer says MyPi needs Node 24.22     | `nvm install 24`, or the Linux download from nodejs.org. Or point to a Node: `MYPI_NODE=/path/to/node sh install.sh …`.                                           |
+| Doctor: "Model login" or "Model …" ✗         | Start `mypi` and type `/login` (OpenAI → Sign in with ChatGPT). If you are logged in to another provider, type `/model` and pick one of its models.               |
+| Status line says `🧠 memory offline`         | The background service is not answering. Run `mypi daemon restart`. Chat keeps working meanwhile.                                                                 |
+| A Pi package does not show up                | Start a new `mypi` session after installing. `mypi list` shows what is installed; `mypi doctor` lists packages that are not installed yet. npm packages need npm. |
+| A package conflicts with MyPi                | Remove it with `mypi remove SOURCE`, or turn off its conflicting part with `mypi config`.                                                                         |
+| Doctor: bubblewrap is installed but blocked  | Ubuntu 24.04 limits user namespaces. Allow them for bubblewrap with an AppArmor profile, or accept that experiments run in git worktrees without the sandbox.     |
+| Notes are wrong or noisy                     | `/memory` → pick the note → Wrong or Forget. `mypi memory tidy` merges duplicates with the model.                                                                 |
+| Something changed that you did not want      | `mypi memory journal`, then `mypi memory undo ID` with the id it shows.                                                                                           |
+| A command you typed was "Unknown"            | MyPi suggests the closest command. To send a single word to Pi as a prompt, use `mypi -- word`.                                                                   |
+| A research run failed at the baseline        | Read `baseline.log` in the run folder (`mypi research report NAME` shows where); the metric command must print the number from the repo root.                     |
+| Experiments are all "rejected"               | The agent changed files outside `editable:` or touched a read-only file. Widen `editable:` or add hints under `# Ideas`.                                          |
+| "Research needs a git repository"            | Run inside a git repo (`git init` and commit first).                                                                                                              |
+| Setup or the metric says `command not found` | Run copies get your checkout's `node_modules` and top-level links. Put the tool folders under `path:` in `# Scope` (for example `.venv/bin, node_modules/.bin`).  |
+| A run seems stuck                            | Open it in `mypi ui`: the focus card and Agents tab show what each agent does. Check **N waiting for you** on Research: in Ask mode, new work waits for answers.  |
+| "Waiting for the model provider"             | Your login hit a usage limit. MyPi waits until the reset time and continues; nothing is lost. Lower the number of agents if it repeats.                           |
+| A machine is "not ready"                     | `ssh HOST` must work without a password prompt, and the host needs git, rsync and setsid. `mypi research hosts test NAME` shows what is missing.                  |
+| No phone alerts                              | `mypi settings ntfy-topic NAME`, subscribe to the same topic in the ntfy app, then `mypi notify test`.                                                            |
+| "You are signed out of the team"             | `mypi team login`. Your changes wait and go out once you are back.                                                                                                |
+| "This server needs a newer MyPi"             | Install the newest MyPi release ([install](install.md#update)), then run the command again.                                                                       |
+| "uses plain http" when joining               | Ask whoever sent the link for an https address. For a trial on a private network: `MYPI_TEAM_ALLOW_HTTP=1`.                                                       |
+| A note was not shared with the team          | `mypi memory list` says why: `kept private`, `not shared: secret`, or it is about you. `mypi memory share N` shares a note that only looked personal.             |
+| A teammate's note is wrong                   | `mypi memory wrong N` marks it wrong for everyone, or `mypi memory edit N "…"` to correct it. Undo with `mypi memory undo`.                                       |
+| The browser page does not load               | MyPi's background service stops after a while without use. Run `mypi ui` again; the bookmarked address works once it is running.                                  |
+
+Logs: `~/.local/share/mypi/contexts/<id>/v5/daemon.log`.

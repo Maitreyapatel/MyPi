@@ -1,0 +1,88 @@
+/* The Blackboard design (from the MyPi website): fonts, colours, sizes. Dark only. */
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('./fonts/bricolage-grotesque-latin-opsz.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./fonts/jetbrains-mono-latin-wght.woff2') format('woff2');
+  font-weight: 100 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Kalam';
+  src: url('./fonts/kalam-latin-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Theorem Serif';
+  src: url('./fonts/theorem-serif-italic.woff2') format('woff2');
+  font-weight: 400 600;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Theorem Serif';
+  src: url('./fonts/theorem-serif-bold.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  /* The board */
+  --board: #141a17;
+  --board-2: #1a221e;
+  --board-3: #212a25;
+  --board-line: rgb(237 239 232 / 0.13);
+  --board-line-strong: rgb(237 239 232 / 0.24);
+  --hover: rgb(237 239 232 / 0.07);
+  /* Chalk: headings, body, labels, borders only */
+  --chalk: #edefe8;
+  --chalk-2: #cdd2ca;
+  --chalk-dim: #a9b0a8;
+  --chalk-faint: rgb(237 239 232 / 0.42);
+  /* Meaning: lime kept/primary, yellow running/waiting, coral failed, sky links and team */
+  --lime: #c9f25c;
+  --lime-ink: #17200a;
+  --lime-soft: rgb(201 242 92 / 0.14);
+  --yellow: #f4d35e;
+  --yellow-soft: rgb(244 211 94 / 0.12);
+  --coral: #ff7a6b;
+  --coral-soft: rgb(255 122 107 / 0.12);
+  --sky: #8cc8ff;
+  /* Paper (reading) */
+  --card: #fbfaf5;
+  --card-ink: #1d2320;
+  --card-text: #2c3430;
+  --card-muted: #535c56;
+  --card-rule: #d94a4f;
+  --card-line: #e3e6e0;
+  --card-link: #1d5fa6;
+  /* Chart series: deeper steps of the chalk hues (validated for colour-blind readers on the board) */
+  --s-1: #77a32f;
+  --s-2: #4493d0;
+  --s-3: #c65b93;
+  --s-4: #b58e18;
+  --s-5: #189e8c;
+  --s-6: #ca7322;
+  --s-7: #8d73d1;
+  --s-8: #d56054;
+  /* Type */
+  --font-sans:
+    'Bricolage Grotesque', ui-sans-serif, system-ui, 'Segoe UI Symbol', 'DejaVu Sans', sans-serif;
+  --font-serif: 'Theorem Serif', 'Latin Modern Roman', Georgia, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace;
+  --font-hand: 'Kalam', 'Segoe Print', cursive;
+  /* Layout */
+  --top-h: 64px;
+  --rail-w: 400px;
+  --radius: 10px;
+  --hand-radius: 14px 11px 15px 10px / 10px 14px 11px 15px;
+  --shadow: 0 20px 50px -24px rgb(0 0 0 / 0.85);
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dust: url('./textures/dust.png');
+  --grain: url('./textures/grain.png');
+}

@@ -1,0 +1,30 @@
+{
+  "name": "@mypi/mcp",
+  "version": "0.14.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./hook": {
+      "development": "./src/hook.ts",
+      "types": "./dist/hook.d.ts",
+      "default": "./dist/hook.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "package.json"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@mypi/shared": "workspace:*"
+  }
+}

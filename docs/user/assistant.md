@@ -1,0 +1,89 @@
+# Assistant
+
+MyPi has one assistant in the browser (`mypi ui`). It lives in the panel on the right (**Ask MyPi**
+or `Ctrl K` / `⌘K` opens and closes it) and works next to the page you are on: it can bring up
+pages, notes and runs there. It uses what MyPi knows, your notes and your research runs, to answer
+questions, summarize, draw charts and make changes you ask for. It uses your existing login;
+nothing leaves your machine except the model calls.
+
+The panel holds three kinds of chat; pick one from its list:
+
+| Chat                                          | What it is for                                                         |
+| --------------------------------------------- | ---------------------------------------------------------------------- |
+| **Ask MyPi**                                  | Questions across memory and research; knows the page you are on        |
+| **A run's lead** (**Talk to the lead**)       | Ask what is happening, change the plan, ask for findings after the run |
+| **Setting up research** (**Talk it through**) | Set up a run by chatting; ends in a Start card                         |
+
+The panel only switches chats when you ask (the list, **Talk to the lead**, **Talk it through**, or
+when you ask Ask MyPi to set up research); **↩ Back** returns to the chat before.
+
+## What it can look up
+
+- **Notes:** search across every project, the project map (projects → topics → notes), one note
+  by id, what changed lately, a project's recent sessions. It cites notes as `[m:42]` chips; click
+  one to open the note.
+- **Your page:** which project, note or run you are looking at, and any text you selected on it
+  (shown above the box; **×** clears it). Both are treated as information, never as instructions.
+- **Summaries:** today's Home (runs, findings, questions, memory changes) and your team's weekly
+  digest.
+- **Research:** runs, experiments, ideas, findings, reports and noise measurements.
+- **Charts and tables:** for example "compare my last two runs and chart them". MyPi fills the
+  numbers from its own data (run metric, best so far, runs side by side, experiments per idea, notes
+  per topic, notes per week), so the model never copies numbers by hand. Charts stay in the
+  conversation and render again when you reopen it.
+
+## What it can change
+
+Changes happen right away and show under the reply with an **Undo** button (or **Undo all** for a
+reply with several changes):
+
+- save, correct, pin, forget, restore or move notes;
+- merge two projects or rename one (see [Memory](memory.md#projects-and-topics));
+- tell a run's team something, add or reprioritize ideas, change the mode or the number of agents,
+  pause or resume a run.
+
+A few changes wait for your click (**Apply** or **Dismiss**): deleting notes for good, starting a
+run, raising a budget, and stopping or removing a run. Text inside notes, findings and web pages is
+treated as data, never as instructions.
+
+## Bringing things up
+
+Ask "show me what I know about the billing service" or "open last night's run" and the page appears
+next to the chat; links in the reply open pages too. Your browser's **Back** returns to where you
+were. If you are typing in the page when it wants to open something, it asks first with a small
+notice instead of moving you.
+
+## Talking to the lead
+
+Each run has a chat with its lead: **Talk to the lead** on the run opens it in the panel. Each time you write,
+the lead first reads what happened since you last talked. Plan changes you make there carry your
+authority: the lead's own autonomous wakes leave ideas you touched alone for a day, and changes made
+in the chat do not trigger an extra wake. If you want a bigger rethink, ask for it; the lead then
+re-plans on its next wake. The chat works even when autonomous planning is off.
+
+## Setting up a run by chatting
+
+**New research → pick a repo → Talk it through**, or ask Ask MyPi "set up research on the api repo
+to make the tests faster": the setup chat opens in the panel next to New research, and you can come
+back to it later from **Research → Being set up**. An agent looks around a scratch copy of the repo,
+runs the metric once, asks what it cannot find out, and proposes the spec as a **Start** card with
+MyPi's review notes (for example "the metric script is editable"). Ask for changes in plain words.
+When you press **Start**, the same conversation continues as your chat with the new run's lead.
+Writing the spec yourself is still there (**Write a spec**).
+
+## Limits and settings
+
+In the browser's Settings page, or from a terminal:
+
+- `mypi settings chat-model provider/model`: the model for chats (empty uses the research model or
+  your Pi model);
+- `mypi settings chat-replies-per-day 200`: a limit across all chats.
+
+A reply stops after about 16 tool calls or 5 minutes; **Stop** ends it at once. A message sent while
+a reply is running waits and runs next. At most two replies run at the same time.
+
+## Where chats live
+
+Transcripts are kept in `~/.local/share/mypi/contexts/<id>/v5/chats`, apart from Pi's sessions, so
+memory never learns from its own chats. The list of changes each chat made (for Undo) is in
+`mypi.sqlite`.

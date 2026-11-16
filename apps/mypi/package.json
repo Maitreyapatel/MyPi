@@ -1,0 +1,33 @@
+{
+  "name": "@mypi/app",
+  "version": "0.14.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "development": "./src/index.ts",
+    "default": "./dist/index.js"
+  },
+  "bin": {
+    "mypi": "./dist/main.js"
+  },
+  "files": [
+    "dist",
+    "package.json"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.3.0",
+    "@mypi/extension": "workspace:*",
+    "@mypi/mcp": "workspace:*",
+    "@mypi/memory": "workspace:*",
+    "@mypi/assistant": "workspace:*",
+    "@mypi/team": "workspace:*",
+    "@mypi/research": "workspace:*",
+    "@mypi/shared": "workspace:*",
+    "@mypi/web": "workspace:*",
+    "typebox": "1.3.27"
+  }
+}

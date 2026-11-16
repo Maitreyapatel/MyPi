@@ -1,0 +1,116 @@
+# Memory
+
+MyPi keeps four kinds of memory, each with one job:
+
+| Kind                  | What it holds                                               | How it is used                                 |
+| --------------------- | ----------------------------------------------------------- | ---------------------------------------------- |
+| **About you**         | Preferences and habits true in every project                | Brief at session start; recalled when relevant |
+| **Project notes**     | Conventions, decisions, lessons, facts, commands for a repo | Brief at session start; recalled when relevant |
+| **Session summaries** | Goal, decisions, open threads and next step per session     | "Last time here…" and recall                   |
+| **Archive**           | Your past conversations                                     | Searched only when you or the agent ask        |
+
+A project is identified by its git remote (or repository), so worktrees and clones of the same repo
+share notes.
+
+## How notes get in
+
+- **Automatically.** When a session has been quiet for two minutes, ends, or is compacted, MyPi asks
+  your model to read what happened and update memory: add new notes, correct or replace outdated
+  ones, retire obsolete ones. Every note keeps a short quote from the conversation that supports it.
+  This uses one model call per session (30 per day by default) with your existing login.
+- **When you ask.** `/remember <text>`, `mypi remember "text"`, or ask the agent to remember
+  something (it has a `memory_save` tool).
+- **From research.** Finished experiment runs save their lessons to the project.
+- **From Claude Code and Codex.** After `mypi connect`, their sessions are learned from the same way,
+  and the agent can save notes with MyPi's tools ([Claude Code and Codex](other-agents.md)).
+
+## How notes come out
+
+On each message MyPi searches your notes (keywords plus meaning, if the search model is installed)
+and adds only those that clear a relevance bar, usually a few hundred tokens. The agent cites notes as
+`[m:42]`; cited notes rank higher next time, and notes that are never useful fade.
+
+**At the start of a session** the brief has your notes about you, your pinned project notes, and
+up to three of the project's most used preferences and conventions. Facts, decisions, lessons and
+commands come only when they match the message, so a new task in a busy folder isn't handed notes
+from unrelated work. `mypi settings relevant-brief off` brings back the old brief: the five most
+used project notes of any kind.
+
+**Earlier sessions** are mentioned when they match the message, and fade with age. The last session
+appears only if it ended in the last 7 days (`mypi settings last-session-days 14` to change it). Its
+planned next step is shown only for the latest, recent session, since older ones were usually done.
+
+You always see what was used: the status line counts recalled notes, and a collapsed
+`🧠 Recalled 3: …` line appears in the transcript (expand it to read all of them).
+**Memories → History → Last recall** says why each one came: for example "matched the message · 3 of
+5 words · similarity 0.41 · 12 days old", or "brief: pinned". Recalled text is
+added to the request only, so it does not pile up in your session.
+
+## Projects and topics
+
+`mypi ui` → **Memories** lists **About you** (notes true everywhere), then each project by last
+activity. A project page has a short summary on a sheet of paper, its notes grouped into topics
+("Testing", "Deployment", …), recent sessions, research runs and findings. Every summary line cites
+the notes it comes from; click a number to see the note.
+
+One folder is one project. When a folder becomes a git repository or gets a remote, its earlier
+notes move to the new project on their own. Projects that look like copies (the same folder on
+another disk, or the same name) are suggested at the top: **Merge** them or **Keep separate**.
+**Rename** a project to tell two apart; names that are still the same show the folder that differs
+("website · disk2"). Every merge and rename is in **History**, where **Undo** takes it back.
+Projects in temporary folders, or with only research runs, are hidden until you ask.
+
+MyPi organizes topics in the background, at most once a day per project and only when notes
+changed. New notes join the closest topic without a model call; a model call is made only when
+many notes do not fit or a topic changed a lot. Large projects are grouped by meaning first, so the
+call stays small. Topics keep their names and ids across reorganizations.
+
+You stay in charge: rename a topic (MyPi will not rename it again), move a note (it stays there),
+**Organize now**, or **Undo** to put back the last reorganization. From a terminal:
+`mypi memory map` lists the map and `mypi memory organize` organizes it now. (`mypi memory tidy` is
+different: it uses the model to merge duplicate notes and drop weak ones.)
+
+## Fixing memory
+
+| Do this                         | Inside Pi                         | Terminal                  |
+| ------------------------------- | --------------------------------- | ------------------------- |
+| See what was just recalled      | `/memory`                         |                           |
+| Search your notes               | `/memory search words`            | `mypi recall "words"`     |
+| Correct a note                  | `/memory wrong 2 the right fact`  | `mypi memory edit 42 "…"` |
+| Forget a note                   | `/memory forget 2` or `/forget 2` | `mypi memory forget 42`   |
+| Always recall a note            | `/memory pin 2`                   | `mypi memory pin 42`      |
+| Undo the last change            | `/memory undo`                    | `mypi memory undo`        |
+| Stop learning from this session | `/memory pause`                   |                           |
+| Stop learning everywhere        |                                   | `mypi memory pause`       |
+| Browse and edit everything      |                                   | `mypi ui` → Memories      |
+
+**Needs review** (in **All notes**): once a day MyPi flags notes that may need a look. A note is
+flagged when a newer, similar note may contradict it, or when it is a fact or decision nobody used
+for two months. A flag changes nothing. Choose **Still true** (not flagged again for 90 days),
+**Replace with #N** (the newer note takes over), or **Retire**. Pinned notes are never flagged, and
+at most 20 are flagged a day.
+
+Numbers like `2` refer to the last recall; `42` or `m:42` is a note id. Every change, automatic or
+not, is listed by `mypi memory journal` with a short id; `mypi memory undo ID` takes that one back.
+
+## Settings
+
+`mypi settings` shows them; change one with, for example, `mypi settings learning off`,
+`mypi settings learning-calls-per-day 50` or `mypi settings learning-model openai/gpt-6.1-sol`. The
+browser's Settings page has the same switches.
+
+## Measuring it
+
+`mypi memory eval --build` writes about 75 private test prompts from your own notes (a few model
+calls) and reports how often the right note is in the top five.
+Re-run `mypi memory eval` after changing settings. `--full` also sends each prompt through the whole
+recall as a first message (brief, notes and sessions). It reports how often the right note came, how
+many notes and tokens were added, and how many off-topic messages still got notes. It changes
+nothing in your memory.
+
+## Where it lives
+
+Everything is in your memory folder (`~/MyPi/Personal` by default): `mypi.sqlite`, plus a daily
+snapshot under `~/.local/share/mypi/contexts/<id>/v5/backups` (seven kept). Nothing leaves your
+machine except the model calls made with your own login, and, in [team projects](team.md), project
+notes shared with your team.

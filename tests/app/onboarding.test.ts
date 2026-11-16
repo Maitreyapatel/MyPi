@@ -1,0 +1,52 @@
+import { expect, test } from 'vitest';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Memory } from '@mypi/memory';
+import { getStarted } from '../../apps/mypi/src/daemon/home.js';
+import { helpLink, slug } from '../../apps/web/src/util.js';
+import { tempDir } from '../helpers/tmp.js';
+
+test('help links stay inside the app and anchors match GitHub headings', () => {
+  expect(helpLink('memory.md#projects-and-topics', 'get-started')).toBe(
+    '#/help/memory/projects-and-topics',
+  );
+  expect(helpLink('./research.md', 'x')).toBe('#/help/research');
+  expect(helpLink('#how-sure-is-the-result', 'research')).toBe(
+    '#/help/research/how-sure-is-the-result',
+  );
+  expect(helpLink('../dev/architecture.md', 'x')).toBe(null);
+  expect(slug('How sure is the result?')).toBe('how-sure-is-the-result');
+  expect(slug('Pi packages & settings')).toBe('pi-packages--settings');
+});
+
+test('Get started ticks off steps from real data and can be hidden', async () => {
+  const dir = await tempDir('mypi-start-');
+  try {
+    const agent = join(dir.path, 'pi');
+    await mkdir(agent, { recursive: true });
+    await mkdir(join(dir.path, 'vault'), { recursive: true });
+    const memory = Memory.open({ vault: join(dir.path, 'vault'), sessions: join(dir.path, 's') });
+    let llm: object | null = null;
+    const d = {
+      memory,
+      context: { dirs: { agent } },
+      llm: async () => llm,
+    } as never;
+    const ids = async () => (await getStarted(d)).steps.filter((s) => s.done).map((s) => s.id);
+    expect(await ids()).toEqual([]);
+    await writeFile(join(agent, 'auth.json'), JSON.stringify({ openai: {} }));
+    llm = { label: 'x' };
+    memory.items.add(
+      { kind: 'profile', type: 'fact', project: null, text: 'Likes tea', source: 'user' },
+      't',
+    );
+    memory.updateSettings({ ntfyTopic: 'mine' } as never);
+    expect(await ids()).toEqual(['login', 'model', 'note', 'alerts']);
+    expect((await getStarted(d)).dismissed).toBe(false);
+    memory.updateSettings({ getStarted: false } as never);
+    expect((await getStarted(d)).dismissed).toBe(true);
+    memory.close();
+  } finally {
+    await dir.cleanup();
+  }
+});

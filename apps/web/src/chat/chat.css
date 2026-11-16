@@ -1,0 +1,92 @@
+/* A conversation in the rail. */
+.chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.chat-log {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.25rem 0.1rem 0.5rem;
+}
+.turn {
+  margin-bottom: 1rem;
+}
+.bubble {
+  margin: 0.4rem 0;
+  overflow-wrap: anywhere;
+  color: var(--chalk);
+}
+.bubble.user {
+  margin-left: 12%;
+  padding: 0.5rem 0.8rem;
+  border-radius: var(--hand-radius);
+  background: var(--board-3);
+  white-space: pre-wrap;
+}
+.bubble .markdown > :first-child {
+  margin-top: 0;
+}
+.bubble .markdown > :last-child {
+  margin-bottom: 0;
+}
+.tool-line {
+  margin: 0.2rem 0;
+  color: var(--chalk-dim);
+  font: 500 0.75rem / 1.4 var(--font-mono);
+}
+.shown {
+  margin: 0.4rem 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--board-line);
+  border-radius: var(--radius);
+  background: var(--board-2);
+}
+.action,
+.proposal-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.25rem 0;
+  font-size: 0.88rem;
+}
+.action:is(.undone, .dismissed) span {
+  color: var(--chalk-dim);
+  text-decoration: line-through;
+}
+.proposal {
+  margin: 0.4rem 0;
+  padding: 0.55rem 0.7rem;
+  border: 1.5px solid rgb(201 242 92 / 0.55);
+  border-radius: var(--hand-radius);
+}
+.proposal-row span {
+  flex: 1;
+}
+.proposal pre {
+  max-height: 22rem;
+  white-space: pre-wrap;
+}
+.composer {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--board-line);
+}
+.composer textarea {
+  flex: 1;
+  min-height: 2.6rem;
+  resize: vertical;
+}
+.composer-buttons {
+  display: flex;
+  gap: 0.4rem;
+}
+.examples {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  align-items: flex-start;
+}

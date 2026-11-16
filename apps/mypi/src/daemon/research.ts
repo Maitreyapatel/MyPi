@@ -1,0 +1,464 @@
+import { spawn } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
+import { readdir, readFile, rmdir } from 'node:fs/promises';
+import { join, relative, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import {
+  Board,
+  bwrapAvailable,
+  Ideas,
+  Inbox,
+  listHosts,
+  needsDaemon,
+  parseSpec,
+  questionSpec,
+  removeWorktree,
+  repoRoot,
+  TaskStore,
+  type TaskRecord,
+  setupPrompt,
+} from '@mypi/research';
+import { ACTIVE_STATES, AUTONOMY, sha256, UserError, type Autonomy } from '@mypi/shared';
+import { COMMAND } from '../version.js';
+import { controlRoutes } from './research-control.js';
+import { readRoutes, view } from './research-read.js';
+import { bool, int, optStr, str } from './body.js';
+import type { DaemonContext } from './main.js';
+
+const STALE_MS = Number(process.env.MYPI_STALE_MS ?? 180_000);
+const WATCH_MS = Number(process.env.MYPI_WATCHDOG_MS ?? 30_000);
+const active = (task: TaskRecord) => ACTIVE_STATES.includes(task.state);
+function alive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** Find .mypi/research/<name>.md (or the only spec) in the repo containing cwd. */
+export async function findSpec(cwd: string, name?: string) {
+  const repo = await repoRoot(cwd);
+  const dir = join(repo, '.mypi', 'research');
+  const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith('.md'));
+  if (!files.length)
+    throw new UserError(
+      'No research spec in this repo.',
+      `Create one with \`${COMMAND} research setup\` (agent-assisted) or \`${COMMAND} research init NAME\`.`,
+    );
+  const file = name
+    ? files.find((f) => f === `${name}.md` || f === name)
+    : files.length === 1
+      ? files[0]
+      : undefined;
+  if (!file)
+    throw new UserError(
+      name
+        ? `No spec named "${name}" in ${relative(cwd, dir) || dir}.`
+        : `Several specs found: ${files.join(', ')}.`,
+      `Pick one: \`${COMMAND} research run NAME\`.`,
+    );
+  const path = join(dir, file);
+  const text = await readFile(path, 'utf8');
+  return { repo, path, text, spec: parseSpec(text, path) };
+}
+export function researchPlugin(d: DaemonContext) {
+  const { memory, routes, events, context, log } = d;
+  const artifacts = context.dirs.research;
+  const store = new TaskStore(memory.db, (id) =>
+    existsSync(join(artifacts, id, 'report.md')) ? join(artifacts, id, 'report.md') : null,
+  );
+  const board = new Board(memory.db);
+  const inbox = new Inbox(memory.db);
+  const ideas = new Ideas(memory.db);
+  const restarts = new Map<string, number[]>();
+  // Runs keep the daemon alive (for notifications), but never block replacing it.
+  d.addAlive(() => store.list(200).some(needsDaemon));
+
+  /** Start the detached coordinator for a run. It owns the run until it exits. */
+  const spawnCoordinator = (task: TaskRecord) => {
+    if (task.pid && alive(task.pid) && task.heartbeat && Date.now() - task.heartbeat < STALE_MS)
+      return;
+    const dir = join(artifacts, task.id);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const out = openSync(join(dir, 'coordinator.log'), 'a', 0o600);
+    const child = spawn(
+      process.execPath,
+      [
+        ...process.execArgv,
+        process.argv[1]!,
+        'research',
+        'worker',
+        '--task',
+        task.id,
+        '--context',
+        context.id,
+      ],
+      {
+        cwd: existsSync(task.repo) ? task.repo : context.dirs.state,
+        detached: true,
+        stdio: ['ignore', out, out],
+        env: { ...process.env, MYPI_SOCKET: context.dirs.socket },
+      },
+    );
+    child.unref();
+    closeSync(out);
+    store.update(task.id, { pid: child.pid ?? null, heartbeat: Date.now() });
+  };
+  /** Restart silent coordinators; resume paused runs whose wait is over. */
+  const watchdog = () => {
+    const now = Date.now();
+    for (const task of store.list(200)) {
+      const due = task.state === 'paused' && task.resumeAt !== null && task.resumeAt <= now;
+      if (!active(task) && !due) continue;
+      const fresh = task.heartbeat !== null && now - task.heartbeat < STALE_MS;
+      if (task.pid && alive(task.pid) && fresh) continue;
+      if (task.pid && alive(task.pid))
+        try {
+          process.kill(-task.pid, 'SIGKILL');
+        } catch {
+          /* gone */
+        }
+      const recent = (restarts.get(task.id) ?? []).filter((t) => now - t < 3_600_000);
+      if (recent.length >= 3) {
+        store.update(task.id, {
+          state: 'failed',
+          error: `The research coordinator keeps crashing. See ${join(artifacts, task.id, 'coordinator.log')}.`,
+          ended: now,
+          pid: null,
+        });
+        board.event(task.id, 'research.failed', { name: task.name, error: 'keeps crashing' });
+        continue;
+      }
+      restarts.set(task.id, [...recent, now]);
+      if (due) store.update(task.id, { state: 'running', resumeAt: null });
+      log(`${due ? 'resuming' : 'restarting'} research ${task.name}`);
+      spawnCoordinator(store.get(task.id)!);
+    }
+  };
+  const watch = setInterval(watchdog, WATCH_MS);
+  watch.unref();
+  setTimeout(watchdog, 2000).unref();
+  // Event pump: durable rows from coordinators → live listeners (TUI, browser, notifier).
+  let seq = board.latestSeq();
+  let agentsAt = Date.now();
+  const pump = setInterval(() => {
+    try {
+      for (const e of board.since(seq, 500)) {
+        seq = e.seq;
+        events.emit(e.type, { ...e.data, task: e.task, seq: e.seq, at: e.at });
+      }
+      for (const a of board.updatedSince(agentsAt)) {
+        agentsAt = Math.max(agentsAt, a.updated);
+        events.emit('research.activity', { ...a, agent: a.id });
+      }
+    } catch (error) {
+      log(`event pump: ${String(error)}`);
+    }
+  }, 1000);
+  pump.unref();
+  const prune = setInterval(() => board.prune(), 6 * 3_600_000);
+  prune.unref();
+
+  const require = (ref: string) => {
+    const task = store.find(ref);
+    if (!task)
+      throw new UserError(
+        `No research run "${ref}".`,
+        `List them with \`${COMMAND} research status\`.`,
+        'NOT_FOUND',
+      );
+    return task;
+  };
+  const record = (task: TaskRecord, type: string, data: Record<string, unknown>) =>
+    board.event(task.id, type, { name: task.name, ...data });
+  readRoutes({ routes, db: memory.db, store, board, inbox, ideas, require, artifacts });
+  const startTask = async (input: {
+    repo: string;
+    path: string;
+    text: string;
+    fresh?: boolean;
+    worktreeOnly?: boolean;
+    autonomy?: Autonomy | undefined;
+    agents?: number | undefined;
+    lead?: boolean | undefined;
+    host?: string | undefined;
+    private?: boolean;
+  }) => {
+    const spec = parseSpec(input.text, input.path);
+    const host = input.host && input.host !== 'local' ? input.host : 'local';
+    if (host !== 'local' && !listHosts(memory.db).some((h) => h.id === host))
+      throw new UserError(
+        `No machine "${host}".`,
+        `Add it with \`${COMMAND} research hosts add ${host} user@host\`.`,
+      );
+    const hash = sha256(input.text);
+    const previous = store
+      .list(200)
+      .find(
+        (t) =>
+          t.repo === input.repo &&
+          t.specPath === relative(input.repo, input.path) &&
+          t.specHash === hash &&
+          !['done', 'failed'].includes(t.state),
+      );
+    const failed = store
+      .list(200)
+      .find(
+        (t) =>
+          t.repo === input.repo &&
+          t.specPath === relative(input.repo, input.path) &&
+          t.state === 'failed',
+      );
+    const resumable = failed ? { id: failed.id.slice(0, 8), error: failed.error } : undefined;
+    if (previous && !input.fresh) {
+      store.update(previous.id, {
+        stopRequested: false,
+        pauseRequested: false,
+        resumeAt: null,
+        state:
+          previous.state === 'stopped' || previous.state === 'paused' ? 'running' : previous.state,
+      });
+      spawnCoordinator(store.get(previous.id)!);
+      return { task: view(store.get(previous.id)!), resumed: true };
+    }
+    const isolation = input.worktreeOnly || !bwrapAvailable() ? 'worktree' : 'bwrap';
+    const task = store.create({
+      id: randomUUID(),
+      name: spec.name,
+      project: memory.project(input.repo).id,
+      repo: input.repo,
+      specPath: relative(input.repo, input.path),
+      specHash: hash,
+      spec,
+      kind: spec.kind ?? 'optimize',
+      isolation,
+      autonomy: input.autonomy ?? 'auto',
+      agents: input.agents ?? spec.budget.agents,
+      lead: input.lead ?? (input.agents ?? spec.budget.agents) > 1,
+      direction: spec.kind === 'optimize' ? spec.metric.direction : null,
+      host,
+    });
+    if (input.private) store.update(task.id, { private: true });
+    record(task, 'research.state', { state: 'created' });
+    spawnCoordinator(task);
+    return {
+      task: view(task),
+      resumed: false,
+      sandboxed: isolation === 'bwrap',
+      ...(resumable && !input.fresh ? { resumable } : {}),
+    };
+  };
+  const autonomy = (b: Record<string, unknown>) => {
+    const value = optStr(b, 'autonomy') ?? optStr(b, 'mode');
+    if (value === undefined) return undefined;
+    if (!AUTONOMY.includes(value as Autonomy))
+      throw new UserError(`Mode must be one of: ${AUTONOMY.join(', ')}.`, undefined, 'BAD_REQUEST');
+    return value as Autonomy;
+  };
+  routes.set('/research/start', async (b) => {
+    const { repo, path, text } = await findSpec(str(b, 'cwd'), optStr(b, 'name'));
+    return startTask({
+      repo,
+      path,
+      text,
+      fresh: bool(b, 'fresh'),
+      worktreeOnly: bool(b, 'worktreeOnly'),
+      autonomy: autonomy(b),
+      agents: b.agents === undefined ? undefined : int(b, 'agents'),
+      lead: typeof b.lead === 'boolean' ? b.lead : undefined,
+      host: optStr(b, 'host', 40),
+      private: bool(b, 'private'),
+    });
+  });
+  /** Socket only: Pi's /research setup asks for the shared setup prompt. */
+  routes.set('/research/setup-prompt', (b) => ({
+    prompt: setupPrompt('pi', optStr(b, 'goal', 2000)),
+  }));
+  routes.set('/research/ask', async (b) => {
+    const question = str(b, 'question', 4000);
+    const cwd = str(b, 'cwd');
+    const repo = await repoRoot(cwd).catch(() => cwd);
+    const slug =
+      question
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .split('-')
+        .filter(Boolean)
+        .slice(0, 4)
+        .join('-') || 'ask';
+    const task = store.create({
+      id: randomUUID(),
+      name: `ask-${slug}`,
+      project: memory.project(repo).id,
+      repo,
+      specPath: '',
+      specHash: sha256(question),
+      spec: questionSpec(question, `ask-${slug}`),
+      kind: 'explore',
+      isolation: bwrapAvailable() ? 'bwrap' : 'worktree',
+      direction: null,
+    });
+    spawnCoordinator(task);
+    return { task: view(task) };
+  });
+  routes.set('/research/stop', (b) => {
+    const task = require(str(b, 'task'));
+    store.update(task.id, { stopRequested: true, resumeAt: null });
+    record(task, 'research.stop', { now: bool(b, 'now') });
+    const running = task.pid && alive(task.pid);
+    if (running && bool(b, 'now')) process.kill(task.pid!, 'SIGTERM');
+    if (!running && (active(task) || task.state === 'paused')) {
+      store.update(task.id, {
+        state: 'stopped',
+        stopReason: 'stopped by you',
+        ended: Date.now(),
+        agentsBusy: 0,
+      });
+      record(task, 'research.state', { state: 'stopped' });
+    }
+    return { task: view(store.get(task.id)!) };
+  });
+  routes.set('/research/pause', (b) => {
+    const task = require(str(b, 'task'));
+    if (!active(task)) throw new UserError(`"${task.name}" is not running.`);
+    store.update(task.id, { pauseRequested: true });
+    record(task, 'research.pause', {});
+    return { task: view(store.get(task.id)!) };
+  });
+  routes.set('/research/resume', (b) => {
+    const task = require(str(b, 'task'));
+    if (task.state === 'done')
+      throw new UserError(
+        `"${task.name}" already finished.`,
+        `Start a fresh run with \`${COMMAND} research run ${task.name} --fresh\`.`,
+      );
+    // A failed run continues where it stopped: baseline runs, experiments and branch are kept.
+    store.update(task.id, {
+      stopRequested: false,
+      pauseRequested: false,
+      resumeAt: null,
+      state: 'running',
+      ended: null,
+      error: null,
+    });
+    restarts.delete(task.id);
+    record(task, 'research.state', { state: 'running' });
+    spawnCoordinator(store.get(task.id)!);
+    return { task: view(store.get(task.id)!) };
+  });
+  routes.set('/research/note', (b) => {
+    const task = require(str(b, 'task'));
+    let target = optStr(b, 'target', 200) ?? 'task';
+    // `agent:2` means the agent working in lane 2 now (what research status shows).
+    const lane = /^agent:(\d+)$/.exec(target);
+    if (lane) {
+      const working = board.agents(task.id).filter((a) => a.ended === null && a.role !== 'lead');
+      const agent = working.find((a) => a.lane === Number(lane[1]));
+      if (!agent)
+        throw new UserError(
+          `No agent ${lane[1]} is working now.`,
+          working.length
+            ? `Working: ${working.map((a) => `agent ${a.lane}`).join(', ')}.`
+            : 'No agents are working; send it to the team instead.',
+        );
+      target = `agent:${agent.id}`;
+    }
+    if (!/^(task|lead|idea:\d+|agent:[\w-]+)$/.test(target))
+      throw new UserError(
+        'A note goes to the team, the lead, an idea or an agent.',
+        undefined,
+        'BAD_REQUEST',
+      );
+    const note = board.addNote({
+      task: task.id,
+      target,
+      text: str(b, 'text', 2000),
+      author: 'owner',
+      sticky: target === 'task' ? b.sticky !== false : false,
+    });
+    // A note that should not reach running agents now is marked delivered right away.
+    if (target === 'task' && b.now === false) board.delivered(note.id);
+    record(task, 'research.note', { id: note.id, target, text: note.text, author: 'owner' });
+    return { note };
+  });
+  routes.set('/research/note/retire', (b) => {
+    const id = int(b, 'id');
+    const row = memory.db.prepare('SELECT task FROM notes WHERE id = ?').get(id) as
+      | { task?: string }
+      | undefined;
+    if (!row?.task) throw new UserError(`No note ${id}.`, undefined, 'NOT_FOUND');
+    board.retireNote(id);
+    board.event(row.task, 'research.note.retired', { id });
+    return { ok: true };
+  });
+  routes.set('/research/mode', (b) => {
+    const task = require(str(b, 'task'));
+    const mode = autonomy(b);
+    if (!mode) throw new UserError('Missing "autonomy".', undefined, 'BAD_REQUEST');
+    store.update(task.id, { autonomy: mode });
+    record(task, 'research.mode', { autonomy: mode });
+    return { task: view(store.get(task.id)!) };
+  });
+  routes.set('/research/lead', (b) => {
+    const task = require(str(b, 'task'));
+    const on = b.on !== false;
+    store.update(task.id, {
+      lead: on,
+      leadState: { ...task.leadState, disabledUntil: 0, errors: 0 },
+    });
+    record(task, 'research.lead', { state: on ? 'on' : 'off' });
+    return { task: view(store.get(task.id)!) };
+  });
+  routes.set('/research/agents', (b) => {
+    const task = require(str(b, 'task'));
+    const count = Math.max(1, Math.min(16, int(b, 'count')));
+    store.update(task.id, { agentsTarget: count });
+    record(task, 'research.agents', { count });
+    return { task: view(store.get(task.id)!) };
+  });
+  routes.set('/research/budget', (b) => {
+    const task = require(str(b, 'task'));
+    const extra = { ...task.budgetExtra };
+    if (b.experiments !== undefined) extra.experiments = Math.max(0, int(b, 'experiments'));
+    if (b.hours !== undefined) extra.hours = Math.max(0, Number(b.hours) || 0);
+    store.update(task.id, { budgetExtra: extra });
+    record(task, 'research.budget', extra);
+    return { task: view(store.get(task.id)!) };
+  });
+  routes.set('/research/agent-stop', (b) => {
+    const id = str(b, 'agent', 100);
+    const agent = board.agent(id);
+    if (!agent) throw new UserError(`No agent ${id}.`, undefined, 'NOT_FOUND');
+    board.requestAgentStop(id);
+    board.event(agent.task, 'research.agent.stop', { agent: id });
+    return { ok: true };
+  });
+  routes.set('/research/remove', async (b) => {
+    const task = require(str(b, 'task'));
+    if (active(task) && task.pid && alive(task.pid))
+      throw new UserError(
+        `"${task.name}" is running.`,
+        `Stop it first: \`${COMMAND} research stop ${task.name}\`.`,
+      );
+    for (const lane of task.lanes) await removeWorktree(task.repo, lane.path);
+    if (task.worktree) await removeWorktree(task.repo, task.worktree);
+    await rmdir(join(context.dirs.worktrees, task.id)).catch(() => {});
+    store.remove(task.id);
+    events.emit('research.removed', { task: task.id });
+    return { removed: task.id, branch: task.branch };
+  });
+  controlRoutes({
+    d,
+    store,
+    board,
+    inbox,
+    ideas,
+    record,
+    require,
+    startTask,
+    autonomy,
+    spawn: spawnCoordinator,
+  });
+  return { store, board, inbox, spawnCoordinator, startTask, artifactsDir: resolve(artifacts) };
+}

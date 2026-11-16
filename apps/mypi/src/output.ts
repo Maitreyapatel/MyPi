@@ -1,0 +1,88 @@
+import { spawn } from 'node:child_process';
+import { ago, truncate, type MemoryItem } from '@mypi/shared';
+
+export interface Flags {
+  json: boolean;
+  values: Map<string, string | true>;
+  positionals: string[];
+}
+/** Minimal flag parser: --key value, --key=value, --switch. */
+export function parseFlags(args: string[], switches: string[] = []): Flags {
+  const values = new Map<string, string | true>();
+  const positionals: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === '--') {
+      positionals.push(...args.slice(i + 1));
+      break;
+    }
+    if (!arg.startsWith('--')) {
+      positionals.push(arg);
+      continue;
+    }
+    const [key, inline] = arg.slice(2).split(/=(.*)/s, 2) as [string, string | undefined];
+    if (inline !== undefined) values.set(key, inline);
+    else if (switches.includes(key) || args[i + 1] === undefined || args[i + 1]!.startsWith('--'))
+      values.set(key, true);
+    else values.set(key, args[++i]!);
+  }
+  return { json: values.has('json'), values, positionals };
+}
+export const flag = (flags: Flags, key: string) => {
+  const value = flags.values.get(key);
+  return typeof value === 'string' ? value : undefined;
+};
+export const out = (text = '') => process.stdout.write(`${text}\n`);
+export function emit(flags: Flags, value: unknown, render: () => string | string[]) {
+  if (flags.json) return out(JSON.stringify(value, null, 2));
+  const text = render();
+  out(Array.isArray(text) ? text.join('\n') : text);
+}
+const width = () => Math.max(60, Math.min(process.stdout.columns ?? 100, 140));
+export function itemRow(item: MemoryItem): string {
+  const where = item.kind === 'profile' ? 'you' : (item.projectName ?? 'project');
+  const flags =
+    item.status === 'pinned' ? ' 📌' : item.status !== 'active' ? ` (${item.status})` : '';
+  const team = item.author
+    ? ` · from ${item.authorName ?? 'a teammate'}${item.held ? ", waiting for a teammate's OK" : ''}`
+    : ((
+        {
+          pending: ' · sharing soon',
+          private: ' · kept private',
+          blocked: ' · not shared: secret',
+        } as Record<string, string>
+      )[item.share ?? ''] ?? '');
+  const head =
+    `#${item.id}`.padEnd(6) + `${item.type} · ${where} · ${ago(item.updated)}${team}${flags}`;
+  return `${head}\n      ${truncate(item.text, width() - 8)}`;
+}
+export function itemDetail(item: MemoryItem): string[] {
+  return [
+    `#${item.id} ${item.type} about ${item.kind === 'profile' ? 'you (all projects)' : (item.projectName ?? item.project)}`,
+    `  ${item.text}`,
+    ...(item.quote ? [`  from: "${item.quote}"`] : []),
+    `  status ${item.status}${item.supersededBy ? ` → replaced by #${item.supersededBy}` : ''} · confidence ${item.confidence.toFixed(2)}`,
+    `  source ${item.source} · added ${ago(item.created)} · used ${item.useCount}× (recalled ${item.injected}×) · last used ${ago(item.lastUsed)}`,
+  ];
+}
+/** Ask a yes/no question on the terminal. Non-interactive runs need --yes. */
+export async function confirm(question: string, yes: boolean): Promise<boolean> {
+  if (yes) return true;
+  if (!process.stdin.isTTY) return false;
+  process.stdout.write(`${question} [y/N] `);
+  const answer = await new Promise<string>((resolve) =>
+    process.stdin.once('data', (data) => resolve(String(data))),
+  );
+  process.stdin.pause();
+  return /^y(es)?$/i.test(answer.trim());
+}
+/** Open a link in the browser ($BROWSER, else xdg-open); quietly does nothing without one. */
+export function openUrl(url: string) {
+  try {
+    spawn(process.env.BROWSER || 'xdg-open', [url], { stdio: 'ignore', detached: true })
+      .on('error', () => {})
+      .unref();
+  } catch {
+    /* no browser opener */
+  }
+}

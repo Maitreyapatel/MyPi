@@ -1,0 +1,30 @@
+# Changelog
+
+## 0.14.0 (unreleased)
+
+The first public release. MyPi is open source under the MIT license; see the [README](README.md)
+and [ADR 0001](docs/adr/0001-open-client-closed-platform.md).
+
+What MyPi does:
+
+- **Memory with relevant recall:** MyPi learns notes from your sessions and adds only the ones that
+  match your message. You see what was recalled, and every change can be undone.
+- **Autoresearch with measured noise and confirmation:** agents try changes in private copies, and
+  MyPi keeps only gains that clear the metric's noise. The result is measured again at the end.
+- **A local dashboard:** `mypi ui` shows Home, Memories, Research, Team and Help in your browser.
+  Ask MyPi answers questions about your notes and runs.
+- **Claude Code and Codex:** `mypi connect` adds prompt hooks and an MCP server, so your notes and
+  MyPi's tools work there too. MyPi learns from those sessions as well.
+- **A team sync client:** `mypi team join LINK` shares project notes and research results with
+  teammates. Notes about you never leave your computer.
+- **The protocol package:** `packages/protocol` is the contract between this client and any server.
+  It holds the wire types, limits, merge rules and a scenario table every server must pass.
+
+Fixed:
+
+- **A note edited on your second computer is now accepted by the server.** Where a note came from
+  never changes, so that field is no longer sent as an edit.
+- **Versions are checked in words:** the client sends its API version and reads the server's at
+  sign-in. It says "update MyPi" when needed.
+- **Fewer calls while syncing:** sync asks for a member list only for projects with more than one
+  member.

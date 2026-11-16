@@ -1,0 +1,90 @@
+# Claude Code and Codex
+
+MyPi works inside Claude Code and Codex too. Your notes follow you, whichever agent you use.
+
+- **Your notes arrive with each prompt.** Each agent runs a small MyPi hook on every prompt. It adds the
+  notes that matter for what you asked, the same way MyPi does in Pi.
+- **The agent can use MyPi's tools.** These cover searching notes and past sessions, saving and
+  correcting notes, and checking or steering research runs. They come from an MCP server that MyPi runs
+  for each agent.
+- **MyPi learns from those sessions.** When a Claude Code or Codex session goes quiet or ends, MyPi
+  reads it and updates your notes, as it does for Pi sessions.
+
+## Connect
+
+```sh
+mypi connect            # every agent installed here
+mypi connect claude-code
+mypi connect codex
+```
+
+For each agent, `mypi connect`:
+
+1. adds MyPi's MCP server with the agent's own `mcp add` command;
+2. adds MyPi's hooks next to any hooks you already have. For Claude Code that is `~/.claude/settings.json`,
+   for Codex `~/.codex/hooks.json`;
+3. lets the agent use MyPi's read and save tools without asking each time. Starting a research run
+   still asks in Codex;
+4. turns on learning from that agent's sessions (`learn-from-claude-code`, `learn-from-codex`);
+5. shows the sessions from the 30 days before, with how many learning calls they would take. It then
+   asks whether to learn from them too.
+
+Every file MyPi changes is copied first to `<file>.before-mypi`. `mypi connect --dry-run` shows what
+would change and changes nothing.
+
+After connecting:
+
+- **Claude Code:** start a new session.
+- **Codex:** start `codex`. It says new hooks need review; trust MyPi's hooks. Until then Codex has the
+  tools but not the notes on each prompt.
+
+`mypi doctor` and `mypi status` show each agent: connected or not, how many of its sessions MyPi has
+learned from, and when notes were last added. **Settings → Other agents** in `mypi ui` shows the same,
+with Connect and Disconnect buttons.
+
+## Learning from earlier sessions
+
+MyPi learns from sessions after you connect under `learning-calls-per-day`, as for Pi. The 30 days
+before have their own limit, `backfill-calls-per-day` (20 by default). MyPi works through them newest
+first, a few each day. Older sessions are not read.
+
+A long session is learned in pieces of about 80,000 characters. Each piece costs one call.
+
+Learning sends a condensed transcript to your learning model (`learning-model`, or your Pi model):
+what you and the agent said, the commands run, and the first line of any error. Tool output, file
+contents and the agent's private reasoning are left out. So are notes MyPi added and MyPi's own tool
+calls, so recalled notes are never learned again.
+
+Turn learning from one agent off with `mypi settings learn-from-codex off`. Recall and the tools keep
+working.
+
+## What the agent sees
+
+Notes arrive marked as information from earlier sessions, not instructions. If a note disagrees with
+the code or with you, the agent is told to trust the current state. Agents cite the notes they use as
+`[m:42]`. While learning from the agent is on, MyPi reads those citations from its transcript, so
+useful notes rank higher next time.
+
+Notes the agent saves show **via Claude Code** or **via Codex** in **Memories**. Each tool reply says
+how to undo the change. `memory_undo` only undoes changes from the same session.
+
+The MCP server can read and save notes and read, start, steer and answer research runs. It cannot
+change settings, purge notes, manage your team or open the browser UI.
+
+## Disconnect
+
+```sh
+mypi connect --remove            # or: mypi connect codex --remove
+```
+
+This removes MyPi's MCP server, hooks and permission rules from the agent and turns off learning from
+it. Your own hooks and rules stay, and so do your notes.
+
+## If something is off
+
+- **No notes in Codex:** trust MyPi's hooks in Codex, then check `mypi doctor`.
+- **The hook seems slow:** each run is logged with its time in
+  `~/.local/share/mypi/contexts/<id>/v5/hooks.log`. A hook gives up after 0.9 s and never blocks the
+  agent.
+- **The agent can't reach MyPi:** the MCP server starts MyPi's background service when needed. If it
+  can't, `mypi doctor` says why.

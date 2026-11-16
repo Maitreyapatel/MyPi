@@ -1,0 +1,129 @@
+/* App shell: the top bar, the page, and the Ask rail on the right. */
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 80;
+  display: flex;
+  gap: 1.5rem;
+  align-items: center;
+  height: var(--top-h);
+  padding: 0 1.25rem;
+  border-bottom: 1px solid var(--board-line);
+  background: linear-gradient(rgb(20 26 23 / 0.94), rgb(20 26 23 / 0.82));
+  backdrop-filter: blur(8px);
+}
+.brand {
+  display: inline-flex;
+  gap: 0.55rem;
+  align-items: center;
+  color: var(--chalk);
+  font: 750 1.2rem / 1 var(--font-sans);
+  letter-spacing: -0.03em;
+  text-decoration: none;
+}
+.brand svg {
+  width: 32px;
+  height: 32px;
+}
+.top nav {
+  display: flex;
+  gap: 0.2rem;
+}
+.top nav a {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.45rem 0.75rem;
+  border-radius: 8px;
+  color: var(--chalk-2);
+  text-decoration: none;
+}
+.top nav a:is(:hover, [aria-current='page']) {
+  color: var(--chalk);
+  background: var(--hover);
+}
+.top-right {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  margin-left: auto;
+}
+.top-right kbd {
+  border-color: rgb(23 32 10 / 0.35);
+  color: var(--lime-ink);
+  font-size: 0.72rem;
+}
+.top .menu {
+  display: none;
+}
+.frame {
+  display: flex;
+  align-items: flex-start;
+}
+.main {
+  flex: 1;
+  min-width: 0;
+  max-width: 78rem;
+  margin: 0 auto;
+  padding: 1.75rem 2rem 5rem;
+}
+.main h1 {
+  margin: 0.25rem 0 1rem;
+}
+.rail {
+  position: sticky;
+  top: var(--top-h);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: var(--rail-w);
+  height: calc(100vh - var(--top-h));
+  padding: 0.9rem 1rem;
+  border-left: 1px dashed var(--board-line-strong);
+  background: rgb(26 34 30 / 0.97);
+}
+.rail-head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.rail-head select {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 1100px) {
+  .rail {
+    position: fixed;
+    right: 0;
+    z-index: 85;
+    background: var(--board-2);
+    box-shadow: -30px 0 60px -30px rgb(0 0 0 / 0.8);
+  }
+}
+@media (max-width: 760px) {
+  .top nav {
+    position: absolute;
+    top: var(--top-h);
+    right: 0;
+    left: 0;
+    display: none;
+    flex-direction: column;
+    padding: 0.5rem;
+    border-bottom: 1px solid var(--board-line);
+    background: var(--board-2);
+  }
+  .top nav.open,
+  .top .menu {
+    display: flex;
+  }
+  .top-right :is(.chip, kbd) {
+    display: none;
+  }
+  .rail {
+    width: 100%;
+  }
+  .main {
+    padding: 1rem;
+  }
+}

@@ -1,0 +1,131 @@
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { gitRepo, tempDir } from '../helpers/tmp.js';
+import {
+  configureAgent,
+  fakeOpenAI,
+  messageText,
+  type FakeOpenAI,
+  type FakeRequest,
+} from '../helpers/fake-openai.js';
+import { mypi, testEnv, type Env, piDir } from '../helpers/cli.js';
+
+const SPEC = `# Goal
+Lower the iteration count.
+
+# Metric
+command: node metric.js
+parse: json:score
+direction: minimize
+
+# Scope
+editable: params.json
+read-only: metric.js
+
+# Budget
+experiments: 2   experiment timeout: 60s   metric timeout: 30s
+`;
+let dir: Awaited<ReturnType<typeof tempDir>>;
+let llm: FakeOpenAI;
+let env: Env;
+let repo: string;
+function reply(request: FakeRequest) {
+  const system = messageText(request.messages[0]?.content);
+  if (system.includes('automated experiment log'))
+    return {
+      text: JSON.stringify({
+        lessons: ['Halving iterations to 500 lowered the score.'],
+        next: ['Try 250.'],
+      }),
+    };
+  if (system.includes('long-term memory')) return { text: '{"ops":[],"episode":null}' };
+  const all = request.messages.map((m) => messageText(m.content)).join('\n');
+  const n = Number(/Experiment (\d+) of/.exec(all)?.[1] ?? 0);
+  const tools = request.messages.filter((m) => m.role === 'tool').length;
+  const value = n === 1 ? 500 : 900;
+  if (tools === 0)
+    return {
+      toolCalls: [
+        {
+          name: 'write',
+          arguments: { path: 'params.json', content: `{"iterations": ${value}}\n` },
+        },
+      ],
+    };
+  return {
+    toolCalls: [
+      {
+        name: 'submit_experiment',
+        arguments: { hypothesis: `Set iterations to ${value}`, summary: 'ok' },
+      },
+    ],
+  };
+}
+beforeAll(async () => {
+  dir = await tempDir('mypi-research-e2e-');
+  env = testEnv(dir.path);
+  await mkdir(env.HOME, { recursive: true });
+  await mkdir(join(dir.path, 'run'), { recursive: true });
+  repo = await gitRepo(join(dir.path, 'toy'), {
+    'metric.js': "console.log(JSON.stringify({ score: require('./params.json').iterations }));\n",
+    'params.json': '{"iterations": 1000}\n',
+    '.mypi/research/speed.md': SPEC,
+  });
+  llm = await fakeOpenAI(reply);
+  await mypi(env, repo, 'setup');
+  await configureAgent(piDir(env), llm.url);
+}, 60_000);
+afterAll(async () => {
+  await mypi(env, repo, 'daemon', 'stop').catch(() => {});
+  await llm.close();
+  await dir.cleanup();
+});
+
+test('mypi research run: background worker finishes, reports, and saves lessons to memory', async () => {
+  const started = await mypi(env, repo, 'research', 'run', 'speed', '--worktree-only');
+  expect(started).toContain('Started "speed"');
+  type Detail = {
+    task: {
+      state: string;
+      best: number;
+      baseline: number;
+      kept: number;
+      reportPath: string | null;
+      error: string | null;
+    };
+    experiments: { status: string }[];
+  };
+  let detail: Detail | undefined;
+  for (let i = 0; i < 120; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    detail = JSON.parse(await mypi(env, repo, 'research', 'status', 'speed', '--json')) as Detail;
+    if (['done', 'failed', 'stopped'].includes(detail.task.state)) break;
+  }
+  expect(detail?.task.error ?? null).toBeNull();
+  expect(detail?.task).toMatchObject({ state: 'done', baseline: 1000, best: 500, kept: 1 });
+  expect(detail?.experiments.map((e) => e.status)).toEqual(['kept', 'discarded']);
+  expect(detail?.task.reportPath && existsSync(detail.task.reportPath)).toBeTruthy();
+  const human = await mypi(env, repo, 'research', 'status');
+  expect(human).toMatch(/speed\s+done\s+2\/2 experiments, 1 kept · score 1000 → 500 \(-50.0%\)/);
+  const lessons = await mypi(env, repo, 'recall', 'iterations score');
+  expect(lessons).toContain('Halving iterations to 500 lowered the score.');
+}, 120_000);
+
+test('research CLI: --host checks the machine, answers take #N, run switches keep the name', async () => {
+  const { parseFlags } = await import('../../apps/mypi/src/output.js');
+  const { RESEARCH_SWITCHES } = await import('../../apps/mypi/src/commands/research.js');
+  const flags = parseFlags(['--lead', 'loader', '--no-lead', '--agents', '3'], RESEARCH_SWITCHES);
+  expect(flags.positionals).toEqual(['loader']);
+  expect(flags.values.get('agents')).toBe('3');
+  await expect(mypi(env, repo, 'research', 'run', 'speed', '--host', 'gpu9')).rejects.toThrow(
+    'No machine "gpu9"',
+  );
+  await expect(mypi(env, repo, 'research', 'answer', '#999', 'yes')).rejects.toThrow(
+    'No question #999',
+  );
+  await expect(mypi(env, repo, 'research', 'answer', 'x', 'yes')).rejects.toThrow(
+    'question number',
+  );
+});

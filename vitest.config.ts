@@ -1,0 +1,26 @@
+import { defineConfig } from 'vitest/config';
+import { availableParallelism } from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+const src = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+export default defineConfig({
+  resolve: {
+    alias: {
+      '@mypi/protocol': src('./packages/protocol/src/index.ts'),
+      '@mypi/shared': src('./packages/shared/src/index.ts'),
+      '@mypi/memory': src('./packages/memory/src/index.ts'),
+      '@mypi/research': src('./packages/research/src/index.ts'),
+      '@mypi/assistant': src('./packages/assistant/src/index.ts'),
+      '@mypi/team': src('./packages/team/src/index.ts'),
+      '@mypi/extension': src('./packages/extension/src/index.ts'),
+      '@mypi/mcp/hook': src('./packages/mcp/src/hook.ts'),
+      '@mypi/mcp': src('./packages/mcp/src/index.ts'),
+    },
+  },
+  test: {
+    include: ['tests/**/*.test.ts'],
+    testTimeout: 20000,
+    maxWorkers: Math.min(8, availableParallelism()),
+    env: { PI_OFFLINE: '1' },
+  },
+});

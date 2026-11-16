@@ -1,0 +1,25 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "customConditions": ["development"],
+    "baseUrl": ".",
+    "paths": {
+      "@mypi/protocol": ["packages/protocol/src/index.ts"],
+      "@mypi/shared": ["packages/shared/src/index.ts"],
+      "@mypi/memory": ["packages/memory/src/index.ts"],
+      "@mypi/research": ["packages/research/src/index.ts"],
+      "@mypi/assistant": ["packages/assistant/src/index.ts"],
+      "@mypi/team": ["packages/team/src/index.ts"],
+      "@mypi/extension": ["packages/extension/src/index.ts"],
+      "@mypi/mcp": ["packages/mcp/src/index.ts"],
+      "@mypi/mcp/hook": ["packages/mcp/src/hook.ts"]
+    }
+  },
+  "include": [
+    "apps/mypi/src/**/*.ts",
+    "packages/*/src/**/*.ts",
+    "tests/**/*.ts",
+    "vitest.config.ts"
+  ]
+}

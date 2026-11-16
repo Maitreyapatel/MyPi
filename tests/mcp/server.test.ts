@@ -1,0 +1,127 @@
+import { expect, test } from 'vitest';
+import { McpClient } from '@earendil-works/pi-mcp';
+import { createInMemoryTransportPair } from '@earendil-works/pi-mcp/testing';
+import { McpServer, ToolError, type Tool } from '@mypi/mcp';
+
+/** Wire our server to Pi's real MCP client through an in-memory pair. */
+async function connect(tools: Tool[], roots?: string[]) {
+  const { client: clientSide, server: serverSide } = createInMemoryTransportPair();
+  const sent: string[] = [];
+  const server = new McpServer({
+    name: 'mypi',
+    version: '0.0.0',
+    instructions: 'Use MyPi.',
+    tools,
+    cwd: '/start',
+    send: (line) => {
+      sent.push(line);
+      void serverSide.send(JSON.parse(line));
+    },
+  });
+  serverSide.onMessage((m) => server.receive(JSON.stringify(m)));
+  await serverSide.start();
+  const client = new McpClient({
+    name: 'test',
+    version: '1',
+    ...(roots
+      ? { roots: roots.map((uri) => ({ uri })), capabilities: { roots: { listChanged: true } } }
+      : {}),
+  });
+  await client.connect(clientSide);
+  return { client, server, sent };
+}
+const echo: Tool = {
+  name: 'echo',
+  description: 'Echo.',
+  inputSchema: { type: 'object', properties: { text: { type: 'string' } } },
+  async run(args, ctx) {
+    if (args.text === 'fail') throw new ToolError('Not like that.');
+    return `${String(args.text)} in ${ctx.cwd()}`;
+  },
+};
+test('initialize, list, ping and call work with a real MCP client', async () => {
+  const { client } = await connect([echo]);
+  expect(client.serverInfo?.name).toBe('mypi');
+  expect(client.instructions).toBe('Use MyPi.');
+  expect(client.protocolVersion).toBe('2025-11-25');
+  expect((await client.listTools()).map((t) => t.name)).toEqual(['echo']);
+  await client.ping();
+  expect(await client.callTool('echo', { text: 'hi' })).toEqual({
+    content: [{ type: 'text', text: 'hi in /start' }],
+  });
+  // A tool's problem is an answer the agent can read, not a protocol error.
+  expect(await client.callTool('echo', { text: 'fail' })).toEqual({
+    content: [{ type: 'text', text: 'Not like that.' }],
+    isError: true,
+  });
+  await expect(client.callTool('nope', {})).rejects.toThrow(/No tool nope/);
+  await expect(client.request('resources/list')).rejects.toThrow(/No method/);
+  await client.close();
+});
+test('the project folder comes from the client’s roots when it offers them', async () => {
+  const { client } = await connect([echo], ['file:///work/repo']);
+  await new Promise((r) => setTimeout(r, 20));
+  expect((await client.callTool('echo', { text: 'x' })).content).toEqual([
+    { type: 'text', text: 'x in /work/repo' },
+  ]);
+  await client.close();
+});
+test('an older protocol version is answered in kind; garbage gets a parse error', async () => {
+  const lines: string[] = [];
+  const server = new McpServer({
+    name: 'mypi',
+    version: '0',
+    instructions: '',
+    tools: [],
+    send: (l) => lines.push(l),
+  });
+  server.receive(
+    '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}',
+  );
+  server.receive(
+    '{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}',
+  );
+  server.receive('not json');
+  await new Promise((r) => setTimeout(r, 0));
+  const replies = lines.map(
+    (l) =>
+      JSON.parse(l) as {
+        id: unknown;
+        result?: { protocolVersion: string };
+        error?: { code: number };
+      },
+  );
+  expect(replies[0]!.result!.protocolVersion).toBe('2025-06-18');
+  expect(replies[1]!.result!.protocolVersion).toBe('2025-11-25');
+  expect(replies[2]).toMatchObject({ id: null, error: { code: -32700 } });
+});
+test('a cancelled call stops and gets no answer', async () => {
+  let aborted = false;
+  const slow: Tool = {
+    name: 'slow',
+    description: 'Slow.',
+    inputSchema: { type: 'object' },
+    run: (_args, ctx) =>
+      new Promise((_resolve, reject) =>
+        ctx.signal.addEventListener('abort', () => {
+          aborted = true;
+          reject(new Error('aborted'));
+        }),
+      ),
+  };
+  const lines: string[] = [];
+  const server = new McpServer({
+    name: 'mypi',
+    version: '0',
+    instructions: '',
+    tools: [slow],
+    send: (l) => lines.push(l),
+  });
+  server.receive(
+    '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"slow","arguments":{}}}',
+  );
+  server.receive('{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}');
+  await new Promise((r) => setTimeout(r, 10));
+  expect(aborted).toBe(true);
+  expect(lines).toEqual([]);
+});

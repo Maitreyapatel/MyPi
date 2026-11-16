@@ -1,0 +1,216 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, realpathSync, mkdirSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { runOnHost, type Host } from './hosts.js';
+import { run, type RunOptions, type RunResult } from './process.js';
+
+export type Isolation = 'bwrap' | 'worktree';
+export interface SandboxConfig {
+  isolation: Isolation;
+  worktree: string;
+  /** Absolute paths inside the worktree that must stay read-only. */
+  readOnly: string[];
+  data: string[];
+  /** Folders put first on PATH (relative to the worktree or absolute). */
+  path?: string[] | undefined;
+  network: boolean;
+  /** Writable cache mounted at $HOME/.cache. */
+  cache: string;
+  /** Extra private paths that must never be visible (vault, MyPi data/config). */
+  protect: string[];
+  gitCommonDir?: string | undefined;
+  /** Run commands on this machine over ssh instead of here. */
+  host?: Host | undefined;
+  /** CUDA_VISIBLE_DEVICES for this lane on that host. */
+  gpu?: string | undefined;
+}
+const BWRAP = '/usr/bin/bwrap';
+let available: boolean | undefined;
+/** True when bubblewrap exists and can create a user namespace here. */
+export function bwrapAvailable(): boolean {
+  if (available !== undefined) return available;
+  try {
+    execFileSync(BWRAP, ['--ro-bind', '/', '/', '--dev', '/dev', '--unshare-all', 'true'], {
+      stdio: 'ignore',
+      timeout: 5000,
+    });
+    available = true;
+  } catch {
+    available = false;
+  }
+  return available;
+}
+const real = (path: string) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+};
+const inside = (path: string, root: string) => path === root || path.startsWith(root + sep);
+/** Credentials hidden inside any folder bound into the sandbox (e.g. a linked toolchain). */
+const SECRETS = [
+  'docker-config',
+  '.docker',
+  '.ssh',
+  '.aws',
+  '.gnupg',
+  '.kube',
+  '.netrc',
+  '.npmrc',
+  '.git-credentials',
+  '.pypirc',
+];
+export function protectedPaths(
+  home = process.env.HOME ?? homedir(),
+  extra: string[] = [],
+): string[] {
+  const names = [
+    '.ssh',
+    '.gnupg',
+    '.config',
+    '.local/share',
+    '.pi',
+    '.aws',
+    '.azure',
+    '.kube',
+    '.docker',
+    '.netrc',
+    '.git-credentials',
+    '.npmrc',
+    '.pypirc',
+    '.password-store',
+    '.mozilla',
+  ];
+  return [...names.map((n) => join(home, n)), ...extra].map(real);
+}
+/** Toolchain directories under $HOME that commands need (conda, nvm, cargo, pyenv, user bins). */
+export function toolchainDirs(
+  home = process.env.HOME ?? homedir(),
+  path = process.env.PATH ?? '',
+  protect: string[] = [],
+): string[] {
+  const homeReal = real(home);
+  const found = new Set<string>();
+  const add = (dir: string) => {
+    if (!existsSync(dir)) return;
+    const resolved = real(dir);
+    if (!inside(resolved, homeReal) || resolved === homeReal) return;
+    if (protect.some((p) => inside(resolved, p) || inside(p, resolved))) return;
+    found.add(resolved);
+  };
+  for (const entry of [...path.split(':'), dirname(process.execPath)]) {
+    const resolved = real(entry);
+    if (!inside(resolved, homeReal)) continue;
+    const parts = relative(homeReal, resolved).split(sep);
+    add(join(homeReal, ...(parts[0] === '.local' ? parts.slice(0, 2) : parts.slice(0, 1))));
+  }
+  for (const name of [
+    '.conda',
+    '.cargo',
+    '.rustup',
+    '.pyenv',
+    '.nvm',
+    '.local/lib',
+    '.local/bin',
+    'miniconda3',
+    'anaconda3',
+  ])
+    add(join(homeReal, name));
+  return [...found].sort();
+}
+/** Environment for experiment commands: no tokens, keys or agent sockets. */
+export function sandboxEnv(home: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH,
+    HOME: home,
+    LANG: process.env.LANG ?? 'C.UTF-8',
+    TERM: 'dumb',
+    PYTHONUNBUFFERED: '1',
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_TERMINAL_PROMPT: '0',
+  };
+  for (const [key, value] of Object.entries(process.env))
+    if (
+      /^(CONDA_|CUDA_|LC_|USER$|LOGNAME$|TZ$|VIRTUAL_ENV$)/.test(key) &&
+      !/TOKEN|KEY|SECRET|PASSWORD/i.test(key)
+    )
+      env[key] = value;
+  return env;
+}
+/** bubblewrap arguments: system read-only, $HOME hidden, toolchains read-only, only the worktree writable. */
+export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? homedir()): string[] {
+  const protect = protectedPaths(home, config.protect);
+  const args = [
+    '--unshare-all',
+    ...(config.network ? ['--share-net'] : []),
+    '--die-with-parent',
+    '--new-session',
+  ];
+  for (const path of ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/etc', '/opt', '/snap'])
+    if (existsSync(path)) args.push('--ro-bind', path, path);
+  // /etc/resolv.conf often points into /run (systemd-resolved): without it no name resolves.
+  const resolv = real('/etc/resolv.conf');
+  if (config.network && !inside(resolv, '/etc'))
+    args.push('--ro-bind-try', dirname(resolv), dirname(resolv));
+  args.push('--ro-bind-try', '/sys', '/sys', '--proc', '/proc', '--dev', '/dev');
+  for (const name of existsSync('/dev')
+    ? readdirSync('/dev').filter((n) => n.startsWith('nvidia'))
+    : [])
+    args.push('--dev-bind-try', `/dev/${name}`, `/dev/${name}`);
+  args.push('--tmpfs', '/tmp', '--tmpfs', home);
+  for (const dir of toolchainDirs(home, process.env.PATH, protect))
+    args.push('--ro-bind', dir, dir);
+  mkdirSync(config.cache, { recursive: true, mode: 0o700 });
+  args.push('--bind', config.cache, join(home, '.cache'));
+  const worktree = real(config.worktree);
+  args.push('--bind', worktree, worktree);
+  if (config.gitCommonDir && existsSync(config.gitCommonDir))
+    args.push('--ro-bind', real(config.gitCommonDir), real(config.gitCommonDir));
+  for (const file of config.readOnly)
+    if (existsSync(file)) args.push('--ro-bind', real(file), real(file));
+  const ro = (dir: string) => {
+    if (!existsSync(dir) || protect.some((p) => inside(dir, p) || inside(p, dir))) return;
+    args.push('--ro-bind', dir, dir);
+    for (const secret of SECRETS.map((name) => join(dir, name)).filter((p) => existsSync(p)))
+      args.push(
+        ...(statSync(secret).isDirectory()
+          ? ['--tmpfs', secret]
+          : ['--ro-bind', '/dev/null', secret]),
+      );
+  };
+  for (const dir of config.data) ro(real(dir));
+  // Top-level links out of the copy (a toolchain or dataset link) stay readable.
+  for (const entry of readdirSync(worktree, { withFileTypes: true }))
+    if (entry.isSymbolicLink() && !inside(real(join(worktree, entry.name)), worktree))
+      ro(real(join(worktree, entry.name)));
+  for (const entry of (config.path ?? []).filter((p) => p.startsWith('/')).map(real))
+    ro(/^\.?bin$/.test(basename(entry)) ? dirname(entry) : entry);
+  args.push('--chdir', worktree);
+  return args;
+}
+/** Run a shell command for an experiment, sandboxed when configured. */
+export function runIsolated(
+  config: SandboxConfig,
+  command: string,
+  options: Omit<RunOptions, 'cwd' | 'env'> = {},
+): Promise<RunResult> {
+  // Check before bwrapArgs creates the cache or remote execution syncs files.
+  if (options.signal?.aborted) return Promise.reject(options.signal.reason);
+  if (config.host)
+    return runOnHost(config.host, config.worktree, command, {
+      ...options,
+      ...(config.gpu !== undefined ? { gpu: config.gpu } : {}),
+    });
+  const home = process.env.HOME ?? homedir();
+  const env = sandboxEnv(home);
+  if (config.path?.length)
+    env.PATH = [...config.path.map((p) => resolve(real(config.worktree), p)), env.PATH].join(':');
+  if (config.isolation === 'bwrap')
+    return run(BWRAP, [...bwrapArgs(config, home), '--', '/bin/bash', '-c', command], {
+      ...options,
+      env,
+    });
+  return run('/bin/bash', ['-c', command], { ...options, env, cwd: config.worktree });
+}

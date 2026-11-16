@@ -1,0 +1,232 @@
+import { toast } from './ui/Toast.js';
+import { useEffect, useState } from 'react';
+import type { MemoryStatus } from '@mypi/shared';
+import { api } from './api.js';
+import { ResearchSettings } from './research/ResearchSettings.js';
+import { OtherAgents } from './OtherAgents.js';
+
+interface Settings {
+  extraction: boolean;
+  dailyExtractions: number;
+  recallTokens: number;
+  model?: string | null;
+  researchModel?: string | null;
+  chatModel?: string | null;
+  chatDailyTurns?: number;
+  summaryHour?: number;
+  teamPublishDelay?: number;
+  teamShareRuns?: boolean;
+  teamDigestDay?: number;
+}
+export function SettingsPage({ status }: { status: MemoryStatus | null }) {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  useEffect(() => {
+    api<Settings>('memory/settings', {}).then(setSettings, () => {});
+  }, []);
+  if (!settings) return <p className="muted">Loading…</p>;
+  const save = async (patch: Partial<Settings>) => {
+    const next = await api<Settings>('memory/settings', { patch });
+    setSettings(next);
+    toast('Saved.');
+  };
+  return (
+    <section className="settings">
+      <h2>Other agents</h2>
+      <p className="muted small">
+        Use MyPi inside Claude Code and Codex: its tools, your notes with each prompt, and learning
+        from their sessions. The same as <code>mypi connect</code>.
+      </p>
+      <OtherAgents />
+      <h2>Team</h2>
+      <label className="setting">
+        <span>
+          <strong>Minutes before a new note goes to your team</strong>
+          <span className="muted small">Time to keep it private. Only for team projects.</span>
+        </span>
+        <input
+          type="number"
+          min={0}
+          max={1440}
+          value={settings.teamPublishDelay ?? 10}
+          onChange={(e) => void save({ teamPublishDelay: Number(e.target.value) })}
+        />
+      </label>
+      <label className="setting">
+        <input
+          type="checkbox"
+          checked={settings.teamShareRuns ?? true}
+          onChange={(e) => void save({ teamShareRuns: e.target.checked })}
+        />
+        <span>
+          <strong>Share finished research results</strong>
+          <span className="muted small">
+            Goal, result, what worked and what failed. Never transcripts or code.
+          </span>
+        </span>
+      </label>
+      <label className="setting">
+        <span>
+          <strong>Weekly team digest</strong>
+          <span className="muted small">1 is Monday, 7 is Sunday; 0 turns it off.</span>
+        </span>
+        <input
+          type="number"
+          min={0}
+          max={7}
+          value={settings.teamDigestDay ?? 1}
+          onChange={(e) => void save({ teamDigestDay: Number(e.target.value) })}
+        />
+      </label>
+      <h2>Memory</h2>
+      <label className="setting">
+        <input
+          type="checkbox"
+          checked={settings.extraction}
+          onChange={(e) => void save({ extraction: e.target.checked })}
+        />
+        <span>
+          <strong>Learn from my sessions</strong>
+          <span className="muted small">
+            After a session goes quiet, MyPi saves durable notes. Every change can be undone.
+          </span>
+        </span>
+      </label>
+      <label className="setting">
+        <span>
+          <strong>Learning calls per day</strong>
+          <span className="muted small">Each idle or finished session uses one model call.</span>
+        </span>
+        <input
+          type="number"
+          min={0}
+          max={500}
+          value={settings.dailyExtractions}
+          onChange={(e) => void save({ dailyExtractions: Number(e.target.value) })}
+        />
+      </label>
+      <label className="setting">
+        <span>
+          <strong>Recall size (tokens)</strong>
+          <span className="muted small">
+            Upper limit for notes added to one message. Smaller is cheaper; nothing is added when
+            nothing is relevant.
+          </span>
+        </span>
+        <input
+          type="number"
+          min={100}
+          max={4000}
+          step={100}
+          value={settings.recallTokens}
+          onChange={(e) => void save({ recallTokens: Number(e.target.value) })}
+        />
+      </label>
+      <label className="setting">
+        <span>
+          <strong>Model for learning</strong>
+          <span className="muted small">
+            Empty uses your chat model ({status?.extraction.model ?? 'not logged in'}). Example:
+            openai/gpt-6.1-sol
+          </span>
+        </span>
+        <input
+          type="text"
+          placeholder="provider/model"
+          defaultValue={settings.model ?? ''}
+          onBlur={(e) => void save({ model: e.target.value.trim() || null })}
+        />
+      </label>
+      <h2>Research</h2>
+      <label className="setting">
+        <span>
+          <strong>Model for experiments</strong>
+          <span className="muted small">
+            Empty uses your chat model. Budgets are set per spec (experiments, hours, timeouts).
+          </span>
+        </span>
+        <input
+          type="text"
+          placeholder="provider/model"
+          defaultValue={settings.researchModel ?? ''}
+          onBlur={(e) => void save({ researchModel: e.target.value.trim() || null })}
+        />
+      </label>
+      <ResearchSettings />
+      <h2>Assistant</h2>
+      <label className="setting">
+        <span>
+          <strong>Model for chats</strong>
+          <span className="muted small">
+            Ask MyPi, the lead chat and setup chats. Empty uses the research or chat model.
+          </span>
+        </span>
+        <input
+          type="text"
+          placeholder="provider/model"
+          defaultValue={settings.chatModel ?? ''}
+          onBlur={(e) => void save({ chatModel: e.target.value.trim() || null })}
+        />
+      </label>
+      <label className="setting">
+        <span>
+          <strong>Chat replies per day</strong>
+          <span className="muted small">A safety limit across all chats.</span>
+        </span>
+        <input
+          type="number"
+          min={0}
+          max={2000}
+          defaultValue={settings.chatDailyTurns ?? 200}
+          onBlur={(e) => void save({ chatDailyTurns: Math.max(0, Number(e.target.value) || 0) })}
+        />
+      </label>
+      <label className="setting">
+        <span>
+          <strong>Morning summary</strong>
+          <span className="muted small">The hour it is written and sent (−1 turns it off).</span>
+        </span>
+        <input
+          type="number"
+          min={-1}
+          max={23}
+          defaultValue={settings.summaryHour ?? 8}
+          onBlur={(e) =>
+            void save({
+              summaryHour: Math.max(-1, Math.min(23, Math.round(Number(e.target.value)))),
+            })
+          }
+        />
+      </label>
+      {status && (
+        <>
+          <h2>About</h2>
+          <dl className="about small">
+            <dt>Memory</dt>
+            <dd>
+              {status.context} · {status.items.active + status.items.pinned} notes · learning{' '}
+              {status.extraction.enabled
+                ? status.extraction.model
+                  ? 'on'
+                  : 'needs a login'
+                : 'off'}
+            </dd>
+            <dt>Memory folder</dt>
+            <dd>
+              <code>{status.vault}</code>
+            </dd>
+            <dt>Search</dt>
+            <dd>
+              {status.embeddings === 'on'
+                ? 'Keywords and meaning'
+                : `Keywords only (run ${status.command} memory install-search)`}
+            </dd>
+            <dt>Archive</dt>
+            <dd>
+              {status.archived} messages from {status.sessions} sessions
+            </dd>
+          </dl>
+        </>
+      )}
+    </section>
+  );
+}

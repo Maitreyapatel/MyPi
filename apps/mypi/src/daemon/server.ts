@@ -1,0 +1,111 @@
+import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
+import { UserError, errorMessage, type DaemonEvent } from '@mypi/shared';
+
+export type Handler = (body: Record<string, unknown>) => unknown | Promise<unknown>;
+const MAX_BODY = 4 * 1024 * 1024;
+
+/** Fan-out of daemon events to NDJSON subscribers (the extension, the web UI). */
+export class Events {
+  private subscribers = new Set<ServerResponse>();
+  get listeners() {
+    return this.subscribers.size;
+  }
+  emit(type: string, data: Record<string, unknown> = {}) {
+    const event: DaemonEvent = { type, at: Date.now(), ...data };
+    const line = `${JSON.stringify(event)}\n`;
+    // Chat streams are for the browser only; Pi's extension does not need them.
+    if (!type.startsWith('chat.')) for (const res of this.subscribers) res.write(line);
+    for (const listener of this.local) listener(event);
+  }
+  private local = new Set<(event: DaemonEvent) => void>();
+  on(listener: (event: DaemonEvent) => void) {
+    this.local.add(listener);
+    return () => this.local.delete(listener);
+  }
+  attach(res: ServerResponse) {
+    res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
+    res.write(`${JSON.stringify({ type: 'hello', at: Date.now() })}\n`);
+    this.subscribers.add(res);
+    const keepalive = setInterval(() => res.write('\n'), 25_000);
+    res.on('close', () => {
+      clearInterval(keepalive);
+      this.subscribers.delete(res);
+    });
+  }
+}
+async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const part of req) {
+    size += (part as Buffer).length;
+    if (size > MAX_BODY) throw new UserError('Request too large.', undefined, 'TOO_LARGE');
+    parts.push(part as Buffer);
+  }
+  if (!parts.length) return {};
+  try {
+    const value = JSON.parse(Buffer.concat(parts).toString('utf8')) as unknown;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
+    return value as Record<string, unknown>;
+  } catch {
+    throw new UserError('Request body must be a JSON object.', undefined, 'BAD_REQUEST');
+  }
+}
+const send = (res: ServerResponse, status: number, value: unknown) => {
+  const body = JSON.stringify(value ?? null);
+  res.writeHead(status, {
+    'content-type': 'application/json',
+    'content-length': Buffer.byteLength(body),
+  });
+  res.end(body);
+};
+/** JSON-over-HTTP router for the daemon's unix socket. */
+/** Requests being handled right now; a busy daemon is never replaced or stopped for idleness. */
+export const inflight = { count: 0 };
+export function jsonServer(
+  routes: Map<string, Handler>,
+  events: Events,
+  onRequest: () => void,
+  log: (line: string) => void,
+): Server {
+  return createServer(async (req, res) => {
+    onRequest();
+    const path = (req.url ?? '/').split('?')[0]!;
+    if (req.method === 'GET' && path === '/events') return events.attach(res);
+    const handler = routes.get(path);
+    if (!handler)
+      return send(res, 404, { error: { message: `Unknown route ${path}.`, code: 'NOT_FOUND' } });
+    const counted = path !== '/health' && path !== '/shutdown';
+    if (counted) inflight.count++;
+    res.once('close', () => {
+      if (counted) inflight.count--;
+    });
+    try {
+      const body = req.method === 'POST' ? await readBody(req) : {};
+      send(res, 200, await handler(body));
+    } catch (error) {
+      const user = error instanceof UserError;
+      if (!user)
+        log(
+          `error on ${path}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+        );
+      const code = user ? error.code : 'INTERNAL';
+      const status =
+        code === 'NOT_FOUND'
+          ? 404
+          : code === 'TOO_LARGE'
+            ? 413
+            : code === 'CONFLICT'
+              ? 409
+              : user
+                ? 400
+                : 500;
+      send(res, status, {
+        error: {
+          message: errorMessage(error),
+          code,
+          ...(user && error.fix ? { fix: error.fix } : {}),
+        },
+      });
+    }
+  });
+}

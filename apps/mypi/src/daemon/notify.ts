@@ -1,0 +1,164 @@
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { UserError, type DaemonEvent } from '@mypi/shared';
+import type { DaemonContext } from './main.js';
+
+export interface NotifySettings {
+  notifyDesktop?: boolean;
+  ntfyServer?: string;
+  ntfyTopic?: string;
+  ntfyToken?: string;
+  /** Include question text in phone pushes (ntfy.sh is a third-party service). */
+  ntfyDetails?: boolean;
+  notifyKept?: boolean;
+  notifyDigest?: boolean;
+  notifySummary?: boolean;
+  notifyTeam?: boolean;
+}
+interface Message {
+  title: string;
+  body: string;
+  detail: string;
+  priority: 'default' | 'high';
+}
+/** Which events reach the owner's desktop and phone, and how they read. */
+export function messageFor(event: DaemonEvent, settings: NotifySettings): Message | null {
+  const name = String(event.name ?? 'research');
+  if (event.type === 'research.question' && event.notify)
+    return {
+      title: `MyPi · ${name} has a question`,
+      body: `${name}: a question is waiting for you.`,
+      detail: String(event.text ?? ''),
+      priority: 'high',
+    };
+  if (event.type.startsWith('team.') && event.message && settings.notifyTeam !== false)
+    return { title: 'MyPi · team', body: String(event.message), detail: '', priority: 'default' };
+  if (event.type === 'research.done')
+    return {
+      title: `MyPi · ${name} ${String(event.state ?? 'finished')}`,
+      body: `${name}: ${String(event.baseline)} → ${String(event.best)}, ${String(event.kept)} kept of ${String(event.experiments)}.`,
+      detail: '',
+      priority: 'default',
+    };
+  if (event.type === 'research.failed')
+    return {
+      title: `MyPi · ${name} failed`,
+      body: `${name} stopped with an error.`,
+      detail: String(event.error ?? ''),
+      priority: 'high',
+    };
+  if (event.type === 'mypi.summary' && (settings.notifySummary ?? true))
+    return {
+      title: 'MyPi · your morning summary',
+      body: String(event.text ?? ''),
+      detail: '',
+      priority: 'default',
+    };
+  if (event.type === 'research.digest' && (settings.notifyDigest ?? true))
+    return {
+      title: `MyPi · ${name} progress`,
+      body: String(event.text ?? ''),
+      detail: '',
+      priority: 'default',
+    };
+  if (event.type === 'research.supervisor' && event.kind === 'environment')
+    return {
+      title: `MyPi · ${name} paused`,
+      body: `${name}: the environment looks broken, so the run paused.`,
+      detail: String(event.notes ?? ''),
+      priority: 'high',
+    };
+  if (event.type === 'research.kept' && settings.notifyKept)
+    return {
+      title: `MyPi · ${name} improved`,
+      body: `${name}: experiment ${String(event.n)} kept (${String(event.previous)} → ${String(event.value)}).`,
+      detail: '',
+      priority: 'default',
+    };
+  return null;
+}
+const desktopAvailable = () =>
+  Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY) &&
+  ['/usr/bin/notify-send', '/bin/notify-send'].some((p) => existsSync(p));
+async function ntfy(settings: NotifySettings, message: Message) {
+  const server = (settings.ntfyServer || 'https://ntfy.sh').replace(/\/+$/, '');
+  const url = `${server}/${encodeURIComponent(settings.ntfyTopic!)}`;
+  if (!/^https?:\/\//.test(url)) throw new UserError('The ntfy server must be an http(s) address.');
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Title: message.title,
+      Priority: message.priority === 'high' ? '4' : '3',
+      Tags: 'robot',
+      ...(settings.ntfyToken ? { Authorization: `Bearer ${settings.ntfyToken}` } : {}),
+    },
+    body:
+      settings.ntfyDetails && message.detail ? `${message.body}\n${message.detail}` : message.body,
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`ntfy answered ${response.status}`);
+}
+/** Send research alerts to the desktop and (optionally) a phone through ntfy. */
+export function notifier(d: DaemonContext) {
+  const settings = () => d.memory.settings() as unknown as NotifySettings;
+  const recent = new Map<string, number>();
+  const send = async (message: Message, force = false) => {
+    const s = settings();
+    const sent: string[] = [];
+    if ((s.notifyDesktop ?? true) && desktopAvailable()) {
+      spawn(
+        'notify-send',
+        [
+          '-a',
+          'MyPi',
+          '-u',
+          message.priority === 'high' ? 'critical' : 'normal',
+          message.title,
+          message.body,
+        ],
+        {
+          stdio: 'ignore',
+          detached: true,
+        },
+      )
+        .on('error', () => {})
+        .unref();
+      sent.push('desktop');
+    }
+    if (s.ntfyTopic) {
+      try {
+        await ntfy(s, message);
+        sent.push('phone');
+      } catch (error) {
+        d.log(`ntfy: ${String(error)}`);
+        if (force) throw new UserError(`Could not reach ntfy: ${(error as Error).message}`);
+      }
+    }
+    return sent;
+  };
+  d.events.on((event) => {
+    if (
+      typeof event.seq !== 'number' &&
+      !['mypi.summary', 'team.comment', 'team.digest'].includes(event.type)
+    )
+      return;
+    const message = messageFor(event, settings());
+    if (!message) return;
+    // At most one alert per run and kind every 30 seconds.
+    const key = `${String(event.task)}:${event.type}`;
+    if (Date.now() - (recent.get(key) ?? 0) < 30_000) return;
+    recent.set(key, Date.now());
+    void send(message).catch(() => {});
+  });
+  d.routes.set('/notify/test', async () => ({
+    sent: await send(
+      {
+        title: 'MyPi test',
+        body: 'Notifications from MyPi reach this device.',
+        detail: '',
+        priority: 'default',
+      },
+      true,
+    ),
+  }));
+}

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run MyPi from this checkout's sources (no build needed).
+root=$(cd "$(dirname "$0")/.." && pwd)
+exec node --conditions=development --import "$root/scripts/register-tsx.mjs" "$root/apps/mypi/src/main.ts" "$@"

@@ -1,0 +1,187 @@
+# Architecture
+
+```
+             ┌──────────────────────── your terminal ─────────────────────────┐
+  mypi ───►  │  pi (upstream 1.3.0, unforked; your ~/.pi/agent and packages)   │
+             │   └─ @mypi/extension: recall via `context`, renderer, status,  │
+             │      /memory /remember /forget /research /mypi, 5 tools         │
+             └───────────────┬─────────────────────────────────────────────────┘
+  claude / codex ─► mypi hook <agent> (each prompt) · mypi mcp-server (stdio MCP tools)
+                             │ HTTP/JSON over a unix socket (0600, in a private folder)
+             ┌───────────────▼──────── mypi daemon (one per context) ─────────┐
+             │  @mypi/memory: notes, episodes, archive, search, extract, tidy  │
+             │  jobs: index sessions · learn when idle · embed · daily backup  │
+             │  research: routes, watchdog, event pump → SSE / Pi / notifiers  │
+             │  web: 127.0.0.1 UI (@mypi/web), ticket → cookie + CSRF          │
+             │  assistant: chats (Ask MyPi, lead, setup) · home · summary      │
+             │  team: guard → outbox → push/pull with a sync server (optional) │
+             └───────────────┬─────────────────────────────────────────────────┘
+                             │
+   <vault>/mypi.sqlite   sessions: <ctx>/sessions (Pi) · ~/.claude/projects · ~/.codex/sessions
+                         <ctx>/v5/{research,worktrees,backups,hooks.log}
+          ▲
+          │ events · agents · notes · questions · ideas · findings (the research bus)
+   ┌──────┴──────────────── coordinator (one detached process per run) ────────────────┐
+   │ lanes: Pi SDK agent per experiment → verify → measure → CAS onto the result branch │
+   │ planner: ideas, owner answers, failure streaks · lead: short wakes · pacing         │
+   │ commands run in bubblewrap here, or on an SSH host (rsync there and back)           │
+   └─────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+## Packages
+
+| Package              | Role                                                                                                                                                       |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/shared`    | Paths (including the shared Pi folder), socket client, streaming JSONL reader, agents, redaction, DTO types, the settings table, `UserError`               |
+| `packages/memory`    | SQLite schema, notes with journal/undo, session sources (Pi, Claude Code, Codex), indexer, hybrid retrieval, windowed learning, tidy, topics and summaries |
+| `packages/mcp`       | `mypi hook` (recall on each prompt in other agents) and `mypi mcp-server` (a hand-written stdio MCP server and its tools)                                  |
+| `packages/research`  | Spec, git (CAS), sandbox, hosts, tools, Pi SDK agent, metric and rigor, coordinator, lanes, planner, lead, playbook, the setup prompt                      |
+| `packages/assistant` | Browser chats run in the daemon: tools, chart sources, undoable actions, lead and setup chats                                                              |
+| `packages/extension` | Loaded by Pi via `--extension`; talks only to the daemon socket                                                                                            |
+| `packages/team`      | Team client: sign-in, token storage, the sharing guard, sync (outbox, push, pull, apply), team research, views, `mypi team`                                |
+| `packages/protocol`  | The contract with sync servers: wire types, limits, the field table, the secret scanner, version constants, the merge rules, the scenario table            |
+| `apps/mypi`          | CLI (one command table), Pi pass-through, launcher, daemon (routes, jobs, watchdog, notifier, home, web server)                                            |
+| `apps/web`           | React UI: top bar, Ask rail, Home, Memories, research workspace, Inbox, Team, Settings, Help (bundled user docs)                                           |
+
+There is no server in this repository. Sync servers (MyPi Cloud, the team edition) are separate
+products that follow `packages/protocol`. See [ADR 0001](../adr/0001-open-client-closed-platform.md).
+
+## Key decisions
+
+- **One Pi setup.** MyPi runs Pi with `PI_CODING_AGENT_DIR` pointing at the folder plain `pi` uses
+  (`~/.pi/agent`), so logins, models, settings and packages are shared. `mypi install|remove|list|
+update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Sessions load
+  `@mypi/extension` first, then your packages.
+- **One command table, one settings table.** `apps/mypi/src/commands/registry.ts` drives help,
+  suggestions for typos and `docs/user/commands.md`; `packages/shared/src/settings.ts` drives
+  `mypi settings`, validation in the daemon and the settings reference.
+
+- **Own database.** `<memory folder>/mypi.sqlite` holds everything MyPi writes.
+- **Sessions from every agent, through adapters.** `packages/memory/src/sources` reads Pi's
+  `<ctx>/sessions`, Claude Code's `~/.claude/projects` and Codex's `~/.codex/sessions` incrementally
+  (byte offsets, 16 MB per pass). Each adapter turns lines into user, assistant, tool, error or
+  summary entries and drops what the agent injected and what MyPi added (`<mypi-recall>`, its own
+  tool calls). Learning reads windows of about 80k characters from `extracted_offset`. Other agents
+  are read only while learning from them is on; the 30 days before connecting are learned under
+  their own daily cap.
+- **Inside Claude Code and Codex.** `mypi connect` adds MyPi's MCP server and prompt hooks with the
+  agent's own commands and merges into its files, with backups. `apps/mypi/src/main.ts` answers
+  `hook` and `mcp-server` before loading the CLI (a hook takes about 86 ms). The hook asks
+  `/agent/prompt` for notes not yet shown in that session. The MCP server reaches only the routes in
+  `packages/mcp/src/tools.ts`.
+- **Recall through the `context` event.**
+  - `before_agent_start` asks the daemon for a block. The first `context` call binds it to the
+    newest user message (by timestamp) and stores a display-only `mypi.recall` custom entry.
+  - Every `context` call re-inserts all known blocks right after their messages. Nothing is
+    persisted as a model message, the request prefix stays stable for prompt caching, and forgotten
+    notes disappear on the next turn.
+- **Learning applies ops, not candidates.** The extractor sees the session delta plus related existing
+  notes and returns `add/update/supersede/retire`. Ops apply in one journal batch only if each quote
+  is found in the transcript.
+- **The harness owns the metric.** The research agent edits; MyPi checks scope and checksums, runs the
+  metric, and commits or resets. Agents never run the official evaluation.
+- **Research runs are teams.** A detached coordinator per run, the database as the bus,
+  compare-and-swap integration, a lead with short wakes, autonomy as a policy table, commands on
+  SSH hosts.
+- **Subscription-friendly model calls.** One `contextLlm()` uses the context's Pi login via
+  `ModelRuntime.completeSimple`, omitting `maxTokens` for subscription routes. Budgets are calls per
+  day, experiments and time, not provider-side caps.
+
+- **Teams sync rows, not documents.** Notes keep local ids; a uid, an author and a sharing state
+  cross the boundary. Every change to a note in a team project goes through `Items.onChange` into
+  `team_outbox`; the guard (`packages/team/src/guard.ts`) runs before each send. A server orders
+  records by a sequence number, checks permissions, merges field by field and nudges clients over
+  server-sent events. Teammates' notes are applied with `Items.applyRemote` (journaled as `sync`).
+  Automatic changes to a teammate's note become suggestion comments (one check in `Items.update`).
+- **One contract with servers.** `packages/protocol` has no dependencies and holds everything both
+  sides must agree on:
+  - the wire types (`api.ts`) and the record kinds, limits and field table (`records.ts`);
+  - the secret scanner (`secrets.ts`), which the client's guard and a server both run;
+  - the merge rules as one pure function, `mergeOp` (`merge.ts`);
+  - the version constants (`version.ts`): the client sends `x-mypi-api` on every call and reads
+    `/v1/info` at sign-in, and a server answers 426 when the client is too old;
+  - the scenario table (`scenarios.ts`): the rules as examples that every server must pass.
+
+## Data
+
+`mypi.sqlite` tables:
+
+| Table                  | Holds                                    |
+| ---------------------- | ---------------------------------------- |
+| `items`                | Notes, with an FTS5 index (`items_fts`)  |
+| `episodes`             | Session summaries, with FTS5             |
+| `archive`              | Archived messages, with FTS5             |
+| `vectors`              | Embeddings                               |
+| `journal`              | Every change to a note, for undo         |
+| `sessions`             | Agent, index and learning offsets        |
+| `recalls`              | What was recalled and cited              |
+| `budget`               | Model calls per day                      |
+| `meta`                 | Settings and import state                |
+| `topics`, `curation`   | Topics per project and their summaries   |
+| `chats`, `actions`     | Browser chats and their undoable changes |
+| `tasks`, `experiments` | Research runs and their experiments      |
+| `events`               | The research bus (replayable by `seq`)   |
+| `agents`, `notes`      | Live agents and owner/lead directions    |
+| `questions`, `nodes`   | The inbox and the idea tree              |
+| `findings`             | Cited findings from investigations       |
+| `team_projects`        | Team projects this memory belongs to     |
+| `team_records`         | Mirror of the server's records           |
+| `team_outbox`          | Changes waiting to go to the server      |
+| `team_users`           | Teammates' names                         |
+
+Schema changes go in `MIGRATIONS` in `packages/memory/src/db.ts`.
+
+## Testing
+
+- `tests/memory`, `tests/research`, `tests/extension`: unit tests. `tests/memory/sources.test.ts`
+  reads synthetic Claude Code and Codex transcripts (`tests/helpers/sessions.ts`).
+- `tests/mcp` drives the MCP server with Pi's own MCP client (`@earendil-works/pi-mcp`);
+  `tests/e2e/{mcp,hook,connect}.test.ts` run the real CLI: the stdio server, the hook against a test
+  daemon, and `mypi connect` with stand-in `claude` and `codex` commands.
+- `tests/e2e/pi-journey.test.ts`: starts real Pi in RPC mode with the extension against a local fake
+  OpenAI-compatible server (`tests/helpers/fake-openai.ts`). It checks that recall is visible and
+  not persisted, the prefix is stable, citations count, forgetting works, and the session-end
+  learning runs.
+- `tests/research/coordinator.test.ts` and `tests/e2e/research-cli.test.ts` run the real Pi SDK agent
+  on a toy repo. `tests/research/{lanes,plan,lead,kinds,rigor,supervisor,hosts}.test.ts` drive the
+  coordinator with a scripted agent (`tests/helpers/research.ts`) for parallel integration, steering,
+  questions per mode, the lead, explore/build runs, noise and confirmation, and SSH hosts
+  (`tests/helpers/fake-ssh.sh`). `tests/assistant` covers the chats.
+  `tests/e2e/research-resume.test.ts` kills a coordinator and checks the watchdog resumes it.
+  `tests/research/{measurements,recheck,confirm,history,ideas,items}.test.ts` cover recorded runs,
+  pooled noise, retries and exit 75, failed-run resume, rechecks, Check again, `past_experiments`,
+  idea settling, withdraw, and per-item results.
+- `tests/memory/recall-full.test.ts` runs prompts through `recall()` in one folder holding ten
+  unrelated tasks and dated sessions (`tests/fixtures/memory-recall.ts`): precision, wrong notes, stale
+  "Next:" lines, the brief setting and recall reasons. `tests/memory/review.test.ts` covers the
+  Needs review flags.
+- `tests/e2e/web.test.ts` covers the web server's security, sessions surviving a restart, launching
+  from the browser, SSE replay and the ntfy test. `tests/e2e/pi-packages.test.ts` installs a local
+  Pi package with `mypi install` and checks it loads next to MyPi.
+- `tests/protocol/scenarios.test.ts` runs the scenario table and the protocol helpers (refused
+  patches, repeated deletes, version messages). `tests/team` runs in-process clients against a sync
+  server: `guard.test.ts` (what may go), `sync.test.ts` (held notes, suggestions, removal,
+  conflicts, a second computer, votes, a convergence test over five seeds), `runs.test.ts` (team
+  research) and `outgoing.test.ts` (exactly which fields leave the computer).
+- The sync server in these tests is a stand-in: `tests/helpers/fake-team-server.ts`, started through
+  `tests/helpers/backend.ts`. It keeps everything in memory, has no sign-up pages and no storage,
+  and decides with the same `mergeOp` as real servers.
+- `tests/app` covers model defaults, routes, settings, the memory commands, Help links and the
+  socket folder; `tests/docs` checks the
+  generated command page and every `mypi …` command in the docs; `tests/repository` covers the git
+  hooks and `scripts/install.sh`.
+
+### Running the team tests against a real server
+
+A server's own test suite can run this repository's team tests against itself. Set
+`MYPI_TEST_BACKEND` to a module that exports `startBackend(dir, name)`:
+
+```sh
+MYPI_TEST_BACKEND=/path/to/server/tests/backend.ts pnpm vitest run tests/protocol tests/team
+```
+
+`startBackend` starts the server with its data in `dir` and returns a `Backend`
+(`tests/helpers/backend.ts`): its address (`base`), `person()` to create an account and optionally
+join a project, `records()` to read what is stored, and `close()`. Servers with private workspaces
+also provide `personal()`. `tests/team/outgoing.test.ts` always uses the stand-in, because it
+inspects the requests the client sent.

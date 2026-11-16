@@ -1,0 +1,102 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { git } from './git.js';
+import type { MeasureKind, MeasureRow, MeasureWhere } from './measurements.js';
+import { measure, type Measurement, type MeasureOptions, type MetricRun } from './metric.js';
+import { calibrate, calibrationRuns, mean } from './rigor.js';
+import type { SandboxConfig } from './sandbox.js';
+import { globMatcher, type Spec } from './spec.js';
+import type { TaskRecord, TaskStore } from './store.js';
+
+export interface BaselineEnv {
+  task: TaskRecord;
+  /** The run's spec; calibration updates its repeats and threshold in place. */
+  spec: Spec;
+  dir: string;
+  store: TaskStore;
+  lanePath: string;
+  sandbox: SandboxConfig;
+  signal: AbortSignal;
+  emit: (type: string, data?: Record<string, unknown>) => void;
+  record: (kind: MeasureKind, where: MeasureWhere) => (run: MetricRun) => void;
+  /** Calibration runs an earlier attempt already made on this commit (a resumed run reuses them). */
+  saved: (commit: string) => MeasureRow[];
+  retry?: Pick<MeasureOptions, 'waits' | 'retryMs'> | undefined;
+}
+
+/**
+ * Measure the unchanged code. The first time, run it a few times to learn how noisy the metric is.
+ * Returns what went wrong, or null when the baseline is recorded.
+ */
+export async function runBaseline(env: BaselineEnv): Promise<string | null> {
+  const { task, spec, dir, store, lanePath, signal, emit } = env;
+  const sb = env.sandbox;
+  const tracked = (await git(lanePath, 'ls-files')).split('\n').filter(Boolean);
+  const ro = globMatcher(spec.scope.readOnly);
+  sb.readOnly = tracked.filter((f) => ro(f)).map((f) => join(lanePath, f));
+  const first = task.baseline === null;
+  const once = { ...spec, metric: { ...spec.metric, repeat: 1 } };
+  const commit = await git(lanePath, 'rev-parse', 'HEAD');
+  let runMs = 0;
+  const record = env.record(first ? 'calibration' : 'best', { commit });
+  const options: MeasureOptions = {
+    ...env.retry,
+    trusted: true,
+    onRun: (run) => {
+      record(run);
+      if (run.value !== null) runMs = run.ms;
+    },
+  };
+  // A resumed run keeps the calibration runs it already made.
+  const saved = first && spec.kind === 'optimize' ? env.saved(commit) : [];
+  if (saved.length) runMs = saved.reduce((a, r) => a + (r.ms ?? 0), 0) / saved.length;
+  let base: Measurement = saved.length
+    ? {
+        ok: true,
+        passed: false,
+        runs: saved.map((r) => r.value!),
+        mean: null,
+        timedOut: false,
+        error: null,
+        output: '',
+      }
+    : await measure(once, sb, signal, options);
+  if (!saved.length) await writeFile(join(dir, 'baseline.log'), base.output, { mode: 0o600 });
+  if (!base.ok) return `The metric failed on the unchanged code: ${base.error}. See baseline.log.`;
+  const runs = [...base.runs];
+  let passed = base.passed ?? false;
+  const k = first ? calibrationRuns(task.maxHours ?? spec.budget.hours, runMs) : spec.metric.repeat;
+  while (runs.length < k) {
+    if (runs.length === 3 && runs.every((r) => r === runs[0])) break;
+    const more = await measure(once, sb, signal, options);
+    if (!more.ok) return `The metric failed on a repeat of the unchanged code: ${more.error}.`;
+    runs.push(...more.runs);
+    passed = passed && (more.passed ?? false);
+  }
+  base = { ...base, runs, mean: mean(runs), passed };
+  if (first && spec.kind === 'optimize') {
+    const cal = calibrate(runs, spec.metric.minImprovement, runMs, commit);
+    // Use the suggested repeats and threshold from now on (recorded and shown to the owner).
+    spec.metric.repeat = cal.repeat;
+    if (cal.threshold > 0) spec.metric.minImprovement = { value: cal.threshold, percent: false };
+    cal.applied = true;
+    store.update(task.id, { calibration: cal, spec });
+    emit('research.calibrated', {
+      mean: cal.mean,
+      sd: cal.sd,
+      runs: runs.length,
+      repeat: cal.repeat,
+      threshold: cal.threshold,
+      warning: cal.warning,
+    });
+  }
+  store.update(task.id, {
+    ...(first ? { baseline: base.mean } : {}),
+    best: first ? base.mean : (task.best ?? base.mean),
+    bestRuns: base.runs,
+  });
+  if (first) emit('research.baseline', { value: base.mean });
+  if (spec.kind === 'build' && base.passed)
+    store.update(task.id, { stopReason: 'the acceptance command already passes' });
+  return null;
+}

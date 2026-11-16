@@ -1,0 +1,23 @@
+name: Bug report
+description: Report a MyPi problem you can reproduce. Leave out private data.
+title: '[Bug] '
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: Include the steps to reproduce it and the error text. Never include passwords, tokens, transcripts or your notes.
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions and environment
+      description: Output of mypi --version and mypi doctor, Node version, and OS.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Checks and evidence
+      description: Commands actually run, results, and a minimal harmless example.

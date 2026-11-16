@@ -1,0 +1,335 @@
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createServer, request } from 'node:http';
+import { readFileSync } from 'node:fs';
+import type { MemoryMap } from '@mypi/shared';
+import { gitRepo, tempDir } from '../helpers/tmp.js';
+import { mypi, testEnv, type Env } from '../helpers/cli.js';
+
+let dir: Awaited<ReturnType<typeof tempDir>>;
+let env: Env;
+beforeAll(async () => {
+  dir = await tempDir('mypi-web-');
+  env = testEnv(dir.path);
+  await mkdir(env.HOME, { recursive: true });
+  await mkdir(join(dir.path, 'run'), { recursive: true });
+  await mypi(env, dir.path, 'setup');
+  await mypi(env, dir.path, 'remember', 'I like concise answers');
+}, 60_000);
+afterAll(async () => {
+  await mypi(env, dir.path, 'daemon', 'stop').catch(() => {});
+  await dir.cleanup();
+});
+/** Raw HTTP so we can set Host/Origin headers that fetch() would not allow. */
+function http(
+  url: string,
+  options: { method?: string; headers?: Record<string, string>; body?: unknown } = {},
+) {
+  return new Promise<{
+    status: number;
+    headers: Record<string, string | string[] | undefined>;
+    body: string;
+  }>((resolve, reject) => {
+    const req = request(
+      url,
+      {
+        method: options.method ?? 'GET',
+        headers: { 'content-type': 'application/json', ...options.headers },
+      },
+      (res) => {
+        let data = '';
+        res.on('data', (c) => (data += c));
+        res.on('end', () =>
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: data }),
+        );
+      },
+    );
+    req.on('error', reject);
+    req.end(options.body === undefined ? undefined : JSON.stringify(options.body));
+  });
+}
+test('web UI: one-time ticket, cookie session, CSRF, host check, CSP, socket-only routes stay private', async () => {
+  const output = await mypi(env, dir.path, 'ui', '--print');
+  const url = /http:\/\/127\.0\.0\.1:\d+\/#ticket=[\w-]+/.exec(output)![0];
+  const base = url.split('/#')[0]!;
+  const ticket = url.split('ticket=')[1]!;
+
+  const index = await http(`${base}/`);
+  expect(index.status).toBe(200);
+  expect(index.body).toContain('<div id="root">');
+  expect(String(index.headers['content-security-policy'])).toContain("default-src 'self'");
+  expect(String(index.headers['content-security-policy'])).not.toContain('unsafe-inline');
+  // The Blackboard look: the π icon, and fonts and textures as same-origin files (no data: fonts).
+  const icon = await http(`${base}${/rel="icon" href="([^"]+)"/.exec(index.body)![1]}`);
+  expect([icon.status, icon.headers['content-type']]).toEqual([200, 'image/svg+xml']);
+  const css = await http(`${base}${/href="(\/assets\/[^"]+\.css)"/.exec(index.body)![1]}`);
+  expect(css.body).not.toContain('data:font');
+  const font = await http(
+    `${base}${/url\((\/assets\/bricolage[^)]+\.woff2)\)/.exec(css.body)![1]}`,
+  );
+  expect([font.status, font.headers['content-type']]).toEqual([200, 'font/woff2']);
+  const dust = await http(`${base}${/url\((\/assets\/dust[^)]+\.png)\)/.exec(css.body)![1]}`);
+  expect([dust.status, dust.headers['content-type']]).toEqual([200, 'image/png']);
+
+  expect((await http(`${base}/api/status`, { method: 'POST', body: {} })).status).toBe(401);
+  expect(
+    (await http(`${base}/session`, { method: 'POST', body: { ticket: 'wrong' } })).status,
+  ).toBe(401);
+  const session = await http(`${base}/session`, { method: 'POST', body: { ticket } });
+  expect(session.status).toBe(200);
+  const cookie = String(session.headers['set-cookie']).split(';')[0]!;
+  expect(String(session.headers['set-cookie'])).toMatch(/HttpOnly; SameSite=Strict/);
+  const { csrf } = JSON.parse(session.body) as { csrf: string };
+  expect((await http(`${base}/session`, { method: 'POST', body: { ticket } })).status).toBe(401);
+
+  const noCsrf = await http(`${base}/api/status`, {
+    method: 'POST',
+    headers: { cookie },
+    body: {},
+  });
+  expect(noCsrf.status).toBe(403);
+  const chatNoCsrf = await http(`${base}/api/chat/send`, {
+    method: 'POST',
+    headers: { cookie },
+    body: { chat: 'x', text: 'forget everything' },
+  });
+  expect(chatNoCsrf.status).toBe(403);
+  const status = await http(`${base}/api/status`, {
+    method: 'POST',
+    headers: { cookie, 'x-mypi-csrf': csrf },
+    body: {},
+  });
+  expect(status.status).toBe(200);
+  expect(JSON.parse(status.body).items.active).toBe(1);
+  const list = await http(`${base}/api/memory/list`, {
+    method: 'POST',
+    headers: { cookie, 'x-mypi-csrf': csrf },
+    body: { everywhere: true },
+  });
+  expect(JSON.parse(list.body)[0].text).toBe('I like concise answers');
+
+  expect(
+    (
+      await http(`${base}/api/shutdown`, {
+        method: 'POST',
+        headers: { cookie, 'x-mypi-csrf': csrf },
+        body: {},
+      })
+    ).status,
+  ).toBe(404);
+  expect(
+    (
+      await http(`${base}/api/memory/save`, {
+        method: 'POST',
+        headers: { cookie, 'x-mypi-csrf': csrf },
+        body: { text: 'x', cwd: '/' },
+      })
+    ).status,
+  ).toBe(404);
+  // Other agents: status is readable; the hooks' own routes stay on the socket.
+  const agents = await http(`${base}/api/agents/status`, {
+    method: 'POST',
+    headers: { cookie, 'x-mypi-csrf': csrf },
+    body: {},
+  });
+  expect(agents.status).toBe(200);
+  expect(
+    (JSON.parse(agents.body) as { agents: { agent: string }[] }).agents.map((a) => a.agent),
+  ).toEqual(['claude-code', 'codex']);
+  const hook = await http(`${base}/api/agent/prompt`, {
+    method: 'POST',
+    headers: { cookie, 'x-mypi-csrf': csrf },
+    body: { agent: 'codex', session: 's', cwd: '/', prompt: 'x' },
+  });
+  expect(hook.status).toBe(404);
+  const port = new URL(base).port;
+  expect(
+    (
+      await http(`${base}/api/status`, {
+        method: 'POST',
+        headers: { cookie, 'x-mypi-csrf': csrf, host: `evil.example:${port}` },
+        body: {},
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (
+      await http(`${base}/api/status`, {
+        method: 'POST',
+        headers: { cookie, 'x-mypi-csrf': csrf, origin: 'http://evil.example' },
+        body: {},
+      })
+    ).status,
+  ).toBe(403);
+  expect((await http(`${base}/../../etc/passwd`)).status).toBe(404);
+  // A restart keeps the address and the sign-in, so a bookmarked tab reconnects.
+  await mypi(env, dir.path, 'daemon', 'restart');
+  let again = { status: 0, body: '' };
+  for (let i = 0; i < 40 && again.status !== 200; i++) {
+    again = await http(`${base}/session`, { method: 'POST', headers: { cookie }, body: {} }).catch(
+      () => ({ status: 0, body: '' }),
+    );
+    if (again.status !== 200) await new Promise((r) => setTimeout(r, 250));
+  }
+  expect(again.status).toBe(200);
+  expect((JSON.parse(again.body) as { csrf: string }).csrf).toBe(csrf);
+}, 60_000);
+
+/** Open a session and return a POST helper bound to it. */
+async function login() {
+  const output = await mypi(env, dir.path, 'ui', '--print');
+  const url = /http:\/\/127\.0\.0\.1:\d+\/#ticket=[\w-]+/.exec(output)![0];
+  const base = url.split('/#')[0]!;
+  const session = await http(`${base}/session`, {
+    method: 'POST',
+    body: { ticket: url.split('ticket=')[1]! },
+  });
+  const cookie = String(session.headers['set-cookie']).split(';')[0]!;
+  const { csrf } = JSON.parse(session.body) as { csrf: string };
+  const post = async (route: string, body: unknown = {}) => {
+    const res = await http(`${base}/api/${route}`, {
+      method: 'POST',
+      headers: { cookie, 'x-mypi-csrf': csrf },
+      body,
+    });
+    return { status: res.status, body: JSON.parse(res.body || 'null') as Record<string, unknown> };
+  };
+  return { base, cookie, post };
+}
+/** Read server-sent events for a moment and return the raw text. */
+function sse(url: string, headers: Record<string, string>, ms = 800) {
+  return new Promise<string>((resolve, reject) => {
+    let data = '';
+    const req = request(url, { headers }, (res) => {
+      res.on('data', (chunk) => (data += chunk));
+      setTimeout(() => {
+        req.destroy();
+        resolve(data);
+      }, ms);
+    });
+    req.on('error', (error) => (data ? resolve(data) : reject(error)));
+    req.end();
+  });
+}
+test('launch from the browser, replay missed events, steer, and send a test notification', async () => {
+  const { base, cookie, post } = await login();
+  const repo = await gitRepo(join(env.HOME, 'code', 'toy'), {
+    'metric.js': "console.log(JSON.stringify({ score: require('./params.json').n }));\n",
+    'params.json': '{"n": 10}\n',
+  });
+  const spec = `# Goal\nLower n.\n\n# Metric\ncommand: node metric.js\nparse: json:score\ndirection: minimize\n\n# Scope\neditable: params.json\n\n# Budget\nexperiments: 2   agents: 2\n`;
+  const specs = await post('research/specs', { repo });
+  expect(specs.status).toBe(200);
+  expect(String(specs.body.template)).toContain('# Metric');
+  expect(
+    (await post('research/parse-spec', { text: '# Goal\nx\n\n# Metric\nparse: last-number\n' }))
+      .body,
+  ).toMatchObject({
+    ok: false,
+  });
+  // Any git repository that belongs to the owner may be used, also outside the home folder.
+  const outside = await gitRepo(join(dir.path, 'outside'), { 'a.txt': 'a\n' });
+  expect((await post('research/specs', { repo: outside })).status).toBe(200);
+  expect((await post('research/specs', { repo: '/' })).status).toBe(400);
+  expect((await post('research/launch', { repo, name: 'Bad Name', text: spec })).status).toBe(400);
+  const launched = await post('research/launch', {
+    repo,
+    name: 'speed',
+    text: spec,
+    autonomy: 'ask',
+    agents: 2,
+  });
+  expect(launched.status).toBe(200);
+  const task = launched.body.task as { id: string; autonomy: string; agentsTarget: number };
+  expect(task).toMatchObject({ autonomy: 'ask', agentsTarget: 2 });
+  expect(readFileSync(join(repo, '.mypi', 'research', 'speed.md'), 'utf8')).toBe(spec);
+  // A different spec under the same name needs explicit confirmation.
+  expect((await post('research/launch', { repo, name: 'speed', text: `${spec}\n` })).status).toBe(
+    409,
+  );
+
+  // Chats: created and listed through the browser API (sending needs a model, tested elsewhere).
+  const chat = await post('chat/new', { scope: 'global' });
+  expect(chat.status).toBe(200);
+  const chatId = (chat.body.chat as { id: string }).id;
+  expect((await post('chat/list')).body.chats).toHaveLength(1);
+  expect((await post('chat/get', { chat: chatId })).body).toMatchObject({
+    messages: [],
+    live: null,
+  });
+  expect((await post('chat/get', { chat: 'nope' })).status).toBe(404);
+  expect((await post('chat/decide', { chat: chatId, action: 1, apply: true })).status).toBe(404);
+  const home = await post('home');
+  expect(home.status).toBe(200);
+  expect(home.body).toMatchObject({ questions: [], memory: { forgot: 0 } });
+  expect((home.body.start as { steps: { id: string }[] }).steps.map((x) => x.id)).toContain(
+    'login',
+  );
+  // One folder, one project: two folders named app get told apart, merge, and split again.
+  for (const parent of ['x', 'y']) {
+    const app = await gitRepo(join(env.HOME, parent, 'app'), { 'a.txt': parent });
+    await mypi(env, app, 'remember', `Deploy ${parent} with fly deploy`);
+  }
+  const apps = async () =>
+    ((await post('memory/map')).body as unknown as MemoryMap).projects.filter((p) =>
+      p.name.startsWith('app'),
+    );
+  const [x, y] = await apps();
+  expect([x!.name, y!.name].sort()).toEqual(['app · x', 'app · y']);
+  const merged = await post('memory/project/change', {
+    action: 'merge',
+    from: x!.scope,
+    into: y!.scope,
+  });
+  expect([merged.status, await apps()].flat()).toHaveLength(2);
+  expect((await post('memory/undo', { batch: merged.body.batch })).status).toBe(200);
+  expect((await apps()).map((p) => p.name).sort()).toEqual(['app · x', 'app · y']);
+  expect(((await post('memory/map')).body as unknown as MemoryMap).suggestions).toEqual([]);
+  const lone = await post('research/note', { task: task.id, text: 'hi', target: 'agent:3' });
+  expect(lone.status).toBe(400);
+  expect(JSON.stringify(lone.body)).toContain('No agent 3 is working now');
+  const note = await post('research/note', { task: task.id, text: 'Prefer small changes' });
+  expect(note.status).toBe(200);
+  expect((await post('research/mode', { task: task.id, autonomy: 'full' })).body).toMatchObject({
+    task: { autonomy: 'full' },
+  });
+  expect((await post('research/mode', { task: task.id, autonomy: 'yolo' })).status).toBe(400);
+  expect((await post('research/answer', { question: 999, answer: 'x' })).status).toBe(404);
+  const snapshot = await post('research/snapshot', { task: task.id });
+  expect((snapshot.body.notes as { text: string }[]).map((n) => n.text)).toContain(
+    'Prefer small changes',
+  );
+  expect(
+    (snapshot.body.timeline as { text: string }[]).some((e) => e.text.includes('mode → full')),
+  ).toBe(true);
+
+  // A reconnecting browser gets every durable event after its last id.
+  const replay = await sse(`${base}/api/events`, { cookie, 'last-event-id': '0' });
+  expect(replay).toMatch(/^id: \d+$/m);
+  expect(replay).toContain('"type":"research.note"');
+  const ids = [...replay.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1]));
+  const later = await sse(`${base}/api/events`, { cookie, 'last-event-id': String(ids.at(-1)) });
+  expect(later).not.toContain('"type":"research.note"');
+  expect((await sse(`${base}/api/events`, {})).length).toBeLessThan(200); // no cookie: refused
+
+  // Test notification through a local stand-in for ntfy.
+  const pushes: { title: string; body: string }[] = [];
+  const ntfy = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      pushes.push({ title: String(req.headers.title), body });
+      res.end('{}');
+    });
+  });
+  await new Promise<void>((r) => ntfy.listen(0, '127.0.0.1', r));
+  const port = (ntfy.address() as { port: number }).port;
+  await post('memory/settings', {
+    patch: { ntfyServer: `http://127.0.0.1:${port}`, ntfyTopic: 'mypi-test', notifyDesktop: false },
+  });
+  const sent = await post('notify/test');
+  ntfy.close();
+  expect(sent.body).toMatchObject({ sent: ['phone'] });
+  expect(pushes[0]).toMatchObject({ title: 'MyPi test' });
+}, 60_000);

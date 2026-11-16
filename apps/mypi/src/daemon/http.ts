@@ -1,0 +1,253 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  cookie,
+  errorMessage,
+  readJson,
+  safeEqual,
+  sendJson,
+  sha256,
+  UserError,
+  writeFileAtomic,
+} from '@mypi/shared';
+import type { DaemonContext } from './main.js';
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json',
+  '.woff2': 'font/woff2',
+  '.png': 'image/png',
+};
+const SECURITY = {
+  'content-security-policy':
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'no-store',
+};
+/** Daemon routes the browser may call (everything else, e.g. shutdown, stays socket-only). */
+const EXPOSED = new RegExp(
+  '^/(status|home|home/summary' +
+    '|memory/(list|get|search|edit|forget|pin|restore|feedback|undo|journal|last-recall|episodes|settings|review' +
+    '|map|project|project/change|topic/edit|move|curate|curate/undo)' +
+    '|research/(list|get|snapshot|stop|pause|resume|confirm|report|log|diff|note|note/retire|mode|agents|lead|budget|playbook' +
+    '|agent-stop|transcript|events|questions|answer|repos|specs|parse-spec|launch|plan|hosts/list|hosts/test|hosts/add|hosts/remove)' +
+    '|chat/(list|new|lead|get|send|stop|undo|decide|archive)' +
+    '|team/(status|view|sync|invite|conflict|suggestion|dismiss|runs|run|comment|direction|experts|digest)' +
+    '|memory/(private|share|ok|wrong)' +
+    '|agents/(status|connect)|sources/(preview|backfill)' +
+    '|notify/test)$',
+);
+const body = (req: IncomingMessage) => readJson(req);
+const json = (res: ServerResponse, status: number, value: unknown) =>
+  sendJson(res, status, value, { 'content-security-policy': SECURITY['content-security-policy'] });
+/** The browser UI on 127.0.0.1: one-time ticket → HttpOnly session cookie + CSRF header. */
+export function webServer(d: DaemonContext) {
+  let server: Server | undefined;
+  let port = 0;
+  const tickets = new Set<string>();
+  // Browser sessions survive restarts (hashed on disk, 7 days from the last visit), and the address
+  // stays the same, so a bookmarked tab keeps working while MyPi runs.
+  const where = join(d.context.dirs.state, 'web.json');
+  const sessionsFile = join(d.context.dirs.state, 'web-sessions.json');
+  const WEEK = 7 * 86_400_000;
+  const read = <T>(path: string, fallback: T): T => {
+    try {
+      return JSON.parse(readFileSync(path, 'utf8')) as T;
+    } catch {
+      return fallback;
+    }
+  };
+  let sessions = read<Record<string, { csrf: string; expires: number }>>(sessionsFile, {});
+  const hash = sha256;
+  const csrfFor = (id: string) => {
+    const s = id ? sessions[hash(id)] : undefined;
+    return s && s.expires > Date.now() ? s.csrf : undefined;
+  };
+  const remember = (id: string, csrf: string) => {
+    sessions = Object.fromEntries(
+      Object.entries(sessions).filter(([, s]) => s.expires > Date.now()),
+    );
+    sessions[hash(id)] = { csrf, expires: Date.now() + WEEK };
+    void writeFileAtomic(sessionsFile, JSON.stringify(sessions)).catch(() => {});
+  };
+  const cookieFor = (id: string) =>
+    `mypi_ui=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${WEEK / 1000}`;
+  let streams = 0;
+  const dist = fileURLToPath(new URL('./dist/', import.meta.resolve('@mypi/web/package.json')));
+  const handle = async (req: IncomingMessage, res: ServerResponse) => {
+    const host = req.headers.host ?? '';
+    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
+      return json(res, 403, { error: { message: 'Wrong host.' } });
+    const origin = req.headers.origin;
+    if (origin && origin !== `http://${host}`)
+      return json(res, 403, { error: { message: 'Wrong origin.' } });
+    const path = (req.url ?? '/').split('?')[0]!;
+    if (req.method === 'POST' && path === '/session') {
+      const input = await body(req).catch(() => ({}) as Record<string, unknown>);
+      const current = cookie(req, 'mypi_ui');
+      const existing = csrfFor(current);
+      if (existing) {
+        remember(current, existing);
+        res.setHeader('set-cookie', cookieFor(current));
+        return json(res, 200, { csrf: existing });
+      }
+      const ticket = typeof input.ticket === 'string' ? input.ticket : '';
+      if (!tickets.delete(ticket))
+        return json(res, 401, { error: { message: 'This link has expired. Run mypi ui again.' } });
+      const id = randomBytes(24).toString('base64url');
+      const csrf = randomBytes(24).toString('base64url');
+      remember(id, csrf);
+      res.setHeader('set-cookie', cookieFor(id));
+      return json(res, 200, { csrf });
+    }
+    if (path.startsWith('/api/')) {
+      const csrf = csrfFor(cookie(req, 'mypi_ui'));
+      if (!csrf)
+        return json(res, 401, { error: { message: 'Session expired. Run mypi ui again.' } });
+      d.touch();
+      if (req.method === 'GET' && path === '/api/events') return stream(req, res);
+      if (req.method !== 'POST' || !safeEqual(String(req.headers['x-mypi-csrf'] ?? ''), csrf))
+        return json(res, 403, { error: { message: 'Missing CSRF token.' } });
+      const route = path.slice(4);
+      const handler = EXPOSED.test(route) ? d.routes.get(route) : undefined;
+      if (!handler) return json(res, 404, { error: { message: 'Not found.' } });
+      try {
+        return json(res, 200, await handler(await body(req)));
+      } catch (error) {
+        const user = error instanceof UserError;
+        if (!user) d.log(`web ${route}: ${errorMessage(error)}`);
+        const status = !user
+          ? 500
+          : error.code === 'NOT_FOUND'
+            ? 404
+            : error.code === 'CONFLICT'
+              ? 409
+              : 400;
+        return json(res, status, {
+          error: { message: errorMessage(error), ...(user && error.fix ? { fix: error.fix } : {}) },
+        });
+      }
+    }
+    if (req.method !== 'GET') return json(res, 405, { error: { message: 'Method not allowed.' } });
+    const file = path === '/' ? 'index.html' : normalize(path.slice(1));
+    if (
+      file.startsWith('..') ||
+      !(file === 'index.html' || file.startsWith('assets/') || file === 'favicon.svg')
+    )
+      return json(res, 404, { error: { message: 'Not found.' } });
+    try {
+      const data = await readFile(join(dist, file));
+      res.writeHead(200, {
+        ...SECURITY,
+        'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+      });
+      res.end(data);
+    } catch {
+      json(res, 404, { error: { message: 'The web UI is not built. Run pnpm build.' } });
+    }
+  };
+  /**
+   * Server-sent events. Durable research events carry `id:` (their sequence number), so a
+   * reconnecting browser gets what it missed via Last-Event-ID.
+   */
+  const stream = async (req: IncomingMessage, res: ServerResponse) => {
+    res.writeHead(200, {
+      ...SECURITY,
+      'content-type': 'text/event-stream',
+      connection: 'keep-alive',
+    });
+    res.write('retry: 3000\n: connected\n\n');
+    const query = new URL(req.url ?? '/', 'http://local').searchParams;
+    const since = Number(req.headers['last-event-id'] ?? query.get('since') ?? NaN);
+    let last = Number.isFinite(since) ? since : -1;
+    type Sent = Record<string, unknown> & { seq?: number };
+    const send = (event: Sent) =>
+      res.write(
+        `${event.seq !== undefined ? `id: ${event.seq}\n` : ''}data: ${JSON.stringify(event)}\n\n`,
+      );
+    const pending: Sent[] = [];
+    let replaying = Number.isFinite(since);
+    const off = d.events.on((event) => {
+      if (replaying) return void pending.push(event);
+      if (event.seq !== undefined) {
+        if (event.seq <= last) return;
+        last = event.seq;
+      }
+      send(event);
+    });
+    streams++;
+    const keepalive = setInterval(() => res.write(': ping\n\n'), 25_000);
+    req.on('close', () => {
+      off();
+      streams--;
+      clearInterval(keepalive);
+    });
+    if (replaying) {
+      const history = d.routes.get('/research/events');
+      const result = history
+        ? ((await history({ since, limit: 1001 })) as {
+            events: { seq: number; task: string | null; type: string; at: number; data: object }[];
+          })
+        : { events: [] };
+      if (result.events.length > 1000) send({ type: 'reset' });
+      else
+        for (const e of result.events) {
+          send({ ...e.data, type: e.type, task: e.task, at: e.at, seq: e.seq });
+          last = e.seq;
+        }
+      replaying = false;
+      for (const event of pending.splice(0)) {
+        if (event.seq !== undefined) {
+          if (event.seq <= last) continue;
+          last = event.seq;
+        }
+        send(event);
+      }
+    }
+  };
+  /** Listen once, on the port used last time (or the ui-port setting) when it is free. */
+  let starting: Promise<void> | undefined;
+  const start = () =>
+    (starting ??= (async () => {
+      server = createServer((req, res) => {
+        handle(req, res).catch((error) => {
+          d.log(`web error: ${errorMessage(error)}`);
+          if (!res.headersSent) json(res, 500, { error: { message: 'Internal error.' } });
+        });
+      });
+      const preferred =
+        Number((d.memory.settings() as { uiPort?: number }).uiPort) ||
+        read<{ port?: number }>(where, {}).port ||
+        0;
+      const listen = (p: number) =>
+        new Promise<void>((resolve, reject) => {
+          server!.once('error', reject);
+          server!.listen(p, '127.0.0.1', () => {
+            server!.off('error', reject);
+            resolve();
+          });
+        });
+      await listen(preferred).catch(() => listen(0));
+      port = (server.address() as { port: number }).port;
+      await writeFileAtomic(where, JSON.stringify({ port }));
+      d.addAlive(() => streams > 0);
+    })());
+  // After a restart, open the remembered address again so bookmarked tabs reconnect.
+  if (existsSync(where)) void start().catch((error) => d.log(`web: ${errorMessage(error)}`));
+  /** Start (once) and return a fresh one-time URL. */
+  return async function open(): Promise<string> {
+    await start();
+    const ticket = randomBytes(24).toString('base64url');
+    tickets.add(ticket);
+    setTimeout(() => tickets.delete(ticket), 5 * 60_000).unref();
+    return `http://127.0.0.1:${port}/#ticket=${ticket}`;
+  };
+}

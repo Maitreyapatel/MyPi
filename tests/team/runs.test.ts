@@ -1,0 +1,184 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import type { ResearchSnapshot } from '@mypi/shared';
+import { teamView, weeklyDigest } from '@mypi/team';
+import { git, gitRepo, tempDir } from '../helpers/tmp.js';
+import { startBackend, type Backend } from '../helpers/backend.js';
+import { teamPerson } from '../helpers/team-person.js';
+
+let dir: { path: string; cleanup: () => Promise<void> };
+let server: Backend;
+let alice: Awaited<ReturnType<typeof teamPerson>>;
+let bob: Awaited<ReturnType<typeof teamPerson>>;
+let repo: string;
+const key = ['ghp', 'abcdefghij0123456789'].join('_');
+const flush = async () => {
+  await new Promise((r) => setTimeout(r, 50));
+  for (const p of [alice, bob, alice, bob]) {
+    await p.sync.push();
+    await p.sync.pull();
+  }
+};
+function snapshot(state: string, extra: Partial<ResearchSnapshot['task']> = {}): ResearchSnapshot {
+  const project = alice.memory.project(repo).id;
+  return {
+    task: {
+      id: 't1',
+      name: 'speed',
+      kind: 'optimize',
+      goal: 'Make the test suite faster',
+      state,
+      project,
+      metricName: 'seconds',
+      direction: 'minimize',
+      baseline: 90,
+      best: 40,
+      experiments: 6,
+      kept: 2,
+      branch: 'mypi/speed',
+      focus: null,
+      confirmation: { verdict: 'confirmed' },
+      ...extra,
+    },
+    experiments: [
+      { n: 1, status: 'kept', hypothesis: 'Run tests in parallel', metric: 50 },
+      { n: 2, status: 'rejected', hypothesis: 'Cache node_modules', metric: 88 },
+    ],
+    findings: [{ text: 'Most time goes to the docker suite' }],
+    playbook: [
+      { section: 'worked', text: 'Parallel workers', source: 'auto' },
+      { section: 'failed', text: 'Caching node_modules did not help', source: 'auto' },
+    ],
+  } as unknown as ResearchSnapshot;
+}
+beforeEach(async () => {
+  dir = await tempDir();
+  server = await startBackend(dir.path);
+  repo = await gitRepo(join(dir.path, 'repo'), { 'a.txt': 'a' });
+  git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/api.git');
+  const a = await server.person('Alice', 'a@example.com');
+  alice = await teamPerson(dir.path, server.base, 'alice', a.token, repo);
+  const shared = await alice.route<{ project: { id: string } }>('/team/share', { cwd: repo });
+  const b = await server.person('Bob', 'b@example.com', {
+    project: shared.project.id,
+    by: a.token,
+  });
+  bob = await teamPerson(dir.path, server.base, 'bob', b.token, repo);
+  let state = 'running';
+  const notes: string[] = [];
+  alice.routes.set('/research/snapshot', () => snapshot(state));
+  alice.routes.set('/research/report', () => ({
+    text: `# Speed\nParallel workers won.\ntoken: ${key}\n`,
+  }));
+  alice.routes.set('/research/note', (body) => void notes.push(String(body.text)));
+  Object.assign(alice, { setState: (s: string) => (state = s), notes });
+});
+afterEach(async () => {
+  for (const p of [alice, bob]) {
+    p.sync.stop();
+    p.memory.close();
+  }
+  await server.close();
+  await dir.cleanup();
+});
+
+describe('team research', () => {
+  it('shows a live card while a run works and shares a summary when it ends', async () => {
+    alice.fire({ type: 'research.experiment', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    const view = await teamView(bob.sync, bob.memory);
+    expect(view.live).toMatchObject([
+      { by: 'Alice', card: { name: 'speed', state: 'running', best: 40 } },
+    ]);
+    (alice as unknown as { setState: (s: string) => void }).setState('done');
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect((await teamView(bob.sync, bob.memory)).live).toEqual([]);
+    const runs = await bob.route<Record<string, unknown>[]>('/team/runs');
+    expect(runs).toMatchObject([
+      {
+        by: 'Alice',
+        name: 'speed',
+        baseline: 90,
+        best: 40,
+        verdict: 'confirmed',
+        kept: ['Run tests in parallel'],
+      },
+    ]);
+    // The report goes, minus lines with secrets; transcripts and diffs never do.
+    expect(String(runs[0]!.report)).toContain('Parallel workers won.');
+    expect(JSON.stringify(server.records())).not.toContain(key);
+    // A teammate's new run starts with what failed here.
+    const playbook = await bob.route<{ entries: { section: string; text: string }[] }>(
+      '/team/playbook',
+      {
+        cwd: repo,
+        goal: 'faster tests',
+        metric: 'seconds',
+      },
+    );
+    expect(playbook.entries[0]).toEqual({
+      section: 'failed',
+      text: 'Alice\'s run "speed": Caching node_modules did not help',
+    });
+    // The weekly digest and "who knows" pick it up.
+    expect(weeklyDigest(bob.sync, bob.memory)).toContain(
+      'Research finished: speed by Alice (seconds 90 → 40)',
+    );
+    expect(await bob.route('/team/experts', { query: 'test suite' })).toMatchObject([
+      { name: 'Alice', runs: 1 },
+    ]);
+  });
+
+  it('a comment reaches the run owner, who can pass it to the agents', async () => {
+    (alice as unknown as { setState: (s: string) => void }).setState('done');
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    const [run] = await bob.route<{ uid: string }[]>('/team/runs');
+    await bob.route('/team/comment', {
+      on: `run:${run!.uid}`,
+      text: 'Try sharding the docker suite',
+    });
+    await flush();
+    expect(alice.emitted.find((e) => e.type === 'notify')?.message).toBe(
+      'Bob commented on your research run: Try sharding the docker suite',
+    );
+    const { comments } = await alice.route<{ comments: { uid: string; by: string }[] }>(
+      '/team/run',
+      { uid: run!.uid },
+    );
+    expect(comments).toMatchObject([{ by: 'Bob' }]);
+    await alice.route('/team/direction', { uid: comments[0]!.uid });
+    expect((alice as unknown as { notes: string[] }).notes).toEqual([
+      'From Bob: Try sharding the docker suite',
+    ]);
+  });
+
+  it('private runs stay private', async () => {
+    alice.routes.set('/research/snapshot', () => snapshot('done', { private: true }));
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(await bob.route('/team/runs')).toEqual([]);
+  });
+
+  it('the starter pack puts pinned and voted conventions first', async () => {
+    const project = alice.memory.project(repo).id;
+    const add = (text: string, type: 'convention' | 'command') =>
+      alice.memory.items.add({ kind: 'project', type, project, text, source: 'user' }, 'user');
+    add('Branch names start with the ticket id', 'convention');
+    const pinned = add('Never push to main directly', 'convention');
+    alice.memory.items.update(pinned.id, { status: 'pinned' }, 'pin', 'user');
+    add('make check runs lint and tests', 'command');
+    await new Promise((r) => setTimeout(r, 2100));
+    await flush();
+    const view = await teamView(bob.sync, bob.memory);
+    expect(view.projects[0]!.start.conventions.map((n) => n.text)).toEqual([
+      'Never push to main directly',
+      'Branch names start with the ticket id',
+    ]);
+    expect(view.projects[0]!.start.commands.map((n) => n.authorName)).toEqual(['Alice']);
+  });
+});

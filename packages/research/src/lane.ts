@@ -1,0 +1,390 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
+import {
+  errorMessage,
+  truncate,
+  type ExperimentStatus,
+  type ExperimentView,
+  type IdeaView,
+  type PlaybookSection,
+  promptFile,
+} from '@mypi/shared';
+import type {
+  AgentHandle,
+  AgentOptions,
+  AgentResult,
+  ModelChoice,
+  ProviderLimit,
+} from './agent.js';
+import type { Board } from './board.js';
+import { changedFiles, checksums, diff, git, resetTo, sameChecksums } from './git.js';
+import { appendResult } from './journal.js';
+import { runExploration, type Findings } from './explore.js';
+import type { Measurement, MeasureOptions, MetricRun } from './metric.js';
+import type { MeasureKind, MeasureWhere } from './measurements.js';
+import { runIsolated, type SandboxConfig } from './sandbox.js';
+import { globMatcher, type Spec } from './spec.js';
+import type { Lane, TaskStore } from './store.js';
+import { experimentTools } from './tools.js';
+import { integrate, measureCandidate } from './integrate.js';
+import { pastExperimentsTool } from './history.js';
+import { Measurements } from './measurements.js';
+import { itemTable, metricNotes } from './per-item.js';
+import { experimentPrompt } from './prompt.js';
+
+export { experimentPrompt, fmt } from './prompt.js';
+
+const systemPrompt = () => promptFile(import.meta.url, 'experiment');
+
+/** What a coordinator shares with its lanes. */
+export interface RunContext {
+  id: string;
+  name: string;
+  spec: Spec;
+  dir: string;
+  branch: string;
+  store: TaskStore;
+  board: Board;
+  agentDir: string;
+  model: ModelChoice;
+  signal: AbortSignal;
+  emit: (type: string, data?: Record<string, unknown>) => void;
+  live: Map<string, AgentHandle>;
+  /** Agents the owner stopped from the UI. */
+  stopped: Set<string>;
+  integrate: <T>(fn: () => Promise<T>) => Promise<T>;
+  measureSlot: <T>(fn: () => Promise<T>) => Promise<T>;
+  sandbox: (lanePath: string) => SandboxConfig;
+  agent: (options: AgentOptions) => Promise<AgentResult>;
+  memorySearch?: ((query: string) => Promise<string>) | undefined;
+  /** What teammates' runs in this project learned (failures first). */
+  teamPlaybook?:
+    | ((
+        goal: string,
+        metric: string | null,
+      ) => Promise<{ section: PlaybookSection; text: string }[]>)
+    | undefined;
+  /** What the other agents are working on right now. */
+  others: (lane: number) => string[];
+  /** Extra prompt sections (owner answers) and tools (ask_owner) for one agent. */
+  extraPrompt?: (agent: string, idea: IdeaView | null) => string;
+  extraTools?: (agent: string, idea: IdeaView | null) => ToolDefinition[];
+  /** Explore runs record cited findings here. */
+  findings: Findings;
+  /** Run the metric once on the best version (the supervisor's environment check). */
+  canary?: () => Promise<{ ok: boolean; error: string | null }>;
+  /** Run-to-run noise (standard deviation) of the metric, when known; it can rise during a run. */
+  noise?: number | undefined;
+  /** Records each metric run (for noise and per-item results) and updates `noise`. */
+  record?: (kind: MeasureKind, where: MeasureWhere) => (run: MetricRun) => void;
+  /** Waits for retries (tests shorten them). */
+  retry?: Pick<MeasureOptions, 'waits' | 'retryMs'>;
+  /** Reviews a winning diff; returns a reason when it looks like gaming the metric. */
+  critic?: ((input: CriticInput) => Promise<string | null>) | undefined;
+  /** A change held back in Ask mode because the reviewer flagged it. */
+  onFlag?: (n: number, hypothesis: string, reason: string, patch: string) => void;
+}
+export interface CriticInput {
+  goal: string;
+  metric: string;
+  hypothesis: string;
+  before: number | null;
+  after: number | null;
+  diff: string;
+}
+async function runCheck(ctx: RunContext, sandbox: SandboxConfig): Promise<string | null> {
+  const result = await runIsolated(sandbox, ctx.spec.check!, {
+    timeout: ctx.spec.budget.metricTimeoutMs,
+    signal: ctx.signal,
+  });
+  return result.code === 0
+    ? null
+    : `broke the check (\`${truncate(ctx.spec.check!, 60)}\` exited ${result.timedOut ? 'on timeout' : result.code})`;
+}
+async function reviewChange(
+  ctx: RunContext,
+  base: string,
+  lane: Lane,
+  hypothesis: string,
+  m: Measurement,
+) {
+  const patch = await diff(lane.path, base).catch(() => '');
+  const task = ctx.store.get(ctx.id)!;
+  return ctx.critic!({
+    goal: ctx.spec.goal,
+    metric: `${ctx.spec.metric.name} (${ctx.spec.metric.direction}) by \`${ctx.spec.metric.command}\``,
+    hypothesis,
+    before: task.best,
+    after: m.mean,
+    diff: truncate(patch, 12_000),
+  }).catch(() => null);
+}
+export interface Work {
+  idea: IdeaView | null;
+}
+export interface Outcome {
+  n: number;
+  status: ExperimentStatus;
+  limit: ProviderLimit | null;
+  softLimits: number;
+  nextIdeas: string[];
+  infraError: boolean;
+}
+
+/** One experiment in one lane: agent → verify → measure → integrate onto the best branch. */
+export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Promise<Outcome> {
+  if (ctx.spec.kind === 'explore') return runExploration(ctx, lane, work);
+  const { store, board, spec } = ctx;
+  const task = store.get(ctx.id)!;
+  const base = task.bestCommit!;
+  const baseRuns = task.bestRuns.length ? task.bestRuns : [task.best!];
+  const idea = work.idea;
+  const n = store.startExperiment(ctx.id, { lane: lane.k, idea: idea?.id ?? null, base });
+  const agentId = `${ctx.id.slice(0, 8)}-${n}`;
+  store.setExperimentAgent(ctx.id, n, agentId);
+  board.startAgent({
+    id: agentId,
+    task: ctx.id,
+    role: 'experiment',
+    lane: lane.k,
+    idea: idea?.id ?? null,
+    experiment: n,
+  });
+  ctx.emit('research.experiment', {
+    n,
+    lane: lane.k,
+    idea: idea?.id ?? null,
+    agent: agentId,
+    state: 'started',
+  });
+  const started = Date.now();
+  const outcome: Outcome = {
+    n,
+    status: 'crashed',
+    limit: null,
+    softLimits: 0,
+    nextIdeas: [],
+    infraError: false,
+  };
+  const result: Partial<ExperimentView> & { runs?: number[]; logPath?: string } = {};
+  const sandbox = ctx.sandbox(lane.path);
+  let usage = { input: 0, output: 0, cost: 0 };
+  const discard = async (status: ExperimentStatus, note: string | null) => {
+    const patch = await diff(lane.path, base).catch(() => '');
+    if (patch.trim()) {
+      result.patchPath = join(ctx.dir, `exp-${n}.patch`);
+      await writeFile(result.patchPath, patch, { mode: 0o600 });
+    }
+    await resetTo(lane.path, base).catch(() => {});
+    Object.assign(result, { status, note });
+  };
+  try {
+    await resetTo(lane.path, base);
+    const readOnly = globMatcher(spec.scope.readOnly);
+    const editable = globMatcher(spec.scope.editable);
+    const tracked = (await git(lane.path, 'ls-files')).split('\n').filter(Boolean);
+    sandbox.readOnly = tracked.filter((f) => readOnly(f)).map((f) => join(lane.path, f));
+    const sums = await checksums(lane.path, spec.scope.readOnly);
+    const history = store.experiments(ctx.id).filter((e) => e.n !== n);
+    const lessons = ctx.memorySearch
+      ? await ctx
+          .memorySearch(`${spec.goal} ${idea?.title ?? ''} ${spec.ideas}`.slice(0, 500))
+          .catch(() => '')
+      : '';
+    let submission: { hypothesis: string; summary: string; nextIdeas: string[] } | null = null;
+    let withdrawal: string | null = null;
+    let lastWrite = 0;
+    const log: string[] = [];
+    const agent = await ctx.agent({
+      agentDir: ctx.agentDir,
+      scratch: join(ctx.dir, 'agent', `l${lane.k}`),
+      sessionDir: join(ctx.dir, 'sessions'),
+      model: ctx.model,
+      cwd: lane.path,
+      system: systemPrompt(),
+      prompt: experimentPrompt(store.get(ctx.id)!, spec, n, history, {
+        lessons,
+        directions: board.directions(ctx.id),
+        idea,
+        others: ctx.others(lane.k),
+        answers: ctx.extraPrompt?.(agentId, idea) ?? '',
+        ...metricExtras(ctx, history),
+      }),
+      nudge:
+        'You have not called submit_experiment. If your change is ready, call it now; otherwise make your best change and submit it.',
+      done: () => submission !== null || withdrawal !== null,
+      tools: [
+        ...experimentTools({
+          sandbox,
+          readOnly: spec.scope.readOnly,
+          onSubmit: (s) => (submission = s),
+          onWithdraw: (reason) => (withdrawal = reason),
+          memorySearch: ctx.memorySearch,
+          extraRead: spec.scope.data,
+        }),
+        pastExperimentsTool(store, ctx.id, task.repo),
+        ...(ctx.extraTools?.(agentId, idea) ?? []),
+      ],
+      timeoutMs: spec.budget.experimentTimeoutMs,
+      quietMs: Math.min(10 * 60_000, Math.max(60_000, spec.budget.experimentTimeoutMs / 2)),
+      signal: ctx.signal,
+      onStart: (handle) => {
+        ctx.live.set(agentId, handle);
+        if (handle.sessionFile) board.setSession(agentId, handle.sessionFile);
+      },
+      onLog: (line) => log.push(line),
+      onActivity: (a) => {
+        if (a.kind !== 'tool' && Date.now() - lastWrite < 1000) return;
+        lastWrite = Date.now();
+        board.activity(agentId, a.text, a.kind === 'tool' ? 'running' : 'thinking');
+      },
+    });
+    ctx.live.delete(agentId);
+    board.setSession(agentId, agent.sessionFile);
+    usage = agent.usage;
+    store.addUsage(ctx.id, agent.usage);
+    outcome.softLimits = agent.softLimits;
+    result.logPath = join(ctx.dir, `exp-${n}.log`);
+    await writeFile(result.logPath, log.join('\n'), { mode: 0o600 });
+    const sub = submission as { hypothesis: string; summary: string; nextIdeas: string[] } | null;
+    Object.assign(result, {
+      hypothesis: sub?.hypothesis ?? null,
+      summary: sub?.summary ?? null,
+      tokensIn: agent.usage.input,
+      tokensOut: agent.usage.output,
+      cost: agent.usage.cost,
+    });
+    outcome.nextIdeas = sub?.nextIdeas ?? [];
+    board.activity(agentId, 'checking the change', 'checking');
+    const changed = await changedFiles(lane.path, base);
+    const outside = changed.filter((f) => !editable(f) || readOnly(f));
+    if (agent.rateLimited) {
+      outcome.limit = agent.limit;
+      await discard('cancelled', `provider limit: ${truncate(agent.limit?.message ?? '', 120)}`);
+    } else if (ctx.stopped.has(agentId)) await discard('cancelled', 'stopped by you');
+    else if (ctx.signal.aborted) await discard('cancelled', 'stopped');
+    else if (!sub && withdrawal !== null) {
+      // Withdrawals don't count, up to a cap, so an agent can't loop on them forever.
+      const cap = Math.max(2, Math.ceil(spec.budget.experiments / 5));
+      const before = store.experiments(ctx.id).filter((e) => e.status === 'withdrawn').length;
+      const reason = truncate(withdrawal as string, 300);
+      if (before < cap) await discard('withdrawn', `withdrawn: ${reason}`);
+      else await discard('discarded', `withdrawn (counted: too many withdrawals): ${reason}`);
+    } else if (!sub)
+      await discard(
+        agent.timedOut ? 'timeout' : 'crashed',
+        agent.error ??
+          (agent.stuck
+            ? 'agent stopped responding'
+            : agent.timedOut
+              ? 'agent ran out of time'
+              : 'agent did not submit'),
+      );
+    else if (outside.length)
+      await discard(
+        'rejected',
+        `changed files outside the editable scope: ${outside.slice(0, 5).join(', ')}`,
+      );
+    else if (!sameChecksums(sums, await checksums(lane.path, spec.scope.readOnly)))
+      await discard('rejected', 'read-only files changed');
+    else if (!changed.length) await discard('discarded', 'no changes');
+    else {
+      board.activity(agentId, 'measuring', 'measuring');
+      const {
+        m,
+        verdict,
+        note: recheckNote,
+      } = await measureCandidate(ctx, sandbox, { experiment: n }, baseRuns);
+      await writeFile(join(ctx.dir, `exp-${n}.metric.log`), m.output, { mode: 0o600 });
+      if (m.unavailable) {
+        outcome.infraError = true;
+        await discard('cancelled', m.error);
+      } else if (!m.ok) await discard(m.timedOut ? 'timeout' : 'crashed', m.error);
+      else {
+        Object.assign(result, { metric: m.mean, runs: m.runs, delta: verdict.delta });
+        const check = verdict.keep && spec.check ? await runCheck(ctx, sandbox) : null;
+        const review =
+          verdict.keep && !check && ctx.critic
+            ? await reviewChange(ctx, base, lane, sub.hypothesis, m)
+            : null;
+        const hold = review && store.get(ctx.id)!.autonomy === 'ask';
+        if (review) ctx.emit('research.flag', { n, reason: review, held: Boolean(hold) });
+        if (!verdict.keep) await discard('discarded', recheckNote);
+        else if (check) await discard('discarded', check);
+        else if (hold) {
+          const patch = await diff(lane.path, base).catch(() => '');
+          await discard('discarded', `held for your review: ${review}`);
+          ctx.onFlag?.(n, sub.hypothesis, review!, patch);
+        } else {
+          board.activity(agentId, 'merging into the best result', 'merging');
+          const merged = await integrate(ctx, lane, n, base, sub.hypothesis, m, sandbox);
+          if (merged.ok) {
+            Object.assign(result, {
+              status: 'kept',
+              commit: merged.commit,
+              metric: merged.metric,
+              runs: merged.runs,
+              delta: merged.delta,
+              note:
+                spec.kind === 'build' && merged.passed
+                  ? 'acceptance passes'
+                  : review
+                    ? `flagged by the reviewer: ${review}`
+                    : null,
+            });
+            ctx.emit('research.kept', {
+              n,
+              lane: lane.k,
+              value: merged.metric,
+              previous: merged.previous,
+              hypothesis: sub.hypothesis,
+            });
+          } else {
+            if (merged.metric !== undefined) result.metric = merged.metric;
+            await discard(merged.status ?? 'discarded', merged.note);
+          }
+        }
+      }
+    }
+  } catch (error) {
+    outcome.infraError = !ctx.signal.aborted;
+    await discard(ctx.signal.aborted ? 'cancelled' : 'crashed', errorMessage(error)).catch(
+      () => {},
+    );
+  } finally {
+    ctx.live.delete(agentId);
+  }
+  outcome.status = (result.status as ExperimentStatus) ?? 'crashed';
+  store.finishExperiment(ctx.id, n, {
+    ...result,
+    status: outcome.status,
+    durationMs: Date.now() - started,
+  });
+  board.finishAgent(agentId, outcome.status, usage);
+  const finished = store.experiments(ctx.id).find((e) => e.n === n)!;
+  await appendResult(ctx.dir, finished).catch(() => {});
+  ctx.emit('research.experiment', {
+    n,
+    lane: lane.k,
+    idea: idea?.id ?? null,
+    agent: agentId,
+    state: finished.status,
+    metric: finished.metric,
+    hypothesis: finished.hypothesis,
+    note: finished.note,
+  });
+  return outcome;
+}
+/** What the metric reported beyond its number: recent notes, and per-item results if the spec allows. */
+function metricExtras(ctx: RunContext, history: ExperimentView[]) {
+  const { metric } = ctx.spec;
+  if (!metric.items && !metric.notes) return {};
+  const rows = new Measurements(ctx.board.db).list(ctx.id);
+  return {
+    metricNotes: metricNotes(rows, 3).map((n) => truncate(n.text, 300)),
+    ...(metric.items && metric.showItems === 'agents'
+      ? { items: itemTable(rows, ctx.store.get(ctx.id)!, history) }
+      : {}),
+  };
+}

@@ -1,0 +1,276 @@
+import { getMeta, setMeta, type Memory, type Row } from '@mypi/memory';
+import { UserError, type MemoryItem } from '@mypi/shared';
+import type { TeamSync } from './sync.js';
+
+interface Conflict {
+  field: 'text' | 'supersededBy';
+  value: unknown;
+  by: string;
+  at: number;
+}
+type Rec = Row & { data: Record<string, unknown> };
+const parse = (row: Row): Rec => ({
+  ...row,
+  data: JSON.parse(String(row.data)) as Record<string, unknown>,
+});
+const dismissed = (memory: Memory) => new Set(getMeta<string[]>(memory.db, 'team.dismissed') ?? []);
+export function dismiss(memory: Memory, uid: string) {
+  setMeta(memory.db, 'team.dismissed', [...dismissed(memory), uid].slice(-500));
+}
+const byUid = (memory: Memory, uid: string) => {
+  const row = memory.db.prepare('SELECT id FROM items WHERE uid = ?').get(uid) as Row | undefined;
+  return row ? memory.items.get(Number(row.id)) : undefined;
+};
+const name = (memory: Memory, id: string) =>
+  String(
+    (memory.db.prepare('SELECT name FROM team_users WHERE id = ?').get(id) as Row | undefined)
+      ?.name ?? 'A teammate',
+  );
+
+/** Everything the Team page shows: what needs you, projects with members, recent activity. */
+export async function teamView(sync: TeamSync, memory: Memory) {
+  const status = sync.status();
+  if (!sync.link) return { status, needs: null, projects: [] };
+  const me = sync.me;
+  const skip = dismissed(memory);
+  const held = (
+    memory.db
+      .prepare(
+        "SELECT id FROM items WHERE held = 1 AND author IS NOT NULL AND status IN ('active','pinned')",
+      )
+      .all() as Row[]
+  ).map((r) => memory.items.get(Number(r.id))!);
+  // Text conflicts go to the author; competing replacements go to everyone.
+  const conflicts = (
+    memory.db
+      .prepare(
+        "SELECT * FROM team_records WHERE kind = 'note' AND deleted = 0 AND json_extract(data, '$.conflict') IS NOT NULL",
+      )
+      .all() as Row[]
+  )
+    .map(parse)
+    .flatMap((r) => {
+      const conflict = r.data.conflict as Conflict;
+      if (conflict.field === 'text' && r.author !== me) return [];
+      const other =
+        conflict.field === 'text'
+          ? String(conflict.value)
+          : byUid(memory, String(conflict.value))?.text;
+      const current =
+        conflict.field === 'text'
+          ? String(r.data.text)
+          : byUid(memory, String(r.data.supersededBy ?? ''))?.text;
+      return [
+        {
+          uid: String(r.uid),
+          field: conflict.field,
+          current,
+          other,
+          by: name(memory, conflict.by),
+          note: byUid(memory, String(r.uid)),
+        },
+      ];
+    });
+  const mine = (on: string) => {
+    const [kind, uid] = [on.slice(0, on.indexOf(':')), on.slice(on.indexOf(':') + 1)];
+    if (kind === 'note') return byUid(memory, uid)?.author == null;
+    return uid.startsWith(`${me}:`);
+  };
+  const comments = (
+    memory.db
+      .prepare(
+        "SELECT * FROM team_records WHERE kind = 'comment' AND deleted = 0 ORDER BY created DESC LIMIT 300",
+      )
+      .all() as Row[]
+  )
+    .map(parse)
+    .filter((c) => c.author !== me && !skip.has(String(c.uid)) && mine(String(c.data.on)))
+    .map((c) => ({
+      uid: String(c.uid),
+      on: String(c.data.on),
+      text: String(c.data.text),
+      suggestion: (c.data.suggestion as Record<string, unknown> | undefined) ?? null,
+      by: name(memory, String(c.author)),
+      at: Number(c.created),
+      note: String(c.data.on).startsWith('note:')
+        ? byUid(memory, String(c.data.on).slice(5))
+        : undefined,
+    }));
+  const projects = await Promise.all(
+    sync.projects().map(async (p) => {
+      const [info, activity] = await Promise.all([
+        sync.api
+          ?.get<{ members: unknown[]; invites: unknown[] }>(`projects/${p.id}`)
+          .catch(() => null),
+        sync.api?.get<unknown[]>(`activity?project=${p.id}&limit=15`).catch(() => null),
+      ]);
+      const notes = memory.db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM items WHERE project = ? AND status IN ('active','pinned')",
+        )
+        .get(p.project) as Row;
+      return {
+        ...p,
+        notes: Number(notes.n),
+        members: info?.members ?? [],
+        invites: info?.invites ?? [],
+        activity: activity ?? [],
+        start: starterPack(memory, p.project),
+      };
+    }),
+  );
+  const live = (
+    (await sync.api
+      ?.get<{ uid: string; author: string; card: Record<string, unknown> }[]>('live')
+      .catch(() => [])) ?? []
+  ).map((c) => ({ ...c, by: c.author === me ? 'You' : name(memory, c.author) }));
+  return {
+    status,
+    live,
+    needs: {
+      held,
+      conflicts,
+      suggestions: comments.filter((c) => c.suggestion),
+      comments: comments.filter((c) => !c.suggestion),
+    },
+    projects,
+  };
+}
+/** Keep yours, use the other value, or keep both (for text: the other becomes a note of its own). */
+export async function resolveConflict(sync: TeamSync, memory: Memory, uid: string, choice: string) {
+  const record = sync.record('note', uid);
+  const conflict = record?.data.conflict as Conflict | undefined;
+  if (!record || !conflict) throw new UserError('That conflict was already resolved.');
+  const item = byUid(memory, uid);
+  if (choice === 'other' && item && conflict.field === 'text')
+    memory.items.update(item.id, { text: String(conflict.value) }, 'edit', 'user (conflict)');
+  if (choice === 'other' && item && conflict.field === 'supersededBy') {
+    const target = byUid(memory, String(conflict.value));
+    if (target)
+      memory.items.update(
+        item.id,
+        { status: 'superseded', supersededBy: target.id },
+        'supersede',
+        'user (conflict)',
+      );
+  }
+  if (choice === 'both' && item && conflict.field === 'text')
+    memory.items.add(
+      {
+        kind: 'project',
+        type: item.type,
+        project: item.project,
+        text: String(conflict.value),
+        source: 'user',
+      },
+      'user (conflict)',
+    );
+  await sync.send({ kind: 'note', uid, project: String(record.team), patch: { conflict: null } });
+}
+/** Apply or dismiss what MyPi (yours or a teammate's) suggested for one of your notes. */
+export function useSuggestion(sync: TeamSync, memory: Memory, uid: string, apply: boolean) {
+  const record = sync.record('comment', uid);
+  if (!record) throw new UserError('That suggestion is gone.');
+  const note: MemoryItem | undefined = byUid(memory, String(record.data.on).replace(/^note:/, ''));
+  const suggestion = (record.data.suggestion ?? {}) as Record<string, unknown>;
+  if (apply && note) {
+    const patch: Partial<MemoryItem> = {};
+    if (typeof suggestion.text === 'string') patch.text = suggestion.text;
+    if (suggestion.status === 'retired') patch.status = 'retired';
+    memory.items.update(note.id, patch, 'suggestion', 'user (suggestion)');
+  }
+  dismiss(memory, uid);
+}
+/** Who knows about something: authors of matching team notes and runs, most first. */
+export function experts(sync: TeamSync, memory: Memory, query: string) {
+  const want = query.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [];
+  if (!want.length) throw new UserError('Say what about, for example "deploys".');
+  const hit = (text: string) => want.some((w) => text.toLowerCase().includes(w));
+  const people = new Map<
+    string,
+    { name: string; notes: number; runs: number; examples: string[] }
+  >();
+  const add = (id: string, kind: 'notes' | 'runs', example: string) => {
+    const p = people.get(id) ?? {
+      name: id === sync.me ? 'You' : name(memory, id),
+      notes: 0,
+      runs: 0,
+      examples: [],
+    };
+    p[kind]++;
+    if (p.examples.length < 3) p.examples.push(example.slice(0, 160));
+    people.set(id, p);
+  };
+  const teams = new Set(sync.projects().map((p) => p.project));
+  for (const item of memory.items.list({ limit: 10_000, recall: true }))
+    if (item.project && teams.has(item.project) && item.share !== 'private' && hit(item.text))
+      add(item.author ?? sync.me, 'notes', item.text);
+  for (const r of memory.db
+    .prepare("SELECT author, data FROM team_records WHERE kind = 'run' AND deleted = 0")
+    .all() as Row[]) {
+    const data = JSON.parse(String(r.data)) as { name?: string; goal?: string };
+    if (hit(`${data.name ?? ''} ${data.goal ?? ''}`))
+      add(String(r.author), 'runs', `run "${data.name}": ${data.goal}`);
+  }
+  return [...people.values()]
+    .sort((a, b) => b.notes + 2 * b.runs - (a.notes + 2 * a.runs))
+    .slice(0, 8);
+}
+/** A new member's first read: lasting conventions, commands and decisions, pinned and voted first. */
+export function starterPack(memory: Memory, project: string) {
+  const notes = memory.items
+    .list({ project, kind: 'project', limit: 1000, recall: true })
+    .filter((n) => n.share !== 'private' && n.share !== 'blocked');
+  const rank = (n: MemoryItem) =>
+    Number(n.status === 'pinned') * 100 +
+    (n.votes ?? 0) * 10 +
+    Math.min(30, (Date.now() - n.created) / 86_400_000);
+  const pick = (type: string) =>
+    notes
+      .filter((n) => n.type === type)
+      .sort((a, b) => rank(b) - rank(a))
+      .slice(0, 6);
+  return {
+    conventions: pick('convention'),
+    commands: pick('command'),
+    decisions: pick('decision'),
+  };
+}
+/** The weekly digest, from data only (no model call): who shared what, results, what needs you. */
+export function weeklyDigest(sync: TeamSync, memory: Memory, since = Date.now() - 7 * 86_400_000) {
+  if (!sync.link) return null;
+  const rows = (
+    memory.db
+      .prepare('SELECT * FROM team_records WHERE updated >= ? AND deleted = 0')
+      .all(since) as Row[]
+  ).map(parse);
+  const shared = new Map<string, number>();
+  for (const r of rows)
+    if (r.kind === 'note' && Number(r.created) >= since) {
+      const who = r.author === sync.me ? 'you' : name(memory, String(r.author));
+      shared.set(who, (shared.get(who) ?? 0) + 1);
+    }
+  const wrong = rows.filter((r) => r.kind === 'note' && r.data.status === 'retired').length;
+  const runs = rows
+    .filter((r) => r.kind === 'run' && Number(r.data.finished ?? 0) >= since)
+    .map(
+      (r) =>
+        `${String(r.data.name)} by ${r.author === sync.me ? 'you' : name(memory, String(r.author))} (${String(r.data.metric ?? '')} ${String(r.data.baseline)} → ${String(r.data.best)})`,
+    );
+  const held = Number(
+    (
+      memory.db
+        .prepare('SELECT COUNT(*) AS n FROM items WHERE held = 1 AND hidden = 0')
+        .get() as Row
+    ).n,
+  );
+  const parts = [
+    shared.size
+      ? `${[...shared].map(([who, n]) => `${who} shared ${n} note${n === 1 ? '' : 's'}`).join(', ')}.`
+      : 'No new notes.',
+    wrong ? `${wrong} note${wrong === 1 ? ' was' : 's were'} marked wrong.` : '',
+    runs.length ? `Research finished: ${runs.join('; ')}.` : '',
+    held ? `${held} note${held === 1 ? ' waits' : 's wait'} for your OK on the Team page.` : '',
+  ];
+  return `This week in ${sync.link.team}: ${parts.filter(Boolean).join(' ')}`;
+}

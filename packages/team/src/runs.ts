@@ -1,0 +1,184 @@
+import type { Row } from '@mypi/memory';
+import {
+  findSecret,
+  forTeam,
+  LIMITS,
+  redact,
+  UserError,
+  type DaemonEvent,
+  type ResearchSnapshot,
+} from '@mypi/shared';
+import type { TeamHost } from './routes.js';
+import type { TeamSync } from './sync.js';
+
+type Data = Record<string, unknown>;
+/** Text fit for the team: secrets out (whole lines), home folders as ~. */
+const scrub = (text: string, max = 2000) =>
+  forTeam(
+    redact(text)
+      .split('\n')
+      .filter((line) => !findSecret(line))
+      .join('\n'),
+  ).slice(0, max);
+const ACTIVE = new Set(['preparing', 'baseline', 'running', 'paused', 'stopping']);
+const round = (v: number | null) => (v == null ? null : Number(v.toPrecision(6)));
+const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []);
+
+/** Research in team projects: live cards while a run works, a summary when it ends, comments. */
+export function teamResearch(host: TeamHost, sync: TeamSync) {
+  const { memory, routes } = host;
+  const call = <T>(path: string, body: Data) => Promise.resolve(routes.get(path)!(body) as T);
+  const sent = new Map<string, number>();
+  const runs = (team?: string) =>
+    (
+      memory.db
+        .prepare(
+          `SELECT r.*, u.name AS author_name FROM team_records r LEFT JOIN team_users u ON u.id = r.author
+           WHERE r.kind = 'run' AND r.deleted = 0 ${team ? 'AND r.team = ?' : ''} ORDER BY r.updated DESC LIMIT 200`,
+        )
+        .all(...(team ? [team] : [])) as Row[]
+    ).map((r) => ({
+      uid: String(r.uid),
+      team: String(r.team),
+      author: String(r.author),
+      by: String(r.author_name ?? 'A teammate'),
+      mine: r.author === sync.me,
+      updated: Number(r.updated),
+      ...(JSON.parse(String(r.data)) as Data),
+    })) as (Data & { uid: string; team: string; by: string; mine: boolean })[];
+  const comments = (on: string) =>
+    (
+      memory.db
+        .prepare(
+          `SELECT r.uid, r.author, r.created, r.data, u.name FROM team_records r LEFT JOIN team_users u ON u.id = r.author
+           WHERE r.kind = 'comment' AND r.deleted = 0 AND json_extract(r.data, '$.on') = ? ORDER BY r.created`,
+        )
+        .all(on) as Row[]
+    ).map((r) => ({
+      uid: String(r.uid),
+      by: String(r.name ?? 'You'),
+      mine: r.author === sync.me,
+      at: Number(r.created),
+      ...(JSON.parse(String(r.data)) as Data),
+    }));
+
+  host.on(async (event: DaemonEvent) => {
+    if (!sync.api || !event.type.startsWith('research.') || typeof event.task !== 'string') return;
+    const snap = await call<ResearchSnapshot>('/research/snapshot', { task: event.task }).catch(
+      () => null,
+    );
+    const task = snap?.task;
+    const team = task?.project ? sync.teamOf(task.project) : null;
+    if (!snap || !task || !team || task.private) return;
+    const uid = `${sync.me}:${task.id}`;
+    const card = () => ({
+      name: task.name,
+      goal: scrub(task.goal, 300),
+      state: task.state,
+      metric: task.metricName,
+      direction: task.direction,
+      baseline: round(task.baseline),
+      best: round(task.best),
+      experiments: task.experiments,
+      kept: task.kept,
+      focus: task.focus ? scrub(JSON.stringify(task.focus), 300) : null,
+      recent: snap.experiments.slice(-10).map((e) => ({
+        n: e.n,
+        status: e.status,
+        metric: e.metric,
+        hypothesis: scrub(e.hypothesis ?? '', 160),
+      })),
+    });
+    if (ACTIVE.has(task.state)) {
+      // At most one card update every 30 seconds per run.
+      if (Date.now() - (sent.get(uid) ?? 0) < 30_000) return;
+      sent.set(uid, Date.now());
+      await sync.api
+        .request('PUT', 'live', { project: team.id, uid, card: card() })
+        .catch(() => {});
+      return;
+    }
+    sent.delete(uid);
+    await sync.api.request('DELETE', 'live', { project: team.id, uid }).catch(() => {});
+    const share = (memory.settings() as { teamShareRuns?: boolean }).teamShareRuns !== false;
+    if (event.type !== 'research.done' || !share) return;
+    const report = await call<{ text: string | null }>('/research/report', { task: task.id }).catch(
+      () => null,
+    );
+    const { focus: _focus, recent: _recent, ...summary } = card();
+    sync.put('run', uid, String(team.id), {
+      ...summary,
+      verdict: task.confirmation?.verdict ?? null,
+      branch: task.branch,
+      kept: snap.experiments
+        .filter((e) => e.status === 'kept')
+        .slice(-12)
+        .map((e) => scrub(e.hypothesis ?? e.summary ?? `experiment ${e.n}`, 200)),
+      playbook: snap.playbook
+        .filter((p) => p.source !== 'team')
+        .slice(0, 40)
+        .map((p) => ({ section: p.section, text: scrub(p.text, 300) })),
+      findings: snap.findings.slice(0, 20).map((f) => scrub(f.text, 400)),
+      report: scrub(report?.text ?? '', LIMITS.report),
+      finished: Date.now(),
+    });
+  });
+
+  routes.set('/team/runs', () => runs());
+  routes.set('/team/run', (b) => {
+    const run = runs().find((r) => r.uid === b.uid);
+    if (!run) throw new UserError('That shared run is gone.');
+    return { run, comments: comments(`run:${run.uid}`) };
+  });
+  routes.set('/team/comment', (b) => {
+    const on = String(b.on ?? '');
+    const text = String(b.text ?? '').trim();
+    const [kind, uid] = [on.slice(0, on.indexOf(':')), on.slice(on.indexOf(':') + 1)];
+    // A run that is still working has a live card (with its project) but no summary yet.
+    const team =
+      sync.record(kind, uid)?.team ??
+      (kind === 'run' && sync.projects().some((p) => p.id === b.team) ? b.team : null);
+    if (!team || !text) throw new UserError('Write a comment on a shared note or run.');
+    if (findSecret(text)) throw new UserError('That comment seems to contain a secret.');
+    return { uid: sync.comment(String(team), on, text.slice(0, LIMITS.comment)) };
+  });
+  /** The run's owner turns a teammate's comment into a note for the run's agents. */
+  routes.set('/team/direction', async (b) => {
+    const comment = sync.record('comment', String(b.uid ?? ''));
+    const on = String(comment?.data.on ?? '');
+    if (!comment || !on.startsWith(`run:${sync.me}:`))
+      throw new UserError('Only comments on your own runs can become directions.');
+    const by = memory.db
+      .prepare('SELECT name FROM team_users WHERE id = ?')
+      .get(String(comment.author)) as Row | undefined;
+    await call('/research/note', {
+      task: on.slice(`run:${sync.me}:`.length),
+      text: `From ${String(by?.name ?? 'a teammate')}: ${String(comment.data.text)}`,
+    });
+    return { ok: true };
+  });
+  /** What teammates' runs in this project learned, for a new run's playbook. Failures first. */
+  routes.set('/team/playbook', (b) => {
+    const cwd = typeof b.cwd === 'string' ? b.cwd : '';
+    const team = cwd ? sync.teamOf(memory.project(cwd).id) : null;
+    if (!team) return { entries: [] };
+    const goal = words(String(b.goal ?? ''));
+    const score = (r: Data) =>
+      (r.metric && r.metric === b.metric ? 10 : 0) +
+      [...words(String(r.goal ?? ''))].filter((w) => goal.has(w)).length;
+    const order = { failed: 0, avoid: 1, env: 2, worked: 3, note: 4 } as Record<string, number>;
+    const entries = runs(String(team.id))
+      .filter((r) => !r.mine)
+      .sort((a, b) => score(b) - score(a))
+      .flatMap((r) =>
+        ((r.playbook as { section: string; text: string }[] | undefined) ?? []).map((p) => ({
+          section: p.section,
+          text: `${r.by}'s run "${String(r.name)}": ${p.text}`.slice(0, 400),
+        })),
+      )
+      .sort((x, y) => (order[x.section] ?? 9) - (order[y.section] ?? 9))
+      .slice(0, 12);
+    return { entries };
+  });
+  return { runs };
+}

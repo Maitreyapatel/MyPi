@@ -1,0 +1,135 @@
+import {
+  LIMITS,
+  patchProblem,
+  RECORD_KINDS,
+  UID,
+  type PushOp,
+  type RecordKind,
+  type TeamRecord,
+} from './records.js';
+
+/** Who sends an op, and where. */
+export interface MergeContext {
+  user: string;
+  /** Their role in the op's project; null when they are not a member. */
+  role: 'owner' | 'member' | null;
+  now: number;
+  /** A private workspace has no teammates, so nothing waits for an OK there. */
+  personal?: boolean;
+}
+/** The record after an op. The server adds the sequence number and who wrote it. */
+export interface NextRecord {
+  author: string;
+  created: number;
+  version: number;
+  deleted: boolean;
+  data: Record<string, unknown>;
+}
+export type Merge =
+  | { ok: true; action: 'create' | 'restore' | 'update' | 'delete'; next: NextRecord }
+  /** Nothing to do (deleting what is already gone). */
+  | { ok: true; action: 'none' }
+  | { ok: false; error: string };
+
+/** What someone other than the author may change on a note. */
+const OTHERS = new Set(['status', 'supersededBy', 'held', 'conflict']);
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const waitsForOk = (kind: RecordKind, patch: Record<string, unknown>, ctx: MergeContext) =>
+  kind === 'note' && !ctx.personal && (patch.source === 'research' || patch.source === 'web');
+
+/**
+ * The sync rules, as one function: who may change what, and how two changes to one record merge.
+ * Field by field, the later change wins. When two people changed a note's text (or what replaces
+ * it) at once, the stored value stays and the other one is kept beside it as a conflict.
+ */
+export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): Merge {
+  const refuse = (error: string): Merge => ({ ok: false, error });
+  if (!RECORD_KINDS.includes(op.kind)) return refuse('Unknown record kind.');
+  if (!UID.test(String(op.uid))) return refuse('The record id is not valid.');
+  if (!ctx.role) return refuse('You are not a member of this project.');
+  const patch = op.patch && typeof op.patch === 'object' ? { ...op.patch } : {};
+  if (JSON.stringify(patch).length > (op.kind === 'run' ? LIMITS.run : LIMITS.patch))
+    return refuse('The record is too large.');
+  if (old && old.project !== op.project) return refuse('The record belongs to another project.');
+  const mine = !old || old.author === ctx.user;
+  if (op.deleted) {
+    if (!old || old.deleted) return { ok: true, action: 'none' };
+    if (!mine && (ctx.role !== 'owner' || op.kind === 'vote'))
+      return refuse('Only its author or a project owner can delete this.');
+    // A deleted record keeps no text: people who join later never receive it.
+    return {
+      ok: true,
+      action: 'delete',
+      next: {
+        author: old.author,
+        created: old.created,
+        version: old.version + 1,
+        deleted: true,
+        data: {},
+      },
+    };
+  }
+  const problem = patchProblem(op.kind, patch);
+  if (problem) return refuse(problem);
+  if (!old || old.deleted) {
+    if (old && !mine) return refuse('This was deleted by its author.');
+    if (op.kind === 'vote' && !op.uid.endsWith(`:${ctx.user}`))
+      return refuse('A vote id ends with your id.');
+    if (op.kind === 'run' && !op.uid.startsWith(`${ctx.user}:`))
+      return refuse('A run id starts with your id.');
+    if (op.kind === 'note' && typeof patch.text !== 'string') return refuse('A note needs text.');
+    // Notes learned from research or the web wait for a teammate's OK.
+    if (waitsForOk(op.kind, patch, ctx)) patch.held = true;
+    return {
+      ok: true,
+      action: old ? 'restore' : 'create',
+      next: {
+        author: old?.author ?? ctx.user,
+        created: old?.created ?? ctx.now,
+        version: (old?.version ?? 0) + 1,
+        deleted: false,
+        data: patch,
+      },
+    };
+  }
+  if (!mine) {
+    if (op.kind !== 'note') return refuse(`Only its author can change this ${op.kind}.`);
+    const bad = Object.keys(patch).find((key) => !OTHERS.has(key));
+    if (bad) return refuse(`Only the author can change a note's ${bad}.`);
+    if (patch.held === true) return refuse('Only the author can hold a note.');
+    if (patch.conflict !== undefined && patch.conflict !== null)
+      return refuse('Only the author can mark a conflict.');
+  } else if (op.kind === 'note') {
+    if (patch.held === false && old.data.held && !ctx.personal)
+      return refuse("A teammate has to OK your note; you can't OK it yourself.");
+    // Where a note came from never changes. Your other computer may not know it, so it is skipped.
+    delete patch.source;
+  }
+  const data = { ...old.data };
+  const before = op.before ?? {};
+  for (const [key, value] of Object.entries(patch)) {
+    const changed =
+      key in before && !same(before[key], old.data[key]) && !same(value, old.data[key]);
+    // Two people changed the text or the replacement at once: keep theirs, show both.
+    if (changed && op.kind === 'note' && (key === 'text' || key === 'supersededBy'))
+      data.conflict = { field: key, value, by: ctx.user, at: ctx.now };
+    else data[key] = value;
+  }
+  return {
+    ok: true,
+    action: 'update',
+    next: {
+      author: old.author,
+      created: old.created,
+      version: old.version + 1,
+      deleted: false,
+      data,
+    },
+  };
+}
+/** After a private repository moves to a team: research and web notes wait for an OK again. */
+export const heldAfterMove = (record: Pick<TeamRecord, 'kind' | 'data' | 'deleted'>) =>
+  record.kind === 'note' &&
+  !record.deleted &&
+  (record.data.source === 'research' || record.data.source === 'web') &&
+  record.data.held !== true;

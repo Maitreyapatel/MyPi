@@ -1,0 +1,25 @@
+name: Feature request
+description: Propose a change to MyPi and how to check it works.
+title: '[Feature] '
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want and why
+      description: The problem you hit, and what MyPi should do instead.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Where it touches MyPi
+      description: Commands, pages, settings or data it changes, and anything that leaves your computer.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: How to check it
+      description: The end-to-end run with a real model that shows it works, and what must not happen.
+    validations:
+      required: true

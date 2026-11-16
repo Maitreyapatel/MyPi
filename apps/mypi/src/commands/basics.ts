@@ -1,0 +1,279 @@
+import { existsSync, accessSync, constants } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { verifyEmbeddingModel } from '@mypi/memory';
+import { bwrapAvailable } from '@mypi/research';
+import {
+  ago,
+  findSetting,
+  ipc,
+  parseSettingArg,
+  piAgentDir,
+  SETTINGS,
+  validatePatch,
+  type HomeView,
+  type MemoryStatus,
+  type SettingSpec,
+} from '@mypi/shared';
+import type { Contexts, ResolvedContext } from '../context.js';
+import { call, ensureDaemon } from '../daemon/client.js';
+import { missingPackages, piBinary, PI_VERSION } from '../launch.js';
+import { modelStatus, readSettings } from '../models.js';
+import { emit, flag, out, parseFlags } from '../output.js';
+import { BUILD, COMMAND, VERSION } from '../version.js';
+
+export async function setup(contexts: Contexts, args: string[]) {
+  const flags = parseFlags(args, ['json']);
+  const { context, created } = await contexts.setup(
+    flag(flags, 'name') ?? 'Personal',
+    flag(flags, 'path'),
+  );
+  emit(flags, { context: context.name, vault: context.vault, created }, () => [
+    created
+      ? `Created "${context.name}" with memory stored in ${context.vault}.`
+      : `Using "${context.name}" (${context.vault}).`,
+    `Next: run \`${COMMAND}\` to start Pi, then type /login once to connect your model provider.`,
+  ]);
+}
+interface ResearchSummary {
+  tasks: {
+    name: string;
+    state: string;
+    experiments: number;
+    kept: number;
+    best: number | null;
+    baseline: number | null;
+  }[];
+}
+export async function status(contexts: Contexts, args: string[]) {
+  const flags = parseFlags(args, ['json']);
+  const context = await contexts.current(flag(flags, 'context'));
+  if (!context) return out(`MyPi is not set up yet. Run \`${COMMAND} setup\`.`);
+  const memory = await call<MemoryStatus>(context, '/status');
+  const research = await call<ResearchSummary>(context, '/research/list', {}).catch(
+    () => ({ tasks: [] }) as ResearchSummary,
+  );
+  const home = await call<HomeView>(context, '/home', {}).catch(() => null);
+  const agents = await agentLines(context);
+  const next = home?.start?.steps.find((s) => !s.done && !s.label.includes('optional'));
+  emit(flags, { memory, research, next: next ?? null }, () => {
+    const notes = memory.items.active + memory.items.pinned;
+    const lines = [
+      `MyPi ${VERSION} · context "${context.name}" · ${context.vault}`,
+      '',
+      `Memory: ${notes} note${notes === 1 ? '' : 's'} (${memory.items.pinned} pinned), ${memory.episodes} session summaries, ${memory.archived} archived messages from ${memory.sessions} sessions.`,
+      memory.extraction.enabled
+        ? memory.extraction.model
+          ? `Learning: on, using ${memory.extraction.model} (${memory.extraction.callsToday}/${memory.extraction.dailyLimit} calls today${memory.extraction.pending ? `, ${memory.extraction.pending} sessions waiting` : ''}).`
+          : `Learning: waiting for a model. Start \`${COMMAND}\` and type /login.`
+        : `Learning: off (turn on with \`${COMMAND} settings learning on\`).`,
+      `Search: ${memory.embeddings === 'on' ? 'keywords + meaning' : `keywords only (run \`${COMMAND} memory install-search\` for better matching)`}.`,
+      memory.lastRecall
+        ? `Last recall: ${memory.lastRecall.refs.length} notes, ${ago(memory.lastRecall.at)}.`
+        : 'Last recall: none yet.',
+    ];
+    for (const a of agents) lines.push(`${a.text}.`);
+    if (next) lines.push('', `Next: ${next.label.toLowerCase()}. ${next.how}`);
+    if (research.tasks.length) {
+      lines.push('', 'Research:');
+      for (const t of research.tasks.slice(0, 8))
+        lines.push(
+          `  ${t.name.padEnd(24)} ${t.state.padEnd(9)} ${t.experiments} experiments, ${t.kept} kept${t.best !== null ? `, best ${t.best} (baseline ${t.baseline})` : ''}`,
+        );
+    }
+    return lines;
+  });
+}
+interface AgentRow {
+  agent: string;
+  label: string;
+  installed: string | null;
+  mcp: boolean;
+  hooks: boolean;
+  learning: boolean;
+  backfill: boolean;
+  sessions: number;
+  learned: number;
+  lastHook: { at: number; text: string } | null;
+}
+/** One line per installed agent: connected or not, and what MyPi has learned from it. */
+async function agentLines(context: ResolvedContext) {
+  const { agents } = await call<{ agents: AgentRow[] }>(context, '/agents/status').catch(() => ({
+    agents: [] as AgentRow[],
+  }));
+  return agents
+    .filter((a) => a.installed)
+    .map((a) => {
+      const connected = a.mcp && a.hooks;
+      const learning = a.learning
+        ? `learning on, ${a.learned}/${a.sessions} sessions learned${a.backfill ? ' (with the 30 days before)' : ''}`
+        : 'learning off';
+      const hook = a.lastHook ? `, notes added ${ago(a.lastHook.at)}` : '';
+      return {
+        state: (connected ? 'ok' : 'optional') as 'ok' | 'optional',
+        text: connected
+          ? `${a.label}: connected (tools and notes with each prompt), ${learning}${hook}`
+          : `${a.label}: ${a.mcp || a.hooks ? 'partly connected' : 'not connected'}`,
+        fix: `Run \`${COMMAND} connect ${a.agent}\` to use MyPi there.`,
+      };
+    });
+}
+/** One doctor line: ✓ fine, ✗ needs fixing, ○ optional or informational. */
+function line(state: 'ok' | 'bad' | 'optional', text: string, fix = '') {
+  out(
+    `${state === 'ok' ? '✓' : state === 'bad' ? '✗' : '○'} ${text}${state !== 'ok' && fix ? `\n    ${fix}` : ''}`,
+  );
+  return state !== 'bad';
+}
+export async function doctor(contexts: Contexts) {
+  let healthy = true;
+  const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
+  healthy =
+    line(
+      major === 24 && minor >= 22 ? 'ok' : major > 24 ? 'optional' : 'bad',
+      `Node ${process.versions.node}${major > 24 ? ' (newer than tested)' : ''}`,
+      'MyPi needs Node 24.22 or newer: https://nodejs.org (or nvm install 24).',
+    ) && healthy;
+  try {
+    healthy =
+      line(
+        existsSync(await piBinary()) ? 'ok' : 'bad',
+        `Pi ${PI_VERSION} (bundled)`,
+        'Reinstall MyPi.',
+      ) && healthy;
+  } catch (error) {
+    healthy = line('bad', 'Pi (bundled)', (error as Error).message);
+  }
+  const context = await contexts.current().catch(() => null);
+  if (!context) {
+    line(
+      'optional',
+      'Memory not created yet',
+      `Your first \`${COMMAND}\` creates it in ~/MyPi/Personal.`,
+    );
+  } else {
+    let writable = true;
+    try {
+      accessSync(context.vault, constants.W_OK);
+    } catch {
+      writable = false;
+    }
+    healthy =
+      line(
+        writable ? 'ok' : 'bad',
+        `Memory folder ${context.vault}`,
+        'Check that the folder exists and you can write to it.',
+      ) && healthy;
+    try {
+      const socket = await ensureDaemon(context);
+      const h = await ipc<{ build: string; pid: number }>(socket, '/health');
+      healthy =
+        line(
+          h.build === BUILD ? 'ok' : 'bad',
+          `Background service (pid ${h.pid})`,
+          `Run \`${COMMAND} daemon restart\`.`,
+        ) && healthy;
+    } catch (error) {
+      healthy = line('bad', 'Background service', (error as Error).message);
+    }
+  }
+  const agentDir = piAgentDir();
+  const missing = await missingPackages(agentDir);
+  const packages = (readSettings(agentDir).packages ?? []).length;
+  line(
+    missing.length ? 'optional' : 'ok',
+    `Pi folder ${agentDir.replace(process.env.HOME ?? '', '~')} (shared with pi) · ${packages} package${packages === 1 ? '' : 's'}`,
+    `Not installed yet: ${missing.join(', ')}. They install on the next \`${COMMAND}\` start, or run \`${COMMAND} install SOURCE\`.`,
+  );
+  const model = await modelStatus(agentDir);
+  healthy = line(model.ok ? 'ok' : 'bad', model.label, model.fix) && healthy;
+  let search = true;
+  try {
+    await verifyEmbeddingModel(join(contexts.paths.data, 'models'));
+  } catch {
+    search = false;
+  }
+  line(
+    search ? 'ok' : 'optional',
+    search ? 'Local search model' : 'Local search model (optional, about 90 MB)',
+    `Run \`${COMMAND} memory install-search\` for matching by meaning.`,
+  );
+  const bwrap = existsSync('/usr/bin/bwrap');
+  line(
+    bwrapAvailable() ? 'ok' : 'optional',
+    bwrapAvailable()
+      ? 'Experiment sandbox (bubblewrap)'
+      : bwrap
+        ? 'Experiment sandbox: bubblewrap is installed but blocked'
+        : 'Experiment sandbox (optional)',
+    bwrap
+      ? 'This system limits user namespaces (Ubuntu 24.04 does); see docs/user/troubleshooting.md. Experiments use git worktrees meanwhile.'
+      : 'Install it with `sudo apt install bubblewrap`; meanwhile experiments use git worktrees only.',
+  );
+  if (context) for (const a of await agentLines(context)) line(a.state, a.text, a.fix);
+  const has = (cmd: string) => spawnSync(cmd, ['--version'], { stdio: 'ignore' }).status === 0;
+  healthy = line(has('git') ? 'ok' : 'bad', 'git', 'Install git; research needs it.') && healthy;
+  line(
+    has('npm') ? 'ok' : 'optional',
+    'npm (for npm packages)',
+    'Node 24 from nodejs.org includes npm.',
+  );
+  out(healthy ? '\nAll set.' : '\nFix the items marked ✗ above.');
+  if (!healthy) process.exitCode = 1;
+}
+export async function contextCommand(contexts: Contexts, args: string[]) {
+  const [sub = 'list', name] = args;
+  if (sub === 'use' && name) {
+    const context = await contexts.use(name);
+    return out(`Now using "${context.name}".`);
+  }
+  const active = await contexts.activeId();
+  for (const c of await contexts.list())
+    out(`${c.id === active ? '*' : ' '} ${c.name.padEnd(20)} ${c.vault}`);
+}
+
+/** `mypi settings [NAME [VALUE]]`: every MyPi setting, checked, by its kebab-case name. */
+export async function settingsCommand(contexts: Contexts, args: string[]) {
+  const flags = parseFlags(args, ['json']);
+  const context = await contexts.require();
+  const [name, ...value] = flags.positionals;
+  const patch: Record<string, unknown> = {};
+  const set = (key: string, raw: string) => {
+    const spec = findSetting(key);
+    if (!spec) validatePatch({ [key]: raw }); // throws with a suggestion
+    patch[spec!.cli] = parseSettingArg(spec!, raw);
+  };
+  for (const [key, raw] of flags.values) if (key !== 'json') set(key, raw === true ? 'on' : raw);
+  if (name && value.length) set(name, value.join(' '));
+  if (name && !findSetting(name)) validatePatch({ [name]: null });
+  const current = await call<Record<string, unknown>>(
+    context,
+    '/memory/settings',
+    Object.keys(patch).length ? { patch } : {},
+  );
+  const shown = SETTINGS.filter((x) => !name || x.cli === name || x.key === name);
+  const display = (spec: SettingSpec) => {
+    const v = current[spec.key] ?? spec.default;
+    if (spec.secret) return v ? '(set)' : '-';
+    return v === null || v === undefined
+      ? '-'
+      : v === true
+        ? 'on'
+        : v === false
+          ? 'off'
+          : String(v);
+  };
+  emit(flags, Object.fromEntries(shown.map((x) => [x.cli, spec(x)])), () => [
+    ...(Object.keys(patch).length ? ['Saved.', ''] : []),
+    ...[...new Set(shown.map((x) => x.group))].flatMap((group) => [
+      `${group}:`,
+      ...shown
+        .filter((x) => x.group === group)
+        .map((x) => `  ${x.cli.padEnd(24)}${display(x).padEnd(18)}${x.summary}`),
+    ]),
+    ...(name ? [] : ['', `Change one: ${COMMAND} settings NAME VALUE (\`default\` resets it).`]),
+  ]);
+  function spec(x: SettingSpec) {
+    return x.secret ? Boolean(current[x.key]) : (current[x.key] ?? x.default);
+  }
+}

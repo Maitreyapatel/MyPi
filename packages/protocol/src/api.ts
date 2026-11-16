@@ -1,0 +1,119 @@
+import type { TeamRecord } from './records.js';
+
+/** What a server says about itself at `GET /v1/info`, before anyone signs in. */
+export interface InfoResponse {
+  name: string;
+  version: string;
+  /** The newest and oldest sync API this server answers. */
+  api: number;
+  oldestApi?: number;
+  /** `cloud`: people sign up and get a private workspace. `team`: one organisation, invite-only. */
+  mode?: 'cloud' | 'team';
+  /** True when every account has a private workspace. */
+  personal?: boolean;
+}
+export interface TeamUser {
+  id: string;
+  name: string;
+  email: string;
+  admin?: boolean;
+}
+/** A workspace: your private one, or a team you belong to. */
+export interface TeamWorkspace {
+  id: string;
+  slug: string;
+  name: string;
+  personal: boolean;
+  role: 'owner' | 'admin' | 'member';
+}
+export interface TeamProjectInfo {
+  id: string;
+  name: string;
+  remote: string;
+  role: 'owner' | 'member';
+  members: number;
+  /** The workspace it belongs to (servers with workspaces only). */
+  team?: string;
+  /** True in your private workspace: nobody else can see it. */
+  personal?: boolean;
+}
+export interface MeResponse {
+  user: TeamUser;
+  /** The server's name (kept for 0.13 clients). */
+  team: string;
+  projects: (TeamProjectInfo | null)[];
+  version: string;
+  teams?: TeamWorkspace[];
+}
+export interface TokenResponse {
+  token: string;
+  user: TeamUser;
+  team: string;
+}
+/** RFC 8628 errors while a device code waits for approval. */
+export interface TokenError {
+  error: string;
+}
+export interface DeviceStart {
+  deviceCode: string;
+  userCode: string;
+  expiresIn: number;
+  interval: number;
+  verificationUri: string;
+  verificationUriComplete: string;
+}
+export interface PullResponse {
+  records: TeamRecord[];
+  /** Per project: the sequence number to send next time. */
+  cursors: Record<string, number>;
+  more: boolean;
+  /** Projects in the request that you are no longer a member of. */
+  removed: string[];
+  /** Names for the user ids in `records`. */
+  users: Record<string, string>;
+  projects: (TeamProjectInfo | null)[];
+}
+export interface ProjectMember {
+  id: string;
+  name: string;
+  email?: string;
+  role: 'owner' | 'member';
+  joined: number;
+}
+export interface OpenInvite {
+  id: string;
+  role: string;
+  created: number;
+  expires: number;
+  by: string | null;
+}
+export interface ProjectDetail {
+  project: TeamProjectInfo | null;
+  members: ProjectMember[];
+  invites: OpenInvite[];
+}
+export interface InviteLink {
+  id: string;
+  link: string;
+  expires: number;
+}
+/** A research run in progress, kept only while its author's computer keeps sending it. */
+export interface LiveCard {
+  project: string;
+  uid: string;
+  author: string;
+  card: Record<string, unknown>;
+  at: number;
+}
+export interface ActivityRow {
+  seq: number;
+  at: number;
+  action: string;
+  target: string | null;
+  detail: Record<string, unknown> | null;
+  actor: string | null;
+}
+/** Every failed call answers with this body. */
+export interface ErrorBody {
+  error: { message: string; fix?: string };
+}

@@ -1,0 +1,89 @@
+/* Memories: a list of projects on the left, the chosen project on paper and slates. */
+.memories {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  gap: 2rem;
+  align-items: start;
+}
+.mem-list {
+  position: sticky;
+  top: calc(var(--top-h) + 1rem);
+  display: grid;
+  gap: 0.8rem;
+}
+.mem-list input {
+  width: 100%;
+}
+.mem-list nav {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - var(--top-h) - 6rem);
+  overflow-y: auto;
+}
+.mem-list nav a {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.35rem 0.5rem;
+  border-radius: 8px;
+  color: var(--chalk-2);
+  text-decoration: none;
+}
+.mem-list nav a:is(:hover, [aria-current='page']) {
+  color: var(--chalk);
+  background: var(--hover);
+}
+.mem-list nav a[aria-current='page'] {
+  font-weight: 650;
+}
+.mem-list nav .grow {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mem-list hr {
+  width: 100%;
+  margin: 0.5rem 0;
+  border: 0;
+  border-top: 1px dashed var(--board-line-strong);
+}
+.mem-main {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+}
+.paper.summary {
+  margin: 0 0 1rem;
+  padding-left: 3.6rem;
+}
+.paper.summary li {
+  margin: 0.3rem 0;
+}
+.topic {
+  margin: 1.6rem 0 0.6rem;
+}
+.topic-name {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  margin: 0.15rem 0 0.6rem;
+  font-size: 1.25rem;
+}
+.note .actions select {
+  min-height: 1.85rem;
+  max-width: 12rem;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.82rem;
+}
+@media (max-width: 60rem) {
+  .memories {
+    grid-template-columns: 1fr;
+  }
+  .mem-list {
+    position: static;
+  }
+}
+.recalled > p.small {
+  margin: 0.6rem 0 0.1rem;
+}
