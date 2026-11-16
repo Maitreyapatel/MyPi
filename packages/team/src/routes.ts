@@ -1,6 +1,7 @@
 import { getMeta, setMeta, type Memory } from '@mypi/memory';
 import { UserError, type DaemonEvent, type MemoryItem, type TeamProjectInfo } from '@mypi/shared';
 import { TeamError } from './api.js';
+import { cloudRoutes, moveToTeam } from './cloud.js';
 import { shareCheck } from './guard.js';
 import { TeamSync } from './sync.js';
 import { teamResearch } from './runs.js';
@@ -97,12 +98,13 @@ export async function teamPlugin(host: TeamHost) {
     if (typeof folder !== 'string' || !sync.link) return undefined;
     const team = sync.teamOf(memory.project(folder).id);
     if (!team) return undefined;
-    if (sync.state !== 'ok') return `team ${String(team.name)} (${sync.state})`;
+    const label = team.personal ? 'synced' : `team ${String(team.name)}`;
+    if (sync.state !== 'ok') return `${label} (${sync.state})`;
     const { n, due } = memory.db
       .prepare('SELECT COUNT(*) AS n, MIN(due) AS due FROM team_outbox WHERE team = ?')
       .get(String(team.id)) as { n: number; due: number | null };
     const minutes = due ? Math.ceil((due - Date.now()) / 60_000) : 0;
-    return `team ${String(team.name)}${n ? ` · ${n} to share${minutes > 1 ? ` in ${minutes} min` : ''}` : ''}`;
+    return `${label}${n ? ` · ${n} to ${team.personal ? 'sync' : 'share'}${minutes > 1 ? ` in ${minutes} min` : ''}` : ''}`;
   };
   for (const path of ['/session/start', '/recall']) {
     const inner = routes.get(path);
@@ -134,21 +136,33 @@ export async function teamPlugin(host: TeamHost) {
   /** Make this repository a team project (or join it if you are a member) and share earlier notes. */
   routes.set('/team/share', async (b) => {
     const { identity, notes, groups } = preview(cwd(b));
-    const info = await api()
-      .post<TeamProjectInfo>('projects', { name: identity.name, remote: identity.remote })
-      .catch((error: unknown) => {
-        throw error instanceof TeamError && error.status === 409
-          ? new UserError(error.message)
-          : error;
-      });
-    sync.addProject(info);
+    const team = typeof b.team === 'string' && b.team ? b.team : undefined;
+    const mine = sync.teamOf(identity.id);
+    const refused = (error: unknown) => {
+      throw error instanceof TeamError && [404, 409].includes(error.status)
+        ? new UserError(error.message)
+        : error;
+    };
+    // A repository in your private workspace moves into the team; anything else is created there.
+    const info =
+      team && mine?.personal
+        ? await moveToTeam(sync, String(mine.id), team).catch(refused)
+        : await api()
+            .post<TeamProjectInfo>('projects', {
+              name: identity.name,
+              remote: identity.remote,
+              ...(team ? { team } : {}),
+            })
+            .catch(refused);
+    sync.addProject(info!);
     const sharing = new Set(groups.shared.map((n) => n.id));
     for (const note of notes)
       if (note.share === 'local' || (note.share === 'pending' && sharing.has(note.id))) {
         memory.db.prepare("UPDATE items SET share = 'pending' WHERE id = ?").run(note.id);
-        sync.queue('note', note.uid!, info.id, 0);
+        sync.queue('note', note.uid!, info!.id, 0);
       }
     await sync.push();
+    host.emit('team.changed', {});
     return { project: info, groups };
   });
   const change = (op: string, patch: Partial<MemoryItem>) => (b: Record<string, unknown>) => {
@@ -221,5 +235,6 @@ export async function teamPlugin(host: TeamHost) {
     dismiss(memory, text(b, 'uid'));
     return { ok: true };
   });
+  cloudRoutes(host, sync);
   return sync;
 }

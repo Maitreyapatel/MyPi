@@ -235,6 +235,11 @@ const CONFIRM_AGAIN = [`ALTER TABLE tasks ADD COLUMN confirm_request TEXT`];
 const RECALL_WHY = [`ALTER TABLE recalls ADD COLUMN why TEXT`];
 /** v0.13: notes that may need a look (a possible conflict, or long unused); never changes them. */
 const REVIEW = [`ALTER TABLE items ADD COLUMN review TEXT`];
+/** v0.14: a repository can sync to your private workspace (`personal`) or to a team's. */
+const WORKSPACES = [
+  `ALTER TABLE team_projects ADD COLUMN personal INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE team_projects ADD COLUMN workspace TEXT`,
+];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -249,6 +254,7 @@ const MIGRATIONS: string[][] = [
   CONFIRM_AGAIN,
   RECALL_WHY,
   REVIEW,
+  WORKSPACES,
 ];
 
 /** Open (and create/migrate) MyPi's own database. */

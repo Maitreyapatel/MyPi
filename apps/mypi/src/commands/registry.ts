@@ -104,14 +104,25 @@ const TABLE = `
   research hosts test NAME      Check that a machine works
   research hosts remove NAME    Forget a machine
 - research worker               Internal: runs one research task
+# Cloud
+* login [SERVER]                Sign in to MyPi Cloud, or to the server you name (opens the browser)
+    --no-browser                Approve this computer with a code on another device
+  logout                        Sign this computer out (your notes stay)
+    --all                       Sign out on every computer
+  cloud                         What syncs: your account, your workspaces and this repository
+  cloud on                      Sync this repository to your private workspace
+    --all                       Every repository MyPi has notes for
+  cloud off                     Stop syncing this repository and delete its copy on the server
 # Team
 * team join LINK                Join your team with an invite link (opens the browser)
     --no-browser                Create the account on another device and approve this computer with a code
-  team login [SERVER]           Sign this computer in to your team with a code
+  team login [SERVER]           The same as login
+  team create NAME              Create a team (on servers where people create teams)
   team logout                   Sign this computer out (your notes stay)
     --all                       Sign out on every computer
   team status                   Your team, your projects and who is in them
   team share                    Share this repository's notes with your team (shows what goes first)
+    --team NAME                 The team to share with (moves the repository out of your private workspace)
     --yes                       Do not ask
   team invite                   Make an invite link for this repository's team project
     --owner                     The person becomes an owner (can remove people)
@@ -140,6 +151,9 @@ const TABLE = `
   setup                         Create or select a memory by name (the first mypi does this for you)
     --name NAME                 Memory name (default Personal)
     --path PATH                 Memory folder (default ~/MyPi/NAME)
+    --cloud                     Sign in right away (for scripts; the first mypi asks otherwise)
+    --local                     Stay local and never ask
+    --server URL                With --cloud: the server to sign in to
   context [list]                Your memories (most people have one)
   context use NAME              Switch to another memory (or add --context NAME to any command)
   daemon stop                   Stop the background service (it starts again when needed)

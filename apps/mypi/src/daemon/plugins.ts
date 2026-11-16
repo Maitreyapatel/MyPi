@@ -7,6 +7,7 @@ import { registerDaemonPlugin } from './main.js';
 import { memoryMapPlugin } from './memory-map.js';
 import { notifier } from './notify.js';
 import { researchPlugin } from './research.js';
+import { VERSION } from '../version.js';
 
 registerDaemonPlugin((d) => agentRoutes(d));
 registerDaemonPlugin((d) => void researchPlugin(d));
@@ -15,7 +16,8 @@ registerDaemonPlugin((d) => memoryMapPlugin(d));
 registerDaemonPlugin((d) => void chatPlugin(d));
 registerDaemonPlugin((d) => void homePlugin(d));
 registerDaemonPlugin(async (d) => {
-  const { teamPlugin } = await import('@mypi/team');
+  const { TeamApi, teamPlugin } = await import('@mypi/team');
+  TeamApi.client = `mypi/${VERSION}`;
   await teamPlugin({
     memory: d.memory,
     routes: d.routes,

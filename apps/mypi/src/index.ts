@@ -17,6 +17,7 @@ import { modelStatus } from './models.js';
 import { openUrl, out } from './output.js';
 import { COMMAND, VERSION } from './version.js';
 import { researchCommand } from './commands/research.js';
+import { firstRun } from './first-run.js';
 
 async function main(argv: string[]) {
   // --context NAME works with every command (the same as MYPI_CONTEXT=NAME).
@@ -33,7 +34,7 @@ async function main(argv: string[]) {
   // `mypi <command> --help` explains that command; Pi's own commands answer for themselves.
   const asked = rest.includes('--help') || rest.includes('-h');
   const known = command && asked ? findCommand(args) : null;
-  if (asked && ['memory', 'research', 'team'].includes(command ?? '') && !known)
+  if (asked && ['memory', 'research', 'team', 'cloud'].includes(command ?? '') && !known)
     return out(helpText(command));
   if (known && known.spec.group !== 'Pi packages') return out(renderCommand(known.spec, COMMAND));
   // Pi's own command line: packages, settings, MCP, and `mypi pi …` for anything else.
@@ -88,6 +89,15 @@ async function main(argv: string[]) {
       const { teamCommand } = await import('./commands/team.js');
       return teamCommand(contexts, rest);
     }
+    case 'login':
+    case 'logout': {
+      const { teamCommand } = await import('./commands/team.js');
+      return teamCommand(contexts, [command, ...rest]);
+    }
+    case 'cloud': {
+      const { cloudCommand } = await import('./commands/team.js');
+      return cloudCommand(contexts, rest);
+    }
     case 'research':
       return rest[0] === 'help' ? out(helpText('research')) : researchCommand(contexts, rest);
     case 'daemon': {
@@ -115,9 +125,12 @@ async function main(argv: string[]) {
       `See \`${COMMAND} help\`. To send it to Pi as a prompt: \`${COMMAND} -- ${args.join(' ')}\``,
     );
   }
+  const interactive = !args.some((a) => ['--mode', '-p', '--print'].includes(a));
+  // The first time in a terminal: sign in to MyPi Cloud, or stay local.
+  if (interactive) await firstRun(contexts);
   const context = await contexts.require();
   // In the terminal UI, say what to do when no model can be used yet (usually: /login).
-  if (!args.some((a) => ['--mode', '-p', '--print'].includes(a))) {
+  if (interactive) {
     const model = await modelStatus(context.dirs.agent);
     if (!model.ok) process.stderr.write(`${model.fix}\n`);
   }

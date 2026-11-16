@@ -17,6 +17,12 @@ What MyPi does:
   MyPi's tools work there too. MyPi learns from those sessions as well.
 - **A team sync client:** `mypi team join LINK` shares project notes and research results with
   teammates. Notes about you never leave your computer.
+- **Sign in, or stay local:** `mypi login` syncs each repository you work in to a private workspace
+  on a server. `mypi cloud` shows what syncs, and `mypi cloud off` stops a repository.
+- **From private to a team:** `mypi team create NAME` and `mypi team share --team NAME` move a
+  repository into a team. Research and web notes wait for a teammate's OK again.
+- **A first-run question:** MyPi asks once whether to sign in or stay local. Scripts answer with
+  `mypi setup --cloud` or `mypi setup --local`.
 - **The protocol package:** `packages/protocol` is the contract between this client and any server.
   It holds the wire types, limits, merge rules and a scenario table every server must pass.
 

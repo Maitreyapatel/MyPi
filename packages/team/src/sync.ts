@@ -4,10 +4,12 @@ import {
   errorMessage,
   localProjectId,
   type MemoryItem,
+  type MeResponse,
   type PushOp,
   type PushResult,
   type TeamProjectInfo,
   type TeamRecord,
+  type TeamWorkspace,
 } from '@mypi/shared';
 import { TeamApi, TeamError } from './api.js';
 import { loadToken, readLink, type TeamLink } from './credentials.js';
@@ -40,6 +42,8 @@ export class TeamSync {
   private lastPull = 0;
   private pulling: Promise<void> | null = null;
   private pushing: Promise<void> | null = null;
+  /** Your workspaces on the server: a private one (servers that have them) and your teams. */
+  workspaces: TeamWorkspace[] = [];
   /** The first sync after start (start itself never waits for the network). */
   ready: Promise<void> = Promise.resolve();
   constructor(readonly options: SyncOptions) {}
@@ -108,6 +112,7 @@ export class TeamSync {
       team: this.link?.team ?? null,
       user: this.link?.user ?? null,
       projects: this.projects(),
+      workspaces: this.workspaces,
       pending: this.pending(),
     };
   }
@@ -120,6 +125,8 @@ export class TeamSync {
         remote: String(r.remote),
         role: String(r.role),
         joined: Number(r.joined),
+        personal: !!r.personal,
+        workspace: r.workspace == null ? null : String(r.workspace),
       }),
     );
   }
@@ -174,20 +181,29 @@ export class TeamSync {
     return this.guard(() => this.pull()).catch(() => {});
   }
 
-  /** Your team projects from the server; projects you left or were removed from are cleaned up. */
+  /** Your projects from the server; projects you left or were removed from are cleaned up. */
   async refresh() {
-    const me = await this.api!.get<{
-      projects: TeamProjectInfo[];
-      user: { id: string; name: string };
-    }>('me');
+    const me = await this.api!.get<MeResponse>('me');
+    this.workspaces = me.teams ?? [];
     this.upsertUsers({ [me.user.id]: me.user.name });
+    const all = me.projects.filter((p): p is TeamProjectInfo => !!p);
+    // A repository syncs to one place, and a team wins over your private workspace.
+    const chosen = new Map<string, TeamProjectInfo>();
+    for (const p of all) {
+      const other = chosen.get(p.remote);
+      if (!other || (other.personal && !p.personal)) chosen.set(p.remote, p);
+    }
+    const projects = [...chosen.values()];
+    for (const extra of all.filter((p) => chosen.get(p.remote) !== p && p.personal))
+      await this.api!.request('DELETE', `projects/${extra.id}`).catch(() => {});
     transaction(this.db, () => {
-      for (const p of me.projects) this.addProject(p);
-      const keep = new Set(me.projects.map((p) => p.id));
+      const keep = new Set(projects.map((p) => p.id));
       for (const p of this.projects()) if (!keep.has(p.id)) this.removeProject(p.id);
+      for (const p of projects) this.addProject(p);
     });
+    Object.assign(me, { projects });
     // Teammates' names, also for those who have not shared anything yet (projects of one skip this).
-    for (const p of me.projects.filter((project) => project.members > 1)) {
+    for (const p of projects.filter((project) => project.members > 1)) {
       const info = await this.api!.get<{ members: { id: string; name: string }[] }>(
         `projects/${p.id}`,
       );
@@ -197,13 +213,25 @@ export class TeamSync {
   addProject(p: TeamProjectInfo) {
     this.db
       .prepare(
-        `INSERT INTO team_projects(id, project, name, remote, role, joined) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, role = excluded.role`,
+        `INSERT INTO team_projects(id, project, name, remote, role, joined, personal, workspace)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, role = excluded.role,
+           personal = excluded.personal, workspace = excluded.workspace`,
       )
-      .run(p.id, localProjectId(p.remote), p.name, p.remote, p.role, Date.now());
+      .run(
+        p.id,
+        localProjectId(p.remote),
+        p.name,
+        p.remote,
+        p.role,
+        Date.now(),
+        p.personal ? 1 : 0,
+        p.team ?? null,
+      );
   }
   /** After leaving or removal: teammates' notes go, your own stay here as personal notes. */
-  private removeProject(team: string) {
+  /** @internal */
+  removeProject(team: string) {
     const row = this.db.prepare('SELECT project FROM team_projects WHERE id = ?').get(team) as
       | Row
       | undefined;
@@ -232,8 +260,14 @@ export class TeamSync {
     if (!item?.uid || item.kind !== 'project') return;
     const team = this.teamOf(item.project);
     if (!team) return;
-    // Notes from before you joined stay put until `mypi team share`; new ones are shared by default.
-    if (!item.author && item.share === 'local' && item.created < Number(team.joined) - 60_000)
+    // In a team, notes from before you joined stay put until `mypi team share`; new ones are shared
+    // by default. Your private workspace takes them all (the sweep sends the earlier ones).
+    if (
+      !team.personal &&
+      !item.author &&
+      item.share === 'local' &&
+      item.created < Number(team.joined) - 60_000
+    )
       return;
     const fresh = !before && !item.author;
     if (fresh && after)

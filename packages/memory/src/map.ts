@@ -94,7 +94,9 @@ function scopeView(db: Db, scope: string, labels: Map<string, string>): ScopeVie
 export function memoryMap(db: Db, vault?: string): MemoryMap {
   const labels = projectLabelMap(db);
   const team = new Set(
-    (db.prepare('SELECT project FROM team_projects').all() as Row[]).map((r) => String(r.project)),
+    (db.prepare('SELECT project FROM team_projects WHERE personal = 0').all() as Row[]).map((r) =>
+      String(r.project),
+    ),
   );
   const rows = db
     .prepare(

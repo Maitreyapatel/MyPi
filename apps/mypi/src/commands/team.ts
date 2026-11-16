@@ -1,18 +1,16 @@
-import { teamCli } from '@mypi/team';
+import { cloudCli, TeamApi, teamCli, type Cli } from '@mypi/team';
 import type { Contexts } from '../context.js';
 import { call } from '../daemon/client.js';
 import { confirm, emit, flag, openUrl, out, parseFlags } from '../output.js';
-import { COMMAND } from '../version.js';
+import { COMMAND, VERSION } from '../version.js';
 import { helpText, requireKnown } from './registry.js';
 
-/** `mypi team …` (the commands live in @mypi/team). */
-export async function teamCommand(contexts: Contexts, args: string[]) {
-  const [sub = 'status', ...rest] = args;
-  if (sub === 'help') return out(helpText('team'));
-  requireKnown('team', sub);
-  const flags = parseFlags(rest, ['no-browser', 'all', 'json', 'yes', 'owner', 'notes']);
+TeamApi.client = `mypi/${VERSION}`;
+const BOOLEAN = ['no-browser', 'all', 'json', 'yes', 'owner', 'notes'];
+async function cliFor(contexts: Contexts, rest: string[]): Promise<Cli> {
+  const flags = parseFlags(rest, BOOLEAN);
   const context = await contexts.require();
-  return teamCli(sub, {
+  return {
     command: COMMAND,
     state: context.dirs.state,
     config: context.paths.config,
@@ -24,5 +22,19 @@ export async function teamCommand(contexts: Contexts, args: string[]) {
     confirm,
     open: openUrl,
     flag: (key) => flag(flags, key),
-  });
+  };
+}
+/** `mypi team …` (the commands live in @mypi/team). */
+export async function teamCommand(contexts: Contexts, args: string[]) {
+  const [sub = 'status', ...rest] = args;
+  if (sub === 'help') return out(helpText('team'));
+  requireKnown('team', sub);
+  return teamCli(sub, await cliFor(contexts, rest));
+}
+/** `mypi cloud [on|off]`: what syncs to your private workspace. */
+export async function cloudCommand(contexts: Contexts, args: string[]) {
+  const sub = args[0] && !args[0].startsWith('-') ? args[0] : 'status';
+  if (sub === 'help') return out(helpText('cloud'));
+  if (sub !== 'status') requireKnown('cloud', sub);
+  return cloudCli(sub, await cliFor(contexts, sub === 'status' ? args : args.slice(1)));
 }

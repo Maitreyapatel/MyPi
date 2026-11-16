@@ -6,4 +6,5 @@ export * from './guard.js';
 export * from './sync.js';
 export * from './routes.js';
 export * from './cli.js';
+export * from './cloud.js';
 export * from './views.js';

@@ -179,7 +179,7 @@ export function mergeProjects(
     live(db, into);
     if (isTeam(db, from))
       throw new UserError(
-        `${labels.get(from)} is a team project, so it can't be merged away.`,
+        `${labels.get(from)} syncs with a server, so it can't be merged away.`,
         `Merge the other project into it instead, or move single notes.`,
       );
     const notes = (

@@ -17,6 +17,9 @@ Team sync needs a server. Yours is one of two:
 Both are separate products, and neither is part of the open-source MyPi. You do not set anything
 up: a teammate or admin sends you an invite link, and the link names the server.
 
+Signed in already (see [MyPi Cloud](cloud.md))? Create a team with `mypi team create NAME`, then
+share a repository with it: `mypi team share --team NAME`.
+
 ## Join a team
 
 Run the command with the invite link you were sent:
@@ -29,7 +32,7 @@ Your browser opens. Create an account (name, email, password) or sign in, and yo
 terminal says which projects you joined. On a machine without a browser, add `--no-browser`: open
 the link on any device, then approve this computer with the code the terminal shows.
 
-Another computer later: `mypi team login https://mypi.example.com`, then approve the code in your
+Another computer later: `mypi login https://mypi.example.com`, then approve this computer in your
 browser. `mypi team status` shows your team, projects and who is in them.
 
 ## Share a repository

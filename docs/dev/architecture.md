@@ -46,6 +46,15 @@
 There is no server in this repository. Sync servers (MyPi Cloud, the team edition) are separate
 products that follow `packages/protocol`. See [ADR 0001](../adr/0001-open-client-closed-platform.md).
 
+**Signing in and private workspaces** (`packages/team/src/cloud.ts`). A memory links to one server
+(`team.json`). On a server that gives each account a private workspace, a repository with a git
+remote is added there the first time a session starts in it (`/session/start`), and its earlier
+project notes are sent (`TeamSync.adopt`, `sweep`). The same share check as for teams decides what
+goes. `cloud off` deletes the server copy and remembers the choice (`cloud.off` in the memory's
+meta). `team share --team` moves a private project into a team. The cloud address is one constant
+(`packages/shared/src/cloud.ts`), empty until the service has one; `MYPI_CLOUD_URL` overrides it.
+The first-run question lives in `apps/mypi/src/first-run.ts` and is asked only at a terminal.
+
 ## Key decisions
 
 - **One Pi setup.** MyPi runs Pi with `PI_CODING_AGENT_DIR` pointing at the folder plain `pi` uses

@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import {
+  heldAfterMove,
   LIMITS,
   mergeOp,
   OP_ID,
@@ -27,6 +28,15 @@ interface Project {
   members: Map<string, { role: 'owner' | 'member'; joined: number }>;
   /** A private workspace: nothing waits for a teammate's OK. */
   personal?: boolean;
+  /** The workspace it belongs to (servers with workspaces). */
+  team?: string;
+}
+interface Workspace {
+  id: string;
+  slug: string;
+  name: string;
+  personal: boolean;
+  members: Map<string, 'owner' | 'member'>;
 }
 export interface Seen {
   method: string;
@@ -34,20 +44,39 @@ export interface Seen {
   body: Record<string, unknown>;
 }
 const id = (prefix: string) => `${prefix}_${randomBytes(6).toString('base64url')}`;
+const cursors = (text: string) =>
+  Object.fromEntries(
+    text
+      .split(',')
+      .filter(Boolean)
+      .map((pair) => {
+        const at = pair.lastIndexOf(':');
+        return [pair.slice(0, at), Number(pair.slice(at + 1)) || 0];
+      }),
+  );
 
 export class FakeTeamServer {
   people = new Map<string, Person>();
   projects = new Map<string, Project>();
   records = new Map<string, TeamRecord>();
+  /** Workspaces, when the stand-in plays a server that has them. */
+  teams = new Map<string, Workspace>();
   /** Every request received, for tests that check what a client sends. */
   seen: Seen[] = [];
+  /** Who the next sign-in from a computer is approved as (the person "at the browser"). */
+  nextSignIn: string | null = null;
   base = '';
   private seq = 0;
   private applied = new Map<string, PushResult>();
   private cards = new Map<string, LiveCard>();
+  private grants = new Map<string, string>();
   private streams = new Set<{ user: string; res: ServerResponse }>();
   private server = createServer((req, res) => void this.handle(req, res));
-  constructor(readonly name = 'Acme') {}
+  constructor(
+    readonly name = 'Acme',
+    /** `privateWorkspaces`: every account gets one, and a new project lands there. */
+    readonly options: { privateWorkspaces?: boolean | undefined } = {},
+  ) {}
 
   async start() {
     await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', resolve));
@@ -69,13 +98,47 @@ export class FakeTeamServer {
       token: `mpt_fake_${randomBytes(12).toString('hex')}`,
     };
     this.people.set(person.id, person);
+    if (this.options.privateWorkspaces) this.addTeam(person.id, 'Private', true);
     return person;
   }
   addMember(project: string, user: string, role: 'owner' | 'member' = 'member') {
     this.projects.get(project)?.members.set(user, { role, joined: Date.now() });
     this.send(project, 'member');
   }
+  addTeam(owner: string, name: string, personal = false) {
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const team: Workspace = {
+      id: id('t'),
+      slug: personal ? `${slug}-${owner.slice(-4)}` : slug,
+      name,
+      personal,
+      members: new Map([[owner, 'owner']]),
+    };
+    this.teams.set(team.id, team);
+    return team;
+  }
+  /** Put someone in a team: they become a member of each of its projects. */
+  joinTeam(team: string, user: string) {
+    this.teams.get(team)?.members.set(user, 'member');
+    for (const p of this.projects.values())
+      if (p.team === team && !p.members.has(user)) this.addMember(p.id, user);
+  }
 
+  private findTeam(key: unknown) {
+    return [...this.teams.values()].find((t) => t.id === key || t.slug === key);
+  }
+  private teamsOf(user: string) {
+    return [...this.teams.values()]
+      .filter((t) => t.members.has(user))
+      .sort((a, b) => Number(b.personal) - Number(a.personal))
+      .map((t) => ({
+        id: t.id,
+        slug: t.slug,
+        name: t.name,
+        personal: t.personal,
+        role: t.members.get(user)!,
+      }));
+  }
   private role(project: string, user: string) {
     return this.projects.get(project)?.members.get(user)?.role ?? null;
   }
@@ -91,6 +154,7 @@ export class FakeTeamServer {
           remote: p.remote,
           role: this.role(project, user),
           members: p.members.size,
+          ...(p.team ? { team: p.team, personal: !!p.personal } : {}),
         }
       : null;
   }
@@ -106,7 +170,7 @@ export class FakeTeamServer {
       if (!OP_ID.test(opId)) return { opId, ok: false, error: 'Missing op id.' };
       const seen = this.applied.get(`${user} ${opId}`);
       if (seen) return seen;
-      const key = `${op.kind}/${op.uid}`;
+      const key = `${op.project}/${op.kind}/${op.uid}`;
       const old = this.records.get(key) ?? null;
       const merged = mergeOp(old, op, {
         user,
@@ -139,15 +203,15 @@ export class FakeTeamServer {
   private pull(user: string, since: Record<string, number>, limit: number) {
     const projects = this.mine(user);
     const removed = Object.keys(since).filter((p) => !projects.includes(p));
-    const cursors = Object.fromEntries(projects.map((p) => [p, Math.max(0, since[p] ?? 0)]));
+    const at = Object.fromEntries(projects.map((p) => [p, Math.max(0, since[p] ?? 0)]));
     const size = Math.min(limit || LIMITS.pullPage, LIMITS.pullPage);
     const rows = [...this.records.values()]
-      .filter((r) => r.project in cursors && r.seq > cursors[r.project]!)
+      .filter((r) => r.project in at && r.seq > at[r.project]!)
       .sort((a, b) => a.seq - b.seq);
     const page = rows.slice(0, size);
     const more = rows.length > size;
     const top = more ? page.at(-1)!.seq : this.seq;
-    for (const p of projects) cursors[p] = Math.max(cursors[p]!, top);
+    for (const p of projects) at[p] = Math.max(at[p]!, top);
     const users = Object.fromEntries(
       [...new Set(page.flatMap((r) => [r.author, r.updatedBy]))].map((u) => [
         u,
@@ -156,12 +220,151 @@ export class FakeTeamServer {
     );
     return {
       records: page,
-      cursors,
+      cursors: at,
       more,
       removed,
       users,
       projects: projects.map((p) => this.info(p, user)),
     };
+  }
+  private createProject(
+    me: string,
+    body: Record<string, unknown>,
+  ): { project: Project } | { status: number; message: string } {
+    const remote = String(body.remote ?? '').toLowerCase();
+    const wanted = body.team ? this.findTeam(body.team) : undefined;
+    if (body.team && !wanted?.members.has(me))
+      return { status: 404, message: 'No such team, or you are not in it.' };
+    // A repository syncs to one place: a project you already have for it is used.
+    const mine = [...this.projects.values()].filter(
+      (p) => p.remote === remote && p.members.has(me),
+    );
+    const existing = wanted ? mine.find((p) => p.team === wanted.id) : mine[0];
+    if (existing) return { project: existing };
+    const home = wanted ?? [...this.teams.values()].find((t) => t.personal && t.members.has(me));
+    if ([...this.projects.values()].some((p) => p.remote === remote && p.team === home?.id))
+      return {
+        status: 409,
+        message: 'This repository is already a team project. Ask one of its owners for an invite.',
+      };
+    const project: Project = {
+      id: id('p'),
+      name: String(body.name ?? ''),
+      remote,
+      members: new Map([[me, { role: 'owner' as const, joined: Date.now() }]]),
+      ...(home ? { team: home.id, personal: home.personal } : {}),
+    };
+    this.projects.set(project.id, project);
+    if (home && !home.personal)
+      for (const user of home.members.keys()) if (user !== me) this.addMember(project.id, user);
+    return { project };
+  }
+  /** Signing a computer in: the stand-in approves at once, as `nextSignIn`. */
+  private signIn(path: string, url: URL, body: Record<string, unknown>, res: ServerResponse) {
+    if (url.pathname === '/cli') {
+      const code = id('g');
+      if (this.nextSignIn) this.grants.set(code, this.nextSignIn);
+      const back = new URL(url.searchParams.get('cb') ?? 'http://127.0.0.1:9/');
+      back.searchParams.set('code', code);
+      back.searchParams.set('state', url.searchParams.get('state') ?? '');
+      res.writeHead(303, { location: back.toString() });
+      res.end();
+      return true;
+    }
+    const answer = (status: number, value: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(value));
+      return true;
+    };
+    if (path === 'auth/device')
+      return answer(200, {
+        deviceCode: 'device-code',
+        userCode: 'BCDF-GHJK',
+        expiresIn: 600,
+        interval: 0,
+        verificationUri: `${this.base}/device`,
+        verificationUriComplete: `${this.base}/device?code=BCDF-GHJK`,
+      });
+    if (path !== 'auth/token') return false;
+    const who = this.people.get(
+      (body.grant === 'code' ? this.grants.get(String(body.code)) : this.nextSignIn) ?? '',
+    );
+    if (!who) return answer(400, { error: 'authorization_pending' });
+    return answer(200, {
+      token: who.token,
+      user: { id: who.id, name: who.name, email: who.email },
+      team: this.name,
+    });
+  }
+  /** /v1/projects/ID…: read, delete, move to a team, invite, remove a member. */
+  private project(
+    me: string,
+    method: string,
+    parts: string[],
+    body: Record<string, unknown>,
+  ): [number, unknown] {
+    const fail = (status: number, message: string): [number, unknown] => [
+      status,
+      { error: { message } },
+    ];
+    const project = this.projects.get(parts[1] ?? '');
+    if (!project?.members.has(me)) return fail(404, 'No such project, or you are not a member.');
+    const owner = this.role(project.id, me) === 'owner';
+    if (method === 'GET' && parts.length === 2)
+      return [
+        200,
+        {
+          project: this.info(project.id, me),
+          members: [...project.members].map(([u, m]) => ({
+            id: u,
+            name: this.people.get(u)?.name ?? '',
+            email: this.people.get(u)?.email ?? '',
+            ...m,
+          })),
+          invites: [],
+        },
+      ];
+    if (method === 'DELETE' && parts.length === 2) {
+      if (!owner) return fail(403, 'Only a project owner can do this.');
+      this.send(project.id, 'member');
+      for (const [key, r] of this.records) if (r.project === project.id) this.records.delete(key);
+      this.projects.delete(project.id);
+      return [200, { ok: true }];
+    }
+    if (method === 'POST' && parts[2] === 'move') {
+      const to = this.findTeam(body.team);
+      if (!to?.members.has(me)) return fail(404, 'No such team, or you are not in it.');
+      if (!project.personal) return fail(409, 'Only a project in your private workspace can move.');
+      Object.assign(project, { team: to.id, personal: false });
+      for (const r of this.records.values())
+        if (r.project === project.id && heldAfterMove(r))
+          Object.assign(r, {
+            data: { ...r.data, held: true },
+            version: r.version + 1,
+            seq: ++this.seq,
+          });
+      for (const member of to.members.keys()) if (member !== me) this.addMember(project.id, member);
+      this.send(project.id, 'nudge');
+      return [200, this.info(project.id, me)];
+    }
+    if (method === 'POST' && parts[2] === 'invites')
+      return project.personal
+        ? fail(409, 'This project is private to you. Move it to a team to work on it with others.')
+        : [200, { id: id('i'), link: `${this.base}/i/stand-in`, expires: Date.now() + 86_400_000 }];
+    if (method === 'DELETE' && parts[2] === 'members') {
+      const target = parts[3] === 'me' ? me : String(parts[3]);
+      if (target !== me && !owner) return fail(403, 'Only a project owner can do this.');
+      if (body.notes === 'delete')
+        for (const r of this.records.values())
+          if (r.project === project.id && r.author === target && !r.deleted)
+            Object.assign(r, { deleted: true, data: {}, version: r.version + 1, seq: ++this.seq });
+      this.send(project.id, 'member');
+      project.members.delete(target);
+      this.send(project.id, 'nudge');
+      if (!project.members.size) this.projects.delete(project.id);
+      return [200, { ok: true }];
+    }
+    return fail(404, 'Not found.');
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse) {
@@ -183,11 +386,13 @@ export class FakeTeamServer {
         version: 'stand-in',
         api: TEAM_API,
         oldestApi: TEAM_API_OLDEST,
-        mode: 'team',
+        mode: this.options.privateWorkspaces ? 'cloud' : 'team',
+        personal: !!this.options.privateWorkspaces,
       });
+    if (this.signIn(path, url, body, res)) return;
     const token = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
     const person = [...this.people.values()].find((p) => p.token === token);
-    if (!person) return fail(401, 'Sign in again: mypi team login');
+    if (!person) return fail(401, 'Sign in again: mypi login');
     const me = person.id;
     const user = { id: me, name: person.name, email: person.email, admin: false };
     const parts = path.split('/');
@@ -198,79 +403,33 @@ export class FakeTeamServer {
         team: this.name,
         projects: this.mine(me).map((p) => this.info(p, me)),
         version: 'stand-in',
+        ...(this.teams.size ? { teams: this.teamsOf(me) } : {}),
       });
     if (route === 'POST auth') return answer(200, { ok: true });
-    if (route === 'POST projects' && parts.length === 1) {
-      const remote = String(body.remote ?? '').toLowerCase();
-      const taken = [...this.projects.values()].find((p) => p.remote === remote);
-      if (taken && !taken.members.has(me))
-        return fail(
-          409,
-          'This repository is already a team project. Ask one of its owners for an invite.',
-        );
-      const project = taken ?? {
-        id: id('p'),
-        name: String(body.name ?? ''),
-        remote,
-        members: new Map([[me, { role: 'owner' as const, joined: Date.now() }]]),
-      };
-      this.projects.set(project.id, project);
-      return answer(200, this.info(project.id, me));
-    }
-    if (parts[0] === 'projects') {
-      const project = this.projects.get(parts[1] ?? '');
-      if (!project?.members.has(me)) return fail(404, 'No such project, or you are not a member.');
-      if (method === 'GET' && parts.length === 2)
-        return answer(200, {
-          project: this.info(project.id, me),
-          members: [...project.members].map(([u, m]) => ({
-            id: u,
-            name: this.people.get(u)?.name ?? '',
-            email: this.people.get(u)?.email ?? '',
-            ...m,
-          })),
-          invites: [],
-        });
-      if (method === 'POST' && parts[2] === 'invites')
-        return answer(200, {
-          id: id('i'),
-          link: `${this.base}/i/stand-in`,
-          expires: Date.now() + 86_400_000,
-        });
-      if (method === 'DELETE' && parts[2] === 'members') {
-        const target = parts[3] === 'me' ? me : String(parts[3]);
-        if (target !== me && this.role(project.id, me) !== 'owner')
-          return fail(403, 'Only a project owner can do this.');
-        if (body.notes === 'delete')
-          for (const r of this.records.values())
-            if (r.project === project.id && r.author === target && !r.deleted)
-              Object.assign(r, {
-                deleted: true,
-                data: {},
-                version: r.version + 1,
-                seq: ++this.seq,
-              });
-        this.send(project.id, 'member');
-        project.members.delete(target);
-        this.send(project.id, 'nudge');
-        if (!project.members.size) this.projects.delete(project.id);
-        return answer(200, { ok: true });
-      }
-      return fail(404, 'Not found.');
-    }
-    if (route === 'POST push') return answer(200, { results: this.push(me, body.ops as PushOp[]) });
-    if (route === 'GET pull') {
-      const since = Object.fromEntries(
-        (url.searchParams.get('since') ?? '')
-          .split(',')
-          .filter(Boolean)
-          .map((pair) => {
-            const at = pair.lastIndexOf(':');
-            return [pair.slice(0, at), Number(pair.slice(at + 1)) || 0];
-          }),
+    if (route === 'POST teams') {
+      const team = this.addTeam(me, String(body.name ?? ''));
+      return answer(
+        200,
+        this.teamsOf(me).find((t) => t.id === team.id),
       );
-      return answer(200, this.pull(me, since, Number(url.searchParams.get('limit') ?? 500)));
     }
+    if (route === 'POST projects' && parts.length === 1) {
+      const made = this.createProject(me, body);
+      return 'project' in made
+        ? answer(200, this.info(made.project.id, me))
+        : fail(made.status, made.message);
+    }
+    if (parts[0] === 'projects') return answer(...this.project(me, method, parts, body));
+    if (route === 'POST push') return answer(200, { results: this.push(me, body.ops as PushOp[]) });
+    if (route === 'GET pull')
+      return answer(
+        200,
+        this.pull(
+          me,
+          cursors(url.searchParams.get('since') ?? ''),
+          Number(url.searchParams.get('limit') ?? 500),
+        ),
+      );
     if (route === 'GET events') {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(': hello\n\n');

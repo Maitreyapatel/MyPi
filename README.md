@@ -74,6 +74,17 @@ research run.
 
 More in [SECURITY.md](SECURITY.md).
 
+## Signing in (optional)
+
+```sh
+mypi login https://your-server    # MyPi Cloud, or a server your organisation runs
+```
+
+Signed in, the project notes of each repository you work in sync to a private workspace: the same
+notes on all your computers, and a web dashboard. `mypi cloud` shows what syncs and `mypi cloud off`
+stops a repository. Notes about you, your conversations and your source files never leave the
+computer. More in [MyPi Cloud](docs/user/cloud.md).
+
 ## Working with a team
 
 In a shared repository, what your agents learn reaches your teammates' agents: conventions,
@@ -96,7 +107,7 @@ and server is open: see `packages/protocol` and the
 - [Get started](docs/user/get-started.md) · [Install](docs/user/install.md) ·
   [Memory](docs/user/memory.md) · [Research](docs/user/research.md) ·
   [Assistant](docs/user/assistant.md) · [Claude Code and Codex](docs/user/other-agents.md) ·
-  [Teams](docs/user/team.md) · [Pi packages and settings](docs/user/packages-and-settings.md) ·
+  [MyPi Cloud](docs/user/cloud.md) · [Teams](docs/user/team.md) · [Pi packages and settings](docs/user/packages-and-settings.md) ·
   [All commands](docs/user/commands.md) · [Troubleshooting](docs/user/troubleshooting.md)
 - For developers: [architecture](docs/dev/architecture.md), [rules for changes](AGENTS.md),
   [changelog](CHANGELOG.md), [decisions](docs/adr/).
