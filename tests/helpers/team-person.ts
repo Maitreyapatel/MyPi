@@ -34,6 +34,8 @@ export async function teamPerson(
   const listeners: ((event: never) => void)[] = [];
   const emitted: { type: string; [key: string]: unknown }[] = [];
   routes.set('/memory/feedback', (b) => memory.items.feedback(Number(b.id), b.helpful === true));
+  // What the background service has before the team plugin wraps it.
+  routes.set('/session/start', () => ({}));
   const sync = await teamPlugin({
     memory,
     routes,

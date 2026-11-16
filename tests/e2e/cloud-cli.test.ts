@@ -1,0 +1,93 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import { mypi, ROOT, testEnv, type Env } from '../helpers/cli.js';
+import { standInBackend } from '../helpers/backend.js';
+import { git, gitRepo, tempDir } from '../helpers/tmp.js';
+
+// The real command line against the stand-in server playing MyPi Cloud: sign in, see what syncs,
+// turn a repository on and off, move it to a team, sign out.
+let dir: { path: string; cleanup: () => Promise<void> };
+let server: Awaited<ReturnType<typeof standInBackend>>;
+let alice: Env;
+let repo: string;
+const homes: Env[] = [];
+const home = (name: string, extra: Record<string, string> = {}) => {
+  const env = testEnv(join(dir.path, name), {
+    MYPI_TEAM_KEYRING: 'off',
+    BROWSER: join(ROOT, 'tests', 'helpers', 'fake-browser.mjs'),
+    ...extra,
+  });
+  homes.push(env);
+  return env;
+};
+const notes = () =>
+  [...server.fake.records.values()]
+    .filter((r) => r.kind === 'note' && !r.deleted)
+    .map((r) => String(r.data.text));
+beforeAll(async () => {
+  dir = await tempDir('mypi-cloud-cli-');
+  server = await standInBackend('MyPi Cloud', { privateWorkspaces: true });
+  const person = server.fake.addPerson('Alice', 'alice@example.com');
+  server.fake.nextSignIn = person.id;
+  alice = home('alice');
+  repo = await gitRepo(join(dir.path, 'api'), { 'README.md': '# api\n' });
+  git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/api.git');
+}, 60_000);
+afterAll(async () => {
+  for (const env of homes) await mypi(env, dir.path, 'daemon', 'stop').catch(() => {});
+  await server.close();
+  await dir.cleanup();
+});
+
+describe('mypi login and mypi cloud', () => {
+  it('signs in through the browser and says what will sync', async () => {
+    expect(await mypi(alice, repo, 'cloud')).toContain('Not signed in. Everything stays');
+    const out = await mypi(alice, repo, 'login', server.base);
+    expect(out).toContain('Signed in to MyPi Cloud as Alice (alice@example.com).');
+    expect(out).toContain('Each repository you work in now syncs to your private workspace.');
+    expect(out).toContain('What never leaves this computer');
+    // The server is one this MyPi can talk to, and nothing synced yet.
+    expect(server.fake.seen.some((r) => r.path === 'info')).toBe(true);
+    expect(notes()).toEqual([]);
+  }, 60_000);
+
+  it('turns a repository on, shows it, and moves it to a team', async () => {
+    await mypi(alice, repo, 'remember', '--project', 'The API listens on port 8080');
+    await mypi(alice, repo, 'remember', '--global', 'Prefers short answers');
+    expect(await mypi(alice, repo, 'cloud', 'on')).toContain(
+      'Now syncing to your private workspace: api.',
+    );
+    expect(notes()).toEqual(['The API listens on port 8080']);
+    const status = await mypi(alice, repo, 'cloud');
+    expect(status).toMatch(/api\s+private\s+github\.com\/acme\/api/);
+    expect(status).toContain('Here: api syncs (private to you).');
+    expect(await mypi(alice, repo, 'team', 'create', 'Acme')).toContain('Created the team Acme.');
+    await mypi(alice, repo, 'team', 'share', '--team', 'acme', '--yes');
+    expect([...server.fake.projects.values()][0]).toMatchObject({ personal: false });
+    expect(await mypi(alice, repo, 'cloud')).toMatch(/api\s+Acme\s+github/);
+    // A shared repository is not deleted by `cloud off`: you leave the project instead.
+    await expect(mypi(alice, repo, 'cloud', 'off')).rejects.toThrow('mypi team leave');
+    expect(notes()).toHaveLength(1);
+  }, 120_000);
+
+  it('signs out, and signs in again with a code when there is no browser', async () => {
+    expect(await mypi(alice, repo, 'logout')).toContain('Signed out of MyPi Cloud');
+    expect(await mypi(alice, repo, 'cloud')).toContain('Not signed in');
+    const out = await mypi(alice, repo, 'login', server.base, '--no-browser');
+    expect(out).toContain('approve this computer');
+    expect(out).toContain('Signed in to MyPi Cloud as Alice');
+  }, 60_000);
+
+  it('scripts answer the first-run question with `setup --cloud` or `setup --local`', async () => {
+    const scripted = home('scripted', { MYPI_CLOUD_URL: server.base });
+    const out = await mypi(scripted, repo, 'setup', '--cloud');
+    expect(out).toContain('Signed in to MyPi Cloud as Alice');
+    const local = home('local', { MYPI_CLOUD_URL: server.base });
+    expect(await mypi(local, repo, 'setup', '--local')).toContain('Staying local.');
+    // No terminal, so no question: commands run and nothing is sent anywhere.
+    const before = server.fake.seen.length;
+    expect(await mypi(local, repo, 'cloud')).toContain('Not signed in');
+    await mypi(local, repo, 'remember', '--project', 'Stays on this computer');
+    expect(server.fake.seen.length).toBe(before);
+  }, 120_000);
+});

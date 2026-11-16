@@ -19,21 +19,33 @@ import type { Contexts, ResolvedContext } from '../context.js';
 import { call, ensureDaemon } from '../daemon/client.js';
 import { missingPackages, piBinary, PI_VERSION } from '../launch.js';
 import { modelStatus, readSettings } from '../models.js';
+import { saveChoice } from '../first-run.js';
 import { emit, flag, out, parseFlags } from '../output.js';
 import { BUILD, COMMAND, VERSION } from '../version.js';
 
 export async function setup(contexts: Contexts, args: string[]) {
-  const flags = parseFlags(args, ['json']);
+  const flags = parseFlags(args, ['json', 'cloud', 'local']);
   const { context, created } = await contexts.setup(
     flag(flags, 'name') ?? 'Personal',
     flag(flags, 'path'),
   );
-  emit(flags, { context: context.name, vault: context.vault, created }, () => [
+  // For scripts: answer the first-run question up front (--cloud signs in, --local stays local).
+  const choice = flags.values.has('cloud') ? 'cloud' : flags.values.has('local') ? 'local' : null;
+  if (choice) await saveChoice(choice);
+  emit(flags, { context: context.name, vault: context.vault, created, choice }, () => [
     created
       ? `Created "${context.name}" with memory stored in ${context.vault}.`
       : `Using "${context.name}" (${context.vault}).`,
+    ...(choice === 'local' ? ['Staying local. Nothing leaves this computer.'] : []),
     `Next: run \`${COMMAND}\` to start Pi, then type /login once to connect your model provider.`,
   ]);
+  if (choice === 'cloud') {
+    const { teamCommand } = await import('./team.js');
+    await teamCommand(contexts, [
+      'login',
+      ...(flag(flags, 'server') ? [flag(flags, 'server')!] : []),
+    ]);
+  }
 }
 interface ResearchSummary {
   tasks: {

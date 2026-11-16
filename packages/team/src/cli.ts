@@ -7,8 +7,9 @@ import {
   type TeamProjectInfo,
   type TeamUser,
 } from '@mypi/shared';
-import { serverUrl, TeamApi, TeamError } from './api.js';
+import { TeamApi, TeamError } from './api.js';
 import { joinWithBrowser, loginWithCode, parseInvite, type SignedIn } from './auth.js';
+import { loginTarget, signInTo, WHAT_SYNCS } from './cloud.js';
 import {
   deleteToken,
   loadToken,
@@ -34,6 +35,7 @@ export interface Cli {
   flag: (key: string) => string | undefined;
 }
 interface Me {
+  teams?: { personal: boolean }[];
   user: TeamUser;
   team: string;
   projects: TeamProjectInfo[];
@@ -70,12 +72,16 @@ async function signedIn(cli: Cli, server: string, result: SignedIn) {
   cli.out(
     `Your sign-in is kept in ${where === 'keyring' ? 'the desktop keyring' : 'a private file'}.`,
   );
-  projectsLine(cli, me.projects);
-  cli.out(
-    me.projects.length
-      ? `Notes in these projects now reach your teammates (notes about you never do). See \`${cli.command} team status\`.`
-      : `Next: in a repository, run \`${cli.command} team share\` to share its notes with the team.`,
-  );
+  const shared = me.projects.filter((p) => !p.personal);
+  projectsLine(cli, shared);
+  if (shared.length)
+    cli.out(
+      `Notes in these projects now reach your teammates (notes about you never do). See \`${cli.command} team status\`.`,
+    );
+  else if (!me.teams?.some((t) => t.personal))
+    cli.out(
+      `Next: in a repository, run \`${cli.command} team share\` to share its notes with the team.`,
+    );
 }
 function projectsLine(cli: Cli, projects: TeamProjectInfo[]) {
   if (projects.length)
@@ -158,13 +164,19 @@ export async function teamCli(sub: string, cli: Cli) {
       return signedIn(cli, server, result);
     }
     case 'login': {
-      const link = await readLink(cli.state);
-      const raw = flags.positionals[0] ?? link?.server;
-      if (!raw) throw new UserError(`Usage: ${cli.command} team login SERVER`);
-      const server = serverUrl(raw);
+      const server = await loginTarget(cli, flags.positionals[0]);
       await notLinkedElsewhere(cli, server);
-      await compatible(server);
-      return signedIn(cli, server, await loginWithCode(server, cli.out));
+      const result = await signInTo(cli, server);
+      await signedIn(cli, server, result);
+      if (result.info?.personal)
+        cli.out(
+          [
+            'Each repository you work in now syncs to your private workspace.',
+            ...WHAT_SYNCS,
+            `Turn one off with \`${cli.command} cloud off\`; see them all with \`${cli.command} cloud\`.`,
+          ].join('\n'),
+        );
+      return;
     }
     case 'logout': {
       const link = await readLink(cli.state);
@@ -238,10 +250,21 @@ export async function teamCli(sub: string, cli: Cli) {
         return cli.out('Nothing shared. Run it again with --yes to share without asking.');
       const result = await cli.call<{ project: TeamProjectInfo }>('/team/share', {
         cwd: process.cwd(),
+        team: cli.flag('team'),
       });
       return cli.out(
         `Shared ${shared.length} notes in ${result.project.name}. Invite teammates with \`${cli.command} team invite\`.`,
       );
+    }
+    case 'create': {
+      const name = flags.positionals.join(' ');
+      if (!name) throw new UserError(`Usage: ${cli.command} team create NAME`);
+      const team = await cli.call<{ name: string; slug: string }>('/team/create', { name });
+      return cli.emit(flags, team, () => [
+        `Created the team ${team.name}.`,
+        `Share a repository with it: \`${cli.command} team share --team ${team.slug}\`.`,
+        'Invite people from the dashboard, under the team.',
+      ]);
     }
     case 'runs': {
       const runs = await cli.call<Record<string, unknown>[]>('/team/runs');

@@ -1,0 +1,202 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import type { TeamRecord } from '@mypi/protocol';
+import { api, startBackend, type Backend } from '../helpers/backend.js';
+import { teamPerson } from '../helpers/team-person.js';
+import { git, gitRepo, tempDir } from '../helpers/tmp.js';
+
+// A server where every account has a private workspace (MyPi Cloud): repositories you work in
+// sync there on their own, can be switched off, and can move into a team.
+let dir: { path: string; cleanup: () => Promise<void> };
+let server: Backend;
+let repo: string;
+let alice: Awaited<ReturnType<typeof teamPerson>>;
+let token: string;
+const people: Awaited<ReturnType<typeof teamPerson>>[] = [];
+const person = async (name: string, signIn: string) => {
+  const made = await teamPerson(dir.path, server.base, name, signIn, repo);
+  people.push(made);
+  return made;
+};
+const until = async (check: () => boolean, what: string) => {
+  for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 50));
+  if (!check()) throw new Error(`timed out waiting for ${what}`);
+};
+const texts = (records: TeamRecord[]) =>
+  records
+    .filter((r) => r.kind === 'note' && !r.deleted)
+    .map((r) => String(r.data.text))
+    .sort();
+const add = (who: typeof alice, text: string, extra: Record<string, unknown> = {}) =>
+  who.memory.items.add(
+    {
+      kind: 'project',
+      type: 'fact',
+      project: who.memory.project(repo).id,
+      text,
+      source: 'user',
+      ...extra,
+    } as never,
+    'user',
+  );
+/** Start a session in the repository and wait until it syncs. */
+async function work(who: typeof alice, cwd = repo) {
+  await who.route('/session/start', { cwd });
+  await until(() => who.sync.projects().length > 0, 'the repository to be added');
+  await who.sync.push();
+}
+beforeEach(async () => {
+  dir = await tempDir();
+  server = await startBackend(dir.path, 'MyPi Cloud', { privateWorkspaces: true });
+  repo = await gitRepo(join(dir.path, 'repo'), { 'a.txt': 'a' });
+  git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/api.git');
+  token = (await server.person('Alice', 'a@example.com')).token;
+  alice = await person('alice', token);
+});
+afterEach(async () => {
+  for (const p of people.splice(0)) {
+    p.sync.stop();
+    p.memory.close();
+  }
+  await server.close();
+  await dir.cleanup();
+});
+
+describe('your private workspace', () => {
+  it('a repository you work in joins it, with the project notes you already had', async (ctx) => {
+    if (!server.privateWorkspaces) return ctx.skip();
+    add(alice, 'The API listens on port 8080');
+    add(alice, 'I like tabs over spaces here', { type: 'preference' });
+    alice.memory.items.add(
+      {
+        kind: 'profile',
+        type: 'preference',
+        project: null,
+        text: 'Prefers short answers',
+        source: 'user',
+      },
+      'user',
+    );
+    expect(alice.sync.projects()).toEqual([]);
+    await work(alice);
+    expect(alice.sync.projects()).toMatchObject([{ name: 'api', personal: true }]);
+    // Project notes go; a note that looks personal and notes about you stay here.
+    expect(texts(server.records())).toEqual(['The API listens on port 8080']);
+    expect(alice.emitted.find((e) => e.type === 'notify')?.message).toContain(
+      'now syncs to your private workspace',
+    );
+    // Nothing waits for a teammate's OK in a workspace of one.
+    add(alice, 'Batch size 64 is fastest', { source: 'research:t1' });
+    await alice.sync.push();
+    const batch = server.records().find((r) => String(r.data.text).includes('Batch'))!;
+    expect(batch.data.held).toBeUndefined();
+    // Asking again adds nothing twice.
+    await alice.route('/session/start', { cwd: repo });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(alice.emitted.filter((e) => e.type === 'notify')).toHaveLength(1);
+    const status = await alice.route<{ here: { synced: string; personal: boolean } }>(
+      '/cloud/status',
+      { cwd: repo },
+    );
+    expect(status.here).toMatchObject({ personal: true });
+    expect(status.here.synced).toBeTruthy();
+  });
+
+  it('arrives on your second computer, and an edit there comes back', async (ctx) => {
+    if (!server.privateWorkspaces) return ctx.skip();
+    const note = add(alice, 'Deploys go out on Tuesdays');
+    await work(alice);
+    const laptop = await person('alice-laptop', token);
+    await laptop.sync.sync();
+    const copy = laptop.memory.items.list({ limit: 100 }).find((n) => n.uid === note.uid)!;
+    expect(copy).toMatchObject({ text: 'Deploys go out on Tuesdays' });
+    expect(copy.author ?? null).toBeNull();
+    laptop.memory.items.update(copy.id, { text: 'Deploys go out on Wednesdays' }, 'edit', 'user');
+    await new Promise((r) => setTimeout(r, 2100));
+    await laptop.sync.push();
+    await alice.sync.pull();
+    expect(alice.memory.items.get(note.id)!.text).toBe('Deploys go out on Wednesdays');
+  });
+
+  it('`cloud off` deletes the copy and it is not added again; `cloud on` brings it back', async (ctx) => {
+    if (!server.privateWorkspaces) return ctx.skip();
+    const note = add(alice, 'The API listens on port 8080');
+    await work(alice);
+    expect(texts(server.records())).toHaveLength(1);
+    const off = await alice.route<{ deleted: boolean }>('/cloud/off', { cwd: repo });
+    expect(off.deleted).toBe(true);
+    expect(server.records()).toEqual([]);
+    expect(alice.memory.items.get(note.id)).toMatchObject({ share: 'local', status: 'active' });
+    await alice.route('/session/start', { cwd: repo });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(alice.sync.projects()).toEqual([]);
+    const on = await alice.route<{ added: string[] }>('/cloud/on', { cwd: repo });
+    expect(on.added).toEqual(['api']);
+    expect(texts(server.records())).toEqual(['The API listens on port 8080']);
+  });
+
+  it('with cloud-sync off, only repositories you turn on sync; no remote, no sync', async (ctx) => {
+    if (!server.privateWorkspaces) return ctx.skip();
+    alice.memory.updateSettings({ cloudSyncAll: false } as never);
+    add(alice, 'The API listens on port 8080');
+    await alice.route('/session/start', { cwd: repo });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(alice.sync.projects()).toEqual([]);
+    expect(server.records()).toEqual([]);
+    await alice.route('/cloud/on', { cwd: repo });
+    expect(texts(server.records())).toHaveLength(1);
+    // A folder with no git remote has nothing to be matched by: it stays on this computer.
+    const loose = await gitRepo(join(dir.path, 'loose'), { 'a.txt': 'a' });
+    await expect(alice.route('/cloud/on', { cwd: loose })).rejects.toThrow('git remote');
+  });
+});
+
+describe('from your private workspace to a team', () => {
+  it('`team share --team` moves the repository; teammates get it, and web notes wait again', async (ctx) => {
+    if (!server.privateWorkspaces || !server.joinTeam) return ctx.skip();
+    add(alice, 'Calibrate the arm before each run');
+    add(alice, 'The vendor docs moved', { source: 'web:docs' });
+    await work(alice);
+    const before = alice.sync.projects()[0]!;
+    const team = await alice.route<{ id: string; slug: string }>('/team/create', { name: 'Acme' });
+    const b = await server.person('Bob', 'b@example.com');
+    await server.joinTeam(team.id, b.id);
+    const shared = await alice.route<{ project: { id: string; personal: boolean } }>(
+      '/team/share',
+      { cwd: repo, team: team.slug },
+    );
+    expect(shared.project).toMatchObject({ id: before.id, personal: false });
+    expect(alice.sync.projects()).toMatchObject([{ id: before.id, personal: false }]);
+    const bob = await person('bob', b.token);
+    await bob.sync.sync();
+    const notes = bob.memory.items.list({ limit: 100, status: ['active', 'pinned'] });
+    expect(notes.map((n) => [n.text, !!n.held]).sort()).toEqual([
+      ['Calibrate the arm before each run', false],
+      ['The vendor docs moved', true],
+    ]);
+    expect(notes[0]!.authorName).toBe('Alice');
+  });
+
+  it('a team project wins over your private one for the same repository', async (ctx) => {
+    if (!server.privateWorkspaces || !server.joinTeam) return ctx.skip();
+    const note = add(alice, 'The staging database is on port 5433');
+    await work(alice);
+    expect(texts(server.records())).toHaveLength(1);
+    // Bob's team already has this repository; Alice joins that team.
+    const b = await server.person('Bob', 'b@example.com');
+    const team = (
+      await api<{ id: string }>(server.base, b.token, 'POST', 'teams', { name: 'Acme' })
+    ).body;
+    await api(server.base, b.token, 'POST', 'projects', {
+      name: 'api',
+      remote: 'github.com/acme/api',
+      team: team.id,
+    });
+    await server.joinTeam(team.id, alice.id);
+    await alice.sync.sync();
+    expect(alice.sync.projects()).toMatchObject([{ personal: false }]);
+    // Her earlier note did not go to the team by itself, and the private copy is gone.
+    expect(server.records()).toEqual([]);
+    expect(alice.memory.items.get(note.id)).toMatchObject({ share: 'local' });
+  });
+});

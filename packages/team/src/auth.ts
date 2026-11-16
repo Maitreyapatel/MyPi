@@ -22,16 +22,22 @@ export function parseInvite(link: string) {
 }
 const PAGE = (text: string) =>
   `<!doctype html><meta charset="utf-8"><title>MyPi</title><body style="font:16px system-ui;margin:3rem">${text}</body>`;
+/** Join with an invite in the browser (create an account or sign in there). */
+export const joinWithBrowser = (link: string, open: (url: string) => void, timeout?: number) =>
+  browserHandoff(parseInvite(link).server, link, open, timeout);
+/** Sign in to a server in the browser, at its "sign in this computer?" page. */
+export const loginWithBrowser = (server: string, open: (url: string) => void, timeout?: number) =>
+  browserHandoff(server, `${server}/cli`, open, timeout);
 /**
- * Join with an invite in the browser: the page sends a one-minute code back to this computer,
- * which swaps it (with a PKCE verifier) for a token.
+ * The browser hand-off: the page at `start` sends a one-minute code back to this computer, which
+ * swaps it (with a PKCE verifier) for a token.
  */
-export async function joinWithBrowser(
-  link: string,
+async function browserHandoff(
+  server: string,
+  start: string,
   open: (url: string) => void,
   timeout = 600_000,
 ): Promise<SignedIn> {
-  const { server } = parseInvite(link);
   const verifier = randomBytes(32).toString('base64url');
   const challenge = pkceChallenge(verifier);
   const state = randomBytes(16).toString('base64url');
@@ -59,7 +65,7 @@ export async function joinWithBrowser(
     };
     callback.listen(0, '127.0.0.1', () => {
       const port = (callback.address() as { port: number }).port;
-      const url = new URL(link);
+      const url = new URL(start);
       url.searchParams.set('cb', `http://127.0.0.1:${port}/callback`);
       url.searchParams.set('state', state);
       url.searchParams.set('challenge', challenge);

@@ -74,21 +74,32 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 | `mypi research hosts test NAME`       | Check that a machine works                                                                                                                                             |
 | `mypi research hosts remove NAME`     | Forget a machine                                                                                                                                                       |
 
+## Cloud
+
+| Command               | What it does                                                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mypi login [SERVER]` | Sign in to MyPi Cloud, or to the server you name (opens the browser)<br>`--no-browser` approve this computer with a code on another device |
+| `mypi logout`         | Sign this computer out (your notes stay)<br>`--all` sign out on every computer                                                             |
+| `mypi cloud`          | What syncs: your account, your workspaces and this repository                                                                              |
+| `mypi cloud on`       | Sync this repository to your private workspace<br>`--all` every repository mypi has notes for                                              |
+| `mypi cloud off`      | Stop syncing this repository and delete its copy on the server                                                                             |
+
 ## Team
 
-| Command                     | What it does                                                                                                                                                          |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mypi team join LINK`       | Join your team with an invite link (opens the browser)<br>`--no-browser` create the account on another device and approve this computer with a code                   |
-| `mypi team login [SERVER]`  | Sign this computer in to your team with a code                                                                                                                        |
-| `mypi team logout`          | Sign this computer out (your notes stay)<br>`--all` sign out on every computer                                                                                        |
-| `mypi team status`          | Your team, your projects and who is in them                                                                                                                           |
-| `mypi team share`           | Share this repository's notes with your team (shows what goes first)<br>`--yes` do not ask                                                                            |
-| `mypi team invite`          | Make an invite link for this repository's team project<br>`--owner` the person becomes an owner (can remove people)<br>`--days N` how long the link works (default 3) |
-| `mypi team members`         | Who is in this repository's team project                                                                                                                              |
-| `mypi team runs`            | Research results your teammates shared                                                                                                                                |
-| `mypi team experts "WORDS"` | Who on the team knows about something (from their notes and runs)                                                                                                     |
-| `mypi team remove EMAIL`    | Remove someone from this repository's team project (owners)<br>`--notes` also delete the notes they shared                                                            |
-| `mypi team leave`           | Leave this repository's team project (your notes stay here)<br>`--yes` do not ask                                                                                     |
+| Command                     | What it does                                                                                                                                                                            |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mypi team join LINK`       | Join your team with an invite link (opens the browser)<br>`--no-browser` create the account on another device and approve this computer with a code                                     |
+| `mypi team login [SERVER]`  | The same as login                                                                                                                                                                       |
+| `mypi team create NAME`     | Create a team (on servers where people create teams)                                                                                                                                    |
+| `mypi team logout`          | Sign this computer out (your notes stay)<br>`--all` sign out on every computer                                                                                                          |
+| `mypi team status`          | Your team, your projects and who is in them                                                                                                                                             |
+| `mypi team share`           | Share this repository's notes with your team (shows what goes first)<br>`--team NAME` the team to share with (moves the repository out of your private workspace)<br>`--yes` do not ask |
+| `mypi team invite`          | Make an invite link for this repository's team project<br>`--owner` the person becomes an owner (can remove people)<br>`--days N` how long the link works (default 3)                   |
+| `mypi team members`         | Who is in this repository's team project                                                                                                                                                |
+| `mypi team runs`            | Research results your teammates shared                                                                                                                                                  |
+| `mypi team experts "WORDS"` | Who on the team knows about something (from their notes and runs)                                                                                                                       |
+| `mypi team remove EMAIL`    | Remove someone from this repository's team project (owners)<br>`--notes` also delete the notes they shared                                                                              |
+| `mypi team leave`           | Leave this repository's team project (your notes stay here)<br>`--yes` do not ask                                                                                                       |
 
 ## Pi packages
 
@@ -111,13 +122,13 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 
 ## Advanced
 
-| Command                 | What it does                                                                                                                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mypi setup`            | Create or select a memory by name (the first mypi does this for you)<br>`--name NAME` memory name (default personal)<br>`--path PATH` memory folder (default ~/mypi/name) |
-| `mypi context [list]`   | Your memories (most people have one)                                                                                                                                      |
-| `mypi context use NAME` | Switch to another memory (or add --context NAME to any command)                                                                                                           |
-| `mypi daemon stop`      | Stop the background service (it starts again when needed)                                                                                                                 |
-| `mypi daemon restart`   | Restart the background service                                                                                                                                            |
+| Command                 | What it does                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mypi setup`            | Create or select a memory by name (the first mypi does this for you)<br>`--name NAME` memory name (default personal)<br>`--path PATH` memory folder (default ~/mypi/name)<br>`--cloud` sign in right away (for scripts; the first mypi asks otherwise)<br>`--local` stay local and never ask<br>`--server URL` with --cloud: the server to sign in to |
+| `mypi context [list]`   | Your memories (most people have one)                                                                                                                                                                                                                                                                                                                  |
+| `mypi context use NAME` | Switch to another memory (or add --context NAME to any command)                                                                                                                                                                                                                                                                                       |
+| `mypi daemon stop`      | Stop the background service (it starts again when needed)                                                                                                                                                                                                                                                                                             |
+| `mypi daemon restart`   | Restart the background service                                                                                                                                                                                                                                                                                                                        |
 
 ## Inside Pi
 
@@ -133,36 +144,37 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 
 Change one with `mypi settings NAME VALUE`; `default` resets it.
 
-| Setting                  | Default                                 | What it does                                                                       |
-| ------------------------ | --------------------------------------- | ---------------------------------------------------------------------------------- |
-| `learning`               | on                                      | Learn notes from your sessions automatically                                       |
-| `learning-calls-per-day` | 30                                      | Model calls per day for learning                                                   |
-| `recall-tokens`          | Most tokens of notes added to a message | undefined                                                                          |
-| `learning-model`         | -                                       | Model for learning and organizing (empty: your Pi model)                           |
-| `topic-updates-per-day`  | 12                                      | Model calls per day for organizing topics                                          |
-| `learn-from-claude-code` | off                                     | Read and learn from Claude Code sessions (mypi connect turns it on)                |
-| `learn-from-codex`       | off                                     | Read and learn from Codex sessions (mypi connect turns it on)                      |
-| `backfill-calls-per-day` | 20                                      | Model calls per day for learning from the 30 days before you connected             |
-| `relevant-brief`         | on                                      | Start a session with notes that match its first message (off: the most used notes) |
-| `last-session-days`      | 7                                       | Mention the last session only if it ended this many days ago or less               |
-| `team-publish-delay`     | 10                                      | Minutes before a new note goes to your team (time to keep it private)              |
-| `team-share-runs`        | on                                      | Share summaries of finished research runs in team projects                         |
-| `team-digest-day`        | 1                                       | Day of the weekly team digest (1 Monday … 7 Sunday, 0 off)                         |
-| `research-model`         | -                                       | Model for experiment agents (empty: your Pi model)                                 |
-| `lead-model`             | -                                       | Model for the lead (empty: the research model)                                     |
-| `max-agents`             | 6                                       | Most agents working at once in one run                                             |
-| `question-minutes`       | 30                                      | In Auto mode, minutes before a question takes its default                          |
-| `chat-model`             | -                                       | Model for Ask MyPi and the lead chat (empty: research model)                       |
-| `chat-replies-per-day`   | 200                                     | Most chat replies per day                                                          |
-| `summary-hour`           | 8                                       | Hour of the daily summary (-1 turns it off)                                        |
-| `desktop-alerts`         | on                                      | Desktop pop-ups                                                                    |
-| `ntfy-topic`             | -                                       | ntfy topic for phone alerts (empty: off)                                           |
-| `ntfy-server`            | https://ntfy.sh                         | ntfy server                                                                        |
-| `ntfy-token`             | -                                       | ntfy access token, for private servers                                             |
-| `ntfy-details`           | off                                     | Include question text in phone alerts                                              |
-| `alert-kept`             | off                                     | Alert on every kept change                                                         |
-| `alert-progress`         | on                                      | Alert with progress updates                                                        |
-| `alert-summary`          | on                                      | Alert with the daily summary                                                       |
-| `alert-team`             | on                                      | Alert when a teammate comments on your run or note                                 |
-| `ui-port`                | 0                                       | Port for mypi ui (0: keep the last one)                                            |
-| `get-started`            | on                                      | Show the Get started steps on Home                                                 |
+| Setting                  | Default                                 | What it does                                                                              |
+| ------------------------ | --------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `learning`               | on                                      | Learn notes from your sessions automatically                                              |
+| `learning-calls-per-day` | 30                                      | Model calls per day for learning                                                          |
+| `recall-tokens`          | Most tokens of notes added to a message | undefined                                                                                 |
+| `learning-model`         | -                                       | Model for learning and organizing (empty: your Pi model)                                  |
+| `topic-updates-per-day`  | 12                                      | Model calls per day for organizing topics                                                 |
+| `learn-from-claude-code` | off                                     | Read and learn from Claude Code sessions (mypi connect turns it on)                       |
+| `learn-from-codex`       | off                                     | Read and learn from Codex sessions (mypi connect turns it on)                             |
+| `backfill-calls-per-day` | 20                                      | Model calls per day for learning from the 30 days before you connected                    |
+| `relevant-brief`         | on                                      | Start a session with notes that match its first message (off: the most used notes)        |
+| `last-session-days`      | 7                                       | Mention the last session only if it ended this many days ago or less                      |
+| `cloud-sync`             | on                                      | Sync every repository you work in to your private workspace (off: only those you turn on) |
+| `team-publish-delay`     | 10                                      | Minutes before a new note goes to your team (time to keep it private)                     |
+| `team-share-runs`        | on                                      | Share summaries of finished research runs in team projects                                |
+| `team-digest-day`        | 1                                       | Day of the weekly team digest (1 Monday … 7 Sunday, 0 off)                                |
+| `research-model`         | -                                       | Model for experiment agents (empty: your Pi model)                                        |
+| `lead-model`             | -                                       | Model for the lead (empty: the research model)                                            |
+| `max-agents`             | 6                                       | Most agents working at once in one run                                                    |
+| `question-minutes`       | 30                                      | In Auto mode, minutes before a question takes its default                                 |
+| `chat-model`             | -                                       | Model for Ask MyPi and the lead chat (empty: research model)                              |
+| `chat-replies-per-day`   | 200                                     | Most chat replies per day                                                                 |
+| `summary-hour`           | 8                                       | Hour of the daily summary (-1 turns it off)                                               |
+| `desktop-alerts`         | on                                      | Desktop pop-ups                                                                           |
+| `ntfy-topic`             | -                                       | ntfy topic for phone alerts (empty: off)                                                  |
+| `ntfy-server`            | https://ntfy.sh                         | ntfy server                                                                               |
+| `ntfy-token`             | -                                       | ntfy access token, for private servers                                                    |
+| `ntfy-details`           | off                                     | Include question text in phone alerts                                                     |
+| `alert-kept`             | off                                     | Alert on every kept change                                                                |
+| `alert-progress`         | on                                      | Alert with progress updates                                                               |
+| `alert-summary`          | on                                      | Alert with the daily summary                                                              |
+| `alert-team`             | on                                      | Alert when a teammate comments on your run or note                                        |
+| `ui-port`                | 0                                       | Port for mypi ui (0: keep the last one)                                                   |
+| `get-started`            | on                                      | Show the Get started steps on Home                                                        |

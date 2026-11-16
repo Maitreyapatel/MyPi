@@ -1,14 +1,21 @@
 name: ci
+# Started by hand for now (Actions → ci → Run workflow). To check every pull request, add
+# `pull_request:` and `push: { branches: [main] }` under `on:` once Actions runs for this repository.
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      job:
+        description: What to run
+        type: choice
+        default: check
+        options:
+          - check
+          - macos-smoke
 permissions:
   contents: read
 jobs:
   check:
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'workflow_dispatch' || inputs.job == 'check'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -23,10 +30,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-  # Experimental: macOS is not a supported platform yet. Start this job by hand.
+  # Experimental: macOS is not a supported platform yet.
   macos-smoke:
     name: macos-smoke (experimental)
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.job == 'macos-smoke'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:

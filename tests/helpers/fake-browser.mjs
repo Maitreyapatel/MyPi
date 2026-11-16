@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 // Stands in for a browser in tests: opens an invite page, creates an account, follows the hand-off.
 const url = new URL(process.argv[2]);
+// "Sign in this computer?": follow the hand-off back to the waiting terminal.
+if (url.pathname === '/cli') {
+  await fetch(url);
+  process.exit(0);
+}
 const page = await fetch(url);
 if (!page.ok) process.exit(1);
 const fields = {

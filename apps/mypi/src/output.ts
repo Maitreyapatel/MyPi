@@ -76,6 +76,20 @@ export async function confirm(question: string, yes: boolean): Promise<boolean> 
   process.stdin.pause();
   return /^y(es)?$/i.test(answer.trim());
 }
+/** Ask for one of a few numbered choices. Returns its index, or `fallback` when not a terminal. */
+export async function choose(question: string, options: string[], fallback: number) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return fallback;
+  const lines = options.map((option, i) => `  ${i + 1}) ${option}`).join('\n');
+  process.stdout.write(`${question}\n${lines}\nChoose [1-${options.length}] (${fallback + 1}): `);
+  const answer = await new Promise<string>((resolve) =>
+    process.stdin.once('data', (data) => resolve(String(data))),
+  );
+  process.stdin.pause();
+  const picked = Number(answer.trim());
+  return Number.isInteger(picked) && picked >= 1 && picked <= options.length
+    ? picked - 1
+    : fallback;
+}
 /** Open a link in the browser ($BROWSER, else xdg-open); quietly does nothing without one. */
 export function openUrl(url: string) {
   try {
