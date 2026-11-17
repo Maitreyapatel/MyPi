@@ -73,12 +73,14 @@ it('only project notes leave, with known fields; notes about you and secrets nev
   for (const op of ops)
     for (const key of Object.keys(op.patch ?? {}))
       expect(Object.keys(FIELDS[op.kind]), `${op.kind}.${key}`).toContain(key);
-  // Requests go to the sync API only, and a project of one asks for no member list.
+  // Requests go to the sync API only, and a project of one asks for no member list. `info` is
+  // the daily question "which MyPi is newest?" and carries nothing.
   const paths = new Set(
     server.fake.seen.map((r) => `${r.method} ${r.path.replace(/[?/].*$/, '')}`),
   );
   expect([...paths].sort()).toEqual([
     'GET events',
+    'GET info',
     'GET me',
     'GET pull',
     'POST projects',

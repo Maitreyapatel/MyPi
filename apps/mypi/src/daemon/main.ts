@@ -363,7 +363,10 @@ export async function runDaemon(
   let lock = holdLock(lockFile);
   const old = await otherDaemon(stateFile);
   if (!options.takeOver) {
-    if (!lock) return log('another daemon leads this memory; exiting');
+    if (!lock)
+      return log(
+        `another daemon${old ? ` (pid ${old.pid})` : ''} already runs this memory; exiting`,
+      );
     if (old) {
       lock.release();
       return log(`another daemon (pid ${old.pid}) already runs this memory; exiting`);
