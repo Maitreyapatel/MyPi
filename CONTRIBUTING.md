@@ -6,7 +6,8 @@ whether a person or an agent writes it.
 ## Set up
 
 You need Node 24.22 or newer (`.node-version` names the tested one), pnpm 10 and git. On Linux,
-install `bubblewrap` too, so the sandbox tests run.
+install `bubblewrap` too, so the sandbox tests run. Linux x64 is the tested system; macOS is
+experimental ([what differs](docs/user/install.md#macos-experimental)).
 
 ```sh
 pnpm install
@@ -89,8 +90,13 @@ A change to search or learning needs a before and after: the synthetic eval in
 ## Releases
 
 Tag `vX.Y.Z` on a clean tree. `pnpm release:pack` then names the archive
-`mypi-X.Y.Z-linux-x64.tar.gz` and puts `install.sh` next to it. `pnpm release:verify --archive FILE`
+`mypi-X.Y.Z-<os>-<arch>.tar.gz` and puts `install.sh` next to it. `pnpm release:verify --archive FILE`
 checks it, and `pnpm release:next` installs a local build side by side as `mypi-next`.
+
+The `<os>-<arch>` part is the machine that packs: `linux-x64`, `darwin-arm64` or `darwin-x64`
+(`scripts/release-platform.mjs`). An archive holds native modules for that machine only, so nothing
+is cross-built: a macOS archive is packed on a Mac, or by the hand-started `macos-smoke` CI job.
+macOS is experimental and that job has not run yet.
 
 ## Security
 

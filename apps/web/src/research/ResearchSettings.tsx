@@ -184,7 +184,7 @@ export function ResearchSettings() {
         <span>
           <strong>Desktop notifications</strong>
           <span className="muted small">
-            Questions, finished and failed runs (uses notify-send).
+            Questions, finished and failed runs (notify-send on Linux, osascript on macOS).
           </span>
         </span>
       </label>

@@ -88,6 +88,7 @@ export function NewResearch({ chat }: { chat: string | null }) {
   const [lead, setLead] = useState(true);
   const [host, setHost] = useState('local');
   const [hosts, setHosts] = useState<{ id: string; target: string }[]>([]);
+  const [sandbox, setSandbox] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [overwrite, setOverwrite] = useState(false);
@@ -97,8 +98,11 @@ export function NewResearch({ chat }: { chat: string | null }) {
       (r) => setRepos(r.repos),
       () => {},
     );
-    api<{ hosts: { id: string; target: string }[] }>('research/hosts/list').then(
-      (r) => setHosts(r.hosts),
+    api<{ hosts: { id: string; target: string }[]; sandbox?: boolean }>('research/hosts/list').then(
+      (r) => {
+        setHosts(r.hosts);
+        setSandbox(r.sandbox !== false);
+      },
       () => {},
     );
     // A setup chat's page: show its repo and keep talking in the rail.
@@ -302,7 +306,9 @@ export function NewResearch({ chat }: { chat: string | null }) {
               <label className="field inline">
                 <span>Run commands on</span>
                 <select value={host} onChange={(e) => setHost(e.target.value)}>
-                  <option value="local">this machine (sandboxed)</option>
+                  <option value="local">
+                    this machine ({sandbox ? 'sandboxed' : 'no sandbox'})
+                  </option>
                   {hosts.map((h) => (
                     <option key={h.id} value={h.id}>
                       {h.id} ({h.target})

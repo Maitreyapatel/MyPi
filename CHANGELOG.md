@@ -25,6 +25,9 @@ What MyPi does:
   `mypi setup --cloud` or `mypi setup --local`.
 - **The protocol package:** `packages/protocol` is the contract between this client and any server.
   It holds the wire types, limits, merge rules and a scenario table every server must pass.
+- **macOS, as an experiment:** the browser, alerts, the sign-in token and the installer have macOS
+  paths, and archives are named per system (`linux-x64`, `darwin-arm64`, `darwin-x64`). The authors
+  have not run MyPi on a real Mac yet, and research has no sandbox there.
 
 Fixed:
 
@@ -34,3 +37,6 @@ Fixed:
   sign-in. It says "update MyPi" when needed.
 - **Fewer calls while syncing:** sync asks for a member list only for projects with more than one
   member.
+- **Pi stays quiet in the background service too:** Pi sessions that run there no longer check for
+  Pi updates or report usage, like the Pi that `mypi` starts. `PI_TELEMETRY` and
+  `PI_SKIP_VERSION_CHECK` still override this.

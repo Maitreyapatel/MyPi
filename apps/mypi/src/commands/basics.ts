@@ -2,7 +2,7 @@ import { existsSync, accessSync, constants } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { verifyEmbeddingModel } from '@mypi/memory';
-import { bwrapAvailable } from '@mypi/research';
+import { bwrapAvailable, sandboxSupported } from '@mypi/research';
 import {
   ago,
   findSetting,
@@ -137,6 +137,28 @@ function line(state: 'ok' | 'bad' | 'optional', text: string, fix = '') {
   );
   return state !== 'bad';
 }
+/** The doctor's line about the experiment sandbox: bubblewrap on Linux, none on macOS. */
+export function sandboxLine(platform: NodeJS.Platform, available: boolean, installed: boolean) {
+  const state: 'ok' | 'optional' = available ? 'ok' : 'optional';
+  if (!sandboxSupported(platform))
+    return {
+      state: 'optional' as const,
+      text: 'Experiment sandbox: not available on macOS',
+      fix: 'Experiments run in git worktrees only, so their commands can read your files. Run research on repositories you trust.',
+    };
+  // Linux: bubblewrap, which some systems install but block.
+  return {
+    state,
+    text: available
+      ? 'Experiment sandbox (bubblewrap)'
+      : installed
+        ? 'Experiment sandbox: bubblewrap is installed but blocked'
+        : 'Experiment sandbox (optional)',
+    fix: installed
+      ? 'This system limits user namespaces (Ubuntu 24.04 does); see docs/user/troubleshooting.md. Experiments use git worktrees meanwhile.'
+      : 'Install it with `sudo apt install bubblewrap`; meanwhile experiments use git worktrees only.',
+  };
+}
 export async function doctor(contexts: Contexts) {
   let healthy = true;
   const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
@@ -210,18 +232,8 @@ export async function doctor(contexts: Contexts) {
     search ? 'Local search model' : 'Local search model (optional, about 90 MB)',
     `Run \`${COMMAND} memory install-search\` for matching by meaning.`,
   );
-  const bwrap = existsSync('/usr/bin/bwrap');
-  line(
-    bwrapAvailable() ? 'ok' : 'optional',
-    bwrapAvailable()
-      ? 'Experiment sandbox (bubblewrap)'
-      : bwrap
-        ? 'Experiment sandbox: bubblewrap is installed but blocked'
-        : 'Experiment sandbox (optional)',
-    bwrap
-      ? 'This system limits user namespaces (Ubuntu 24.04 does); see docs/user/troubleshooting.md. Experiments use git worktrees meanwhile.'
-      : 'Install it with `sudo apt install bubblewrap`; meanwhile experiments use git worktrees only.',
-  );
+  const sandbox = sandboxLine(process.platform, bwrapAvailable(), existsSync('/usr/bin/bwrap'));
+  line(sandbox.state, sandbox.text, sandbox.fix);
   if (context) for (const a of await agentLines(context)) line(a.state, a.text, a.fix);
   const has = (cmd: string) => spawnSync(cmd, ['--version'], { stdio: 'ignore' }).status === 0;
   healthy = line(has('git') ? 'ok' : 'bad', 'git', 'Install git; research needs it.') && healthy;

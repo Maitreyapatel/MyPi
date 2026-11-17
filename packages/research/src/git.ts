@@ -56,6 +56,12 @@ export async function addDetachedWorktree(repo: string, path: string, commit: st
   await git(repo, 'worktree', 'add', '-q', '--detach', '-f', path, commit);
   await seedWorktree(repo, path);
 }
+/**
+ * `cp` flags that copy a tree as it is. GNU cp (Linux) shares file blocks where the filesystem
+ * can; macOS ships BSD cp, which does not know `--reflink` and makes a plain copy.
+ */
+export const copyTreeArgs = (platform: NodeJS.Platform = process.platform) =>
+  platform === 'darwin' ? ['-a'] : ['-a', '--reflink=auto'];
 /** Copy what the checkout has but git ignores: installed packages (node_modules) and top-level links. */
 export async function seedWorktree(repo: string, path: string) {
   const ignored = await git(
@@ -74,7 +80,7 @@ export async function seedWorktree(repo: string, path: string) {
     const link = !name.includes('/') && lstatSync(join(repo, name), { throwIfNoEntry: false });
     if (!(/(^|\/)node_modules$/.test(name) || (link && link.isSymbolicLink()))) continue;
     await mkdir(dirname(join(path, name)), { recursive: true });
-    const copy = await run('cp', ['-a', '--reflink=auto', join(repo, name), join(path, name)], {
+    const copy = await run('cp', [...copyTreeArgs(), join(repo, name), join(path, name)], {
       timeout: 10 * 60_000,
     });
     if (copy.code !== 0)

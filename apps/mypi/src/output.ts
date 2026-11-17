@@ -90,10 +90,17 @@ export async function choose(question: string, options: string[], fallback: numb
     ? picked - 1
     : fallback;
 }
-/** Open a link in the browser ($BROWSER, else xdg-open); quietly does nothing without one. */
-export function openUrl(url: string) {
+/** The command that opens a link: $BROWSER when set, else `open` on macOS, else xdg-open. */
+export function browserCommand(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  return env.BROWSER || (platform === 'darwin' ? 'open' : 'xdg-open');
+}
+/** Open a link in the browser; quietly does nothing without one. */
+export function openUrl(url: string, platform: NodeJS.Platform = process.platform) {
   try {
-    spawn(process.env.BROWSER || 'xdg-open', [url], { stdio: 'ignore', detached: true })
+    spawn(browserCommand(platform), [url], { stdio: 'ignore', detached: true })
       .on('error', () => {})
       .unref();
   } catch {

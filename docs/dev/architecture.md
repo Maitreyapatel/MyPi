@@ -55,6 +55,29 @@ meta). `team share --team` moves a private project into a team. The cloud addres
 (`packages/shared/src/cloud.ts`), empty until the service has one; `MYPI_CLOUD_URL` overrides it.
 The first-run question lives in `apps/mypi/src/first-run.ts` and is asked only at a terminal.
 
+## Platforms
+
+Linux x64 is the platform MyPi is developed and tested on. macOS is experimental: its code paths
+are unit-tested on Linux with the platform passed in, and have not run on a real Mac yet. Each
+difference is one small function that takes the platform (default `process.platform`), so nothing
+else in the code asks which system it runs on:
+
+| Difference         | Where                                                                            | Linux                               | macOS                                              |
+| ------------------ | -------------------------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------- |
+| Open a link        | `browserCommand`, `apps/mypi/src/output.ts`                                      | `$BROWSER`, else `xdg-open`         | `$BROWSER`, else `open`                            |
+| Desktop alert      | `desktopCommand`, `apps/mypi/src/daemon/notify.ts`                               | `notify-send` when a display exists | `osascript`, text passed to `on run argv`          |
+| Sign-in token      | `keyringFor`, `packages/team/src/credentials.ts`                                 | libsecret (`secret-tool`)           | Keychain (`/usr/bin/security -i`)                  |
+| Process start time | `processStartTime`, `packages/research/src/process.ts`                           | `/proc/<pid>/stat`                  | `ps -o lstart=` (used wherever `/proc` is missing) |
+| Experiment sandbox | `sandboxSupported`, `packages/research/src/sandbox.ts`; `sandboxLine` for doctor | bubblewrap when available           | none, git worktrees only                           |
+| Copying into a run | `copyTreeArgs`, `packages/research/src/git.ts`                                   | `cp -a --reflink=auto`              | `cp -a`                                            |
+| Archive name       | `scripts/release-platform.mjs`, `scripts/install.sh`                             | `linux-x64`                         | `darwin-arm64`, `darwin-x64`                       |
+
+A token is never a program argument on either system: `secret-tool` and `security -i` read it from
+standard input, and the macOS path reads it back before trusting the Keychain. A private file
+(mode 0600) is the fallback everywhere. Archives carry native modules, so each is built on its own
+system; nothing is cross-built. Remote research hosts stay Linux (`packages/research/src/hosts.ts`
+uses `setsid`, `nproc` and `bash -lc` there).
+
 ## Key decisions
 
 - **One Pi setup.** MyPi runs Pi with `PI_CODING_AGENT_DIR` pointing at the folder plain `pi` uses
@@ -179,6 +202,10 @@ Schema changes go in `MIGRATIONS` in `packages/memory/src/db.ts`.
   socket folder; `tests/docs` checks the
   generated command page and every `mypi …` command in the docs; `tests/repository` covers the git
   hooks and `scripts/install.sh`.
+- The macOS paths are tested on Linux: `tests/app/platform.test.ts` (browser, alerts, doctor, the
+  daemon's Pi environment), `tests/team/credentials.test.ts` (stand-in `security` and `secret-tool`
+  on a temporary PATH), `tests/research/process.test.ts` (the `ps` route, forced) and
+  `tests/repository/install.test.mjs` (a stand-in `uname`).
 
 ### Running the team tests against a real server
 

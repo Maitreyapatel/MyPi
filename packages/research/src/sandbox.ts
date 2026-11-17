@@ -26,10 +26,14 @@ export interface SandboxConfig {
   gpu?: string | undefined;
 }
 const BWRAP = '/usr/bin/bwrap';
+/** bubblewrap is a Linux tool. macOS has no experiment sandbox: runs there use git worktrees only. */
+export const sandboxSupported = (platform: NodeJS.Platform = process.platform) =>
+  platform !== 'darwin';
 let available: boolean | undefined;
 /** True when bubblewrap exists and can create a user namespace here. */
 export function bwrapAvailable(): boolean {
   if (available !== undefined) return available;
+  if (!sandboxSupported()) return (available = false);
   try {
     execFileSync(BWRAP, ['--ro-bind', '/', '/', '--dev', '/dev', '--unshare-all', 'true'], {
       stdio: 'ignore',

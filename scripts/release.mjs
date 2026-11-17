@@ -1,4 +1,5 @@
-// Build, verify and (optionally) install a MyPi release archive.
+// Build, verify and (optionally) install a MyPi release archive for this machine's platform
+// (mypi-<version>-<os>-<arch>.tar.gz; see release-platform.mjs).
 //   node scripts/release.mjs pack [--allow-dirty]
 //   node scripts/release.mjs verify --archive FILE
 //   node scripts/release.mjs next [--allow-dirty]     pack + verify + install as ~/.local/bin/mypi-next
@@ -8,6 +9,7 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
   copyFileSync,
@@ -15,7 +17,8 @@ import {
   mkdirSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, basename } from 'node:path';
+import { dirname, join, resolve, basename } from 'node:path';
+import { releasePlatform } from './release-platform.mjs';
 
 const root = resolve(new URL('..', import.meta.url).pathname);
 const [command = 'pack', ...args] = process.argv.slice(2);
@@ -36,9 +39,10 @@ function pack() {
   // A clean build of a tagged release gets the plain name the install docs use.
   const tagged =
     !dirty && out('git', ['tag', '--points-at', 'HEAD']).split('\n').includes(`v${version}`);
+  const platform = releasePlatform();
   const name = tagged
-    ? `mypi-${version}-linux-x64`
-    : `mypi-${version}-${commit.slice(0, 12)}${dirty ? '-dirty' : ''}-linux-x64`;
+    ? `mypi-${version}-${platform}`
+    : `mypi-${version}-${commit.slice(0, 12)}${dirty ? '-dirty' : ''}-${platform}`;
   sh('pnpm', ['build']);
   const stage = mkdtempSync(join(tmpdir(), 'mypi-pack-'));
   try {
@@ -87,10 +91,14 @@ function verify(archive) {
       'app/node_modules/@mypi/research/dist/prompts/experiment.md',
       'app/node_modules/@earendil-works/pi-coding-agent/package.json',
       'app/node_modules/@mypi/team/dist/index.js',
-      'app/node_modules/@mypi/protocol/dist/index.js',
     ];
     for (const file of required)
       if (!existsSync(join(top, file))) throw new Error(`Archive is missing ${file}.`);
+    // @mypi/protocol is a dependency of @mypi/shared, not of the app, so pnpm links it next to
+    // shared's real folder instead of into app/node_modules.
+    const shared = realpathSync(join(top, 'app/node_modules/@mypi/shared'));
+    if (!existsSync(join(dirname(shared), 'protocol/dist/index.js')))
+      throw new Error('Archive is missing @mypi/protocol (a dependency of @mypi/shared).');
     if (
       existsSync(join(root, 'apps/web/package.json')) &&
       !existsSync(join(top, 'app/node_modules/@mypi/web/dist/index.html'))

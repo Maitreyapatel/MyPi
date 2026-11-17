@@ -18,9 +18,13 @@ MyPi is a command-line tool and a small local service around the
 
 ## Status
 
-Public beta. Tested on Linux x64. macOS is experimental: there is no release archive for it yet,
-so run it [from source](CONTRIBUTING.md). Expect changes between releases; the
+Public beta. MyPi is developed and tested on Linux x64. Expect changes between releases; the
 [changelog](CHANGELOG.md) lists them.
+
+macOS (Apple silicon and Intel) is experimental. The code for it is written and unit-tested on
+Linux, but the authors have not yet run MyPi on a real Mac. The Releases page has no macOS
+download: build it on your Mac, or take the archive a hand-started CI job builds. Research has no
+sandbox there. See [macOS (experimental)](docs/user/install.md#macos-experimental).
 
 ## Install
 
