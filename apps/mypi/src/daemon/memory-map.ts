@@ -44,9 +44,10 @@ export function memoryMapPlugin(d: DaemonContext) {
       working = false;
     }
   };
-  const timer = setInterval(() => void tidy(), 30 * 60_000);
-  timer.unref();
-  setTimeout(() => void tidy(), 3 * 60_000).unref();
+  d.lead(() => {
+    setInterval(() => void tidy(), 30 * 60_000).unref();
+    setTimeout(() => void tidy(), 3 * 60_000).unref();
+  });
 
   routes.set('/memory/map', () => memoryMap(memory.db, memory.options.vault));
   routes.set('/memory/project/change', (b) => {

@@ -136,29 +136,29 @@ export function researchPlugin(d: DaemonContext) {
       spawnCoordinator(store.get(task.id)!);
     }
   };
-  const watch = setInterval(watchdog, WATCH_MS);
-  watch.unref();
-  setTimeout(watchdog, 2000).unref();
-  // Event pump: durable rows from coordinators → live listeners (TUI, browser, notifier).
-  let seq = board.latestSeq();
-  let agentsAt = Date.now();
-  const pump = setInterval(() => {
-    try {
-      for (const e of board.since(seq, 500)) {
-        seq = e.seq;
-        events.emit(e.type, { ...e.data, task: e.task, seq: e.seq, at: e.at });
+  // Only the daemon that leads the memory restarts coordinators and pumps their events.
+  d.lead(() => {
+    setInterval(watchdog, WATCH_MS).unref();
+    setTimeout(watchdog, 2000).unref();
+    // Event pump: durable rows from coordinators → live listeners (TUI, browser, notifier).
+    let seq = board.latestSeq();
+    let agentsAt = Date.now();
+    setInterval(() => {
+      try {
+        for (const e of board.since(seq, 500)) {
+          seq = e.seq;
+          events.emit(e.type, { ...e.data, task: e.task, seq: e.seq, at: e.at });
+        }
+        for (const a of board.updatedSince(agentsAt)) {
+          agentsAt = Math.max(agentsAt, a.updated);
+          events.emit('research.activity', { ...a, agent: a.id });
+        }
+      } catch (error) {
+        log(`event pump: ${String(error)}`);
       }
-      for (const a of board.updatedSince(agentsAt)) {
-        agentsAt = Math.max(agentsAt, a.updated);
-        events.emit('research.activity', { ...a, agent: a.id });
-      }
-    } catch (error) {
-      log(`event pump: ${String(error)}`);
-    }
-  }, 1000);
-  pump.unref();
-  const prune = setInterval(() => board.prune(), 6 * 3_600_000);
-  prune.unref();
+    }, 1000).unref();
+    setInterval(() => board.prune(), 6 * 3_600_000).unref();
+  });
 
   const require = (ref: string) => {
     const task = store.find(ref);

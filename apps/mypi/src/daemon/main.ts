@@ -1,7 +1,21 @@
-import { appendFileSync, chmodSync, existsSync, lstatSync, readFileSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import {
+  appendFileSync,
+  chmodSync,
+  closeSync,
+  existsSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { mkdir } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import type { Server } from 'node:http';
+import { holdLock } from './lock.js';
 import {
   LocalEmbedder,
   Memory,
@@ -30,10 +44,10 @@ import {
 import type { ResolvedContext } from '../context.js';
 import { contextLlm } from '../models.js';
 import { quietPi } from '../pi.js';
-import { BUILD, VERSION } from '../version.js';
+import { BUILD, COMMAND, VERSION } from '../version.js';
 import { bool, int, optStr, str, strList } from './body.js';
 import { Jobs } from './jobs.js';
-import { Events, inflight, jsonServer, type Handler } from './server.js';
+import { draining, Events, inflight, jsonServer, type Handler } from './server.js';
 
 export interface DaemonContext {
   context: ResolvedContext;
@@ -49,6 +63,12 @@ export interface DaemonContext {
   addAlive: (check: () => boolean) => void;
   /** Mark activity (web requests count as use). */
   touch: () => void;
+  /**
+   * Run `start` once this daemon leads the memory (holds its lock): timers, loops, the web port,
+   * team sync. During a hand-over the new daemon already answers requests, but only the leader
+   * runs background work.
+   */
+  lead: (start: () => void) => void;
 }
 /** Extra route groups (research, web UI) register themselves here. */
 export type DaemonPlugin = (daemon: DaemonContext) => void | Promise<void>;
@@ -255,8 +275,8 @@ function memoryRoutes(d: DaemonContext) {
     return { ok: true };
   });
 }
-/** The pid of a live daemon recorded in daemon.json that still answers on its socket, if any. */
-async function otherDaemon(file: string): Promise<number | null> {
+/** A live daemon recorded in daemon.json that still answers on its socket, if any. */
+async function otherDaemon(file: string): Promise<{ pid: number; build: string } | null> {
   try {
     const { pid, socket } = JSON.parse(readFileSync(file, 'utf8')) as {
       pid?: number;
@@ -264,12 +284,34 @@ async function otherDaemon(file: string): Promise<number | null> {
     };
     if (!pid || pid === process.pid || !socket) return null;
     process.kill(pid, 0);
-    await ipc(socket, '/health', undefined, { timeout: 1000 });
-    return pid;
+    const health = await ipc<{ build: string; pid: number }>(socket, '/health', undefined, {
+      timeout: 1000,
+    });
+    return { pid: health.pid ?? pid, build: health.build };
   } catch {
     return null;
   }
 }
+const running = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** The release folder the installed launcher runs (`mypi-X.Y.Z-platform`), if installed so. */
+function installedRelease(): string | null {
+  try {
+    const bin = join(process.env.HOME ?? homedir(), '.local', 'bin', COMMAND);
+    return /^# MyPi launcher \(install\.sh\): (\S+)$/m.exec(readFileSync(bin, 'utf8'))?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+/** The release folder this process runs from, if it is an installed release. */
+const ownRelease = () =>
+  (process.argv[1] ?? '').split(sep).find((part) => /^mypi-\d+\.\d+\.\d+/.test(part)) ?? null;
 /** The socket's folder must be ours; under /tmp it must also be private to us and not a link. */
 export async function privateFolder(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -282,8 +324,31 @@ export async function privateFolder(dir: string): Promise<void> {
       'Remove it, or set MYPI_DATA_DIR to a shorter folder, then start MyPi again.',
     );
 }
-/** Run the per-context daemon until idle. Exits quietly if another daemon already answers. */
-export async function runDaemon(context: ResolvedContext): Promise<void> {
+export interface DaemonOptions {
+  /** Replace the daemon that runs this memory now, unless it already runs this build. */
+  takeOver?: boolean;
+  /** Replace it even when it runs this build (`mypi daemon restart`). */
+  restart?: boolean;
+}
+/**
+ * Run the per-context daemon until idle. One daemon leads a memory: the one holding
+ * `daemon.lock`. Without `takeOver`, this one exits quietly when another runs. With it, this one
+ * gets ready beside the old one, puts its socket in place in one step (clients never find no
+ * socket), and the old one finishes its requests and stops; this one then leads.
+ */
+export async function runDaemon(
+  context: ResolvedContext,
+  options: DaemonOptions = {},
+): Promise<void> {
+  // A stop asked for while starting is done as soon as there is something to stop.
+  let shutdown: (() => Promise<void>) | null = null;
+  let stopAsked = false;
+  const onSignal = () => {
+    stopAsked = true;
+    if (shutdown) void shutdown();
+  };
+  process.on('SIGTERM', onSignal);
+  process.on('SIGINT', onSignal);
   // Pi sessions run inside this process (and in the coordinators it starts, which inherit this
   // environment): give them the same defaults as the Pi that `mypi` starts.
   quietPi(process.env);
@@ -293,13 +358,35 @@ export async function runDaemon(context: ResolvedContext): Promise<void> {
   const logFile = join(context.dirs.state, 'daemon.log');
   const log = (line: string) =>
     appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`, { mode: 0o600 });
-  // One daemon per memory: another one that answers (on any socket) wins, and this one exits.
-  const running = await otherDaemon(join(context.dirs.state, 'daemon.json'));
-  if (running) return log(`another daemon (pid ${running}) already runs this memory; exiting`);
-  if (existsSync(socket)) {
+  const stateFile = join(context.dirs.state, 'daemon.json');
+  const lockFile = join(context.dirs.state, 'daemon.lock');
+  let lock = holdLock(lockFile);
+  const old = await otherDaemon(stateFile);
+  if (!options.takeOver) {
+    if (!lock) return log('another daemon leads this memory; exiting');
+    if (old) {
+      lock.release();
+      return log(`another daemon (pid ${old.pid}) already runs this memory; exiting`);
+    }
+  } else if (old?.build === BUILD && !options.restart) {
+    lock?.release();
+    return log(`the running daemon (pid ${old.pid}) is already ${BUILD}; nothing to take over`);
+  } else if (lock && old) {
+    // A daemon from before 0.16 holds no lock and removes the socket itself when it stops: let
+    // it stop first, or it would remove ours.
+    log(`asking the older daemon (pid ${old.pid}, ${old.build}) to stop`);
+    await ipc(socket, '/shutdown', {}).catch(() => {});
+    for (let i = 0; i < 150 && running(old.pid); i++) await sleep(100);
+    if (running(old.pid)) {
+      lock.release();
+      return log(`the older daemon (pid ${old.pid}) did not stop; leaving it running`);
+    }
+  }
+  if (lock && existsSync(socket)) {
     try {
       await ipc(socket, '/health', undefined, { timeout: 1000 });
-      return;
+      lock.release();
+      return log('a daemon without a record answers on the socket; exiting');
     } catch {
       rmSync(socket, { force: true });
     }
@@ -332,6 +419,8 @@ export async function runDaemon(context: ResolvedContext): Promise<void> {
   const routes = new Map<string, Handler>();
   const busyChecks: (() => boolean)[] = [];
   const aliveChecks: (() => boolean)[] = [];
+  const leaders: (() => void)[] = [];
+  let leading = false;
   let lastActivity = Date.now();
   const d: DaemonContext = {
     context,
@@ -345,17 +434,42 @@ export async function runDaemon(context: ResolvedContext): Promise<void> {
     addBusy: (check) => void busyChecks.push(check),
     addAlive: (check) => void aliveChecks.push(check),
     touch: () => void (lastActivity = Date.now()),
+    lead: (start) => (leading ? start() : void leaders.push(start)),
   };
   memoryRoutes(d);
   const server: Server = jsonServer(routes, events, () => (lastActivity = Date.now()), log);
-  const shutdown = async () => {
-    clearInterval(idleTimer);
-    clearInterval(schemaTimer);
-    server.close();
+  // The socket is ours while its inode is the one we put in place. A successor replaces it.
+  let inode = -1;
+  const ours = () => {
+    try {
+      return lstatSync(socket).ino === inode;
+    } catch {
+      return false;
+    }
+  };
+  const timers: ReturnType<typeof setInterval>[] = [];
+  let closing = false;
+  shutdown = async () => {
+    if (closing) return;
+    closing = true;
+    for (const timer of timers) clearInterval(timer);
+    // First keep answering for a second, each reply with "Connection: close": connections that
+    // reached this daemon just before a successor replaced the socket are still served, and
+    // kept-alive ones end cleanly. Then take no new connections, end the event streams (clients
+    // reconnect, to the successor if there is one), let requests in flight finish (up to 15 s),
+    // and close the memory and let go of the lock.
+    draining.on = true;
+    events.close();
+    await sleep(1_000);
+    const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+    const cap = setTimeout(() => server.closeAllConnections(), 15_000);
+    await closed;
+    clearTimeout(cap);
     await jobs.stop();
     await memory.embedder?.close?.();
     memory.close();
-    rmSync(socket, { force: true });
+    if (ours()) rmSync(socket, { force: true });
+    lock?.release();
     log('stopped');
     process.exit(0);
   };
@@ -366,8 +480,12 @@ export async function runDaemon(context: ResolvedContext): Promise<void> {
     context: context.name,
     busy: d.busy(),
   }));
-  routes.set('/shutdown', () => {
-    setTimeout(() => void shutdown(), 50);
+  routes.set('/shutdown', (body) => {
+    // A MyPi from before 0.16 sends no build: it wants to replace this daemon with its own,
+    // older one. That would run the memory on older code, so it is refused.
+    if (typeof body.from !== 'string')
+      return { ok: false, refused: `This daemon is ${BUILD}; a newer MyPi stops it.` };
+    setTimeout(() => void shutdown?.(), 50);
     return { ok: true };
   });
   routes.set('/status', async () => {
@@ -378,37 +496,91 @@ export async function runDaemon(context: ResolvedContext): Promise<void> {
     });
   });
   for (const plugin of plugins) await plugin(d);
+  // Listen on a name of our own, then put it in place in one step. libuv removes only that own
+  // name when this server closes, never a successor's socket.
+  const own = join(dirname(socket), `d${process.pid}.s`);
+  rmSync(own, { force: true });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     // Only this user may connect: every process that reaches the socket acts as the owner.
     const umask = process.umask(0o077);
-    server.listen(socket, () => {
+    server.listen(own, () => {
       process.umask(umask);
-      chmodSync(socket, 0o600);
+      chmodSync(own, 0o600);
       resolve();
     });
   });
-  await writeJsonAtomic(join(context.dirs.state, 'daemon.json'), {
-    pid: process.pid,
-    build: BUILD,
-    started: Date.now(),
-    socket,
-  });
-  log(`started ${BUILD} pid ${process.pid}`);
+  if (stopAsked) {
+    memory.close();
+    rmSync(own, { force: true });
+    lock?.release();
+    return log('stopped before it started');
+  }
+  renameSync(own, socket);
+  inode = lstatSync(socket).ino;
+  await writeJsonAtomic(stateFile, { pid: process.pid, build: BUILD, started: Date.now(), socket });
+  log(`started ${BUILD} pid ${process.pid}${options.takeOver ? ' (taking over)' : ''}`);
+  // Leading: wait until the old daemon let go of the lock. It notices its socket was replaced
+  // (below) and is told directly too. If another new daemon replaced ours meanwhile, it wins.
+  if (!lock) {
+    if (old) {
+      try {
+        process.kill(old.pid, 'SIGTERM');
+      } catch {
+        /* already gone */
+      }
+    }
+    for (let waited = 0; !lock; waited += 100) {
+      if (!ours() || stopAsked) {
+        log(stopAsked ? 'stopped while taking over' : 'another daemon took over first; exiting');
+        server.close();
+        memory.close();
+        return process.exit(0);
+      }
+      if (waited && waited % 30_000 === 0) log('still waiting for the older daemon to stop');
+      await sleep(100);
+      lock = holdLock(lockFile);
+    }
+    log('leading this memory');
+  }
+  leading = true;
+  for (const start of leaders.splice(0)) start();
   jobs.start();
+  if (stopAsked) return void shutdown();
   // Another MyPi may upgrade the memory while this one runs. Once this code cannot use it any more,
   // stop: the next command starts the right daemon.
   const memoryOptions = {
     backups: join(context.dirs.state, 'backups'),
     release: `MyPi ${VERSION}`,
   };
-  const schemaTimer = setInterval(() => {
+  const every = (ms: number, fn: () => void) => {
+    const timer = setInterval(fn, ms);
+    timer.unref();
+    timers.push(timer);
+  };
+  every(60_000, () => {
     const problem = memoryProblem(memory.db, join(context.vault, 'mypi.sqlite'), memoryOptions);
     if (!problem) return;
     log(`stopping: ${problem}`);
-    void shutdown();
-  }, 60_000);
-  schemaTimer.unref();
+    void shutdown?.();
+  });
+  // A successor put its socket in place: finish and stop.
+  every(2_000, () => {
+    if (ours()) return;
+    log('another daemon took over the socket; stopping');
+    void shutdown?.();
+  });
+  // Follow updates: once a newer MyPi is installed and nothing is running here, hand over to it.
+  let triedAt = 0;
+  every(5 * 60_000, () => {
+    const next = installedRelease();
+    const mine = ownRelease();
+    if (!next || !mine || next === mine || d.busy() || jobs.running) return;
+    if (Date.now() - triedAt < 3_600_000) return;
+    triedAt = Date.now();
+    log(`${next} is installed; handing over to it`);
+    spawnLauncher(context, ['--take-over'], log);
+  });
   const idleTimer = setInterval(() => {
     if (
       events.listeners === 0 &&
@@ -417,8 +589,24 @@ export async function runDaemon(context: ResolvedContext): Promise<void> {
       !aliveChecks.some((check) => check()) &&
       Date.now() - lastActivity > 30 * 60_000
     )
-      void shutdown();
+      void shutdown?.();
   }, 60_000);
-  process.on('SIGTERM', () => void shutdown());
-  process.on('SIGINT', () => void shutdown());
+  timers.push(idleTimer);
+}
+/** Start a daemon through the installed launcher (the newest release), detached. */
+function spawnLauncher(context: ResolvedContext, extra: string[], log: (line: string) => void) {
+  const bin = join(process.env.HOME ?? homedir(), '.local', 'bin', COMMAND);
+  try {
+    const out = openSync(join(context.dirs.state, 'daemon.log'), 'a', 0o600);
+    const child = spawn(bin, ['daemon', 'run', '--context', context.id, ...extra], {
+      detached: true,
+      stdio: ['ignore', out, out],
+      env: { ...process.env, MYPI_DAEMON: '1' },
+    });
+    child.on('error', (error) => log(`could not start ${bin}: ${String(error)}`));
+    child.unref();
+    closeSync(out);
+  } catch (error) {
+    log(`could not start ${bin}: ${String(error)}`);
+  }
 }

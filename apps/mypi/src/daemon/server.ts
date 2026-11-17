@@ -22,6 +22,11 @@ export class Events {
     this.local.add(listener);
     return () => this.local.delete(listener);
   }
+  /** End every stream (on shutdown): subscribers reconnect, to the successor if there is one. */
+  close() {
+    for (const res of this.subscribers) res.end();
+    this.subscribers.clear();
+  }
   attach(res: ServerResponse) {
     res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
     res.write(`${JSON.stringify({ type: 'hello', at: Date.now() })}\n`);
@@ -61,6 +66,8 @@ const send = (res: ServerResponse, status: number, value: unknown) => {
 /** JSON-over-HTTP router for the daemon's unix socket. */
 /** Requests being handled right now; a busy daemon is never replaced or stopped for idleness. */
 export const inflight = { count: 0 };
+/** Set while stopping: every reply says "Connection: close", so clients leave cleanly. */
+export const draining = { on: false };
 export function jsonServer(
   routes: Map<string, Handler>,
   events: Events,
@@ -68,6 +75,7 @@ export function jsonServer(
   log: (line: string) => void,
 ): Server {
   return createServer(async (req, res) => {
+    if (draining.on) res.setHeader('connection', 'close');
     onRequest();
     const path = (req.url ?? '/').split('?')[0]!;
     if (req.method === 'GET' && path === '/events') return events.attach(res);

@@ -228,8 +228,9 @@ export function homePlugin(d: DaemonContext) {
       d.log?.(`summary: ${String(error)}`);
     }
   };
-  const timer = setInterval(tick, 15 * 60_000);
-  timer.unref();
-  setTimeout(tick, 60_000).unref();
+  d.lead(() => {
+    setInterval(tick, 15 * 60_000).unref();
+    setTimeout(tick, 60_000).unref();
+  });
   return { summarize };
 }

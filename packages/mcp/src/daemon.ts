@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { closeSync, mkdirSync, openSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { contextDirs, ipc, mypiPaths, pickContext, UserError } from '@mypi/shared';
@@ -17,13 +18,27 @@ export function findDaemon(env: NodeJS.ProcessEnv = process.env): DaemonHandle |
   const dirs = contextDirs(paths, context.id, env);
   return { context: context.id, socket: dirs.socket, state: dirs.state };
 }
-/** Start the daemon in the background with the same MyPi that runs this process. */
+/** The launcher install.sh wrote (it runs the newest installed release), if any. */
+function installedLauncher(env: NodeJS.ProcessEnv): string | null {
+  const bin = join(env.HOME ?? homedir(), '.local', 'bin', env.MYPI_COMMAND_NAME || 'mypi');
+  try {
+    return readFileSync(bin, 'utf8').includes('MyPi launcher (install.sh)') ? bin : null;
+  } catch {
+    return null;
+  }
+}
+/**
+ * Start the daemon in the background. This server can outlive an upgrade, so it starts the
+ * installed launcher (the newest release) when there is one, else the MyPi that runs it.
+ */
 export function spawnDaemon(handle: DaemonHandle) {
   mkdirSync(handle.state, { recursive: true, mode: 0o700 });
   const out = openSync(join(handle.state, 'daemon.log'), 'a', 0o600);
+  const through = installedLauncher(process.env);
+  const command = through ? [through] : [process.execPath, ...process.execArgv, process.argv[1]!];
   const child = spawn(
-    process.execPath,
-    [...process.execArgv, process.argv[1]!, 'daemon', 'run', '--context', handle.context],
+    command[0]!,
+    [...command.slice(1), 'daemon', 'run', '--context', handle.context],
     { detached: true, stdio: ['ignore', out, out], env: { ...process.env, MYPI_DAEMON: '1' } },
   );
   child.unref();

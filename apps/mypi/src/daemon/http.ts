@@ -247,7 +247,9 @@ export function webServer(d: DaemonContext) {
       d.addAlive(() => streams > 0);
     })());
   // After a restart, open the remembered address again so bookmarked tabs reconnect.
-  if (existsSync(where)) void start().catch((error) => d.log(`web: ${errorMessage(error)}`));
+  // Once leading: during a hand-over the old daemon still holds the port.
+  if (existsSync(where))
+    d.lead(() => void start().catch((error) => d.log(`web: ${errorMessage(error)}`)));
   /** Start (once) and return a fresh one-time URL. */
   return async function open(): Promise<string> {
     await start();

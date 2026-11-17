@@ -25,6 +25,8 @@ export interface TeamHost {
   emit: (event: string, data: Record<string, unknown>) => void;
   addAlive: (check: () => boolean) => void;
   on: (listener: (event: DaemonEvent) => void) => void;
+  /** Run `start` once this daemon leads the memory (absent: at once). */
+  lead?: (start: () => void) => void;
 }
 const id = (b: Record<string, unknown>) => {
   const value = Number(String(b.id ?? '').replace(/^m:/, ''));
@@ -50,7 +52,9 @@ export async function teamPlugin(host: TeamHost) {
   });
   // Stay up while notes wait to be shared, so closing Pi doesn't strand them.
   host.addAlive(() => sync.state === 'ok' && sync.pending().count > 0);
-  await sync.start().catch((error: unknown) => host.log(`team: ${String(error)}`));
+  const begin = () => sync.start().catch((error: unknown) => host.log(`team: ${String(error)}`));
+  if (host.lead) host.lead(() => void begin());
+  else await begin();
   const api = () => {
     if (!sync.api)
       throw new UserError(

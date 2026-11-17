@@ -101,20 +101,44 @@ async function main(argv: string[]) {
     case 'research':
       return rest[0] === 'help' ? out(helpText('research')) : researchCommand(contexts, rest);
     case 'daemon': {
-      if (rest[0] === 'stop' || rest[0] === 'restart') {
+      if (rest[0] === 'stop') {
         const context = await contexts.require();
-        const { ipc } = await import('@mypi/shared');
-        await ipc(context.dirs.socket, '/shutdown', {}).catch(() => {});
-        if (rest[0] === 'stop') return out('Stopped the MyPi background service.');
-        await new Promise((r) => setTimeout(r, 500));
-        await ensureDaemon(context);
+        const { stopDaemon } = await import('./daemon/client.js');
+        return out(
+          (await stopDaemon(context))
+            ? 'Stopped the MyPi background service.'
+            : 'The MyPi background service was not running.',
+        );
+      }
+      if (rest[0] === 'restart') {
+        const context = await contexts.require();
+        const { daemonHealth, replaceDaemon } = await import('./daemon/client.js');
+        const now = await daemonHealth(context);
+        if (now?.busy && !rest.includes('--force'))
+          return out(
+            'The MyPi background service is busy (a request, a job or a chat). It restarts by itself once idle; `--force` restarts it now.',
+          );
+        if (!now) {
+          await ensureDaemon(context);
+          return out('Started the MyPi background service.');
+        }
+        const after = await replaceDaemon(context, true);
+        if (!after || after.pid === now.pid)
+          throw new UserError(
+            'The MyPi background service did not restart.',
+            `See ${context.dirs.state}/daemon.log or run \`${COMMAND} doctor\`.`,
+          );
         return out('Restarted the MyPi background service.');
       }
       if (rest[0] !== 'run') throw new UserError('Usage: mypi daemon run --context ID');
-      const context = await contexts.require(rest[2]);
+      // `--context ID` was taken off the arguments above (it set MYPI_CONTEXT).
+      const context = await contexts.require();
       const { runDaemon } = await import('./daemon/main.js');
       await import('./daemon/plugins.js');
-      return runDaemon(context);
+      return runDaemon(context, {
+        takeOver: rest.includes('--take-over') || rest.includes('--restart'),
+        restart: rest.includes('--restart'),
+      });
     }
   }
   // A bare word that is not a command is almost always a typo, not a prompt for Pi.
