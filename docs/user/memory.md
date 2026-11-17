@@ -111,6 +111,8 @@ nothing in your memory.
 ## Where it lives
 
 Everything is in your memory folder (`~/MyPi/Personal` by default): `mypi.sqlite`, plus a daily
-snapshot under `~/.local/share/mypi/contexts/<id>/v5/backups` (seven kept). Nothing leaves your
+copy under `~/.local/share/mypi/contexts/<id>/v5/backups` (seven kept), taken before the daily
+tidy. An upgrade that changes how the memory is stored copies it there first (five kept).
+`mypi memory backups` lists them. Nothing leaves your
 machine except the model calls made with your own login, and project notes once you sign in to
 [MyPi Cloud](cloud.md) or share a [team project](team.md). Notes about you never leave.

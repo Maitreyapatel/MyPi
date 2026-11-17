@@ -44,6 +44,9 @@ export async function liveChannel(sync: TeamSync, signal: AbortSignal) {
     if (stuck) wait = 1000;
     await new Promise((r) => setTimeout(r, wait).unref?.());
     wait = Math.min(60_000, wait * 2);
-    if (!signal.aborted) await sync.sync().catch(() => {});
+    if (!signal.aborted) {
+      await sync.sync().catch(() => {});
+      for (const again of sync.reconnected) again();
+    }
   }
 }

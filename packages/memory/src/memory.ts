@@ -37,6 +37,9 @@ export interface MemoryOptions {
   /** Where other agents keep transcripts (default: their own folders, see agentHomes). */
   agentSessions?: Partial<Record<OtherAgent, string>>;
   embedder?: Embedder | undefined;
+  /** Where the copy from before a migration goes, and this release's name (see openDb). */
+  backups?: string;
+  release?: string;
 }
 /** When MyPi started reading an agent's sessions, and whether it learns from the 30 days before. */
 export interface SourceState {
@@ -72,7 +75,10 @@ export class Memory {
     this.embedder = options.embedder;
   }
   static open(options: MemoryOptions): Memory {
-    const db = openDb(join(options.vault, 'mypi.sqlite'));
+    const db = openDb(join(options.vault, 'mypi.sqlite'), {
+      ...(options.backups ? { backups: options.backups } : {}),
+      ...(options.release ? { release: options.release } : {}),
+    });
     return new Memory(db, options);
   }
   close() {

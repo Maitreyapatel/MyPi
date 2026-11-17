@@ -49,6 +49,8 @@ export class TeamSync {
   workspaces: TeamWorkspace[] = [];
   /** The first sync after start (start itself never waits for the network). */
   ready: Promise<void> = Promise.resolve();
+  /** Run after the live channel comes back (the server may have restarted and lost what it held). */
+  readonly reconnected: (() => void)[] = [];
   constructor(readonly options: SyncOptions) {}
   /** @internal */
   get db() {

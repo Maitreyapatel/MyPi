@@ -1,0 +1,142 @@
+import { execFile } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryProblem, openDb, SCHEMA_COMPAT, SCHEMA_VERSION } from '@mypi/memory';
+import { tempDir } from '../helpers/tmp.js';
+
+// A memory never goes backwards silently: older code refuses data it cannot use, every migration
+// starts from a copy, and two processes opening at once never both run a step.
+const FIXTURE = fileURLToPath(new URL('../fixtures/vault/mypi-0.15.1.sqlite', import.meta.url));
+let dir: { path: string; cleanup: () => Promise<void> };
+let vault: string;
+let backups: string;
+beforeEach(async () => {
+  dir = await tempDir();
+  vault = join(dir.path, 'mypi.sqlite');
+  backups = join(dir.path, 'backups');
+  copyFileSync(FIXTURE, vault);
+});
+afterEach(() => dir.cleanup());
+const raw = (path = vault) => new DatabaseSync(path);
+const one = (db: DatabaseSync, sql: string) => Object.values(db.prepare(sql).get() as object)[0];
+const meta = (db: DatabaseSync, key: string) => {
+  const row = db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value: string };
+  return row ? JSON.parse(row.value) : undefined;
+};
+/** Take the fixture back to schema 13 (the step before WORKSPACES). */
+function backTo13() {
+  const db = raw();
+  db.exec('ALTER TABLE team_projects DROP COLUMN personal');
+  db.exec('ALTER TABLE team_projects DROP COLUMN workspace');
+  db.exec('PRAGMA user_version=13');
+  db.close();
+}
+
+describe('a memory made by MyPi 0.15.1', () => {
+  it('opens with every note, a clean check, and records compat and who wrote it', () => {
+    const db = openDb(vault, { backups, release: 'MyPi test' });
+    expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
+    expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
+    expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    db.exec("INSERT INTO items_fts(items_fts) VALUES('integrity-check')");
+    expect(meta(db, 'compat')).toBe(SCHEMA_COMPAT);
+    expect(meta(db, 'schema_by')).toEqual({ release: 'MyPi test', schema: SCHEMA_VERSION });
+    db.close();
+    // Already current: no copy was needed.
+    expect(existsSync(backups)).toBe(false);
+  });
+
+  it('copies the memory before a migration, then migrates', () => {
+    backTo13();
+    const db = openDb(vault, { backups, release: 'MyPi test' });
+    expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
+    expect(
+      one(db, "SELECT COUNT(*) FROM pragma_table_info('team_projects') WHERE name = 'personal'"),
+    ).toBe(1);
+    db.close();
+    const copies = readdirSync(backups);
+    expect(copies).toHaveLength(1);
+    expect(copies[0]).toMatch(/^mypi-before-v13-.*\.sqlite$/);
+    const copy = raw(join(backups, copies[0]!));
+    expect(one(copy, 'PRAGMA user_version')).toBe(13);
+    expect(one(copy, 'SELECT COUNT(*) FROM items')).toBe(3);
+    copy.close();
+  });
+
+  it('does not migrate when the copy cannot be made', () => {
+    backTo13();
+    writeFileSync(backups, 'a file where the backups folder should be');
+    expect(() => openDb(vault, { backups })).toThrow();
+    const db = raw();
+    expect(one(db, 'PRAGMA user_version')).toBe(13);
+    db.close();
+  });
+
+  it('refuses a memory a newer MyPi made unusable, and says what to do', () => {
+    const before = openDb(vault, { backups });
+    before.exec(`UPDATE meta SET value = '${SCHEMA_VERSION + 5}' WHERE key = 'compat'`);
+    before.exec(
+      `UPDATE meta SET value = '{"release":"MyPi 9.9.9","schema":${SCHEMA_VERSION + 5}}' WHERE key = 'schema_by'`,
+    );
+    before.close();
+    let error: (Error & { fix?: string }) | undefined;
+    try {
+      openDb(vault, { backups, release: 'MyPi 0.15.2' });
+    } catch (e) {
+      error = e as Error & { fix?: string };
+    }
+    expect(error?.message).toBe(
+      'This memory was upgraded by MyPi 9.9.9. This MyPi (MyPi 0.15.2) cannot use it.',
+    );
+    expect(error?.fix).toMatch(/^Install that MyPi or a newer one/);
+  });
+
+  it('opens a newer memory whose change was additive (compat unchanged)', () => {
+    openDb(vault, { backups }).close();
+    const db = raw();
+    db.exec('CREATE TABLE added_later(id INTEGER PRIMARY KEY)');
+    db.exec(`PRAGMA user_version=${SCHEMA_VERSION + 1}`);
+    db.close();
+    const again = openDb(vault, { backups });
+    expect(one(again, 'PRAGMA user_version')).toBe(SCHEMA_VERSION + 1);
+    expect(one(again, 'SELECT COUNT(*) FROM items')).toBe(3);
+    again.close();
+  });
+
+  it('a process that is already open learns when another release moved the memory on', () => {
+    const db = openDb(vault, { backups, release: 'MyPi 0.15.2' });
+    expect(memoryProblem(db, vault, { release: 'MyPi 0.15.2' })).toBeNull();
+    const other = raw();
+    other.exec(`UPDATE meta SET value = '${SCHEMA_VERSION + 1}' WHERE key = 'compat'`);
+    other.close();
+    expect(memoryProblem(db, vault, { release: 'MyPi 0.15.2' })).toMatch(/cannot use it/);
+    db.close();
+  });
+
+  it('two processes opening at once both succeed, and no step runs twice', async () => {
+    backTo13();
+    const dist = fileURLToPath(new URL('../../packages/memory/dist/index.js', import.meta.url));
+    const script = `import { openDb } from ${JSON.stringify(dist)}; openDb(process.argv[1], { backups: process.argv[2] }).close();`;
+    const run = () =>
+      new Promise<{ code: number; err: string }>((done) =>
+        execFile(
+          process.execPath,
+          ['--input-type=module', '-e', script, vault, backups],
+          (error, _o, err) => done({ code: error ? 1 : 0, err }),
+        ),
+      );
+    mkdirSync(backups, { recursive: true });
+    const results = await Promise.all([run(), run(), run()]);
+    expect(
+      results.map((r) => r.code),
+      results.map((r) => r.err).join('\n'),
+    ).toEqual([0, 0, 0]);
+    const db = raw();
+    expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
+    db.close();
+  });
+});

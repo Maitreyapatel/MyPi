@@ -16,6 +16,11 @@ export interface InfoResponse {
    * `docs`: public guides at /docs. Older servers send nothing.
    */
   features?: string[];
+  /**
+   * The server's data epoch. It changes only when the server's data was restored from a copy, so
+   * a client that sees a new value pulls everything again and resends what the server lost.
+   */
+  epoch?: string;
 }
 export interface TeamUser {
   id: string;
@@ -79,6 +84,8 @@ export interface PullResponse {
   /** Names for the user ids in `records`. */
   users: Record<string, string>;
   projects: (TeamProjectInfo | null)[];
+  /** The server's data epoch (see InfoResponse.epoch). */
+  epoch?: string;
 }
 export interface ProjectMember {
   id: string;
