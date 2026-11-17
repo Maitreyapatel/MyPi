@@ -20,8 +20,8 @@ dashboard and teams.
 | See, correct or forget what MyPi remembers         | `mypi ui` → **Memories**, or `/memory` inside a session                                     |
 | Start or watch a research run                      | `mypi ui` → **Research**, or `mypi research setup "goal"` in a repository                   |
 | Answer a question a research run asks              | `mypi ui` → **Research → Inbox**, or a phone alert ([get started](get-started.md))          |
-| See synced notes and results, and work with a team | The cloud dashboard, https://cloud.orqira.dev/app                                           |
-| Read these guides                                  | https://cloud.orqira.dev/docs, or `mypi ui` → **Help**                                      |
+| See synced notes and results, and work with a team | The cloud dashboard: [cloud.orqira.dev/app](https://cloud.orqira.dev/app)                   |
+| Read these guides                                  | [cloud.orqira.dev/docs](https://cloud.orqira.dev/docs), or `mypi ui` → **Help**             |
 
 ## Where your data is
 

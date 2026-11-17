@@ -95,7 +95,7 @@ It opens in your browser and prints an address you can bookmark; it keeps workin
   charts. It opens pages for you, and changes it makes can be undone. See [assistant](assistant.md).
 - **Help:** these guides.
 
-Signed in to MyPi Cloud? Its dashboard, https://cloud.orqira.dev/app, shows the repositories that
+Signed in to MyPi Cloud? Its dashboard, [cloud.orqira.dev/app](https://cloud.orqira.dev/app), shows the repositories that
 sync, their project notes and research results, and your teams, from any browser. Notes about you
 are only on your computer, in `mypi ui`.
 

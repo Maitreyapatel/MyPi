@@ -22,11 +22,11 @@ without a browser, add `--no-browser` and approve the code the terminal shows on
 
 The first time you start MyPi in a terminal it asks once whether you want to sign in or stay
 local. Scripts answer up front: `mypi setup --cloud` or `mypi setup --local`. `mypi login` signs in
-to MyPi Cloud (https://cloud.orqira.dev); `mypi login URL` names another server, for example your
+to MyPi Cloud ([cloud.orqira.dev](https://cloud.orqira.dev)); `mypi login URL` names another server, for example your
 organisation's.
 
-The dashboard is at https://cloud.orqira.dev/app, and these guides are at
-https://cloud.orqira.dev/docs.
+The dashboard is at [cloud.orqira.dev/app](https://cloud.orqira.dev/app), and these guides are at
+[cloud.orqira.dev/docs](https://cloud.orqira.dev/docs).
 
 Sign out with `mypi logout` (`--all` for every computer). Your notes stay on this computer.
 
