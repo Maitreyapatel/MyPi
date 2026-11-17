@@ -40,6 +40,21 @@ change code.
 
 ## Code rules
 
+- **Database changes never strand an older release.** Each memory migration is a new step at the
+  end of `MIGRATIONS` in `packages/memory/src/db.ts`; never edit a released step.
+  - **Additive by default:** new tables, nullable columns or columns with defaults, indexes. Those
+    leave `SCHEMA_COMPAT` alone, so the release before still runs on the new data and going back
+    needs no restore.
+  - **Raise `SCHEMA_COMPAT`** only for a change older code cannot live with (a removed or renamed
+    column, a changed meaning). Remove things one release after nothing uses them.
+  - **Not additive, even if it looks so:** `INSERT OR REPLACE` on a table that gains columns (it
+    resets them), triggers or indexes that call non-built-in SQL functions, and tables kept in sync
+    by hand.
+  - A step that rebuilds a table turns foreign keys off before its transaction and runs
+    `foreign_key_check` inside it.
+  - No migrations in patch releases of an older line. Each release commits a memory made by the
+    release before it under `tests/fixtures/vault/`.
+
 - **One settings table:** `packages/shared/src/settings.ts`. `mypi settings`, validation and the
   docs all read it.
 - **One command registry:** `apps/mypi/src/commands/registry.ts`. Help, typo suggestions and

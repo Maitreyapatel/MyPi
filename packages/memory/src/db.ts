@@ -1,7 +1,8 @@
-import { getMeta, setMeta, transaction } from '@mypi/shared';
+import { getMeta, migrate, schemaProblem, setMeta, transaction } from '@mypi/shared';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { closeSync, openSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 export type Db = DatabaseSync;
 export type Row = Record<string, unknown>;
@@ -257,21 +258,48 @@ const MIGRATIONS: string[][] = [
   WORKSPACES,
 ];
 
-/** Open (and create/migrate) MyPi's own database. */
-export function openDb(path: string): Db {
+/** The schema this code reads and writes: one step per entry of MIGRATIONS. */
+export const SCHEMA_VERSION = MIGRATIONS.length;
+/**
+ * The oldest schema whose code may use a memory this code writes. Leave it alone for an additive
+ * step (new tables, nullable columns, indexes): the release before still runs, and going back needs
+ * no restore. Raise it for a step older code cannot live with.
+ */
+export const SCHEMA_COMPAT = 14;
+export interface OpenOptions {
+  /** Where the copy from before a migration goes (default: a `backups` folder beside the file). */
+  backups?: string;
+  /** This release, named when another release cannot use the data ("MyPi 0.16.0"). */
+  release?: string;
+}
+/** The plan for this memory's migrations, also used to re-check a database that is already open. */
+export const migrationsFor = (path: string, options: OpenOptions = {}) => ({
+  steps: MIGRATIONS,
+  compat: SCHEMA_COMPAT,
+  release: options.release ?? 'this MyPi',
+  backups: options.backups ?? join(dirname(path), 'backups'),
+  prefix: 'mypi',
+  what: 'memory',
+});
+/** Open (and create/migrate) MyPi's own database. Refuses a memory a newer MyPi made unusable. */
+export function openDb(path: string, options: OpenOptions = {}): Db {
   closeSync(openSync(path, 'a', 0o600));
   const db = new DatabaseSync(path);
+  // The wait first: switching to WAL needs a lock that another opener may hold for a moment.
   db.exec(
-    'PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;',
+    'PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;',
   );
-  const version = Number((db.prepare('PRAGMA user_version').get() as Row).user_version);
-  for (let v = version; v < MIGRATIONS.length; v++)
-    transaction(db, () => {
-      for (const statement of MIGRATIONS[v]!) db.exec(statement);
-      db.exec(`PRAGMA user_version=${v + 1}`);
-    });
+  try {
+    migrate(db, migrationsFor(path, options));
+  } catch (error) {
+    db.close();
+    throw error;
+  }
   return db;
 }
+/** Why this process must stop using an open memory (another release moved it on), or null. */
+export const memoryProblem = (db: Db, path: string, options: OpenOptions = {}) =>
+  schemaProblem(db, migrationsFor(path, options));
 export { getMeta, setMeta, transaction };
 export const newBatch = (prefix: string) => `${prefix}:${Date.now()}:${randomUUID().slice(0, 8)}`;
 export const today = (at = Date.now()) => new Date(at).toISOString().slice(0, 10);

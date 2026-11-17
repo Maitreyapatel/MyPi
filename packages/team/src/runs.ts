@@ -36,6 +36,15 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
   const sent = new Map<string, number>();
   // What was last sent per run, so the same result is not sent twice.
   const shared = new Map<string, string>();
+  // The live cards this computer shows now. The server keeps them in memory only, so after it
+  // restarts they are sent again as soon as the live channel is back.
+  const cards = new Map<string, { project: string; card: unknown; at: number }>();
+  sync.reconnected.push(() => {
+    for (const [uid, { project, card, at }] of cards)
+      if (Date.now() - at < 10 * 60_000)
+        void sync.api?.request('PUT', 'live', { project, uid, card }).catch(() => {});
+      else cards.delete(uid);
+  });
   const runs = (team?: string) =>
     (
       memory.db
@@ -102,12 +111,13 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       // At most one card update every 30 seconds per run.
       if (Date.now() - (sent.get(uid) ?? 0) < 30_000) return;
       sent.set(uid, Date.now());
-      await sync.api
-        .request('PUT', 'live', { project: team.id, uid, card: card() })
-        .catch(() => {});
+      const shown = card();
+      cards.set(uid, { project: String(team.id), card: shown, at: Date.now() });
+      await sync.api.request('PUT', 'live', { project: team.id, uid, card: shown }).catch(() => {});
       return;
     }
     sent.delete(uid);
+    cards.delete(uid);
     await sync.api.request('DELETE', 'live', { project: team.id, uid }).catch(() => {});
     if (!share || !ENDED.has(task.state) || !RESULT_EVENTS.has(event.type)) return;
     const report = await call<{ text: string | null }>('/research/report', { task: task.id }).catch(

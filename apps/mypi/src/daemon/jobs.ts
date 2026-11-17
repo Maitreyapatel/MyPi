@@ -127,6 +127,8 @@ export class Jobs {
     const { memory, log } = this.options;
     if (getMeta<string>(memory.db, 'daily') === today()) return;
     setMeta(memory.db, 'daily', today());
+    // The copy first: it keeps the notes as they were before today's tidy.
+    const path = await snapshot(memory.db, this.options.backups);
     const tidy = consolidateDeterministic(
       memory.db,
       memory.items,
@@ -134,7 +136,6 @@ export class Jobs {
       memory.embedder?.key,
     );
     const review = flagForReview(memory.db, memory.vectors, memory.embedder?.key);
-    const path = await snapshot(memory.db, this.options.backups);
     log(
       `daily: merged ${tidy.merged}, retired ${tidy.retired}, flagged ${review.conflict + review.stale} for review, backup ${path}`,
     );

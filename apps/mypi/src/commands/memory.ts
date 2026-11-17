@@ -1,7 +1,7 @@
 import { helpText, requireKnown, unknown } from './registry.js';
 import { settingsCommand } from './basics.js';
 import { join } from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import {
   buildGolden,
   evaluate,
@@ -36,7 +36,7 @@ import {
   parseFlags,
   type Flags,
 } from '../output.js';
-import { COMMAND } from '../version.js';
+import { COMMAND, VERSION } from '../version.js';
 
 const parseId = (value: string | undefined) => {
   const id = Number(String(value ?? '').replace(/^#|^m:|^\[m:|\]$/g, ''));
@@ -148,7 +148,13 @@ async function runEval(context: ResolvedContext, flags: Flags) {
   } catch {
     embedder = undefined;
   }
-  const memory = Memory.open({ vault: context.vault, sessions: context.dirs.sessions, embedder });
+  const memory = Memory.open({
+    vault: context.vault,
+    sessions: context.dirs.sessions,
+    embedder,
+    backups: join(context.dirs.state, 'backups'),
+    release: `MyPi ${VERSION}`,
+  });
   try {
     if (flags.values.has('build') || !existsSync(golden)) {
       const llm = await contextLlm(context.dirs.agent);
@@ -322,6 +328,36 @@ export async function memoryCommand(contexts: Contexts, args: string[]) {
         flags,
         result,
         () => `Undid ${result.changes} change${result.changes === 1 ? '' : 's'} (${result.batch}).`,
+      );
+    }
+    case 'backups': {
+      // Daily copies and the copies taken before each upgrade changed the memory.
+      const folder = join(context.dirs.state, 'backups');
+      const copies = existsSync(folder)
+        ? readdirSync(folder)
+            .filter((name) => /^mypi-.*\.sqlite$/.test(name))
+            .map((name) => {
+              const stats = statSync(join(folder, name));
+              return {
+                name,
+                path: join(folder, name),
+                kind: name.startsWith('mypi-before-v') ? 'before an upgrade' : 'daily',
+                bytes: stats.size,
+                at: stats.mtimeMs,
+              };
+            })
+            .sort((a, b) => b.at - a.at)
+        : [];
+      return emit(flags, copies, () =>
+        copies.length
+          ? [
+              `Copies of this memory, newest first (in ${folder}):`,
+              ...copies.map(
+                (c) =>
+                  `  ${new Date(c.at).toISOString().slice(0, 16).replace('T', ' ')}  ${c.kind.padEnd(17)} ${(c.bytes / 1e6).toFixed(1).padStart(6)} MB  ${c.name}`,
+              ),
+            ].join('\n')
+          : 'No copies yet. MyPi makes one each day while it runs, and one before an upgrade changes the memory.',
       );
     }
     case 'journal': {

@@ -7,6 +7,7 @@ import {
   Memory,
   consolidateWithModel,
   keepReviewed,
+  memoryProblem,
   newBatch,
   verifyEmbeddingModel,
   latestEpisode,
@@ -311,7 +312,13 @@ export async function runDaemon(context: ResolvedContext): Promise<void> {
   } catch {
     embedder = undefined;
   }
-  const memory = Memory.open({ vault: context.vault, sessions: context.dirs.sessions, embedder });
+  const memory = Memory.open({
+    vault: context.vault,
+    sessions: context.dirs.sessions,
+    embedder,
+    backups: join(context.dirs.state, 'backups'),
+    release: `MyPi ${VERSION}`,
+  });
   const events = new Events();
   let llmCache: { at: number; value: Llm | null } | undefined;
   const llm = async () => {
@@ -343,6 +350,7 @@ export async function runDaemon(context: ResolvedContext): Promise<void> {
   const server: Server = jsonServer(routes, events, () => (lastActivity = Date.now()), log);
   const shutdown = async () => {
     clearInterval(idleTimer);
+    clearInterval(schemaTimer);
     server.close();
     await jobs.stop();
     await memory.embedder?.close?.();
@@ -388,6 +396,19 @@ export async function runDaemon(context: ResolvedContext): Promise<void> {
   });
   log(`started ${BUILD} pid ${process.pid}`);
   jobs.start();
+  // Another MyPi may upgrade the memory while this one runs. Once this code cannot use it any more,
+  // stop: the next command starts the right daemon.
+  const memoryOptions = {
+    backups: join(context.dirs.state, 'backups'),
+    release: `MyPi ${VERSION}`,
+  };
+  const schemaTimer = setInterval(() => {
+    const problem = memoryProblem(memory.db, join(context.vault, 'mypi.sqlite'), memoryOptions);
+    if (!problem) return;
+    log(`stopping: ${problem}`);
+    void shutdown();
+  }, 60_000);
+  schemaTimer.unref();
   const idleTimer = setInterval(() => {
     if (
       events.listeners === 0 &&

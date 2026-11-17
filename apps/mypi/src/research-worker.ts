@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { completeJson, openDb } from '@mypi/memory';
+import { completeJson, memoryProblem, openDb } from '@mypi/memory';
 import {
   Board,
   createLead,
@@ -24,7 +24,7 @@ import {
 import type { ResolvedContext } from './context.js';
 import { wakeDaemon } from './daemon/client.js';
 import { contextDefaultModel, contextLlm, parseModelRef, readSettings } from './models.js';
-import { COMMAND } from './version.js';
+import { COMMAND, VERSION } from './version.js';
 
 const CRITIC_PROMPT = `You review a code change that improved a benchmark in an automated experiment.
 Decide whether the improvement is real, or whether it likely games the measurement: special-casing
@@ -50,7 +50,10 @@ worth remembering for future work on this project. Return only JSON:
  * everyone through mypi.sqlite (events, agents, notes, questions).
  */
 export async function researchWorker(context: ResolvedContext, taskId: string) {
-  const db = openDb(join(context.vault, 'mypi.sqlite'));
+  const db = openDb(join(context.vault, 'mypi.sqlite'), {
+    backups: join(context.dirs.state, 'backups'),
+    release: `MyPi ${VERSION}`,
+  });
   const store = new TaskStore(db);
   const board = new Board(db);
   const task = store.get(taskId);
@@ -96,6 +99,20 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
   const controller = new AbortController();
   process.on('SIGTERM', () => controller.abort());
   process.on('SIGINT', () => controller.abort());
+  // A newer MyPi may upgrade the memory while this run works. Once this code cannot use it, stop
+  // cleanly; the daemon's watchdog restarts the run on the newer release.
+  const memoryOptions = {
+    backups: join(context.dirs.state, 'backups'),
+    release: `MyPi ${VERSION}`,
+  };
+  const schemaTimer = setInterval(() => {
+    const problem = memoryProblem(db, join(context.vault, 'mypi.sqlite'), memoryOptions);
+    if (!problem) return;
+    process.stderr.write(`Stopping ${task.name}: ${problem}\n`);
+    clearInterval(schemaTimer);
+    controller.abort();
+  }, 60_000);
+  schemaTimer.unref();
   // Keep the daemon around for notifications and memory while we run (never replace one).
   const keeper = setInterval(() => void wakeDaemon(context).catch(() => {}), 5 * 60_000);
   const save = async (text: string, type: 'lesson' | 'fact') =>

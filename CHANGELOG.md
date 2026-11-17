@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.15.2
+
+- **Your memory never goes backwards silently.**
+  - Before an upgrade changes how the memory is stored, MyPi copies it. If the copy fails, nothing
+    changes.
+  - A MyPi that cannot use a memory a newer release changed now refuses it, and says which release
+    to install and where the copy is.
+  - A background service or research run that is already running stops within a minute when that
+    happens; the run continues on the newer release.
+  - `mypi memory backups` lists the copies.
+- **Safer copies:** each copy is written under its own name and then renamed, and needs enough free
+  disk space. The daily copy is taken before the daily tidy.
+- **Fixed: two processes opening a memory at the same moment** could fail with "database is locked"
+  or collide while copying it.
+- **Live research progress comes back** on the dashboard at once after MyPi Cloud restarts.
+- **Protocol:** a server can send its data `epoch` (MyPi acts on it from 0.16).
+
 ## 0.15.1
 
 - **Welcome guide:** it says that MyPi works fully privately: only on your computer, or in your

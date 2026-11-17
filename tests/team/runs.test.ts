@@ -207,6 +207,21 @@ describe('team research', () => {
     expect(await bob.route('/team/runs')).toEqual([]);
   });
 
+  it('a live card comes back after the server lost it (a restart)', async () => {
+    alice.fire({ type: 'research.experiment', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await teamView(bob.sync, bob.memory)).live).toHaveLength(1);
+    // The server forgets its cards when it restarts; play that, then the channel coming back.
+    const team = alice.sync.projects()[0]!.id;
+    await alice.sync.api!.request('DELETE', 'live', { project: team, uid: `${alice.sync.me}:t1` });
+    expect((await teamView(bob.sync, bob.memory)).live).toEqual([]);
+    for (const again of alice.sync.reconnected) again();
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await teamView(bob.sync, bob.memory)).live).toMatchObject([
+      { card: { name: 'speed', state: 'running' } },
+    ]);
+  });
+
   it('private runs stay private', async () => {
     alice.routes.set('/research/snapshot', () => snapshot('done', { private: true }));
     alice.fire({ type: 'research.done', task: 't1' });

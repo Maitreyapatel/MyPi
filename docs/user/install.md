@@ -24,11 +24,11 @@ checksum and runs the release's own installer. Nothing runs as root. Read it fir
 To do the same by hand:
 
 ```sh
-base=https://cloud.orqira.dev/download/v0.15.1
-curl -fsSLO $base/mypi-0.15.1-linux-x64.tar.gz
-curl -fsSLO $base/mypi-0.15.1-linux-x64.tar.gz.sha256
+base=https://cloud.orqira.dev/download/v0.15.2
+curl -fsSLO $base/mypi-0.15.2-linux-x64.tar.gz
+curl -fsSLO $base/mypi-0.15.2-linux-x64.tar.gz.sha256
 curl -fsSLO $base/install.sh
-sh install.sh mypi-0.15.1-linux-x64.tar.gz
+sh install.sh mypi-0.15.2-linux-x64.tar.gz
 mypi doctor
 ```
 
@@ -50,15 +50,19 @@ Options:
 Run the install line again; it gets the newest release. Your notes, runs and settings stay.
 `mypi update` updates Pi packages, not MyPi.
 
-A research run keeps the version it started with. To move a running run to the new version, pause it
-(`mypi research pause NAME`), install, then resume it (`mypi research resume NAME`); paused time does
-not count against its hours.
+When a new release has to change how your memory is stored, it first makes a copy of it. Later MyPi
+releases also refuse a memory that a newer one changed in a way they cannot use, and say which
+release to install. `mypi memory backups` lists the copies.
+
+A running research run keeps its version until its background process restarts; then it moves to
+the new one. To move it at once, pause it (`mypi research pause NAME`), wait until it says paused,
+then resume it (`mypi research resume NAME`). Paused time does not count against its hours.
 
 ## Uninstall
 
 ```sh
 rm ~/.local/bin/mypi
-rm -r ~/.local/opt/mypi/mypi-0.15.1-linux-x64
+rm -r ~/.local/opt/mypi/mypi-0.15.2-linux-x64
 ```
 
 Your data stays where it is: notes in `~/MyPi/Personal`, research runs and logs in
