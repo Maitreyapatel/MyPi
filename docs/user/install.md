@@ -24,11 +24,11 @@ checksum and runs the release's own installer. Nothing runs as root. Read it fir
 To do the same by hand:
 
 ```sh
-base=https://cloud.orqira.dev/download/v0.15.0
-curl -fsSLO $base/mypi-0.15.0-linux-x64.tar.gz
-curl -fsSLO $base/mypi-0.15.0-linux-x64.tar.gz.sha256
+base=https://cloud.orqira.dev/download/v0.15.1
+curl -fsSLO $base/mypi-0.15.1-linux-x64.tar.gz
+curl -fsSLO $base/mypi-0.15.1-linux-x64.tar.gz.sha256
 curl -fsSLO $base/install.sh
-sh install.sh mypi-0.15.0-linux-x64.tar.gz
+sh install.sh mypi-0.15.1-linux-x64.tar.gz
 mypi doctor
 ```
 
@@ -58,7 +58,7 @@ not count against its hours.
 
 ```sh
 rm ~/.local/bin/mypi
-rm -r ~/.local/opt/mypi/mypi-0.15.0-linux-x64
+rm -r ~/.local/opt/mypi/mypi-0.15.1-linux-x64
 ```
 
 Your data stays where it is: notes in `~/MyPi/Personal`, research runs and logs in

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.1
+
+- **Welcome guide:** it says that MyPi works fully privately: only on your computer, or in your
+  private workspace in MyPi Cloud. Sharing with a team is optional. It names our domain only and no
+  folders on your computer.
+
 ## 0.15.0
 
 - **New guide: Welcome.** What MyPi is, where memories, research and the dashboard are, and the

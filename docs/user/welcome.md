@@ -25,16 +25,31 @@ dashboard and teams.
 
 ## Where your data is
 
-| What                                                   | Where                                                                                 |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| Your notes, about you and about each project           | Your computer, in `~/MyPi/Personal`                                                   |
-| Your conversations with coding agents                  | Your computer only                                                                    |
-| Research runs: reports, charts, agents' logs, patches  | Your computer, in `~/.local/share/mypi`, and a result branch in your repository       |
-| Project notes and research results, once you sign in   | Also in MyPi Cloud: your private workspace, or the team you share the repository with |
-| The progress of a running research run, once signed in | MyPi Cloud shows it while the run works, then removes it                              |
+| What                                                   | Where                                                                               |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Your notes, about you and about each project           | Your computer                                                                       |
+| Your conversations with coding agents                  | Your computer only                                                                  |
+| Research runs: reports, charts, agents' logs, patches  | Your computer, and a result branch in your repository                               |
+| Project notes and research results, once you sign in   | Also in MyPi Cloud: your private workspace, or a team you share the repository with |
+| The progress of a running research run, once signed in | MyPi Cloud shows it while the run works, then removes it                            |
 
 Notes about you, your conversations and your source files never leave your computer. A research
 report can quote small pieces of code. [MyPi Cloud](cloud.md) lists exactly what is sent.
+
+## Private, or with a team
+
+Everything MyPi does works for one person. Sharing with a team is optional. You choose how far it
+goes:
+
+- **Only on your computer.** No account, and nothing goes to MyPi Cloud. Your coding agent still
+  talks to your model provider with your own login.
+- **Private in MyPi Cloud.** Your notes and research results on all your computers, and in the
+  dashboard at [cloud.orqira.dev](https://cloud.orqira.dev/app). They sit in a workspace only you
+  can see.
+- **With a team.** Only when you create or join a team and share a repository with it do that
+  repository's notes and results reach your teammates.
+
+You can use the full private experience and never create or join a team.
 
 ## Your first hour
 
@@ -45,8 +60,8 @@ report can quote small pieces of code. [MyPi Cloud](cloud.md) lists exactly what
    session starts with it.
 4. **Look:** `mypi ui` shows the notes. Correct anything that is wrong.
 5. **Research:** `mypi research setup "make the tests faster"` in a repository.
-6. **Signed in?** The dashboard shows the repository and its notes. Create a team there and invite
-   someone.
+6. **Signed in?** The dashboard shows the repository and its notes. Working with others is
+   optional: create a team there and invite someone when you want to.
 
 [Get started](get-started.md) walks through each step.
 
