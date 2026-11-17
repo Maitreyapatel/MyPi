@@ -21,6 +21,7 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     testTimeout: 20000,
     maxWorkers: Math.min(8, availableParallelism()),
-    env: { PI_OFFLINE: '1' },
+    // No test reaches the real cloud: tests that need a server name their own.
+    env: { PI_OFFLINE: '1', MYPI_CLOUD_URL: '' },
   },
 });

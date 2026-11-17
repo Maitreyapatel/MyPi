@@ -36,16 +36,14 @@ You need:
   experiments still run, in git worktrees only.
 
 ```sh
-base=https://github.com/Maitreyapatel/MyPi/releases/download/v0.14.1
-curl -fsSLO $base/mypi-0.14.1-linux-x64.tar.gz
-curl -fsSLO $base/mypi-0.14.1-linux-x64.tar.gz.sha256
-curl -fsSLO $base/install.sh
-sh install.sh mypi-0.14.1-linux-x64.tar.gz
+curl -fsSL https://cloud.orqira.dev/install.sh | sh
 mypi doctor
 ```
 
-The installer checks the download against its checksum and creates `~/.local/bin/mypi`. The same
-three files are on the [Releases](https://github.com/Maitreyapatel/MyPi/releases) page. Details and
+The script downloads MyPi, checks it against its checksum and creates `~/.local/bin/mypi`. Nothing
+runs as root. To read it first, or to install by hand: [install](docs/user/install.md).
+
+The first start asks once: sign in to MyPi Cloud, or stay local. Details and
 options: [install](docs/user/install.md).
 
 ## Quick start

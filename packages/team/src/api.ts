@@ -38,7 +38,7 @@ export function serverUrl(input: string): string {
 }
 /** The team server's /v1 API with a bearer token. */
 export class TeamApi {
-  /** What this client calls itself to servers (set once by the app: `mypi/0.14.1`). */
+  /** What this client calls itself to servers (set once by the app: `mypi/0.14.2`). */
   static client = 'mypi';
   constructor(
     readonly server: string,

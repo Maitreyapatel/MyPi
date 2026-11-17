@@ -17,14 +17,9 @@ its own.
 ## 2. Install
 
 ```sh
-base=https://github.com/Maitreyapatel/MyPi/releases/download/v0.14.1
-curl -fsSLO $base/mypi-0.14.1-linux-x64.tar.gz
-curl -fsSLO $base/mypi-0.14.1-linux-x64.tar.gz.sha256
-curl -fsSLO $base/install.sh
-sh install.sh mypi-0.14.1-linux-x64.tar.gz
+curl -fsSL https://cloud.orqira.dev/install.sh | sh
 ```
 
-The same three files are on the [Releases](https://github.com/Maitreyapatel/MyPi/releases) page.
 The installer checks the download, finds Node 24 and creates `~/.local/bin/mypi`. More options:
 [install](install.md).
 

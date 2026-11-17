@@ -10,19 +10,29 @@ is the reference.
   your system from [nodejs.org](https://nodejs.org).
 - Optional, on Linux: bubblewrap (`sudo apt install bubblewrap`), so experiments run in a sandbox.
 
-## From a release
+## Install
 
 ```sh
-base=https://github.com/Maitreyapatel/MyPi/releases/download/v0.14.1
-curl -fsSLO $base/mypi-0.14.1-linux-x64.tar.gz
-curl -fsSLO $base/mypi-0.14.1-linux-x64.tar.gz.sha256
-curl -fsSLO $base/install.sh
-sh install.sh mypi-0.14.1-linux-x64.tar.gz
+curl -fsSL https://cloud.orqira.dev/install.sh | sh
 mypi doctor
 ```
 
-The three files (the archive, its `.sha256` and `install.sh`) are also on the
-[Releases](https://github.com/Maitreyapatel/MyPi/releases) page. The installer:
+That line downloads a small script and runs it. The script gets the release, checks it against its
+checksum and runs the release's own installer. Nothing runs as root. Read it first if you like:
+`curl -fsSL https://cloud.orqira.dev/install.sh`.
+
+To do the same by hand:
+
+```sh
+base=https://cloud.orqira.dev/download/v0.14.2
+curl -fsSLO $base/mypi-0.14.2-linux-x64.tar.gz
+curl -fsSLO $base/mypi-0.14.2-linux-x64.tar.gz.sha256
+curl -fsSLO $base/install.sh
+sh install.sh mypi-0.14.2-linux-x64.tar.gz
+mypi doctor
+```
+
+The installer:
 
 - checks the download against its checksum;
 - finds Node 24.22+ (`MYPI_NODE`, a Node in `~/.local/opt/mypi/runtime`, your PATH, nvm or fnm);
@@ -37,7 +47,7 @@ Options:
 
 ## Update
 
-Download the newer release and run its `install.sh` the same way. Your notes, runs and settings stay.
+Run the install line again; it gets the newest release. Your notes, runs and settings stay.
 `mypi update` updates Pi packages, not MyPi.
 
 A research run keeps the version it started with. To move a running run to the new version, pause it
@@ -48,7 +58,7 @@ not count against its hours.
 
 ```sh
 rm ~/.local/bin/mypi
-rm -r ~/.local/opt/mypi/mypi-0.14.1-linux-x64
+rm -r ~/.local/opt/mypi/mypi-0.14.2-linux-x64
 ```
 
 Your data stays where it is: notes in `~/MyPi/Personal`, research runs and logs in
