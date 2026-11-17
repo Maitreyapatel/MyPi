@@ -112,5 +112,5 @@ nothing in your memory.
 
 Everything is in your memory folder (`~/MyPi/Personal` by default): `mypi.sqlite`, plus a daily
 snapshot under `~/.local/share/mypi/contexts/<id>/v5/backups` (seven kept). Nothing leaves your
-machine except the model calls made with your own login, and, in [team projects](team.md), project
-notes shared with your team.
+machine except the model calls made with your own login, and project notes once you sign in to
+[MyPi Cloud](cloud.md) or share a [team project](team.md). Notes about you never leave.

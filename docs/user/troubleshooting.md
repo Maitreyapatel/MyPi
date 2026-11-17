@@ -31,6 +31,8 @@ Start with `mypi doctor`. Each line is ✓ (fine), ✗ (needs fixing, with the f
 | "uses plain http" when joining               | Ask whoever sent the link for an https address. For a trial on a private network: `MYPI_TEAM_ALLOW_HTTP=1`.                                                       |
 | A note was not shared with the team          | `mypi memory list` says why: `kept private`, `not shared: secret`, or it is about you. `mypi memory share N` shares a note that only looked personal.             |
 | A teammate's note is wrong                   | `mypi memory wrong N` marks it wrong for everyone, or `mypi memory edit N "…"` to correct it. Undo with `mypi memory undo`.                                       |
+| Signed up, but what now?                     | Read [Welcome](welcome.md): it says what MyPi is, where things are and what to do in the first hour.                                                              |
+| The dashboard shows no repository            | Sign this computer in with `mypi login`, then work in a repository that has a git remote. `mypi cloud` shows what syncs and why.                                  |
 | The browser page does not load               | MyPi's background service stops after a while without use. Run `mypi ui` again; the bookmarked address works once it is running.                                  |
 
 Logs: `~/.local/share/mypi/contexts/<id>/v5/daemon.log`.

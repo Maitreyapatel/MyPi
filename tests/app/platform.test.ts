@@ -1,10 +1,10 @@
-import { expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { copyTreeArgs, sandboxSupported } from '@mypi/research';
-import { sandboxLine } from '../../apps/mypi/src/commands/basics.js';
+import { cloudLine, sandboxLine } from '../../apps/mypi/src/commands/basics.js';
 import type { ResolvedContext } from '../../apps/mypi/src/context.js';
 import { runDaemon } from '../../apps/mypi/src/daemon/main.js';
 import { desktopCommand } from '../../apps/mypi/src/daemon/notify.js';
@@ -158,4 +158,25 @@ test('the background service sets the same Pi defaults in its own process when i
     await new Promise((resolve) => server.close(resolve));
     await dir.cleanup();
   }
+});
+
+describe('the doctor line about the cloud', () => {
+  it('never fails the check, and says where the dashboard is when signed in', () => {
+    expect(cloudLine(null)).toMatchObject({
+      state: 'optional',
+      text: expect.stringContaining('Not signed in'),
+    });
+    const base = { server: 'https://cloud.example.com', name: 'MyPi Cloud', user: { name: 'Ann' } };
+    expect(cloudLine({ ...base, state: 'ok' })).toEqual({
+      state: 'ok',
+      text: 'MyPi Cloud (https://cloud.example.com), signed in as Ann · dashboard https://cloud.example.com/app',
+      fix: '',
+    });
+    expect(cloudLine({ ...base, state: 'signed-out' })).toMatchObject({
+      state: 'optional',
+      text: 'MyPi Cloud (https://cloud.example.com): signed out',
+      fix: expect.stringContaining('login'),
+    });
+    expect(cloudLine({ ...base, state: 'offline' }).state).toBe('optional');
+  });
 });

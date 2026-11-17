@@ -25,19 +25,24 @@ local. Scripts answer up front: `mypi setup --cloud` or `mypi setup --local`. `m
 to MyPi Cloud (https://cloud.orqira.dev); `mypi login URL` names another server, for example your
 organisation's.
 
+The dashboard is at https://cloud.orqira.dev/app, and these guides are at
+https://cloud.orqira.dev/docs.
+
 Sign out with `mypi logout` (`--all` for every computer). Your notes stay on this computer.
 
 ## What is sent, and what never is
 
-| Sent to the server                                                     | Never leaves your computer                |
-| ---------------------------------------------------------------------- | ----------------------------------------- |
-| The name and git address of each repository that syncs                 | Notes about you (your preferences)        |
-| Project notes: facts, conventions, decisions, lessons, commands        | Your conversations with coding agents     |
-| Research results you share: a summary and a report                     | Your source files                         |
-| Your votes and comments                                                | Your model keys and logins                |
-| Your name, your email address, and a label for each signed-in computer | Notes that seem to contain a key or token |
+| Sent to the server                                                      | Never leaves your computer                |
+| ----------------------------------------------------------------------- | ----------------------------------------- |
+| The name and git address of each repository that syncs                  | Notes about you (your preferences)        |
+| Project notes: facts, conventions, decisions, lessons, commands         | Your conversations with coding agents     |
+| Research results you share: a summary and a report                      | Your source files                         |
+| A running research run's progress: goal, the number, recent ideas tried | Notes you keep private                    |
+| Your votes and comments                                                 | Your model keys and logins                |
+| Your name, your email address, and a label for each signed-in computer  | Notes that seem to contain a key or token |
 
-A research report can quote small pieces of code. To keep reports local, run
+A research report can quote small pieces of code. The progress of a running run is shown while it
+works and removed when it ends. To keep research results and progress local, run
 `mypi settings team-share-runs off`.
 
 The people who run the server can read what is stored there. They cannot read your password or

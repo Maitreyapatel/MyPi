@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.15.0
+
+- **New guide: Welcome.** What MyPi is, where memories, research and the dashboard are, and the
+  first hour. The other guides now start from the cloud path, and the dashboard serves them all at
+  `/docs` (MyPi Cloud 0.15).
+- **After `mypi login`, MyPi says what to do next** and where the dashboard and guides are.
+  `mypi doctor` shows which server this memory syncs with.
+- **Research and the cloud, fixed:**
+  - `team-share-runs off` now also keeps a running run's progress on this computer;
+  - a run's progress stays visible while it finishes;
+  - a failed run shares its result;
+  - "Check again" sends the new verdict and report.
+- **The browser no longer receives the phone-alert token** (`ntfy-token`); it sees whether one is set.
+- **Protocol:** a server can list what it offers (`features`, for example `docs`).
+- The words about what is sent now include a running run's progress.
+
 ## 0.14.2
 
 - **MyPi Cloud has an address: https://cloud.orqira.dev.** The first start in a terminal asks once:

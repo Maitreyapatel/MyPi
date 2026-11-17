@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { helpLink, slug } from './util.js';
 
 /** Inline formatting: `code`, **bold**, [m:N] note links, [links](url). Everything else is plain text (no HTML). */
-function inline(text: string, key: string, page?: string): ReactNode[] {
+function inline(text: string, key: string, page?: string, site = false): ReactNode[] {
   const parts: ReactNode[] = [];
   const re = /(`[^`]+`|\*\*[^*]+\*\*|\[m:\d+\]|\[[^\]]+\]\([^)]+\))/g;
   let last = 0;
@@ -14,6 +14,7 @@ function inline(text: string, key: string, page?: string): ReactNode[] {
     const k = `${key}-${i++}`;
     if (token.startsWith('`')) parts.push(<code key={k}>{token.slice(1, -1)}</code>);
     else if (token.startsWith('**')) parts.push(<strong key={k}>{token.slice(2, -2)}</strong>);
+    else if (token.startsWith('[m:') && site) parts.push(`(note ${token.slice(3, -1)})`);
     else if (token.startsWith('[m:'))
       parts.push(
         <a key={k} className="cite" href={`#/memories/note/${token.slice(3, -1)}`}>
@@ -22,11 +23,14 @@ function inline(text: string, key: string, page?: string): ReactNode[] {
       );
     else {
       const [, label, href] = /\[([^\]]+)\]\(([^)]+)\)/.exec(token)!;
-      // Pages of this app (#/…) open here; the docs link to each other inside Help.
+      // Pages of this app (#/…) open here; the docs link to each other inside Help, or between
+      // the pages of the public docs site (`site`), where app pages do not exist.
       const internal = href!.startsWith('#/')
-        ? href
+        ? site
+          ? null
+          : href
         : page !== undefined
-          ? helpLink(href!, page)
+          ? helpLink(href!, page, site)
           : null;
       parts.push(
         /^https?:\/\//.test(href!) ? (
@@ -53,13 +57,13 @@ const BLOCK = /^(```|#{1,4} |\s*[-*] |\s*\d+\. |\||!\[|<!--)/;
 /**
  * A small, safe Markdown renderer: headings, lists, tables, code blocks, paragraphs. With `page`
  * (the Help pages) wrapped lines join into paragraphs, headings get anchors and links between
- * the docs stay inside the app.
+ * the docs stay inside the app. With `site` too (the public docs) they link to /docs/NAME.
  */
-export function Markdown({ text, page }: { text: string; page?: string }) {
+export function Markdown({ text, page, site }: { text: string; page?: string; site?: boolean }) {
   const docs = page !== undefined;
   const lines = text.split('\n');
   const out: ReactNode[] = [];
-  const md = (t: string, key: string) => inline(t, key, page);
+  const md = (t: string, key: string) => inline(t, key, page, site);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     const key = `l${i}`;

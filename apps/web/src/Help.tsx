@@ -8,6 +8,7 @@ const files = import.meta.glob('../../../docs/user/*.md', {
   eager: true,
 }) as Record<string, string>;
 const ORDER = [
+  'welcome',
   'get-started',
   'install',
   'memory',

@@ -137,6 +137,40 @@ function line(state: 'ok' | 'bad' | 'optional', text: string, fix = '') {
   );
   return state !== 'bad';
 }
+export interface CloudLineStatus {
+  server: string | null;
+  name: string | null;
+  user: { name: string } | null;
+  state: string;
+}
+/** The doctor's line about the server this memory syncs with (never a failure: local works). */
+export function cloudLine(status: CloudLineStatus | null): {
+  state: 'ok' | 'optional';
+  text: string;
+  fix: string;
+} {
+  if (!status?.server)
+    return {
+      state: 'optional',
+      text: 'Not signed in: everything stays on this computer',
+      fix: `\`${COMMAND} login\` keeps project notes on all your computers and adds the dashboard.`,
+    };
+  const where = `${status.name ?? 'Server'} (${status.server})`;
+  if (status.state === 'ok')
+    return {
+      state: 'ok',
+      text: `${where}, signed in as ${status.user?.name ?? 'you'} · dashboard ${status.server}/app`,
+      fix: '',
+    };
+  return {
+    state: 'optional',
+    text: `${where}: ${status.state === 'signed-out' ? 'signed out' : status.state}`,
+    fix:
+      status.state === 'signed-out'
+        ? `Sign in again with \`${COMMAND} login\`. Your notes stay on this computer.`
+        : `\`${COMMAND} cloud\` shows what is wrong. Sync catches up on its own when the server answers.`,
+  };
+}
 /** The doctor's line about the experiment sandbox: bubblewrap on Linux, none on macOS. */
 export function sandboxLine(platform: NodeJS.Platform, available: boolean, installed: boolean) {
   const state: 'ok' | 'optional' = available ? 'ok' : 'optional';
@@ -207,6 +241,10 @@ export async function doctor(contexts: Contexts) {
           `Background service (pid ${h.pid})`,
           `Run \`${COMMAND} daemon restart\`.`,
         ) && healthy;
+      const cloud = cloudLine(
+        await ipc<CloudLineStatus>(socket, '/cloud/status', {}).catch(() => null),
+      );
+      line(cloud.state, cloud.text, cloud.fix);
     } catch (error) {
       healthy = line('bad', 'Background service', (error as Error).message);
     }

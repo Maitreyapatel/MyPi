@@ -49,6 +49,12 @@ const body = (req: IncomingMessage) => readJson(req);
 const json = (res: ServerResponse, status: number, value: unknown) =>
   sendJson(res, status, value, { 'content-security-policy': SECURITY['content-security-policy'] });
 /** The browser UI on 127.0.0.1: one-time ticket → HttpOnly session cookie + CSRF header. */
+/** Secrets a page never needs: the phone-alert token is shown as set or not, never its value. */
+export function forBrowser(route: string, result: unknown): unknown {
+  if (route !== '/memory/settings' || !result || typeof result !== 'object') return result;
+  const settings = result as Record<string, unknown>;
+  return settings.ntfyToken ? { ...settings, ntfyToken: '(set)' } : result;
+}
 export function webServer(d: DaemonContext) {
   let server: Server | undefined;
   let port = 0;
@@ -120,7 +126,7 @@ export function webServer(d: DaemonContext) {
       const handler = EXPOSED.test(route) ? d.routes.get(route) : undefined;
       if (!handler) return json(res, 404, { error: { message: 'Not found.' } });
       try {
-        return json(res, 200, await handler(await body(req)));
+        return json(res, 200, forBrowser(route, await handler(await body(req))));
       } catch (error) {
         const user = error instanceof UserError;
         if (!user) d.log(`web ${route}: ${errorMessage(error)}`);

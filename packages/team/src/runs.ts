@@ -20,7 +20,12 @@ const scrub = (text: string, max = 2000) =>
       .filter((line) => !findSecret(line))
       .join('\n'),
   ).slice(0, max);
-const ACTIVE = new Set(['preparing', 'baseline', 'running', 'paused', 'stopping']);
+// A run shows a live card in every state before it ends, finishing (the final checks) included.
+const ACTIVE = new Set(['created', 'preparing', 'baseline', 'running', 'paused', 'finishing']);
+const ENDED = new Set(['done', 'stopped', 'failed']);
+// The events after which an ended run's result is (re)sent: the end itself, a failure, and the
+// state coming back after "Check again" rewrote the verdict and the report.
+const RESULT_EVENTS = new Set(['research.done', 'research.failed', 'research.state']);
 const round = (v: number | null) => (v == null ? null : Number(v.toPrecision(6)));
 const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []);
 
@@ -29,6 +34,8 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
   const { memory, routes } = host;
   const call = <T>(path: string, body: Data) => Promise.resolve(routes.get(path)!(body) as T);
   const sent = new Map<string, number>();
+  // What was last sent per run, so the same result is not sent twice.
+  const shared = new Map<string, string>();
   const runs = (team?: string) =>
     (
       memory.db
@@ -89,7 +96,9 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
         hypothesis: scrub(e.hypothesis ?? '', 160),
       })),
     });
-    if (ACTIVE.has(task.state)) {
+    // `team-share-runs off` keeps research to this computer: no live card and no result.
+    const share = (memory.settings() as { teamShareRuns?: boolean }).teamShareRuns !== false;
+    if (share && ACTIVE.has(task.state)) {
       // At most one card update every 30 seconds per run.
       if (Date.now() - (sent.get(uid) ?? 0) < 30_000) return;
       sent.set(uid, Date.now());
@@ -100,13 +109,12 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     }
     sent.delete(uid);
     await sync.api.request('DELETE', 'live', { project: team.id, uid }).catch(() => {});
-    const share = (memory.settings() as { teamShareRuns?: boolean }).teamShareRuns !== false;
-    if (event.type !== 'research.done' || !share) return;
+    if (!share || !ENDED.has(task.state) || !RESULT_EVENTS.has(event.type)) return;
     const report = await call<{ text: string | null }>('/research/report', { task: task.id }).catch(
       () => null,
     );
     const { focus: _focus, recent: _recent, ...summary } = card();
-    sync.put('run', uid, String(team.id), {
+    const result = {
       ...summary,
       verdict: task.confirmation?.verdict ?? null,
       branch: task.branch,
@@ -120,8 +128,11 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
         .map((p) => ({ section: p.section, text: scrub(p.text, 300) })),
       findings: snap.findings.slice(0, 20).map((f) => scrub(f.text, 400)),
       report: scrub(report?.text ?? '', LIMITS.report),
-      finished: Date.now(),
-    });
+    };
+    const fingerprint = JSON.stringify(result);
+    if (shared.get(uid) === fingerprint) return;
+    shared.set(uid, fingerprint);
+    sync.put('run', uid, String(team.id), { ...result, finished: Date.now() });
   });
 
   routes.set('/team/runs', () => runs());

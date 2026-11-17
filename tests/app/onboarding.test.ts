@@ -15,6 +15,12 @@ test('help links stay inside the app and anchors match GitHub headings', () => {
     '#/help/research/how-sure-is-the-result',
   );
   expect(helpLink('../dev/architecture.md', 'x')).toBe(null);
+  // On the public docs site the same links are ordinary pages and anchors.
+  expect(helpLink('memory.md#projects-and-topics', 'x', true)).toBe(
+    '/docs/memory#projects-and-topics',
+  );
+  expect(helpLink('#how-sure-is-the-result', 'research', true)).toBe('#how-sure-is-the-result');
+  expect(helpLink('../dev/architecture.md', 'x', true)).toBe(null);
   expect(slug('How sure is the result?')).toBe('how-sure-is-the-result');
   expect(slug('Pi packages & settings')).toBe('pi-packages--settings');
 });
