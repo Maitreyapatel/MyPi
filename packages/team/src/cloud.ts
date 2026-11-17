@@ -241,6 +241,11 @@ export async function cloudCli(sub: string, cli: Cli) {
         'Not signed in. Everything stays on this computer.',
         `Sign in with \`${cli.command} login\` to keep project notes on all your computers and work with a team.`,
       ];
+    if (status.state === 'update-required')
+      return [
+        `${status.name} (${status.server}) needs a newer MyPi.`,
+        `Run \`${cli.command} upgrade\`. Your changes wait on this computer and go out after it.`,
+      ];
     // Signed out here (a new password, a deleted account, or signed out from the dashboard).
     if (status.state === 'signed-out')
       return [

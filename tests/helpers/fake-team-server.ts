@@ -67,6 +67,21 @@ export class FakeTeamServer {
   holdEvents = false;
   /** Who the next sign-in from a computer is approved as (the person "at the browser"). */
   nextSignIn: string | null = null;
+  /** The data epoch sent with pulls (a server from 0.15.2 on); changes on a restore. */
+  epoch: string | undefined = undefined;
+  /** Play a server that turns this client away as too old (HTTP 426). */
+  tooOld = false;
+  /** What a backup would hold now. */
+  copy() {
+    return { records: structuredClone([...this.records.entries()]), seq: this.seq };
+  }
+  /** Put a copy back, as `mypi-cloud restore` does: numbers jump ahead and the epoch changes. */
+  restore(copy: ReturnType<FakeTeamServer['copy']>) {
+    this.records = new Map(copy.records);
+    this.seq = Math.max(this.seq, copy.seq) + 1_000_000_000;
+    this.applied.clear();
+    this.epoch = `restored-${this.seq}`;
+  }
   base = '';
   private seq = 0;
   private applied = new Map<string, PushResult>();
@@ -227,6 +242,7 @@ export class FakeTeamServer {
       removed,
       users,
       projects: projects.map((p) => this.info(p, user)),
+      ...(this.epoch ? { epoch: this.epoch } : {}),
     };
   }
   private createProject(
@@ -395,6 +411,7 @@ export class FakeTeamServer {
     const token = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
     const person = [...this.people.values()].find((p) => p.token === token);
     if (!person) return fail(401, 'Sign in again: mypi login');
+    if (this.tooOld) return fail(426, 'This server needs a newer MyPi.');
     const me = person.id;
     const user = { id: me, name: person.name, email: person.email, admin: false };
     const parts = path.split('/');

@@ -103,6 +103,7 @@ export async function teamPlugin(host: TeamHost) {
     const team = sync.teamOf(memory.project(folder).id);
     if (!team) return undefined;
     const label = team.personal ? 'synced' : `team ${String(team.name)}`;
+    if (sync.state === 'update-required') return `${label} (needs a newer MyPi: mypi upgrade)`;
     if (sync.state !== 'ok') return `${label} (${sync.state})`;
     const { n, due } = memory.db
       .prepare('SELECT COUNT(*) AS n, MIN(due) AS due FROM team_outbox WHERE team = ?')
