@@ -53,6 +53,8 @@ const TABLE = `
   memory undo [ID]              Undo the last change, or the change with this id from memory journal
   memory journal                Recent changes, including automatic ones
   memory backups                Copies of this memory: daily, and before each upgrade that changed it
+  memory restore NAME           Put a copy back (what is there now is kept in a copy first)
+    --yes                       Do not ask
     --limit N                   How many changes to show
   memory pause                  Stop learning new notes (recall keeps working)
   memory resume                 Start learning again
