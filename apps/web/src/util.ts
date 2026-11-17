@@ -25,11 +25,14 @@ export const slug = (heading: string) =>
     .replace(/[^\p{L}\p{N}\s_-]/gu, '')
     .replace(/\s/g, '-');
 /** A link inside a Help page: `x.md#y` → `#/help/x/y`, `#y` → this page; other files are not links. */
-export function helpLink(href: string, page: string): string | null {
+export function helpLink(href: string, page: string, site = false): string | null {
   const [file, anchor] = href.split('#');
-  if (!file) return anchor ? `#/help/${page}/${anchor}` : null;
+  // On the public docs site (`site`) the pages are /docs/NAME, with ordinary #anchors.
+  if (!file) return anchor ? (site ? `#${anchor}` : `#/help/${page}/${anchor}`) : null;
   const match = /^(?:\.\/)?([\w-]+)\.md$/.exec(file);
-  return match ? `#/help/${match[1]}${anchor ? `/${anchor}` : ''}` : null;
+  if (!match) return null;
+  if (site) return `/docs/${match[1]}${anchor ? `#${anchor}` : ''}`;
+  return `#/help/${match[1]}${anchor ? `/${anchor}` : ''}`;
 }
 /** "Claude Code" or "Codex" for a session id or note source from another agent; null for Pi's own. */
 export function viaAgent(ref: string | null | undefined): string | null {

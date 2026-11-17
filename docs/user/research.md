@@ -193,6 +193,9 @@ without a password prompt; `mypi research hosts test gpu1` checks it.
   shown with the run's.
 - Each run lives in `~/.local/share/mypi/contexts/<id>/v5/research/<run>/`: `report.md`, `chart.svg`,
   `results.tsv`, agent transcripts, patches and logs. The result branch stays in your repo.
+- Signed in to [MyPi Cloud](cloud.md), a run in a repository that syncs shows there too: its
+  progress while it works, then a summary and the report. Transcripts, patches and logs stay here.
+  `mypi settings team-share-runs off` keeps both on this computer.
 
 ## The spec (reference)
 

@@ -156,6 +156,57 @@ describe('team research', () => {
     ]);
   });
 
+  it('the card stays while a run finishes; a failed run still shares its result', async () => {
+    const set = (alice as unknown as { setState: (s: string) => void }).setState;
+    set('finishing');
+    alice.fire({ type: 'research.confirmed', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await teamView(bob.sync, bob.memory)).live).toMatchObject([
+      { card: { state: 'finishing' } },
+    ]);
+    set('failed');
+    alice.fire({ type: 'research.failed', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect((await teamView(bob.sync, bob.memory)).live).toEqual([]);
+    expect(await bob.route('/team/runs')).toMatchObject([{ name: 'speed', state: 'failed' }]);
+  });
+
+  it('"Check again" sends the new verdict; the same result is not sent twice', async () => {
+    (alice as unknown as { setState: (s: string) => void }).setState('done');
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(await bob.route('/team/runs')).toMatchObject([{ verdict: 'confirmed' }]);
+    const pushes = () => server.records().filter((r) => r.kind === 'run')[0]?.version;
+    const before = pushes();
+    // An unrelated event on the ended run sends nothing new.
+    alice.fire({ type: 'research.state', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(pushes()).toBe(before);
+    // Check again rewrote the verdict; the run's state comes back and the result goes again.
+    alice.routes.set('/research/snapshot', () =>
+      snapshot('done', { confirmation: { verdict: 'not confirmed' } } as never),
+    );
+    alice.fire({ type: 'research.state', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(await bob.route('/team/runs')).toMatchObject([{ verdict: 'not confirmed' }]);
+  });
+
+  it('with team-share-runs off, nothing about a run leaves: no card, no result', async () => {
+    alice.memory.updateSettings({ teamShareRuns: false } as never);
+    alice.fire({ type: 'research.experiment', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await teamView(bob.sync, bob.memory)).live).toEqual([]);
+    (alice as unknown as { setState: (s: string) => void }).setState('done');
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(await bob.route('/team/runs')).toEqual([]);
+  });
+
   it('private runs stay private', async () => {
     alice.routes.set('/research/snapshot', () => snapshot('done', { private: true }));
     alice.fire({ type: 'research.done', task: 't1' });

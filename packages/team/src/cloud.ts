@@ -47,7 +47,7 @@ export interface CloudStatus {
 }
 /** What goes to a server, and what never does. One wording, used wherever a person is asked. */
 export const WHAT_SYNCS = [
-  'What is sent: repository names and addresses, project notes, and research results.',
+  'What is sent: repository names and addresses, project notes, research results, and the progress of running research.',
   'A research report can quote small pieces of code.',
   'What never leaves this computer: notes about you, your conversations and your source files.',
 ];

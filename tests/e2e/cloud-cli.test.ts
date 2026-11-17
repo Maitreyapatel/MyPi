@@ -46,6 +46,10 @@ describe('mypi login and mypi cloud', () => {
     expect(out).toContain('Signed in to MyPi Cloud as Alice (alice@example.com).');
     expect(out).toContain('Each repository you work in now syncs to your private workspace.');
     expect(out).toContain('What never leaves this computer');
+    // Then what to do next, and where the dashboard is. This server lists no guides, so no link.
+    expect(out).toContain('Next:\n  1. Work in a repository with `mypi`.');
+    expect(out).toContain(`  2. The dashboard: ${server.base}/app`);
+    expect(out).not.toContain('/docs');
     // The server is one this MyPi can talk to, and nothing synced yet.
     expect(server.fake.seen.some((r) => r.path === 'info')).toBe(true);
     expect(notes()).toEqual([]);

@@ -11,6 +11,11 @@ export interface InfoResponse {
   mode?: 'cloud' | 'team';
   /** True when every account has a private workspace. */
   personal?: boolean;
+  /**
+   * What this server offers beyond sync, so a client never links to something that is not there.
+   * `docs`: public guides at /docs. Older servers send nothing.
+   */
+  features?: string[];
 }
 export interface TeamUser {
   id: string;

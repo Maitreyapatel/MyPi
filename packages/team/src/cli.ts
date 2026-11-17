@@ -77,10 +77,27 @@ async function signedIn(cli: Cli, server: string, result: SignedIn) {
     cli.out(
       `Notes in these projects now reach your teammates (notes about you never do). See \`${cli.command} team status\`.`,
     );
-  else if (!me.teams?.some((t) => t.personal))
-    cli.out(
-      `Next: in a repository, run \`${cli.command} team share\` to share its notes with the team.`,
-    );
+}
+/** What to do after signing in: work in a repository, then where the dashboard and guides are. */
+async function nextSteps(cli: Cli, server: string, known?: InfoResponse | null) {
+  if (!(await readLink(cli.state))) return;
+  const info =
+    known ?? (await new TeamApi(server, null).get<InfoResponse>('info').catch(() => null));
+  const me = await teamApi(cli)
+    .then(({ api }) => api.get<Me>('me'))
+    .catch(() => null);
+  const personal = me?.teams?.some((t) => t.personal) ?? !!info?.personal;
+  const shared = (me?.projects ?? []).some((p) => !p.personal);
+  const steps = [
+    personal
+      ? `Work in a repository with \`${cli.command}\`. Its project notes show in the dashboard.`
+      : shared
+        ? `Work in a shared repository with \`${cli.command}\`.`
+        : `In a repository, run \`${cli.command} team share\` to share its notes with the team.`,
+    `The dashboard: ${server}/app`,
+    ...(info?.features?.includes('docs') ? [`How MyPi works: ${server}/docs`] : []),
+  ];
+  cli.out(['', 'Next:', ...steps.map((step, i) => `  ${i + 1}. ${step}`)].join('\n'));
 }
 function projectsLine(cli: Cli, projects: TeamProjectInfo[]) {
   if (projects.length)
@@ -160,7 +177,8 @@ export async function teamCli(sub: string, cli: Cli) {
           cli.out(`If no browser opened, open this on this computer:\n  ${url}`);
         });
       }
-      return signedIn(cli, server, result);
+      await signedIn(cli, server, result);
+      return nextSteps(cli, server);
     }
     case 'login': {
       const server = await loginTarget(cli, flags.positionals[0]);
@@ -175,7 +193,7 @@ export async function teamCli(sub: string, cli: Cli) {
             `Turn one off with \`${cli.command} cloud off\`; see them all with \`${cli.command} cloud\`.`,
           ].join('\n'),
         );
-      return;
+      return nextSteps(cli, server, result.info);
     }
     case 'logout': {
       const link = await readLink(cli.state);

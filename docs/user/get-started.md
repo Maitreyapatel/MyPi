@@ -2,7 +2,7 @@
 
 This guide takes you from nothing to a chat that remembers your project, a look at what MyPi
 learned, and a first research run. It takes about fifteen minutes; the research run then works on
-its own.
+its own. New to MyPi? [Welcome](welcome.md) explains what it is and where things are.
 
 ## 1. Before you start
 
@@ -39,7 +39,11 @@ cd your-project
 mypi
 ```
 
-The first `mypi` creates your memory in `~/MyPi/Personal` and opens Pi. Type `/login` and pick
+The first `mypi` asks once whether to sign in to MyPi Cloud or stay local. Signing in keeps your
+project notes on all your computers and adds a web dashboard; staying local sends nothing. You can
+sign in later with `mypi login`.
+
+It then creates your memory in `~/MyPi/Personal` and opens Pi. Type `/login` and pick
 **OpenAI → Sign in with ChatGPT**; a browser window opens. On a machine without a browser, open the
 link it prints on another computer and paste the address you are sent back to.
 
@@ -91,6 +95,10 @@ It opens in your browser and prints an address you can bookmark; it keeps workin
   charts. It opens pages for you, and changes it makes can be undone. See [assistant](assistant.md).
 - **Help:** these guides.
 
+Signed in to MyPi Cloud? Its dashboard, [cloud.orqira.dev/app](https://cloud.orqira.dev/app), shows the repositories that
+sync, their project notes and research results, and your teams, from any browser. Notes about you
+are only on your computer, in `mypi ui`.
+
 ## 8. Your first research run
 
 MyPi can work on a goal while you do something else: agents try changes in private copies of your
@@ -130,10 +138,14 @@ You also get a short daily summary at 8:00 (change it with `mypi settings summar
 
 ## 10. Working with a team (optional)
 
-If your team uses MyPi, ask a teammate or admin for an invite link and run `mypi team join LINK`.
-In a shared repository, `mypi team share` sends your project notes to the team (never notes about
-you). Your teammates' notes are then recalled in your sessions with their name. See
-[Teams](team.md).
+- **Start a team:** signed in, create a team in the dashboard (or `mypi team create NAME`). In the
+  repository, `mypi team share --team NAME` moves it into the team. Invite people from the team's
+  page in the dashboard.
+- **Join a team:** open the invite link you were sent and create your account, then run
+  `mypi login` on your computer. With MyPi installed, `mypi team join LINK` does both.
+
+Project notes then reach your teammates (never notes about you), and their notes are recalled in
+your sessions with their name. See [Teams](team.md) and [MyPi Cloud](cloud.md).
 
 ## 11. Optional extras
 

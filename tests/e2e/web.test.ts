@@ -102,6 +102,15 @@ test('web UI: one-time ticket, cookie session, CSRF, host check, CSP, socket-onl
   });
   expect(status.status).toBe(200);
   expect(JSON.parse(status.body).items.active).toBe(1);
+  // The phone-alert token is a secret: the page sees whether it is set, never the value.
+  await mypi(env, dir.path, 'settings', 'ntfy-token', 'tk_secret_value_123');
+  const settings = await http(`${base}/api/memory/settings`, {
+    method: 'POST',
+    headers: { cookie, 'x-mypi-csrf': csrf },
+    body: {},
+  });
+  expect(JSON.parse(settings.body)).toMatchObject({ ntfyToken: '(set)' });
+  expect(settings.body).not.toContain('tk_secret_value_123');
   const list = await http(`${base}/api/memory/list`, {
     method: 'POST',
     headers: { cookie, 'x-mypi-csrf': csrf },
