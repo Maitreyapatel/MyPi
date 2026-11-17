@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.2
+
+- **MyPi Cloud has an address: https://cloud.orqira.dev.** The first start in a terminal asks once:
+  sign in to MyPi Cloud, or stay local. `mypi login` with no address signs in there.
+- **One line installs MyPi:** `curl -fsSL https://cloud.orqira.dev/install.sh | sh`.
+- Staying local still sends nothing. Scripts and other agents are never asked.
+
 ## 0.14.1
 
 - **The Team page lists your private workspace apart.** Repositories that only you can see no

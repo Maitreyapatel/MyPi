@@ -18,6 +18,8 @@ export function testEnv(root: string, extra: Record<string, string> = {}): Env {
     MYPI_DATA_DIR: join(root, 'data'),
     XDG_RUNTIME_DIR: join(root, 'run'),
     PI_OFFLINE: '1',
+    // Tests know no cloud unless they name one: nothing here may reach the real service.
+    MYPI_CLOUD_URL: '',
     ...extra,
   };
 }

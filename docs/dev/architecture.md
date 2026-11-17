@@ -52,7 +52,7 @@ remote is added there the first time a session starts in it (`/session/start`), 
 project notes are sent (`TeamSync.adopt`, `sweep`). The same share check as for teams decides what
 goes. `cloud off` deletes the server copy and remembers the choice (`cloud.off` in the memory's
 meta). `team share --team` moves a private project into a team. The cloud address is one constant
-(`packages/shared/src/cloud.ts`), empty until the service has one; `MYPI_CLOUD_URL` overrides it.
+(`packages/shared/src/cloud.ts`); `MYPI_CLOUD_URL` overrides it, and tests set it to nothing.
 The first-run question lives in `apps/mypi/src/first-run.ts` and is asked only at a terminal.
 
 ## Platforms
