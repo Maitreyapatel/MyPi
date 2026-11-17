@@ -75,6 +75,8 @@ export class TeamApi {
   async events(
     onEvent: (event: string, data: Record<string, unknown>) => void,
     signal: AbortSignal,
+    /** Called whenever anything arrives, also the server's pings. */
+    onData: () => void = () => {},
   ) {
     const res = await fetch(`${this.server}/v1/events`, {
       headers: { authorization: `Bearer ${this.token}`, [API_HEADER]: String(TEAM_API) },
@@ -84,6 +86,7 @@ export class TeamApi {
     const decoder = new TextDecoder();
     let buffer = '';
     for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      onData();
       buffer += decoder.decode(chunk, { stream: true });
       let end: number;
       while ((end = buffer.indexOf('\n\n')) >= 0) {

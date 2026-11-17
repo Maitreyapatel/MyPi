@@ -82,7 +82,9 @@ Invite people from the dashboard, under the team. More in [Teams](team.md).
 ## If something is wrong
 
 - **"This server needs a newer MyPi":** update MyPi, then sign in again.
-- **Nothing syncs:** `mypi cloud` shows the state. "signed-out" means `mypi login` again; "offline"
+- **Nothing syncs:** `mypi cloud` shows the state. "Signed out" means `mypi login` again; "offline"
   fixes itself when the network is back.
+- **Changes from teammates take a minute:** normally they arrive at once. Some proxies hold the
+  live channel back; MyPi notices the silence and syncs about once a minute instead.
 - **A repository does not appear:** it needs a git remote (`git remote add origin URL`), and it
   must not be switched off (`mypi cloud on`).

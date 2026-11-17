@@ -14,6 +14,7 @@ import {
 import { TeamApi, TeamError } from './api.js';
 import { loadToken, readLink, type TeamLink } from './credentials.js';
 import { applyRecord } from './apply.js';
+import { liveChannel } from './live.js';
 import { shareCheck, sourceKind } from './guard.js';
 
 export interface SyncOptions {
@@ -23,6 +24,8 @@ export interface SyncOptions {
   config: string;
   /** Minutes a new note waits before it is shared. */
   publishMinutes: () => number;
+  /** How long the live channel may stay silent before it counts as stuck (default one minute). */
+  quietMs?: number;
   log: (line: string) => void;
   emit: (event: string, data: unknown) => void;
 }
@@ -75,7 +78,7 @@ export class TeamSync {
     this.timer = setInterval(() => void this.tick(), 2000);
     this.timer.unref?.();
     this.ready = this.sync().catch(() => {});
-    void this.listen(this.abort.signal);
+    void liveChannel(this, this.abort.signal);
   }
   stop() {
     clearInterval(this.timer);
@@ -158,24 +161,6 @@ export class TeamSync {
         this.options.log(`team: push failed: ${errorMessage(error)}`),
       );
     if (Date.now() - this.lastPull > 300_000) await this.sync().catch(() => {});
-  }
-  private async listen(signal: AbortSignal) {
-    let wait = 1000;
-    while (!signal.aborted && this.api) {
-      try {
-        await this.api.events((event, data) => {
-          wait = 1000;
-          if (event === 'nudge') void this.pullSoon();
-          if (event === 'member') void this.sync().catch(() => {});
-          if (event === 'live') this.options.emit('team.live', data);
-        }, signal);
-      } catch {
-        if (signal.aborted) return;
-      }
-      await new Promise((r) => setTimeout(r, wait).unref?.());
-      wait = Math.min(60_000, wait * 2);
-      if (!signal.aborted) await this.sync().catch(() => {});
-    }
   }
   pullSoon() {
     return this.guard(() => this.pull()).catch(() => {});
