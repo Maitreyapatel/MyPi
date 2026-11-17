@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.1
+
+- **The Team page lists your private workspace apart.** Repositories that only you can see no
+  longer show as shared projects, and the weekly digest covers teams only.
+- **A server can say whether a team is invite-only** (`open` on a workspace in the protocol).
+- **Source files have no length limit any more;** the style check only looks at user-facing text.
+
 ## 0.14.0
 
 The first public release. MyPi is open source under the MIT license; see the [README](README.md)

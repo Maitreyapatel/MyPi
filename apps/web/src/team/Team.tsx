@@ -82,6 +82,8 @@ interface View {
     comments: Comment[];
   } | null;
   projects: Project[];
+  /** Repositories that sync to your private workspace: only you see them. */
+  private?: { id: string; name: string; remote: string; notes: number }[];
 }
 const ACTIONS: Record<string, string> = {
   'note.create': 'shared a note',
@@ -147,6 +149,10 @@ export function TeamPage() {
             repository.
           </li>
         </ol>
+        <p className="muted">
+          No invite? <code>mypi login</code> signs you in to a server. Your project notes then sync
+          to a private workspace, and you can create a team there.
+        </p>
       </section>
     );
   const waiting = needs
@@ -364,6 +370,27 @@ export function TeamPage() {
             <li>Nobody's notes mention that yet.</li>
           )}
         </ul>
+      )}
+      {!!view.private?.length && (
+        <>
+          <h2>Your private workspace</h2>
+          <p className="muted small">
+            Only you can see these. They sync between your computers. Stop one with{' '}
+            <code>mypi cloud off</code>; share one with <code>mypi team share --team NAME</code>.
+          </p>
+          <ul className="cards">
+            {view.private.map((p) => (
+              <li key={p.id} className="card">
+                <div className="row spread">
+                  <strong>{p.name}</strong>
+                  <span className="small muted">
+                    {p.remote} · {p.notes} {p.notes === 1 ? 'note' : 'notes'}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       <h2>Shared projects</h2>
       {!view.projects.length && (

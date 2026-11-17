@@ -36,11 +36,11 @@ You need:
   experiments still run, in git worktrees only.
 
 ```sh
-base=https://github.com/Maitreyapatel/MyPi/releases/download/v0.14.0
-curl -fsSLO $base/mypi-0.14.0-linux-x64.tar.gz
-curl -fsSLO $base/mypi-0.14.0-linux-x64.tar.gz.sha256
+base=https://github.com/Maitreyapatel/MyPi/releases/download/v0.14.1
+curl -fsSLO $base/mypi-0.14.1-linux-x64.tar.gz
+curl -fsSLO $base/mypi-0.14.1-linux-x64.tar.gz.sha256
 curl -fsSLO $base/install.sh
-sh install.sh mypi-0.14.0-linux-x64.tar.gz
+sh install.sh mypi-0.14.1-linux-x64.tar.gz
 mypi doctor
 ```
 

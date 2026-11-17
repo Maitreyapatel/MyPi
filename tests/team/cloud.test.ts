@@ -100,6 +100,14 @@ describe('your private workspace', () => {
     );
     expect(status.here).toMatchObject({ personal: true });
     expect(status.here.synced).toBeTruthy();
+    // The Team page lists it apart from shared projects, and there is no team digest about it.
+    const view = await alice.route<{
+      projects: unknown[];
+      private: { name: string; notes: number }[];
+    }>('/team/view');
+    expect(view.projects).toEqual([]);
+    expect(view.private).toMatchObject([{ name: 'api', notes: 3 }]);
+    expect((await alice.route<{ text: string | null }>('/team/digest')).text).toBeNull();
   });
 
   it('arrives on your second computer, and an edit there comes back', async (ctx) => {
@@ -167,6 +175,11 @@ describe('from your private workspace to a team', () => {
     );
     expect(shared.project).toMatchObject({ id: before.id, personal: false });
     expect(alice.sync.projects()).toMatchObject([{ id: before.id, personal: false }]);
+    const view = await alice.route<{ projects: { name: string }[]; private: unknown[] }>(
+      '/team/view',
+    );
+    expect(view.private).toEqual([]);
+    expect(view.projects).toMatchObject([{ name: 'api' }]);
     const bob = await person('bob', b.token);
     await bob.sync.sync();
     const notes = bob.memory.items.list({ limit: 100, status: ['active', 'pinned'] });
