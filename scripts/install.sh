@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install MyPi from a release archive as `mypi` (or `mypi-next` with --side-by-side).
-#   sh install.sh mypi-0.15.0-linux-x64.tar.gz      (its .sha256 file must be next to it)
+#   sh install.sh mypi-0.15.1-linux-x64.tar.gz      (its .sha256 file must be next to it)
 # An archive is built for one platform, named at the end of its file name: linux-x64, or
 # darwin-arm64 and darwin-x64 for macOS (experimental). scripts/release-platform.mjs has the list.
 set -eu
