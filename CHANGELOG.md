@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.0 (unreleased)
+## 0.14.0
 
 The first public release. MyPi is open source under the MIT license; see the [README](README.md)
 and [ADR 0001](docs/adr/0001-open-client-closed-platform.md).
