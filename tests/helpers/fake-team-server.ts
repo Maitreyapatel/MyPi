@@ -63,6 +63,8 @@ export class FakeTeamServer {
   teams = new Map<string, Workspace>();
   /** Every request received, for tests that check what a client sends. */
   seen: Seen[] = [];
+  /** Play a proxy that holds the live channel back: it opens and nothing ever arrives. */
+  holdEvents = false;
   /** Who the next sign-in from a computer is approved as (the person "at the browser"). */
   nextSignIn: string | null = null;
   base = '';
@@ -431,6 +433,7 @@ export class FakeTeamServer {
         ),
       );
     if (route === 'GET events') {
+      if (this.holdEvents) return void req.on('close', () => res.end());
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(': hello\n\n');
       const stream = { user: me, res };

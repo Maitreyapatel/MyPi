@@ -37,6 +37,8 @@ Fixed:
   sign-in. It says "update MyPi" when needed.
 - **Fewer calls while syncing:** sync asks for a member list only for projects with more than one
   member.
+- **Sync survives a proxy that holds the live channel back:** MyPi notices a silent minute and
+  syncs on a timer. Before, a teammate's change could wait five minutes.
 - **Pi stays quiet in the background service too:** Pi sessions that run there no longer check for
   Pi updates or report usage, like the Pi that `mypi` starts. `PI_TELEMETRY` and
   `PI_SKIP_VERSION_CHECK` still override this.

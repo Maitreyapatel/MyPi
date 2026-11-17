@@ -241,6 +241,12 @@ export async function cloudCli(sub: string, cli: Cli) {
         'Not signed in. Everything stays on this computer.',
         `Sign in with \`${cli.command} login\` to keep project notes on all your computers and work with a team.`,
       ];
+    // Signed out here (a new password, a deleted account, or signed out from the dashboard).
+    if (status.state === 'signed-out')
+      return [
+        `Signed out of ${status.name} (${status.server}).`,
+        `Nothing syncs until you sign in again: \`${cli.command} login\`. Your notes stay on this computer.`,
+      ];
     const lines = [
       `${status.name} at ${status.server}, signed in as ${status.user?.name} (${status.user?.email}).`,
     ];
