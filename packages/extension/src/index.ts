@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { commandName, ipcStream, type DaemonEvent, type RecallResponse } from '@mypi/shared';
 import { Daemon } from './client.js';
@@ -75,46 +76,99 @@ export default function mypi(pi: ExtensionAPI) {
     },
   );
 
-  const listen = (ctx: ExtensionContext) => {
+  /**
+   * Follow the daemon's events for this session. The stream ends when the daemon is replaced
+   * (an update) or stops: reconnect, waiting longer after each failure, and after a few failures
+   * start the background service through the launcher once. Tied to the session's generation, so
+   * nothing reaches a ctx Pi already ended.
+   */
+  const listen = (ctx: ExtensionContext, mine: number) => {
     events?.abort();
     events = new AbortController();
     const signal = events.signal;
-    void ipcStream(
-      daemon.socket!,
-      '/events',
-      (raw) => {
-        const event = raw as DaemonEvent;
-        pi.events.emit('mypi:daemon-event', event);
-        if (event.type === 'research.kept')
-          ctx.ui.notify(
-            `Research ${String(event.name)}: experiment ${String(event.n)} kept, ${String(event.previous)} → ${String(event.value)}.`,
-            'info',
-          );
-        if (event.type === 'research.done')
-          ctx.ui.notify(
-            `Research ${String(event.name)} finished: ${String(event.baseline)} → ${String(event.best)}. /research report ${String(event.name)}`,
-            'info',
-          );
-        if (event.type === 'research.failed')
-          ctx.ui.notify(`Research ${String(event.name)} failed: ${String(event.error)}`, 'warning');
-        if (
-          event.type === 'memory.extracted' &&
-          event.session === session &&
-          Number(event.added) > 0
-        ) {
-          status.saved += Number(event.added);
-          refresh();
-        } else if (
-          event.type === 'memory.changed' &&
-          (event.op === 'forget' || event.op === 'edit')
-        ) {
-          // The model should stop seeing a note as soon as it is forgotten or corrected anywhere.
-          dropped.add(`m:${String(event.op === 'edit' ? event.old : event.id)}`);
-        } else if (event.type === 'notify' && typeof event.message === 'string')
-          ctx.ui.notify(event.message, 'info');
-      },
-      signal,
-    ).catch(() => {});
+    const live = () => !signal.aborted && mine === generation;
+    let failures = 0;
+    let woke = false;
+    const follow = async () => {
+      while (live()) {
+        const started = Date.now();
+        await stream().catch(() => {});
+        if (!live()) return;
+        // A stream that lasted a while ended normally (a hand-over): reconnect at once.
+        failures = Date.now() - started > 10_000 ? 0 : failures + 1;
+        if (failures >= 4 && !woke) {
+          woke = true;
+          wakeDaemon();
+        }
+        const wait = failures ? Math.min(30_000, 250 * 2 ** Math.min(failures, 7)) : 100;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, wait);
+          timer.unref();
+          signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });
+        });
+      }
+    };
+    const stream = () =>
+      ipcStream(
+        daemon.socket!,
+        '/events',
+        (raw) => {
+          if (!live()) return;
+          const event = raw as DaemonEvent;
+          pi.events.emit('mypi:daemon-event', event);
+          if (event.type === 'research.kept')
+            ctx.ui.notify(
+              `Research ${String(event.name)}: experiment ${String(event.n)} kept, ${String(event.previous)} → ${String(event.value)}.`,
+              'info',
+            );
+          if (event.type === 'research.done')
+            ctx.ui.notify(
+              `Research ${String(event.name)} finished: ${String(event.baseline)} → ${String(event.best)}. /research report ${String(event.name)}`,
+              'info',
+            );
+          if (event.type === 'research.failed')
+            ctx.ui.notify(
+              `Research ${String(event.name)} failed: ${String(event.error)}`,
+              'warning',
+            );
+          if (
+            event.type === 'memory.extracted' &&
+            event.session === session &&
+            Number(event.added) > 0
+          ) {
+            status.saved += Number(event.added);
+            refresh();
+          } else if (
+            event.type === 'memory.changed' &&
+            (event.op === 'forget' || event.op === 'edit')
+          ) {
+            // The model should stop seeing a note as soon as it is forgotten or corrected anywhere.
+            dropped.add(`m:${String(event.op === 'edit' ? event.old : event.id)}`);
+          } else if (event.type === 'notify' && typeof event.message === 'string')
+            ctx.ui.notify(event.message, 'info');
+        },
+        signal,
+      );
+    void follow();
+  };
+  /** Start the background service through the installed launcher, without Pi's settings. */
+  const wakeDaemon = () => {
+    const launcher = process.env.MYPI_LAUNCHER;
+    const context = process.env.MYPI_CONTEXT;
+    if (!launcher || !context) return;
+    const env: NodeJS.ProcessEnv = { ...process.env, MYPI_DAEMON: '1' };
+    delete env.PI_OFFLINE;
+    try {
+      spawn(launcher, ['daemon', 'run', '--context', context], {
+        detached: true,
+        stdio: 'ignore',
+        env,
+      })
+        .on('error', () => {})
+        .unref();
+    } catch {
+      /* the next session start tries again */
+    }
   };
 
   pi.on('session_start', async (_event, ctx) => {
@@ -150,7 +204,7 @@ export default function mypi(pi: ExtensionAPI) {
       welcome.unref();
     }
     refresh();
-    listen(ctx);
+    listen(ctx, mine);
   });
 
   pi.on('before_agent_start', async (event) => {

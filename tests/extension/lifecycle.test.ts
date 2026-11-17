@@ -21,8 +21,17 @@ async function setup() {
   const held = new Promise<void>((resolve) => (release = resolve));
   let hold = false;
   let streams = 0;
+  const open = new Set<import('node:http').ServerResponse>();
   const server: Server = createServer((req, res) => {
-    if (req.url === '/events') return void (streams++, res.writeHead(200)); // stays open
+    if (req.url === '/events') {
+      // Stays open until the test ends it, as the daemon does when it hands over.
+      streams++;
+      res.writeHead(200);
+      res.write('{"type":"hello"}\n');
+      open.add(res);
+      res.on('close', () => open.delete(res));
+      return;
+    }
     const reply = (body: unknown) => res.end(JSON.stringify(body));
     if (req.url === '/session/start')
       return void (hold ? held : Promise.resolve()).then(() => reply({ widget: ['Welcome back'] }));
@@ -55,7 +64,12 @@ async function setup() {
     if (stale) throw new Error(STALE);
     return value;
   };
-  const ui = { setWidget: (_key: string, lines: unknown) => widgets.push(lines), setStatus() {} };
+  const notes: string[] = [];
+  const ui = {
+    setWidget: (_key: string, lines: unknown) => widgets.push(lines),
+    setStatus() {},
+    notify: (text: string) => notes.push(text),
+  };
   const ctx = {
     get ui() {
       return active(ui);
@@ -79,6 +93,14 @@ async function setup() {
     hold: () => (hold = true),
     release,
     streams: () => streams,
+    notes,
+    /** End every open event stream (a hand-over), or send an event on them. */
+    endStreams: () => {
+      for (const res of open) res.end();
+    },
+    send: (event: Record<string, unknown>) => {
+      for (const res of open) res.write(`${JSON.stringify(event)}\n`);
+    },
     replace: async () => {
       await emit('session_shutdown');
       stale = true;
@@ -114,4 +136,31 @@ test('a session replaced while MyPi is still starting leaves the old ctx alone',
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(pi.widgets).toEqual([]);
   expect(pi.streams()).toBe(0); // no event stream left open for the ended session
+});
+
+const until = async (check: () => boolean, ms = 3000) => {
+  for (let waited = 0; !check() && waited < ms; waited += 20)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  return check();
+};
+
+test('the event stream comes back after the background service is replaced', async () => {
+  const pi = await setup();
+  await pi.emit('session_start');
+  expect(await until(() => pi.streams() === 1)).toBe(true);
+  pi.endStreams(); // the old daemon hands over and ends its streams
+  expect(await until(() => pi.streams() === 2)).toBe(true);
+  pi.send({ type: 'notify', message: 'from the new daemon' });
+  expect(await until(() => pi.notes.includes('from the new daemon'))).toBe(true);
+  await pi.replace();
+});
+
+test('an ended session does not reconnect', async () => {
+  const pi = await setup();
+  await pi.emit('session_start');
+  expect(await until(() => pi.streams() === 1)).toBe(true);
+  await pi.replace();
+  pi.endStreams();
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  expect(pi.streams()).toBe(1);
 });
