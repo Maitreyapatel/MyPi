@@ -42,7 +42,6 @@ The installer:
 
 Options:
 
-- `--side-by-side` installs as `mypi-next` and leaves `mypi` alone, to try a release first.
 - `MYPI_NODE=/path/to/node sh install.sh …` picks a specific Node.
 
 ## Update
@@ -86,7 +85,7 @@ too to remove everything.
 pnpm install
 pnpm build
 bin/mypi-dev doctor        # runs the CLI from the TypeScript sources
-pnpm release:next          # builds, checks and installs a release as mypi-next
+pnpm release:next          # builds, checks and installs it in a home of its own (.local/mypi-next)
 ```
 
 You need Node 24.22 or newer and pnpm 10. `CONTRIBUTING.md` in the source repository has the steps.
@@ -106,8 +105,8 @@ system faked. **The authors have not yet run MyPi on a real Mac.** Expect rough 
 The Releases page has no macOS download. Either:
 
 - **Build it on your Mac**, as in [From source](#from-source). `bin/mypi-dev` runs MyPi from the
-  checkout, and `pnpm release:next` installs it as `mypi-next`. Build on the Mac itself: an archive
-  packed on Linux does not run on macOS.
+  checkout, and `pnpm release:next` installs it in a home of its own, run as `.local/mypi-next`.
+  Build on the Mac itself: an archive packed on Linux does not run on macOS.
 - **Take the archive from CI.** The `ci` workflow is started by hand: Actions → ci → Run workflow →
   `macos-smoke`. It packs and checks a `darwin-arm64` archive and keeps it as the artifact
   `mypi-macos-experimental`. Unzip it and run `sh install.sh mypi-…-darwin-arm64.tar.gz`. This job

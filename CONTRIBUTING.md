@@ -91,7 +91,8 @@ A change to search or learning needs a before and after: the synthetic eval in
 
 Tag `vX.Y.Z` on a clean tree. `pnpm release:pack` then names the archive
 `mypi-X.Y.Z-<os>-<arch>.tar.gz` and puts `install.sh` next to it. `pnpm release:verify --archive FILE`
-checks it, and `pnpm release:next` installs a local build side by side as `mypi-next`.
+checks it, and `pnpm release:next` installs a local build in a home of its own (run it as
+`.local/mypi-next`).
 
 The `<os>-<arch>` part is the machine that packs: `linux-x64`, `darwin-arm64` or `darwin-x64`
 (`scripts/release-platform.mjs`). An archive holds native modules for that machine only, so nothing

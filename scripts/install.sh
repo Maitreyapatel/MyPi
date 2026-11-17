@@ -1,6 +1,8 @@
 #!/bin/sh
-# Install MyPi from a release archive as `mypi` (or `mypi-next` with --side-by-side).
-#   sh install.sh mypi-0.15.2-linux-x64.tar.gz      (its .sha256 file must be next to it)
+# Install MyPi from a release archive as `mypi`.
+#   sh install.sh mypi-0.16.0-linux-x64.tar.gz      (its .sha256 file must be next to it)
+# It never removes or overwrites a release that a running program uses, so running sessions,
+# background services and research runs keep working through an update.
 # An archive is built for one platform, named at the end of its file name: linux-x64, or
 # darwin-arm64 and darwin-x64 for macOS (experimental). scripts/release-platform.mjs has the list.
 set -eu
@@ -8,16 +10,20 @@ command_name=mypi
 archive=""
 for arg in "$@"; do
   case "$arg" in
-    --side-by-side) command_name=mypi-next ;;
+    --side-by-side)
+      echo "--side-by-side was removed in MyPi 0.16: it shared your memory and background service with mypi." >&2
+      echo "To try a build from source, use pnpm release:next (it installs into a home of its own)." >&2
+      exit 1
+      ;;
     -h | --help)
-      echo "Usage: sh install.sh ARCHIVE [--side-by-side]"
-      echo "Installs MyPi as ~/.local/bin/mypi, or as mypi-next with --side-by-side."
+      echo "Usage: sh install.sh ARCHIVE"
+      echo "Installs MyPi as ~/.local/bin/mypi."
       exit 0
       ;;
     *) archive=$arg ;;
   esac
 done
-[ -n "$archive" ] || { echo "Usage: sh install.sh ARCHIVE [--side-by-side]" >&2; exit 1; }
+[ -n "$archive" ] || { echo "Usage: sh install.sh ARCHIVE" >&2; exit 1; }
 case "$(uname -s) $(uname -m)" in
   "Linux x86_64") platform=linux-x64 ;;
   "Darwin arm64") platform=darwin-arm64 ;;
@@ -73,36 +79,64 @@ fi
 [ -x "$node_dir/npm" ] || command -v npm >/dev/null 2>&1 ||
   echo "Note: npm was not found. Pi packages from npm need it (Node from nodejs.org includes it)."
 
-target="$HOME/.local/opt/mypi/$name"
+opt="$HOME/.local/opt/mypi"
 bin_dir="$HOME/.local/bin"
 bin="$bin_dir/$command_name"
-mkdir -p "$HOME/.local/opt/mypi" "$bin_dir"
-rm -rf "$target.tmp"
-mkdir -p "$target.tmp"
-tar -xzf "$archive" -C "$target.tmp"
-rm -rf "$target"
-mv "$target.tmp/mypi" "$target"
-rmdir "$target.tmp"
+mkdir -p "$opt" "$bin_dir"
+# What running programs use, read once. Without `ps`, nothing is removed or replaced.
+if running=$(ps -A -o args= 2>/dev/null); then ps_ok=1; else ps_ok=0; running=""; fi
+in_use() { [ "$ps_ok" = 1 ] || return 0; printf '%s\n' "$running" | grep -qF "$1/"; }
+# The same archive again keeps its folder. Another archive with the same name (a rebuild) goes to
+# a folder of its own: a running program never sees its files change under it.
+target="$opt/$name"
+reuse=0
+if [ -d "$target" ]; then
+  if [ "$(cat "$target/.archive-sha256" 2>/dev/null)" = "$actual" ]; then
+    reuse=1
+  else
+    target="$opt/$name-$(printf '%s' "$actual" | cut -c1-8)"
+    [ "$(cat "$target/.archive-sha256" 2>/dev/null)" = "$actual" ] && reuse=1
+  fi
+fi
+if [ "$reuse" = 1 ]; then
+  echo "$(basename "$target") is already unpacked; keeping it."
+else
+  [ -d "$target" ] && in_use "$target" && { echo "$target is in use; not replacing it." >&2; exit 1; }
+  rm -rf "$target.tmp"
+  mkdir -p "$target.tmp"
+  tar -xzf "$archive" -C "$target.tmp"
+  rm -rf "$target"
+  mv "$target.tmp/mypi" "$target"
+  rmdir "$target.tmp"
+  printf '%s\n' "$actual" >"$target/.archive-sha256"
+fi
+name=$(basename "$target")
 
 {
   echo '#!/bin/sh'
   echo "# MyPi launcher (install.sh): $name"
   echo "export PATH=\"$node_dir:\$PATH\""
-  [ "$command_name" = mypi ] || echo "export MYPI_COMMAND_NAME=$command_name"
   echo "exec \"$target/bin/mypi\" \"\$@\""
 } >"$bin.tmp"
 chmod 755 "$bin.tmp"
 mv -f "$bin.tmp" "$bin"
 echo "Installed $name as $bin."
 
-# Keep the three newest releases and every release a launcher still runs; older ones only take space.
+# Keep the three newest releases, every release a launcher still runs, and every release a running
+# program uses (a session, a background service, a research run); older ones only take space.
 # Only this platform's releases count: a home folder shared between computers may hold others.
-ls -1dt "$HOME/.local/opt/mypi"/mypi-*-"$platform" 2>/dev/null | tail -n +4 | while IFS= read -r old; do
-  [ "$old" = "$target" ] && continue
-  grep -qsF "$old/" "$bin_dir"/mypi* && continue
-  rm -rf "$old"
-  echo "Removed an older MyPi release: $(basename "$old")."
-done
+if [ "$ps_ok" = 1 ]; then
+  ls -1dt "$opt"/mypi-*-"$platform" "$opt"/mypi-*-"$platform"-* 2>/dev/null | tail -n +4 | while IFS= read -r old; do
+    [ "$old" = "$target" ] && continue
+    case "$old" in *.tmp) continue ;; esac
+    grep -qsF "$old/" "$bin_dir"/mypi* && continue
+    in_use "$old" && continue
+    rm -rf "$old"
+    echo "Removed an older MyPi release: $(basename "$old")."
+  done
+else
+  echo "Kept the older MyPi releases: ps could not list the running programs."
+fi
 # The shell's startup file: bash on Linux, zsh on macOS.
 case "$platform" in
   darwin-*) rc="~/.zshrc" ;;

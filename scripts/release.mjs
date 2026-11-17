@@ -2,19 +2,19 @@
 // (mypi-<version>-<os>-<arch>.tar.gz; see release-platform.mjs).
 //   node scripts/release.mjs pack [--allow-dirty]
 //   node scripts/release.mjs verify --archive FILE
-//   node scripts/release.mjs next [--allow-dirty]     pack + verify + install as ~/.local/bin/mypi-next
+//   node scripts/release.mjs next [--allow-dirty]     pack + verify + install in .local/next-home
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
+  copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
-  copyFileSync,
-  chmodSync,
-  mkdirSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, basename } from 'node:path';
@@ -140,8 +140,25 @@ function verify(archive) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+/**
+ * Install a build to try in a home of its own: its own memory, background service and Pi
+ * settings. Nothing it does reaches the installed `mypi` or its memory.
+ */
 function installNext(archive) {
-  sh('sh', [join(root, 'scripts', 'install.sh'), archive, '--side-by-side']);
+  const home = join(root, '.local', 'next-home');
+  mkdirSync(home, { recursive: true });
+  const env = { ...process.env, HOME: home };
+  for (const key of Object.keys(env))
+    if (/^(XDG_|MYPI_(CONFIG|DATA)_DIR|MYPI_CONTEXT|PI_CODING_AGENT_DIR)/.test(key))
+      delete env[key];
+  sh('sh', [join(root, 'scripts', 'install.sh'), archive], { env });
+  const wrapper = join(root, '.local', 'mypi-next');
+  writeFileSync(
+    wrapper,
+    `#!/bin/sh\n# A trial build in a home of its own (pnpm release:next).\nexec env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u MYPI_CONFIG_DIR -u MYPI_DATA_DIR -u MYPI_CONTEXT -u PI_CODING_AGENT_DIR HOME="${home}" "${join(home, '.local', 'bin', 'mypi')}" "$@"\n`,
+  );
+  chmodSync(wrapper, 0o755);
+  console.log(`Try it: ${wrapper} doctor   (its own memory and settings, in ${home})`);
 }
 try {
   if (command === 'pack') pack();
