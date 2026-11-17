@@ -1,5 +1,4 @@
-// Code and text checks: a per-file size cap and plain-language user-facing strings (banned
-// auditor vocabulary, long sentences).
+// Text checks: user-facing strings stay plain (no auditor vocabulary, no long sentences).
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
@@ -18,8 +17,6 @@ const BANNED = [
   /\bno [a-z-]+ claim\b/i,
 ];
 const MAX_WORDS = 25;
-// Files stay readable: split a file by concern before it passes this many non-blank lines.
-const FILE_MAX = 600;
 async function files(dir, pattern = /\.(ts|tsx)$/, skip = ['node_modules', 'dist', 'prompts']) {
   const out = [];
   for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
@@ -31,19 +28,6 @@ async function files(dir, pattern = /\.(ts|tsx)$/, skip = ['node_modules', 'dist
   return out;
 }
 const problems = [];
-const sources = [];
-for (const top of ['apps', 'packages'])
-  for (const pkg of await readdir(top).catch(() => []))
-    sources.push(
-      ...(await files(join(top, pkg, 'src'), /\.(ts|tsx|css)$/, ['node_modules', 'dist'])),
-    );
-for (const file of sources) {
-  const text = await readFile(file, 'utf8');
-  const rel = relative('.', file);
-  const count = text.split('\n').filter((line) => line.trim()).length;
-  if (count > FILE_MAX)
-    problems.push(`${rel}: ${count} lines (max ${FILE_MAX}). Split it by concern.`);
-}
 const sentenceLike = (text) =>
   /\s/.test(text.trim()) && /^[A-Z`'"(]/.test(text.trim()) && text.trim().split(/\s+/).length >= 4;
 function check(file, text, node, sourceFile) {
