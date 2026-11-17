@@ -13,11 +13,11 @@ is the reference.
 ## From a release
 
 ```sh
-base=https://github.com/Maitreyapatel/MyPi/releases/download/v0.14.0
-curl -fsSLO $base/mypi-0.14.0-linux-x64.tar.gz
-curl -fsSLO $base/mypi-0.14.0-linux-x64.tar.gz.sha256
+base=https://github.com/Maitreyapatel/MyPi/releases/download/v0.14.1
+curl -fsSLO $base/mypi-0.14.1-linux-x64.tar.gz
+curl -fsSLO $base/mypi-0.14.1-linux-x64.tar.gz.sha256
 curl -fsSLO $base/install.sh
-sh install.sh mypi-0.14.0-linux-x64.tar.gz
+sh install.sh mypi-0.14.1-linux-x64.tar.gz
 mypi doctor
 ```
 
@@ -48,7 +48,7 @@ not count against its hours.
 
 ```sh
 rm ~/.local/bin/mypi
-rm -r ~/.local/opt/mypi/mypi-0.14.0-linux-x64
+rm -r ~/.local/opt/mypi/mypi-0.14.1-linux-x64
 ```
 
 Your data stays where it is: notes in `~/MyPi/Personal`, research runs and logs in

@@ -96,28 +96,41 @@ export async function teamView(sync: TeamSync, memory: Memory) {
         ? byUid(memory, String(c.data.on).slice(5))
         : undefined,
     }));
+  // Repositories in your private workspace are yours alone: no members, invites or activity to ask
+  // the server for. They are listed apart, from what is already here.
+  const all = sync.projects();
+  const notesIn = (project: string) =>
+    Number(
+      (
+        memory.db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM items WHERE project = ? AND status IN ('active','pinned')",
+          )
+          .get(project) as Row
+      ).n,
+    );
+  const privateOnes = all
+    .filter((p) => p.personal)
+    .map((p) => ({ id: p.id, name: p.name, remote: p.remote, notes: notesIn(p.project) }));
   const projects = await Promise.all(
-    sync.projects().map(async (p) => {
-      const [info, activity] = await Promise.all([
-        sync.api
-          ?.get<{ members: unknown[]; invites: unknown[] }>(`projects/${p.id}`)
-          .catch(() => null),
-        sync.api?.get<unknown[]>(`activity?project=${p.id}&limit=15`).catch(() => null),
-      ]);
-      const notes = memory.db
-        .prepare(
-          "SELECT COUNT(*) AS n FROM items WHERE project = ? AND status IN ('active','pinned')",
-        )
-        .get(p.project) as Row;
-      return {
-        ...p,
-        notes: Number(notes.n),
-        members: info?.members ?? [],
-        invites: info?.invites ?? [],
-        activity: activity ?? [],
-        start: starterPack(memory, p.project),
-      };
-    }),
+    all
+      .filter((p) => !p.personal)
+      .map(async (p) => {
+        const [info, activity] = await Promise.all([
+          sync.api
+            ?.get<{ members: unknown[]; invites: unknown[] }>(`projects/${p.id}`)
+            .catch(() => null),
+          sync.api?.get<unknown[]>(`activity?project=${p.id}&limit=15`).catch(() => null),
+        ]);
+        return {
+          ...p,
+          notes: notesIn(p.project),
+          members: info?.members ?? [],
+          invites: info?.invites ?? [],
+          activity: activity ?? [],
+          start: starterPack(memory, p.project),
+        };
+      }),
   );
   const live = (
     (await sync.api
@@ -134,6 +147,7 @@ export async function teamView(sync: TeamSync, memory: Memory) {
       comments: comments.filter((c) => !c.suggestion),
     },
     projects,
+    private: privateOnes,
   };
 }
 /** Keep yours, use the other value, or keep both (for text: the other becomes a note of its own). */
@@ -201,7 +215,12 @@ export function experts(sync: TeamSync, memory: Memory, query: string) {
     if (p.examples.length < 3) p.examples.push(example.slice(0, 160));
     people.set(id, p);
   };
-  const teams = new Set(sync.projects().map((p) => p.project));
+  const teams = new Set(
+    sync
+      .projects()
+      .filter((p) => !p.personal)
+      .map((p) => p.project),
+  );
   for (const item of memory.items.list({ limit: 10_000, recall: true }))
     if (item.project && teams.has(item.project) && item.share !== 'private' && hit(item.text))
       add(item.author ?? sync.me, 'notes', item.text);
@@ -238,12 +257,17 @@ export function starterPack(memory: Memory, project: string) {
 }
 /** The weekly digest, from data only (no model call): who shared what, results, what needs you. */
 export function weeklyDigest(sync: TeamSync, memory: Memory, since = Date.now() - 7 * 86_400_000) {
-  if (!sync.link) return null;
+  // A digest is about a team: with only a private workspace there is nobody to report on.
+  const shared_ = sync.projects().filter((p) => !p.personal);
+  if (!sync.link || !shared_.length) return null;
+  const inTeam = new Set(shared_.map((p) => p.id));
   const rows = (
     memory.db
       .prepare('SELECT * FROM team_records WHERE updated >= ? AND deleted = 0')
       .all(since) as Row[]
-  ).map(parse);
+  )
+    .filter((r) => inTeam.has(String(r.team)))
+    .map(parse);
   const shared = new Map<string, number>();
   for (const r of rows)
     if (r.kind === 'note' && Number(r.created) >= since) {

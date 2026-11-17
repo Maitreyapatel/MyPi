@@ -25,6 +25,8 @@ export interface TeamWorkspace {
   name: string;
   personal: boolean;
   role: 'owner' | 'admin' | 'member';
+  /** False when its projects are invite-only: being in the team does not show you a project. */
+  open?: boolean;
 }
 export interface TeamProjectInfo {
   id: string;

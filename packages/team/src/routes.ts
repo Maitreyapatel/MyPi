@@ -216,7 +216,9 @@ export async function teamPlugin(host: TeamHost) {
   routes.set('/team/experts', (b) => experts(sync, memory, text(b, 'query')));
   // The weekly digest goes out once on the chosen day after the summary hour.
   routes.set('/team/digest', () => {
-    const joined = sync.projects().some((p) => Date.now() - p.joined < 14 * 86_400_000);
+    const joined = sync
+      .projects()
+      .some((p) => !p.personal && Date.now() - p.joined < 14 * 86_400_000);
     return { text: sync.link ? weeklyDigest(sync, memory) : null, newMember: joined };
   });
   const digestTimer = setInterval(() => {
@@ -228,7 +230,8 @@ export async function teamPlugin(host: TeamHost) {
       return;
     if (getMeta<string>(memory.db, 'team.digestDay') === today) return;
     setMeta(memory.db, 'team.digestDay', today);
-    host.emit('team.digest', { message: weeklyDigest(sync, memory) });
+    const message = weeklyDigest(sync, memory);
+    if (message) host.emit('team.digest', { message });
   }, 30 * 60_000);
   digestTimer.unref();
   routes.set('/team/dismiss', (b) => {
