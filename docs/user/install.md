@@ -24,11 +24,11 @@ checksum and runs the release's own installer. Nothing runs as root. Read it fir
 To do the same by hand:
 
 ```sh
-base=https://cloud.orqira.dev/download/v0.15.2
-curl -fsSLO $base/mypi-0.15.2-linux-x64.tar.gz
-curl -fsSLO $base/mypi-0.15.2-linux-x64.tar.gz.sha256
+base=https://cloud.orqira.dev/download/v0.16.0
+curl -fsSLO $base/mypi-0.16.0-linux-x64.tar.gz
+curl -fsSLO $base/mypi-0.16.0-linux-x64.tar.gz.sha256
 curl -fsSLO $base/install.sh
-sh install.sh mypi-0.15.2-linux-x64.tar.gz
+sh install.sh mypi-0.16.0-linux-x64.tar.gz
 mypi doctor
 ```
 
@@ -46,12 +46,27 @@ Options:
 
 ## Update
 
-Run the install line again; it gets the newest release. Your notes, runs and settings stay.
-`mypi update` updates Pi packages, not MyPi.
+```sh
+mypi upgrade
+```
+
+It reads the list of releases, checks its signature against the MyPi release key built into your
+MyPi, and says what changed. Then it asks, copies each of your memories, downloads the release,
+checks both files against the signed list, installs it, and hands each background service over to
+it. Nothing stops: open Pi sessions, Claude Code and Codex keep working, and new sessions use the
+new release. `mypi upgrade --check` only says whether a newer MyPi is out.
+
+When you are signed in, MyPi learns of a new release from the server it already uses. `mypi
+doctor`, `mypi cloud` and the first Pi session of the day then say so. Running the install line
+again also works. `mypi update` updates Pi packages, not MyPi.
+
+An upgrade never removes or changes a release that a running program uses. Older releases are
+removed by a later install once nothing runs from them.
 
 When a new release has to change how your memory is stored, it first makes a copy of it. Later MyPi
 releases also refuse a memory that a newer one changed in a way they cannot use, and say which
-release to install. `mypi memory backups` lists the copies.
+release to install. `mypi memory backups` lists the copies, and `mypi memory restore NAME` puts one back (what is
+there now is kept in a copy first).
 
 A running research run keeps its version until its background process restarts; then it moves to
 the new one. To move it at once, pause it (`mypi research pause NAME`), wait until it says paused,
@@ -61,7 +76,7 @@ then resume it (`mypi research resume NAME`). Paused time does not count against
 
 ```sh
 rm ~/.local/bin/mypi
-rm -r ~/.local/opt/mypi/mypi-0.15.2-linux-x64
+rm -r ~/.local/opt/mypi/mypi-*
 ```
 
 Your data stays where it is: notes in `~/MyPi/Personal`, research runs and logs in

@@ -57,6 +57,9 @@ change code.
 
 - **One settings table:** `packages/shared/src/settings.ts`. `mypi settings`, validation and the
   docs all read it.
+- **The background service's routes are a contract between releases.** A Pi session, a hook or a
+  research run of one release talks to the service of another while an upgrade hands over. Add
+  routes and fields; remove one only two minor versions after nothing calls it.
 - **One command registry:** `apps/mypi/src/commands/registry.ts`. Help, typo suggestions and
   `docs/user/commands.md` come from it. Run `pnpm docs:commands` after you change it.
 - **Plain language in the code too:** `pnpm check:style` checks string length and a list of banned
