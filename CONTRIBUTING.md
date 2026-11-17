@@ -87,11 +87,23 @@ See [ADR 0001](docs/adr/0001-open-client-closed-platform.md).
 A change to search or learning needs a before and after: the synthetic eval in
 `tests/memory/recall.test.ts`, and `mypi memory eval` on your own notes.
 
+## A new Pi version
+
+Pi may change the format of its session files, and MyPi reads them by byte position. Before a
+release that moves to a new `@earendil-works/pi-coding-agent`:
+
+1. Read Pi's changelog for session format changes.
+2. If the format changed, the memory migration that ships with it backs up the session folders and
+   resets `indexed_offset` and `extracted_offset`, so sessions are read again from the start.
+3. Run the Pi journey tests (`tests/e2e/pi-journey.test.ts`) and a real session with `bin/mypi-dev`.
+4. Say in the changelog which Pi version the release uses.
+
 ## Releases
 
 Tag `vX.Y.Z` on a clean tree. `pnpm release:pack` then names the archive
 `mypi-X.Y.Z-<os>-<arch>.tar.gz` and puts `install.sh` next to it. `pnpm release:verify --archive FILE`
-checks it, and `pnpm release:next` installs a local build side by side as `mypi-next`.
+checks it, and `pnpm release:next` installs a local build in a home of its own (run it as
+`.local/mypi-next`).
 
 The `<os>-<arch>` part is the machine that packs: `linux-x64`, `darwin-arm64` or `darwin-x64`
 (`scripts/release-platform.mjs`). An archive holds native modules for that machine only, so nothing

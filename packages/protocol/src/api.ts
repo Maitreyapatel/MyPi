@@ -21,6 +21,12 @@ export interface InfoResponse {
    * a client that sees a new value pulls everything again and resends what the server lost.
    */
   epoch?: string;
+  /**
+   * The MyPi client releases this server knows of (servers from 0.16 on): the newest, the oldest
+   * people should still run, and where the signed release list is. A client checks the list's
+   * signature itself; these numbers only decide whether to mention an update.
+   */
+  client?: { latest: string; minimum: string; download: string };
 }
 export interface TeamUser {
   id: string;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   mkdirSync,
@@ -24,7 +24,9 @@ const script = fileURLToPath(new URL('../../scripts/install.sh', import.meta.url
 /** This machine's platform as archive names spell it: linux-x64 where MyPi is developed. */
 const HOST = releasePlatform();
 /** The programs install.sh runs, apart from the checksum tool and `uname`. */
-const TOOLS = 'sh cut dirname basename mkdir rm tar gzip mv rmdir chmod ls tail grep'.split(' ');
+const TOOLS = 'sh cut dirname basename mkdir rm tar gzip mv rmdir chmod ls tail grep cat ps'.split(
+  ' ',
+);
 const which = (name) =>
   (process.env.PATH ?? '')
     .split(':')
@@ -34,10 +36,11 @@ const which = (name) =>
  * A PATH for another kind of computer: `uname` answers as that system does, and only the listed
  * checksum tool exists. `shasum` here is a stand-in that leaves a mark when it runs.
  */
-function machine(dir, { system, cpu, checksum = 'shasum' }) {
+function machine(dir, { system, cpu, checksum = 'shasum', without = [] }) {
   const bin = join(dir, 'machine');
   mkdirSync(bin);
-  for (const tool of TOOLS) if (which(tool)) symlinkSync(which(tool), join(bin, tool));
+  for (const tool of TOOLS)
+    if (which(tool) && !without.includes(tool)) symlinkSync(which(tool), join(bin, tool));
   const stub = (name, body) => {
     writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
     chmodSync(join(bin, name), 0o755);
@@ -57,12 +60,20 @@ function fixture({ platform = HOST, pretend } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'mypi-install-'));
   const stage = join(dir, 'stage', 'mypi', 'bin');
   mkdirSync(stage, { recursive: true });
-  writeFileSync(join(stage, 'mypi'), '#!/bin/sh\necho "mypi ran: $MYPI_COMMAND_NAME $*"\n');
-  chmodSync(join(stage, 'mypi'), 0o755);
   const archive = join(dir, `mypi-9.9.9-${platform}.tar.gz`);
-  execFileSync('tar', ['-czf', archive, '-C', join(dir, 'stage'), 'mypi']);
-  const hash = createHash('sha256').update(readFileSync(archive)).digest('hex');
-  writeFileSync(`${archive}.sha256`, `${hash}  mypi-9.9.9-${platform}.tar.gz\n`);
+  /** (Re)build the archive; `mark` changes its content, as a rebuild of the same version does. */
+  const build = (mark = '') => {
+    writeFileSync(
+      join(stage, 'mypi'),
+      `#!/bin/sh\necho "mypi ran: $MYPI_COMMAND_NAME $*"${mark}\n`,
+    );
+    chmodSync(join(stage, 'mypi'), 0o755);
+    execFileSync('tar', ['-czf', archive, '-C', join(dir, 'stage'), 'mypi']);
+    const hash = createHash('sha256').update(readFileSync(archive)).digest('hex');
+    writeFileSync(`${archive}.sha256`, `${hash}  mypi-9.9.9-${platform}.tar.gz\n`);
+    return hash;
+  };
+  const hash = build();
   const home = join(dir, 'home');
   mkdirSync(join(home, '.local', 'bin'), { recursive: true });
   const env = {
@@ -72,7 +83,18 @@ function fixture({ platform = HOST, pretend } = {}) {
   };
   const install = (...args) =>
     spawnSync('sh', [script, archive, ...args], { env, encoding: 'utf8' });
-  return { dir, home, archive, env, install, bin: (name) => join(home, '.local', 'bin', name) };
+  const opt = join(home, '.local', 'opt', 'mypi');
+  return {
+    dir,
+    home,
+    opt,
+    archive,
+    hash,
+    build,
+    env,
+    install,
+    bin: (name) => join(home, '.local', 'bin', name),
+  };
 }
 
 test('a fresh install creates mypi; installing again replaces the launcher', () => {
@@ -92,17 +114,95 @@ test('a fresh install creates mypi; installing again replaces the launcher', () 
   }
 });
 
-test('--side-by-side creates mypi-next; a mypi symlink to it is replaced, not written through', () => {
+test('--side-by-side is refused: it shared the memory and background service with mypi', () => {
   const f = fixture();
   try {
-    assert.equal(f.install('--side-by-side').status, 0);
-    assert.match(readFileSync(f.bin('mypi-next'), 'utf8'), /MYPI_COMMAND_NAME=mypi-next/);
-    symlinkSync(f.bin('mypi-next'), f.bin('mypi'));
-    assert.equal(f.install().status, 0);
-    assert.throws(() => readlinkSync(f.bin('mypi')));
-    assert.match(readFileSync(f.bin('mypi-next'), 'utf8'), /MYPI_COMMAND_NAME=mypi-next/);
+    const result = f.install('--side-by-side');
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /removed in MyPi 0\.16/);
+    assert.match(result.stderr, /pnpm release:next/);
+    assert.ok(!existsSync(f.bin('mypi-next')) && !existsSync(f.bin('mypi')));
   } finally {
     rmSync(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('a mypi symlink is replaced by the launcher, not written through', () => {
+  const f = fixture();
+  try {
+    writeFileSync(join(f.dir, 'elsewhere'), '#!/bin/sh\n');
+    symlinkSync(join(f.dir, 'elsewhere'), f.bin('mypi'));
+    assert.equal(f.install().status, 0);
+    assert.throws(() => readlinkSync(f.bin('mypi')));
+    assert.equal(readFileSync(join(f.dir, 'elsewhere'), 'utf8'), '#!/bin/sh\n');
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('the same archive again keeps its folder; a rebuild goes to a folder of its own', () => {
+  const f = fixture();
+  try {
+    assert.equal(f.install().status, 0);
+    const first = join(f.opt, `mypi-9.9.9-${HOST}`);
+    writeFileSync(join(first, 'marker'), 'still here');
+    const again = f.install();
+    assert.match(again.stdout, /already unpacked; keeping it/);
+    assert.equal(readFileSync(join(first, 'marker'), 'utf8'), 'still here');
+    // The same version rebuilt: the running folder is left as it is.
+    const hash = f.build(' # rebuilt');
+    const rebuilt = f.install();
+    assert.equal(rebuilt.status, 0, rebuilt.stderr);
+    const second = join(f.opt, `mypi-9.9.9-${HOST}-${hash.slice(0, 8)}`);
+    assert.ok(existsSync(second));
+    assert.equal(readFileSync(join(first, 'marker'), 'utf8'), 'still here');
+    assert.match(readFileSync(f.bin('mypi'), 'utf8'), new RegExp(`${second}/bin/mypi`));
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('a release that a running program uses is kept, and nothing is removed without ps', () => {
+  const f = fixture();
+  const sessions = [];
+  try {
+    const names = [1, 2, 3, 4, 5].map((n) => `mypi-1.${n}.0-${HOST}`);
+    for (const [i, name] of names.entries()) {
+      mkdirSync(join(f.opt, name, 'bin'), { recursive: true });
+      const at = new Date(Date.UTC(2026, 0, 1 + i));
+      utimesSync(join(f.opt, name), at, at);
+    }
+    // A Pi session started from 1.2.0 is still open.
+    const session = spawn(
+      process.execPath,
+      ['-e', 'setTimeout(() => {}, 60000)', join(f.opt, names[1], 'bin', 'mypi')],
+      { stdio: 'ignore' },
+    );
+    sessions.push(session);
+    const result = f.install();
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(existsSync(join(f.opt, names[1])), 'the release in use stays');
+    assert.ok(!existsSync(join(f.opt, names[0])) && !existsSync(join(f.opt, names[2])));
+  } finally {
+    for (const s of sessions) s.kill();
+    rmSync(f.dir, { recursive: true, force: true });
+  }
+  const g = fixture({ pretend: { system: 'Linux', cpu: 'x86_64', without: ['ps'] } });
+  try {
+    for (const [i, name] of ['a', 'b', 'c', 'd'].map((n) => `mypi-0.${n}-${HOST}`).entries()) {
+      mkdirSync(join(g.opt, name), { recursive: true });
+      utimesSync(
+        join(g.opt, name),
+        new Date(Date.UTC(2026, 0, 1 + i)),
+        new Date(Date.UTC(2026, 0, 1 + i)),
+      );
+    }
+    const result = g.install();
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Kept the older MyPi releases: ps could not list/);
+    assert.equal(readdirSync(g.opt).length, 5);
+  } finally {
+    rmSync(g.dir, { recursive: true, force: true });
   }
 });
 

@@ -105,6 +105,7 @@ const STATE: Record<string, string> = {
   ok: 'in sync',
   offline: "can't reach the server; changes wait",
   'signed-out': 'signed out — run mypi team login',
+  'update-required': 'the server needs a newer MyPi — run mypi upgrade',
   error: 'sync problem',
 };
 

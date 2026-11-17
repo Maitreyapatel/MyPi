@@ -1,7 +1,16 @@
 import { helpText, requireKnown, unknown } from './registry.js';
 import { settingsCommand } from './basics.js';
-import { join } from 'node:path';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import {
   buildGolden,
   evaluate,
@@ -18,13 +27,16 @@ import {
 import {
   agentNote,
   ago,
+  copyDatabase,
   estimateTokens,
+  ipc,
   UserError,
   type JournalEntry,
   type MemoryItem,
 } from '@mypi/shared';
 import type { Contexts, ResolvedContext } from '../context.js';
-import { call } from '../daemon/client.js';
+import { call, ensureDaemon, stopDaemon } from '../daemon/client.js';
+import { waitForLock } from '../daemon/lock.js';
 import { contextLlm } from '../models.js';
 import {
   confirm,
@@ -330,6 +342,79 @@ export async function memoryCommand(contexts: Contexts, args: string[]) {
         () => `Undid ${result.changes} change${result.changes === 1 ? '' : 's'} (${result.batch}).`,
       );
     }
+    case 'restore': {
+      const name = flags.positionals[0];
+      if (!name)
+        throw new UserError(
+          `Usage: ${COMMAND} memory restore NAME`,
+          `\`${COMMAND} memory backups\` lists the copies.`,
+        );
+      const folder = join(context.dirs.state, 'backups');
+      const copy = existsSync(name) ? resolve(name) : join(folder, name);
+      if (!existsSync(copy))
+        throw new UserError(`No copy named ${name}.`, `\`${COMMAND} memory backups\` lists them.`);
+      const check = new DatabaseSync(copy, { readOnly: true });
+      try {
+        const ok = (check.prepare('PRAGMA integrity_check').get() as { integrity_check: string })
+          .integrity_check;
+        if (ok !== 'ok') throw new UserError(`${copy} is damaged (${ok}).`);
+      } finally {
+        check.close();
+      }
+      // Research coordinators write to the memory directly; the file must not change under them.
+      const runs = await ipc<{ tasks: { name: string; state: string }[] }>(
+        context.dirs.socket,
+        '/research/list',
+        {},
+        { timeout: 1500 },
+      ).catch(() => null);
+      const busy = (runs?.tasks ?? []).filter((t) => ['running', 'created'].includes(t.state));
+      if (busy.length)
+        throw new UserError(
+          `Research is running: ${busy.map((t) => t.name).join(', ')}.`,
+          `Pause it first (\`${COMMAND} research pause NAME\`), then restore.`,
+        );
+      if (
+        !(await confirm(
+          `Put the copy ${basename(copy)} back? Notes and changes made after it are set aside (kept in a copy).`,
+          flags.values.has('yes'),
+        ))
+      )
+        return out('Nothing changed.');
+      await stopDaemon(context);
+      // Hold the memory's lock meanwhile: nothing (hooks, sessions) can start a service on it.
+      const lock = await waitForLock(join(context.dirs.state, 'daemon.lock'), 20_000);
+      if (!lock)
+        throw new UserError(
+          'The background service did not stop. Nothing changed.',
+          `Try again, or \`${COMMAND} daemon stop\` first.`,
+        );
+      const file = join(context.vault, 'mypi.sqlite');
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      let aside: string | null = null;
+      try {
+        mkdirSync(folder, { recursive: true, mode: 0o700 });
+        if (existsSync(file)) {
+          const current = new DatabaseSync(file);
+          try {
+            aside = copyDatabase(current, join(folder, `mypi-before-restore-${stamp}.sqlite`));
+          } finally {
+            current.close();
+          }
+        }
+        // The old journal must never meet the restored file.
+        for (const extra of ['-wal', '-shm']) rmSync(`${file}${extra}`, { force: true });
+        const tmp = `${file}.${process.pid}.restore.tmp`;
+        copyFileSync(copy, tmp);
+        renameSync(tmp, file);
+      } finally {
+        lock.release();
+      }
+      await ensureDaemon(context);
+      return out(
+        `Restored ${basename(copy)}.${aside ? ` What was there before is kept as ${basename(aside)}.` : ''}`,
+      );
+    }
     case 'backups': {
       // Daily copies and the copies taken before each upgrade changed the memory.
       const folder = join(context.dirs.state, 'backups');
@@ -341,7 +426,11 @@ export async function memoryCommand(contexts: Contexts, args: string[]) {
               return {
                 name,
                 path: join(folder, name),
-                kind: name.startsWith('mypi-before-v') ? 'before an upgrade' : 'daily',
+                kind: name.startsWith('mypi-before-restore-')
+                  ? 'before a restore'
+                  : name.startsWith('mypi-before-v')
+                    ? 'before an upgrade'
+                    : 'daily',
                 bytes: stats.size,
                 at: stats.mtimeMs,
               };

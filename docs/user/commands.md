@@ -6,13 +6,14 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 
 ## Start
 
-| Command                  | What it does                                                                                                                       |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `mypi [PROMPT]`          | Start Pi with memory; every Pi option works                                                                                        |
-| `mypi status`            | What MyPi knows and is doing, and what to do next                                                                                  |
-| `mypi doctor`            | Check the install and show how to fix problems                                                                                     |
-| `mypi ui`                | Open the browser view (Home, Memories, Research, Team, Help, Ask MyPi)<br>`--print` print the address instead of opening a browser |
-| `mypi help [all\|GROUP]` | This help; help all lists every command                                                                                            |
+| Command                  | What it does                                                                                                                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mypi [PROMPT]`          | Start Pi with memory; every Pi option works                                                                                                                                                                                          |
+| `mypi status`            | What MyPi knows and is doing, and what to do next                                                                                                                                                                                    |
+| `mypi doctor`            | Check the install and show how to fix problems                                                                                                                                                                                       |
+| `mypi upgrade`           | Install the newest MyPi (its signature and files are checked first)<br>`--check` only say whether a newer mypi is out, and what changed<br>`--now` install without asking<br>`--from URL` read the release list from another address |
+| `mypi ui`                | Open the browser view (Home, Memories, Research, Team, Help, Ask MyPi)<br>`--print` print the address instead of opening a browser                                                                                                   |
+| `mypi help [all\|GROUP]` | This help; help all lists every command                                                                                                                                                                                              |
 
 ## Other agents
 
@@ -40,7 +41,8 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 | `mypi memory unpin N`        | Recall it only when relevant again                                                                                                                                                                           |
 | `mypi memory undo [ID]`      | Undo the last change, or the change with this id from memory journal                                                                                                                                         |
 | `mypi memory journal`        | Recent changes, including automatic ones                                                                                                                                                                     |
-| `mypi memory backups`        | Copies of this memory: daily, and before each upgrade that changed it<br>`--limit N` how many changes to show                                                                                                |
+| `mypi memory backups`        | Copies of this memory: daily, and before each upgrade that changed it                                                                                                                                        |
+| `mypi memory restore NAME`   | Put a copy back (what is there now is kept in a copy first)<br>`--yes` do not ask<br>`--limit N` how many changes to show                                                                                    |
 | `mypi memory pause`          | Stop learning new notes (recall keeps working)                                                                                                                                                               |
 | `mypi memory resume`         | Start learning again                                                                                                                                                                                         |
 | `mypi memory learn`          | Learn from the latest session now<br>`--session ID` learn from a specific session                                                                                                                            |
@@ -129,7 +131,7 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 | `mypi context [list]`   | Your memories (most people have one)                                                                                                                                                                                                                                                                                                                  |
 | `mypi context use NAME` | Switch to another memory (or add --context NAME to any command)                                                                                                                                                                                                                                                                                       |
 | `mypi daemon stop`      | Stop the background service (it starts again when needed)                                                                                                                                                                                                                                                                                             |
-| `mypi daemon restart`   | Restart the background service                                                                                                                                                                                                                                                                                                                        |
+| `mypi daemon restart`   | Restart the background service (waits while it is busy)<br>`--force` restart it even while it is busy                                                                                                                                                                                                                                                 |
 
 ## Inside Pi
 

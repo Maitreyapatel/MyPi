@@ -1,7 +1,7 @@
 import { getMeta, setMeta, type Memory } from '@mypi/memory';
 import { UserError, type DaemonEvent, type MemoryItem, type TeamProjectInfo } from '@mypi/shared';
 import { TeamError } from './api.js';
-import { cloudRoutes, moveToTeam } from './cloud.js';
+import { cloudRoutes, moveToTeam, upgradeNotice } from './cloud.js';
 import { shareCheck } from './guard.js';
 import { TeamSync } from './sync.js';
 import { teamResearch } from './runs.js';
@@ -25,6 +25,8 @@ export interface TeamHost {
   emit: (event: string, data: Record<string, unknown>) => void;
   addAlive: (check: () => boolean) => void;
   on: (listener: (event: DaemonEvent) => void) => void;
+  /** Run `start` once this daemon leads the memory (absent: at once). */
+  lead?: (start: () => void) => void;
 }
 const id = (b: Record<string, unknown>) => {
   const value = Number(String(b.id ?? '').replace(/^m:/, ''));
@@ -50,7 +52,9 @@ export async function teamPlugin(host: TeamHost) {
   });
   // Stay up while notes wait to be shared, so closing Pi doesn't strand them.
   host.addAlive(() => sync.state === 'ok' && sync.pending().count > 0);
-  await sync.start().catch((error: unknown) => host.log(`team: ${String(error)}`));
+  const begin = () => sync.start().catch((error: unknown) => host.log(`team: ${String(error)}`));
+  if (host.lead) host.lead(() => void begin());
+  else await begin();
   const api = () => {
     if (!sync.api)
       throw new UserError(
@@ -99,6 +103,7 @@ export async function teamPlugin(host: TeamHost) {
     const team = sync.teamOf(memory.project(folder).id);
     if (!team) return undefined;
     const label = team.personal ? 'synced' : `team ${String(team.name)}`;
+    if (sync.state === 'update-required') return `${label} (needs a newer MyPi: mypi upgrade)`;
     if (sync.state !== 'ok') return `${label} (${sync.state})`;
     const { n, due } = memory.db
       .prepare('SELECT COUNT(*) AS n, MIN(due) AS due FROM team_outbox WHERE team = ?')
@@ -106,13 +111,22 @@ export async function teamPlugin(host: TeamHost) {
     const minutes = due ? Math.ceil((due - Date.now()) / 60_000) : 0;
     return `${label}${n ? ` · ${n} to ${team.personal ? 'sync' : 'share'}${minutes > 1 ? ` in ${minutes} min` : ''}` : ''}`;
   };
+  /** "MyPi 0.16.1 is available", at most once a day, at the start of a session. */
+  const notice = () => {
+    const newer = sync.newerRelease();
+    const today = new Date().toISOString().slice(0, 10);
+    if (!newer || getMeta<string>(memory.db, 'upgrade.notice') === today) return undefined;
+    setMeta(memory.db, 'upgrade.notice', today);
+    return upgradeNotice(newer);
+  };
   for (const path of ['/session/start', '/recall']) {
     const inner = routes.get(path);
     if (inner)
       routes.set(path, async (b) => {
         const reply = (await inner(b)) as Record<string, unknown>;
         const team = line(b.cwd);
-        return team ? { ...reply, team } : reply;
+        const told = path === '/session/start' ? notice() : undefined;
+        return { ...reply, ...(team ? { team } : {}), ...(told ? { notice: told } : {}) };
       });
   }
   routes.set('/team/status', () => sync.status());

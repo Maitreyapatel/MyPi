@@ -12,6 +12,10 @@ const TABLE = `
 * [PROMPT]                      Start Pi with memory; every Pi option works
 * status                        What MyPi knows and is doing, and what to do next
 * doctor                        Check the install and show how to fix problems
+* upgrade                       Install the newest MyPi (its signature and files are checked first)
+    --check                     Only say whether a newer MyPi is out, and what changed
+    --now                       Install without asking
+    --from URL                  Read the release list from another address
 * ui                            Open the browser view (Home, Memories, Research, Team, Help, Ask MyPi)
     --print                     Print the address instead of opening a browser
 * help [all|GROUP]              This help; help all lists every command
@@ -49,6 +53,8 @@ const TABLE = `
   memory undo [ID]              Undo the last change, or the change with this id from memory journal
   memory journal                Recent changes, including automatic ones
   memory backups                Copies of this memory: daily, and before each upgrade that changed it
+  memory restore NAME           Put a copy back (what is there now is kept in a copy first)
+    --yes                       Do not ask
     --limit N                   How many changes to show
   memory pause                  Stop learning new notes (recall keeps working)
   memory resume                 Start learning again
@@ -158,7 +164,8 @@ const TABLE = `
   context [list]                Your memories (most people have one)
   context use NAME              Switch to another memory (or add --context NAME to any command)
   daemon stop                   Stop the background service (it starts again when needed)
-  daemon restart                Restart the background service
+  daemon restart                Restart the background service (waits while it is busy)
+    --force                     Restart it even while it is busy
 - daemon run                    Internal: the background service
 # Inside Pi
 / /memory                       What was recalled for your last message, and fixes

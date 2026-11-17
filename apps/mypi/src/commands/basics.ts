@@ -142,10 +142,14 @@ export interface CloudLineStatus {
   name: string | null;
   user: { name: string } | null;
   state: string;
+  newer?: { latest: string; minimum: string; behind: boolean } | null;
 }
-/** The doctor's line about the server this memory syncs with (never a failure: local works). */
+/**
+ * The doctor's line about the server this memory syncs with. Never a failure (local works),
+ * except when the server needs a newer MyPi: nothing syncs until an upgrade.
+ */
 export function cloudLine(status: CloudLineStatus | null): {
-  state: 'ok' | 'optional';
+  state: 'ok' | 'optional' | 'bad';
   text: string;
   fix: string;
 } {
@@ -161,6 +165,13 @@ export function cloudLine(status: CloudLineStatus | null): {
       state: 'ok',
       text: `${where}, signed in as ${status.user?.name ?? 'you'} · dashboard ${status.server}/app`,
       fix: '',
+    };
+  // Turned away as too old: the one thing that fixes it is an upgrade.
+  if (status.state === 'update-required')
+    return {
+      state: 'bad',
+      text: `${where}: this server needs a newer MyPi`,
+      fix: `Run \`${COMMAND} upgrade\`. Your changes wait on this computer until then.`,
     };
   return {
     state: 'optional',
@@ -244,7 +255,13 @@ export async function doctor(contexts: Contexts) {
       const cloud = cloudLine(
         await ipc<CloudLineStatus>(socket, '/cloud/status', {}).catch(() => null),
       );
-      line(cloud.state, cloud.text, cloud.fix);
+      const status = await ipc<CloudLineStatus>(socket, '/cloud/status', {}).catch(() => null);
+      healthy = line(cloud.state, cloud.text, cloud.fix) && healthy;
+      // A newer MyPi is out: informational, nothing is broken.
+      if (status?.newer) {
+        const { upgradeNotice } = await import('@mypi/team');
+        line('optional', upgradeNotice(status.newer, COMMAND));
+      }
     } catch (error) {
       healthy = line('bad', 'Background service', (error as Error).message);
     }

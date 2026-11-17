@@ -58,6 +58,7 @@ test('the summary is written once a day after the chosen hour, and announced', a
   const events: { type: string; text?: string }[] = [];
   const routes = new Map<string, (b: Record<string, unknown>) => unknown>();
   const d = {
+    lead: (start: () => void) => start(),
     memory: { db, settings: () => ({ summaryHour: 8 }), embedder: undefined },
     context: { dirs: { agent: join(dir.path, 'no-pi') } },
     llm: async () => null,

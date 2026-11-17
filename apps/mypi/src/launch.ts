@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { UserError } from '@mypi/shared';
 import type { ResolvedContext } from './context.js';
+import { installedLauncher } from './daemon/client.js';
 import { modelDefaultArgs, readSettings } from './models.js';
 import { piEnv, runPi } from './pi.js';
 import { COMMAND } from './version.js';
@@ -79,6 +80,8 @@ export async function launchPi(
     PI_CODING_AGENT_DIR: context.dirs.agent,
     MYPI_SOCKET: socket,
     MYPI_CONTEXT: context.id,
+    // The extension starts the background service through it when it stays away.
+    MYPI_LAUNCHER: installedLauncher() ?? '',
     ...extraEnv,
   };
   // Only in the terminal UI: print, JSON and RPC modes need a clean stdout.

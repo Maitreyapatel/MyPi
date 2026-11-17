@@ -1,8 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { newBatch, transaction, type Memory, type Row } from '@mypi/memory';
 import {
+  compareVersions,
+  type InfoResponse,
   errorMessage,
+  getMeta,
   localProjectId,
+  setMeta,
   type MemoryItem,
   type MeResponse,
   type PushOp,
@@ -29,7 +33,9 @@ export interface SyncOptions {
   log: (line: string) => void;
   emit: (event: string, data: unknown) => void;
 }
-export type SyncState = 'off' | 'ok' | 'offline' | 'signed-out' | 'error';
+export type SyncState = 'off' | 'ok' | 'offline' | 'signed-out' | 'update-required' | 'error';
+/** What a person sees when the server turns this MyPi away as too old (HTTP 426). */
+export const UPDATE_REQUIRED_TEXT = 'This server needs a newer MyPi: run `mypi upgrade`.';
 const opId = () => randomBytes(12).toString('base64url');
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const NOTE_FIELDS = ['text', 'type', 'status', 'supersededBy', 'source', 'learned'];
@@ -43,6 +49,8 @@ export class TeamSync {
   private timer: NodeJS.Timeout | undefined;
   private abort: AbortController | null = null;
   private lastPull = 0;
+  /** When a sync was last tried while the server wanted a newer MyPi (then: once an hour). */
+  private turnedAway = 0;
   private pulling: Promise<void> | null = null;
   private pushing: Promise<void> | null = null;
   /** Your workspaces on the server: a private one (servers that have them) and your teams. */
@@ -94,8 +102,36 @@ export class TeamSync {
     this.stop();
     await this.start();
   }
+  /** The client releases the server knows of (servers from 0.16 on), read once a day. */
+  release: NonNullable<InfoResponse['client']> | null = null;
+  private releaseAt = 0;
+  /** Ask the server which MyPi is newest. Quietly does nothing when it cannot answer. */
+  async checkRelease() {
+    if (!this.api || !this.link || Date.now() - this.releaseAt < 86_400_000) return;
+    this.releaseAt = Date.now();
+    const info = await this.api.get<InfoResponse>('info').catch(() => null);
+    this.release = info?.client ?? null;
+    setMeta(this.db, `team.client:${this.link.server}`, this.release);
+  }
+  /** Whether a newer MyPi than this one is out, by the server's list (null: no news). */
+  newerRelease(): { latest: string; minimum: string; behind: boolean; download: string } | null {
+    const mine = /^mypi\/(\d+\.\d+\.\d+)/.exec(TeamApi.client)?.[1];
+    const release =
+      this.release ??
+      (this.link
+        ? (getMeta<InfoResponse['client']>(this.db, `team.client:${this.link.server}`) ?? null)
+        : null);
+    if (!mine || !release || compareVersions(release.latest, mine) <= 0) return null;
+    return {
+      latest: release.latest,
+      minimum: release.minimum,
+      behind: compareVersions(mine, release.minimum) < 0,
+      download: release.download,
+    };
+  }
   /** Refresh projects, pull, push. */
   async sync() {
+    void this.checkRelease();
     await this.guard(async () => {
       await this.refresh();
       await this.pull();
@@ -119,6 +155,7 @@ export class TeamSync {
       projects: this.projects(),
       workspaces: this.workspaces,
       pending: this.pending(),
+      newer: this.newerRelease(),
     };
   }
   projects() {
@@ -150,13 +187,21 @@ export class TeamSync {
     } catch (error) {
       if (error instanceof TeamError && error.status === 401) this.state = 'signed-out';
       else if (error instanceof TeamError && error.status === 0) this.state = 'offline';
-      else this.state = 'error';
+      else if (error instanceof TeamError && error.status === 426) {
+        // Nothing is lost: the outbox keeps every change until this MyPi is upgraded.
+        this.state = 'update-required';
+        this.turnedAway = Date.now();
+        this.error = UPDATE_REQUIRED_TEXT;
+        throw error;
+      } else this.state = 'error';
       this.error = errorMessage(error);
       throw error;
     }
   }
   private async tick() {
     if (!this.api) return;
+    // Turned away as too old: ask again once an hour (an upgrade restarts this anyway).
+    if (this.state === 'update-required' && Date.now() - this.turnedAway < 3_600_000) return;
     const { count, next } = this.pending();
     if (count && next !== null && next <= Date.now())
       await this.push().catch((error: unknown) =>
@@ -514,6 +559,8 @@ export class TeamSync {
   async pull() {
     if (this.pulling) return this.pulling;
     this.pulling = (async () => {
+      let restarted = false;
+      let complete = false;
       for (let page = 0; page < 50; page++) {
         const since = this.projects()
           .map(
@@ -528,7 +575,14 @@ export class TeamSync {
           removed: string[];
           users: Record<string, string>;
           projects: TeamProjectInfo[];
+          epoch?: string;
         }>(`pull?since=${encodeURIComponent(since)}`);
+        // The server's data came back from a copy: start again from the beginning.
+        if (page === 0 && !restarted && this.newEpoch(result.epoch)) {
+          restarted = true;
+          page = -1;
+          continue;
+        }
         let notes = 0;
         transaction(this.db, () => {
           this.upsertUsers(result.users);
@@ -543,11 +597,70 @@ export class TeamSync {
         });
         if (notes) this.options.emit('memory.changed', { op: 'team', count: notes });
         if (result.records.length) this.options.emit('team.changed', {});
-        if (!result.more) break;
+        if (!result.more) {
+          complete = true;
+          break;
+        }
       }
       this.lastPull = Date.now();
+      if (complete) this.resendAfterRestore();
     })().finally(() => (this.pulling = null));
     return this.pulling;
+  }
+  /**
+   * Whether the server's data epoch changed since the last pull: the server was restored from a
+   * copy. Then everything is pulled again (cursors back to 0), and what this computer knew of the
+   * server's records counts for nothing until the server sends it again (versions back to 0).
+   */
+  private newEpoch(epoch: string | undefined): boolean {
+    if (!epoch || !this.link) return false;
+    const server = this.link.server;
+    const seen = getMeta<string>(this.db, `team.epoch:${server}`);
+    if (seen === epoch) return false;
+    transaction(this.db, () => {
+      setMeta(this.db, `team.epoch:${server}`, epoch);
+      if (!seen) return;
+      this.db.exec('UPDATE team_projects SET cursor = 0');
+      this.db.exec('UPDATE team_records SET version = 0');
+      setMeta(this.db, `team.resend:${server}`, true);
+    });
+    if (seen)
+      this.options.log('team: the server was restored from a copy; pulling everything again');
+    return !!seen;
+  }
+  /**
+   * After a restore and a full pull: send again what is yours and the server no longer has, or
+   * has in an older form. Each op is compared with what the server sent, so only what differs goes.
+   */
+  private resendAfterRestore() {
+    if (!this.link) return;
+    const key = `team.resend:${this.link.server}`;
+    if (!getMeta<boolean>(this.db, key)) return;
+    let count = 0;
+    transaction(this.db, () => {
+      const notes = this.db
+        .prepare(
+          "SELECT uid, project FROM items WHERE uid IS NOT NULL AND author IS NULL AND share = 'shared'",
+        )
+        .all() as Row[];
+      for (const row of notes) {
+        const team = this.teamOf(row.project == null ? null : String(row.project));
+        if (!team) continue;
+        this.queue('note', String(row.uid), String(team.id), 0);
+        count++;
+      }
+      const mine = this.db
+        .prepare(
+          "SELECT kind, uid, team FROM team_records WHERE kind != 'note' AND author = ? AND deleted = 0 AND version = 0",
+        )
+        .all(this.me) as Row[];
+      for (const row of mine) {
+        this.queue(String(row.kind), String(row.uid), String(row.team), 0);
+        count++;
+      }
+      setMeta(this.db, key, false);
+    });
+    this.options.log(`team: checking ${count} of your records against the restored server`);
   }
   /** @internal */
   saveRecord(r: TeamRecord) {

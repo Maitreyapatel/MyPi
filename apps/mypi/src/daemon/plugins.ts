@@ -27,6 +27,7 @@ registerDaemonPlugin(async (d) => {
     emit: (event, data) => d.events.emit(event, data),
     addAlive: d.addAlive,
     on: (listener) => void d.events.on(listener),
+    lead: d.lead,
   });
 });
 registerDaemonPlugin((d) => {

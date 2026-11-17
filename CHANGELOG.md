@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.16.0
+
+Updates that never lose data and barely pause, on your computer too.
+
+- **`mypi upgrade`** installs the newest MyPi. It checks the release list's signature against the
+  MyPi release key built into MyPi, copies each memory, downloads the release, checks both files,
+  installs it and hands each background service over. `--check` only says what is out.
+- **You hear about new releases** from the server you already use: `mypi doctor`, `mypi cloud`
+  and the first Pi session of the day say so, and say when this MyPi is older than the oldest the
+  server keeps supporting.
+- **One background service per memory, handed over without a gap.** A new one gets ready beside
+  the old one and takes its place in one step; the old one finishes its requests first. Tested:
+  restarts under steady requests, every request answered. Background services also move to a
+  newly installed release by themselves once idle.
+- **Pi sessions follow along:** the event stream reconnects after a hand-over (sessions started
+  with 0.16 or newer).
+- **The installer never removes or changes a release a running program uses,** and installing
+  the same archive again keeps its folder.
+- **"This server needs a newer MyPi"** now says so in the Pi status line, `mypi cloud` and doctor,
+  keeps your changes, and asks the server again once an hour.
+- **After a server restore,** MyPi pulls everything again and sends what the server lost.
+- **`mypi memory restore NAME`** puts a copy back; what was there is kept in a copy first.
+- **`mypi daemon restart`** waits while the service is busy; `--force` restarts it anyway.
+- Deleted: `install.sh --side-by-side` (it shared your memory and background service with
+  `mypi`). Developers: `pnpm release:next` now installs into a home of its own.
+- Fixed: `mypi daemon run --context ID` read later flags as the memory's name.
+- Pi stays at 1.3.0.
+
 ## 0.15.2
 
 - **Your memory never goes backwards silently.**

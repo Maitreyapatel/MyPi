@@ -87,7 +87,8 @@ Invite people from the dashboard, under the team. More in [Teams](team.md).
 
 ## If something is wrong
 
-- **"This server needs a newer MyPi":** update MyPi, then sign in again.
+- **"This server needs a newer MyPi":** run `mypi upgrade`. Your changes wait on this computer
+  and go out after it.
 - **Nothing syncs:** `mypi cloud` shows the state. "Signed out" means `mypi login` again; "offline"
   fixes itself when the network is back.
 - **Changes from teammates take a minute:** normally they arrive at once. Some proxies hold the
