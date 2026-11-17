@@ -32,7 +32,7 @@ bin/mypi-dev doctor      # run the CLI from the sources, no build needed
 
 Every sentence a user reads is short and plain: at most 25 words, saying what happened and what to
 do next. `pnpm check:style` checks the strings in the code for length and for a list of stiff
-words, and the user docs for the same words. It also keeps source files under 600 non-blank lines.
+words, and the user docs for the same words.
 Write docs the same way.
 
 ## Where things live

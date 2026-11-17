@@ -44,7 +44,6 @@ change code.
   docs all read it.
 - **One command registry:** `apps/mypi/src/commands/registry.ts`. Help, typo suggestions and
   `docs/user/commands.md` come from it. Run `pnpm docs:commands` after you change it.
-- **The 600-line cap:** split a source file by concern before it passes 600 non-blank lines.
 - **Plain language in the code too:** `pnpm check:style` checks string length and a list of banned
   words (bounded, custody, fenced, receipt, inert, authoritative, admission, "does not imply",
   "not proof", "no … claim").
