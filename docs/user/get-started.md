@@ -6,11 +6,12 @@ its own.
 
 ## 1. Before you start
 
-- **Linux x64** with **git**. macOS is experimental; see [install](install.md#from-source).
+- **Linux x64** with **git**. macOS is experimental and untested on real hardware; see
+  [install](install.md#macos-experimental).
 - **Node 24.22 or newer.** Check with `node --version`. If you need it: `nvm install 24` (with
   [nvm](https://github.com/nvm-sh/nvm)) or the Linux download from [nodejs.org](https://nodejs.org),
   which also includes npm.
-- **Optional:** bubblewrap, so experiments run in a sandbox: `sudo apt install bubblewrap`.
+- **Optional, on Linux:** bubblewrap, so experiments run in a sandbox: `sudo apt install bubblewrap`.
 - **A model login:** a ChatGPT subscription, or an API key for another provider.
 
 ## 2. Install

@@ -31,14 +31,19 @@ export function runPi(args: string[], env: NodeJS.ProcessEnv): Promise<number> {
     });
   });
 }
+/** Under MyPi, the bundled Pi never checks for its own updates or reports usage. */
+const PI_QUIET = { PI_SKIP_VERSION_CHECK: '1', PI_TELEMETRY: '0' } as const;
+/**
+ * Set those defaults in `env` itself, keeping any value the person set. The background service
+ * calls this at startup, because it runs Pi sessions inside its own process.
+ */
+export function quietPi(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  for (const [key, value] of Object.entries(PI_QUIET)) env[key] ??= value;
+  return env;
+}
 /** Environment for Pi: the shared folder; the bundled Pi never updates itself or reports usage. */
 export function piEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return {
-    ...base,
-    PI_CODING_AGENT_DIR: piAgentDir(base),
-    PI_SKIP_VERSION_CHECK: base.PI_SKIP_VERSION_CHECK ?? '1',
-    PI_TELEMETRY: base.PI_TELEMETRY ?? '0',
-  };
+  return quietPi({ ...base, PI_CODING_AGENT_DIR: piAgentDir(base) });
 }
 /**
  * `mypi update` updates packages, never Pi itself: Pi is bundled with MyPi. Returns the Pi

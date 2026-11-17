@@ -15,7 +15,7 @@ export interface NotifySettings {
   notifySummary?: boolean;
   notifyTeam?: boolean;
 }
-interface Message {
+export interface Message {
   title: string;
   body: string;
   detail: string;
@@ -77,9 +77,36 @@ export function messageFor(event: DaemonEvent, settings: NotifySettings): Messag
     };
   return null;
 }
-const desktopAvailable = () =>
-  Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY) &&
-  ['/usr/bin/notify-send', '/bin/notify-send'].some((p) => existsSync(p));
+// AppleScript for a macOS alert. The title and text arrive as arguments of `on run`, so nothing
+// from a message is ever part of the script itself.
+const OSASCRIPT = [
+  'on run argv',
+  'display notification (item 2 of argv) with title (item 1 of argv)',
+  'end run',
+];
+/**
+ * The command that shows a desktop alert on this platform, or null when there is no desktop:
+ * `osascript` on macOS, `notify-send` elsewhere when a display is present.
+ */
+export function desktopCommand(
+  message: Pick<Message, 'title' | 'body' | 'priority'>,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (path: string) => boolean = existsSync,
+): { command: string; args: string[] } | null {
+  if (platform === 'darwin') {
+    const command = '/usr/bin/osascript';
+    if (!exists(command)) return null;
+    return { command, args: [...OSASCRIPT.flatMap((l) => ['-e', l]), message.title, message.body] };
+  }
+  if (!(env.DISPLAY || env.WAYLAND_DISPLAY)) return null;
+  if (!['/usr/bin/notify-send', '/bin/notify-send'].some((p) => exists(p))) return null;
+  const urgency = message.priority === 'high' ? 'critical' : 'normal';
+  return {
+    command: 'notify-send',
+    args: ['-a', 'MyPi', '-u', urgency, message.title, message.body],
+  };
+}
 async function ntfy(settings: NotifySettings, message: Message) {
   const server = (settings.ntfyServer || 'https://ntfy.sh').replace(/\/+$/, '');
   const url = `${server}/${encodeURIComponent(settings.ntfyTopic!)}`;
@@ -105,22 +132,9 @@ export function notifier(d: DaemonContext) {
   const send = async (message: Message, force = false) => {
     const s = settings();
     const sent: string[] = [];
-    if ((s.notifyDesktop ?? true) && desktopAvailable()) {
-      spawn(
-        'notify-send',
-        [
-          '-a',
-          'MyPi',
-          '-u',
-          message.priority === 'high' ? 'critical' : 'normal',
-          message.title,
-          message.body,
-        ],
-        {
-          stdio: 'ignore',
-          detached: true,
-        },
-      )
+    const desktop = (s.notifyDesktop ?? true) ? desktopCommand(message) : null;
+    if (desktop) {
+      spawn(desktop.command, desktop.args, { stdio: 'ignore', detached: true })
         .on('error', () => {})
         .unref();
       sent.push('desktop');

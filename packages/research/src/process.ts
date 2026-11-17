@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 export interface RunResult {
   code: number;
@@ -25,16 +25,35 @@ const keepTail = (parts: Buffer[], max: number) => {
     : all.toString('utf8');
 };
 let groupFile: string | null = null;
+let startOf: (pid: number) => string = processStartTime;
 const groups = new Map<number, string>();
-/** Process start time from /proc, so a recycled pid is never mistaken for ours. */
-const startTime = (pid: number) => {
+/** Start time from `ps`, as one word, for systems without /proc (macOS). */
+const psStartTime = (pid: number) => {
   try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? '';
+    const started = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'C' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 5000,
+    }).trim();
+    return started ? `ps:${started.replace(/\s+/g, '_')}` : '';
   } catch {
     return '';
   }
 };
+/**
+ * When a process started, so a recycled pid is never mistaken for ours. Read from /proc where it
+ * exists (Linux), else asked of `ps` (macOS). Empty when the process is gone.
+ */
+export function processStartTime(pid: number, proc = '/proc'): string {
+  if (!existsSync(`${proc}/self/stat`)) return psStartTime(pid);
+  try {
+    const stat = readFileSync(`${proc}/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? '';
+  } catch {
+    return '';
+  }
+}
 const saveGroups = () => {
   if (!groupFile) return;
   try {
@@ -49,12 +68,16 @@ const saveGroups = () => {
  * Record every process group this process starts in `file`, so a restarted coordinator can kill
  * leftovers from a crashed one. Kills the groups listed by the previous owner first.
  */
-export function trackProcessGroups(file: string) {
+export function trackProcessGroups(
+  file: string,
+  startTime: (pid: number) => string = processStartTime,
+) {
+  startOf = startTime;
   try {
     for (const line of readFileSync(file, 'utf8').split('\n')) {
       const [id, started] = line.split(' ');
       const pid = Number(id);
-      if (pid > 1 && started && startTime(pid) === started)
+      if (pid > 1 && started && startOf(pid) === started)
         try {
           process.kill(-pid, 'SIGKILL');
         } catch {
@@ -84,7 +107,7 @@ export function run(command: string, args: string[], options: RunOptions = {}): 
       detached: true,
     });
     if (child.pid && groupFile) {
-      groups.set(child.pid, startTime(child.pid));
+      groups.set(child.pid, startOf(child.pid));
       saveGroups();
     }
     const out: Buffer[] = [];

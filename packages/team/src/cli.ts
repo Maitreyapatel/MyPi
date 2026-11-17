@@ -16,6 +16,7 @@ import {
   readLink,
   removeLink,
   saveToken,
+  tokenPlace,
   writeLink,
   type TeamLink,
 } from './credentials.js';
@@ -69,9 +70,7 @@ async function signedIn(cli: Cli, server: string, result: SignedIn) {
   await cli.call('/team/reload', {}, 60_000).catch(() => {});
   const me = await new TeamApi(server, result.token).get<Me>('me');
   cli.out(`Signed in to ${result.team} as ${result.user.name} (${result.user.email}).`);
-  cli.out(
-    `Your sign-in is kept in ${where === 'keyring' ? 'the desktop keyring' : 'a private file'}.`,
-  );
+  cli.out(`Your sign-in is kept in ${tokenPlace(where)}.`);
   const shared = me.projects.filter((p) => !p.personal);
   projectsLine(cli, shared);
   if (shared.length)

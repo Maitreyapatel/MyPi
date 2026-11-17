@@ -30,12 +30,14 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-  # Experimental: macOS is not a supported platform yet.
+  # Experimental: macOS is not a supported platform yet, and this job has not run so far.
+  # It also builds the macOS archive: native modules are built for the machine that packs them,
+  # so a macOS archive can only come from a Mac. macos-latest is Apple silicon (darwin-arm64).
   macos-smoke:
     name: macos-smoke (experimental)
     if: github.event_name == 'workflow_dispatch' && inputs.job == 'macos-smoke'
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -47,3 +49,21 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm vitest run tests/memory tests/team tests/protocol
+      - name: Pack the macOS archive
+        run: pnpm release:pack
+      - name: Verify the macOS archive
+        run: pnpm release:verify --archive "$(ls .local/releases/mypi-*.tar.gz)"
+      - name: Upload the macOS archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: mypi-macos-experimental
+          path: .local/releases/*
+          # The folder name starts with a dot; the files in it are the archive, its checksum
+          # and install.sh.
+          include-hidden-files: true
+          if-no-files-found: error
+      # Last, so a failure here still leaves the archive: the macOS code paths on a real Mac.
+      - name: Platform checks
+        run: |
+          pnpm vitest run tests/app/platform.test.ts tests/research/process.test.ts
+          node --test tests/repository/install.test.mjs

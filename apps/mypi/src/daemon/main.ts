@@ -28,6 +28,7 @@ import {
 } from '@mypi/shared';
 import type { ResolvedContext } from '../context.js';
 import { contextLlm } from '../models.js';
+import { quietPi } from '../pi.js';
 import { BUILD, VERSION } from '../version.js';
 import { bool, int, optStr, str, strList } from './body.js';
 import { Jobs } from './jobs.js';
@@ -282,6 +283,9 @@ export async function privateFolder(dir: string): Promise<void> {
 }
 /** Run the per-context daemon until idle. Exits quietly if another daemon already answers. */
 export async function runDaemon(context: ResolvedContext): Promise<void> {
+  // Pi sessions run inside this process (and in the coordinators it starts, which inherit this
+  // environment): give them the same defaults as the Pi that `mypi` starts.
+  quietPi(process.env);
   const socket = context.dirs.socket;
   await mkdir(context.dirs.state, { recursive: true, mode: 0o700 });
   await privateFolder(dirname(socket));

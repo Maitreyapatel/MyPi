@@ -100,7 +100,8 @@ const real = (path: string) => {
 };
 /** A project in a temporary folder is hidden, unless the memory itself lives there (tests, demos). */
 export function isTemporary(root: string | null, vault: string): boolean {
-  const temps = [...new Set([tmpdir(), real(tmpdir()), '/tmp', '/var/tmp'])];
+  // On macOS /tmp and /var/tmp are links into /private, so their real paths count too.
+  const temps = [...new Set([tmpdir(), '/tmp', '/var/tmp'].flatMap((path) => [path, real(path)]))];
   const under = (path: string) => temps.some((t) => path === t || path.startsWith(t + sep));
   return !!root && under(root) && !under(vault) && !under(real(vault));
 }

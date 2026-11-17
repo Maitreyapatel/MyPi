@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import {
   addHost,
   Board,
+  bwrapAvailable,
   lintSpec,
   listHosts,
   Playbook,
@@ -240,7 +241,11 @@ export function controlRoutes({
     );
   };
   setSshState(join(d.context.dirs.state, 'ssh'));
-  routes.set('/research/hosts/list', () => ({ hosts: listHosts(memory.db) }));
+  // `sandbox` says whether commands on this machine run in bubblewrap (never on macOS).
+  routes.set('/research/hosts/list', () => ({
+    hosts: listHosts(memory.db),
+    sandbox: bwrapAvailable(),
+  }));
   routes.set('/research/hosts/add', (b) => ({
     host: addHost(memory.db, {
       id: str(b, 'id', 40),

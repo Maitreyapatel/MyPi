@@ -5,10 +5,10 @@ is the reference.
 
 ## Requirements
 
-- Linux x64 with git. macOS is experimental and runs [from source](#from-source) only.
-- Node 24.22 or newer, with npm for Pi packages from npm. `nvm install 24`, or the Linux download from
-  [nodejs.org](https://nodejs.org).
-- Optional: bubblewrap (`sudo apt install bubblewrap`), so experiments run in a sandbox.
+- Linux x64 with git. On a Mac, read [macOS (experimental)](#macos-experimental) first.
+- Node 24.22 or newer, with npm for Pi packages from npm. `nvm install 24`, or the download for
+  your system from [nodejs.org](https://nodejs.org).
+- Optional, on Linux: bubblewrap (`sudo apt install bubblewrap`), so experiments run in a sandbox.
 
 ## From a release
 
@@ -76,3 +76,50 @@ pnpm release:next          # builds, checks and installs a release as mypi-next
 ```
 
 You need Node 24.22 or newer and pnpm 10. See [CONTRIBUTING.md](../../CONTRIBUTING.md).
+
+An archive is built for the computer that packs it, and its name says which: `linux-x64`,
+`darwin-arm64` (a Mac with Apple silicon) or `darwin-x64` (an Intel Mac). The installer refuses an
+archive made for another system.
+
+## macOS (experimental)
+
+MyPi is developed and tested on Linux. The macOS parts are written and unit-tested there, with the
+system faked. **The authors have not yet run MyPi on a real Mac.** Expect rough edges, and please
+[report](https://github.com/Maitreyapatel/MyPi/issues) what you find.
+
+### Get a build
+
+The Releases page has no macOS download. Either:
+
+- **Build it on your Mac**, as in [From source](#from-source). `bin/mypi-dev` runs MyPi from the
+  checkout, and `pnpm release:next` installs it as `mypi-next`. Build on the Mac itself: an archive
+  packed on Linux does not run on macOS.
+- **Take the archive from CI.** The `ci` workflow is started by hand: Actions → ci → Run workflow →
+  `macos-smoke`. It packs and checks a `darwin-arm64` archive and keeps it as the artifact
+  `mypi-macos-experimental`. Unzip it and run `sh install.sh mypi-…-darwin-arm64.tar.gz`. This job
+  is new and had not run when this page was written. For an Intel Mac, build from source.
+
+You need git and Node 24.22 or newer, as on Linux. Your files live in the same places
+([Where things live](#where-things-live)).
+
+### What is different on a Mac
+
+| Part                 | On macOS                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------- |
+| Research sandbox     | **There is none.** Experiments run in git worktrees only, and their commands can read your files. |
+| Desktop alerts       | Shown through `osascript`. macOS lists them under Script Editor in its notification settings.     |
+| Your sign-in         | Kept in the macOS Keychain (`security`), or in a private file when the Keychain is not reachable. |
+| Opening the browser  | `open`, or `$BROWSER` when you set it.                                                            |
+| Research on machines | The other machine must run Linux. Your Mac needs `ssh` and `rsync`; this is the least checked.    |
+
+- **No sandbox.** bubblewrap is a Linux tool, and MyPi has no replacement for it on macOS.
+  `mypi doctor` says so. Run research only on repositories and metric commands you trust. Sending
+  the commands to a Linux machine you trust keeps them off your Mac
+  ([Other machines](research.md#other-machines)).
+- **Sign-in.** `mypi login` stores the token in your login Keychain as the item `mypi-team`. Over
+  ssh the Keychain is often locked; MyPi then keeps the token in a file only you can read, under
+  `~/.config/mypi/team`. `MYPI_TEAM_KEYRING=off` always uses the file.
+- **Alerts.** Allow notifications for Script Editor if none appear. Phone alerts work as on Linux.
+
+Everything else (memory, the dashboard, Claude Code and Codex, team sync) uses the same code as on
+Linux and is expected to work, but has not been checked on a Mac either.

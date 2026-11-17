@@ -43,9 +43,10 @@ export interface ContextDirs {
 export function contextDirs(paths: Paths, id: string, env: NodeJS.ProcessEnv = process.env) {
   const root = join(paths.data, 'contexts', id);
   const state = join(root, 'v5');
-  // Unix socket paths are limited to 108 bytes on Linux; use the first short enough candidate. The
-  // path depends only on the data folder, never on variables like XDG_RUNTIME_DIR: Codex starts MCP
-  // servers with almost no environment, and they must find the same daemon as the terminal.
+  // Unix socket paths are limited to 108 bytes on Linux and 104 on macOS; use the first short
+  // enough candidate. The path depends only on the data folder, never on variables like
+  // XDG_RUNTIME_DIR: Codex starts MCP servers with almost no environment, and they must find the
+  // same daemon as the terminal.
   const uid = typeof process.getuid === 'function' ? process.getuid() : 0;
   const candidates = [
     join(state, 'daemon.sock'),

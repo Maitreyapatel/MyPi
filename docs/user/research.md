@@ -155,8 +155,8 @@ up, the supervisor decides whether to pause and ask you (see above).
 
 ## Notifications
 
-Settings → Notifications (or `mypi settings ntfy-topic NAME`): desktop pop-ups (notify-send) and
-phone pushes through [ntfy](https://ntfy.sh). Phone pushes say only "a question is waiting" unless you allow the text,
+Settings → Notifications (or `mypi settings ntfy-topic NAME`): desktop pop-ups (notify-send on
+Linux, `osascript` on macOS) and phone pushes through [ntfy](https://ntfy.sh). Phone pushes say only "a question is waiting" unless you allow the text,
 because it passes through the ntfy server. **Send a test** (or `mypi notify test`) checks the setup.
 
 You are notified of questions, finished or failed runs, progress updates, and runs paused by the
@@ -185,7 +185,8 @@ without a password prompt; `mypi research hosts test gpu1` checks it.
 - Locally, with bubblewrap available (`mypi doctor` checks), every command an agent or the metric
   runs is sandboxed: your home directory is hidden, system folders are read-only, only the agent's
   copy is writable. Without bubblewrap, commands run in the copy with secrets removed from the
-  environment, and MyPi says so.
+  environment, and MyPi says so. bubblewrap is a Linux tool: on macOS (experimental) there is no
+  sandbox, so runs there always work this way.
 - All agents share your model login. When the provider limits you, MyPi lowers the number of agents,
   waits for the reset time, and continues. Waiting does not count against the `hours` budget.
 - The lead wakes only when something happens (at most 4 times an hour by default). Its token use is
