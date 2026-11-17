@@ -12,6 +12,10 @@ const TABLE = `
 * [PROMPT]                      Start Pi with memory; every Pi option works
 * status                        What MyPi knows and is doing, and what to do next
 * doctor                        Check the install and show how to fix problems
+* upgrade                       Install the newest MyPi (its signature and files are checked first)
+    --check                     Only say whether a newer MyPi is out, and what changed
+    --now                       Install without asking
+    --from URL                  Read the release list from another address
 * ui                            Open the browser view (Home, Memories, Research, Team, Help, Ask MyPi)
     --print                     Print the address instead of opening a browser
 * help [all|GROUP]              This help; help all lists every command
@@ -158,7 +162,8 @@ const TABLE = `
   context [list]                Your memories (most people have one)
   context use NAME              Switch to another memory (or add --context NAME to any command)
   daemon stop                   Stop the background service (it starts again when needed)
-  daemon restart                Restart the background service
+  daemon restart                Restart the background service (waits while it is busy)
+    --force                     Restart it even while it is busy
 - daemon run                    Internal: the background service
 # Inside Pi
 / /memory                       What was recalled for your last message, and fixes

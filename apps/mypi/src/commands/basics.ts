@@ -142,6 +142,7 @@ export interface CloudLineStatus {
   name: string | null;
   user: { name: string } | null;
   state: string;
+  newer?: { latest: string; minimum: string; behind: boolean } | null;
 }
 /**
  * The doctor's line about the server this memory syncs with. Never a failure (local works),
@@ -254,7 +255,13 @@ export async function doctor(contexts: Contexts) {
       const cloud = cloudLine(
         await ipc<CloudLineStatus>(socket, '/cloud/status', {}).catch(() => null),
       );
+      const status = await ipc<CloudLineStatus>(socket, '/cloud/status', {}).catch(() => null);
       healthy = line(cloud.state, cloud.text, cloud.fix) && healthy;
+      // A newer MyPi is out: informational, nothing is broken.
+      if (status?.newer) {
+        const { upgradeNotice } = await import('@mypi/team');
+        line('optional', upgradeNotice(status.newer, COMMAND));
+      }
     } catch (error) {
       healthy = line('bad', 'Background service', (error as Error).message);
     }

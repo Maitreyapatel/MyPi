@@ -188,7 +188,7 @@ export default function mypi(pi: ExtensionAPI) {
     }
     refresh();
     const mine = ++generation;
-    let reply: { widget?: string[]; team?: string } | undefined;
+    let reply: { widget?: string[]; team?: string; notice?: string } | undefined;
     try {
       reply = await daemon.call('/session/start', { session, cwd }, { timeout: 2000 });
       status.offline = false;
@@ -198,6 +198,7 @@ export default function mypi(pi: ExtensionAPI) {
     }
     // Pi ended this session meanwhile (/new, /resume, /fork, /reload); its ctx now throws.
     if (mine !== generation) return;
+    if (reply?.notice && ctx.hasUI) ctx.ui.notify(reply.notice, 'info');
     if (reply?.widget?.length && ctx.hasUI) {
       ctx.ui.setWidget('mypi', reply.widget);
       welcome = setTimeout(() => ctx.ui.setWidget('mypi', undefined), 60_000);

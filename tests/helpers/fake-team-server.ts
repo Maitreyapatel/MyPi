@@ -71,6 +71,8 @@ export class FakeTeamServer {
   epoch: string | undefined = undefined;
   /** Play a server that turns this client away as too old (HTTP 426). */
   tooOld = false;
+  /** The client releases this server knows of (servers from 0.16 on). */
+  client: { latest: string; minimum: string; download: string } | undefined = undefined;
   /** What a backup would hold now. */
   copy() {
     return { records: structuredClone([...this.records.entries()]), seq: this.seq };
@@ -406,6 +408,7 @@ export class FakeTeamServer {
         oldestApi: TEAM_API_OLDEST,
         mode: this.options.privateWorkspaces ? 'cloud' : 'team',
         personal: !!this.options.privateWorkspaces,
+        ...(this.client ? { client: this.client } : {}),
       });
     if (this.signIn(path, url, body, res)) return;
     const token = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];

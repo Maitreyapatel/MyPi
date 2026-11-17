@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Memory, upsertProject } from '@mypi/memory';
 import { localProjectId } from '@mypi/shared';
-import { saveToken, TeamApi, TeamSync, UPDATE_REQUIRED, writeLink } from '@mypi/team';
+import { saveToken, TeamApi, TeamSync, UPDATE_REQUIRED_TEXT, writeLink } from '@mypi/team';
 import { standInBackend } from '../helpers/backend.js';
 import type { FakeTeamServer } from '../helpers/fake-team-server.js';
 import { tempDir } from '../helpers/tmp.js';
@@ -82,7 +82,7 @@ describe('when the server changes', () => {
     note(alice, 'Run the migrations before deploying');
     await alice.sync.sync().catch(() => {});
     expect(alice.sync.state).toBe('update-required');
-    expect(alice.sync.status().error).toBe(UPDATE_REQUIRED);
+    expect(alice.sync.status().error).toBe(UPDATE_REQUIRED_TEXT);
     expect(alice.sync.pending().count).toBe(1); // nothing lost
     // After the upgrade (here: the server accepts again), it goes out.
     fake.tooOld = false;
@@ -124,5 +124,34 @@ describe('when the server changes', () => {
     await bob.sync.sync();
     await alice.sync.sync();
     expect(texts(alice)).toContain('Feature flags live in LaunchDarkly');
+  });
+
+  it('a newer MyPi on the server is noticed, and whether this one is too old', async () => {
+    const before = TeamApi.client;
+    TeamApi.client = 'mypi/0.16.0';
+    try {
+      fake.client = {
+        latest: '0.18.1',
+        minimum: '0.16.0',
+        download: `${server.base}/download/latest.json`,
+      };
+      (alice.sync as unknown as { releaseAt: number }).releaseAt = 0; // it checked at start, once a day
+      await alice.sync.checkRelease();
+      expect(alice.sync.newerRelease()).toEqual({
+        latest: '0.18.1',
+        minimum: '0.16.0',
+        behind: false,
+        download: `${server.base}/download/latest.json`,
+      });
+      fake.client = { ...fake.client, minimum: '0.17.0' };
+      (alice.sync as unknown as { releaseAt: number }).releaseAt = 0;
+      await alice.sync.checkRelease();
+      expect(alice.sync.newerRelease()?.behind).toBe(true);
+      // Nothing newer: nothing to say.
+      TeamApi.client = 'mypi/0.18.1';
+      expect(alice.sync.newerRelease()).toBeNull();
+    } finally {
+      TeamApi.client = before;
+    }
   });
 });

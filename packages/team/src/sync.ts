@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { newBatch, transaction, type Memory, type Row } from '@mypi/memory';
 import {
+  compareVersions,
+  type InfoResponse,
   errorMessage,
   getMeta,
   localProjectId,
@@ -33,7 +35,7 @@ export interface SyncOptions {
 }
 export type SyncState = 'off' | 'ok' | 'offline' | 'signed-out' | 'update-required' | 'error';
 /** What a person sees when the server turns this MyPi away as too old (HTTP 426). */
-export const UPDATE_REQUIRED = 'This server needs a newer MyPi: run `mypi upgrade`.';
+export const UPDATE_REQUIRED_TEXT = 'This server needs a newer MyPi: run `mypi upgrade`.';
 const opId = () => randomBytes(12).toString('base64url');
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const NOTE_FIELDS = ['text', 'type', 'status', 'supersededBy', 'source', 'learned'];
@@ -100,8 +102,36 @@ export class TeamSync {
     this.stop();
     await this.start();
   }
+  /** The client releases the server knows of (servers from 0.16 on), read once a day. */
+  release: NonNullable<InfoResponse['client']> | null = null;
+  private releaseAt = 0;
+  /** Ask the server which MyPi is newest. Quietly does nothing when it cannot answer. */
+  async checkRelease() {
+    if (!this.api || !this.link || Date.now() - this.releaseAt < 86_400_000) return;
+    this.releaseAt = Date.now();
+    const info = await this.api.get<InfoResponse>('info').catch(() => null);
+    this.release = info?.client ?? null;
+    setMeta(this.db, `team.client:${this.link.server}`, this.release);
+  }
+  /** Whether a newer MyPi than this one is out, by the server's list (null: no news). */
+  newerRelease(): { latest: string; minimum: string; behind: boolean; download: string } | null {
+    const mine = /^mypi\/(\d+\.\d+\.\d+)/.exec(TeamApi.client)?.[1];
+    const release =
+      this.release ??
+      (this.link
+        ? (getMeta<InfoResponse['client']>(this.db, `team.client:${this.link.server}`) ?? null)
+        : null);
+    if (!mine || !release || compareVersions(release.latest, mine) <= 0) return null;
+    return {
+      latest: release.latest,
+      minimum: release.minimum,
+      behind: compareVersions(mine, release.minimum) < 0,
+      download: release.download,
+    };
+  }
   /** Refresh projects, pull, push. */
   async sync() {
+    void this.checkRelease();
     await this.guard(async () => {
       await this.refresh();
       await this.pull();
@@ -125,6 +155,7 @@ export class TeamSync {
       projects: this.projects(),
       workspaces: this.workspaces,
       pending: this.pending(),
+      newer: this.newerRelease(),
     };
   }
   projects() {
@@ -160,7 +191,7 @@ export class TeamSync {
         // Nothing is lost: the outbox keeps every change until this MyPi is upgraded.
         this.state = 'update-required';
         this.turnedAway = Date.now();
-        this.error = UPDATE_REQUIRED;
+        this.error = UPDATE_REQUIRED_TEXT;
         throw error;
       } else this.state = 'error';
       this.error = errorMessage(error);

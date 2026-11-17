@@ -4,7 +4,12 @@ import { sha256 } from './digest.js';
 export {
   API_HEADER,
   CLIENT_HEADER,
+  compareVersions,
   LIMITS,
+  readReleaseList,
+  RELEASE_KEY,
+  type ReleaseList,
+  type SignedReleaseList,
   TEAM_API,
   UPDATE_REQUIRED,
   versionProblem,

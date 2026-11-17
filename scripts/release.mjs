@@ -30,6 +30,30 @@ const out = (cmd, cmdArgs, options = {}) =>
   execFileSync(cmd, cmdArgs, { cwd: root, encoding: 'utf8', ...options }).trim();
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
+/** The release's sync API range and a line per change, from the protocol and the changelog. */
+function releaseInfo(version) {
+  const protocol = readFileSync(join(root, 'packages', 'protocol', 'src', 'version.ts'), 'utf8');
+  const api = Number(/export const TEAM_API = (\d+)/.exec(protocol)?.[1]);
+  const oldestApi = Number(/export const TEAM_API_OLDEST = (\d+)/.exec(protocol)?.[1]);
+  const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
+  const section = changelog.split(/^## /m).find((part) => part.startsWith(`${version}\n`)) ?? '';
+  // Each top-level bullet with its wrapped lines (not its sub-bullets).
+  const bullets = [];
+  for (const line of section.split('\n')) {
+    if (line.startsWith('- ')) bullets.push(line.slice(2));
+    else if (bullets.length && /^ {2}\S/.test(line) && !/^ {2}- /.test(line))
+      bullets[bullets.length - 1] += ` ${line.trim()}`;
+    else if (!line.startsWith(' ')) bullets.push(null);
+  }
+  const notes = bullets
+    .filter(Boolean)
+    // The first sentence of each change, without Markdown, cut at 120 characters.
+    .map((line) => line.replace(/[`*]/g, '').trim())
+    .map((line) => /^(.+?[.!?])(\s|$)/.exec(line)?.[1] ?? line)
+    .map((line) => (line.length > 120 ? `${line.slice(0, 117)}...` : line));
+  if (!api || !oldestApi) throw new Error('Could not read TEAM_API from packages/protocol.');
+  return { version, api, oldestApi, notes };
+}
 function pack() {
   const dirty = out('git', ['status', '--porcelain']);
   if (dirty && !flag('allow-dirty'))
@@ -67,6 +91,11 @@ function pack() {
       join(root, '.local', 'releases', 'install.sh'),
     );
     console.log(`Packed ${archive}`);
+    // What publish-download signs into latest.json: the version, the sync API range, the notes.
+    writeFileSync(
+      join(root, '.local', 'releases', 'release.json'),
+      `${JSON.stringify(releaseInfo(version), null, 2)}\n`,
+    );
     return archive;
   } finally {
     rmSync(stage, { recursive: true, force: true });

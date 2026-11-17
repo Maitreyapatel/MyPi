@@ -18,12 +18,23 @@ import type { TeamSync } from './sync.js';
 import { adopt, forget, hasPrivate, setOff, switchedOff } from './workspaces.js';
 
 type Body = Record<string, unknown>;
+/** One line saying a newer MyPi is out, and how to get it. */
+export function upgradeNotice(
+  newer: { latest: string; minimum: string; behind: boolean },
+  command = 'mypi',
+): string {
+  return newer.behind
+    ? `MyPi ${newer.latest} is out, and this MyPi is older than ${newer.minimum}, the oldest the server keeps supporting. Run \`${command} upgrade\`.`
+    : `MyPi ${newer.latest} is available: \`${command} upgrade\`.`;
+}
 export interface CloudStatus {
   server: string | null;
   name: string | null;
   user: { name: string; email: string } | null;
   state: string;
   error: string | null;
+  /** A newer MyPi than this one, by the server's release list (null: none, or not known). */
+  newer: { latest: string; minimum: string; behind: boolean; download: string } | null;
   /** The server gives you a private workspace. */
   private: boolean;
   /** Every repository you work in syncs on its own (the `cloud-sync` setting). */
@@ -90,6 +101,7 @@ export function cloudRoutes(host: TeamHost, sync: TeamSync) {
       user: sync.link ? { name: sync.link.user.name, email: sync.link.user.email } : null,
       state: sync.state,
       error: sync.error,
+      newer: sync.newerRelease(),
       private: hasPrivate(sync),
       all: syncAll(),
       workspaces: sync.workspaces,
@@ -255,6 +267,7 @@ export async function cloudCli(sub: string, cli: Cli) {
     const lines = [
       `${status.name} at ${status.server}, signed in as ${status.user?.name} (${status.user?.email}).`,
     ];
+    if (status.newer) lines.push(upgradeNotice(status.newer, cli.command));
     if (status.state !== 'ok')
       lines.push(`Sync: ${status.state}${status.error ? ` (${status.error})` : ''}`);
     if (status.private)

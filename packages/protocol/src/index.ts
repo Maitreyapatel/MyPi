@@ -8,3 +8,4 @@ export * from './records.js';
 export * from './merge.js';
 export * from './api.js';
 export * from './scenarios.js';
+export * from './release.js';
