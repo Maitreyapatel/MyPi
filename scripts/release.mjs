@@ -1,24 +1,31 @@
 // Build, verify and (optionally) install a MyPi release archive for this machine's platform
 // (mypi-<version>-<os>-<arch>.tar.gz; see release-platform.mjs).
 //   node scripts/release.mjs pack [--allow-dirty]
-//   node scripts/release.mjs verify --archive FILE
+//   node scripts/release.mjs verify --archive FILE [--node FILE] [--strict-node]
 //   node scripts/release.mjs next [--allow-dirty]     pack + verify + install in .local/next-home
+// --node runs the archive on that Node (default: this one); --strict-node requires the Node
+// version scripts/install.sh pins, as a release must.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
   copyFileSync,
+  createReadStream,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve, basename } from 'node:path';
+import { createGunzip } from 'node:zlib';
 import { releasePlatform } from './release-platform.mjs';
+import { packArgs, packEnv, tarEntries, tarFlavor, tarProblems } from './release-tar.mjs';
 
 const root = resolve(new URL('..', import.meta.url).pathname);
 const [command = 'pack', ...args] = process.argv.slice(2);
@@ -29,6 +36,24 @@ const sh = (cmd, cmdArgs, options = {}) =>
 const out = (cmd, cmdArgs, options = {}) =>
   execFileSync(cmd, cmdArgs, { cwd: root, encoding: 'utf8', ...options }).trim();
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+/** Every symbolic link under `dir`, without following any. */
+function links(dir) {
+  const found = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isSymbolicLink()) found.push(path);
+    else if (entry.isDirectory()) found.push(...links(path));
+  }
+  return found;
+}
+/** The Node version MyPi installs as its own (scripts/install.sh pins it). */
+const nodePin = () => {
+  const pinned = /^node_version=(\d+\.\d+\.\d+)$/m.exec(
+    readFileSync(join(root, 'scripts', 'install.sh'), 'utf8'),
+  )?.[1];
+  if (!pinned) throw new Error('scripts/install.sh pins no node_version.');
+  return pinned;
+};
 
 /** The release's sync API range and a line per change, from the protocol and the changelog. */
 function releaseInfo(version) {
@@ -72,19 +97,31 @@ function pack() {
   try {
     const top = join(stage, 'mypi');
     sh('pnpm', ['--filter', '@mypi/app', 'deploy', '--prod', '--legacy', join(top, 'app')]);
+    // pnpm's notes on how it installed name this machine's package store, and it links the app
+    // itself back to this checkout (a link that points outside the archive): both go.
+    rmSync(join(top, 'app', 'node_modules', '.modules.yaml'), { force: true });
+    for (const link of links(top))
+      if (!resolve(dirname(link), readlinkSync(link)).startsWith(`${top}/`)) rmSync(link);
     mkdirSync(join(top, 'bin'), { recursive: true });
+    // The launcher install.sh writes names the Node (MYPI_NODE_BIN); `node` on PATH otherwise.
     writeFileSync(
       join(top, 'bin', 'mypi'),
-      '#!/bin/sh\nexec node "$(dirname "$0")/../app/dist/main.js" "$@"\n',
+      '#!/bin/sh\nexec "${MYPI_NODE_BIN:-node}" "$(dirname "$0")/../app/dist/main.js" "$@"\n',
     );
     chmodSync(join(top, 'bin', 'mypi'), 0o755);
+    const pi = JSON.parse(
+      readFileSync(
+        join(top, 'app/node_modules/@earendil-works/pi-coding-agent/package.json'),
+        'utf8',
+      ),
+    ).version;
     writeFileSync(
       join(top, 'release.json'),
-      `${JSON.stringify({ version, commit, dirty: Boolean(dirty), pi: '1.3.0', node: '24.22.0', built: new Date().toISOString() }, null, 2)}\n`,
+      `${JSON.stringify({ version, commit, dirty: Boolean(dirty), pi, node: nodePin(), builtWith: process.versions.node, built: new Date().toISOString() }, null, 2)}\n`,
     );
     mkdirSync(join(root, '.local', 'releases'), { recursive: true });
     const archive = join(root, '.local', 'releases', `${name}.tar.gz`);
-    sh('tar', ['-czf', archive, '-C', stage, 'mypi']);
+    sh('tar', packArgs(tarFlavor(), archive, stage, 'mypi'), { env: packEnv() });
     writeFileSync(`${archive}.sha256`, `${sha256(archive)}  ${basename(archive)}\n`);
     copyFileSync(
       join(root, 'scripts', 'install.sh'),
@@ -101,9 +138,58 @@ function pack() {
     rmSync(stage, { recursive: true, force: true });
   }
 }
-function verify(archive) {
+/** Whether any of `needles` appears in the unpacked content of a .tar.gz (read as a stream). */
+async function mentions(archive, needles) {
+  const longest = Math.max(...needles.map((n) => Buffer.byteLength(n)));
+  let tail = Buffer.alloc(0);
+  const found = new Set();
+  for await (const chunk of createReadStream(archive).pipe(createGunzip())) {
+    const window = Buffer.concat([tail, chunk]);
+    for (const needle of needles) if (window.includes(needle)) found.add(needle);
+    tail = window.subarray(Math.max(0, window.length - longest + 1));
+  }
+  return [...found];
+}
+/** Load what MyPi needs that is built for one machine: onnxruntime and sharp (search by meaning) and Pi's terminal helper. */
+const NATIVE_PROBE = `
+const { createRequire } = require('node:module');
+const { existsSync, realpathSync } = require('node:fs');
+const { dirname, join } = require('node:path');
+const app = process.argv[2];
+// From each package's real folder: pnpm keeps a package's dependencies next to it.
+const memory = createRequire(realpathSync(join(app, 'node_modules/@mypi/memory/package.json')));
+const transformers = createRequire(realpathSync(memory.resolve('@huggingface/transformers')));
+transformers('onnxruntime-node');
+const sharp = transformers('sharp');
+// pnpm puts pi-tui next to Pi's own folder.
+const pi = realpathSync(join(app, 'node_modules/@earendil-works/pi-coding-agent'));
+const tui = join(dirname(pi), 'pi-tui/native', process.platform, 'prebuilds', process.platform + '-' + process.arch, process.platform + '-platform.node');
+if (existsSync(tui)) require(tui);
+else if (process.platform === 'darwin') throw new Error('No terminal helper for ' + process.arch + ' in pi-tui.');
+sharp({ create: { width: 1, height: 1, channels: 3, background: '#000' } })
+  .png()
+  .toBuffer()
+  .then((png) => console.log('native ok ' + png.length));
+`;
+async function verify(archive) {
   const expected = readFileSync(`${archive}.sha256`, 'utf8').split(/\s+/)[0];
   if (sha256(archive) !== expected) throw new Error('Checksum mismatch.');
+  // A public file: no owner names or ids, extended attributes or ._ files, and nothing that names
+  // the machine that built it.
+  const problems = tarProblems(await tarEntries(archive));
+  if (problems.length)
+    throw new Error(`The archive is not clean:\n  ${problems.slice(0, 10).join('\n  ')}`);
+  const leaks = await mentions(
+    archive,
+    [homedir(), root].filter((path) => path.length > 6),
+  );
+  if (leaks.length) throw new Error(`The archive mentions this machine: ${leaks.join(', ')}.`);
+  const node = resolve(flag('node') ? value('node') : process.execPath);
+  const nodeVersion = out(node, ['-p', 'process.versions.node']);
+  if (flag('strict-node') && nodeVersion !== nodePin())
+    throw new Error(
+      `Verify with Node ${nodePin()} (scripts/install.sh pins it), not ${nodeVersion}.`,
+    );
   const dir = mkdtempSync(join(tmpdir(), 'mypi verify '));
   try {
     sh('tar', ['-xzf', archive, '-C', dir]);
@@ -134,6 +220,14 @@ function verify(archive) {
       !existsSync(join(top, 'app/node_modules/@mypi/web/dist/index.html'))
     )
       throw new Error('Archive is missing the web UI.');
+    const probe = join(dir, 'probe.cjs');
+    writeFileSync(probe, NATIVE_PROBE);
+    const loaded = spawnSync(node, [probe, join(top, 'app')], {
+      encoding: 'utf8',
+      timeout: 120_000,
+    });
+    if (loaded.status !== 0 || !loaded.stdout.includes('native ok'))
+      throw new Error(`The native modules do not load: ${loaded.stderr || loaded.stdout}`);
     const home = join(dir, 'home');
     mkdirSync(home);
     const env = {
@@ -142,6 +236,10 @@ function verify(archive) {
       MYPI_CONFIG_DIR: join(home, 'config'),
       MYPI_DATA_DIR: join(home, 'data'),
       XDG_RUNTIME_DIR: join(dir, 'run'),
+      MYPI_NODE_BIN: node,
+      MYPI_CLOUD_URL: '',
+      MYPI_TEAM_KEYRING: 'off',
+      MYPI_DESKTOP_ALERTS: 'off',
     };
     mkdirSync(env.XDG_RUNTIME_DIR);
     const run = (...cmd) => {
@@ -164,7 +262,7 @@ function verify(archive) {
     if (!run('team', 'status').includes('Not in a team')) throw new Error('team status failed.');
     run('daemon', 'stop');
     console.log(
-      `Verified ${basename(archive)}: files present, setup/remember/recall work from a path with spaces.`,
+      `Verified ${basename(archive)} on Node ${nodeVersion}: clean, files present, native modules load, setup/remember/recall work from a path with spaces.`,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -177,7 +275,8 @@ function verify(archive) {
 function installNext(archive) {
   const home = join(root, '.local', 'next-home');
   mkdirSync(home, { recursive: true });
-  const env = { ...process.env, HOME: home };
+  // This Node: the trial needs no download of MyPi's own.
+  const env = { ...process.env, HOME: home, MYPI_NODE: process.execPath };
   for (const key of Object.keys(env))
     if (/^(XDG_|MYPI_(CONFIG|DATA)_DIR|MYPI_CONTEXT|PI_CODING_AGENT_DIR)/.test(key))
       delete env[key];
@@ -192,10 +291,10 @@ function installNext(archive) {
 }
 try {
   if (command === 'pack') pack();
-  else if (command === 'verify') verify(resolve(value('archive')));
+  else if (command === 'verify') await verify(resolve(value('archive')));
   else if (command === 'next') {
     const archive = pack();
-    verify(archive);
+    await verify(archive);
     installNext(archive);
   } else throw new Error(`Unknown command ${command}.`);
 } catch (error) {

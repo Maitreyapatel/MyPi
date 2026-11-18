@@ -16,17 +16,19 @@ import {
   utimesSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RELEASE_PLATFORMS, releasePlatform } from '../../scripts/release-platform.mjs';
 
 const script = fileURLToPath(new URL('../../scripts/install.sh', import.meta.url));
 /** This machine's platform as archive names spell it: linux-x64 where MyPi is developed. */
 const HOST = releasePlatform();
-/** The programs install.sh runs, apart from the checksum tool and `uname`. */
-const TOOLS = 'sh cut dirname basename mkdir rm tar gzip mv rmdir chmod ls tail grep cat ps'.split(
-  ' ',
-);
+/** The programs install.sh runs, apart from the checksum tool and what a Mac has (stubbed). */
+const TOOLS =
+  'sh cut dirname basename mkdir rm tar gzip xz mv rmdir chmod ls tail grep cat ps awk curl'.split(
+    ' ',
+  );
 const which = (name) =>
   (process.env.PATH ?? '')
     .split(':')
@@ -36,7 +38,7 @@ const which = (name) =>
  * A PATH for another kind of computer: `uname` answers as that system does, and only the listed
  * checksum tool exists. `shasum` here is a stand-in that leaves a mark when it runs.
  */
-function machine(dir, { system, cpu, checksum = 'shasum', without = [] }) {
+function machine(dir, { system, cpu, checksum = 'shasum', without = [], arm64, macos = '15.1' }) {
   const bin = join(dir, 'machine');
   mkdirSync(bin);
   for (const tool of TOOLS)
@@ -46,6 +48,12 @@ function machine(dir, { system, cpu, checksum = 'shasum', without = [] }) {
     chmodSync(join(bin, name), 0o755);
   };
   stub('uname', `case "$1" in -s) echo ${system} ;; -m) echo ${cpu} ;; *) echo ${system} ;; esac`);
+  if (system === 'Darwin') {
+    // Apple silicon says 1, also to a shell under Rosetta; an Intel Mac says 0.
+    stub('sysctl', `echo ${arm64 ?? (cpu === 'arm64' ? 1 : 0)}`);
+    stub('sw_vers', `echo ${macos}`);
+    stub('xattr', `echo "xattr $*" >>"${join(dir, 'xattr-ran')}"`);
+  }
   const hash = `require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex")`;
   if (checksum === 'shasum')
     stub(
@@ -250,8 +258,9 @@ test('a damaged download or missing checksum is refused', () => {
 test('archive names carry the platform of the machine that built them', () => {
   assert.equal(releasePlatform('linux', 'x64'), 'linux-x64');
   assert.equal(releasePlatform('darwin', 'arm64'), 'darwin-arm64');
-  assert.equal(releasePlatform('darwin', 'x64'), 'darwin-x64');
-  assert.deepEqual(RELEASE_PLATFORMS, ['linux-x64', 'darwin-arm64', 'darwin-x64']);
+  // Intel Macs are not supported (0.19).
+  assert.throws(() => releasePlatform('darwin', 'x64'), /this machine is darwin-x64/);
+  assert.deepEqual(RELEASE_PLATFORMS, ['linux-x64', 'darwin-arm64']);
   assert.throws(() => releasePlatform('linux', 'arm64'), /this machine is linux-arm64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /this machine is win32-x64/);
   // The installer knows the same names.
@@ -286,18 +295,27 @@ test('macOS on Apple silicon (uname faked): installs, checks with shasum, prunes
     assert.equal(left.filter((name) => name.endsWith('linux-x64')).length, versions.length);
     // ~/.local/bin is not on this PATH; macOS starts zsh.
     assert.match(result.stdout, />> ~\/\.zshrc/);
-    assert.match(result.stdout, /macOS is experimental/);
+    assert.match(result.stdout, /open a new terminal/);
+    assert.match(result.stdout, /on macOS, research commands run without a sandbox/);
+    // A browser download's quarantine mark is removed from the unpacked release.
+    assert.match(
+      readFileSync(join(f.dir, 'xattr-ran'), 'utf8'),
+      /-dr com\.apple\.quarantine .*\.tmp/,
+    );
   } finally {
     rmSync(f.dir, { recursive: true, force: true });
   }
 });
 
-test('macOS on Intel (uname faked) takes the darwin-x64 archive', () => {
-  const f = fixture({ platform: 'darwin-x64', pretend: { system: 'Darwin', cpu: 'x86_64' } });
+test('a shell under Rosetta on Apple silicon still takes the darwin-arm64 archive', () => {
+  const f = fixture({
+    platform: 'darwin-arm64',
+    pretend: { system: 'Darwin', cpu: 'x86_64', arm64: 1 },
+  });
   try {
     const result = f.install();
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(existsSync(join(f.home, '.local', 'opt', 'mypi', 'mypi-9.9.9-darwin-x64')));
+    assert.ok(existsSync(join(f.home, '.local', 'opt', 'mypi', 'mypi-9.9.9-darwin-arm64')));
   } finally {
     rmSync(f.dir, { recursive: true, force: true });
   }
@@ -316,15 +334,21 @@ test('an archive built for another platform, or an unknown computer, is refused'
       pretend: { system: 'Linux', cpu: 'x86_64' },
       says: /built for darwin-arm64; this computer needs a linux-x64 archive/,
     },
+    // An Intel Mac, and a Mac older than Node 24 runs on.
     {
       platform: 'darwin-arm64',
       pretend: { system: 'Darwin', cpu: 'x86_64' },
-      says: /this computer needs a darwin-x64 archive/,
+      says: /needs a Mac with Apple silicon \(M1 or newer\). Intel Macs are not supported yet/,
+    },
+    {
+      platform: 'darwin-arm64',
+      pretend: { system: 'Darwin', cpu: 'arm64', macos: '13.4' },
+      says: /needs macOS 13\.5 or newer; this Mac has macOS 13\.4/,
     },
     {
       platform: 'linux-x64',
       pretend: { system: 'Linux', cpu: 'aarch64' },
-      says: /MyPi releases are for Linux x86_64/,
+      says: /MyPi releases are for Linux x86_64 and Macs with Apple silicon/,
     },
     {
       platform: 'linux-x64',
@@ -360,6 +384,219 @@ test('with shasum, a damaged download is still refused', () => {
     assert.notEqual(bad.status, 0);
     assert.match(bad.stderr, /Checksum mismatch/);
     assert.ok(existsSync(join(f.dir, 'shasum-ran')));
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true });
+  }
+});
+
+// MyPi's own Node (0.19): which Node a release runs on, and the official build when none suits.
+/** A stand-in Node answering install.sh's question: version, platform, and its real path. */
+function fakeNode(path, { version = '24.22.3', kind, real } = {}) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `#!/bin/sh\necho "${version} ${kind} ${real ?? '$0'}"\n`);
+  chmodSync(path, 0o755);
+  return path;
+}
+/** A local stand-in for nodejs.org with one fake build of Node 24.22.3 for `platform`. */
+async function nodeDist(dir, platform) {
+  const name = `node-v24.22.3-${platform}`;
+  const stage = join(dir, 'dist-stage');
+  fakeNode(join(stage, name, 'bin', 'node'), { kind: platform });
+  writeFileSync(join(stage, name, 'bin', 'npm'), '#!/bin/sh\n');
+  chmodSync(join(stage, name, 'bin', 'npm'), 0o755);
+  // Gzip under either name: tar reads the compression from the content.
+  const file = join(dir, `${name}.tar.${platform.startsWith('darwin') ? 'xz' : 'gz'}`);
+  execFileSync('tar', ['-czf', file, '-C', stage, name]);
+  const sha = createHash('sha256').update(readFileSync(file)).digest('hex');
+  let hits = 0;
+  const server = createServer((req, res) => {
+    hits += 1;
+    if (req.url === `/v24.22.3/${basename(file)}`) res.end(readFileSync(file));
+    else res.writeHead(404).end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    env: { MYPI_NODE_DIST: `http://127.0.0.1:${server.address().port}`, MYPI_NODE_SHA256: sha },
+    hits: () => hits,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+/** No download may happen: a local address where nothing listens. */
+const NO_DOWNLOAD = { MYPI_NODE_DIST: 'http://127.0.0.1:9', MYPI_NODE_SHA256: '0'.repeat(64) };
+/** install.sh without MYPI_NODE (so it chooses), run without blocking the stand-in server. */
+function choose(f, extra = {}) {
+  const { MYPI_NODE: _, ...env } = f.env;
+  return new Promise((resolve) => {
+    const child = spawn('sh', [script, f.archive], { env: { ...env, ...extra } });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
+}
+const launcher = (f) => readFileSync(f.bin('mypi'), 'utf8');
+const linux = { system: 'Linux', cpu: 'x86_64' };
+const mac = { system: 'Darwin', cpu: 'arm64' };
+
+test('with no Node that suits, MyPi installs its own, checked and marked, and runs it by full path', async () => {
+  const f = fixture({ platform: 'linux-x64', pretend: linux });
+  const dist = await nodeDist(f.dir, 'linux-x64');
+  try {
+    fakeNode(join(f.dir, 'machine', 'node'), { version: '16.20.2', kind: 'linux-x64' });
+    const result = await choose(f, dist.env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /No Node here suits MyPi:\n.*Node 16\.20\.2/);
+    assert.match(result.stdout, /Installing Node 24\.22\.3 for MyPi from nodejs\.org/);
+    const runtime = join(f.opt, 'runtime');
+    assert.match(
+      readFileSync(join(runtime, '.mypi-runtime'), 'utf8'),
+      /^node 24\.22\.3 [0-9a-f]{64}\n$/,
+    );
+    assert.ok(!existsSync(`${runtime}.new`));
+    // By its full path, and last on PATH: your own node stays first in sessions.
+    assert.match(launcher(f), new RegExp(`export MYPI_NODE_BIN="${runtime}/bin/node"`));
+    assert.match(launcher(f), new RegExp(`export PATH="\\$PATH:${runtime}/bin"`));
+    const ran = spawnSync(f.bin('mypi'), ['doctor'], { env: f.env, encoding: 'utf8' });
+    assert.equal(ran.stdout.trim(), 'mypi ran:  doctor');
+    // Installing again keeps it: no second download.
+    const again = await choose(f, dist.env);
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal(dist.hits(), 1);
+  } finally {
+    await dist.close();
+    rmSync(f.dir, { recursive: true, force: true });
+  }
+});
+
+test("MyPi's own Node is brought up to the pinned one, also when mypi upgrade names it", async () => {
+  const f = fixture({ platform: 'darwin-arm64', pretend: mac });
+  const dist = await nodeDist(f.dir, 'darwin-arm64');
+  try {
+    const runtime = join(f.opt, 'runtime');
+    const old = fakeNode(join(runtime, 'bin', 'node'), {
+      version: '24.22.0',
+      kind: 'darwin-arm64',
+    });
+    writeFileSync(join(runtime, '.mypi-runtime'), `node 24.22.0 ${'a'.repeat(64)}\n`);
+    // `mypi upgrade` passes the Node it runs on.
+    const result = await choose(f, { ...dist.env, MYPI_NODE: old });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(readFileSync(join(runtime, '.mypi-runtime'), 'utf8'), /^node 24\.22\.3 /);
+    assert.equal(dist.hits(), 1);
+    assert.match(readFileSync(join(f.dir, 'xattr-ran'), 'utf8'), /quarantine .*runtime\.new/);
+  } finally {
+    await dist.close();
+    rmSync(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('a Node someone put in the runtime folder by hand is used as it is, never replaced', async () => {
+  const f = fixture({ platform: 'linux-x64', pretend: linux });
+  try {
+    const runtime = join(f.opt, 'runtime');
+    fakeNode(join(runtime, 'bin', 'node'), { version: '24.22.0', kind: 'linux-x64' });
+    writeFileSync(join(runtime, 'bin', 'secret-tool'), '#!/bin/sh\n');
+    const result = await choose(f, NO_DOWNLOAD);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(existsSync(join(runtime, 'bin', 'secret-tool')));
+    assert.ok(!existsSync(join(runtime, '.mypi-runtime')));
+    assert.match(launcher(f), new RegExp(`MYPI_NODE_BIN="${runtime}/bin/node"`));
+    // One that no longer suits is not replaced either: the person decides.
+    fakeNode(join(runtime, 'bin', 'node'), { version: '22.11.0', kind: 'linux-x64' });
+    const refused = await choose(f, NO_DOWNLOAD);
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /holds a Node MyPi did not install, and it does not suit/);
+    assert.ok(existsSync(join(runtime, 'bin', 'secret-tool')));
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('a Node built for another machine (Rosetta) or of another major is skipped; MYPI_NODE may be any 24.22+', async () => {
+  const f = fixture({ platform: 'darwin-arm64', pretend: mac });
+  try {
+    fakeNode(join(f.dir, 'machine', 'node'), { version: '24.22.3', kind: 'darwin-x64' });
+    const nvm = fakeNode(join(f.home, '.nvm', 'versions', 'node', 'v24.22.1', 'bin', 'node'), {
+      version: '24.22.1',
+      kind: 'darwin-arm64',
+    });
+    const found = await choose(f, NO_DOWNLOAD);
+    assert.equal(found.status, 0, found.stderr);
+    assert.match(launcher(f), new RegExp(`MYPI_NODE_BIN="${dirname(nvm)}/node"`));
+    // Named on purpose: a newer major is fine; an older Node is refused.
+    const node26 = fakeNode(join(f.dir, 'n26', 'node'), {
+      version: '26.1.0',
+      kind: 'darwin-arm64',
+    });
+    const named = await choose(f, { ...NO_DOWNLOAD, MYPI_NODE: node26 });
+    assert.equal(named.status, 0, named.stderr);
+    assert.match(launcher(f), new RegExp(`MYPI_NODE_BIN="${dirname(node26)}/node"`));
+    const node20 = fakeNode(join(f.dir, 'n20', 'node'), {
+      version: '20.18.0',
+      kind: 'darwin-arm64',
+    });
+    const old = await choose(f, { ...NO_DOWNLOAD, MYPI_NODE: node20 });
+    assert.notEqual(old.status, 0);
+    assert.match(old.stderr, /MYPI_NODE=.* is not Node 24\.22 or newer/);
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true });
+  }
+});
+
+test("Homebrew's Node runs from its opt folder, which brew upgrade keeps", async () => {
+  const f = fixture({ platform: 'darwin-arm64', pretend: mac });
+  try {
+    const brew = join(f.dir, 'brew');
+    const cellar = join(brew, 'Cellar', 'node@24', '24.22.3');
+    fakeNode(join(cellar, 'bin', 'node'), {
+      kind: 'darwin-arm64',
+      real: join(cellar, 'bin', 'node'),
+    });
+    mkdirSync(join(brew, 'opt'), { recursive: true });
+    symlinkSync(cellar, join(brew, 'opt', 'node@24'));
+    const env = { ...NO_DOWNLOAD, PATH: `${join(brew, 'opt', 'node@24', 'bin')}:${f.env.PATH}` };
+    const result = await choose(f, env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(launcher(f), new RegExp(`MYPI_NODE_BIN="${brew}/opt/node@24/bin/node"`));
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('a Node download that does not match its checksum changes nothing; only https is used', async () => {
+  const f = fixture({ platform: 'linux-x64', pretend: linux });
+  const dist = await nodeDist(f.dir, 'linux-x64');
+  try {
+    const bad = await choose(f, { ...dist.env, MYPI_NODE_SHA256: '0'.repeat(64) });
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.stderr, /does not match its checksum; nothing was changed/);
+    assert.ok(!existsSync(join(f.opt, 'runtime')) && !existsSync(join(f.opt, 'runtime.new')));
+    assert.deepEqual(readdirSync(join(f.home, '.local', 'bin')), []);
+    const plain = await choose(f, { MYPI_NODE_DIST: 'http://example.com/dist' });
+    assert.match(plain.stderr, /only https/);
+  } finally {
+    await dist.close();
+    rmSync(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('the launcher says what to do when its Node is gone', () => {
+  const f = fixture();
+  try {
+    const node = fakeNode(join(f.dir, 'gone', 'node'), { kind: HOST });
+    const result = spawnSync('sh', [script, f.archive], {
+      env: { ...f.env, MYPI_NODE: node },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    rmSync(join(f.dir, 'gone'), { recursive: true });
+    const ran = spawnSync(f.bin('mypi'), ['doctor'], { env: f.env, encoding: 'utf8' });
+    assert.equal(ran.status, 1);
+    assert.match(
+      ran.stderr,
+      /MyPi's Node is gone \(.*gone\)\. Install MyPi again to put one back\./,
+    );
   } finally {
     rmSync(f.dir, { recursive: true, force: true });
   }

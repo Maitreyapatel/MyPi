@@ -25,7 +25,11 @@ let key: KeyObject;
 let publicKey: string;
 const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 /** Publish a release list signed with `signer`, naming the archive and installer served now. */
-function publish(signer = key, archiveSha = sha(served.get(`/v${VERSION}/${ARCHIVE}`)!)) {
+function publish(
+  signer = key,
+  archiveSha = sha(served.get(`/v${VERSION}/${ARCHIVE}`)!),
+  platform = PLATFORM,
+) {
   const payload = JSON.stringify({
     format: 1,
     version: VERSION,
@@ -35,7 +39,7 @@ function publish(signer = key, archiveSha = sha(served.get(`/v${VERSION}/${ARCHI
     published: new Date().toISOString(),
     notes: ['Updates that never lose data.'],
     platforms: {
-      [PLATFORM]: {
+      [platform]: {
         archive: { file: `v${VERSION}/${ARCHIVE}`, sha256: archiveSha },
         installer: {
           file: `v${VERSION}/install.sh`,
@@ -103,6 +107,15 @@ describe('mypi upgrade', () => {
     expect(text).toContain(`MyPi ${VERSION} is available`);
     expect(text).toContain('Updates that never lose data.');
     expect(existsSync(launcher())).toBe(false);
+  });
+
+  it('a release with no download for this computer is not called available (0.19)', async () => {
+    publish(key, undefined, 'plan9-mips');
+    await expect(upgrade('--check')).rejects.toThrow(
+      new RegExp(`is out, but not yet for this computer \\(${PLATFORM}\\)`),
+    );
+    expect(existsSync(launcher())).toBe(false);
+    publish();
   });
 
   it('asks first, and with nobody to ask installs nothing', async () => {

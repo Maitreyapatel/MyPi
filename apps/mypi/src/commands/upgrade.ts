@@ -173,14 +173,15 @@ export async function upgradeCommand(contexts: Contexts, args: string[]) {
   if (compareVersions(list.version, VERSION) <= 0)
     return out(`MyPi ${VERSION} is the newest release.`);
   const files = list.platforms[platformName()];
+  // Said before "available", --check included: a release may not be out for every computer.
+  if (!files)
+    throw new UserError(
+      `MyPi ${list.version} is out, but not yet for this computer (${platformName()}).`,
+      'Nothing was installed. Try again later, or build it from source as in the install guide.',
+    );
   out(`MyPi ${list.version} is available (this is ${VERSION}).`);
   for (const line of list.notes) out(`  - ${line}`);
   if (check) return;
-  if (!files)
-    throw new UserError(
-      `MyPi ${list.version} has no download for this computer (${platformName()}).`,
-      'Build it from source, as in the install guide.',
-    );
   // A server for one organisation may not speak the new release's sync API yet.
   const api = await serverApi(context);
   if (api && (list.api < api.oldest || list.oldestApi > api.api))
