@@ -18,6 +18,9 @@ const entropy = (s: string) => {
   for (const n of counts.values()) bits -= (n / s.length) * Math.log2(n / s.length);
   return bits;
 };
+/** A long random-looking token: letters and digits with high entropy (commit ids stay below). */
+export const isRandomToken = (token: string) =>
+  token.length >= 32 && /[A-Za-z]/.test(token) && /\d/.test(token) && entropy(token) > 4.2;
 /**
  * What kind of secret the text seems to contain, or null. Known formats first, then long random
  * strings (hex hashes such as commit ids stay below the entropy bar).
@@ -25,8 +28,7 @@ const entropy = (s: string) => {
 export function findSecret(text: string): string | null {
   for (const [kind, pattern] of CHECKS) if (pattern.test(text)) return kind;
   for (const token of text.match(/[A-Za-z0-9+/=_-]{32,}/g) ?? [])
-    if (/[A-Za-z]/.test(token) && /\d/.test(token) && entropy(token) > 4.2)
-      return 'a long random string';
+    if (isRandomToken(token)) return 'a long random string';
   return null;
 }
 /** Make a note fit to share: personal home folders become ~. */

@@ -2,7 +2,7 @@
 import { ago, UserError } from '@mypi/shared';
 import type { Contexts } from '../context.js';
 import { call } from '../daemon/client.js';
-import { confirmYes, emit, openUrl, out, parseFlags } from '../output.js';
+import { confirm, confirmYes, emit, openUrl, out, parseFlags } from '../output.js';
 import { COMMAND } from '../version.js';
 import { helpText, requireKnown } from './registry.js';
 
@@ -13,6 +13,8 @@ interface RemoteStatus {
   link: string | null;
   browsers: { id: string; label: string; added: number; used: number }[];
   autostart: boolean;
+  /** 0.18: paired browsers may type into and start Pi sessions. */
+  sessions?: boolean;
   error: string | null;
   activity: { at: number; browser: string; op: string; ok: boolean }[];
 }
@@ -36,6 +38,12 @@ function render(s: RemoteStatus): string[] {
     `Remote use: ${s.mode === 'view' ? 'view only' : 'on'} (${STATES[s.state] ?? s.state}), through ${s.server}.`,
   ];
   if (s.error && s.state !== 'online') lines.push(`  Last problem: ${s.error}`);
+  if (s.mode === 'full')
+    lines.push(
+      s.sessions
+        ? `  Sessions: paired browsers can watch, type into and start Pi sessions (\`${COMMAND} remote sessions off\` stops it).`
+        : `  Sessions: watching only (\`${COMMAND} remote sessions on\` lets paired browsers type into and start them).`,
+    );
   if (s.link) lines.push(`  Dashboard: ${s.server}/app/computer/${s.link}`);
   lines.push(
     s.browsers.length
@@ -53,13 +61,25 @@ function render(s: RemoteStatus): string[] {
   }
   return lines;
 }
-/** `mypi remote [on|off|pair|forget]`. */
+/** The second question of `mypi remote on`: typing into sessions makes remote use a remote shell. */
+const SESSIONS_QUESTION =
+  'Also let paired browsers type into Pi sessions and start new ones here? They, and whoever runs the server, could then run commands on this computer.';
+/** `mypi remote [on|off|sessions|pair|forget]`. */
 export async function remoteCommand(contexts: Contexts, args: string[]) {
   const sub = args[0] && !args[0].startsWith('-') ? args[0] : 'status';
   if (sub === 'help') return out(helpText('remote'));
   if (sub !== 'status') requireKnown('remote', sub);
   const rest = sub === 'status' ? args : args.slice(1);
-  const flags = parseFlags(rest, ['view', 'json', 'autostart', 'no-autostart', 'no-browser']);
+  const flags = parseFlags(rest, [
+    'view',
+    'json',
+    'autostart',
+    'no-autostart',
+    'no-browser',
+    'sessions',
+    'no-sessions',
+    'yes',
+  ]);
   const context = await contexts.require();
   const ask = <T>(path: string, body: Record<string, unknown> = {}, timeout?: number) =>
     call<T>(context, path, body, timeout);
@@ -80,7 +100,19 @@ export async function remoteCommand(contexts: Contexts, args: string[]) {
     });
   }
   if (sub === 'on') {
-    const s = await ask<RemoteStatus>('/remote/on', { view: flags.values.has('view') }, 30_000);
+    const view = flags.values.has('view');
+    // Typing into sessions is its own yes: an agent then runs commands as you, with no sandbox.
+    const before = await ask<RemoteStatus>('/remote/status');
+    const sessions = view
+      ? false
+      : flags.values.has('sessions')
+        ? true
+        : flags.values.has('no-sessions')
+          ? false
+          : before.sessions
+            ? true
+            : await confirm(SESSIONS_QUESTION, false);
+    const s = await ask<RemoteStatus>('/remote/on', { view, sessions }, 30_000);
     out(render(s).join('\n'));
     // Reachable when you are away: start at login (asked once; never without a yes).
     if (!autostart.hasAutostart(context.id) && !flags.values.has('no-autostart')) {
@@ -105,6 +137,19 @@ export async function remoteCommand(contexts: Contexts, args: string[]) {
         `\nNext: pair a browser. On this computer: \`${COMMAND} remote pair\`. On a phone: open ${s.server}/app/pair and type the code it shows here with \`${COMMAND} remote pair CODE\`.`,
       );
     return;
+  }
+  if (sub === 'sessions') {
+    const word = flags.positionals[0];
+    if (word !== 'on' && word !== 'off')
+      throw new UserError(`Usage: ${COMMAND} remote sessions on|off`);
+    if (word === 'on' && !(await confirm(SESSIONS_QUESTION, flags.values.has('yes'))))
+      return out('Nothing changed: paired browsers can still only watch sessions.');
+    const s = await ask<RemoteStatus>('/remote/sessions', { on: word === 'on' });
+    return out(
+      s.sessions
+        ? 'Paired browsers can now type into and start Pi sessions here. Each message shows in the terminal; `mypi remote sessions off` stops it.'
+        : 'Paired browsers can now only watch Pi sessions here.',
+    );
   }
   if (sub === 'off') {
     await ask('/remote/off');

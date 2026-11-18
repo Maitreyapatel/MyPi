@@ -17,9 +17,25 @@ export async function remotePlugin(host: RemoteHost) {
     for (let i = 0; i < 50 && !host.sync.api; i++) await new Promise((r) => setTimeout(r, 100));
     await link.setMode(b.view === true ? 'view' : 'full');
     if (typeof b.autostart === 'boolean') await link.setAutostart(b.autostart);
+    // Viewing only never types into sessions.
+    if (b.view === true) await link.setSessions(false);
+    else if (typeof b.sessions === 'boolean') await link.setSessions(b.sessions);
     // Give the link a moment to connect, so the answer says where things are.
     for (let i = 0; i < 50 && link.state !== 'online' && link.state !== 'unsupported'; i++)
       await new Promise((r) => setTimeout(r, 100));
+    return status();
+  });
+  // Typing into and starting Pi sessions from paired browsers: only ever at this computer.
+  routes.set('/remote/sessions', async (b) => {
+    await link.load();
+    if (b.on === true && link.mode !== 'full')
+      throw new UserError(
+        link.mode === 'view'
+          ? 'This computer allows viewing only.'
+          : 'Remote use is off for this memory.',
+        'Turn it on first with `mypi remote on`.',
+      );
+    await link.setSessions(b.on === true);
     return status();
   });
   routes.set('/remote/off', async () => {

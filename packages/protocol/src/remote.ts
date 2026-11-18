@@ -19,6 +19,8 @@ export const REMOTE_LIMITS = {
   result: 4 * 1024 * 1024,
   /** One batch of feed events from the computer. */
   batch: 256 * 1024,
+  /** One feed event (0.18); a larger one reaches the page as `{type: 'trimmed'}`. */
+  feedEvent: 192 * 1024,
   label: 80,
 } as const;
 /**

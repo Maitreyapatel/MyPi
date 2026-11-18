@@ -189,10 +189,14 @@ export function notifier(d: DaemonContext) {
       return;
     const message = messageFor(event, settings());
     if (!message) return;
-    // At most one alert per run and kind every 30 seconds.
-    const key = `${String(event.task)}:${event.type}`;
+    // At most one alert per run (or session), kind, remote action and browser every 30 seconds:
+    // one browser's actions never hide another's.
+    const key = [event.task, event.session, event.type, event.op, event.browser]
+      .map((part) => (part === undefined ? '' : String(part)))
+      .join(':');
     if (Date.now() - (recent.get(key) ?? 0) < 30_000) return;
     recent.set(key, Date.now());
+    if (recent.size > 1000) recent.delete(recent.keys().next().value!);
     void send(message).catch(() => {});
   });
   d.routes.set('/notify/test', async () => ({

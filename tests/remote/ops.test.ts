@@ -1,22 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   classOf,
   FADE,
   Feeds,
+  maskLive,
   maskResult,
+  needsSessions,
   offeredOps,
   OPS,
   readTrust,
+  realPath,
   refusal,
 } from '@mypi/remote';
-import type { DaemonEvent } from '@mypi/shared';
+import { redactLive, type DaemonEvent } from '@mypi/shared';
 import { EXPOSED_ROUTES } from '../../apps/mypi/src/daemon/http.js';
 
 // What a paired browser may ask a memory to do is decided on the computer, op by op.
 const roots = () => ['/work/api'];
+/** A link with a password in it, put together at run time (the source holds none). */
+const DB_URL = ['postgres', '://ann', ':hunter22', '@db/app'].join('');
 describe('the operation list', () => {
   it('classes every route the local page may call, exactly once', () => {
     expect(Object.keys(OPS).sort()).toEqual([...EXPOSED_ROUTES].sort());
@@ -154,6 +159,76 @@ describe('masking', () => {
     const text = JSON.stringify(sent);
     expect(text).not.toContain('c'.repeat(36));
     expect(text).toContain('Next line');
+  });
+});
+
+describe('0.18 groundwork', () => {
+  it('a folder reached through a link out of a project is not in that project', () => {
+    const base = mkdtempSync(join(tmpdir(), 'mypi-real-'));
+    const project = join(base, 'api');
+    const outside = join(base, 'secrets');
+    mkdirSync(project);
+    mkdirSync(outside);
+    symlinkSync(outside, join(project, 'link'));
+    const known = () => [project];
+    expect(refusal('research/specs', { repo: join(project, 'src') }, 'full', known)).toBeNull();
+    expect(refusal('research/specs', { repo: join(project, 'link') }, 'full', known)).toBe(
+      'That folder is not a project this memory knows.',
+    );
+    expect(realPath(join(project, 'link', 'not-yet'))).toBe(join(realPath(outside), 'not-yet'));
+  });
+
+  it('a feed is a read: allowed when viewing, refused when off', () => {
+    expect(classOf('feed/events', {})).toBe('read');
+    expect(classOf('feed/session', {})).toBe('read');
+    expect(refusal('feed/session', { session: 'x' }, 'view', roots)).toBeNull();
+    expect(refusal('feed/session', {}, 'off', roots)).toBe('Remote use is off on this computer.');
+    expect(classOf('feed/../x', {})).toBeNull();
+  });
+
+  it('typing into and starting sessions needs their own yes', () => {
+    for (const op of ['sessions/send', 'sessions/new', 'sessions/continue', 'sessions/answer'])
+      expect(needsSessions(op, {})).toBe(true);
+    expect(needsSessions('sessions/approvals', { on: true })).toBe(false);
+    expect(needsSessions('sessions/approvals', { on: false })).toBe(true);
+    expect(needsSessions('sessions/approve', { allow: false })).toBe(false);
+    expect(needsSessions('sessions/approve', { allow: true })).toBe(true);
+    expect(needsSessions('sessions/list', {})).toBe(false);
+    // Ops not yet offered stay unknown, so nothing is gated by accident.
+    expect(offeredOps('full', false).filter((op) => needsSessions(op, {}))).toEqual([]);
+  });
+
+  it('masks what a coding session shows more strongly', () => {
+    const pem = Array.from(
+      { length: 4 },
+      (_, i) => `${'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'.repeat(2)}${i}`,
+    ).join('\n');
+    const text = [
+      `DATABASE_URL=${DB_URL}`,
+      'export AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY',
+      'api_token: "abcd1234efgh"',
+      'session K7gN2pQ9xWv4Lm8RtY3zBc6Hd1Jf5Sa0 opened',
+      pem,
+      'commit 1f9b1fa3c410eca101676ed4eb058a2ed6bcad5e is fine',
+      'run npm test, then deploy',
+    ].join('\n');
+    const out = redactLive(text);
+    for (const secret of [
+      'hunter22',
+      'wJalrXUtnFEMIK7MDENG',
+      'abcd1234efgh',
+      'K7gN2pQ9xWv4Lm8RtY3z',
+      'MIIEvQIBADAN',
+    ])
+      expect(out).not.toContain(secret);
+    expect(out).toContain('1f9b1fa3c410eca101676ed4eb058a2ed6bcad5e');
+    expect(out).toContain('run npm test, then deploy');
+    expect(maskLive({ items: [{ text: 'mysql://root:pw123456@x/y' }] })).toEqual({
+      items: [{ text: 'mysql://[REDACTED]@x/y' }],
+    });
+    expect(
+      JSON.stringify(maskResult('sessions/get', { text: 'TOKEN=abcdefgh1234' })),
+    ).not.toContain('abcdefgh1234');
   });
 });
 

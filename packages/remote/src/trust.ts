@@ -26,6 +26,11 @@ export interface TrustFile {
   browsers: Browser[];
   /** Whether `mypi remote on` set up starting at login. */
   autostart: boolean;
+  /**
+   * The person's yes, at this computer, to typing into Pi sessions and starting them from a
+   * paired browser (0.18). Missing means no. Only `mypi remote sessions on|off` changes it.
+   */
+  sessions?: boolean;
 }
 /** A paired browser unused this long is forgotten. */
 export const FADE = 90 * 86_400_000;
