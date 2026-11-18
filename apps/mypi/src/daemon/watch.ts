@@ -5,7 +5,13 @@
 // line is whole (or long), so a secret split across two pieces is masked whole downstream.
 import { realpathSync } from 'node:fs';
 import { sep } from 'node:path';
-import { SESSION_LIMITS, type FeedEmit, type FeedProvider, type Frame } from '@mypi/shared';
+import {
+  SESSION_LIMITS,
+  type FeedEmit,
+  type FeedProvider,
+  type Frame,
+  type SessionItem,
+} from '@mypi/shared';
 import type { LiveRegistry, LiveSession } from './live.js';
 import type { SessionFiles } from './session-files.js';
 
@@ -41,6 +47,8 @@ export class SessionWatch {
     private fileOf: (id: string) => string | null,
     /** The memory's session folder: the only place session files are read from. */
     private folder: string,
+    /** Labels items before they go out (who typed a message from a browser). */
+    private label: (id: string, items: SessionItem[]) => SessionItem[] = (_id, items) => items,
   ) {
     registry.onFrame((session, frame) => this.frame(session, frame));
     registry.onChange((session, ended) => {
@@ -99,7 +107,7 @@ export class SessionWatch {
         const since = typeof args.since === 'string' && args.since ? args.since : null;
         const watcher: Watcher = { emit, leaf: since };
         // What it missed, from the file.
-        if (file) this.catchUp(file, watcher);
+        if (file) this.catchUp(file, watcher, id);
         if (!live) {
           emit({ type: 's.ended', reason: 'This session is not running.' });
           return () => {};
@@ -129,8 +137,9 @@ export class SessionWatch {
     };
   }
   /** Send a watcher the entries after its last one (or say its branch is gone). */
-  private catchUp(file: string, w: Watcher) {
-    const next = this.files.after(file, w.leaf);
+  private catchUp(file: string, w: Watcher, id: string) {
+    const found = this.files.after(file, w.leaf);
+    const next = { ...found, items: this.label(id, found.items) };
     if (next.reset) {
       w.emit({ type: 's.reset', reason: 'The session moved to another branch.' });
       w.leaf = next.leaf;
@@ -165,12 +174,18 @@ export class SessionWatch {
       if (Object.keys(event).length > 1) for (const w of set) w.emit(event);
       return;
     }
+    // An approval asked for (or settled), and notices: straight to the page.
+    if (frame.type === 'approval' || frame.type === 'approval-done' || frame.type === 'notice') {
+      const event = { ...frame, type: `s.${frame.type}` };
+      for (const w of set) w.emit(event);
+      return;
+    }
     if (frame.type === 'commit') {
       // Saved: the page swaps what was live for the message from the file.
       this.held.set(session.id, { text: '', thinking: '' });
       const file = this.file(session.id);
       for (const w of set) {
-        if (file) this.catchUp(file, w);
+        if (file) this.catchUp(file, w, session.id);
         w.emit({ type: 's.live', clear: true });
       }
     }

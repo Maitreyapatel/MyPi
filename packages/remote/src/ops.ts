@@ -80,6 +80,14 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'sessions/list': 'read',
   'sessions/get': 'read',
   'sessions/output': 'read',
+  // Typing into a session tells its agent what to do; Stop and alerts protect, so they change.
+  'sessions/send': 'run',
+  'sessions/stop': 'change',
+  'sessions/notify': 'change',
+  // Turning approvals on protects; off lets the agent act without asking.
+  'sessions/approvals': (args) => (args.on === true ? 'change' : 'run'),
+  // Allowing a command lets it run; blocking it protects.
+  'sessions/approve': (args) => (args.allow === true ? 'run' : 'change'),
   'chat/new': 'run', // a setup chat copies the repository
   'chat/lead': 'run',
   'chat/get': 'read',

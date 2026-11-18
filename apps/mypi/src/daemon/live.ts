@@ -1,9 +1,11 @@
 // Live Pi sessions (0.18): each one's MyPi extension opens a channel here (`Upgrade: mypi-live`),
 // says who it is, and keeps its state up to date. A session is live while its channel is open;
 // after it closes, a short grace covers a reload or a hand-over to a new background service.
+import { randomUUID } from 'node:crypto';
 import {
   LIVE_CHANNEL,
   plainText,
+  UserError,
   type Channel,
   type Frame,
   type SessionState,
@@ -55,6 +57,11 @@ export class LiveRegistry {
   private pending = new Map<string, ReturnType<typeof setTimeout>>();
   private listeners = new Set<(session: LiveSession, frame: Frame) => void>();
   private changes = new Set<(session: LiveSession, ended: boolean) => void>();
+  /** Requests sent to sessions, waiting for their reply. */
+  private waiting = new Map<
+    string,
+    { channel: Channel; resolve: (frame: Frame) => void; reject: (error: Error) => void }
+  >();
   constructor(
     private emit: (type: string, data: Record<string, unknown>) => void,
     private log: (line: string) => void,
@@ -71,6 +78,48 @@ export class LiveRegistry {
   /** Send a frame to a live session's newest channel; false when it is not live. */
   send(id: string, frame: Frame): boolean {
     return this.live.get(id)?.channel.send(frame) ?? false;
+  }
+  /**
+   * Ask a live session something (a message typed from a browser, Stop) and wait for its reply.
+   * No channel, or a channel that closes first: RETRY (a reload or a hand-over; the page tries
+   * again with the same id, and the session never delivers one twice).
+   */
+  request(id: string, frame: Frame, timeout = 12_000): Promise<Frame> {
+    const session = this.live.get(id);
+    if (!session || session.channel.closed)
+      return Promise.reject(
+        new UserError('That session is not reachable right now. Trying again.', undefined, 'RETRY'),
+      );
+    const ask = randomUUID();
+    const channel = session.channel;
+    return new Promise<Frame>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(ask);
+        reject(new UserError('The session did not answer in time.', undefined, 'TIMEOUT'));
+      }, timeout);
+      this.waiting.set(ask, {
+        channel,
+        resolve: (reply) => {
+          clearTimeout(timer);
+          resolve(reply);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      if (!channel.send({ ...frame, id: ask })) {
+        this.waiting.delete(ask);
+        clearTimeout(timer);
+        reject(
+          new UserError(
+            'That session is not reachable right now. Trying again.',
+            undefined,
+            'RETRY',
+          ),
+        );
+      }
+    });
   }
   /** Frames from live sessions other than hello and state (the watchers and actions use them). */
   onFrame(listener: (session: LiveSession, frame: Frame) => void) {
@@ -96,6 +145,14 @@ export class LiveRegistry {
       const session = id ? this.live.get(id) : undefined;
       if (!session) return;
       if (frame.type === 'ping') return void channel.send({ type: 'pong' });
+      if (frame.type === 'reply') {
+        const ask = this.waiting.get(String(frame.id ?? ''));
+        if (ask?.channel === channel) {
+          this.waiting.delete(String(frame.id));
+          ask.resolve(frame);
+        }
+        return;
+      }
       session.activity = Date.now();
       if (frame.type === 'state') return this.state(session, frame);
       // A commit can name the file Pi has just written.
@@ -104,6 +161,18 @@ export class LiveRegistry {
       for (const listener of this.listeners) listener(session, frame);
     });
     channel.onClose(() => {
+      // Requests it had not answered: the page tries again (with the same id).
+      for (const [ask, waiting] of this.waiting)
+        if (waiting.channel === channel) {
+          this.waiting.delete(ask);
+          waiting.reject(
+            new UserError(
+              'That session is not reachable right now. Trying again.',
+              undefined,
+              'RETRY',
+            ),
+          );
+        }
       if (id) this.closed(id, channel);
     });
   }

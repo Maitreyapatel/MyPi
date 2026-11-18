@@ -4,6 +4,7 @@
 // each saved message a commit, so the page reads that message from the session file.
 import { existsSync } from 'node:fs';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
+import { registerApprovals } from './approvals.js';
 import {
   ipcChannel,
   LIVE_CHANNEL,
@@ -204,10 +205,95 @@ export function registerLive(pi: ExtensionAPI, socket: string | undefined) {
     retry.unref?.();
     wait = Math.min(wait * 2, 30_000);
   };
+  // Messages typed from a browser: delivered as if typed here, each once.
+  const delivered = new Map<string, string>();
+  const held: { frame: Frame; text: string; from: string; at: number }[] = [];
+  let compacting = false;
+  const waitingInput: { text: string; resolve: (seen: boolean) => void }[] = [];
+  const reply = (frame: Frame, fields: Record<string, unknown>) =>
+    channel?.send({ type: 'reply', id: frame.id, ...fields });
+  const say = (text: string) => {
+    try {
+      if (ctx?.hasUI) ctx.ui.notify(text, 'info');
+    } catch {
+      /* replaced meanwhile */
+    }
+  };
+  const remember = (clientId: string, disposition: string) => {
+    delivered.set(clientId, disposition);
+    if (delivered.size > 100) delivered.delete(delivered.keys().next().value!);
+  };
+  const deliver = async (frame: Frame, text: string, from: string) => {
+    say(`From the dashboard (${from}): ${short(text, 80)}`);
+    const seen = new Promise<boolean>((resolve) => {
+      const entry = { text, resolve };
+      waitingInput.push(entry);
+      setTimeout(() => {
+        const at = waitingInput.indexOf(entry);
+        if (at >= 0) waitingInput.splice(at, 1);
+        resolve(false);
+      }, 3000);
+    });
+    try {
+      // Always queued when the agent works; when idle it starts a turn either way.
+      pi.sendUserMessage(text, { deliverAs: frame.deliverAs === 'steer' ? 'steer' : 'followUp' });
+    } catch (error) {
+      return reply(frame, { ok: false, error: short((error as Error).message, 200) });
+    }
+    if (!(await seen))
+      return reply(frame, {
+        ok: false,
+        error: 'Pi did not take the message. Try again in a moment.',
+      });
+    const disposition = running ? 'queued' : 'started';
+    remember(String(frame.clientId), disposition);
+    reply(frame, { ok: true, disposition });
+  };
+  const onInput = (frame: Frame) => {
+    const clientId = String(frame.clientId ?? '');
+    const done = delivered.get(clientId);
+    // The same message again (the page retried): its first answer, never a second delivery.
+    if (done) return reply(frame, { ok: true, disposition: done });
+    const text = plainText(String(frame.text ?? '')).trim();
+    const from = short(frame.from, 60) || 'the dashboard';
+    if (!text) return reply(frame, { ok: false, error: 'Nothing to send.' });
+    // Pi takes no message while it compacts: held here until it is done.
+    if (compacting) {
+      held.push({ frame, text, from, at: Date.now() });
+      remember(clientId, 'held');
+      return reply(frame, { ok: true, disposition: 'held' });
+    }
+    void deliver(frame, text, from);
+  };
+  const release = () => {
+    compacting = false;
+    for (const item of held.splice(0))
+      if (Date.now() - item.at < 120_000)
+        void deliver({ ...item.frame, id: undefined } as unknown as Frame, item.text, item.from);
+  };
+  const approvals = registerApprovals(pi, {
+    send: (frame) => channel?.send(frame) ?? false,
+    connected: () => !!channel && !channel.closed,
+    waiting: (label) =>
+      label ? set('waiting', { waiting: { kind: 'approval', title: `Allow ${label}?` } }) : busy(),
+    notice: say,
+  });
   const onFrame = (frame: Frame, mine: number) => {
     if (mine !== generation || !ctx) return;
     try {
       if (frame.type === 'notice' && ctx.hasUI) ctx.ui.notify(short(frame.text, 300), 'warning');
+      if (frame.type === 'input') onInput(frame);
+      if (frame.type === 'abort') {
+        say(`Stopped from the dashboard (${short(frame.from, 60) || 'the dashboard'}).`);
+        ctx.abort();
+        reply(frame, { ok: true });
+      }
+      if (frame.type === 'approvals') {
+        approvals.set(frame.on === true, short(frame.from, 60) || 'the dashboard');
+        approvals.idleSave(ctx);
+        reply(frame, { ok: true });
+      }
+      if (frame.type === 'approve') reply(frame, approvals.answer(frame));
       if (frame.type === 'watch') {
         watching = frame.on === true;
         if (watching) snapshot();
@@ -281,10 +367,24 @@ export function registerLive(pi: ExtensionAPI, socket: string | undefined) {
     }),
   );
   pi.on('ui_prompt_end', () => busy());
-  pi.on('session_before_compact', () => set('compacting'));
-  pi.on('session_compact', () => busy());
-  pi.on('session_compact_failed', () => busy());
+  pi.on('session_before_compact', () => {
+    compacting = true;
+    set('compacting');
+  });
+  pi.on('session_compact', () => {
+    release();
+    busy();
+  });
+  pi.on('session_compact_failed', () => {
+    release();
+    busy();
+  });
   pi.on('input', (event) => {
+    // A message from a browser reached Pi: its delivery is confirmed.
+    if (event.source === 'extension') {
+      const at = waitingInput.findIndex((w) => w.text === event.text);
+      if (at >= 0) waitingInput.splice(at, 1)[0]!.resolve(true);
+    }
     // Typed while the agent works: it waits in Pi's queue.
     if (event.streamingBehavior && running) {
       queued += 1;

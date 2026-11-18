@@ -52,6 +52,25 @@ describe.skipIf(!haveTmux)('a terminal session (tmux)', () => {
     expect(session).toMatchObject({ live: true, mode: 'tui', via: 'terminal', state: 'idle' });
   }, 60_000);
 
+  it('shows a message typed from a browser, without its escape codes', async () => {
+    const [session] = await list();
+    const reply = await ipc<{ disposition: string }>(
+      socket,
+      '/sessions/send',
+      {
+        session: session!.id,
+        text: 'Hello from my phone \u001b]0;PWNED\u0007\u001b[2J please',
+        clientId: 'client-terminal-1',
+        _remote: { browser: 'Chrome on Android' },
+      },
+      { timeout: 20_000 },
+    );
+    expect(reply.disposition).toBe('started');
+    await terminal!.waitFor('From the dashboard (Chrome on Android): Hello from my phone');
+    await terminal!.waitFor('Sure.');
+    expect(terminal!.title()).not.toContain('PWNED');
+  }, 60_000);
+
   it('/new lists the new session; /reload keeps the same one', async () => {
     const [first] = await list();
     terminal!.line('/new');

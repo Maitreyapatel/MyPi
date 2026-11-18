@@ -99,13 +99,15 @@ export function routeFailure(
   const status =
     code === 'NOT_FOUND'
       ? 404
-      : code === 'TOO_LARGE'
-        ? 413
-        : code === 'CONFLICT'
-          ? 409
-          : user
-            ? 400
-            : 500;
+      : code === 'RETRY'
+        ? 503
+        : code === 'TOO_LARGE'
+          ? 413
+          : code === 'CONFLICT'
+            ? 409
+            : user
+              ? 400
+              : 500;
   return {
     status,
     value: {

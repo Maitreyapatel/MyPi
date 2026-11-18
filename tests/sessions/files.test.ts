@@ -157,3 +157,26 @@ describe('session files', () => {
     expect(earlier.more).toBe(false);
   });
 });
+
+describe('session alerts', () => {
+  it('say what happened, never what the session said', async () => {
+    const { messageFor } = await import('../../apps/mypi/src/daemon/notify.js');
+    const settings = { notifyKept: true, notifyDone: true } as never;
+    const done = messageFor(
+      { type: 'sessions.alert', at: 1, kind: 'done', project: 'api' } as never,
+      settings,
+    );
+    expect(done).toMatchObject({
+      body: 'Your session in api finished its turn.',
+      priority: 'default',
+    });
+    const waiting = messageFor(
+      { type: 'sessions.alert', at: 1, kind: 'waiting', waiting: 'approval', project: '' } as never,
+      settings,
+    );
+    expect(waiting).toMatchObject({
+      body: 'A session asks before running something.',
+      priority: 'high',
+    });
+  });
+});

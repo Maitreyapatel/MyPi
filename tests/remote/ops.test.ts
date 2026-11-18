@@ -194,8 +194,24 @@ describe('0.18 groundwork', () => {
     expect(needsSessions('sessions/approve', { allow: false })).toBe(false);
     expect(needsSessions('sessions/approve', { allow: true })).toBe(true);
     expect(needsSessions('sessions/list', {})).toBe(false);
-    // Ops not yet offered stay unknown, so nothing is gated by accident.
+    // Without the computer's yes, browsers are not even offered them; watching stays.
     expect(offeredOps('full', false).filter((op) => needsSessions(op, {}))).toEqual([]);
+    expect(offeredOps('full', true)).toEqual(
+      expect.arrayContaining(['sessions/send', 'sessions/stop']),
+    );
+    expect(offeredOps('view', true)).toEqual(
+      expect.arrayContaining(['sessions/list', 'sessions/get']),
+    );
+    expect(offeredOps('view', true)).not.toContain('sessions/send');
+    expect(refusal('sessions/send', { session: 'x', text: 'hi' }, 'full', roots)).toMatch(
+      /Typing into sessions is off/,
+    );
+    expect(
+      refusal('sessions/send', { session: 'x' }, 'full', roots, { sessions: true }),
+    ).toBeNull();
+    expect(refusal('sessions/stop', { session: 'x' }, 'full', roots)).toBeNull();
+    expect(refusal('sessions/approve', { allow: false }, 'full', roots)).toBeNull();
+    expect(refusal('sessions/approve', { allow: true }, 'full', roots)).toMatch(/off/);
   });
 
   it('masks what a coding session shows more strongly', () => {

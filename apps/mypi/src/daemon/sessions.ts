@@ -1,21 +1,49 @@
 // Sessions from anywhere (0.18): the Pi coding sessions on this computer, live and recent, for the
 // local page and paired browsers. Live ones come from their channels (live.ts); recent ones from
 // the memory's own index of session files. Nothing here keeps a session's text.
-import { SESSION_LIMITS, SESSIONS_VERSION, UserError, type SessionView } from '@mypi/shared';
+import {
+  plainText,
+  SESSION_LIMITS,
+  SESSIONS_VERSION,
+  UserError,
+  type SessionItem,
+  type SessionState,
+  type SessionView,
+} from '@mypi/shared';
 import { LiveRegistry, type LiveSession } from './live.js';
 import type { DaemonContext } from './main.js';
 import { SessionFiles } from './session-files.js';
+import { SessionMetaStore, textHash } from './session-meta.js';
 import { SessionWatch } from './watch.js';
 
 type Row = Record<string, unknown>;
 /** How many ended sessions the list shows. */
 const RECENT = 30;
+/** Text that Pi would read as a command typed at the terminal: `/name …` or `!…`. */
+const COMMAND_LIKE = /^\s*(?:\/[A-Za-z][\w:.-]*(?:\s|$)|!)/;
+/** Alerts for one session come at most this often. */
+const ALERT_EVERY = 2 * 60_000;
+/** Who sent a call: the browser (remote use stamps it), else the browser at this computer. */
+const senderOf = (b: Record<string, unknown>) => {
+  const remote = b._remote as { browser?: unknown } | undefined;
+  return remote && typeof remote.browser === 'string'
+    ? plainText(remote.browser).slice(0, 80)
+    : 'the browser on this computer';
+};
 
 export function sessionsPlugin(d: DaemonContext) {
   const registry = new LiveRegistry((type, data) => d.events.emit(type, data), d.log);
   d.upgrades.set(LiveRegistry.kind, (channel) => registry.attach(channel));
   const db = d.memory.db;
   const files = new SessionFiles();
+  const meta = new SessionMetaStore(d.context.dirs.state);
+  /** Messages typed from a browser carry its name in the history. */
+  const labelled = (id: string, items: SessionItem[]) =>
+    items.map((item) => {
+      if (item.kind !== 'user') return item;
+      const from = meta.from(id, item.text);
+      return from ? { ...item, from } : item;
+    });
   const watch = new SessionWatch(
     registry,
     files,
@@ -24,12 +52,42 @@ export function sessionsPlugin(d: DaemonContext) {
         | string
         | undefined) ?? null,
     d.context.dirs.sessions,
+    labelled,
   );
   d.topics.set('session', watch.provider());
   // Stopping: the sessions move at once (in a hand-over the successor already holds the socket).
   d.onStop(async () => {
     watch.stop();
     registry.stop();
+    await meta.flush();
+  });
+  // Alerts, for sessions where the person asked: it finished, failed, or waits for them. Never
+  // while someone watches it, and at most every two minutes; never with any of its text.
+  const was = new Map<string, SessionState>();
+  registry.onChange((session, ended) => {
+    const before = was.get(session.id);
+    if (ended) return void was.delete(session.id);
+    was.set(session.id, session.state);
+    if (before === session.state || !meta.get(session.id)?.notify || watch.watching(session.id))
+      return;
+    const kind =
+      session.state === 'failed'
+        ? 'failed'
+        : session.state === 'waiting'
+          ? 'waiting'
+          : session.state === 'idle' && (before === 'thinking' || before === 'tool')
+            ? 'done'
+            : null;
+    if (!kind) return;
+    const last = meta.get(session.id)?.alerted ?? 0;
+    if (kind !== 'waiting' && Date.now() - last < ALERT_EVERY) return;
+    meta.update(session.id, (m) => void (m.alerted = Date.now()));
+    d.events.emit('sessions.alert', {
+      session: session.id,
+      kind,
+      project: projectOf(session.cwd)?.name ?? '',
+      ...(kind === 'waiting' && session.waiting ? { waiting: session.waiting.kind } : {}),
+    });
   });
   /** The project a folder belongs to, as this memory knows it (read only). */
   const projectOf = (cwd: string | null) => {
@@ -68,8 +126,8 @@ export function sessionsPlugin(d: DaemonContext) {
     ...(s.model ? { model: s.model } : {}),
     started: s.started,
     activity: s.activity,
-    approvals: false,
-    notify: false,
+    approvals: meta.get(s.id)?.approvals === true,
+    notify: meta.get(s.id)?.notify === true,
     queued: s.queued,
     ...(s.others.size ? { alsoOpen: true } : {}),
     canContinue: false,
@@ -88,7 +146,7 @@ export function sessionsPlugin(d: DaemonContext) {
       started: Number(row.started ?? 0),
       activity: Number(row.last_activity ?? row.started ?? 0),
       approvals: false,
-      notify: false,
+      notify: meta.get(String(row.id))?.notify === true,
       queued: 0,
       canContinue: false,
     };
@@ -121,7 +179,7 @@ export function sessionsPlugin(d: DaemonContext) {
     const page = file
       ? files.history(file, typeof b.before === 'string' ? b.before : undefined, limit)
       : { items: [], leaf: null, more: false };
-    return { view, ...page };
+    return { view, ...page, items: labelled(id, page.items) };
   });
   // A tool's whole output, a part at a time (`offset`: from the last part's `next`).
   d.routes.set('/sessions/output', (b) => {
@@ -133,6 +191,89 @@ export function sessionsPlugin(d: DaemonContext) {
         : null;
     if (!part) throw new UserError('That output is not in this session.', undefined, 'NOT_FOUND');
     return part;
+  });
+  const liveArg = (b: Record<string, unknown>) => {
+    const { id } = sessionArg(b);
+    const live = registry.get(id);
+    if (!live) throw new UserError('That session is not running.', undefined, 'NOT_FOUND');
+    return live;
+  };
+  const answer = (reply: Record<string, unknown>) => {
+    if (reply.ok !== true)
+      throw new UserError(
+        plainText(String(reply.error ?? 'The session could not do that.')).slice(0, 300),
+      );
+    return reply;
+  };
+  const sent = new Map<string, number[]>();
+  // A message typed from a browser: the session's own MyPi extension delivers it, as if typed.
+  d.routes.set('/sessions/send', async (b) => {
+    const live = liveArg(b);
+    const text = plainText(String(b.text ?? '')).trim();
+    const clientId = typeof b.clientId === 'string' ? b.clientId : '';
+    if (!/^[\w-]{8,64}$/.test(clientId))
+      throw new UserError('That message has no id.', undefined, 'BAD_REQUEST');
+    if (!text) throw new UserError('Type something to send.');
+    if (Buffer.byteLength(text) > SESSION_LIMITS.text)
+      throw new UserError('That message is too long.', 'Send it in parts.', 'TOO_LARGE');
+    if (COMMAND_LIKE.test(text) && b.asText !== true)
+      throw new UserError(
+        'That looks like a terminal command. Commands only run when typed at the terminal.',
+        'To send it to the agent as words, choose "Send as text".',
+        'COMMAND',
+      );
+    if (text.includes('[REDACTED'))
+      throw new UserError('That text holds a masked secret. Remove the mask first.');
+    const recent = (sent.get(live.id) ?? []).filter((at) => Date.now() - at < 60_000);
+    if (recent.length >= SESSION_LIMITS.sendsPerMinute)
+      throw new UserError('That is a lot of messages at once. Wait a moment.');
+    sent.set(live.id, [...recent, Date.now()]);
+    const from = senderOf(b);
+    meta.update(live.id, (m) => {
+      m.inputs = [...(m.inputs ?? []), { hash: textHash(text), from, at: Date.now() }];
+    });
+    const reply = answer(
+      await registry.request(live.id, {
+        type: 'input',
+        clientId,
+        text,
+        deliverAs: b.deliverAs === 'steer' ? 'steer' : 'followUp',
+        from,
+      }),
+    );
+    return { disposition: String(reply.disposition ?? 'queued') };
+  });
+  // Stop what the session is doing now (a kill switch, so it is a change, not a run).
+  d.routes.set('/sessions/stop', async (b) => {
+    const live = liveArg(b);
+    answer(await registry.request(live.id, { type: 'abort', from: senderOf(b) }, 10_000));
+    return { stopped: true };
+  });
+  d.routes.set('/sessions/notify', (b) => {
+    const { id } = sessionArg(b);
+    meta.update(id, (m) => void (m.notify = b.on === true));
+    return { notify: b.on === true };
+  });
+  // Ask before commands and file changes (answered in the browser, or at the terminal).
+  d.routes.set('/sessions/approvals', async (b) => {
+    const live = liveArg(b);
+    const on = b.on === true;
+    answer(await registry.request(live.id, { type: 'approvals', on, from: senderOf(b) }));
+    meta.update(live.id, (m) => void (m.approvals = on));
+    return { approvals: on };
+  });
+  d.routes.set('/sessions/approve', async (b) => {
+    const live = liveArg(b);
+    answer(
+      await registry.request(live.id, {
+        type: 'approve',
+        approval: String(b.approval ?? ''),
+        allow: b.allow === true,
+        hash: String(b.hash ?? ''),
+        from: senderOf(b),
+      }),
+    );
+    return { done: true };
   });
   d.routes.set('/sessions/list', () => {
     const live = registry.list();
