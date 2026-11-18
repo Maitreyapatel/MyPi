@@ -1,13 +1,15 @@
 #!/bin/sh
 # Build and check a release's macOS archive (darwin-arm64) on your own Mac, the same steps as the
 # `macos-release` job in .github/workflows/ci.yaml, for when that job cannot run.
-#   sh scripts/macos-release.sh v0.19.0
+#   sh scripts/macos-release.sh v0.19.0        a release tag
+#   sh scripts/macos-release.sh my-branch      a trial build of a pushed branch, to test on a Mac
+#                                              (its archive name has the commit; never published)
 # It clones the tag into a new temporary folder (your checkout is not touched), fetches the Node
 # that release pins from nodejs.org (checked against its pinned checksum) unless MYPI_NODE names
 # that version, packs, verifies, and runs the macOS tests. It needs git access to the repository.
 set -eu
 tag=${1:-}
-case "$tag" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "Usage: sh scripts/macos-release.sh vX.Y.Z" >&2; exit 1 ;; esac
+[ -n "$tag" ] || { echo "Usage: sh scripts/macos-release.sh vX.Y.Z (or a branch, for a trial)" >&2; exit 1; }
 [ "$(uname -s) $(uname -m)" = "Darwin arm64" ] || {
   echo "Run this on a Mac with Apple silicon (in a terminal that is not under Rosetta)." >&2
   exit 1
