@@ -141,9 +141,9 @@ You also get a short daily summary at 8:00 (change it with `mypi settings summar
 
 ## 10. Working with a team (optional)
 
-- **Start a team:** signed in, create a team in the dashboard (or `mypi team create NAME`). In the
-  repository, `mypi team share --team NAME` moves it into the team. Invite people from the team's
-  page in the dashboard.
+- **Start a team:** signed in, open Teams in the dashboard and choose "New team" (or run
+  `mypi team create NAME`). In the repository, `mypi team share --team NAME` moves it into the
+  team. Invite people from the team's Invites tab.
 - **Join a team:** open the invite link you were sent and create your account, then run
   `mypi login` on your computer. With MyPi installed, `mypi team join LINK` does both.
 

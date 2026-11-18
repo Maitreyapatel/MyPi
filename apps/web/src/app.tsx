@@ -29,7 +29,21 @@ import './team/team.css';
 import './chat/chat.css';
 import './ui/chart.css';
 
+/** In the cloud, teams and the guides have pages of their own there. */
+function Elsewhere({ what, href }: { what: string; href: string }) {
+  return (
+    <section className="center">
+      <p>
+        {what} are in MyPi Cloud. <a href={href}>Open {what.toLowerCase()}</a>
+      </p>
+    </section>
+  );
+}
 function Page({ route, status }: { route: PageTarget; status: MemoryStatus | null }) {
+  const embedded = host().embedded;
+  if (embedded && (route.page === 'team' || route.page === 'team-run'))
+    return <Elsewhere what="Teams" href={embedded.teams} />;
+  if (embedded && route.page === 'help') return <Elsewhere what="Guides" href={embedded.docs} />;
   switch (route.page) {
     case 'home':
       return <HomePage />;

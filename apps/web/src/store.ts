@@ -33,7 +33,12 @@ export function initStore() {
   const saved = remember.get<State['rail']>('rail');
   state = {
     ...state,
-    rail: { open: saved?.open ?? innerWidth >= 1100, chat: saved?.chat ?? null, back: null },
+    // Inside MyPi Cloud the sidebar already takes room, so the rail starts closed there.
+    rail: {
+      open: saved?.open ?? (innerWidth >= 1100 && !host().embedded),
+      chat: saved?.chat ?? null,
+      back: null,
+    },
   };
 }
 const listeners = new Set<() => void>();

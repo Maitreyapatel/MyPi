@@ -53,6 +53,12 @@
   color: var(--lime-ink);
   font-size: 0.72rem;
 }
+/* Inside MyPi Cloud: the cloud's sidebar has the pages; this bar keeps only what is live. */
+.top.top-embedded {
+  justify-content: flex-end;
+  background: var(--board);
+  backdrop-filter: none;
+}
 .top .menu {
   display: none;
 }

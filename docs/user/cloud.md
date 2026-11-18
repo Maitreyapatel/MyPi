@@ -88,7 +88,7 @@ team. Everyone in the team gets it. Research and web notes wait for a teammate's
 A repository syncs to one place. If your team already has it and you join that team, the team's
 project is used; your earlier notes go to the team only when you run `mypi team share`.
 
-Invite people from the dashboard, under the team. More in [Teams](team.md).
+Invite people from the team's Invites tab in the dashboard. More in [Teams](team.md).
 
 ## If something is wrong
 
