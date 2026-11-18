@@ -79,6 +79,31 @@ describe('refusals', () => {
       );
   });
 
+  it('a project in a folder with a long random-looking name can be launched', () => {
+    const deep = '/tmp/claude-1000/0ad89d5d-af26-4eaf-8be1-ac28bef279ce/scratchpad/toy';
+    const known = () => [deep];
+    expect(
+      refusal(
+        'research/launch',
+        { repo: deep, name: 'speed', text: '# Goal\nFaster.' },
+        'full',
+        known,
+      ),
+    ).toBeNull();
+    expect(
+      refusal(
+        'research/launch',
+        {
+          repo: deep,
+          name: 'speed',
+          files: [{ path: '.mypi/research/speed/m.js', content: `k=sk-${'d'.repeat(40)}` }],
+        },
+        'full',
+        known,
+      ),
+    ).toMatch(/secret/);
+  });
+
   it('text written from elsewhere may not carry a secret, nor a masked one', () => {
     const spec = (text: string) => ({ repo: '/work/api', name: 'speed', text });
     expect(refusal('research/launch', spec('# Speed\nGoal: faster.'), 'full', roots)).toBeNull();

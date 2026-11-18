@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.1
+
+- Fixed: starting research from the dashboard was refused for a repository whose folder path
+  looked like a key to the secret check. Only the text written (the spec and its files) is
+  checked now.
+
 ## 0.17.0
 
 Use your computer's MyPi from the dashboard, from any browser you pair.
