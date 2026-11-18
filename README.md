@@ -18,20 +18,18 @@ MyPi is a command-line tool and a small local service around the
 
 ## Status
 
-Public beta. MyPi is developed and tested on Linux x64. Expect changes between releases; the
+Public beta, for Linux x64 and Macs with Apple silicon. Expect changes between releases; the
 [changelog](CHANGELOG.md) lists them.
 
-macOS (Apple silicon and Intel) is experimental. The code for it is written and unit-tested on
-Linux, but the authors have not yet run MyPi on a real Mac. The Releases page has no macOS
-download: build it on your Mac, or take the archive a hand-started CI job builds. Research has no
-sandbox there. See [macOS (experimental)](docs/user/install.md#macos-experimental).
+On a Mac, research has no sandbox, and Intel Macs are not supported yet. See
+[macOS](docs/user/install.md#macos).
 
 ## Install
 
 You need:
 
-- Linux x64 with git;
-- [Node 24.22 or newer](https://nodejs.org);
+- Linux x64, or a Mac with Apple silicon on macOS 13.5 or newer, with git;
+- nothing else: the installer uses your Node 24 or installs its own;
 - `bubblewrap` for sandboxed research on Linux (`sudo apt install bubblewrap`). Without it,
   experiments still run, in git worktrees only.
 

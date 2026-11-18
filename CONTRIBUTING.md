@@ -6,8 +6,8 @@ whether a person or an agent writes it.
 ## Set up
 
 You need Node 24.22 or newer (`.node-version` names the tested one), pnpm 10 and git. On Linux,
-install `bubblewrap` too, so the sandbox tests run. Linux x64 is the tested system; macOS is
-experimental ([what differs](docs/user/install.md#macos-experimental)).
+install `bubblewrap` too, so the sandbox tests run. MyPi runs on Linux x64 and on Macs with Apple
+silicon ([what differs](docs/user/install.md#macos)); it is developed on Linux.
 
 ```sh
 pnpm install
@@ -105,10 +105,22 @@ Tag `vX.Y.Z` on a clean tree. `pnpm release:pack` then names the archive
 checks it, and `pnpm release:next` installs a local build in a home of its own (run it as
 `.local/mypi-next`).
 
-The `<os>-<arch>` part is the machine that packs: `linux-x64`, `darwin-arm64` or `darwin-x64`
+The `<os>-<arch>` part is the machine that packs: `linux-x64` or `darwin-arm64`
 (`scripts/release-platform.mjs`). An archive holds native modules for that machine only, so nothing
-is cross-built: a macOS archive is packed on a Mac, or by the hand-started `macos-smoke` CI job.
-macOS is experimental and that job has not run yet.
+is cross-built. A release has both archives:
+
+- `linux-x64`: packed on Linux from the tag (`pnpm release:pack`, then `release:verify
+--strict-node`, which needs the Node version `scripts/install.sh` pins).
+- `darwin-arm64`: packed by the hand-started CI job, from the tag:
+  `gh workflow run ci.yaml --ref vX.Y.Z -f job=macos-release`, then `gh run download`. When Actions
+  cannot run, `sh scripts/macos-release.sh vX.Y.Z` on a Mac does the same steps.
+
+`release:verify` refuses an archive that names its owner, carries extended attributes or `._`
+files, mentions the machine that built it, or whose native modules do not load.
+
+MyPi's own Node is pinned in `scripts/install.sh` (`node_version` and a sha256 per platform, from
+`https://nodejs.org/dist/vX.Y.Z/SHASUMS256.txt`). Move it to the newest Node 24 security release
+before a release; CI and `release:verify --strict-node` read it from there.
 
 ## Security
 

@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.19.0
+
+- **Macs with Apple silicon.** The install line works on a Mac (M1 or newer, macOS 13.5 or newer),
+  and every release now has a `darwin-arm64` archive next to the Linux one. A shell under Rosetta
+  still gets the Apple silicon archive. Intel Macs get a clear "not supported yet".
+- **No Node needed first.** The installer uses your Node 24 (24.22 or newer, built for this
+  computer) when it finds one: on your PATH, Homebrew's `node@24`, nvm or fnm. Otherwise it
+  installs MyPi's own, the official Node 24.22.3 from nodejs.org, checked against a checksum in the
+  installer. It lives in `~/.local/opt/mypi/runtime` and changes nothing else; `mypi upgrade` keeps
+  it current. `MYPI_NODE=own` asks for it. A Node someone put there by hand is never replaced.
+- **MyPi runs its Node by its full path,** and that folder goes last on PATH: in sessions and
+  research, your own `node` comes first. Homebrew's Node is used through its stable `opt` folder,
+  so `brew upgrade` no longer breaks MyPi; if MyPi's Node is ever gone, the launcher says so.
+- **Starting at login on a Mac works properly.** The login item is loaded with
+  `launchctl bootstrap`, checks on the background service every two minutes and starts it again
+  if it stopped, and gives it your login shell's PATH and variables. `mypi remote` and `mypi
+doctor` say whether it is loaded. `mypi daemon stop` keeps the service stopped until your next
+  login.
+- **`mypi doctor`** says where Node comes from and what it is built for, and on a Mac checks for
+  the Command Line Tools without opening their install dialog. `mypi notify test` reports a
+  desktop alert that failed, and on a Mac says where to allow them.
+- **Fixed: research on other machines over ssh failed** on every system, before connecting
+  ("ControlPath too long"). ssh's shared connections now live in a short private folder.
+- **Release archives no longer name the machine that built them:** no owner names or ids, no
+  pnpm notes with its package store, no link back to the build folder. `release:verify` checks
+  this and loads the native modules.
+- The research setup prompt says commands run in a sandbox only where they do.
+- `mypi upgrade` says "out, but not yet for this computer" before it says "available".
+- Deleted: the `darwin-x64` archive name, `launchctl load -w` and `unload -w`, `env -0` for the
+  login shell's environment, the `macos-smoke` CI job (now `macos-release`), and the installer's
+  acceptance of any Node 24.22 or newer it finds.
+
 ## 0.18.2
 
 - **New session fits a phone.** A long project folder in the Project choice made the form wider

@@ -19,9 +19,9 @@ The browser view (`mypi ui`) shows the same six steps on its Home page and ticks
 curl -fsSL https://cloud.orqira.dev/install.sh | sh
 ```
 
-You need Linux x64 with git, and Node 24.22 or newer (`node --version`; `nvm install 24` gets it).
-macOS is experimental. The installer checks the download and creates `~/.local/bin/mypi`. To check
-the install at any time, run `mypi doctor`. More: [install](install.md).
+You need Linux x64 or a Mac with Apple silicon, and git. The installer checks the download, uses
+your Node 24 or installs its own, and creates `~/.local/bin/mypi`. To check the install at any
+time, run `mypi doctor`. More: [install](install.md), and [macOS](install.md#macos) on a Mac.
 
 ## 2. Start a session
 

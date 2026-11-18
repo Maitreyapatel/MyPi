@@ -21,7 +21,7 @@ export interface ReleaseList {
   published: string;
   /** What changed, a line each. */
   notes: string[];
-  /** Per platform (`linux-x64`, `darwin-arm64`, `darwin-x64`): the archive and its installer. */
+  /** Per platform (`linux-x64`, `darwin-arm64`): the archive and its installer. */
   platforms: Record<string, { archive: ReleaseFile; installer: ReleaseFile }>;
 }
 /** latest.json on the wire: the list as text, and an Ed25519 signature of exactly that text. */

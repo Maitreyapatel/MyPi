@@ -62,7 +62,7 @@ unless you allow it.
   agent, not against whoever runs the server.
 - Research experiments run in a git worktree with hard limits on time, cost and count. When
   bubblewrap is available they also run in a sandbox that hides the secrets in your home folder.
-  bubblewrap exists only on Linux: on macOS (experimental) experiments have no sandbox.
+  bubblewrap exists only on Linux: on macOS experiments have no sandbox.
 - Pi packages you install (`mypi install`) are code that runs in your sessions with your
   permissions. Install only packages you trust.
 

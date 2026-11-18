@@ -39,7 +39,7 @@ interface Health {
 }
 const health = (socket: string) =>
   ipc<Health>(socket, '/health', undefined, { timeout: 1500 }).catch(() => null);
-/** This computer as release archives name it: linux-x64, darwin-arm64, darwin-x64. */
+/** This computer as release archives name it: linux-x64 or darwin-arm64. */
 const platformName = () => `${process.platform}-${process.arch}`;
 /** The release folder this process runs from, when it is an installed release. */
 const ownRelease = () =>
