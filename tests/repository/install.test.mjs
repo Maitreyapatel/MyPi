@@ -195,7 +195,10 @@ test('a release that a running program uses is kept, and nothing is removed with
     for (const s of sessions) s.kill();
     rmSync(f.dir, { recursive: true, force: true });
   }
-  const g = fixture({ pretend: { system: 'Linux', cpu: 'x86_64', without: ['ps'] } });
+  const g = fixture({
+    platform: 'linux-x64',
+    pretend: { system: 'Linux', cpu: 'x86_64', without: ['ps'] },
+  });
   try {
     for (const [i, name] of ['a', 'b', 'c', 'd'].map((n) => `mypi-0.${n}-${HOST}`).entries()) {
       mkdirSync(join(g.opt, name), { recursive: true });
@@ -279,6 +282,8 @@ test('macOS on Apple silicon (uname faked): installs, checks with shasum, prunes
       const at = new Date(Date.UTC(2026, 0, 1 + i));
       utimesSync(join(opt, name), at, at);
     }
+    // zsh, the shell a Mac starts with (bash sets SHELL from the account when it is unset).
+    f.env.SHELL = '/bin/zsh';
     const result = f.install();
     assert.equal(result.status, 0, result.stderr);
     assert.ok(existsSync(join(opt, 'mypi-9.9.9-darwin-arm64', 'bin', 'mypi')));
@@ -296,6 +301,12 @@ test('macOS on Apple silicon (uname faked): installs, checks with shasum, prunes
     // ~/.local/bin is not on this PATH; macOS starts zsh.
     assert.match(result.stdout, />> ~\/\.zshrc/);
     assert.match(result.stdout, /open a new terminal/);
+    // bash on a Mac reads ~/.bash_profile in a new terminal.
+    const bash = spawnSync('sh', [script, f.archive], {
+      env: { ...f.env, SHELL: '/bin/bash' },
+      encoding: 'utf8',
+    });
+    assert.match(bash.stdout, />> ~\/\.bash_profile/);
     assert.match(result.stdout, /on macOS, research commands run without a sandbox/);
     // A browser download's quarantine mark is removed from the unpacked release.
     assert.match(
