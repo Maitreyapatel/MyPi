@@ -76,6 +76,8 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'research/hosts/add': 'never',
   'research/hosts/remove': 'never',
   'chat/list': 'read',
+  // 0.18: the Pi coding sessions on this computer (watching is reading).
+  'sessions/list': 'read',
   'chat/new': 'run', // a setup chat copies the repository
   'chat/lead': 'run',
   'chat/get': 'read',

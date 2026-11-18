@@ -29,7 +29,7 @@ import { readLink, TeamError, type TeamApi, type TeamSync } from '@mypi/team';
 import { Feeds } from './feeds.js';
 import { logActivity } from './log.js';
 import { classOf, fitResult, maskResult, offeredOps, opTime, refusal } from './ops.js';
-import type { FeedProvider } from './feeds.js';
+import type { FeedProvider } from '@mypi/shared';
 import { addBrowser, readTrust, saveTrust, type Browser, type TrustFile } from './trust.js';
 
 /** What the remote link needs from the background service. */

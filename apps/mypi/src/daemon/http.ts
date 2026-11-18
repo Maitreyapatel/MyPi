@@ -104,6 +104,8 @@ export const EXPOSED_ROUTES = [
   ...['list', 'new', 'lead', 'get', 'send', 'stop', 'undo', 'decide', 'archive'].map(
     (r) => `chat/${r}`,
   ),
+  // 0.18: the Pi coding sessions on this computer.
+  ...['list'].map((r) => `sessions/${r}`),
   ...[
     'status',
     'view',

@@ -26,7 +26,7 @@ function setup(
       on: (l) => (listeners.push(l), () => listeners.splice(listeners.indexOf(l), 1)),
       run: () => Promise.resolve({ status: 200, value: { events: [] } }),
       log: () => {},
-      topics: options.topics,
+      ...(options.topics ? { topics: options.topics } : {}),
     },
     async (batches) => {
       if (options.send) await options.send(batches);

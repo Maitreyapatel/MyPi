@@ -1,7 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
-import { UserError, errorMessage, type DaemonEvent } from '@mypi/shared';
+import { lineChannel, UserError, errorMessage, type Channel, type DaemonEvent } from '@mypi/shared';
 
 export type Handler = (body: Record<string, unknown>) => unknown | Promise<unknown>;
+/** Takes a two-way channel opened with `Upgrade: <kind>` (0.18: `mypi-live`, `mypi-host`). */
+export type Upgrade = (channel: Channel) => void;
+/** Events about sessions and chats carry their text: never on the stream every Pi process reads. */
+const PRIVATE = ['chat.', 'sessions.'];
 const MAX_BODY = 4 * 1024 * 1024;
 
 /** Fan-out of daemon events to NDJSON subscribers (the extension, the web UI). */
@@ -13,8 +17,9 @@ export class Events {
   emit(type: string, data: Record<string, unknown> = {}) {
     const event: DaemonEvent = { type, at: Date.now(), ...data };
     const line = `${JSON.stringify(event)}\n`;
-    // Chat streams are for the browser only; Pi's extension does not need them.
-    if (!type.startsWith('chat.')) for (const res of this.subscribers) res.write(line);
+    // Chats and sessions are for the browser only; every Pi process reads the shared stream.
+    if (!PRIVATE.some((prefix) => type.startsWith(prefix)))
+      for (const res of this.subscribers) res.write(line);
     for (const listener of this.local) listener(event);
   }
   private local = new Set<(event: DaemonEvent) => void>();
@@ -130,14 +135,17 @@ export async function runRoute(
     inflight.count--;
   }
 }
+/** Channels open now (closed after the drain when the daemon stops). */
+export const channels = new Set<Channel>();
 /** JSON-over-HTTP router for the daemon's unix socket. */
 export function jsonServer(
   routes: Map<string, Handler>,
   events: Events,
   onRequest: () => void,
   log: (line: string) => void,
+  upgrades: Map<string, Upgrade> = new Map(),
 ): Server {
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     if (draining.on) res.setHeader('connection', 'close');
     onRequest();
     const path = (req.url ?? '/').split('?')[0]!;
@@ -158,4 +166,26 @@ export function jsonServer(
       send(res, reply.status, reply.value);
     }
   });
+  server.on('upgrade', (req, socket, head) => {
+    const kind = String(req.headers.upgrade ?? '').toLowerCase();
+    const take = upgrades.get(kind);
+    // Stopping: the client tries again and reaches the successor.
+    if (!take || draining.on) {
+      socket.end(
+        `HTTP/1.1 ${take ? '503 Service Unavailable' : '404 Not Found'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+      );
+      return;
+    }
+    onRequest();
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: ${kind}\r\nConnection: Upgrade\r\n\r\n`,
+    );
+    const channel = lineChannel(socket, head, (bytes) =>
+      log(`${kind}: dropped a line of ${bytes} bytes (over the limit)`),
+    );
+    channels.add(channel);
+    channel.onClose(() => channels.delete(channel));
+    take(channel);
+  });
+  return server;
 }

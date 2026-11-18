@@ -3,7 +3,13 @@
 // other topics come from the daemon (`FeedProvider`, such as `session`). Every event is masked and
 // numbered (`n`, from 1 in each feed), so a page can tell when it missed some and subscribe again.
 // Sizes are UTF-8 bytes, as the server counts them; nothing is dropped without the page knowing.
-import { REMOTE_LIMITS, redact, type DaemonEvent } from '@mypi/shared';
+import {
+  REMOTE_LIMITS,
+  redact,
+  type DaemonEvent,
+  type FeedEmit,
+  type FeedProvider,
+} from '@mypi/shared';
 import { maskEvent, maskLive } from './mask.js';
 
 export interface FeedHost {
@@ -13,16 +19,7 @@ export interface FeedHost {
   /** Topics the daemon offers besides `events` (0.18: `session`). */
   topics?: Map<string, FeedProvider>;
 }
-/** Put one event in the feed (it is masked and numbered there). */
-export type FeedEmit = (event: Record<string, unknown>) => void;
-/** A topic: start it for one subscriber; the function it returns stops it. */
-export interface FeedProvider {
-  start(
-    args: Record<string, unknown>,
-    emit: FeedEmit,
-    end: (message: string) => void,
-  ): (() => void) | Promise<() => void>;
-}
+export type { FeedEmit, FeedProvider };
 interface Queued {
   event: Record<string, unknown>;
   bytes: number;
