@@ -125,14 +125,21 @@
   width: 100%;
   resize: vertical;
 }
+/* Columns as wide as the screen at most: a long project path in a choice never widens the form. */
 .new-session .stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.8rem;
   max-width: 40rem;
 }
 .new-session label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.3rem;
+}
+.new-session :is(select, textarea) {
+  width: 100%;
+  min-width: 0;
 }
 .new-session label.small {
   display: block;
