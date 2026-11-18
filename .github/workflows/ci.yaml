@@ -77,6 +77,7 @@ jobs:
       - name: Apple silicon, and the tag names this version
         run: |
           sw_vers
+          rsync --version | head -2
           test "$(uname -m)" = arm64
           version=$(node -p "require('./apps/mypi/package.json').version")
           if [ "$GITHUB_REF_TYPE" = tag ]; then

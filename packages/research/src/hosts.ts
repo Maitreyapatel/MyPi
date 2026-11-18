@@ -107,7 +107,7 @@ async function rsync(from: string, to: string, signal?: AbortSignal) {
   );
   if (result.code !== 0)
     throw new UserError(
-      `Syncing files over ssh failed (exit ${result.code}): ${result.stderr.trim().split('\n').slice(-2).join(' ')}`,
+      `Syncing files over ssh failed (exit ${result.code}): ${result.stderr.trim().split('\n').slice(-3).join(' ')}`,
     );
 }
 /**
@@ -160,7 +160,9 @@ export async function runOnHost(
     throw new UserError(
       `Lost the ssh connection to ${host.id}: ${result.stderr.trim().split('\n').slice(-1)[0] ?? ''}`,
     );
-  await rsync(`${target}:${remote}/`, `${worktree}/`).catch(() => {});
+  // The changes come back even when the command failed. A copy back that fails is said: the
+  // run would otherwise go on without the command's changes.
+  await rsync(`${target}:${remote}/`, `${worktree}/`);
   return result;
 }
 /** Check a host: ssh works without a password, and git, rsync and setsid exist. */
