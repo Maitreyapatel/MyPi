@@ -30,7 +30,7 @@ const INPUTS = 100;
 export const textHash = (text: string) =>
   createHash('sha256').update(text.trim()).digest('base64url').slice(0, 22);
 export class SessionMetaStore {
-  private all: Record<string, SessionMeta> = {};
+  private records: Record<string, SessionMeta> = {};
   private saving: Promise<void> = Promise.resolve();
   private file: string;
   constructor(state: string) {
@@ -39,33 +39,39 @@ export class SessionMetaStore {
       const value = JSON.parse(readFileSync(this.file, 'utf8')) as {
         sessions?: Record<string, SessionMeta>;
       };
-      this.all = value.sessions ?? {};
+      this.records = value.sessions ?? {};
     } catch {
-      this.all = {};
+      this.records = {};
     }
   }
   get(id: string): SessionMeta | undefined {
-    return this.all[id];
+    return this.records[id];
+  }
+  /** Every session's record, by id. */
+  all(): Readonly<Record<string, SessionMeta>> {
+    return this.records;
   }
   /** Change one session's record (and keep the file small: 200 sessions, 30 days). */
   update(id: string, change: (meta: SessionMeta) => void) {
-    const meta = this.all[id] ?? { updated: Date.now() };
+    const meta = this.records[id] ?? { updated: Date.now() };
     change(meta);
     meta.updated = Date.now();
     if (meta.inputs && meta.inputs.length > INPUTS) meta.inputs = meta.inputs.slice(-INPUTS);
-    this.all[id] = meta;
+    this.records[id] = meta;
     const old = Date.now() - DAYS * 86_400_000;
-    const ids = Object.keys(this.all).sort((a, b) => this.all[b]!.updated - this.all[a]!.updated);
+    const ids = Object.keys(this.records).sort(
+      (a, b) => this.records[b]!.updated - this.records[a]!.updated,
+    );
     for (const [i, key] of ids.entries())
-      if (i >= KEEP || this.all[key]!.updated < old) delete this.all[key];
-    const snapshot = { v: 1, sessions: this.all };
+      if (i >= KEEP || this.records[key]!.updated < old) delete this.records[key];
+    const snapshot = { v: 1, sessions: this.records };
     this.saving = this.saving.then(() => writeJsonAtomic(this.file, snapshot)).catch(() => {});
     return meta;
   }
   /** Who sent this text from a browser, if anyone did. */
   from(id: string, text: string): string | undefined {
     const hash = textHash(text);
-    return this.all[id]?.inputs?.findLast((input) => input.hash === hash)?.from;
+    return this.records[id]?.inputs?.findLast((input) => input.hash === hash)?.from;
   }
   flush() {
     return this.saving;

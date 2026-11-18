@@ -69,6 +69,10 @@ export class SessionWatch {
       if (ended) this.held.delete(session.id);
     });
   }
+  /** Hand watchers of a session an event from elsewhere (a host's dialog). */
+  forward(id: string, event: Record<string, unknown>) {
+    for (const w of this.watchers.get(id) ?? []) w.emit(event);
+  }
   /** Browsers (and local pages) watching a session now. */
   watching(id: string) {
     return this.watchers.get(id)?.size ?? 0;

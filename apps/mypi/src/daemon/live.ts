@@ -211,6 +211,7 @@ export class LiveRegistry {
         text: 'This session is also open in another Pi. Close one: both writing would mix up its history.',
       });
     this.changed(session, true);
+    for (const listener of this.changes) listener(session, false);
     return id;
   }
   private state(session: LiveSession, frame: Frame) {

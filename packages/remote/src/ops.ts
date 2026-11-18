@@ -80,6 +80,14 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'sessions/list': 'read',
   'sessions/get': 'read',
   'sessions/output': 'read',
+  'sessions/models': 'read',
+  'sessions/projects': 'read',
+  // Starting or continuing a session sets an agent to work in a project folder.
+  'sessions/new': 'run',
+  'sessions/continue': 'run',
+  // Ending one (started from a browser) stops it; answering its dialog tells it what to do.
+  'sessions/end': 'change',
+  'sessions/answer': 'run',
   // Typing into a session tells its agent what to do; Stop and alerts protect, so they change.
   'sessions/send': 'run',
   'sessions/stop': 'change',

@@ -105,9 +105,22 @@ export const EXPOSED_ROUTES = [
     (r) => `chat/${r}`,
   ),
   // 0.18: the Pi coding sessions on this computer.
-  ...['list', 'get', 'output', 'send', 'stop', 'notify', 'approvals', 'approve'].map(
-    (r) => `sessions/${r}`,
-  ),
+  ...[
+    'list',
+    'get',
+    'output',
+    'models',
+    'projects',
+    'send',
+    'stop',
+    'notify',
+    'approvals',
+    'approve',
+    'new',
+    'continue',
+    'end',
+    'answer',
+  ].map((r) => `sessions/${r}`),
   ...[
     'status',
     'view',

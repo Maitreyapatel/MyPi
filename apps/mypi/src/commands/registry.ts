@@ -182,6 +182,11 @@ const TABLE = `
   daemon restart                Restart the background service (waits while it is busy)
     --force                     Restart it even while it is busy
 - daemon run                    Internal: the background service
+- session host                  Internal: runs a Pi session started from a browser
+    --id ID                     The session's id
+    --file FILE                 Continue this session file
+    --model MODEL               The model to use
+    --approvals                 Ask before commands and file changes
 # Inside Pi
 / /memory                       What was recalled for your last message, and fixes
 / /remember TEXT                Save a note now

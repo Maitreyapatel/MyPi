@@ -14,7 +14,7 @@ import {
 import { ensureDaemon } from './daemon/client.js';
 import { launchPi, PI_VERSION } from './launch.js';
 import { modelStatus } from './models.js';
-import { openUrl, out } from './output.js';
+import { flag, openUrl, out, parseFlags } from './output.js';
 import { COMMAND, VERSION } from './version.js';
 import { researchCommand } from './commands/research.js';
 import { firstRun } from './first-run.js';
@@ -125,6 +125,21 @@ async function main(argv: string[]) {
     }
     case 'research':
       return rest[0] === 'help' ? out(helpText('research')) : researchCommand(contexts, rest);
+    case 'session': {
+      // Internal (0.18): the process that runs a session started from a browser.
+      if (rest[0] !== 'host')
+        throw new UserError(`Unknown command: ${COMMAND} session ${rest[0] ?? ''}`);
+      const flags = parseFlags(rest.slice(1), ['approvals']);
+      const context = await contexts.require();
+      const { sessionHost } = await import('./session-host.js');
+      process.exitCode = await sessionHost(context, {
+        id: flag(flags, 'id') ?? '',
+        file: flag(flags, 'file'),
+        model: flag(flags, 'model'),
+        approvals: flags.values.has('approvals'),
+      });
+      return;
+    }
     case 'daemon': {
       if (rest[0] === 'start') {
         // What the autostart unit runs: start the service (or take it over into the unit), exit.

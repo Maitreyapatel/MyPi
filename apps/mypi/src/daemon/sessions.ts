@@ -10,6 +10,20 @@ import {
   type SessionState,
   type SessionView,
 } from '@mypi/shared';
+import { randomUUID } from 'node:crypto';
+import {
+  lstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  closeSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
+import { basename, join, sep } from 'node:path';
+import { createRuntime, contextDefaultModel, readSettings } from '../models.js';
+import { COMMAND } from '../version.js';
+import { SessionHosts } from './hosts.js';
 import { LiveRegistry, type LiveSession } from './live.js';
 import type { DaemonContext } from './main.js';
 import { SessionFiles } from './session-files.js';
@@ -23,6 +37,46 @@ const RECENT = 30;
 const COMMAND_LIKE = /^\s*(?:\/[A-Za-z][\w:.-]*(?:\s|$)|!)/;
 /** Alerts for one session come at most this often. */
 const ALERT_EVERY = 2 * 60_000;
+/** A dashboard session idle this long, with nobody watching, ends (it can be continued). */
+const IDLE_END = 2 * 3_600_000;
+/** A new session that has not said hello by then did not start. */
+const START_WAIT = 60_000;
+/** A session file changed this recently may still be open in a terminal. */
+const RECENT_FILE = 10 * 60_000;
+const quote = (path: string) => `'${path.replace(/'/g, `'\\''`)}'`;
+const alive = (pid: number) => {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const real = (path: string) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+};
+/** The first line of a session file: its header (id and folder). */
+function header(file: string): { id?: string; cwd?: string } | null {
+  try {
+    const fd = openSync(file, 'r');
+    try {
+      const buffer = Buffer.alloc(16 * 1024);
+      const read = readSync(fd, buffer, 0, buffer.length, 0);
+      const line = buffer.subarray(0, read).toString('utf8').split('\n')[0] ?? '';
+      const value = JSON.parse(line) as { type?: string; id?: string; cwd?: string };
+      return value.type === 'session' ? value : null;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
 /** Who sent a call: the browser (remote use stamps it), else the browser at this computer. */
 const senderOf = (b: Record<string, unknown>) => {
   const remote = b._remote as { browser?: unknown } | undefined;
@@ -34,6 +88,8 @@ const senderOf = (b: Record<string, unknown>) => {
 export function sessionsPlugin(d: DaemonContext) {
   const registry = new LiveRegistry((type, data) => d.events.emit(type, data), d.log);
   d.upgrades.set(LiveRegistry.kind, (channel) => registry.attach(channel));
+  const hosts = new SessionHosts(d.context, d.log);
+  d.upgrades.set(SessionHosts.kind, (channel) => hosts.attach(channel));
   const db = d.memory.db;
   const files = new SessionFiles();
   const meta = new SessionMetaStore(d.context.dirs.state);
@@ -55,10 +111,21 @@ export function sessionsPlugin(d: DaemonContext) {
     labelled,
   );
   d.topics.set('session', watch.provider());
+  // A host's dialogs and notices go to the session's watchers.
+  hosts.onFrame((id, frame) => {
+    if (frame.type === 'dialog' || frame.type === 'dialog-done' || frame.type === 'notice')
+      watch.forward(id, { ...frame, type: `s.${frame.type}` });
+    if (frame.type === 'host-exit')
+      meta.update(id, (m) => {
+        m.ended = Date.now();
+        m.reason ??= 'ended';
+      });
+  });
   // Stopping: the sessions move at once (in a hand-over the successor already holds the socket).
   d.onStop(async () => {
     watch.stop();
     registry.stop();
+    hosts.stop();
     await meta.flush();
   });
   // Alerts, for sessions where the person asked: it finished, failed, or waits for them. Never
@@ -130,10 +197,13 @@ export function sessionsPlugin(d: DaemonContext) {
     notify: meta.get(s.id)?.notify === true,
     queued: s.queued,
     ...(s.others.size ? { alsoOpen: true } : {}),
+    ...(meta.get(s.id)?.startedBy ? { startedBy: meta.get(s.id)!.startedBy! } : {}),
     canContinue: false,
   });
   const recentView = (row: Row): SessionView => {
     const cwd = (row.cwd as string | null) ?? null;
+    const m = meta.get(String(row.id));
+    const dashboard = !!m?.startedBy;
     return {
       v: SESSIONS_VERSION,
       id: String(row.id),
@@ -142,13 +212,21 @@ export function sessionsPlugin(d: DaemonContext) {
       cwd,
       live: false,
       state: 'ended',
-      via: 'other',
+      via: dashboard ? 'dashboard' : 'other',
       started: Number(row.started ?? 0),
       activity: Number(row.last_activity ?? row.started ?? 0),
       approvals: false,
-      notify: meta.get(String(row.id))?.notify === true,
+      notify: m?.notify === true,
       queued: 0,
-      canContinue: false,
+      ...(m?.startedBy ? { startedBy: m.startedBy } : {}),
+      ...(m?.reason ? { ended: m.reason } : {}),
+      // Pick it up in a terminal: the same session, in its folder.
+      ...(cwd
+        ? {
+            terminal: `cd ${quote(cwd)} && ${COMMAND} --session ${String(row.id)}${d.context.name !== 'Personal' ? ` --context ${quote(d.context.name)}` : ''}`,
+          }
+        : {}),
+      canContinue: continuable(String(row.id)) === null,
     };
   };
   /** A session's view, live or not (null: no such session). */
@@ -191,6 +269,247 @@ export function sessionsPlugin(d: DaemonContext) {
         : null;
     if (!part) throw new UserError('That output is not in this session.', undefined, 'NOT_FOUND');
     return part;
+  });
+  /** Project folders this memory knows: the only ones a session may start in. */
+  const roots = () =>
+    ((d.routes.get('/research/roots')?.({}) as { roots?: string[] } | undefined)?.roots ?? [])
+      .map(real)
+      .filter((r): r is string => !!r);
+  const inRoot = (path: string | null | undefined) => {
+    const folder = path ? real(path) : null;
+    if (!folder) return null;
+    return roots().some((root) => folder === root || folder.startsWith(root + sep)) ? folder : null;
+  };
+  /** Why an ended session cannot be continued from a browser now (null: it can). */
+  const continuable = (id: string): string | null => {
+    if (registry.get(id)) return 'It is still running.';
+    const file = watch.file(id);
+    if (!file) return 'Its file is not on this computer.';
+    try {
+      if (lstatSync(file).isSymbolicLink()) return 'Its file is a link.';
+    } catch {
+      return 'Its file is not on this computer.';
+    }
+    const top = header(file);
+    if (!top || top.id !== id) return 'Its file does not match.';
+    if (!inRoot(top.cwd)) return 'Its folder is not a project this memory knows.';
+    const m = meta.get(id);
+    // A terminal session that ended without saying so (before 0.18) may still be open.
+    if (!m?.ended && Date.now() - statSync(file).mtimeMs < RECENT_FILE)
+      return 'It changed in the last few minutes, so it may still be open in a terminal.';
+    return null;
+  };
+  /** The first message of a new session, delivered once it says hello. */
+  const firstText = new Map<
+    string,
+    { text: string; from: string; timer: ReturnType<typeof setTimeout> }
+  >();
+  registry.onChange((session) => {
+    const first = firstText.get(session.id);
+    if (!first) return;
+    firstText.delete(session.id);
+    clearTimeout(first.timer);
+    void registry
+      .request(session.id, {
+        type: 'input',
+        clientId: `first-${session.id}`.slice(0, 64),
+        text: first.text,
+        deliverAs: 'followUp',
+        from: first.from,
+      })
+      .catch((error: unknown) =>
+        d.log(`session ${session.id}: first message not delivered (${String(error)})`),
+      );
+  });
+  const startedToday = () => {
+    const day = new Date().toDateString();
+    return Object.keys(meta.all()).filter((id) => {
+      const m = meta.get(id)!;
+      return m.startedBy && m.created && new Date(m.created).toDateString() === day;
+    }).length;
+  };
+  /** Start a host for a session (new or continued), within the limits. */
+  const startHost = (id: string, cwd: string, b: Record<string, unknown>, file?: string) => {
+    const running = registry.list().filter((s) => s.host).length + firstText.size;
+    if (running >= SESSION_LIMITS.running)
+      throw new UserError(
+        `${SESSION_LIMITS.running} sessions started from a browser are running already.`,
+        'End one first.',
+      );
+    if (startedToday() >= SESSION_LIMITS.perDay)
+      throw new UserError(
+        `${SESSION_LIMITS.perDay} sessions were started from a browser today. Try again tomorrow.`,
+      );
+    const from = senderOf(b);
+    const model = typeof b.model === 'string' && b.model ? b.model : undefined;
+    const approvals = b.approvals === true;
+    const pid = hosts.start({ id, cwd, file, model, approvals });
+    meta.update(id, (m) => {
+      m.startedBy = from;
+      m.cwd = cwd;
+      if (model) m.model = model;
+      m.created = Date.now();
+      m.host = { pid, started: Date.now() };
+      m.approvals = approvals;
+      if (b.notify === true) m.notify = true;
+      delete m.ended;
+      delete m.reason;
+    });
+    const text = plainText(String(b.text ?? '')).trim();
+    // Not said hello within a minute: it did not start (its log on this computer says why).
+    const timer = setTimeout(() => {
+      firstText.delete(id);
+      if (registry.get(id)) return;
+      meta.update(id, (m) => {
+        m.ended = Date.now();
+        m.reason = 'It did not start. See the session log on the computer.';
+      });
+      d.events.emit('sessions.ended', { session: id });
+    }, START_WAIT);
+    timer.unref?.();
+    if (text) firstText.set(id, { text, from, timer });
+    return { session: id };
+  };
+  const checkText = (text: string, asText: unknown) => {
+    if (Buffer.byteLength(text) > SESSION_LIMITS.text)
+      throw new UserError('That message is too long.', 'Send it in parts.', 'TOO_LARGE');
+    if (text && COMMAND_LIKE.test(text) && asText !== true)
+      throw new UserError(
+        'That looks like a terminal command. Commands only run when typed at the terminal.',
+        'To send it to the agent as words, choose "Send as text".',
+        'COMMAND',
+      );
+    if (text.includes('[REDACTED'))
+      throw new UserError('That text holds a masked secret. Remove the mask first.');
+  };
+  // Start a Pi session in a project folder, from a browser (it keeps running when the page closes).
+  d.routes.set('/sessions/new', async (b) => {
+    const cwd = inRoot(typeof b.cwd === 'string' ? b.cwd : '');
+    if (!cwd) throw new UserError('That folder is not a project this memory knows.');
+    checkText(plainText(String(b.text ?? '')).trim(), b.asText);
+    if (typeof b.model === 'string' && b.model) {
+      const models = await availableModels();
+      if (!models.some((m) => m.id === b.model))
+        throw new UserError('That model is not available here.');
+    }
+    return startHost(randomUUID(), cwd, b);
+  });
+  // Continue an ended session (terminal or dashboard) under a host, in its folder.
+  d.routes.set('/sessions/continue', (b) => {
+    const { id } = sessionArg(b);
+    const why = continuable(id);
+    if (why) throw new UserError(`That session cannot be continued here: ${why}`);
+    const file = watch.file(id)!;
+    const cwd = inRoot(header(file)!.cwd)!;
+    return startHost(id, cwd, b, file);
+  });
+  // End a session started from a browser (it can be continued later).
+  d.routes.set('/sessions/end', async (b) => {
+    const live = liveArg(b);
+    if (!live.host || !hosts.has(live.id))
+      throw new UserError(
+        'Only sessions started from a browser end here. A terminal session ends in its terminal.',
+      );
+    answer(await hosts.request(live.id, { type: 'end', why: `ended by ${senderOf(b)}` }));
+    meta.update(live.id, (m) => {
+      m.ended = Date.now();
+      m.reason = `Ended by ${senderOf(b)}.`;
+    });
+    return { ended: true };
+  });
+  // Answer a dialog a session started from a browser asks (Pi's extensions can ask).
+  d.routes.set('/sessions/answer', async (b) => {
+    const live = liveArg(b);
+    if (!hosts.has(live.id)) throw new UserError('That session asks at its terminal.');
+    answer(
+      await hosts.request(live.id, {
+        type: 'answer',
+        dialog: String(b.dialog ?? ''),
+        ...(b.cancelled === true
+          ? { cancelled: true }
+          : typeof b.confirmed === 'boolean'
+            ? { confirmed: b.confirmed }
+            : { value: plainText(String(b.value ?? '')).slice(0, SESSION_LIMITS.text) }),
+      }),
+    );
+    return { answered: true };
+  });
+  /** The models this computer can use (its Pi logins), for the new-session form. */
+  const availableModels = async () => {
+    const runtime = await createRuntime(d.context.dirs.agent);
+    const models = await runtime.getAvailable().catch(() => []);
+    return models.map((m) => ({
+      id: `${m.provider}/${m.id}`,
+      name: plainText(String(m.name ?? m.id)),
+    }));
+  };
+  d.routes.set('/sessions/models', async () => {
+    const choice = contextDefaultModel(readSettings(d.context.dirs.agent));
+    return {
+      models: (await availableModels()).slice(0, 200),
+      default: choice ? `${choice.provider}/${choice.model}` : null,
+    };
+  });
+  /** Whether Pi loads a project's own extensions and settings (saved with /trust). */
+  const trustOf = (root: string): boolean | null => {
+    try {
+      const saved = JSON.parse(
+        readFileSync(join(d.context.dirs.agent, 'trust.json'), 'utf8'),
+      ) as unknown;
+      const entries = Object.entries(
+        (saved && typeof saved === 'object' && 'decisions' in saved
+          ? (saved as { decisions: object }).decisions
+          : saved) as Record<string, unknown>,
+      ).filter(([path]) => root === path || root.startsWith(path + sep));
+      const [, value] = entries.sort(([a], [b]) => b.length - a.length)[0] ?? [];
+      if (typeof value === 'boolean') return value;
+      if (value && typeof value === 'object' && 'trusted' in value)
+        return (value as { trusted: boolean }).trusted;
+      return null;
+    } catch {
+      return null;
+    }
+  };
+  d.routes.set('/sessions/projects', () => ({
+    projects: roots()
+      .slice(0, 50)
+      .map((root) => ({
+        root,
+        name: projectOf(root)?.name ?? basename(root),
+        trusted: trustOf(root),
+      })),
+  }));
+  // The leading background service ends idle dashboard sessions, and notices hosts that died.
+  d.lead(() => {
+    const timer = setInterval(() => {
+      for (const s of registry.list())
+        if (
+          s.host &&
+          s.state === 'idle' &&
+          Date.now() - s.activity > IDLE_END &&
+          !watch.watching(s.id)
+        )
+          void hosts
+            .request(s.id, { type: 'end', why: 'idle for two hours' })
+            .then(() =>
+              meta.update(s.id, (m) => {
+                m.ended = Date.now();
+                m.reason = 'Ended after two idle hours. Continue it any time.';
+              }),
+            )
+            .catch(() => {});
+      for (const id of Object.keys(meta.all())) {
+        const m = meta.get(id)!;
+        if (!m.host || m.ended || registry.get(id) || hosts.has(id) || firstText.has(id)) continue;
+        if (Date.now() - m.host.started < START_WAIT || alive(m.host.pid)) continue;
+        meta.update(id, (x) => {
+          x.ended = Date.now();
+          x.reason = 'It stopped unexpectedly. Continue it to pick up where it was.';
+        });
+        d.events.emit('sessions.ended', { session: id });
+      }
+    }, 30_000);
+    timer.unref();
   });
   const liveArg = (b: Record<string, unknown>) => {
     const { id } = sessionArg(b);
@@ -246,7 +565,9 @@ export function sessionsPlugin(d: DaemonContext) {
   // Stop what the session is doing now (a kill switch, so it is a change, not a run).
   d.routes.set('/sessions/stop', async (b) => {
     const live = liveArg(b);
-    answer(await registry.request(live.id, { type: 'abort', from: senderOf(b) }, 10_000));
+    // Under a host, Pi would run what was queued after a stop: the host clears it first.
+    if (live.host && hosts.has(live.id)) answer(await hosts.request(live.id, { type: 'stop' }));
+    else answer(await registry.request(live.id, { type: 'abort', from: senderOf(b) }, 10_000));
     return { stopped: true };
   });
   d.routes.set('/sessions/notify', (b) => {
