@@ -69,6 +69,11 @@ export interface DaemonContext {
    * runs background work.
    */
   lead: (start: () => void) => void;
+  /**
+   * Run `stop` when this daemon stops (a hand-over, `mypi daemon stop`, idle): it should take no
+   * new work and finish what it has. Every hook runs at once; each caps its own wait.
+   */
+  onStop: (stop: () => Promise<void>) => void;
 }
 /** Extra route groups (research, web UI) register themselves here. */
 export type DaemonPlugin = (daemon: DaemonContext) => void | Promise<void>;
@@ -423,6 +428,7 @@ export async function runDaemon(
   const busyChecks: (() => boolean)[] = [];
   const aliveChecks: (() => boolean)[] = [];
   const leaders: (() => void)[] = [];
+  const stopHooks: (() => Promise<void>)[] = [];
   let leading = false;
   let lastActivity = Date.now();
   const d: DaemonContext = {
@@ -438,6 +444,7 @@ export async function runDaemon(
     addAlive: (check) => void aliveChecks.push(check),
     touch: () => void (lastActivity = Date.now()),
     lead: (start) => (leading ? start() : void leaders.push(start)),
+    onStop: (stop) => void stopHooks.push(stop),
   };
   memoryRoutes(d);
   const server: Server = jsonServer(routes, events, () => (lastActivity = Date.now()), log);
@@ -463,11 +470,16 @@ export async function runDaemon(
     // and close the memory and let go of the lock.
     draining.on = true;
     events.close();
+    // The web page and remote calls stop taking work too, and finish what they have.
+    const stopping = Promise.allSettled(
+      stopHooks.map((stop) => stop().catch((error: unknown) => log(`stopping: ${String(error)}`))),
+    );
     await sleep(1_000);
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
     const cap = setTimeout(() => server.closeAllConnections(), 15_000);
     await closed;
     clearTimeout(cap);
+    await stopping;
     await jobs.stop();
     await memory.embedder?.close?.();
     memory.close();

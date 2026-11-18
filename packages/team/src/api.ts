@@ -71,18 +71,36 @@ export class TeamApi {
   }
   get = <T>(path: string) => this.request<T>('GET', path);
   post = <T>(path: string, body: unknown = {}) => this.request<T>('POST', path, body);
-  /** Read server-sent events until the signal aborts or the stream ends. */
-  async events(
+  /** Read the team's server-sent events until the signal aborts or the stream ends. */
+  events(
     onEvent: (event: string, data: Record<string, unknown>) => void,
     signal: AbortSignal,
     /** Called whenever anything arrives, also the server's pings. */
     onData: () => void = () => {},
   ) {
-    const res = await fetch(`${this.server}/v1/events`, {
-      headers: { authorization: `Bearer ${this.token}`, [API_HEADER]: String(TEAM_API) },
+    return this.stream('events', onEvent, signal, onData);
+  }
+  /** Read server-sent events from `path` (under /v1) until the signal aborts or the stream ends. */
+  async stream(
+    path: string,
+    onEvent: (event: string, data: Record<string, unknown>) => void,
+    signal: AbortSignal,
+    onData: () => void = () => {},
+    headers: Record<string, string> = {},
+  ) {
+    const res = await fetch(`${this.server}/v1/${path}`, {
+      headers: {
+        authorization: `Bearer ${this.token}`,
+        [API_HEADER]: String(TEAM_API),
+        [CLIENT_HEADER]: TeamApi.client,
+        ...headers,
+      },
       signal,
     });
-    if (!res.ok || !res.body) throw new TeamError(res.status, 'The live channel was refused.');
+    if (!res.ok || !res.body) {
+      const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      throw new TeamError(res.status, data.error?.message ?? 'The live channel was refused.');
+    }
     const decoder = new TextDecoder();
     let buffer = '';
     for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {

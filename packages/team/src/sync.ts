@@ -76,11 +76,26 @@ export class TeamSync {
     return (this.link?.user.name ?? '').split(/\s+/).filter((w) => /^[\p{L}'-]+$/u.test(w));
   }
 
+  /** Looks for a token that could not be read at start (a keyring still locked at boot). */
+  private lookAgain: ReturnType<typeof setTimeout> | undefined;
+  private lookTries = 0;
   async start() {
     this.link = await readLink(this.options.state);
     const token = this.link && (await loadToken(this.options.config, this.link.server));
     if (!this.link) return void (this.state = 'off');
-    if (!token) return void (this.state = 'signed-out');
+    if (!token) {
+      this.state = 'signed-out';
+      // Every minute for ten minutes, then less often, up to once an hour.
+      const wait = Math.min(
+        3_600_000,
+        this.lookTries < 10 ? 60_000 : 600_000 * 2 ** (this.lookTries - 10),
+      );
+      this.lookTries++;
+      this.lookAgain = setTimeout(() => void this.reload(), wait);
+      this.lookAgain.unref?.();
+      return;
+    }
+    this.lookTries = 0;
     this.api = new TeamApi(this.link.server, token);
     this.items.onChange = (before, after) => this.changed(before, after);
     this.items.onSuggest = (item, patch, cause) => this.suggest(item, patch, cause);
@@ -91,6 +106,7 @@ export class TeamSync {
     void liveChannel(this, this.abort.signal);
   }
   stop() {
+    clearTimeout(this.lookAgain);
     clearInterval(this.timer);
     this.abort?.abort();
     this.items.onChange = undefined;

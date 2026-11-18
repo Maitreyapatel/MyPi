@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import {
   cookie,
@@ -11,10 +12,10 @@ import {
   safeEqual,
   sendJson,
   sha256,
-  UserError,
   writeFileAtomic,
 } from '@mypi/shared';
 import type { DaemonContext } from './main.js';
+import { draining, inflight, routeFailure } from './server.js';
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -88,7 +89,10 @@ export function webServer(d: DaemonContext) {
     `mypi_ui=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${WEEK / 1000}`;
   let streams = 0;
   const dist = fileURLToPath(new URL('./dist/', import.meta.resolve('@mypi/web/package.json')));
+  // Open event streams, ended when this daemon stops (the page reconnects to the next one).
+  const open = new Set<ServerResponse>();
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
+    if (draining.on) res.setHeader('connection', 'close');
     const host = req.headers.host ?? '';
     if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
       return json(res, 403, { error: { message: 'Wrong host.' } });
@@ -125,21 +129,14 @@ export function webServer(d: DaemonContext) {
       const route = path.slice(4);
       const handler = EXPOSED.test(route) ? d.routes.get(route) : undefined;
       if (!handler) return json(res, 404, { error: { message: 'Not found.' } });
+      // A page's request is work in progress: a hand-over to a new release waits for it.
+      inflight.count++;
+      res.once('close', () => inflight.count--);
       try {
         return json(res, 200, forBrowser(route, await handler(await body(req))));
       } catch (error) {
-        const user = error instanceof UserError;
-        if (!user) d.log(`web ${route}: ${errorMessage(error)}`);
-        const status = !user
-          ? 500
-          : error.code === 'NOT_FOUND'
-            ? 404
-            : error.code === 'CONFLICT'
-              ? 409
-              : 400;
-        return json(res, status, {
-          error: { message: errorMessage(error), ...(user && error.fix ? { fix: error.fix } : {}) },
-        });
+        const reply = routeFailure(`web ${route}`, error, d.log);
+        return json(res, reply.status, reply.value);
       }
     }
     if (req.method !== 'GET') return json(res, 405, { error: { message: 'Method not allowed.' } });
@@ -190,10 +187,12 @@ export function webServer(d: DaemonContext) {
       send(event);
     });
     streams++;
+    open.add(res);
     const keepalive = setInterval(() => res.write(': ping\n\n'), 25_000);
     req.on('close', () => {
       off();
       streams--;
+      open.delete(res);
       clearInterval(keepalive);
     });
     if (replaying) {
@@ -245,6 +244,21 @@ export function webServer(d: DaemonContext) {
       port = (server.address() as { port: number }).port;
       await writeFileAtomic(where, JSON.stringify({ port }));
       d.addAlive(() => streams > 0);
+      // On stop: end the event streams, keep answering for a second (each reply closes its
+      // connection), then take no new connections and let requests in flight finish (up to 15 s)
+      // before the memory closes.
+      d.onStop(async () => {
+        const web = server!;
+        for (const res of open) res.end();
+        await sleep(1_000);
+        const closed = new Promise<void>((resolve) => web.close(() => resolve()));
+        const idle = setInterval(() => web.closeIdleConnections(), 100);
+        const cap = setTimeout(() => web.closeAllConnections(), 15_000);
+        web.closeIdleConnections();
+        await closed;
+        clearInterval(idle);
+        clearTimeout(cap);
+      });
     })());
   // After a restart, open the remembered address again so bookmarked tabs reconnect.
   // Once leading: during a hand-over the old daemon still holds the port.

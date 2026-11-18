@@ -63,11 +63,74 @@ const send = (res: ServerResponse, status: number, value: unknown) => {
   });
   res.end(body);
 };
-/** JSON-over-HTTP router for the daemon's unix socket. */
 /** Requests being handled right now; a busy daemon is never replaced or stopped for idleness. */
 export const inflight = { count: 0 };
 /** Set while stopping: every reply says "Connection: close", so clients leave cleanly. */
 export const draining = { on: false };
+/** A route's answer: the HTTP status and the JSON to send. */
+export interface RouteReply {
+  status: number;
+  value: unknown;
+}
+/** How every caller reports a failed route: a status for the kind of error, the words, the fix. */
+export function routeFailure(
+  path: string,
+  error: unknown,
+  log: (line: string) => void,
+): RouteReply {
+  const user = error instanceof UserError;
+  if (!user)
+    log(
+      `error on ${path}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+    );
+  const code = user ? error.code : 'INTERNAL';
+  const status =
+    code === 'NOT_FOUND'
+      ? 404
+      : code === 'TOO_LARGE'
+        ? 413
+        : code === 'CONFLICT'
+          ? 409
+          : user
+            ? 400
+            : 500;
+  return {
+    status,
+    value: {
+      error: {
+        message: errorMessage(error),
+        code,
+        ...(user && error.fix ? { fix: error.fix } : {}),
+      },
+    },
+  };
+}
+/**
+ * Run one route the way the socket, the local browser and remote calls all do: it counts as busy
+ * work while it runs, and a failure becomes a status and words.
+ */
+export async function runRoute(
+  routes: Map<string, Handler>,
+  path: string,
+  body: Record<string, unknown>,
+  log: (line: string) => void,
+): Promise<RouteReply> {
+  const handler = routes.get(path);
+  if (!handler)
+    return {
+      status: 404,
+      value: { error: { message: `Unknown route ${path}.`, code: 'NOT_FOUND' } },
+    };
+  inflight.count++;
+  try {
+    return { status: 200, value: await handler(body) };
+  } catch (error) {
+    return routeFailure(path, error, log);
+  } finally {
+    inflight.count--;
+  }
+}
+/** JSON-over-HTTP router for the daemon's unix socket. */
 export function jsonServer(
   routes: Map<string, Handler>,
   events: Events,
@@ -91,29 +154,8 @@ export function jsonServer(
       const body = req.method === 'POST' ? await readBody(req) : {};
       send(res, 200, await handler(body));
     } catch (error) {
-      const user = error instanceof UserError;
-      if (!user)
-        log(
-          `error on ${path}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
-        );
-      const code = user ? error.code : 'INTERNAL';
-      const status =
-        code === 'NOT_FOUND'
-          ? 404
-          : code === 'TOO_LARGE'
-            ? 413
-            : code === 'CONFLICT'
-              ? 409
-              : user
-                ? 400
-                : 500;
-      send(res, status, {
-        error: {
-          message: errorMessage(error),
-          code,
-          ...(user && error.fix ? { fix: error.fix } : {}),
-        },
-      });
+      const reply = routeFailure(path, error, log);
+      send(res, reply.status, reply.value);
     }
   });
 }
