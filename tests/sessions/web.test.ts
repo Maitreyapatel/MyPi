@@ -109,6 +109,11 @@ describe('sessions on the local page', () => {
       if (!id) await sleep(100);
     }
     expect(id).not.toBe('');
+    // Remote use is off on this computer: the list says so (read only, from its own settings).
+    expect((await post<{ remote: unknown }>('sessions/list')).body.remote).toEqual({
+      mode: 'off',
+      typing: false,
+    });
     const page = await post<{ items: { kind: string; text?: string }[] }>('sessions/get', {
       session: id,
     });

@@ -22,6 +22,7 @@ Everything in this repository:
 
 - the `mypi` command and its background service, including the local socket;
 - the dashboard that `mypi ui` serves on `127.0.0.1`;
+- remote use: pairing, signed calls, the live session channel and the session host;
 - the hooks and the MCP server for Claude Code and Codex;
 - the research sandbox and the limits on experiments;
 - the team client and the sync contract in `packages/protocol`;
@@ -46,13 +47,19 @@ MyPi keeps these rules, and a break in any of them is a security bug:
 - **Recalled notes are data, not instructions.** Agents are told so, you see what was recalled, and
   you can correct it. This also holds for teammates' notes.
 
-Whoever runs your team's server can read the project notes shared with it. Phone alerts are off
+- **Typing into your sessions from a browser needs a second yes at the computer**
+  (`mypi remote sessions on`). Without it, paired browsers can only watch.
+
+Whoever runs your team's server can read the project notes shared with it. With remote use on,
+it can also read what passes through while it passes, live sessions included. Phone alerts are off
 until you set them up; they pass through the ntfy server you choose and carry no question text
 unless you allow it.
 
 ## What to expect from the agents
 
-- Interactive Pi has your normal access to the computer.
+- Interactive Pi has your normal access to the computer. So does a session started from a
+  browser: it runs in the project folder, as you, with no sandbox. Its approvals guard against the
+  agent, not against whoever runs the server.
 - Research experiments run in a git worktree with hard limits on time, cost and count. When
   bubblewrap is available they also run in a sandbox that hides the secrets in your home folder.
   bubblewrap exists only on Linux: on macOS (experimental) experiments have no sandbox.

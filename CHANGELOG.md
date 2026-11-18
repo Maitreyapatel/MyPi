@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.18.0
+
+- **Sessions, live from anywhere.** A Sessions page in `mypi ui` and in each computer's page in
+  MyPi Cloud: your Pi sessions, the running ones first (those waiting for you at the top). Open
+  one to watch it work: the reply as it is written, each tool as one line with its arguments and
+  output, earlier messages a page at a time.
+- **Type into a session, and stop it.** Send when it is idle; while it works, Send now or Queue.
+  The terminal shows `From the dashboard (BROWSER): …` for each message, and the transcript says
+  who sent it. Text that looks like a terminal command is refused unless you choose Send as text.
+- **Start sessions from a browser.** Pick a project and a model and write a first message. The
+  session runs on the computer, in the project folder, and keeps running when the page closes and
+  through MyPi updates. End it, or continue any ended session, from the page; a session started
+  there shows the command to continue it in a terminal.
+- **Ask before commands and file changes,** per session and off by default: Allow or Block in the
+  browser (or at the terminal). No answer in 10 minutes blocks the call.
+- **Notify me** sends an alert when a session finishes, fails or waits for you, never with its
+  text. MyPi Cloud has a Sessions page across your computers, and Home lists running sessions.
+  Ask MyPi can list your sessions and say what one is doing.
+- **Typing needs its own yes at the computer.** `mypi remote on` asks it (no by default);
+  `mypi remote sessions on|off` changes it. Without it, paired browsers can only watch. See
+  [ADR 0003](docs/adr/0003-sessions-from-anywhere.md) for what this does and does not protect.
+- Remote use is tighter: folders in calls are checked after following links; each feed is checked
+  and logged like a call; feeds count bytes, never drop an event silently, and number each one.
+- Protocol (additive, `TEAM_API` unchanged): `sessions.ts` (session views, items, limits, the
+  live channel's frames), `REMOTE_LIMITS.feedEvent`, `isRandomToken`. The remote ops `sessions/*`
+  and the feed topic `session`; a server relays them like any feed and stores nothing. Older
+  computers offer none of them, so pages hide Sessions.
+
 ## 0.17.4
 
 - **Get started in six steps,** each with commands to copy as they are: install, start a session,

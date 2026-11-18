@@ -2,7 +2,7 @@
 // and keeps its state up to date, so the Sessions page lists it as live. While someone watches,
 // it also sends what is in progress (the reply as it is written, the tools running), and after
 // each saved message a commit, so the page reads that message from the session file.
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { registerApprovals } from './approvals.js';
 import {
@@ -17,8 +17,17 @@ import {
   type SessionWaiting,
 } from '@mypi/shared';
 
-/** The MyPi release this extension belongs to (sent in its hello). */
-const VERSION = '0.18.0';
+/** The MyPi release this extension belongs to (sent in its hello; informational only). */
+const VERSION = (() => {
+  try {
+    const manifest = JSON.parse(
+      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+    ) as { version?: string };
+    return manifest.version ?? 'unknown';
+  } catch {
+    return 'unknown';
+  }
+})();
 const STATE_EVERY = 250;
 /** Live detail goes out at most this often, and a running tool's output at most once a second. */
 const LIVE_EVERY = 250;

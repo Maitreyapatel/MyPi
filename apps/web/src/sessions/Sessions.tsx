@@ -10,6 +10,28 @@ import { ago } from '../util.js';
 interface List {
   live: SessionView[];
   recent: SessionView[];
+  /** Remote use on the computer (0.18: from its own settings; never changed from a page). */
+  remote?: { mode: string; typing: boolean } | null;
+}
+/** What paired browsers may do with this computer's sessions, in one line. */
+function RemoteLine({ remote }: { remote: List['remote'] }) {
+  if (!remote) return null;
+  if (remote.mode === 'off')
+    return <p className="muted small">Remote use is off: only this computer sees its sessions.</p>;
+  if (remote.mode === 'view' || !remote.typing)
+    return (
+      <p className="muted small">
+        Paired browsers can watch these sessions. To let them type into and start sessions too, run
+        this at the computer: <code>mypi remote sessions on</code>
+        {remote.mode === 'view' ? ' (after mypi remote on)' : ''}
+      </p>
+    );
+  return (
+    <p className="muted small">
+      Paired browsers can watch, type into and start sessions here. Stop it at the computer:{' '}
+      <code>mypi remote sessions off</code>
+    </p>
+  );
 }
 const STATE: Record<string, string> = {
   idle: 'idle',
@@ -124,6 +146,7 @@ export function SessionsPage() {
           ) : (
             <p className="muted">No sessions yet.</p>
           )}
+          <RemoteLine remote={list.remote} />
         </>
       )}
     </section>

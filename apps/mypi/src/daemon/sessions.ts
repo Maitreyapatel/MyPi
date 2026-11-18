@@ -230,6 +230,17 @@ export function sessionsPlugin(d: DaemonContext) {
       canContinue: continuable(String(row.id)) === null,
     };
   };
+  /** Remote use here, from the remote plugin: its mode, and whether browsers may type. */
+  const remoteNow = async () => {
+    try {
+      const s = (await d.routes.get('/remote/status')?.({})) as
+        | { mode?: string; sessions?: boolean }
+        | undefined;
+      return s ? { mode: String(s.mode ?? 'off'), typing: s.sessions === true } : null;
+    } catch {
+      return null;
+    }
+  };
   /** Started (or continued) from a browser a moment ago, and its Pi has not said hello yet. */
   const starting = (id: string) => {
     const m = meta.get(id);
@@ -654,7 +665,7 @@ export function sessionsPlugin(d: DaemonContext) {
     );
     return { done: true };
   });
-  d.routes.set('/sessions/list', () => {
+  d.routes.set('/sessions/list', async () => {
     const live = registry.list();
     // Started from a browser and not yet said hello: running too, as "starting".
     const early = Object.keys(meta.all()).filter(starting).map(startingView);
@@ -677,6 +688,8 @@ export function sessionsPlugin(d: DaemonContext) {
       ),
       recent: recent.map(recentView),
       limits: SESSION_LIMITS,
+      // What paired browsers may do here (only ever changed at this computer).
+      remote: await remoteNow(),
     };
   });
   return registry;

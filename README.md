@@ -85,7 +85,8 @@ mypi login https://your-server    # MyPi Cloud, or a server your organisation ru
 Signed in, the project notes of each repository you work in sync to a private workspace: the same
 notes on all your computers, and a web dashboard. `mypi cloud` shows what syncs and `mypi cloud off`
 stops a repository. Notes about you, your conversations and your source files are never stored
-there. With [remote use](docs/user/remote.md) on, you can open this computer from the dashboard.
+there. With [remote use](docs/user/remote.md) on, you can open this computer from the dashboard,
+and watch, type into and start your Pi [sessions](docs/user/sessions.md) from your phone.
 More in [MyPi Cloud](docs/user/cloud.md).
 
 ## Working with a team
