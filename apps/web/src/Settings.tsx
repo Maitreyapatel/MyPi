@@ -2,8 +2,10 @@ import { toast } from './ui/Toast.js';
 import { useEffect, useState } from 'react';
 import type { MemoryStatus } from '@mypi/shared';
 import { api } from './api.js';
+import { host } from './host.js';
 import { ResearchSettings } from './research/ResearchSettings.js';
 import { OtherAgents } from './OtherAgents.js';
+import { AtComputer } from './ui/AtComputer.js';
 
 interface Settings {
   extraction: boolean;
@@ -38,6 +40,7 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
       </p>
       <OtherAgents />
       <h2>Team</h2>
+      {!host().canSet('teamShareRuns') && <AtComputer what="What goes to your team" />}
       <label className="setting">
         <span>
           <strong>Minutes before a new note goes to your team</strong>
@@ -48,6 +51,7 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
           min={0}
           max={1440}
           value={settings.teamPublishDelay ?? 10}
+          disabled={!host().canSet('teamPublishDelay')}
           onChange={(e) => void save({ teamPublishDelay: Number(e.target.value) })}
         />
       </label>
@@ -55,6 +59,7 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
         <input
           type="checkbox"
           checked={settings.teamShareRuns ?? true}
+          disabled={!host().canSet('teamShareRuns')}
           onChange={(e) => void save({ teamShareRuns: e.target.checked })}
         />
         <span>

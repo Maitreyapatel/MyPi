@@ -18,6 +18,7 @@ const TABLE = `
     --from URL                  Read the release list from another address
 * ui                            Open the browser view (Home, Memories, Research, Team, Help, Ask MyPi)
     --print                     Print the address instead of opening a browser
+    --local                     Open it on this computer, even with remote use on (else the dashboard)
 * help [all|GROUP]              This help; help all lists every command
 # Other agents
 * connect [claude-code|codex|all]  Use MyPi in Claude Code and Codex: tools, notes with each prompt, learning
@@ -120,6 +121,16 @@ const TABLE = `
   cloud on                      Sync this repository to your private workspace
     --all                       Every repository MyPi has notes for
   cloud off                     Stop syncing this repository and delete its copy on the server
+# Remote use
+* remote                        Use this computer from the dashboard: status, paired browsers, recent use
+  remote on                     Turn it on for this memory (only ever here, at this computer)
+    --view                      Viewing only: nothing can be changed or started from a browser
+    --autostart                 Also start MyPi at login without asking (Linux, macOS)
+    --no-autostart              Do not set up starting at login
+  remote off                    Turn it off and stop starting at login (paired browsers stay paired)
+  remote pair [CODE]            Pair this computer's browser (opens it), or the device that shows CODE
+    --no-browser                Print the address instead of opening it
+  remote forget NAME|all        Forget a paired browser: it can no longer use this computer
 # Team
 * team join LINK                Join your team with an invite link (opens the browser)
     --no-browser                Create the account on another device and approve this computer with a code

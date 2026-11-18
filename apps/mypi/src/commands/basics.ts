@@ -257,6 +257,23 @@ export async function doctor(contexts: Contexts) {
       );
       const status = await ipc<CloudLineStatus>(socket, '/cloud/status', {}).catch(() => null);
       healthy = line(cloud.state, cloud.text, cloud.fix) && healthy;
+      // Remote use: informational (local use never depends on it).
+      const remote = await ipc<{
+        mode: string;
+        state: string;
+        browsers: unknown[];
+        error: string | null;
+      }>(socket, '/remote/status', {}).catch(() => null);
+      if (status?.server && remote)
+        line(
+          remote.mode !== 'off' && remote.state === 'online' ? 'ok' : 'optional',
+          remote.mode === 'off'
+            ? 'Remote use is off: this computer is not used from the dashboard'
+            : `Remote use ${remote.mode === 'view' ? '(viewing only) ' : ''}${remote.state === 'online' ? 'connected' : remote.state}, ${remote.browsers.length} paired browser${remote.browsers.length === 1 ? '' : 's'}`,
+          remote.mode === 'off'
+            ? `\`${COMMAND} remote on\` lets you see memories and run research here from any browser you pair.`
+            : (remote.error ?? `See \`${COMMAND} remote\`.`),
+        );
       // A newer MyPi is out: informational, nothing is broken.
       if (status?.newer) {
         const { upgradeNotice } = await import('@mypi/team');

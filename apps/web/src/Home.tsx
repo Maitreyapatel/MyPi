@@ -1,17 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { GetStarted, HomeRun, HomeView } from '@mypi/shared';
 import { api } from './api.js';
+import { remember } from './host.js';
 import { onEvent } from './store.js';
 import { ago, fmt, pct } from './util.js';
 
-const KEY = 'mypi.lastHome';
-const lastVisit = () => {
-  try {
-    return Number(localStorage.getItem(KEY)) || Date.now() - 86_400_000;
-  } catch {
-    return Date.now() - 86_400_000;
-  }
-};
+const lastVisit = () => Number(remember.get<number>('lastHome')) || Date.now() - 86_400_000;
 /** Best value after each experiment: a small line, lower or higher is better per the run. */
 function Spark({ values }: { values: number[] }) {
   if (values.length < 2) return null;
@@ -119,7 +113,7 @@ export function HomePage() {
     return () => {
       off();
       try {
-        localStorage.setItem(KEY, String(Date.now()));
+        remember.set('lastHome', Date.now());
       } catch {
         /* private window */
       }

@@ -97,7 +97,10 @@ It opens in your browser and prints an address you can bookmark; it keeps workin
 
 Signed in to MyPi Cloud? Its dashboard, [cloud.orqira.dev/app](https://cloud.orqira.dev/app), shows the repositories that
 sync, their project notes and research results, and your teams, from any browser. Notes about you
-are only on your computer, in `mypi ui`.
+are only on your computer.
+
+To use this computer from the dashboard too, from any browser: `mypi remote on`, then pair the
+browser. `mypi ui` then opens the dashboard. See [remote use](remote.md).
 
 ## 8. Your first research run
 

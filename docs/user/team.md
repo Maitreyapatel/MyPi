@@ -4,7 +4,7 @@ Share what your coding agents learn about a project with your team. When Alice's
 the full test suite needs Docker, Bob's agent knows it too, the next time he works in that repo.
 Research results and failed ideas reach everyone, so nobody tries the same dead end twice.
 
-Notes about you never leave your computer. Only project notes do, and only for projects your team
+Notes about you never reach your team. Only project notes do, and only for projects your team
 shares.
 
 ## Your team's server

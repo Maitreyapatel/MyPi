@@ -115,4 +115,5 @@ copy under `~/.local/share/mypi/contexts/<id>/v5/backups` (seven kept), taken be
 tidy. An upgrade that changes how the memory is stored copies it there first (five kept).
 `mypi memory backups` lists them. Nothing leaves your
 machine except the model calls made with your own login, and project notes once you sign in to
-[MyPi Cloud](cloud.md) or share a [team project](team.md). Notes about you never leave.
+[MyPi Cloud](cloud.md) or share a [team project](team.md). Notes about you are never stored
+elsewhere. With [remote use](remote.md) on, they pass through to browsers you paired.

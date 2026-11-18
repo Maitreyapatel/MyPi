@@ -1,6 +1,6 @@
 {
   "name": "@mypi/app",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -25,6 +25,7 @@
     "@mypi/memory": "workspace:*",
     "@mypi/assistant": "workspace:*",
     "@mypi/team": "workspace:*",
+    "@mypi/remote": "workspace:*",
     "@mypi/research": "workspace:*",
     "@mypi/shared": "workspace:*",
     "@mypi/web": "workspace:*",

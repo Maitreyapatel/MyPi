@@ -51,6 +51,9 @@ importers:
       '@mypi/memory':
         specifier: workspace:*
         version: link:../../packages/memory
+      '@mypi/remote':
+        specifier: workspace:*
+        version: link:../../packages/remote
       '@mypi/research':
         specifier: workspace:*
         version: link:../../packages/research
@@ -136,6 +139,15 @@ importers:
         version: link:../shared
 
   packages/protocol: {}
+
+  packages/remote:
+    dependencies:
+      '@mypi/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@mypi/team':
+        specifier: workspace:*
+        version: link:../team
 
   packages/research:
     dependencies:

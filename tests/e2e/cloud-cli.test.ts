@@ -45,7 +45,7 @@ describe('mypi login and mypi cloud', () => {
     const out = await mypi(alice, repo, 'login', server.base);
     expect(out).toContain('Signed in to MyPi Cloud as Alice (alice@example.com).');
     expect(out).toContain('Each repository you work in now syncs to your private workspace.');
-    expect(out).toContain('What never leaves this computer');
+    expect(out).toContain('Never stored on the server');
     // Then what to do next, and where the dashboard is. This server lists no guides, so no link.
     expect(out).toContain('Next:\n  1. Work in a repository with `mypi`.');
     expect(out).toContain(`  2. The dashboard: ${server.base}/app`);

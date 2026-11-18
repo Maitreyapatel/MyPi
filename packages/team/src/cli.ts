@@ -78,6 +78,36 @@ async function signedIn(cli: Cli, server: string, result: SignedIn) {
       `Notes in these projects now reach your teammates (notes about you never do). See \`${cli.command} team status\`.`,
     );
 }
+/**
+ * Remote use, asked once at sign-in (only at a terminal, and only where the server offers it):
+ * use this computer from the dashboard, from any browser you pair.
+ */
+async function askRemote(cli: Cli, info: InfoResponse | null) {
+  if (
+    !info?.features?.includes('remote') ||
+    !process.stdin.isTTY ||
+    cli.flags.values.has('no-browser')
+  )
+    return false;
+  const where =
+    info.mode === 'team'
+      ? `${info.name}'s dashboard (the people who run that server could then act here too)`
+      : 'the dashboard';
+  return cli.confirm(
+    `Use this computer from ${where}? You pair this browser, then you can see memories and run research from anywhere.`,
+    false,
+  );
+}
+/** Turn remote use on and make a one-click pairing address for this computer's browser. */
+async function remoteAddress(cli: Cli): Promise<string | null> {
+  const status = await cli.call<{ state: string }>('/remote/on', {}, 30_000).catch(() => null);
+  if (status?.state !== 'online') {
+    cli.out(`Remote use is on. Pair a browser once it connects: \`${cli.command} remote pair\`.`);
+    return null;
+  }
+  const pair = await cli.call<{ address: string }>('/remote/pair').catch(() => null);
+  return pair?.address ?? null;
+}
 /** What to do after signing in: work in a repository, then where the dashboard and guides are. */
 async function nextSteps(cli: Cli, server: string, known?: InfoResponse | null) {
   if (!(await readLink(cli.state))) return;
@@ -178,13 +208,33 @@ export async function teamCli(sub: string, cli: Cli) {
         });
       }
       await signedIn(cli, server, result);
+      const offered = await new TeamApi(server, null).get<InfoResponse>('info').catch(() => null);
+      if (await askRemote(cli, offered)) {
+        const address = await remoteAddress(cli);
+        if (address) cli.open(address);
+      }
       return nextSteps(cli, server);
     }
     case 'login': {
       const server = await loginTarget(cli, flags.positionals[0]);
       await notLinkedElsewhere(cli, server);
-      const result = await signInTo(cli, server);
-      await signedIn(cli, server, result);
+      const offered = await new TeamApi(server, null).get<InfoResponse>('info').catch(() => null);
+      const remote = await askRemote(cli, offered);
+      // The browser waits while this computer saves the sign-in (and, for remote use, pairs it).
+      let saved = false;
+      let paired = false;
+      const result = await signInTo(cli, server, async (signed) => {
+        await signedIn(cli, server, signed);
+        saved = true;
+        const address = remote ? await remoteAddress(cli) : null;
+        paired = !!address;
+        return address;
+      });
+      if (!saved) await signedIn(cli, server, result);
+      if (remote && !saved) await remoteAddress(cli);
+      if (paired) cli.out('This browser is paired: it opens this computer from the dashboard.');
+      else if (!remote && offered?.features?.includes('remote'))
+        cli.out(`To use this computer from the dashboard too: \`${cli.command} remote on\`.`);
       if (result.info?.personal)
         cli.out(
           [

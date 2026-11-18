@@ -12,7 +12,7 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 | `mypi status`            | What MyPi knows and is doing, and what to do next                                                                                                                                                                                    |
 | `mypi doctor`            | Check the install and show how to fix problems                                                                                                                                                                                       |
 | `mypi upgrade`           | Install the newest MyPi (its signature and files are checked first)<br>`--check` only say whether a newer mypi is out, and what changed<br>`--now` install without asking<br>`--from URL` read the release list from another address |
-| `mypi ui`                | Open the browser view (Home, Memories, Research, Team, Help, Ask MyPi)<br>`--print` print the address instead of opening a browser                                                                                                   |
+| `mypi ui`                | Open the browser view (Home, Memories, Research, Team, Help, Ask MyPi)<br>`--print` print the address instead of opening a browser<br>`--local` open it on this computer, even with remote use on (else the dashboard)               |
 | `mypi help [all\|GROUP]` | This help; help all lists every command                                                                                                                                                                                              |
 
 ## Other agents
@@ -86,6 +86,16 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 | `mypi cloud`          | What syncs: your account, your workspaces and this repository                                                                              |
 | `mypi cloud on`       | Sync this repository to your private workspace<br>`--all` every repository mypi has notes for                                              |
 | `mypi cloud off`      | Stop syncing this repository and delete its copy on the server                                                                             |
+
+## Remote use
+
+| Command                        | What it does                                                                                                                                                                                                                                                         |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mypi remote`                  | Use this computer from the dashboard: status, paired browsers, recent use                                                                                                                                                                                            |
+| `mypi remote on`               | Turn it on for this memory (only ever here, at this computer)<br>`--view` viewing only: nothing can be changed or started from a browser<br>`--autostart` also start mypi at login without asking (linux, macos)<br>`--no-autostart` do not set up starting at login |
+| `mypi remote off`              | Turn it off and stop starting at login (paired browsers stay paired)                                                                                                                                                                                                 |
+| `mypi remote pair [CODE]`      | Pair this computer's browser (opens it), or the device that shows CODE<br>`--no-browser` print the address instead of opening it                                                                                                                                     |
+| `mypi remote forget NAME\|all` | Forget a paired browser: it can no longer use this computer                                                                                                                                                                                                          |
 
 ## Team
 

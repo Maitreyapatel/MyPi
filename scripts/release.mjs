@@ -120,6 +120,7 @@ function verify(archive) {
       'app/node_modules/@mypi/research/dist/prompts/experiment.md',
       'app/node_modules/@earendil-works/pi-coding-agent/package.json',
       'app/node_modules/@mypi/team/dist/index.js',
+      'app/node_modules/@mypi/remote/dist/index.js',
     ];
     for (const file of required)
       if (!existsSync(join(top, file))) throw new Error(`Archive is missing ${file}.`);

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { host } from '../host.js';
+import { AtComputer } from '../ui/AtComputer.js';
 import { ago } from '../util.js';
 
 export interface Host {
@@ -70,19 +72,28 @@ export function Machines() {
             </span>
             {h.probe && !h.probe.ok && <pre className="small">{h.probe.text}</pre>}
           </span>
-          <span className="row">
-            <button onClick={() => void test(h.id)}>Test</button>
-            <button
-              className="danger"
-              onClick={() => void api('research/hosts/remove', { id: h.id }).then(() => load())}
-            >
-              Remove
-            </button>
-          </span>
+          {host().can('research/hosts/remove') && (
+            <span className="row">
+              <button onClick={() => void test(h.id)}>Test</button>
+              <button
+                className="danger"
+                onClick={() => void api('research/hosts/remove', { id: h.id }).then(() => load())}
+              >
+                Remove
+              </button>
+            </span>
+          )}
         </div>
       ))}
+      {!host().can('research/hosts/add') && (
+        <p className="notice small">
+          Machines are added and tested at {host().computer ?? 'the computer'}:{' '}
+          <code>mypi research hosts add</code>.
+        </p>
+      )}
       <form
         className="row"
+        hidden={!host().can('research/hosts/add')}
         onSubmit={(e) => {
           e.preventDefault();
           void add();
@@ -175,10 +186,12 @@ export function ResearchSettings() {
         />
       </label>
       <h2>Notifications</h2>
+      {!host().canSet('ntfyTopic') && <AtComputer what="Where alerts go" />}
       <label className="setting">
         <input
           type="checkbox"
           checked={s.notifyDesktop ?? true}
+          disabled={!host().canSet('notifyDesktop')}
           onChange={(e) => void save({ notifyDesktop: e.target.checked })}
         />
         <span>
@@ -211,6 +224,7 @@ export function ResearchSettings() {
           type="text"
           placeholder="topic"
           defaultValue={s.ntfyTopic ?? ''}
+          disabled={!host().canSet('ntfyTopic')}
           onBlur={(e) => void save({ ntfyTopic: e.target.value.trim() })}
         />
       </label>
@@ -223,6 +237,7 @@ export function ResearchSettings() {
           type="text"
           placeholder="https://ntfy.sh"
           defaultValue={s.ntfyServer ?? ''}
+          disabled={!host().canSet('ntfyServer')}
           onBlur={(e) => void save({ ntfyServer: e.target.value.trim() })}
         />
       </label>
@@ -230,6 +245,7 @@ export function ResearchSettings() {
         <input
           type="checkbox"
           checked={s.ntfyDetails ?? false}
+          disabled={!host().canSet('ntfyDetails')}
           onChange={(e) => void save({ ntfyDetails: e.target.checked })}
         />
         <span>
@@ -239,10 +255,12 @@ export function ResearchSettings() {
           </span>
         </span>
       </label>
-      <div className="row">
-        <button onClick={() => void test()}>Send a test</button>
-        {message && <span className="muted small">{message}</span>}
-      </div>
+      {host().can('notify/test') && (
+        <div className="row">
+          <button onClick={() => void test()}>Send a test</button>
+          {message && <span className="muted small">{message}</span>}
+        </div>
+      )}
       <Machines />
     </>
   );

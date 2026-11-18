@@ -11,6 +11,8 @@ interface Health {
   build: string;
   pid: number;
   busy: boolean;
+  /** Started by the systemd unit (autostart, 0.17 on). */
+  supervised?: boolean;
 }
 /** The running daemon of this memory, if one answers. */
 export const daemonHealth = (context: ResolvedContext) => health(context.dirs.socket);

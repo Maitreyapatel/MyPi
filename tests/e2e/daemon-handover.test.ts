@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { spawn } from 'node:child_process';
+import { request } from 'node:http';
 import { mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -137,3 +138,51 @@ test('a daemon killed outright lets go of the lock, and the next one leads', asy
   expect(next.pid).not.toBe(leader.pid);
   expect(await led()).toBe(true);
 }, 60_000);
+
+test('a request the page started before a hand-over is still answered by the old daemon', async () => {
+  // The local page: a one-time address, then a session (cookie and CSRF token).
+  const address = new URL((await mypi(env, repo, 'ui', '--print')).match(/http:\S+/)![0]);
+  const ticket = new URLSearchParams(address.hash.slice(1)).get('ticket');
+  const start = await fetch(new URL('/session', address), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ticket }),
+  });
+  const cookie = start.headers.get('set-cookie')!.split(';')[0]!;
+  const { csrf } = (await start.json()) as { csrf: string };
+  const old = await health();
+  // A request whose body arrives slowly: half now, the rest once the old daemon is stopping.
+  const body = JSON.stringify({ query: 'deploy' });
+  const req = request(new URL('/api/memory/search', address), {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'content-length': Buffer.byteLength(body),
+      cookie,
+      'x-mypi-csrf': csrf,
+    },
+  });
+  const reply = new Promise<{ status: number; text: string }>((resolve, reject) => {
+    req.on('response', (res) => {
+      let text = '';
+      res.on('data', (chunk: Buffer) => (text += chunk.toString()));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, text }));
+    });
+    req.on('error', reject);
+  });
+  req.write(body.slice(0, 6));
+  await sleep(300);
+  const restart = mypi(env, repo, 'daemon', 'restart', '--force');
+  // The successor answers on the socket; the old daemon notices within 2 s and starts to drain.
+  for (let i = 0; i < 100 && (await health().catch(() => old)).pid === old.pid; i++)
+    await sleep(100);
+  await sleep(3500);
+  expect(alive(old.pid)).toBe(true);
+  req.end(body.slice(6));
+  const { status, text } = await reply;
+  expect(status).toBe(200);
+  expect(text).toContain('make ship');
+  expect(await restart).toMatch(/Restarted/);
+  for (let i = 0; i < 100 && alive(old.pid); i++) await sleep(100);
+  expect(alive(old.pid)).toBe(false);
+}, 120_000);

@@ -36,3 +36,17 @@ Start with `mypi doctor`. Each line is ✓ (fine), ✗ (needs fixing, with the f
 | The browser page does not load               | MyPi's background service stops after a while without use. Run `mypi ui` again; the bookmarked address works once it is running.                                  |
 
 Logs: `~/.local/share/mypi/contexts/<id>/v5/daemon.log`.
+
+## Remote use
+
+- **The dashboard says the computer is offline.** It needs MyPi running and online there. With
+  "start when you log in" on, it starts at login; otherwise any `mypi` command starts it. Check
+  with `mypi doctor` at the computer.
+- **"Pair this browser first".** The browser was never paired with this memory, or forgot it
+  (Safari and in-app browsers do). Pair it again: see [remote use](remote.md).
+- **"This computer allows viewing only".** Remote use is on in view mode. At the computer:
+  `mypi remote on` for full use.
+- **"That setting can only be changed at this computer".** Alerts and what leaves the computer
+  are changed there, with `mypi settings`.
+- **"Another copy of this memory is connected".** The memory's folder is in use on two computers.
+  Use one of them.

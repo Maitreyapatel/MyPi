@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import {
   cookie,
@@ -11,10 +12,10 @@ import {
   safeEqual,
   sendJson,
   sha256,
-  UserError,
   writeFileAtomic,
 } from '@mypi/shared';
 import type { DaemonContext } from './main.js';
+import { draining, inflight, routeFailure } from './server.js';
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -32,19 +33,99 @@ const SECURITY = {
   'referrer-policy': 'no-referrer',
   'cache-control': 'no-store',
 };
-/** Daemon routes the browser may call (everything else, e.g. shutdown, stays socket-only). */
-const EXPOSED = new RegExp(
-  '^/(status|home|home/summary' +
-    '|memory/(list|get|search|edit|forget|pin|restore|feedback|undo|journal|last-recall|episodes|settings|review' +
-    '|map|project|project/change|topic/edit|move|curate|curate/undo)' +
-    '|research/(list|get|snapshot|stop|pause|resume|confirm|report|log|diff|note|note/retire|mode|agents|lead|budget|playbook' +
-    '|agent-stop|transcript|events|questions|answer|repos|specs|parse-spec|launch|plan|hosts/list|hosts/test|hosts/add|hosts/remove)' +
-    '|chat/(list|new|lead|get|send|stop|undo|decide|archive)' +
-    '|team/(status|view|sync|invite|conflict|suggestion|dismiss|runs|run|comment|direction|experts|digest)' +
-    '|memory/(private|share|ok|wrong)' +
-    '|agents/(status|connect)|sources/(preview|backfill)' +
-    '|notify/test)$',
-);
+/**
+ * Daemon routes the browser may call (everything else, e.g. shutdown, stays socket-only). Remote
+ * use classes each of these once (packages/remote/src/ops.ts); a test checks both lists agree.
+ */
+export const EXPOSED_ROUTES = [
+  'status',
+  'home',
+  'home/summary',
+  ...[
+    'list',
+    'get',
+    'search',
+    'edit',
+    'forget',
+    'pin',
+    'restore',
+    'feedback',
+    'undo',
+    'journal',
+    'last-recall',
+    'episodes',
+    'settings',
+    'review',
+    'map',
+    'project',
+    'project/change',
+    'topic/edit',
+    'move',
+    'curate',
+    'curate/undo',
+    'private',
+    'share',
+    'ok',
+    'wrong',
+  ].map((r) => `memory/${r}`),
+  ...[
+    'list',
+    'get',
+    'snapshot',
+    'stop',
+    'pause',
+    'resume',
+    'confirm',
+    'report',
+    'log',
+    'diff',
+    'note',
+    'note/retire',
+    'mode',
+    'agents',
+    'lead',
+    'budget',
+    'playbook',
+    'agent-stop',
+    'transcript',
+    'events',
+    'questions',
+    'answer',
+    'repos',
+    'specs',
+    'parse-spec',
+    'launch',
+    'plan',
+    'hosts/list',
+    'hosts/test',
+    'hosts/add',
+    'hosts/remove',
+  ].map((r) => `research/${r}`),
+  ...['list', 'new', 'lead', 'get', 'send', 'stop', 'undo', 'decide', 'archive'].map(
+    (r) => `chat/${r}`,
+  ),
+  ...[
+    'status',
+    'view',
+    'sync',
+    'invite',
+    'conflict',
+    'suggestion',
+    'dismiss',
+    'runs',
+    'run',
+    'comment',
+    'direction',
+    'experts',
+    'digest',
+  ].map((r) => `team/${r}`),
+  'agents/status',
+  'agents/connect',
+  'sources/preview',
+  'sources/backfill',
+  'notify/test',
+];
+const EXPOSED = new Set(EXPOSED_ROUTES.map((route) => `/${route}`));
 const body = (req: IncomingMessage) => readJson(req);
 const json = (res: ServerResponse, status: number, value: unknown) =>
   sendJson(res, status, value, { 'content-security-policy': SECURITY['content-security-policy'] });
@@ -88,7 +169,10 @@ export function webServer(d: DaemonContext) {
     `mypi_ui=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${WEEK / 1000}`;
   let streams = 0;
   const dist = fileURLToPath(new URL('./dist/', import.meta.resolve('@mypi/web/package.json')));
+  // Open event streams, ended when this daemon stops (the page reconnects to the next one).
+  const open = new Set<ServerResponse>();
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
+    if (draining.on) res.setHeader('connection', 'close');
     const host = req.headers.host ?? '';
     if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
       return json(res, 403, { error: { message: 'Wrong host.' } });
@@ -123,23 +207,16 @@ export function webServer(d: DaemonContext) {
       if (req.method !== 'POST' || !safeEqual(String(req.headers['x-mypi-csrf'] ?? ''), csrf))
         return json(res, 403, { error: { message: 'Missing CSRF token.' } });
       const route = path.slice(4);
-      const handler = EXPOSED.test(route) ? d.routes.get(route) : undefined;
+      const handler = EXPOSED.has(route) ? d.routes.get(route) : undefined;
       if (!handler) return json(res, 404, { error: { message: 'Not found.' } });
+      // A page's request is work in progress: a hand-over to a new release waits for it.
+      inflight.count++;
+      res.once('close', () => inflight.count--);
       try {
         return json(res, 200, forBrowser(route, await handler(await body(req))));
       } catch (error) {
-        const user = error instanceof UserError;
-        if (!user) d.log(`web ${route}: ${errorMessage(error)}`);
-        const status = !user
-          ? 500
-          : error.code === 'NOT_FOUND'
-            ? 404
-            : error.code === 'CONFLICT'
-              ? 409
-              : 400;
-        return json(res, status, {
-          error: { message: errorMessage(error), ...(user && error.fix ? { fix: error.fix } : {}) },
-        });
+        const reply = routeFailure(`web ${route}`, error, d.log);
+        return json(res, reply.status, reply.value);
       }
     }
     if (req.method !== 'GET') return json(res, 405, { error: { message: 'Method not allowed.' } });
@@ -190,10 +267,12 @@ export function webServer(d: DaemonContext) {
       send(event);
     });
     streams++;
+    open.add(res);
     const keepalive = setInterval(() => res.write(': ping\n\n'), 25_000);
     req.on('close', () => {
       off();
       streams--;
+      open.delete(res);
       clearInterval(keepalive);
     });
     if (replaying) {
@@ -245,6 +324,21 @@ export function webServer(d: DaemonContext) {
       port = (server.address() as { port: number }).port;
       await writeFileAtomic(where, JSON.stringify({ port }));
       d.addAlive(() => streams > 0);
+      // On stop: end the event streams, keep answering for a second (each reply closes its
+      // connection), then take no new connections and let requests in flight finish (up to 15 s)
+      // before the memory closes.
+      d.onStop(async () => {
+        const web = server!;
+        for (const res of open) res.end();
+        await sleep(1_000);
+        const closed = new Promise<void>((resolve) => web.close(() => resolve()));
+        const idle = setInterval(() => web.closeIdleConnections(), 100);
+        const cap = setTimeout(() => web.closeAllConnections(), 15_000);
+        web.closeIdleConnections();
+        await closed;
+        clearInterval(idle);
+        clearTimeout(cap);
+      });
     })());
   // After a restart, open the remembered address again so bookmarked tabs reconnect.
   // Once leading: during a hand-over the old daemon still holds the port.

@@ -25,7 +25,9 @@ change code.
 - **Do not fork Pi's loop.** Use the extension API and SDK of `@earendil-works/pi-coding-agent`
   (pinned to 1.3.0). MyPi shares Pi's folder (`~/.pi/agent`) with plain `pi`; never write MyPi data
   there.
-- **Notes about a person never leave the machine.** Neither do transcripts or quotes.
+- **Notes about a person are never stored off the machine.** Neither are transcripts or quotes.
+  With remote use on (ADR 0002), they pass through the server to browsers the person paired at
+  this computer, and are never kept there.
 - **Project notes leave only for joined or shared projects.** They go after the publish delay,
   without secrets and without notes the person kept private. Nothing else leaves unless the person
   runs a command that sends it, such as a model call or a pull request.

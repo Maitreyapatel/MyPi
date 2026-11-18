@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { errorMessage, UserError } from '@mypi/shared';
+import { errorMessage, ipc, UserError } from '@mypi/shared';
 import { Contexts } from './context.js';
 import { PI_COMMANDS, piCommand } from './pi.js';
 import { contextCommand, doctor, settingsCommand, setup, status } from './commands/basics.js';
@@ -34,7 +34,7 @@ async function main(argv: string[]) {
   // `mypi <command> --help` explains that command; Pi's own commands answer for themselves.
   const asked = rest.includes('--help') || rest.includes('-h');
   const known = command && asked ? findCommand(args) : null;
-  if (asked && ['memory', 'research', 'team', 'cloud'].includes(command ?? '') && !known)
+  if (asked && ['memory', 'research', 'team', 'cloud', 'remote'].includes(command ?? '') && !known)
     return out(helpText(command));
   if (known && known.spec.group !== 'Pi packages') return out(renderCommand(known.spec, COMMAND));
   // Pi's own command line: packages, settings, MCP, and `mypi pi …` for anything else.
@@ -83,6 +83,23 @@ async function main(argv: string[]) {
     case 'ui': {
       const context = await contexts.require();
       const { call } = await import('./daemon/client.js');
+      // With remote use on, MyPi lives in the dashboard: open it there (a paired browser goes
+      // straight to this computer; another pairs in one click). --local opens it here.
+      if (!rest.includes('--local')) {
+        const remote = await call<{ mode: string; server: string | null; state: string }>(
+          context,
+          '/remote/status',
+        ).catch(() => null);
+        if (remote?.server && remote.mode !== 'off' && remote.state === 'online') {
+          const pair = await call<{ address: string }>(context, '/remote/pair').catch(() => null);
+          if (pair) {
+            if (!rest.includes('--print')) openUrl(pair.address);
+            return out(
+              `MyPi is open in the dashboard: ${remote.server}/app\nThis computer's own page there is the same as \`${COMMAND} ui --local\`.${rest.includes('--print') ? `\n${pair.address}` : ''}`,
+            );
+          }
+        }
+      }
       const { url } = await call<{ url: string }>(context, '/ui/open');
       if (!rest.includes('--print')) openUrl(url);
       return out(
@@ -102,12 +119,31 @@ async function main(argv: string[]) {
       const { cloudCommand } = await import('./commands/team.js');
       return cloudCommand(contexts, rest);
     }
+    case 'remote': {
+      const { remoteCommand } = await import('./commands/remote.js');
+      return remoteCommand(contexts, rest);
+    }
     case 'research':
       return rest[0] === 'help' ? out(helpText('research')) : researchCommand(contexts, rest);
     case 'daemon': {
+      if (rest[0] === 'start') {
+        // What the autostart unit runs: start the service (or take it over into the unit), exit.
+        const context = await contexts.require();
+        const { daemonStart } = await import('./daemon/start.js');
+        process.exitCode = await daemonStart(context);
+        return;
+      }
       if (rest[0] === 'stop') {
         const context = await contexts.require();
-        const { stopDaemon } = await import('./daemon/client.js');
+        const { daemonHealth, stopDaemon } = await import('./daemon/client.js');
+        // Under the unit, stop it through systemd, so it knows the stop was meant.
+        if ((await daemonHealth(context))?.supervised) {
+          const { hasAutostart, stopUnit } = await import('@mypi/remote');
+          if (hasAutostart(context.id)) {
+            stopUnit(context.id);
+            return out('Stopped the MyPi background service (it starts again at your next login).');
+          }
+        }
         return out(
           (await stopDaemon(context))
             ? 'Stopped the MyPi background service.'
@@ -137,10 +173,34 @@ async function main(argv: string[]) {
       if (rest[0] !== 'run') throw new UserError('Usage: mypi daemon run --context ID');
       // `--context ID` was taken off the arguments above (it set MYPI_CONTEXT).
       const context = await contexts.require();
+      const takeOver = rest.includes('--take-over') || rest.includes('--restart');
+      // One way in while the autostart unit exists: every start goes through the unit, and a
+      // replacement is started by the running service itself, so it stays inside the unit.
+      if (!process.env.MYPI_PIDFILE) {
+        const { hasAutostart, startUnit } = await import('@mypi/remote');
+        if (hasAutostart(context.id)) {
+          const { daemonHealth } = await import('./daemon/client.js');
+          const now = await daemonHealth(context);
+          if (takeOver && now?.supervised) {
+            await ipc(context.dirs.socket, '/daemon/replace', {
+              command: [process.execPath, ...process.execArgv, process.argv[1]!],
+            });
+            return;
+          }
+          if (!takeOver && !now) {
+            try {
+              startUnit(context.id);
+              return;
+            } catch {
+              /* no user service manager here: run it directly */
+            }
+          }
+        }
+      }
       const { runDaemon } = await import('./daemon/main.js');
       await import('./daemon/plugins.js');
       return runDaemon(context, {
-        takeOver: rest.includes('--take-over') || rest.includes('--restart'),
+        takeOver,
         restart: rest.includes('--restart'),
       });
     }

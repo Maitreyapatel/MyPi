@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.17.0
+
+Use your computer's MyPi from the dashboard, from any browser you pair.
+
+- **`mypi remote on`** turns it on for a memory, at the computer (`--view` for viewing only).
+  The dashboard then opens this computer's own page: notes about you, research you can start,
+  steer and stop, Ask MyPi and settings. `mypi login` asks once, at a terminal, and pairs the
+  browser you sign in with.
+- **Each browser is paired once, at the computer:** one click on this computer
+  (`mypi remote pair`, or `mypi ui`), or a code a phone shows, typed here
+  (`mypi remote pair CODE`). The browser's key cannot be read out of it.
+- **Every call is signed and checked here.** What only the computer may do stays here:
+  connecting other agents, research machines, and the settings that decide what leaves the
+  computer or where alerts go. Folders must be projects MyPi knows. Secrets are masked.
+- **Live, never stored:** what the page shows is read from the computer while you look and passes
+  through the server, which keeps none of it. `mypi remote` shows recent activity; starting a
+  run or pairing a browser notifies this computer.
+- **Start at login** (asked by `mypi remote on`): a systemd user unit per memory on Linux, a
+  LaunchAgent on macOS (experimental). Stopping it never stops research runs. The service gets
+  your login shell's environment.
+- **`mypi ui`** opens the dashboard when remote use is on; `mypi ui --local` opens it here.
+- `mypi remote off`, `mypi remote forget NAME|all`, and "Forget this browser" in the dashboard
+  end it. See [remote use](docs/user/remote.md) and [ADR 0002](docs/adr/0002-remote-use.md).
+- The browser sign-in now says "Signed in" only after it worked.
+- A request from the local page is waited for when a newer release takes over.
+- Ask MyPi names only folders MyPi knows.
+- MyPi looks again for a sign-in it could not read at start (a keyring locked at boot).
+- **For servers (the contract):** `packages/protocol/src/remote.ts` is new: signed calls,
+  pairing proofs, and the texts a memory signs. `TEAM_API` stays 2. A server offering remote use
+  lists `remote` in `/v1/info` `features`. It must check each memory's key and never store or
+  log what it relays.
+- Pi stays at 1.3.0.
+
 ## 0.16.0
 
 Updates that never lose data and barely pause, on your computer too.

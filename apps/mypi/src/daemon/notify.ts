@@ -21,6 +21,20 @@ export interface Message {
   detail: string;
   priority: 'default' | 'high';
 }
+/** A remote action, in words. */
+function remoteWhat(op: string, name: string) {
+  const what: Record<string, string> = {
+    'research/launch': 'started research',
+    'research/resume': 'resumed research',
+    'research/confirm': 'asked research to check its result again',
+    'research/answer': 'answered a research question',
+    'research/note': 'sent a note to research',
+    'chat/send': 'asked MyPi something',
+    'chat/new': 'started a chat',
+    'memory/curate': 'reorganised memories',
+  };
+  return `${what[op] ?? op}${name ? ` (${name})` : ''}.`;
+}
 /** Which events reach the owner's desktop and phone, and how they read. */
 export function messageFor(event: DaemonEvent, settings: NotifySettings): Message | null {
   const name = String(event.name ?? 'research');
@@ -66,6 +80,21 @@ export function messageFor(event: DaemonEvent, settings: NotifySettings): Messag
       title: `MyPi · ${name} paused`,
       body: `${name}: the environment looks broken, so the run paused.`,
       detail: String(event.notes ?? ''),
+      priority: 'high',
+    };
+  // Remote use: what someone did from the dashboard here, so the person at the computer knows.
+  if (event.type === 'remote.run')
+    return {
+      title: 'MyPi · from the dashboard',
+      body: `${String(event.browser)}: ${remoteWhat(String(event.op), String(event.name ?? ''))}`,
+      detail: '',
+      priority: 'default',
+    };
+  if (event.type === 'remote.paired')
+    return {
+      title: 'MyPi · a browser was paired',
+      body: `${String(event.browser)} can now use this computer from the dashboard. Remove it with \`mypi remote forget\`.`,
+      detail: '',
       priority: 'high',
     };
   if (event.type === 'research.kept' && settings.notifyKept)
@@ -153,7 +182,9 @@ export function notifier(d: DaemonContext) {
   d.events.on((event) => {
     if (
       typeof event.seq !== 'number' &&
-      !['mypi.summary', 'team.comment', 'team.digest'].includes(event.type)
+      !['mypi.summary', 'team.comment', 'team.digest', 'remote.run', 'remote.paired'].includes(
+        event.type,
+      )
     )
       return;
     const message = messageFor(event, settings());

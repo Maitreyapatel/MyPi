@@ -9,11 +9,12 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { mkdir } from 'node:fs/promises';
-import { dirname, join, sep } from 'node:path';
+import { dirname, isAbsolute, join, sep } from 'node:path';
 import type { Server } from 'node:http';
 import { holdLock } from './lock.js';
 import {
@@ -69,6 +70,11 @@ export interface DaemonContext {
    * runs background work.
    */
   lead: (start: () => void) => void;
+  /**
+   * Run `stop` when this daemon stops (a hand-over, `mypi daemon stop`, idle): it should take no
+   * new work and finish what it has. Every hook runs at once; each caps its own wait.
+   */
+  onStop: (stop: () => Promise<void>) => void;
 }
 /** Extra route groups (research, web UI) register themselves here. */
 export type DaemonPlugin = (daemon: DaemonContext) => void | Promise<void>;
@@ -423,6 +429,7 @@ export async function runDaemon(
   const busyChecks: (() => boolean)[] = [];
   const aliveChecks: (() => boolean)[] = [];
   const leaders: (() => void)[] = [];
+  const stopHooks: (() => Promise<void>)[] = [];
   let leading = false;
   let lastActivity = Date.now();
   const d: DaemonContext = {
@@ -438,6 +445,7 @@ export async function runDaemon(
     addAlive: (check) => void aliveChecks.push(check),
     touch: () => void (lastActivity = Date.now()),
     lead: (start) => (leading ? start() : void leaders.push(start)),
+    onStop: (stop) => void stopHooks.push(stop),
   };
   memoryRoutes(d);
   const server: Server = jsonServer(routes, events, () => (lastActivity = Date.now()), log);
@@ -463,11 +471,16 @@ export async function runDaemon(
     // and close the memory and let go of the lock.
     draining.on = true;
     events.close();
+    // The web page and remote calls stop taking work too, and finish what they have.
+    const stopping = Promise.allSettled(
+      stopHooks.map((stop) => stop().catch((error: unknown) => log(`stopping: ${String(error)}`))),
+    );
     await sleep(1_000);
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
     const cap = setTimeout(() => server.closeAllConnections(), 15_000);
     await closed;
     clearTimeout(cap);
+    await stopping;
     await jobs.stop();
     await memory.embedder?.close?.();
     memory.close();
@@ -482,7 +495,25 @@ export async function runDaemon(
     pid: process.pid,
     context: context.name,
     busy: d.busy(),
+    // Started by the systemd unit (autostart): replace it from inside, through /daemon/replace.
+    supervised: !!process.env.MYPI_PIDFILE,
   }));
+  // A successor started by this daemon itself, so it stays inside the unit that supervises it.
+  routes.set('/daemon/replace', (body) => {
+    const command = Array.isArray(body.command) ? body.command.map(String) : [];
+    if (!command[0] || !isAbsolute(command[0]) || !existsSync(command[0]))
+      throw new UserError('Give the command that starts the new background service.');
+    const out = openSync(logFile, 'a', 0o600);
+    const child = spawn(
+      command[0]!,
+      [...command.slice(1), 'daemon', 'run', '--context', context.id, '--take-over', '--restart'],
+      { detached: true, stdio: ['ignore', out, out], env: { ...process.env, MYPI_DAEMON: '1' } },
+    );
+    child.on('error', (error) => log(`could not start ${command[0]}: ${String(error)}`));
+    child.unref();
+    closeSync(out);
+    return { ok: true };
+  });
   routes.set('/shutdown', (body) => {
     // A MyPi from before 0.16 sends no build: it wants to replace this daemon with its own,
     // older one. That would run the memory on older code, so it is refused.
@@ -521,6 +552,9 @@ export async function runDaemon(
   }
   renameSync(own, socket);
   inode = lstatSync(socket).ino;
+  // Under the systemd unit (autostart), this daemon is the unit's main process from now on: its
+  // pid goes in the unit's PID file. The one it replaced never removes the file.
+  if (process.env.MYPI_PIDFILE) writeFileSync(process.env.MYPI_PIDFILE, `${process.pid}\n`);
   await writeJsonAtomic(stateFile, { pid: process.pid, build: BUILD, started: Date.now(), socket });
   log(`started ${BUILD} pid ${process.pid}${options.takeOver ? ' (taking over)' : ''}`);
   // Leading: wait until the old daemon let go of the lock. It notices its socket was replaced

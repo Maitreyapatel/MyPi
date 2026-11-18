@@ -10,7 +10,7 @@ import {
   type TeamWorkspace,
 } from '@mypi/shared';
 import { serverUrl, TeamApi } from './api.js';
-import { loginWithBrowser, loginWithCode, type SignedIn } from './auth.js';
+import { loginWithBrowser, loginWithCode, type AfterSignIn, type SignedIn } from './auth.js';
 import type { Cli } from './cli.js';
 import { readLink } from './credentials.js';
 import type { TeamHost } from './routes.js';
@@ -60,7 +60,8 @@ export interface CloudStatus {
 export const WHAT_SYNCS = [
   'What is sent: repository names and addresses, project notes, research results, and the progress of running research.',
   'A research report can quote small pieces of code.',
-  'What never leaves this computer: notes about you, your conversations and your source files.',
+  'Never stored on the server: notes about you, your conversations and your source files.',
+  'Remote use (`mypi remote on`, off until you turn it on) shows them to browsers you pair, passing through.',
 ];
 const workspaceName = (sync: TeamSync, id: string | null) =>
   sync.workspaces.find((w) => w.id === id)?.name ?? 'a team';
@@ -211,6 +212,7 @@ export async function loginTarget(cli: Cli, named?: string) {
 export async function signInTo(
   cli: Cli,
   server: string,
+  after?: AfterSignIn,
 ): Promise<SignedIn & { info: InfoResponse | null }> {
   const info = await new TeamApi(server, null).get<InfoResponse>('info').catch(() => null);
   const problem = info && versionProblem(info);
@@ -219,10 +221,15 @@ export async function signInTo(
   const browser = !cli.flags.values.has('no-browser') && Number(info?.api ?? 1) >= 2;
   if (!browser) return { ...(await loginWithCode(server, cli.out)), info };
   cli.out(`Opening ${info?.name ?? server} in your browser to sign in…`);
-  const result = await loginWithBrowser(server, (url) => {
-    cli.open(url);
-    cli.out(`If no browser opened, open this on this computer:\n  ${url}`);
-  });
+  const result = await loginWithBrowser(
+    server,
+    (url) => {
+      cli.open(url);
+      cli.out(`If no browser opened, open this on this computer:\n  ${url}`);
+    },
+    undefined,
+    after,
+  );
   return { ...result, info };
 }
 /** `mypi cloud`, `mypi cloud on [--all]`, `mypi cloud off`. */

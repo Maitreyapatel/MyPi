@@ -24,11 +24,11 @@ checksum and runs the release's own installer. Nothing runs as root. Read it fir
 To do the same by hand:
 
 ```sh
-base=https://cloud.orqira.dev/download/v0.16.0
-curl -fsSLO $base/mypi-0.16.0-linux-x64.tar.gz
-curl -fsSLO $base/mypi-0.16.0-linux-x64.tar.gz.sha256
+base=https://cloud.orqira.dev/download/v0.17.0
+curl -fsSLO $base/mypi-0.17.0-linux-x64.tar.gz
+curl -fsSLO $base/mypi-0.17.0-linux-x64.tar.gz.sha256
 curl -fsSLO $base/install.sh
-sh install.sh mypi-0.16.0-linux-x64.tar.gz
+sh install.sh mypi-0.17.0-linux-x64.tar.gz
 mypi doctor
 ```
 
