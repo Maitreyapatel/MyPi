@@ -60,7 +60,8 @@ export interface CloudStatus {
 export const WHAT_SYNCS = [
   'What is sent: repository names and addresses, project notes, research results, and the progress of running research.',
   'A research report can quote small pieces of code.',
-  'What never leaves this computer: notes about you, your conversations and your source files.',
+  'Never stored on the server: notes about you, your conversations and your source files.',
+  'Remote use (`mypi remote on`, off until you turn it on) shows them to browsers you pair, passing through.',
 ];
 const workspaceName = (sync: TeamSync, id: string | null) =>
   sync.workspaces.find((w) => w.id === id)?.name ?? 'a team';

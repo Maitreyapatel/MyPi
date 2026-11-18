@@ -33,8 +33,10 @@ dashboard and teams.
 | Project notes and research results, once you sign in   | Also in MyPi Cloud: your private workspace, or a team you share the repository with |
 | The progress of a running research run, once signed in | MyPi Cloud shows it while the run works, then removes it                            |
 
-Notes about you, your conversations and your source files never leave your computer. A research
-report can quote small pieces of code. [MyPi Cloud](cloud.md) lists exactly what is sent.
+Notes about you, your conversations and your source files are never stored outside your computer.
+A research report can quote small pieces of code. [MyPi Cloud](cloud.md) lists exactly what is
+sent. With [remote use](remote.md) on, the dashboard reads them from your computer while you
+look, and keeps none of it.
 
 ## Private, or with a team
 

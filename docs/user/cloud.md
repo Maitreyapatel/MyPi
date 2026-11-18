@@ -48,6 +48,11 @@ works and removed when it ends. To keep research results and progress local, run
 The people who run the server can read what is stored there. They cannot read your password or
 your sign-in tokens.
 
+**Remote use** (off unless you turn it on): the dashboard can also open this computer's MyPi,
+from browsers you pair. What it shows then is read from the computer and passes through the
+server, never stored. The server's operators and Cloudflare can read it in transit. See
+[remote use](remote.md).
+
 ## Your private workspace
 
 Every account has a private workspace. Only you can see it.

@@ -69,8 +69,8 @@ research run.
   live in `~/MyPi/Personal`.
 - MyPi needs no account. It uses the model login you already have in Pi.
 - Text goes to your model provider only in model calls made with your own login.
-- Apart from those model calls, notes about you and transcripts never leave the computer. That
-  holds with or without a team.
+- Apart from those model calls, notes about you and transcripts are never stored off the computer.
+  That holds with or without a team. With remote use on, they pass through to browsers you paired.
 - Pi checks for new model lists and package updates in the background. `PI_OFFLINE=1` turns that
   off.
 
@@ -84,8 +84,9 @@ mypi login https://your-server    # MyPi Cloud, or a server your organisation ru
 
 Signed in, the project notes of each repository you work in sync to a private workspace: the same
 notes on all your computers, and a web dashboard. `mypi cloud` shows what syncs and `mypi cloud off`
-stops a repository. Notes about you, your conversations and your source files never leave the
-computer. More in [MyPi Cloud](docs/user/cloud.md).
+stops a repository. Notes about you, your conversations and your source files are never stored
+there. With [remote use](docs/user/remote.md) on, you can open this computer from the dashboard.
+More in [MyPi Cloud](docs/user/cloud.md).
 
 ## Working with a team
 
