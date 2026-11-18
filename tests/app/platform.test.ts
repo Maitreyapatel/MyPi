@@ -31,7 +31,13 @@ test('desktop alerts: osascript on macOS with the text as arguments, notify-send
     body: 'tune: say "hi" & do shell script "id" \\ $(id)',
     priority: 'high',
   } as const;
-  const mac = desktopCommand(message, 'darwin', {}, () => true)!;
+  const mac = desktopCommand(
+    message,
+    'darwin',
+    {},
+    () => true,
+    () => true,
+  )!;
   expect(mac.command).toBe('/usr/bin/osascript');
   expect(mac.args).toEqual([
     '-e',
@@ -44,14 +50,46 @@ test('desktop alerts: osascript on macOS with the text as arguments, notify-send
     message.body,
   ]);
   // The script is the same for every message: nothing from a message is ever compiled as script.
-  const other = desktopCommand({ ...message, title: 'x', body: 'y' }, 'darwin', {}, () => true)!;
+  const other = desktopCommand(
+    { ...message, title: 'x', body: 'y' },
+    'darwin',
+    {},
+    () => true,
+    () => true,
+  )!;
   expect(other.args.slice(0, 6)).toEqual(mac.args.slice(0, 6));
   expect(mac.args.slice(0, 6).join(' ')).not.toMatch(/tune|question|shell/);
-  // macOS needs no DISPLAY; without osascript there is nothing to run.
-  expect(desktopCommand(message, 'darwin', {}, () => false)).toBeNull();
+  // macOS needs no DISPLAY; without osascript there is nothing to run, nor outside a desktop
+  // session (over ssh, say).
+  expect(
+    desktopCommand(
+      message,
+      'darwin',
+      {},
+      () => false,
+      () => true,
+    ),
+  ).toBeNull();
+  expect(
+    desktopCommand(
+      message,
+      'darwin',
+      {},
+      () => true,
+      () => false,
+    ),
+  ).toBeNull();
   // Turned off (tests), on either platform.
   const off = { MYPI_DESKTOP_ALERTS: 'off', DISPLAY: ':0' };
-  expect(desktopCommand(message, 'darwin', off, () => true)).toBeNull();
+  expect(
+    desktopCommand(
+      message,
+      'darwin',
+      off,
+      () => true,
+      () => true,
+    ),
+  ).toBeNull();
   expect(desktopCommand(message, 'linux', off, () => true)).toBeNull();
 
   const usr = (path: string) => path === '/usr/bin/notify-send';
@@ -183,4 +221,47 @@ describe('the doctor line about the cloud', () => {
     });
     expect(cloudLine({ ...base, state: 'offline' }).state).toBe('optional');
   });
+});
+
+test("doctor says where Node comes from, what it is built for, and when MyPi's own is old", async () => {
+  const { nodeLine } = await import('../../apps/mypi/src/commands/basics.js');
+  const base = { platform: 'darwin', arch: 'arm64', home: '/Users/ann', pin: '24.22.3' };
+  const own = nodeLine({
+    ...base,
+    version: '24.22.3',
+    execPath: '/Users/ann/.local/opt/mypi/runtime/bin/node',
+    own: true,
+  });
+  expect(own).toEqual({ state: 'ok', text: "Node 24.22.3 (MyPi's own, darwin-arm64)" });
+  const old = nodeLine({
+    ...base,
+    version: '24.22.0',
+    execPath: '/Users/ann/.local/opt/mypi/runtime/bin/node',
+    own: true,
+  });
+  expect(old.state).toBe('optional');
+  expect(old.fix).toMatch(/install line again/);
+  // Someone else's Node is theirs to update: only its source is named.
+  expect(
+    nodeLine({
+      ...base,
+      version: '24.22.0',
+      execPath: '/opt/homebrew/opt/node@24/bin/node',
+      own: false,
+    }),
+  ).toEqual({ state: 'ok', text: 'Node 24.22.0 (Homebrew, darwin-arm64)' });
+  expect(
+    nodeLine({
+      ...base,
+      version: '24.22.1',
+      execPath: '/Users/ann/.nvm/versions/node/v24.22.1/bin/node',
+      own: false,
+    }).text,
+  ).toContain('(nvm, darwin-arm64)');
+  expect(
+    nodeLine({ ...base, version: '26.0.0', execPath: '/usr/bin/node', own: false }).state,
+  ).toBe('optional');
+  expect(
+    nodeLine({ ...base, version: '22.11.0', execPath: '/usr/bin/node', own: false }).state,
+  ).toBe('bad');
 });

@@ -1,4 +1,5 @@
 // `mypi remote …`: use this computer's MyPi from the dashboard, from any browser you pair.
+import { join } from 'node:path';
 import { ago, UserError } from '@mypi/shared';
 import type { Contexts } from '../context.js';
 import { call } from '../daemon/client.js';
@@ -87,7 +88,16 @@ export async function remoteCommand(contexts: Contexts, args: string[]) {
   const startsAtLogin = () => {
     const at = autostart.autostartStatus(context.id);
     if (!at.installed) return null;
-    return `Starts at login: yes${at.active ? ' (running now)' : ''}.${at.linger === false ? ' Logging out stops it and its research runs; to keep it going: `loginctl enable-linger`.' : ''}`;
+    // macOS: whether launchd has the login item loaded now; Linux: whether the unit runs.
+    const now =
+      process.platform === 'darwin'
+        ? at.active
+          ? ' (loaded; it checks on the service every two minutes)'
+          : ' (not loaded now: it loads at your next login)'
+        : at.active
+          ? ' (running now)'
+          : '';
+    return `Starts at login: yes${now}.${at.linger === false ? ' Logging out stops it and its research runs; to keep it going: `loginctl enable-linger`.' : ''}`;
   };
   if (sub === 'status') {
     const s = await ask<RemoteStatus>('/remote/status');
@@ -123,12 +133,14 @@ export async function remoteCommand(contexts: Contexts, args: string[]) {
         (flags.values.has('autostart') ||
           (await confirmYes('Start MyPi when you log in, so this computer stays reachable?')));
       if (yes) {
-        autostart.installAutostart({
+        const refused = autostart.installAutostart({
           context: context.id,
           launcher: installedLauncher()!,
           env: autostart.serviceEnv(),
+          log: join(context.dirs.state, 'launchd.log'),
         });
-        out(startsAtLogin() ?? 'MyPi now starts when you log in.');
+        if (refused) out(`MyPi starts at your next login. macOS did not load it now: ${refused}`);
+        else out(startsAtLogin() ?? 'MyPi now starts when you log in.');
       } else if (problem && flags.values.has('autostart'))
         out(`Not set to start at login: ${problem}`);
     }

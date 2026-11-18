@@ -54,8 +54,9 @@ export async function sessionHost(context: ResolvedContext, options: HostOptions
     MYPI_SESSION_HOST: options.id,
     ...(options.approvals ? { MYPI_APPROVALS: '1' } : {}),
   };
-  // What only the background service itself uses.
+  // What only the background service (and its login item) uses.
   delete env.MYPI_PIDFILE;
+  delete env.MYPI_AUTOSTART;
   log(`starting Pi for session ${options.id}${options.file ? ' (continued)' : ''}`);
   const pi = spawn(process.execPath, args, {
     cwd: process.cwd(),

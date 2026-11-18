@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { UserError, type DaemonEvent } from '@mypi/shared';
 import type { DaemonContext } from './main.js';
@@ -137,21 +137,35 @@ const OSASCRIPT = [
   'display notification (item 2 of argv) with title (item 1 of argv)',
   'end run',
 ];
+let aqua: boolean | undefined;
+/** macOS: whether this runs in a login session with a desktop (not over ssh), asked once. */
+const macDesktop = () => {
+  if (aqua === undefined)
+    try {
+      aqua =
+        execFileSync('launchctl', ['managername'], { encoding: 'utf8', timeout: 5000 }).trim() ===
+        'Aqua';
+    } catch {
+      aqua = false;
+    }
+  return aqua;
+};
 /**
  * The command that shows a desktop alert on this platform, or null when there is no desktop:
- * `osascript` on macOS, `notify-send` elsewhere when a display is present. MYPI_DESKTOP_ALERTS=off
- * turns them off (tests).
+ * `osascript` on macOS in a desktop session, `notify-send` elsewhere when a display is present.
+ * MYPI_DESKTOP_ALERTS=off turns them off (tests).
  */
 export function desktopCommand(
   message: Pick<Message, 'title' | 'body' | 'priority'>,
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
   exists: (path: string) => boolean = existsSync,
+  desktop: () => boolean = macDesktop,
 ): { command: string; args: string[] } | null {
   if (env.MYPI_DESKTOP_ALERTS === 'off') return null;
   if (platform === 'darwin') {
     const command = '/usr/bin/osascript';
-    if (!exists(command)) return null;
+    if (!exists(command) || !desktop()) return null;
     return { command, args: [...OSASCRIPT.flatMap((l) => ['-e', l]), message.title, message.body] };
   }
   if (!(env.DISPLAY || env.WAYLAND_DISPLAY)) return null;
@@ -184,11 +198,26 @@ async function ntfy(settings: NotifySettings, message: Message) {
 export function notifier(d: DaemonContext) {
   const settings = () => d.memory.settings() as unknown as NotifySettings;
   const recent = new Map<string, number>();
-  const send = async (message: Message, force = false) => {
+  /** What was sent, and (for a test) what to check when an alert did not show. */
+  const send = async (message: Message, force = false, notes: string[] = []) => {
     const s = settings();
     const sent: string[] = [];
     const desktop = (s.notifyDesktop ?? true) ? desktopCommand(message) : null;
-    if (desktop) {
+    if (desktop && force) {
+      // A test waits, so a failure is reported rather than called sent.
+      const code = await new Promise<number | null>((resolve) => {
+        const child = spawn(desktop.command, desktop.args, { stdio: 'ignore' });
+        child.on('error', () => resolve(-1));
+        child.on('close', resolve);
+      });
+      if (code === 0) sent.push('desktop');
+      else notes.push(`The desktop alert failed (${desktop.command} exited with ${code}).`);
+      // macOS shows nothing, and says nothing, when Script Editor may not notify.
+      if (code === 0 && process.platform === 'darwin')
+        notes.push(
+          'No alert on screen? Allow notifications for Script Editor in System Settings > Notifications.',
+        );
+    } else if (desktop) {
       spawn(desktop.command, desktop.args, { stdio: 'ignore', detached: true })
         .on('error', () => {})
         .unref();
@@ -232,8 +261,9 @@ export function notifier(d: DaemonContext) {
     if (recent.size > 1000) recent.delete(recent.keys().next().value!);
     void send(message).catch(() => {});
   });
-  d.routes.set('/notify/test', async () => ({
-    sent: await send(
+  d.routes.set('/notify/test', async () => {
+    const notes: string[] = [];
+    const sent = await send(
       {
         title: 'MyPi test',
         body: 'Notifications from MyPi reach this device.',
@@ -241,6 +271,8 @@ export function notifier(d: DaemonContext) {
         priority: 'default',
       },
       true,
-    ),
-  }));
+      notes,
+    );
+    return { sent, notes };
+  });
 }
