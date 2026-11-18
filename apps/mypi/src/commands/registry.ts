@@ -18,6 +18,7 @@ const TABLE = `
     --from URL                  Read the release list from another address
 * ui                            Open the browser view (Home, Memories, Research, Team, Help, Ask MyPi)
     --print                     Print the address instead of opening a browser
+    --local                     Open it on this computer, even with remote use on (else the dashboard)
 * help [all|GROUP]              This help; help all lists every command
 # Other agents
 * connect [claude-code|codex|all]  Use MyPi in Claude Code and Codex: tools, notes with each prompt, learning

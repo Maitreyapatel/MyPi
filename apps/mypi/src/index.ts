@@ -83,6 +83,23 @@ async function main(argv: string[]) {
     case 'ui': {
       const context = await contexts.require();
       const { call } = await import('./daemon/client.js');
+      // With remote use on, MyPi lives in the dashboard: open it there (a paired browser goes
+      // straight to this computer; another pairs in one click). --local opens it here.
+      if (!rest.includes('--local')) {
+        const remote = await call<{ mode: string; server: string | null; state: string }>(
+          context,
+          '/remote/status',
+        ).catch(() => null);
+        if (remote?.server && remote.mode !== 'off' && remote.state === 'online') {
+          const pair = await call<{ address: string }>(context, '/remote/pair').catch(() => null);
+          if (pair) {
+            if (!rest.includes('--print')) openUrl(pair.address);
+            return out(
+              `MyPi is open in the dashboard: ${remote.server}/app\nThis computer's own page there is the same as \`${COMMAND} ui --local\`.${rest.includes('--print') ? `\n${pair.address}` : ''}`,
+            );
+          }
+        }
+      }
       const { url } = await call<{ url: string }>(context, '/ui/open');
       if (!rest.includes('--print')) openUrl(url);
       return out(

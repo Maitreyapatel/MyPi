@@ -130,6 +130,13 @@ describe('remote use', () => {
       paired.mac,
     );
     expect(await mypi(env, repo, 'remote')).toMatch(/Paired browsers \(1\):\n {2}Phone/);
+    // `mypi ui` opens this computer in the dashboard now; --local opens it here.
+    const ui = await mypi(env, repo, 'ui', '--print');
+    expect(ui).toContain(`MyPi is open in the dashboard: ${server.base}/app`);
+    expect(ui).toMatch(/\/app\/pair#[\w-]+\.[\w-]+\.[\w-]+/);
+    expect(await mypi(env, repo, 'ui', '--print', '--local')).toMatch(
+      /http:\/\/127\.0\.0\.1:\d+\/#ticket=/,
+    );
   }, 60_000);
 
   it('runs a signed call like the local page would, and masks what is secret', async () => {
