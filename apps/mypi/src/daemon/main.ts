@@ -469,6 +469,7 @@ export async function runDaemon(
     () => (lastActivity = Date.now()),
     log,
     d.upgrades,
+    d.topics,
   );
   // The socket is ours while its inode is the one we put in place. A successor replaces it.
   let inode = -1;

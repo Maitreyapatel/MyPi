@@ -1,9 +1,11 @@
 // Sessions from anywhere (0.18): the Pi coding sessions on this computer, live and recent, for the
 // local page and paired browsers. Live ones come from their channels (live.ts); recent ones from
 // the memory's own index of session files. Nothing here keeps a session's text.
-import { SESSION_LIMITS, SESSIONS_VERSION, type SessionView } from '@mypi/shared';
+import { SESSION_LIMITS, SESSIONS_VERSION, UserError, type SessionView } from '@mypi/shared';
 import { LiveRegistry, type LiveSession } from './live.js';
 import type { DaemonContext } from './main.js';
+import { SessionFiles } from './session-files.js';
+import { SessionWatch } from './watch.js';
 
 type Row = Record<string, unknown>;
 /** How many ended sessions the list shows. */
@@ -12,9 +14,23 @@ const RECENT = 30;
 export function sessionsPlugin(d: DaemonContext) {
   const registry = new LiveRegistry((type, data) => d.events.emit(type, data), d.log);
   d.upgrades.set(LiveRegistry.kind, (channel) => registry.attach(channel));
-  // Stopping: the sessions move at once (in a hand-over the successor already holds the socket).
-  d.onStop(async () => registry.stop());
   const db = d.memory.db;
+  const files = new SessionFiles();
+  const watch = new SessionWatch(
+    registry,
+    files,
+    (id) =>
+      ((db.prepare(`SELECT file FROM sessions WHERE id = ?`).get(id) as Row | undefined)?.file as
+        | string
+        | undefined) ?? null,
+    d.context.dirs.sessions,
+  );
+  d.topics.set('session', watch.provider());
+  // Stopping: the sessions move at once (in a hand-over the successor already holds the socket).
+  d.onStop(async () => {
+    watch.stop();
+    registry.stop();
+  });
   /** The project a folder belongs to, as this memory knows it (read only). */
   const projectOf = (cwd: string | null) => {
     if (!cwd) return null;
@@ -77,6 +93,47 @@ export function sessionsPlugin(d: DaemonContext) {
       canContinue: false,
     };
   };
+  /** A session's view, live or not (null: no such session). */
+  const viewOf = (id: string): SessionView | null => {
+    const live = registry.get(id);
+    if (live) return liveView(live);
+    const row = db
+      .prepare(
+        `SELECT id, cwd, started, last_activity FROM sessions WHERE id = ? AND forgotten = 0`,
+      )
+      .get(id) as Row | undefined;
+    return row ? recentView(row) : null;
+  };
+  const sessionArg = (b: Record<string, unknown>) => {
+    const id = typeof b.session === 'string' ? b.session : '';
+    const view = id ? viewOf(id) : null;
+    if (!view) throw new UserError('No such session on this computer.', undefined, 'NOT_FOUND');
+    return { id, view };
+  };
+  // A page of a session's history, newest last (`before`: an entry id, for older pages).
+  d.routes.set('/sessions/get', (b) => {
+    const { id, view } = sessionArg(b);
+    const file = watch.file(id);
+    const limit = Math.max(
+      1,
+      Math.min(SESSION_LIMITS.page, Number(b.limit) || SESSION_LIMITS.page),
+    );
+    const page = file
+      ? files.history(file, typeof b.before === 'string' ? b.before : undefined, limit)
+      : { items: [], leaf: null, more: false };
+    return { view, ...page };
+  });
+  // A tool's whole output, a part at a time (`offset`: from the last part's `next`).
+  d.routes.set('/sessions/output', (b) => {
+    const { id } = sessionArg(b);
+    const file = watch.file(id);
+    const part =
+      file && typeof b.entry === 'string'
+        ? files.output(file, b.entry, Math.max(0, Number(b.offset) || 0), SESSION_LIMITS.outputPart)
+        : null;
+    if (!part) throw new UserError('That output is not in this session.', undefined, 'NOT_FOUND');
+    return part;
+  });
   d.routes.set('/sessions/list', () => {
     const live = registry.list();
     const ids = new Set(live.map((s) => s.id));

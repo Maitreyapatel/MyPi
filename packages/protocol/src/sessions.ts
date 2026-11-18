@@ -110,3 +110,76 @@ export interface LiveStateFrame {
 export const plainText = (text: string) =>
   // eslint-disable-next-line no-control-regex
   text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+/** A tool's output as the page first gets it: its start and end, and where the rest is. */
+export interface SessionOutput {
+  head: string;
+  tail: string;
+  /** The whole output's size in bytes; `cut` when head and tail leave some out. */
+  bytes: number;
+  cut: boolean;
+  /** The session file entry holding it, for `sessions/output`. */
+  entry: string;
+}
+/** One thing in a session's history, as the page shows it. */
+export type SessionItem =
+  | {
+      kind: 'user';
+      id: string;
+      at: number;
+      text: string;
+      cut?: boolean;
+      /** Typed from a browser: its label. */
+      from?: string;
+    }
+  | {
+      kind: 'assistant';
+      id: string;
+      at: number;
+      text: string;
+      thinking?: string;
+      cut?: boolean;
+      error?: string;
+    }
+  | {
+      kind: 'tool';
+      /** The tool call's id. */
+      id: string;
+      /** The entry of the message that made the call. */
+      entry: string;
+      at: number;
+      name: string;
+      label: string;
+      args: string;
+      argsCut?: boolean;
+      output?: SessionOutput;
+      error?: boolean;
+      /**
+       * The result of a call sent earlier (in an earlier page or batch): the page adds its output
+       * to the item with the same id, keeping that item's label and arguments.
+       */
+      result?: true;
+    }
+  | { kind: 'marker'; id: string; at: number; text: string };
+/** What is in progress in a watched session (not yet in its file). */
+export interface SessionLive {
+  text?: string;
+  thinking?: string;
+  tools?: {
+    id: string;
+    name: string;
+    label: string;
+    args?: string;
+    tail?: string;
+    done?: boolean;
+    error?: boolean;
+  }[];
+}
+/** A tool call in a few words, the same live and in history: `bash: npm test`, `edit: src/app.ts`. */
+export function toolLabel(name: string, args: unknown, max = 100): string {
+  const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+  const detail = a.command ?? a.path ?? a.file_path ?? a.pattern ?? a.query ?? '';
+  return plainText(detail ? `${name}: ${String(detail)}` : name)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}

@@ -1,5 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
-import { lineChannel, UserError, errorMessage, type Channel, type DaemonEvent } from '@mypi/shared';
+import {
+  lineChannel,
+  UserError,
+  errorMessage,
+  type Channel,
+  type DaemonEvent,
+  type FeedProvider,
+} from '@mypi/shared';
 
 export type Handler = (body: Record<string, unknown>) => unknown | Promise<unknown>;
 /** Takes a two-way channel opened with `Upgrade: <kind>` (0.18: `mypi-live`, `mypi-host`). */
@@ -135,6 +142,38 @@ export async function runRoute(
     inflight.count--;
   }
 }
+/**
+ * `GET /feed?topic=…` on the socket: one feed (0.18: `session`) as JSON lines, as paired browsers
+ * and the local page get it. It ends with `{type: "ended"}` when the feed ends.
+ */
+async function feed(req: IncomingMessage, res: ServerResponse, topics: Map<string, FeedProvider>) {
+  const args: Record<string, unknown> = Object.fromEntries(
+    new URL(req.url ?? '/', 'http://socket').searchParams,
+  );
+  const provider = topics.get(String(args.topic ?? ''));
+  if (!provider) return send(res, 404, { error: { message: 'No such feed.', code: 'NOT_FOUND' } });
+  res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
+  let open = true;
+  const write = (event: Record<string, unknown>) => {
+    if (open) res.write(`${JSON.stringify(event)}\n`);
+  };
+  let stop: () => void = () => {};
+  res.on('close', () => {
+    open = false;
+    stop();
+  });
+  try {
+    stop = await provider.start(args, write, (message) => {
+      write({ type: 'ended', message });
+      open = false;
+      res.end();
+    });
+    if (!open) stop();
+  } catch (error) {
+    write({ type: 'ended', message: errorMessage(error) });
+    res.end();
+  }
+}
 /** Channels open now (closed after the drain when the daemon stops). */
 export const channels = new Set<Channel>();
 /** JSON-over-HTTP router for the daemon's unix socket. */
@@ -144,12 +183,14 @@ export function jsonServer(
   onRequest: () => void,
   log: (line: string) => void,
   upgrades: Map<string, Upgrade> = new Map(),
+  topics: Map<string, FeedProvider> = new Map(),
 ): Server {
   const server = createServer(async (req, res) => {
     if (draining.on) res.setHeader('connection', 'close');
     onRequest();
     const path = (req.url ?? '/').split('?')[0]!;
     if (req.method === 'GET' && path === '/events') return events.attach(res);
+    if (req.method === 'GET' && path === '/feed') return feed(req, res, topics);
     const handler = routes.get(path);
     if (!handler)
       return send(res, 404, { error: { message: `Unknown route ${path}.`, code: 'NOT_FOUND' } });

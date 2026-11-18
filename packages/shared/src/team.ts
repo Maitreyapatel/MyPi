@@ -46,6 +46,10 @@ export {
   type SessionVia,
   type SessionView,
   type SessionWaiting,
+  type SessionItem,
+  type SessionLive,
+  type SessionOutput,
+  toolLabel,
 } from '@mypi/protocol';
 /** The local project id for a normalized git remote (the same rule as projectIdentity). */
 export const localProjectId = (remote: string) => `git:${sha256(remote).slice(0, 16)}`;

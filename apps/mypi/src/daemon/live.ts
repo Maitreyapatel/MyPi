@@ -54,6 +54,7 @@ export class LiveRegistry {
   private changedAt = new Map<string, number>();
   private pending = new Map<string, ReturnType<typeof setTimeout>>();
   private listeners = new Set<(session: LiveSession, frame: Frame) => void>();
+  private changes = new Set<(session: LiveSession, ended: boolean) => void>();
   constructor(
     private emit: (type: string, data: Record<string, unknown>) => void,
     private log: (line: string) => void,
@@ -76,6 +77,11 @@ export class LiveRegistry {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
+  /** Every state change of a live session, and its end (the watchers follow these). */
+  onChange(listener: (session: LiveSession, ended: boolean) => void) {
+    this.changes.add(listener);
+    return () => this.changes.delete(listener);
+  }
   /** A new channel: it says hello first, then keeps its state up to date. */
   attach(channel: Channel) {
     let id: string | null = null;
@@ -92,6 +98,9 @@ export class LiveRegistry {
       if (frame.type === 'ping') return void channel.send({ type: 'pong' });
       session.activity = Date.now();
       if (frame.type === 'state') return this.state(session, frame);
+      // A commit can name the file Pi has just written.
+      if (frame.type === 'commit' && typeof frame.file === 'string' && frame.file)
+        session.file = frame.file;
       for (const listener of this.listeners) listener(session, frame);
     });
     channel.onClose(() => {
@@ -152,6 +161,7 @@ export class LiveRegistry {
     else delete session.waiting;
     session.queued = Math.max(0, Math.min(1000, Number(frame.queued) || 0));
     this.changed(session);
+    for (const listener of this.changes) listener(session, false);
   }
   private closed(id: string, channel: Channel) {
     const session = this.live.get(id);
@@ -170,8 +180,10 @@ export class LiveRegistry {
       id,
       setTimeout(() => {
         this.ending.delete(id);
-        if (this.live.get(id)?.channel !== channel) return;
+        const ended = this.live.get(id);
+        if (ended?.channel !== channel) return;
         this.live.delete(id);
+        for (const listener of this.changes) listener(ended, true);
         this.changedAt.delete(id);
         clearTimeout(this.pending.get(id));
         this.pending.delete(id);
