@@ -163,10 +163,14 @@ export function refusal(
     if (!roots.some((root) => path === root || path.startsWith(root + sep)))
       return 'That folder is not a project this memory knows.';
   }
-  // Text written from elsewhere must not carry secrets, nor the mask that hid one.
+  // Text written from elsewhere must not carry secrets, nor the mask that hid one. Only the text
+  // that is written is checked (the spec and its files), never the folder it goes to.
   if (op === 'research/launch' || op === 'research/parse-spec') {
-    const text = JSON.stringify(args);
-    if (text.includes('[redacted') || findSecret(text))
+    const files = Array.isArray(args.files) ? (args.files as { content?: unknown }[]) : [];
+    const written = [args.text, ...files.map((f) => f?.content)].filter(
+      (t): t is string => typeof t === 'string',
+    );
+    if (written.some((t) => t.includes('[redacted') || findSecret(t)))
       return 'That text seems to hold a secret (or a masked one). Remove it first.';
   }
   return null;
