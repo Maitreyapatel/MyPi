@@ -10,7 +10,6 @@ import { createHash } from 'node:crypto';
 import {
   chmodSync,
   copyFileSync,
-  createReadStream,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -23,7 +22,6 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve, basename } from 'node:path';
-import { createGunzip } from 'node:zlib';
 import { releasePlatform } from './release-platform.mjs';
 import { packArgs, packEnv, tarEntries, tarFlavor, tarProblems } from './release-tar.mjs';
 
@@ -138,18 +136,6 @@ function pack() {
     rmSync(stage, { recursive: true, force: true });
   }
 }
-/** Whether any of `needles` appears in the unpacked content of a .tar.gz (read as a stream). */
-async function mentions(archive, needles) {
-  const longest = Math.max(...needles.map((n) => Buffer.byteLength(n)));
-  let tail = Buffer.alloc(0);
-  const found = new Set();
-  for await (const chunk of createReadStream(archive).pipe(createGunzip())) {
-    const window = Buffer.concat([tail, chunk]);
-    for (const needle of needles) if (window.includes(needle)) found.add(needle);
-    tail = window.subarray(Math.max(0, window.length - longest + 1));
-  }
-  return [...found];
-}
 /** Load what MyPi needs that is built for one machine: onnxruntime and sharp (search by meaning) and Pi's terminal helper. */
 const NATIVE_PROBE = `
 const { createRequire } = require('node:module');
@@ -175,15 +161,16 @@ async function verify(archive) {
   const expected = readFileSync(`${archive}.sha256`, 'utf8').split(/\s+/)[0];
   if (sha256(archive) !== expected) throw new Error('Checksum mismatch.');
   // A public file: no owner names or ids, extended attributes or ._ files, and nothing that names
-  // the machine that built it.
-  const problems = tarProblems(await tarEntries(archive));
-  if (problems.length)
-    throw new Error(`The archive is not clean:\n  ${problems.slice(0, 10).join('\n  ')}`);
-  const leaks = await mentions(
-    archive,
-    [homedir(), root].filter((path) => path.length > 6),
+  // the machine that built it: this checkout's path, or the home folder. On GitHub's runners the
+  // home folder (/Users/runner) is everyone's, and libraries built there name it too.
+  const needles = [root, ...(process.env.GITHUB_ACTIONS === 'true' ? [] : [homedir()])].filter(
+    (path) => path.length > 6,
   );
-  if (leaks.length) throw new Error(`The archive mentions this machine: ${leaks.join(', ')}.`);
+  const problems = tarProblems(await tarEntries(archive, needles));
+  if (problems.length)
+    throw new Error(
+      `The archive is not clean (${problems.length} problems):\n  ${problems.slice(0, 10).join('\n  ')}`,
+    );
   const node = resolve(flag('node') ? value('node') : process.execPath);
   const nodeVersion = out(node, ['-p', 'process.versions.node']);
   if (flag('strict-node') && nodeVersion !== nodePin())

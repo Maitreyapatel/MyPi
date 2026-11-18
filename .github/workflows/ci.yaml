@@ -88,6 +88,8 @@ jobs:
         run: pnpm release:pack
       - name: Verify it on the pinned Node (clean, native modules load, it runs)
         run: pnpm release:verify --archive "$(ls .local/releases/mypi-*-darwin-arm64.tar.gz)" --strict-node
+      - name: What names the runner's home folder (for information; libraries built on runners do)
+        run: node --input-type=module -e "import('./scripts/release-tar.mjs').then(async (m) => { for (const e of await m.tarEntries(process.argv[1], [process.env.HOME])) if (e.mentions.length) console.log(e.name); })" "$(ls .local/releases/mypi-*-darwin-arm64.tar.gz)"
       - run: pnpm typecheck
       - name: Tests
         env:

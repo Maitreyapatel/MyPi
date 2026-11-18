@@ -68,6 +68,15 @@ test('a real archive is read entry by entry: owners, long names and ._ files are
     const problems = tarProblems(await tarEntries(messy));
     assert.ok(problems.some((p) => /\._file\.js: a macOS \._ file/.test(p)));
     assert.ok(problems.some((p) => /stray\.txt: outside mypi\//.test(p)));
+    // A path of the machine that packed it, in a file or a link target, is named with the entry.
+    rmSync(join(stage, 'mypi', '._file.js'));
+    writeFileSync(join(stage, 'mypi', 'notes.yaml'), `storeDir: ${dir}/store\n`);
+    symlinkSync(join(dir, 'outside'), join(stage, 'mypi', 'back'));
+    const named = join(dir, 'named.tar.gz');
+    execFileSync('tar', packArgs(tarFlavor(), named, stage, 'mypi'), { env: packEnv() });
+    const found = tarProblems(await tarEntries(named, [dir]));
+    assert.ok(found.includes(`mypi/notes.yaml: mentions ${dir}`), found.join('\n'));
+    assert.ok(found.includes(`mypi/back: mentions ${dir}`), found.join('\n'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

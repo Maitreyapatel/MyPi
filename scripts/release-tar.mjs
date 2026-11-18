@@ -38,45 +38,65 @@ const text = (block, start, length) => {
 const octal = (block, start, length) => parseInt(text(block, start, length).trim() || '0', 8);
 /**
  * Each entry of a .tar.gz, read as a stream (archives are hundreds of MB unpacked): its name, uid,
- * gid, user and group names, type, and the pax keys that came with it.
+ * gid, user and group names, type, link target, the pax keys that came with it, and which of
+ * `needles` its content or link target mentions.
  */
-export async function tarEntries(archive) {
+export async function tarEntries(archive, needles = []) {
   const entries = [];
+  const wanted = needles.map((n) => Buffer.from(n));
+  const longest = Math.max(1, ...wanted.map((n) => n.length));
   let header = Buffer.alloc(0);
-  let skip = 0;
-  let keep = null; // the content of a pax or long-name entry, collected as it passes
-  let wanted = 0;
+  let skip = 0; // content bytes (with padding) still to pass
+  let size = 0; // content bytes of the entry
+  let keep = null; // a pax or long-name record, collected as it passes
+  let current = null; // the file entry whose content is passing, and its last bytes
+  let tail = Buffer.alloc(0);
   let pax = {};
   let longName = null;
+  let longLink = null;
   const finish = () => {
+    const body = Buffer.concat(keep.parts).subarray(0, keep.size);
     const kind = keep.kind;
-    const body = Buffer.concat(keep.parts).subarray(0, wanted);
     keep = null;
     if (kind === 'L') longName = text(body, 0, body.length);
-    else if (kind === 'K')
-      return; // a long link target: nothing to check
+    else if (kind === 'K') longLink = text(body, 0, body.length);
     else {
       // "LEN key=value\n" records.
       let at = 0;
       while (at < body.length) {
         const space = body.indexOf(32, at);
-        const size = Number(body.toString('utf8', at, space));
-        if (!size) break;
-        const record = body.toString('utf8', space + 1, at + size - 1);
+        const length = Number(body.toString('utf8', at, space));
+        if (!length) break;
+        const record = body.toString('utf8', space + 1, at + length - 1);
         const eq = record.indexOf('=');
         pax[record.slice(0, eq)] = record.slice(eq + 1);
-        at += size;
+        at += length;
       }
     }
+  };
+  const look = (entry, bytes) => {
+    for (const [i, needle] of wanted.entries())
+      if (bytes.includes(needle) && !entry.mentions.includes(needles[i]))
+        entry.mentions.push(needles[i]);
   };
   for await (let chunk of createReadStream(archive).pipe(createGunzip())) {
     while (chunk.length) {
       if (skip > 0) {
         const n = Math.min(skip, chunk.length);
-        if (keep) keep.parts.push(chunk.subarray(0, n));
+        const part = chunk.subarray(0, n);
+        if (keep) keep.parts.push(part);
+        else if (current && wanted.length) {
+          const window = Buffer.concat([tail, part]);
+          look(current, window);
+          tail = window.subarray(Math.max(0, window.length - longest + 1));
+        }
         skip -= n;
         chunk = chunk.subarray(n);
-        if (skip === 0 && keep) finish();
+        if (skip === 0) {
+          if (keep) finish();
+          current = null;
+          tail = Buffer.alloc(0);
+        }
         continue;
       }
       const n = Math.min(512 - header.length, chunk.length);
@@ -87,28 +107,32 @@ export async function tarEntries(archive) {
       header = Buffer.alloc(0);
       if (block.every((b) => b === 0)) continue;
       const type = String.fromCharCode(block[156] || 48);
-      const size = octal(block, 124, 12);
+      size = octal(block, 124, 12);
       skip = Math.ceil(size / 512) * 512;
       // pax records (x, g) and GNU long names (L) and link targets (K) describe the next entry.
       if ('xgLK'.includes(type)) {
-        if (type !== 'g') pax = type === 'x' ? {} : pax;
-        keep = { kind: type, parts: [] };
-        wanted = size;
+        if (type === 'x') pax = {};
+        keep = { kind: type, parts: [], size };
         if (skip === 0) finish();
         continue;
       }
       const prefix = text(block, 345, 155);
-      const name = longName ?? pax.path ?? (prefix ? `${prefix}/` : '') + text(block, 0, 100);
-      entries.push({
-        name,
+      const entry = {
+        name: longName ?? pax.path ?? (prefix ? `${prefix}/` : '') + text(block, 0, 100),
         type,
         uid: octal(block, 108, 8),
         gid: octal(block, 116, 8),
         uname: pax.uname ?? text(block, 265, 32),
         gname: pax.gname ?? text(block, 297, 32),
+        link: longLink ?? pax.linkpath ?? text(block, 157, 100),
         pax: Object.keys(pax),
-      });
+        mentions: [],
+      };
+      if (entry.link) look(entry, Buffer.from(entry.link));
+      entries.push(entry);
+      current = skip > 0 ? entry : null;
       longName = null;
+      longLink = null;
       pax = {};
     }
   }
@@ -128,6 +152,8 @@ export function tarProblems(entries) {
     if (base.startsWith('._')) problems.push(`${entry.name}: a macOS ._ file`);
     if (entry.pax.some((key) => /xattr|ACL|fflags/i.test(key)))
       problems.push(`${entry.name}: carries extended attributes`);
+    if (entry.mentions?.length)
+      problems.push(`${entry.name}: mentions ${entry.mentions.join(', ')}`);
   }
   return problems;
 }
