@@ -21,6 +21,23 @@ export const REMOTE_LIMITS = {
   batch: 256 * 1024,
   label: 80,
 } as const;
+/**
+ * Settings that decide what leaves the computer, when, or where alerts go. Only the person at the
+ * computer changes them; a page through the server shows them as text.
+ */
+export const STANDING_POLICIES = [
+  'cloudSyncAll',
+  'teamShareRuns',
+  'teamPublishDelay',
+  'learnClaudeCode',
+  'learnCodex',
+  'notifyDesktop',
+  'ntfyServer',
+  'ntfyTopic',
+  'ntfyToken',
+  'ntfyDetails',
+  'uiPort',
+] as const;
 /** How long a call stays valid, how long a pairing stays open, how long results are kept. */
 export const REMOTE_TIMES = {
   callAge: 10 * 60_000,

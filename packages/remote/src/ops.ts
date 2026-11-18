@@ -3,7 +3,14 @@
 // tells agents what to do: notified and logged), or `never` (things only for the person at this
 // computer). `view` mode allows `read`; `full` allows all but `never`.
 import { resolve, sep } from 'node:path';
-import { findSecret, UserError, validatePatch, type OpClass, type RemoteMode } from '@mypi/shared';
+import {
+  findSecret,
+  STANDING_POLICIES,
+  UserError,
+  validatePatch,
+  type OpClass,
+  type RemoteMode,
+} from '@mypi/shared';
 import { maskStrings } from './mask.js';
 
 /** Every route the local page may call, and its class (a function when the body decides). */
@@ -95,23 +102,7 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'sources/backfill': 'never',
   'notify/test': 'never',
 };
-/**
- * Settings that decide what leaves this computer, when, or where alerts go: only the person at the
- * computer changes them, and the alert topic and token are never shown elsewhere.
- */
-export const STANDING_POLICIES = [
-  'cloudSyncAll',
-  'teamShareRuns',
-  'teamPublishDelay',
-  'learnClaudeCode',
-  'learnCodex',
-  'notifyDesktop',
-  'ntfyServer',
-  'ntfyTopic',
-  'ntfyToken',
-  'ntfyDetails',
-  'uiPort',
-];
+export { STANDING_POLICIES };
 const HIDDEN = ['ntfyToken', 'ntfyTopic'];
 /** Arguments that name a folder on this computer. */
 const PATHS = ['cwd', 'repo', 'root', 'dir', 'path', 'file'];
@@ -159,7 +150,9 @@ export function refusal(
     } catch (error) {
       return (error as Error).message;
     }
-    const policy = Object.keys(clean).find((key) => STANDING_POLICIES.includes(key));
+    const policy = Object.keys(clean).find((key) =>
+      (STANDING_POLICIES as readonly string[]).includes(key),
+    );
     if (policy) return 'That setting can only be changed at this computer.';
   }
   const roots = PATHS.some((name) => typeof args[name] === 'string') ? knownRoots() : [];

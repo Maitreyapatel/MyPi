@@ -7,6 +7,7 @@ import type {
   TaskView,
 } from '@mypi/shared';
 import { api } from './api.js';
+import { host, remember } from './host.js';
 
 /** One app-wide store fed by a single EventSource (browsers allow few connections per host). */
 export interface State {
@@ -19,21 +20,22 @@ export interface State {
   /** The Ask rail: open or closed, the chat it shows, and the chat to go back to after a handover. */
   rail: { open: boolean; chat: string | null; back: string | null };
 }
-const saved = (() => {
-  try {
-    return JSON.parse(localStorage.getItem('mypi.rail') ?? 'null') as State['rail'] | null;
-  } catch {
-    return null;
-  }
-})();
 let state: State = {
   connected: false,
   tasks: [],
   snapshots: {},
   activity: {},
   inbox: [],
-  rail: { open: saved?.open ?? innerWidth >= 1100, chat: saved?.chat ?? null, back: null },
+  rail: { open: false, chat: null, back: null },
 };
+/** Read what this host's page remembered (the Ask rail), once the host is set. */
+export function initStore() {
+  const saved = remember.get<State['rail']>('rail');
+  state = {
+    ...state,
+    rail: { open: saved?.open ?? innerWidth >= 1100, chat: saved?.chat ?? null, back: null },
+  };
+}
 const listeners = new Set<() => void>();
 const eventListeners = new Set<(event: DaemonEvent) => void>();
 const set = (patch: Partial<State>) => {
@@ -51,11 +53,7 @@ export function useStore<T>(selector: (s: State) => T): T {
 }
 export function setRail(patch: Partial<State['rail']>) {
   set({ rail: { ...state.rail, ...patch } });
-  try {
-    localStorage.setItem('mypi.rail', JSON.stringify({ ...state.rail, back: null }));
-  } catch {
-    /* private window */
-  }
+  remember.set('rail', { ...state.rail, back: null });
 }
 export const toggleRail = () => setRail({ open: !state.rail.open });
 /** Show a chat in the rail; `handover` keeps the way back to the chat shown before. */
@@ -119,7 +117,7 @@ export function useSnapshot(id: string): ResearchSnapshot | undefined {
   return useStore((s) => s.snapshots[id]);
 }
 
-let source: EventSource | undefined;
+let stop: (() => void) | undefined;
 let lastSeq = 0;
 function handle(event: DaemonEvent) {
   if (typeof event.seq === 'number') lastSeq = Math.max(lastSeq, event.seq);
@@ -144,21 +142,12 @@ function handle(event: DaemonEvent) {
 }
 /** Open the shared event stream (call once after the session starts). */
 export function connect() {
-  source?.close();
-  source = new EventSource(lastSeq ? `/api/events?since=${lastSeq}` : '/api/events', {
-    withCredentials: true,
-  });
-  source.onopen = () => {
-    set({ connected: true });
-    void refreshTasks();
-    void refreshInbox();
-  };
-  source.onerror = () => set({ connected: false });
-  source.onmessage = (message) => {
-    try {
-      handle(JSON.parse(message.data as string) as DaemonEvent);
-    } catch {
-      /* ignore malformed */
+  stop?.();
+  stop = host().events(lastSeq, handle, (connected) => {
+    set({ connected });
+    if (connected) {
+      void refreshTasks();
+      void refreshInbox();
     }
-  };
+  });
 }

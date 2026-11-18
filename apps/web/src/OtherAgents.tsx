@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
+import { host } from './host.js';
 import { toast } from './ui/Toast.js';
 import { ago } from './util.js';
 
@@ -75,7 +76,7 @@ export function OtherAgents() {
                 </span>
               )}
             </span>
-            <span className="actions">
+            <span className="actions" hidden={!host().can('agents/connect')}>
               {a.installed && (
                 <button
                   className={connected ? '' : 'primary'}

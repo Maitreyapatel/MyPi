@@ -20,6 +20,7 @@ export {
   REMOTE_TIMES,
   REMOTE_VERSION,
   sameProof,
+  STANDING_POLICIES,
   signText,
   streamProofText,
   toB64url,
