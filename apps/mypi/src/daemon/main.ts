@@ -36,6 +36,7 @@ import {
   ipc,
   ITEM_KINDS,
   ITEM_TYPES,
+  isPrivateFolder,
   UserError,
   writeJsonAtomic,
   type FeedProvider,
@@ -333,11 +334,7 @@ const ownRelease = () =>
   (process.argv[1] ?? '').split(sep).find((part) => /^mypi-\d+\.\d+\.\d+/.test(part)) ?? null;
 /** The socket's folder must be ours; under /tmp it must also be private to us and not a link. */
 export async function privateFolder(dir: string): Promise<void> {
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  const info = lstatSync(dir);
-  const uid = typeof process.getuid === 'function' ? process.getuid() : info.uid;
-  const open = dir.startsWith('/tmp/') && (info.mode & 0o077) !== 0;
-  if (info.isSymbolicLink() || !info.isDirectory() || info.uid !== uid || open)
+  if (!isPrivateFolder(dir))
     throw new UserError(
       `The folder for MyPi's socket (${dir}) is not private to you.`,
       'Remove it, or set MYPI_DATA_DIR to a shorter folder, then start MyPi again.',

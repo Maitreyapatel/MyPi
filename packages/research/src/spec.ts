@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import { UserError, promptFile } from '@mypi/shared';
+import { bwrapAvailable } from './sandbox.js';
 
 export type Parse =
   | { kind: 'json'; path: string }
@@ -395,10 +396,28 @@ const FINISH = {
    more than one agent; the owner changes mode, agents and the lead on the run page later. When the
    owner starts the run, this conversation continues as your chat with the run's lead.`,
 };
+/** What runs on this machine are like: a sandbox only with bubblewrap; on macOS, bash 3.2. */
+function machineNote(sandbox: boolean, platform: NodeJS.Platform) {
+  return [
+    sandbox ? 'Commands run in a sandbox that hides the home folder.' : '',
+    platform === 'darwin' ? '/bin/bash is version 3.2 on macOS.' : '',
+  ]
+    .filter(Boolean)
+    .map((line) => `${line} `)
+    .join('');
+}
 /** The one research-setup prompt (CLI and Pi's /research setup use 'pi'; the browser uses 'chat'). */
-export function setupPrompt(target: 'pi' | 'chat', goal?: string): string {
+export function setupPrompt(
+  target: 'pi' | 'chat',
+  goal?: string,
+  machine: { sandbox: boolean; platform: NodeJS.Platform } = {
+    sandbox: bwrapAvailable(),
+    platform: process.platform,
+  },
+): string {
   const body = promptFile(import.meta.url, 'setup')
     .replace('{{SPEC}}', `\n\`\`\`markdown\n${SPEC_TEMPLATE}\`\`\`\n`)
+    .replace('{{SANDBOX}}', machineNote(machine.sandbox, machine.platform))
     .replace('{{FINISH}}', FINISH[target]);
   return goal ? `${body}\nThe owner's goal: ${goal}` : body;
 }

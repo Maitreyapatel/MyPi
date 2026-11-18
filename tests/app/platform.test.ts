@@ -49,6 +49,10 @@ test('desktop alerts: osascript on macOS with the text as arguments, notify-send
   expect(mac.args.slice(0, 6).join(' ')).not.toMatch(/tune|question|shell/);
   // macOS needs no DISPLAY; without osascript there is nothing to run.
   expect(desktopCommand(message, 'darwin', {}, () => false)).toBeNull();
+  // Turned off (tests), on either platform.
+  const off = { MYPI_DESKTOP_ALERTS: 'off', DISPLAY: ':0' };
+  expect(desktopCommand(message, 'darwin', off, () => true)).toBeNull();
+  expect(desktopCommand(message, 'linux', off, () => true)).toBeNull();
 
   const usr = (path: string) => path === '/usr/bin/notify-send';
   expect(desktopCommand(message, 'linux', { DISPLAY: ':0' }, usr)).toEqual({

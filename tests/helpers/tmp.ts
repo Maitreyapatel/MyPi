@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile, mkdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -6,7 +6,9 @@ import { join, dirname } from 'node:path';
 export async function tempDir(
   prefix = 'mypi-test-',
 ): Promise<{ path: string; cleanup: () => Promise<void> }> {
-  const path = await mkdtemp(join(tmpdir(), prefix));
+  // The real path: on macOS the temp folder (/var/folders/...) is a link into /private/var, and
+  // MyPi stores project folders by their real path.
+  const path = await realpath(await mkdtemp(join(tmpdir(), prefix)));
   // Background processes (a daemon or coordinator shutting down) may still be writing: retry.
   return {
     path,

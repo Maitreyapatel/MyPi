@@ -129,7 +129,8 @@ export function sandboxEnv(home: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     HOME: home,
-    LANG: process.env.LANG ?? 'C.UTF-8',
+    // macOS has no C.UTF-8 locale.
+    LANG: process.env.LANG ?? (process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8'),
     TERM: 'dumb',
     PYTHONUNBUFFERED: '1',
     GIT_OPTIONAL_LOCKS: '0',

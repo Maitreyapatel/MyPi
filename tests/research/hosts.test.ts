@@ -2,18 +2,23 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addHost, listHosts, runCoordinator, runOnHost } from '@mypi/research';
+import { addHost, listHosts, runCoordinator, runOnHost, sshArgs } from '@mypi/research';
 import { fakeAgent, setup } from '../helpers/research.js';
 import { tempDir } from '../helpers/tmp.js';
 
 const FAKE_SSH = fileURLToPath(new URL('../helpers/fake-ssh.sh', import.meta.url));
+// The "remote" side runs here; a Mac has no setsid (hosts are Linux in real use).
+const FAKE_BIN = fileURLToPath(new URL('../helpers/fake-bin', import.meta.url));
+const PATH = process.env.PATH;
 let remote: Awaited<ReturnType<typeof tempDir>>;
 beforeEach(async () => {
   remote = await tempDir('mypi-remote-');
   process.env.MYPI_SSH_COMMAND = FAKE_SSH;
   process.env.FAKE_REMOTE_HOME = remote.path;
+  if (process.platform === 'darwin') process.env.PATH = `${FAKE_BIN}:${PATH}`;
 });
 afterEach(async () => {
+  process.env.PATH = PATH;
   delete process.env.MYPI_SSH_COMMAND;
   delete process.env.FAKE_SSH_FAIL;
   await remote.cleanup();
@@ -78,3 +83,29 @@ test('a run on a host measures there; read-only files changed on the host are st
     await dir.cleanup();
   }
 }, 60_000);
+
+test('ssh shares connections through a socket path short enough for macOS (0.19)', async () => {
+  // It used to sit in the memory's folder: 126 bytes here, and ssh refused it ("ControlPath too
+  // long", exit 255) before connecting. %C becomes 40 characters, and ssh adds 17 more for a
+  // moment while it makes the socket. macOS allows 104 bytes.
+  const control = sshArgs()
+    .find((a) => a.startsWith('ControlPath='))!
+    .slice('ControlPath='.length);
+  expect(control).toMatch(/^\/tmp\/mypi-\d+\/ssh\/%C$/);
+  expect(Buffer.byteLength(control.replace('%C', 'x'.repeat(40))) + 17).toBeLessThan(104);
+  // Each command passes it to ssh.
+  const dir = await tempDir('mypi-host-args-');
+  try {
+    const lane = join(dir.path, 'lane');
+    mkdirSync(lane, { recursive: true });
+    process.env.FAKE_SSH_ARGS = join(dir.path, 'args.txt');
+    const host = { id: 'box', target: 'box', dir: '~/work', gpus: '' };
+    expect((await runOnHost(host, lane, 'true', { timeout: 30_000 })).code).toBe(0);
+    const passed = readFileSync(process.env.FAKE_SSH_ARGS, 'utf8');
+    expect(passed).toContain('ControlMaster=auto');
+    expect(passed).toContain(`ControlPath=${control}`);
+  } finally {
+    delete process.env.FAKE_SSH_ARGS;
+    await dir.cleanup();
+  }
+}, 30_000);

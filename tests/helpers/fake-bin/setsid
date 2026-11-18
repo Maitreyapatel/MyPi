@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for setsid where there is none (macOS): the fake ssh runs "remote" commands here.
+exec "$@"

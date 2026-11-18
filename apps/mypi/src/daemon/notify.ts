@@ -139,7 +139,8 @@ const OSASCRIPT = [
 ];
 /**
  * The command that shows a desktop alert on this platform, or null when there is no desktop:
- * `osascript` on macOS, `notify-send` elsewhere when a display is present.
+ * `osascript` on macOS, `notify-send` elsewhere when a display is present. MYPI_DESKTOP_ALERTS=off
+ * turns them off (tests).
  */
 export function desktopCommand(
   message: Pick<Message, 'title' | 'body' | 'priority'>,
@@ -147,6 +148,7 @@ export function desktopCommand(
   env: NodeJS.ProcessEnv = process.env,
   exists: (path: string) => boolean = existsSync,
 ): { command: string; args: string[] } | null {
+  if (env.MYPI_DESKTOP_ALERTS === 'off') return null;
   if (platform === 'darwin') {
     const command = '/usr/bin/osascript';
     if (!exists(command)) return null;

@@ -42,7 +42,7 @@ import { writeFailedReport } from './journal.js';
 import { lintSpec } from './review.js';
 import { runBaseline } from './baseline.js';
 import type { Spec } from './spec.js';
-import { listHosts, setSshState } from './hosts.js';
+import { listHosts } from './hosts.js';
 import { autoFocus, budgetReason, Mutex, Semaphore } from './schedule.js';
 import { allowance, hardLimit, maybeRaise, paceFull, readPace, softLimit } from './pace.js';
 import { runIsolated, type Isolation, type SandboxConfig } from './sandbox.js';
@@ -158,7 +158,6 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
   };
   let common: string | undefined;
   // Commands may run on another machine over ssh; agents and their edits stay here.
-  setSshState(join(deps.artifacts, '..', 'ssh'));
   const host =
     task.host !== 'local' ? listHosts(board.db).find((h) => h.id === task.host) : undefined;
   if (task.host !== 'local' && !host)

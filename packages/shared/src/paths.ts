@@ -1,5 +1,6 @@
+import { lstatSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 export interface Paths {
   config: string;
@@ -39,19 +40,41 @@ export interface ContextDirs {
   worktrees: string;
   socket: string;
 }
+/**
+ * A short folder for Unix sockets, private to this user: `/tmp/mypi-UID`. Socket paths are
+ * limited to 108 bytes on Linux and 104 on macOS, and paths under the data folder are often longer.
+ */
+export const shortPrivateRoot = () =>
+  `/tmp/mypi-${typeof process.getuid === 'function' ? process.getuid() : 0}`;
+/**
+ * Make `dir` (mode 700) if needed and say whether it is private to this user: a real folder, not a
+ * link, owned by us, and under /tmp closed to others. Every level from /tmp/mypi-UID down counts.
+ */
+export function isPrivateFolder(dir: string, root = shortPrivateRoot()): boolean {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const levels: string[] = [];
+  for (let level = dir; ; level = dirname(level)) {
+    levels.push(level);
+    if (!level.startsWith(`${root}/`)) break;
+  }
+  return levels.every((level) => {
+    const info = lstatSync(level);
+    const uid = typeof process.getuid === 'function' ? process.getuid() : info.uid;
+    const open = level.startsWith('/tmp/') && (info.mode & 0o077) !== 0;
+    return !info.isSymbolicLink() && info.isDirectory() && info.uid === uid && !open;
+  });
+}
 /** Per-context directories. `agent` is the shared Pi folder. */
 export function contextDirs(paths: Paths, id: string, env: NodeJS.ProcessEnv = process.env) {
   const root = join(paths.data, 'contexts', id);
   const state = join(root, 'v5');
-  // Unix socket paths are limited to 108 bytes on Linux and 104 on macOS; use the first short
-  // enough candidate. The path depends only on the data folder, never on variables like
-  // XDG_RUNTIME_DIR: Codex starts MCP servers with almost no environment, and they must find the
-  // same daemon as the terminal.
-  const uid = typeof process.getuid === 'function' ? process.getuid() : 0;
+  // Use the first socket path short enough. The path depends only on the data folder, never on
+  // variables like XDG_RUNTIME_DIR: Codex starts MCP servers with almost no environment, and they
+  // must find the same daemon as the terminal.
   const candidates = [
     join(state, 'daemon.sock'),
     // The last resort lives in a private folder; the daemon checks its owner and mode before use.
-    `/tmp/mypi-${uid}/${id.slice(0, 8)}.sock`,
+    `${shortPrivateRoot()}/${id.slice(0, 8)}.sock`,
   ];
   const socket = candidates.find((path) => Buffer.byteLength(path) <= 100) ?? candidates.at(-1)!;
   return {
