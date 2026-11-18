@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.3
+
+- Fixed: `mypi remote` could say "Not signed in" right after the background service started,
+  before sync had read the sign-in. Remote use now keeps the sign-in it read itself.
+- Includes 0.17.2, which was not published on its own.
+
 ## 0.17.2
 
 - **In MyPi Cloud,** a computer's page now sits inside the cloud's sidebar. Its own top bar keeps
