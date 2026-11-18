@@ -25,9 +25,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.warn-text {
-  color: var(--yellow, #f2c94c);
-}
 .session {
   display: flex;
   flex-direction: column;
@@ -112,7 +109,7 @@
   bottom: 5.5rem;
   z-index: 5;
   padding: 0.7rem 0.9rem;
-  border: 1px solid var(--yellow, #f2c94c);
+  border: 1px solid var(--yellow);
   border-radius: var(--radius);
   background: var(--board-2);
 }

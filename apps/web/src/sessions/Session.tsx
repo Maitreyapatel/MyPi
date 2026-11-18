@@ -182,8 +182,9 @@ function Composer({ session, busy }: { session: string; busy: boolean }) {
         break;
       } catch (e) {
         const message = (e as ApiError).message;
-        // Restarting (a hand-over): the same message again in a moment.
-        if (/not reachable right now|restarting/i.test(message) && Date.now() < until) {
+        // Starting, or a hand-over: the same message (same id) again in a moment. The session
+        // remembers ids, so it is never delivered twice.
+        if (/trying again|restart/i.test(message) && Date.now() < until) {
           await new Promise((r) => setTimeout(r, 1000));
           continue;
         }
@@ -340,7 +341,10 @@ export function SessionPage({ id }: { id: string }) {
             <button onClick={() => void act('sessions/end')}>End</button>
           )}
           {!view.live && view.canContinue && host().can('sessions/continue') && (
-            <button className="primary" onClick={() => void act('sessions/continue')}>
+            <button
+              className="primary"
+              onClick={() => void act('sessions/continue').then(() => s.restart())}
+            >
               Continue
             </button>
           )}

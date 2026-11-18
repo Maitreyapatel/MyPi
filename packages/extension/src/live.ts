@@ -212,9 +212,10 @@ export function registerLive(pi: ExtensionAPI, socket: string | undefined) {
   const waitingInput: { text: string; resolve: (seen: boolean) => void }[] = [];
   const reply = (frame: Frame, fields: Record<string, unknown>) =>
     channel?.send({ type: 'reply', id: frame.id, ...fields });
+  /** A line for the person at the terminal (none headless: a browser started it, and has it). */
   const say = (text: string) => {
     try {
-      if (ctx?.hasUI) ctx.ui.notify(text, 'info');
+      if (ctx?.hasUI && ctx.mode === 'tui') ctx.ui.notify(text, 'info');
     } catch {
       /* replaced meanwhile */
     }

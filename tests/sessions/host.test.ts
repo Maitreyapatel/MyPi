@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   contextDirs,
   ipc,
+  ipcStream,
   mypiPaths,
   pickContext,
   type SessionItem,
@@ -110,6 +111,20 @@ describe('sessions started from a browser', () => {
       _remote: { browser: 'Chrome on Android' },
     });
     session = started.session;
+    // Readable and watchable at once, before its Pi says hello (the page opens it straight away).
+    const early = await call<{ view: SessionView; items: SessionItem[] }>('/sessions/get', {
+      session,
+    });
+    expect(early.view).toMatchObject({ live: true, via: 'dashboard', cwd: repo });
+    expect(['starting', 'thinking', 'idle']).toContain(early.view.state);
+    const events: { type: string; items?: SessionItem[] }[] = [];
+    const stop = new AbortController();
+    void ipcStream(
+      socket,
+      `/feed?${new URLSearchParams({ topic: 'session', session })}`,
+      (e) => events.push(e as (typeof events)[number]),
+      stop.signal,
+    ).catch(() => {});
     const live = await until(list, (l) => l.live.some((s) => s.id === session));
     expect(live.live.find((s) => s.id === session)).toMatchObject({
       via: 'dashboard',
@@ -121,6 +136,19 @@ describe('sessions started from a browser', () => {
       () => items(session),
       (all) => said(all).includes('You said: Hello from the phone'),
     );
+    // The early watcher got the reply through the feed.
+    await until(
+      async () => events,
+      (all) =>
+        all.some(
+          (e) =>
+            e.type === 's.items' &&
+            !!e.items?.some(
+              (i) => i.kind === 'assistant' && i.text.includes('Hello from the phone'),
+            ),
+        ),
+    );
+    stop.abort();
     const reply = await call<{ disposition: string }>('/sessions/send', {
       session,
       text: 'And a second thing',
@@ -187,7 +215,12 @@ describe('sessions started from a browser', () => {
     // From a browser: the same session, its history kept.
     await call('/sessions/continue', { session });
     await until(list, (l) => l.live.some((s) => s.id === session && s.via === 'dashboard'));
-    await call('/sessions/send', { session, text: 'Back again', clientId: randomUUID() });
+    // Sent while it starts: "trying again" (the page retries with the same id), then delivered.
+    const id = randomUUID();
+    await until(
+      () => call('/sessions/send', { session, text: 'Back again', clientId: id }),
+      () => true,
+    );
     await until(
       () => items(session),
       (all) => said(all).includes('You said: Back again'),

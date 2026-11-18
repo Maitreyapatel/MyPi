@@ -49,8 +49,19 @@ export class SessionWatch {
     private folder: string,
     /** Labels items before they go out (who typed a message from a browser). */
     private label: (id: string, items: SessionItem[]) => SessionItem[] = (_id, items) => items,
+    /** A session started from a browser whose Pi has not said hello yet. */
+    private starting: (id: string) => boolean = () => false,
   ) {
     registry.onFrame((session, frame) => this.frame(session, frame));
+    // A session that starts or connects again begins unwatched: watch it again if anyone does
+    // (it sends a snapshot), and give them what its file has that they do not.
+    registry.onHello((session) => {
+      const set = this.watchers.get(session.id);
+      if (!set?.size) return;
+      const file = this.file(session.id);
+      if (file) for (const w of set) this.catchUp(file, w, session.id);
+      this.registry.send(session.id, { type: 'watch', on: true, again: true });
+    });
     registry.onChange((session, ended) => {
       const set = this.watchers.get(session.id);
       if (!set) return;
@@ -95,7 +106,9 @@ export class SessionWatch {
         const id = String(args.session ?? '');
         const live = this.registry.get(id);
         const file = this.file(id);
-        if (!live && !file) {
+        // Started from a browser a moment ago: watched once its Pi says hello.
+        const early = !live && this.starting(id);
+        if (!live && !file && !early) {
           end('No such session on this computer.');
           return () => {};
         }
@@ -112,7 +125,7 @@ export class SessionWatch {
         const watcher: Watcher = { emit, leaf: since };
         // What it missed, from the file.
         if (file) this.catchUp(file, watcher, id);
-        if (!live) {
+        if (!live && !early) {
           emit({ type: 's.ended', reason: 'This session is not running.' });
           return () => {};
         }
@@ -121,7 +134,8 @@ export class SessionWatch {
         // The session sends a snapshot of what is in progress, then live detail.
         clearTimeout(this.offAt.get(id));
         this.offAt.delete(id);
-        if (set.size === 1) this.registry.send(id, { type: 'watch', on: true });
+        if (early) emit({ type: 's.state', state: 'starting', queued: 0 });
+        else if (set.size === 1) this.registry.send(id, { type: 'watch', on: true });
         else this.registry.send(id, { type: 'watch', on: true, again: true });
         return () => {
           set.delete(watcher);

@@ -75,6 +75,8 @@ export function useSession(id: string) {
   const [error, setError] = useState('');
   const leaf = useRef<string | null>(null);
   const last = useRef(0);
+  // A new feed after Continue (the old one followed a session that was not running).
+  const [round, setRound] = useState(0);
   const load = useCallback(async () => {
     try {
       const page = await api<Page>('sessions/get', { session: id });
@@ -200,7 +202,7 @@ export function useSession(id: string) {
       stop();
       clearInterval(timer);
     };
-  }, [id, load]);
+  }, [id, load, round]);
   return {
     view,
     items,
@@ -213,6 +215,11 @@ export function useSession(id: string) {
     connected,
     error,
     reload: load,
+    /** Read the session again and follow it afresh (after Continue). */
+    restart: () => {
+      last.current = 0;
+      setRound((r) => r + 1);
+    },
     older,
     setApproval,
     setDialog,

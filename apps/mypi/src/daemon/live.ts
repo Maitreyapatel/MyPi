@@ -57,6 +57,7 @@ export class LiveRegistry {
   private pending = new Map<string, ReturnType<typeof setTimeout>>();
   private listeners = new Set<(session: LiveSession, frame: Frame) => void>();
   private changes = new Set<(session: LiveSession, ended: boolean) => void>();
+  private hellos = new Set<(session: LiveSession) => void>();
   /** Requests sent to sessions, waiting for their reply. */
   private waiting = new Map<
     string,
@@ -130,6 +131,11 @@ export class LiveRegistry {
   onChange(listener: (session: LiveSession, ended: boolean) => void) {
     this.changes.add(listener);
     return () => this.changes.delete(listener);
+  }
+  /** Each hello: a session that starts, or one that connects again (a reload, a new service). */
+  onHello(listener: (session: LiveSession) => void) {
+    this.hellos.add(listener);
+    return () => this.hellos.delete(listener);
   }
   /** A new channel: it says hello first, then keeps its state up to date. */
   attach(channel: Channel) {
@@ -212,6 +218,7 @@ export class LiveRegistry {
       });
     this.changed(session, true);
     for (const listener of this.changes) listener(session, false);
+    for (const listener of this.hellos) listener(session);
     return id;
   }
   private state(session: LiveSession, frame: Frame) {

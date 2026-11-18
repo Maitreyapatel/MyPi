@@ -109,6 +109,7 @@ export function sessionsPlugin(d: DaemonContext) {
         | undefined) ?? null,
     d.context.dirs.sessions,
     labelled,
+    (id) => starting(id),
   );
   d.topics.set('session', watch.provider());
   // A host's dialogs and notices go to the session's watchers.
@@ -229,10 +230,45 @@ export function sessionsPlugin(d: DaemonContext) {
       canContinue: continuable(String(row.id)) === null,
     };
   };
+  /** Started (or continued) from a browser a moment ago, and its Pi has not said hello yet. */
+  const starting = (id: string) => {
+    const m = meta.get(id);
+    return !!m?.host && !m.ended && Date.now() - m.host.started < START_WAIT && !registry.get(id);
+  };
+  const startingView = (id: string): SessionView => {
+    const m = meta.get(id)!;
+    const first = firstText.get(id)?.text.replace(/\s+/g, ' ').trim();
+    const title = titleOf(id);
+    return {
+      v: SESSIONS_VERSION,
+      id,
+      title:
+        title === 'New session' && first
+          ? first.length > 80
+            ? `${first.slice(0, 79)}…`
+            : first
+          : title,
+      project: projectOf(m.cwd ?? null),
+      cwd: m.cwd ?? null,
+      live: true,
+      state: 'starting',
+      via: 'dashboard',
+      mode: 'rpc',
+      ...(m.model ? { model: m.model } : {}),
+      started: m.host!.started,
+      activity: m.host!.started,
+      approvals: m.approvals === true,
+      notify: m.notify === true,
+      queued: 0,
+      ...(m.startedBy ? { startedBy: m.startedBy } : {}),
+      canContinue: false,
+    };
+  };
   /** A session's view, live or not (null: no such session). */
   const viewOf = (id: string): SessionView | null => {
     const live = registry.get(id);
     if (live) return liveView(live);
+    if (starting(id)) return startingView(id);
     const row = db
       .prepare(
         `SELECT id, cwd, started, last_activity FROM sessions WHERE id = ? AND forgotten = 0`,
@@ -533,6 +569,9 @@ export function sessionsPlugin(d: DaemonContext) {
   const liveArg = (b: Record<string, unknown>) => {
     const { id } = sessionArg(b);
     const live = registry.get(id);
+    // Starting: the page tries again in a moment, with the same message id.
+    if (!live && starting(id))
+      throw new UserError('That session is starting. Trying again.', undefined, 'RETRY');
     if (!live) throw new UserError('That session is not running.', undefined, 'NOT_FOUND');
     return live;
   };
@@ -617,7 +656,9 @@ export function sessionsPlugin(d: DaemonContext) {
   });
   d.routes.set('/sessions/list', () => {
     const live = registry.list();
-    const ids = new Set(live.map((s) => s.id));
+    // Started from a browser and not yet said hello: running too, as "starting".
+    const early = Object.keys(meta.all()).filter(starting).map(startingView);
+    const ids = new Set([...live.map((s) => s.id), ...early.map((s) => s.id)]);
     const recent = (
       db
         .prepare(
@@ -631,9 +672,9 @@ export function sessionsPlugin(d: DaemonContext) {
     return {
       v: SESSIONS_VERSION,
       // Waiting for the person first, then by last activity.
-      live: live
-        .map(liveView)
-        .sort((a, b) => Number(!!b.waiting) - Number(!!a.waiting) || b.activity - a.activity),
+      live: [...live.map(liveView), ...early].sort(
+        (a, b) => Number(!!b.waiting) - Number(!!a.waiting) || b.activity - a.activity,
+      ),
       recent: recent.map(recentView),
       limits: SESSION_LIMITS,
     };
