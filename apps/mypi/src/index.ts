@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { errorMessage, UserError } from '@mypi/shared';
+import { errorMessage, ipc, UserError } from '@mypi/shared';
 import { Contexts } from './context.js';
 import { PI_COMMANDS, piCommand } from './pi.js';
 import { contextCommand, doctor, settingsCommand, setup, status } from './commands/basics.js';
@@ -126,9 +126,24 @@ async function main(argv: string[]) {
     case 'research':
       return rest[0] === 'help' ? out(helpText('research')) : researchCommand(contexts, rest);
     case 'daemon': {
+      if (rest[0] === 'start') {
+        // What the autostart unit runs: start the service (or take it over into the unit), exit.
+        const context = await contexts.require();
+        const { daemonStart } = await import('./daemon/start.js');
+        process.exitCode = await daemonStart(context);
+        return;
+      }
       if (rest[0] === 'stop') {
         const context = await contexts.require();
-        const { stopDaemon } = await import('./daemon/client.js');
+        const { daemonHealth, stopDaemon } = await import('./daemon/client.js');
+        // Under the unit, stop it through systemd, so it knows the stop was meant.
+        if ((await daemonHealth(context))?.supervised) {
+          const { hasAutostart, stopUnit } = await import('@mypi/remote');
+          if (hasAutostart(context.id)) {
+            stopUnit(context.id);
+            return out('Stopped the MyPi background service (it starts again at your next login).');
+          }
+        }
         return out(
           (await stopDaemon(context))
             ? 'Stopped the MyPi background service.'
@@ -158,10 +173,34 @@ async function main(argv: string[]) {
       if (rest[0] !== 'run') throw new UserError('Usage: mypi daemon run --context ID');
       // `--context ID` was taken off the arguments above (it set MYPI_CONTEXT).
       const context = await contexts.require();
+      const takeOver = rest.includes('--take-over') || rest.includes('--restart');
+      // One way in while the autostart unit exists: every start goes through the unit, and a
+      // replacement is started by the running service itself, so it stays inside the unit.
+      if (!process.env.MYPI_PIDFILE) {
+        const { hasAutostart, startUnit } = await import('@mypi/remote');
+        if (hasAutostart(context.id)) {
+          const { daemonHealth } = await import('./daemon/client.js');
+          const now = await daemonHealth(context);
+          if (takeOver && now?.supervised) {
+            await ipc(context.dirs.socket, '/daemon/replace', {
+              command: [process.execPath, ...process.execArgv, process.argv[1]!],
+            });
+            return;
+          }
+          if (!takeOver && !now) {
+            try {
+              startUnit(context.id);
+              return;
+            } catch {
+              /* no user service manager here: run it directly */
+            }
+          }
+        }
+      }
       const { runDaemon } = await import('./daemon/main.js');
       await import('./daemon/plugins.js');
       return runDaemon(context, {
-        takeOver: rest.includes('--take-over') || rest.includes('--restart'),
+        takeOver,
         restart: rest.includes('--restart'),
       });
     }

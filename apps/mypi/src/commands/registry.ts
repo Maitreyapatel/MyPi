@@ -125,7 +125,9 @@ const TABLE = `
 * remote                        Use this computer from the dashboard: status, paired browsers, recent use
   remote on                     Turn it on for this memory (only ever here, at this computer)
     --view                      Viewing only: nothing can be changed or started from a browser
-  remote off                    Turn it off (paired browsers stay paired)
+    --autostart                 Also start MyPi at login without asking (Linux, macOS)
+    --no-autostart              Do not set up starting at login
+  remote off                    Turn it off and stop starting at login (paired browsers stay paired)
   remote pair [CODE]            Pair this computer's browser (opens it), or the device that shows CODE
     --no-browser                Print the address instead of opening it
   remote forget NAME|all        Forget a paired browser: it can no longer use this computer

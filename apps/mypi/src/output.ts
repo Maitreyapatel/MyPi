@@ -76,6 +76,16 @@ export async function confirm(question: string, yes: boolean): Promise<boolean> 
   process.stdin.pause();
   return /^y(es)?$/i.test(answer.trim());
 }
+/** Ask a question whose answer is yes unless the person says no; false when not a terminal. */
+export async function confirmYes(question: string): Promise<boolean> {
+  if (!process.stdin.isTTY) return false;
+  process.stdout.write(`${question} [Y/n] `);
+  const answer = await new Promise<string>((resolve) =>
+    process.stdin.once('data', (data) => resolve(String(data))),
+  );
+  process.stdin.pause();
+  return !/^n(o)?$/i.test(answer.trim());
+}
 /** Ask for one of a few numbered choices. Returns its index, or `fallback` when not a terminal. */
 export async function choose(question: string, options: string[], fallback: number) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) return fallback;

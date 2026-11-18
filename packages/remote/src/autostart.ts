@@ -1,0 +1,213 @@
+// Starting MyPi at login, so a computer with remote use on stays reachable. On Linux a systemd
+// user unit per memory supervises its background service: `mypi daemon start` starts it and
+// exits, the daemon writes the unit's PID file, and each successor (a newer release taking
+// over) writes it too, so systemd follows the hand-over. Stopping the unit never stops research
+// runs (KillMode=process). macOS gets a LaunchAgent that only starts it at login (experimental).
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, userInfo } from 'node:os';
+import { join } from 'node:path';
+
+export interface Autostart {
+  /** The memory (context id) and the launcher that starts MyPi (~/.local/bin/mypi). */
+  context: string;
+  launcher: string;
+  /** Paths the service needs to find this memory; never a token. */
+  env: Record<string, string>;
+}
+/** The variables a started service gets, when set here. */
+const KEEP = [
+  'HOME',
+  'XDG_CONFIG_HOME',
+  'XDG_DATA_HOME',
+  'XDG_STATE_HOME',
+  'XDG_CACHE_HOME',
+  'MYPI_DATA_DIR',
+  'MYPI_CONFIG_DIR',
+  'MYPI_CLOUD_URL',
+  'MYPI_COMMAND_NAME',
+  'PI_CODING_AGENT_DIR',
+  'MYPI_TEAM_KEYRING',
+];
+export const unitName = (context: string) => `mypi-${context}.service`;
+const unitDir = (home: string) => join(home, '.config', 'systemd', 'user');
+const agentName = (context: string) => `dev.mypi.${context}`;
+const agentFile = (home: string, context: string) =>
+  join(home, 'Library', 'LaunchAgents', `${agentName(context)}.plist`);
+/** What the unit or agent keeps from this environment. */
+export function serviceEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  return Object.fromEntries(KEEP.filter((k) => env[k]).map((k) => [k, String(env[k])]));
+}
+/**
+ * Why starting at login cannot be set up here, or null. Refused for builds run from a checkout
+ * and for a HOME that is not this account's own (tests, scratch homes): the user's service
+ * manager reads the real home's units, so those would start the wrong MyPi.
+ */
+export function autostartProblem(
+  launcher: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  if (process.platform !== 'linux' && process.platform !== 'darwin')
+    return 'Starting at login is set up on Linux and macOS only.';
+  if (!launcher || !existsSync(launcher))
+    return 'Starting at login needs an installed MyPi (the install line), not a copy run from source.';
+  if (resolveHome(env) !== userInfo().homedir)
+    return 'Starting at login is only set up for this account’s own home folder.';
+  if (process.platform === 'linux') {
+    try {
+      execFileSync('systemctl', ['--user', 'is-system-running'], {
+        stdio: 'ignore',
+        timeout: 5000,
+      });
+    } catch (error) {
+      // "degraded" still exits non-zero but works; only a missing systemctl stops us.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+        return 'This computer has no systemd.';
+    }
+  }
+  return null;
+}
+const resolveHome = (env: NodeJS.ProcessEnv) => env.HOME ?? homedir();
+/** A quoted value for Environment= (systemd unquotes C-style; % starts a specifier). */
+const envQuote = (value: string) => `"${value.replace(/(["\\])/g, '\\$1').replace(/%/g, '%%')}"`;
+/** A quoted word for ExecStart=, where $ also expands. */
+const execQuote = (value: string) => envQuote(value).replace(/\$/g, '$$$$');
+/** The systemd user unit for one memory. */
+export function unitText({ context, launcher, env }: Autostart): string {
+  return [
+    '# Written by `mypi remote on` (remote use). Remove it with `mypi remote off`.',
+    '[Unit]',
+    `Description=MyPi background service (memory ${context})`,
+    'After=network-online.target',
+    '',
+    '[Service]',
+    'Type=forking',
+    `ExecStart=${execQuote(launcher)} daemon start --context ${context}`,
+    `PIDFile=%t/mypi-${context}.pid`,
+    `Environment=MYPI_PIDFILE=%t/mypi-${context}.pid`,
+    ...Object.entries(env).map(([k, v]) => `Environment=${envQuote(`${k}=${v}`)}`),
+    // A stop or a restart ends the service only; research runs it started go on.
+    'KillMode=process',
+    'Restart=on-failure',
+    'RestartSec=5',
+    'TimeoutStartSec=60',
+    '',
+    '[Install]',
+    'WantedBy=default.target',
+    '',
+  ].join('\n');
+}
+/** The macOS LaunchAgent: start the service at login (launchd does not supervise it). */
+export function agentText({ context, launcher, env }: Autostart): string {
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const vars = Object.entries(env)
+    .map(([k, v]) => `      <key>${esc(k)}</key><string>${esc(v)}</string>`)
+    .join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>Label</key><string>${agentName(context)}</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>${esc(launcher)}</string><string>daemon</string><string>start</string>
+      <string>--context</string><string>${esc(context)}</string>
+    </array>
+    <key>RunAtLoad</key><true/>
+    <key>EnvironmentVariables</key>
+    <dict>
+${vars}
+    </dict>
+  </dict>
+</plist>
+`;
+}
+const systemctl = (...args: string[]) =>
+  execFileSync('systemctl', ['--user', ...args], {
+    stdio: 'pipe',
+    timeout: 30_000,
+    encoding: 'utf8',
+  });
+/** Set up starting at login, and start (or take over) the service now. */
+export function installAutostart(setup: Autostart, env: NodeJS.ProcessEnv = process.env) {
+  const home = resolveHome(env);
+  if (process.platform === 'darwin') {
+    const file = agentFile(home, setup.context);
+    mkdirSync(join(home, 'Library', 'LaunchAgents'), { recursive: true });
+    writeFileSync(file, agentText(setup));
+    try {
+      execFileSync('launchctl', ['load', '-w', file], { stdio: 'ignore', timeout: 30_000 });
+    } catch {
+      /* loads at the next login */
+    }
+    return;
+  }
+  mkdirSync(unitDir(home), { recursive: true });
+  writeFileSync(join(unitDir(home), unitName(setup.context)), unitText(setup));
+  systemctl('daemon-reload');
+  systemctl('enable', unitName(setup.context));
+  systemctl('start', unitName(setup.context));
+}
+/** Stop starting at login (the running service goes on until it is idle). */
+export function removeAutostart(context: string, env: NodeJS.ProcessEnv = process.env) {
+  const home = resolveHome(env);
+  if (process.platform === 'darwin') {
+    const file = agentFile(home, context);
+    try {
+      execFileSync('launchctl', ['unload', '-w', file], { stdio: 'ignore', timeout: 30_000 });
+    } catch {
+      /* not loaded */
+    }
+    rmSync(file, { force: true });
+    return;
+  }
+  const file = join(unitDir(home), unitName(context));
+  if (!existsSync(file)) return;
+  try {
+    systemctl('disable', unitName(context));
+  } catch {
+    /* already off */
+  }
+  rmSync(file, { force: true });
+  try {
+    systemctl('daemon-reload');
+  } catch {
+    /* no user manager */
+  }
+}
+/** Whether this memory has a unit (Linux) or agent (macOS). */
+export function hasAutostart(context: string, env: NodeJS.ProcessEnv = process.env) {
+  const home = resolveHome(env);
+  return process.platform === 'darwin'
+    ? existsSync(agentFile(home, context))
+    : existsSync(join(unitDir(home), unitName(context)));
+}
+/** The unit's state and whether it keeps running after logout (linger), for doctor. */
+export function autostartStatus(context: string, env: NodeJS.ProcessEnv = process.env) {
+  if (!hasAutostart(context, env)) return { installed: false, active: false, linger: null };
+  if (process.platform === 'darwin') return { installed: true, active: true, linger: null };
+  let active = false;
+  let linger: boolean | null = null;
+  try {
+    active = systemctl('is-active', unitName(context)).trim() === 'active';
+  } catch {
+    active = false;
+  }
+  try {
+    linger =
+      execFileSync('loginctl', ['show-user', userInfo().username, '-p', 'Linger', '--value'], {
+        encoding: 'utf8',
+        timeout: 5000,
+      }).trim() === 'yes';
+  } catch {
+    linger = null;
+  }
+  return { installed: true, active, linger };
+}
+/** Start the unit (when one is set up): the one way a service starts while it exists. */
+export function startUnit(context: string) {
+  systemctl('start', unitName(context));
+}
+export function stopUnit(context: string) {
+  systemctl('stop', unitName(context));
+}

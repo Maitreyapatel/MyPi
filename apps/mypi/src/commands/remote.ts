@@ -2,7 +2,7 @@
 import { ago, UserError } from '@mypi/shared';
 import type { Contexts } from '../context.js';
 import { call } from '../daemon/client.js';
-import { emit, openUrl, out, parseFlags } from '../output.js';
+import { confirmYes, emit, openUrl, out, parseFlags } from '../output.js';
 import { COMMAND } from '../version.js';
 import { helpText, requireKnown } from './registry.js';
 
@@ -59,17 +59,47 @@ export async function remoteCommand(contexts: Contexts, args: string[]) {
   if (sub === 'help') return out(helpText('remote'));
   if (sub !== 'status') requireKnown('remote', sub);
   const rest = sub === 'status' ? args : args.slice(1);
-  const flags = parseFlags(rest, ['view', 'json', 'no-autostart', 'no-browser']);
+  const flags = parseFlags(rest, ['view', 'json', 'autostart', 'no-autostart', 'no-browser']);
   const context = await contexts.require();
   const ask = <T>(path: string, body: Record<string, unknown> = {}, timeout?: number) =>
     call<T>(context, path, body, timeout);
+  const autostart = await import('@mypi/remote');
+  const startsAtLogin = () => {
+    const at = autostart.autostartStatus(context.id);
+    if (!at.installed) return null;
+    return `Starts at login: yes${at.active ? ' (running now)' : ''}.${at.linger === false ? ' Logging out stops it and its research runs; to keep it going: `loginctl enable-linger`.' : ''}`;
+  };
   if (sub === 'status') {
     const s = await ask<RemoteStatus>('/remote/status');
-    return emit(flags, s, () => render(s));
+    return emit(flags, s, () => {
+      const lines = render(s);
+      const at = startsAtLogin();
+      if (s.mode !== 'off')
+        lines.push(at ?? `Starts at login: no (\`${COMMAND} remote on --autostart\`).`);
+      return lines;
+    });
   }
   if (sub === 'on') {
     const s = await ask<RemoteStatus>('/remote/on', { view: flags.values.has('view') }, 30_000);
     out(render(s).join('\n'));
+    // Reachable when you are away: start at login (asked once; never without a yes).
+    if (!autostart.hasAutostart(context.id) && !flags.values.has('no-autostart')) {
+      const { installedLauncher } = await import('../daemon/client.js');
+      const problem = autostart.autostartProblem(installedLauncher());
+      const yes =
+        !problem &&
+        (flags.values.has('autostart') ||
+          (await confirmYes('Start MyPi when you log in, so this computer stays reachable?')));
+      if (yes) {
+        autostart.installAutostart({
+          context: context.id,
+          launcher: installedLauncher()!,
+          env: autostart.serviceEnv(),
+        });
+        out(startsAtLogin() ?? 'MyPi now starts when you log in.');
+      } else if (problem && flags.values.has('autostart'))
+        out(`Not set to start at login: ${problem}`);
+    }
     if (!s.browsers.length && s.state === 'online')
       out(
         `\nNext: pair a browser. On this computer: \`${COMMAND} remote pair\`. On a phone: open ${s.server}/app/pair and type the code it shows here with \`${COMMAND} remote pair CODE\`.`,
@@ -78,6 +108,8 @@ export async function remoteCommand(contexts: Contexts, args: string[]) {
   }
   if (sub === 'off') {
     await ask('/remote/off');
+    // No longer started at login (the running service stops once idle).
+    if (autostart.hasAutostart(context.id)) autostart.removeAutostart(context.id);
     return out(
       'Remote use is off for this memory. Paired browsers stay paired; `mypi remote on` turns it back on.',
     );
