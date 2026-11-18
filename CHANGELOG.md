@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.18.1
+
+Fixes found by the live check of 0.18.0 on MyPi Cloud.
+
+- **Project folders stay readable in the browser.** The stronger mask for sessions took a long
+  path such as `/Users/ann/Documents/GitHub/app-v2` for a random token and hid it, so New session
+  in the cloud could not start there and the command to continue in a terminal broke. A path is
+  now judged one folder name at a time: only a random-looking folder name is masked.
+- **Stop is not an error.** A session stopped while a command ran showed "stopped with an error";
+  it now shows idle, and its history says "Stopped.".
+- **A session you left in the terminal can be continued at once** from a browser, not ten minutes
+  later. It still cannot while its Pi process runs.
+
 ## 0.18.0
 
 - **Sessions, live from anywhere.** A Sessions page in `mypi ui` and in each computer's page in

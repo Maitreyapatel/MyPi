@@ -285,10 +285,14 @@ export class SessionFiles {
           .filter((p) => p.type === 'thinking' && typeof p.thinking === 'string')
           .map((p) => String(p.thinking))
           .join('\n');
+        // A stop someone asked for (Pi saves it as an error: "This operation was aborted").
         const error =
-          message.stopReason === 'error'
-            ? plainText(String(message.errorMessage ?? 'The model had an error.'))
-            : '';
+          message.stopReason === 'aborted' ||
+          (message.stopReason === 'error' && /\baborted\b/i.test(String(message.errorMessage)))
+            ? 'Stopped.'
+            : message.stopReason === 'error'
+              ? plainText(String(message.errorMessage ?? 'The model had an error.'))
+              : '';
         if (said.text.trim() || thinking || error)
           out.push({
             kind: 'assistant',

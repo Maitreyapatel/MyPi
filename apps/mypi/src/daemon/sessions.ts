@@ -157,6 +157,15 @@ export function sessionsPlugin(d: DaemonContext) {
       ...(kind === 'waiting' && session.waiting ? { waiting: session.waiting.kind } : {}),
     });
   });
+  // A terminal session that closed (from 0.18 it says so) can be continued at once, unless its Pi
+  // process still runs: then its channel only dropped, and it may still be writing its file.
+  registry.onChange((session, ended) => {
+    if (!ended || session.via !== 'terminal') return;
+    meta.update(session.id, (m) => {
+      m.ended = Date.now();
+      m.pid = session.pid;
+    });
+  });
   /** The project a folder belongs to, as this memory knows it (read only). */
   const projectOf = (cwd: string | null) => {
     if (!cwd) return null;
@@ -360,6 +369,8 @@ export function sessionsPlugin(d: DaemonContext) {
     if (!top || top.id !== id) return 'Its file does not match.';
     if (!inRoot(top.cwd)) return 'Its folder is not a project this memory knows.';
     const m = meta.get(id);
+    if (m?.pid && alive(m.pid))
+      return 'Its Pi is still running, so it may still be open in a terminal.';
     // A terminal session that ended without saying so (before 0.18) may still be open.
     if (!m?.ended && Date.now() - statSync(file).mtimeMs < RECENT_FILE)
       return 'It changed in the last few minutes, so it may still be open in a terminal.';
@@ -420,6 +431,7 @@ export function sessionsPlugin(d: DaemonContext) {
       if (b.notify === true) m.notify = true;
       delete m.ended;
       delete m.reason;
+      delete m.pid;
     });
     const text = plainText(String(b.text ?? '')).trim();
     // Not said hello within a minute: it did not start (its log on this computer says why).

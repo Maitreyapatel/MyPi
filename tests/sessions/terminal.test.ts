@@ -1,14 +1,27 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { contextDirs, ipc, mypiPaths, pickContext, type SessionView } from '@mypi/shared';
+import {
+  contextDirs,
+  ipc,
+  mypiPaths,
+  pickContext,
+  type SessionItem,
+  type SessionView,
+} from '@mypi/shared';
 import { MYPI, mypi, piDir, testEnv, type Env } from '../helpers/cli.js';
-import { configureAgent, fakeOpenAI, type FakeOpenAI } from '../helpers/fake-openai.js';
+import {
+  configureAgent,
+  fakeOpenAI,
+  messageText,
+  type FakeOpenAI,
+} from '../helpers/fake-openai.js';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
 import { haveTmux, openTerminal, type Terminal } from '../helpers/tmux.js';
 
 // 0.18: a `mypi` in a real terminal is listed live as a terminal session, and again after Pi
-// replaces its session (/new) or reloads (/reload).
+// replaces its session (/new) or reloads (/reload). 0.18.1: Stop is not an error, and a session
+// left in the terminal can be continued at once.
 let dir: { path: string; cleanup: () => Promise<void> };
 let env: Env;
 let repo: string;
@@ -32,7 +45,15 @@ beforeAll(async () => {
   dir = await tempDir('mypi-terminal-');
   env = testEnv(dir.path);
   repo = await gitRepo(join(dir.path, 'api'), { 'README.md': '# api\n' });
-  fake = await fakeOpenAI(() => ({ text: 'Sure.' }));
+  fake = await fakeOpenAI((request) => {
+    // "take a nap": a long command, until it is stopped.
+    const nap = request.messages.findLastIndex(
+      (m) => m.role === 'user' && messageText(m.content).includes('take a nap'),
+    );
+    if (nap >= 0 && !request.messages.slice(nap).some((m) => m.role === 'tool'))
+      return { toolCalls: [{ name: 'bash', arguments: { command: 'sleep 30' } }] };
+    return { text: 'Sure.' };
+  });
   await mypi(env, repo, 'setup', '--local');
   await configureAgent(piDir(env), fake.url);
   const paths = mypiPaths(env);
@@ -82,5 +103,39 @@ describe.skipIf(!haveTmux)('a terminal session (tmux)', () => {
     await sleep(3000);
     const after = await until(list, (live) => live.length === 1);
     expect(after[0]!.id).toBe(fresh.id);
+  }, 90_000);
+
+  it('Stop during a command leaves it idle, not failed (0.18.1)', async () => {
+    const [session] = await until(list, (live) => live.length === 1);
+    terminal!.line('Please take a nap');
+    await until(list, (live) => live[0]?.state === 'tool', 30_000);
+    expect(
+      await ipc(socket, '/sessions/stop', { session: session!.id }, { timeout: 10_000 }),
+    ).toEqual({ stopped: true });
+    const after = await until(list, (live) => !['tool', 'thinking'].includes(live[0]!.state));
+    expect(after[0]!.state).toBe('idle');
+    // The history says it was stopped, not that the model failed.
+    const page = await ipc<{ items: SessionItem[] }>(socket, '/sessions/get', {
+      session: session!.id,
+    });
+    const errors = page.items.filter((i) => i.kind === 'assistant' && i.error);
+    expect(errors.map((i) => (i.kind === 'assistant' ? i.error : ''))).toEqual(['Stopped.']);
+  }, 90_000);
+
+  it('a session left in the terminal can be continued at once (0.18.1)', async () => {
+    const [session] = await list();
+    // Continue needs a project this memory knows.
+    await mypi(env, repo, 'remember', '--project', 'The api answers on port 3000');
+    // Pi leaves on a second Ctrl+C.
+    terminal!.keys('C-c');
+    await sleep(300);
+    terminal!.keys('C-c');
+    await until(list, (live) => live.length === 0, 40_000);
+    const recent = () =>
+      ipc<{ recent: SessionView[] }>(socket, '/sessions/list', {}, { timeout: 5000 }).then(
+        (l) => l.recent,
+      );
+    // Not "it changed in the last few minutes": the session said it closed.
+    await until(recent, (r) => r.find((s) => s.id === session!.id)?.canContinue === true, 30_000);
   }, 90_000);
 });

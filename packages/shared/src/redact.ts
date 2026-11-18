@@ -29,5 +29,15 @@ export function redactLive(text: string): string {
       '$1$2[REDACTED]',
     )
     .replace(/(?:^[ \t]*[A-Za-z0-9+/=]{40,}[ \t]*$\n?){3,}/gm, '[REDACTED]\n')
-    .replace(/[A-Za-z0-9+/=_-]{32,}/g, (token) => (isRandomToken(token) ? '[REDACTED]' : token));
+    .replace(/[A-Za-z0-9+/=_-]{32,}/g, maskRandom);
 }
+/**
+ * A long random string becomes a mark. A path (it starts with a slash) is judged one folder name
+ * at a time: `/Users/ann/Documents/GitHub/app-v2` stays readable, a random folder name does not.
+ */
+const maskRandom = (token: string) =>
+  token.startsWith('/')
+    ? token.replace(/[^/]+/g, (part) => (isRandomToken(part) ? '[REDACTED]' : part))
+    : isRandomToken(token)
+      ? '[REDACTED]'
+      : token;

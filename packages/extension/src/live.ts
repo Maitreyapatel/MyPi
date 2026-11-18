@@ -421,8 +421,14 @@ export function registerLive(pi: ExtensionAPI, socket: string | undefined) {
     }
   });
   pi.on('message_end', (event) => {
-    const message = event.message as { role: string; stopReason?: string };
-    if (message.role === 'assistant' && message.stopReason === 'error') failed = true;
+    const message = event.message as { role: string; stopReason?: string; errorMessage?: string };
+    // A stop someone asked for is not an error (Pi 1.3.0 saves it as one: "...was aborted").
+    if (
+      message.role === 'assistant' &&
+      message.stopReason === 'error' &&
+      !/\baborted\b/i.test(message.errorMessage ?? '')
+    )
+      failed = true;
     // Saved by now (Pi writes it right after this event): the daemon reads it from the file, and
     // the page swaps what was live for the saved message. The file exists after the first one.
     const mine = generation;
