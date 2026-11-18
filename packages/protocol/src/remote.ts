@@ -199,6 +199,14 @@ export function newCallId(): string {
   return toB64url(crypto.getRandomValues(new Uint8Array(16)));
 }
 
+// A memory proves it holds its key: it signs a fresh challenge from the server, bound to what the
+// proof is for. The challenge is single use and tied to the sign-in that asked for it.
+/** What a memory signs to register (or update) its link. */
+export const registerProofText = (challenge: string) => `mypi-link|register|${challenge}`;
+/** What a memory signs to open its stream, for one daemon process (its nonce). */
+export const streamProofText = (challenge: string, link: string, nonce: string) =>
+  `mypi-link|stream|${challenge}|${link}|${nonce}`;
+
 // Pairing. Both ways revolve around a secret only the person carries from one screen to the other.
 // The server sees `lookup` (to route the pairing) and the two proofs, never the secret.
 /** Where the server files a pairing. */
