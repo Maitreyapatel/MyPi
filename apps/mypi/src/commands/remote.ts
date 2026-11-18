@@ -140,8 +140,16 @@ export async function remoteCommand(contexts: Contexts, args: string[]) {
   }
   if (sub === 'sessions') {
     const word = flags.positionals[0];
+    if (!word) {
+      const s = await ask<RemoteStatus>('/remote/status');
+      return out(
+        s.sessions
+          ? `Paired browsers can watch, type into and start Pi sessions here (\`${COMMAND} remote sessions off\` stops it).`
+          : `Paired browsers can only watch Pi sessions here (\`${COMMAND} remote sessions on\` lets them type into and start them).`,
+      );
+    }
     if (word !== 'on' && word !== 'off')
-      throw new UserError(`Usage: ${COMMAND} remote sessions on|off`);
+      throw new UserError(`Usage: ${COMMAND} remote sessions [on|off]`);
     if (word === 'on' && !(await confirm(SESSIONS_QUESTION, flags.values.has('yes'))))
       return out('Nothing changed: paired browsers can still only watch sessions.');
     const s = await ask<RemoteStatus>('/remote/sessions', { on: word === 'on' });

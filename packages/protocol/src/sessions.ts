@@ -108,7 +108,6 @@ export interface LiveStateFrame {
 }
 /** Remove characters that steer a terminal (escape codes, C1 controls); keep newlines and tabs. */
 export const plainText = (text: string) =>
-  // eslint-disable-next-line no-control-regex
   text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
 /** A tool's output as the page first gets it: its start and end, and where the rest is. */
 export interface SessionOutput {

@@ -129,7 +129,7 @@ const TABLE = `
     --no-autostart              Do not set up starting at login
     --sessions                  Also let paired browsers type into and start Pi sessions, without asking
     --no-sessions               Watching sessions only, without asking
-  remote sessions on|off        Let paired browsers type into and start Pi sessions here (agents then run commands as you)
+  remote sessions [on|off]      Whether paired browsers may type into and start Pi sessions here (agents then run commands as you)
     --yes                       Do not ask
   remote off                    Turn it off and stop starting at login (paired browsers stay paired)
   remote pair [CODE]            Pair this computer's browser (opens it), or the device that shows CODE
