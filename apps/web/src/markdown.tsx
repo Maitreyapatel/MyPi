@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { CopyButton } from './ui/Copy.js';
 import { helpLink, slug } from './util.js';
 
 /** Inline formatting: `code`, **bold**, [m:N] note links, [links](url). Everything else is plain text (no HTML). */
@@ -54,6 +55,8 @@ function inline(text: string, key: string, page?: string, site = false): ReactNo
 /** One line with inline formatting (summaries, topic notes). */
 export const Inline = ({ text }: { text: string }) => <>{inline(text, 'i')}</>;
 const BLOCK = /^(```|#{1,4} |\s*[-*] |\s*\d+\. |\||!\[|<!--)/;
+/** Code blocks marked as these are commands to run. */
+const SHELL = new Set(['sh', 'shell', 'bash', 'console']);
 /**
  * A small, safe Markdown renderer: headings, lists, tables, code blocks, paragraphs. With `page`
  * (the Help pages) wrapped lines join into paragraphs, headings get anchors and links between
@@ -68,9 +71,21 @@ export function Markdown({ text, page, site }: { text: string; page?: string; si
     const line = lines[i]!;
     const key = `l${i}`;
     if (line.startsWith('```')) {
+      const lang = line.slice(3).trim();
       const body: string[] = [];
       while (++i < lines.length && !lines[i]!.startsWith('```')) body.push(lines[i]!);
-      out.push(<pre key={key}>{body.join('\n')}</pre>);
+      const code = body.join('\n');
+      // Commands get a Copy button: copied as they are, comments and all (a shell skips those).
+      out.push(
+        SHELL.has(lang) ? (
+          <div key={key} className="code-copy">
+            <pre>{code}</pre>
+            <CopyButton text={code} />
+          </div>
+        ) : (
+          <pre key={key}>{code}</pre>
+        ),
+      );
     } else if (/^#{1,4} /.test(line)) {
       const level = line.indexOf(' ');
       const title = line.slice(level + 1);

@@ -2,7 +2,17 @@ import { getMeta, setMeta } from '@mypi/memory';
 import { counted, TaskStore, type TaskRecord } from '@mypi/research';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { commandName, type GetStarted, type HomeRun, type HomeView } from '@mypi/shared';
+import {
+  commandName,
+  CLOUD_URL,
+  cloudUrl,
+  quickstart,
+  type GetStarted,
+  type ProgressResponse,
+  type HomeRun,
+  type HomeView,
+  type QuickStepId,
+} from '@mypi/shared';
 import type { DaemonContext } from './main.js';
 
 type Row = Record<string, unknown>;
@@ -127,11 +137,16 @@ export function summaryText(view: HomeView, experiments: number, runs: number): 
   return parts.length ? parts.join(' ') : 'A quiet day: nothing new in research or memory.';
 }
 const day = (at: number) => new Date(at).toDateString();
-/** What a new user still has to do, worked out from MyPi's own data. */
+/** What a new user still has to do: the six steps of quickstart(), ticked from MyPi's own data. */
 export async function getStarted(d: DaemonContext): Promise<GetStarted> {
   const { db } = d.memory;
   const count = (sql: string) => Number((db.prepare(sql).get() as Row).n);
-  const settings = d.memory.settings() as { getStarted?: boolean; ntfyTopic?: string };
+  const settings = d.memory.settings() as {
+    getStarted?: boolean;
+    ntfyTopic?: string;
+    learnClaudeCode?: boolean;
+    learnCodex?: boolean;
+  };
   let logins = 0;
   try {
     logins = Object.keys(
@@ -142,53 +157,54 @@ export async function getStarted(d: DaemonContext): Promise<GetStarted> {
   }
   const model = Boolean(await d.llm().catch(() => null));
   const c = commandName();
+  // What this computer saw. `cloud` (a teammate) only the server can see.
+  const here: Record<QuickStepId, boolean> = {
+    install: true,
+    session: (logins > 0 || model) && count('SELECT count(*) AS n FROM sessions') > 0,
+    learn: count(`SELECT count(*) AS n FROM items WHERE status IN ('active','pinned')`) > 0,
+    cloud: false,
+    connect: settings.learnClaudeCode === true || settings.learnCodex === true,
+    research: count(`SELECT count(*) AS n FROM tasks`) > 0,
+  };
+  // Signed in: tell the server, and tick what the person did anywhere, as the dashboard does.
+  const everywhere = (await Promise.resolve(
+    d.routes.get('/team/progress')?.({
+      done: Object.entries(here)
+        .filter(([, on]) => on)
+        .map(([id]) => id),
+      hidden: settings.getStarted === false,
+    }),
+  ).catch(() => null)) as ProgressResponse | null | undefined;
+  const done = (id: QuickStepId) => here[id] || !!everywhere?.done.includes(id);
+  const href: Partial<Record<QuickStepId, string>> = {
+    learn: '#/memories',
+    research: '#/research/new',
+  };
   return {
-    dismissed: settings.getStarted === false,
-    steps: [
-      {
-        id: 'login',
-        done: logins > 0 || model,
-        label: 'Connect a model',
-        how: `Run \`${c}\` and type /login (OpenAI → Sign in with ChatGPT).`,
-      },
-      {
-        id: 'model',
-        done: model,
-        label: 'Choose a model MyPi can use',
-        how: `In \`${c}\`, type /model.`,
-      },
-      {
-        id: 'chat',
-        done: count('SELECT count(*) AS n FROM sessions') > 0,
-        label: 'Have a first chat',
-        how: `Run \`${c}\` in a project folder and ask something.`,
-      },
-      {
-        id: 'note',
-        done: count(`SELECT count(*) AS n FROM items WHERE status IN ('active','pinned')`) > 0,
-        label: 'Save a first note',
-        how: `Type /remember in a chat, or wait: MyPi learns after a quiet moment.`,
-        href: '#/memories',
-      },
+    dismissed: settings.getStarted === false || everywhere?.hidden === true,
+    steps: quickstart(c, `${cloudUrl() || CLOUD_URL}/install.sh`).map((step) => ({
+      ...step,
+      done: done(step.id),
+      ...(href[step.id] ? { href: href[step.id] } : {}),
+    })),
+    more: [
       {
         id: 'search',
         done: Boolean(d.memory.embedder),
-        label: 'Turn on search by meaning (optional)',
-        how: `Run \`${c} memory install-search\` (about 90 MB).`,
-      },
-      {
-        id: 'research',
-        done: count(`SELECT count(*) AS n FROM tasks`) > 0,
-        label: 'Start a first research run',
-        how: 'New research → Talk it through.',
-        href: '#/research/new',
+        label: 'Search by meaning',
+        command: `${c} memory install-search`,
       },
       {
         id: 'alerts',
         done: Boolean(settings.ntfyTopic),
-        label: 'Get alerts on your phone (optional)',
-        how: 'Settings → Notifications, with the free ntfy app.',
+        label: 'Alerts on your phone',
         href: '#/settings',
+      },
+      {
+        id: 'remote',
+        done: false,
+        label: 'Use this computer from any browser',
+        command: `${c} remote on`,
       },
     ],
   };

@@ -1,161 +1,122 @@
 # Get started
 
-This guide takes you from nothing to a chat that remembers your project, a look at what MyPi
-learned, and a first research run. It takes about fifteen minutes; the research run then works on
-its own. New to MyPi? [Welcome](welcome.md) explains what it is and where things are.
+Six steps, each with commands you can copy as they are. The first three take about five minutes;
+do the rest when you want them. New to MyPi? [Welcome](welcome.md) explains what it is.
 
-## 1. Before you start
+1. [Install](#1-install)
+2. [Start a session](#2-start-a-session)
+3. [Learn something](#3-learn-something)
+4. [Set up the cloud and invite a teammate](#4-set-up-the-cloud-and-invite-a-teammate)
+5. [Connect Claude Code or Codex](#5-connect-claude-code-or-codex)
+6. [Try a research run](#6-try-a-research-run)
 
-- **Linux x64** with **git**. macOS is experimental and untested on real hardware; see
-  [install](install.md#macos-experimental).
-- **Node 24.22 or newer.** Check with `node --version`. If you need it: `nvm install 24` (with
-  [nvm](https://github.com/nvm-sh/nvm)) or the Linux download from [nodejs.org](https://nodejs.org),
-  which also includes npm.
-- **Optional, on Linux:** bubblewrap, so experiments run in a sandbox: `sudo apt install bubblewrap`.
-- **A model login:** a ChatGPT subscription, or an API key for another provider.
+The browser view (`mypi ui`) shows the same six steps on its Home page and ticks them off as you go.
+`mypi status` says which one is next.
 
-## 2. Install
+## 1. Install
 
 ```sh
 curl -fsSL https://cloud.orqira.dev/install.sh | sh
 ```
 
-The installer checks the download, finds Node 24 and creates `~/.local/bin/mypi`. More options:
-[install](install.md).
+You need Linux x64 with git, and Node 24.22 or newer (`node --version`; `nvm install 24` gets it).
+macOS is experimental. The installer checks the download and creates `~/.local/bin/mypi`. To check
+the install at any time, run `mypi doctor`. More: [install](install.md).
 
-## 3. Check the install
+## 2. Start a session
 
-```sh
-mypi doctor
-```
-
-Each line is ✓ (fine), ✗ (needs fixing, with the fix below it) or ○ (optional). Right after
-installing, "Model login" is ✗; the next step fixes it.
-
-## 4. Connect a model
+In a project folder (a git repository):
 
 ```sh
-cd your-project
 mypi
 ```
 
-The first `mypi` asks once whether to sign in to MyPi Cloud or stay local. Signing in keeps your
-project notes on all your computers and adds a web dashboard; staying local sends nothing. You can
-sign in later with `mypi login`.
+- The first time, MyPi asks whether to sign in to MyPi Cloud or stay local. Staying local sends
+  nothing; you can sign in later (step 4).
+- Then type `/login` and pick **OpenAI → Sign in with ChatGPT**, or another provider. On a machine
+  without a browser, open the link it prints on another computer.
+- Ask something about the project, as you would in Pi. The status line shows
+  `🧠 3 recalled · 1 saved`: notes added to your message, and notes MyPi saved.
 
-It then creates your memory in `~/MyPi/Personal` and opens Pi. Type `/login` and pick
-**OpenAI → Sign in with ChatGPT**; a browser window opens. On a machine without a browser, open the
-link it prints on another computer and paste the address you are sent back to.
+MyPi uses **gpt-6.1-sol** with high thinking unless you pick another model with `/model`. Your login
+is kept in Pi's own folder (`~/.pi/agent`), which plain `pi` uses too.
 
-MyPi then uses **gpt-6.1-sol** with high thinking unless you choose another model with `/model`.
-To use an API key instead, set it in your shell (for example `OPENAI_API_KEY`) before starting
-`mypi`, or choose that provider in `/login`.
+## 3. Learn something
 
-Your login is stored in Pi's own folder (`~/.pi/agent`), which plain `pi` uses too. See
-[Pi packages and settings](packages-and-settings.md).
-
-## 5. Your first chat
-
-Ask something about the project, as you would in Pi. MyPi works in the background:
-
-- The status line shows `🧠 3 recalled · 1 saved`: how many notes were added to your message and
-  how many MyPi saved.
-- A collapsed `Recalled 3: …` line under your message lists the notes used. Expand it to read them.
-- When you start a new session in the same folder, MyPi says where you left off.
-- After a session goes quiet for two minutes, MyPi asks your model what is worth remembering:
-  conventions, decisions, lessons, useful commands. That is one model call per session.
-
-Tell it things directly too: `/remember we deploy with fly, never on Fridays`.
-
-## 6. See and fix what MyPi remembers
-
-- `/memory` shows what was recalled for your last message. Pick a note to correct it ("Wrong"),
-  forget it or pin it.
-- `/forget 2` forgets the second recalled note.
-- In a terminal: `mypi recall "deploy"` searches, `mypi memory list` lists, and
-  `mypi memory undo` takes back the last change.
-
-Everything MyPi changes on its own shows in `mypi memory journal`, and each change can be undone.
-More: [memory](memory.md).
-
-## 7. The browser view
+Tell MyPi something worth keeping, then ask for it back:
 
 ```sh
-mypi ui
+mypi remember "We deploy on Tuesdays"
+mypi recall "deploy"
 ```
 
-It opens in your browser and prints an address you can bookmark; it keeps working while MyPi runs.
+- In a session, `/remember we deploy on Tuesdays` does the same.
+- MyPi also learns by itself: when a session goes quiet for two minutes, it saves conventions,
+  decisions, lessons and useful commands. That is one model call per session.
+- Fix what it learned: `/memory` in a session, `mypi memory list` in a terminal, or **Memories** in
+  `mypi ui`. `mypi memory undo` takes back the last change. More: [memory](memory.md).
 
-- **Home:** a Get started checklist (it ticks off on its own), what changed since your last visit,
-  and a daily summary.
-- **Memories:** your notes by project and topic, with short summaries that cite the notes. Search,
-  correct, pin, forget, merge and rename; **History** undoes any change.
-- **Research:** your runs, live.
-- **Ask MyPi** (`Ctrl K`, the panel on the right): questions about your notes and runs, with
-  charts. It opens pages for you, and changes it makes can be undone. See [assistant](assistant.md).
-- **Help:** these guides.
+## 4. Set up the cloud and invite a teammate
 
-Signed in to MyPi Cloud? Its dashboard, [cloud.orqira.dev/app](https://cloud.orqira.dev/app), shows the repositories that
-sync, their project notes and research results, and your teams, from any browser. Notes about you
-are only on your computer.
-
-To use this computer from the dashboard too, from any browser: `mypi remote on`, then pair the
-browser. `mypi ui` then opens the dashboard. See [remote use](remote.md).
-
-## 8. Your first research run
-
-MyPi can work on a goal while you do something else: agents try changes in private copies of your
-repo and MyPi keeps only the ones that improve a number you care about.
-
-In the browser: **Research → + New research**, pick the repository, then **Talk it through**.
-Describe the goal ("make the test suite faster"). An agent looks at the repo, finds or writes a
-command that prints the number, runs it once, asks you about anything unclear and shows the plan
-as a **Start** card. Press **Start**. The same chat continues with the run's lead, so you can ask
-"what has worked so far?" at any time.
-
-From a terminal, in the repo:
+Sign in to MyPi Cloud. Your project notes then follow you to every computer, and you get a
+dashboard at [cloud.orqira.dev/app](https://cloud.orqira.dev/app):
 
 ```sh
-mypi research setup "make the test suite faster"
+mypi login
 ```
 
-The agent writes the spec with you and starts the run when you agree. Then:
+Make a team, move this project into it, and make an invite link to send. Run the last two in the
+project folder:
 
 ```sh
-mypi research status
+mypi team create "My team"
+mypi team share --team "My team"
+mypi team invite
 ```
 
-When the run ends you get the result on its own git branch and a report that says whether the gain
-is real: MyPi measures the noise first and checks the result again at the end. More:
-[research](research.md).
+- `team share` shows what goes to the team first. Notes about you never leave your computer.
+- Your teammate opens the link, makes an account and runs `mypi login`. With MyPi installed,
+  `mypi team join LINK` does both.
+- The dashboard does the same: **Teams → New team**, then the team's **Invites** tab.
 
-## 9. Alerts on your phone (optional)
+More: [Teams](team.md) and [MyPi Cloud](cloud.md).
 
-Runs ask questions now and then, and finish while you are away. To get alerts on your phone:
+## 5. Connect Claude Code or Codex
 
-1. Install the free [ntfy](https://ntfy.sh) app and subscribe to a topic name that only you know.
-2. In the browser, open **Settings → Notifications**, enter the same topic and press
-   **Send a test**. Or in a terminal: `mypi settings ntfy-topic your-topic`, then `mypi notify test`.
+```sh
+mypi connect
+```
 
-You also get a short daily summary at 8:00 (change it with `mypi settings summary-hour 7`).
+Claude Code and Codex then get your notes with each prompt and MyPi's tools, and MyPi learns from
+their sessions. `mypi connect --dry-run` shows what would change first, and `--remove` takes it out.
+More: [Claude Code and Codex](other-agents.md).
 
-## 10. Working with a team (optional)
+## 6. Try a research run
 
-- **Start a team:** signed in, open Teams in the dashboard and choose "New team" (or run
-  `mypi team create NAME`). In the repository, `mypi team share --team NAME` moves it into the
-  team. Invite people from the team's Invites tab.
-- **Join a team:** open the invite link you were sent and create your account, then run
-  `mypi login` on your computer. With MyPi installed, `mypi team join LINK` does both.
+MyPi can work on a goal while you do something else. Agents try changes in private copies of your
+repository and keep only the ones that improve a number you care about. In the project folder:
 
-Project notes then reach your teammates (never notes about you), and their notes are recalled in
-your sessions with their name. See [Teams](team.md) and [MyPi Cloud](cloud.md).
+```sh
+mypi research setup "make the tests faster"
+```
 
-## 11. Optional extras
+An agent looks at the repository, agrees on a goal and a number with you, and starts the run when
+you say yes. `mypi research status` shows how it goes. In the browser:
+**Research → + New research → Talk it through**.
 
-- **Claude Code or Codex too:** `mypi connect` brings your notes and MyPi's tools into them, and MyPi
-  learns from those sessions. See [Claude Code and Codex](other-agents.md).
+When the run ends you get the result on its own git branch, and a report that says whether the gain
+is real. More: [research](research.md).
+
+## More
+
+- **The browser view:** `mypi ui` opens Home, Memories, Research, Ask MyPi (`Ctrl K`) and these
+  guides. See [assistant](assistant.md).
+- **Alerts on your phone:** install the free [ntfy](https://ntfy.sh) app, then
+  `mypi settings ntfy-topic your-topic` and `mypi notify test`. A short summary comes daily at 8:00.
 - **Search by meaning:** `mypi memory install-search` downloads a small local model (about 90 MB).
-- **Pi packages:** `mypi install npm:some-package` installs a Pi extension, skill or theme. See
+- **Use this computer from any browser:** `mypi remote on`, then pair the browser. See
+  [remote use](remote.md).
+- **Pi packages:** `mypi install npm:some-package` adds a Pi extension, skill or theme. See
   [Pi packages and settings](packages-and-settings.md).
 - **Every command:** `mypi help all`, or [all commands](commands.md).
 

@@ -2,6 +2,7 @@ import { getMeta, setMeta, type Memory } from '@mypi/memory';
 import { UserError, type DaemonEvent, type MemoryItem, type TeamProjectInfo } from '@mypi/shared';
 import { TeamError } from './api.js';
 import { cloudRoutes, moveToTeam, upgradeNotice } from './cloud.js';
+import { progressRoute } from './progress.js';
 import { shareCheck } from './guard.js';
 import { TeamSync } from './sync.js';
 import { teamResearch } from './runs.js';
@@ -253,5 +254,6 @@ export async function teamPlugin(host: TeamHost) {
     return { ok: true };
   });
   cloudRoutes(host, sync);
+  routes.set('/team/progress', progressRoute(sync));
   return sync;
 }

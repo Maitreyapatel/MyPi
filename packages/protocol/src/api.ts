@@ -133,6 +133,35 @@ export interface ActivityRow {
   detail: Record<string, unknown> | null;
   actor: string | null;
 }
+/**
+ * Get started's six steps (0.17.4, `GET/POST /v1/progress`). The same ticks show on the dashboard
+ * and on each computer: a step is done once the server or any of the person's computers saw it.
+ */
+export const PROGRESS_STEPS = [
+  'install',
+  'session',
+  'learn',
+  'cloud',
+  'connect',
+  'research',
+] as const;
+export type ProgressStep = (typeof PROGRESS_STEPS)[number];
+export const isProgressStep = (value: unknown): value is ProgressStep =>
+  typeof value === 'string' && (PROGRESS_STEPS as readonly string[]).includes(value);
+/**
+ * A computer's report (`POST /v1/progress`): the steps it saw done. Steps only ever turn on; the
+ * server decides `install` (a computer signed in) and `cloud` (a teammate) itself. `hidden`: the
+ * person hid Get started there, which hides it everywhere.
+ */
+export interface ProgressReport {
+  done: ProgressStep[];
+  hidden?: boolean;
+}
+/** What the person has done anywhere, and whether they hid Get started. */
+export interface ProgressResponse {
+  done: ProgressStep[];
+  hidden: boolean;
+}
 /** Every failed call answers with this body. */
 export interface ErrorBody {
   error: { message: string; fix?: string };

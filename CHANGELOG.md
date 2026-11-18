@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.17.4
+
+- **Get started in six steps,** each with commands to copy as they are: install, start a session,
+  learn something, set up the cloud and invite a teammate, connect Claude Code or Codex, and try a
+  research run. The same steps show on Home (with Copy buttons), in `mypi status` (the next one),
+  at the end of the installer, and in the Get started guide, which is rewritten around them.
+  Search by meaning, phone alerts and remote use move to a short "Later" line.
+- **The same ticks everywhere:** signed in, each computer tells the server which steps it saw
+  and ticks what you did on any computer or the server saw (a teammate, for instance), so Home
+  here and in the dashboard agree. Hiding Get started in one place hides it in all.
+- Every command block in the guides has a Copy button, here and in the cloud's docs.
+- `mypi login` suggests how to invite a teammate. `mypi status --json` includes `start`.
+- Protocol (additive, `TEAM_API` unchanged): `GET/POST /v1/progress` with `ProgressReport` and
+  `ProgressResponse`, and `PROGRESS_STEPS`. Older servers answer 404; the computer then shows
+  only its own ticks.
+
 ## 0.17.3
 
 - Fixed: `mypi remote` could say "Not signed in" right after the background service started,

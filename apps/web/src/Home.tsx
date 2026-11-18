@@ -3,6 +3,7 @@ import type { GetStarted, HomeRun, HomeView } from '@mypi/shared';
 import { api } from './api.js';
 import { host, remember } from './host.js';
 import { onEvent } from './store.js';
+import { CopyButton, CopyLine } from './ui/Copy.js';
 import { ago, fmt, pct } from './util.js';
 
 const lastVisit = () => Number(remember.get<number>('lastHome')) || Date.now() - 86_400_000;
@@ -51,33 +52,74 @@ function RunCard({ run }: { run: HomeRun }) {
 /** Text with `code` spans. */
 const withCode = (text: string) =>
   text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
-/** Get started: the first steps, ticked off as MyPi sees them done. */
+/** Get started: the six first steps with commands to copy, ticked off as MyPi sees them done. */
 function Checklist({ start, onHide }: { start: GetStarted; onHide: () => void }) {
-  const left = start.steps.filter((s) => !s.done).length;
+  const done = start.steps.filter((s) => s.done).length;
+  const more = (start.more ?? []).filter((m) => !m.done);
   return (
     <section className="card get-started" aria-label="Get started">
       <div className="row spread">
         <h2>Get started</h2>
-        <button className="link small" onClick={onHide}>
-          Hide
-        </button>
+        <span className="small muted">
+          {done} of {start.steps.length} done ·{' '}
+          <button className="link small" onClick={onHide}>
+            Hide
+          </button>
+        </span>
       </div>
-      <p className="muted small">
-        {left} of {start.steps.length} steps left. They tick off on their own.
-      </p>
       <ol>
-        {start.steps.map((s) => (
+        {start.steps.map((s, n) => (
           <li key={s.id} className={s.done ? 'done' : ''}>
-            <span aria-hidden="true">{s.done ? '✓' : '○'}</span> <strong>{s.label}</strong>
-            {!s.done && (
-              <span className="small">
-                {' '}
-                · {withCode(s.how)} {s.href && <a href={s.href}>Open</a>}
-              </span>
-            )}
+            <span className="step-mark" aria-hidden="true">
+              {s.done ? '✓' : n + 1}
+            </span>
+            <div className="step-body">
+              <strong>{s.label}</strong>
+              {s.done && <span className="sr-only"> (done)</span>}
+              {!s.done &&
+                (s.commands ? (
+                  <>
+                    <p className="small muted">
+                      {withCode(s.how)} {s.href && <a href={s.href}>Open</a>}
+                    </p>
+                    {s.commands.map((c) => (
+                      <CopyLine key={c.command} command={c.command} where={c.where} />
+                    ))}
+                  </>
+                ) : (
+                  // A daemon from before 0.17.4 says how in words only.
+                  <span className="small">
+                    {' '}
+                    · {withCode(s.how)} {s.href && <a href={s.href}>Open</a>}
+                  </span>
+                ))}
+            </div>
           </li>
         ))}
       </ol>
+      {more.length > 0 && (
+        <p className="small muted get-more">
+          Later:{' '}
+          {more.map((m, k) => (
+            <span key={m.id}>
+              {k > 0 && ' · '}
+              {m.label}
+              {m.command && (
+                <>
+                  {' '}
+                  <code>{m.command}</code> <CopyButton text={m.command} />
+                </>
+              )}
+              {m.href && (
+                <>
+                  {' '}
+                  <a href={m.href}>Open</a>
+                </>
+              )}
+            </span>
+          ))}
+        </p>
+      )}
     </section>
   );
 }
