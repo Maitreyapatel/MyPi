@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.2
+
+- **New session fits a phone.** A long project folder in the Project choice made the form wider
+  than the screen, cutting off the fields and the note under them. The form now stays as wide as
+  the screen.
+- Includes 0.18.1, which was not published on its own.
+
 ## 0.18.1
 
 Fixes found by the live check of 0.18.0 on MyPi Cloud.
