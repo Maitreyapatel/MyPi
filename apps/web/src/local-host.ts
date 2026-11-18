@@ -53,6 +53,37 @@ export const localHost: WebHost = {
     };
     return () => source.close();
   },
+  feed(topic, args, onEvent, onState) {
+    let source: EventSource | null = null;
+    let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const open = () => {
+      const query = new URLSearchParams({ topic });
+      for (const [key, value] of Object.entries(args()))
+        if (value !== undefined && value !== null && value !== '') query.set(key, String(value));
+      source = new EventSource(`/api/feed?${query}`, { withCredentials: true });
+      source.onopen = () => onState(true);
+      // Closed or failed: subscribe again with what the page has now (a new `since`).
+      source.onerror = () => {
+        onState(false);
+        source?.close();
+        if (!stopped) retry = setTimeout(open, 1000);
+      };
+      source.onmessage = (message) => {
+        try {
+          onEvent(JSON.parse(message.data as string) as Record<string, unknown>);
+        } catch {
+          /* ignore malformed */
+        }
+      };
+    };
+    open();
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      source?.close();
+    };
+  },
   can: () => true,
   canSet: () => true,
   storageKey: (name) => `mypi.${name}`,

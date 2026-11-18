@@ -24,6 +24,9 @@ export function parse(hash: string): PageTarget {
   if (a === 'research' && b)
     return { page: 'run', run: b, ...(c ? { tab: c } : {}), ...(d ? { item: d } : {}) };
   if (a === 'team' && b === 'run' && c) return { page: 'team-run', uid: c };
+  if (a === 'sessions' && b === 'new') return { page: 'new-session' };
+  if (a === 'sessions' && b) return { page: 'session', id: b };
+  if (a === 'sessions') return { page: 'sessions' };
   if (a === 'help') return { page: 'help', ...(b ? { doc: b } : {}), ...(c ? { anchor: c } : {}) };
   if (a === 'research' || a === 'team' || a === 'settings') return { page: a };
   return { page: 'home' };
@@ -55,6 +58,10 @@ export function href(t: PageTarget): string {
       return `#/team/run/${enc(t.uid)}`;
     case 'help':
       return `#/help${t.doc ? `/${t.doc}${t.anchor ? `/${t.anchor}` : ''}` : ''}`;
+    case 'new-session':
+      return '#/sessions/new';
+    case 'session':
+      return `#/sessions/${enc(t.id)}`;
     default:
       return `#/${t.page}`;
   }
@@ -68,5 +75,6 @@ export function section(t: PageTarget): string {
   if (['memories', 'all', 'project', 'note', 'search', 'history'].includes(t.page))
     return 'memories';
   if (['research', 'inbox', 'new', 'setup', 'run'].includes(t.page)) return 'research';
+  if (['sessions', 'new-session', 'session'].includes(t.page)) return 'sessions';
   return t.page === 'team-run' ? 'team' : t.page;
 }

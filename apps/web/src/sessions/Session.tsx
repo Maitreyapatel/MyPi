@@ -1,0 +1,390 @@
+// One Pi session: its transcript (live while it runs), and, where this computer allows it, a way
+// to type into it, stop it, answer what it asks, and approve what it wants to run.
+import { useEffect, useRef, useState } from 'react';
+import { api, ApiError } from '../api.js';
+import { host } from '../host.js';
+import { Markdown } from '../markdown.js';
+import { CopyButton } from '../ui/Copy.js';
+import { toast } from '../ui/Toast.js';
+import { Item, LiveToolCard } from './Item.js';
+import { useSession, type Approval, type Dialog } from './useSession.js';
+
+const STATES: Record<string, string> = {
+  idle: 'idle',
+  thinking: 'thinking',
+  tool: 'running a tool',
+  waiting: 'waiting for you',
+  compacting: 'summarising to save room',
+  failed: 'stopped with an error',
+  starting: 'starting',
+  ended: 'not running',
+};
+const newId = () => crypto.randomUUID();
+async function sha256(text: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function ApprovalBar({
+  session,
+  approval,
+  done,
+}: {
+  session: string;
+  approval: Approval;
+  done: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const decide = async (allow: boolean) => {
+    setBusy(true);
+    try {
+      // The computer checks this browser approves exactly what it shows.
+      await api('sessions/approve', {
+        session,
+        approval: approval.approval,
+        allow,
+        ...(allow ? { hash: await sha256(approval.args) } : {}),
+      });
+      done();
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="s-approval" aria-label="Approval">
+      <p>
+        <strong>Allow</strong> <code>{approval.label}</code>?
+      </p>
+      <pre className="tool-args">{approval.args}</pre>
+      {approval.cut && (
+        <p className="muted small">
+          Too long to review here: allow it at the computer, or block it.
+        </p>
+      )}
+      <div className="row">
+        <button
+          className="primary"
+          disabled={busy || approval.cut || !host().can('sessions/approve')}
+          onClick={() => void decide(true)}
+        >
+          Allow
+        </button>
+        <button disabled={busy} onClick={() => void decide(false)}>
+          Block
+        </button>
+        <span className="muted small">
+          Blocked by itself in {Math.max(1, Math.round((approval.until - Date.now()) / 60_000))} min
+          if nobody answers.
+        </span>
+      </div>
+    </section>
+  );
+}
+function DialogBox({
+  session,
+  dialog,
+  done,
+}: {
+  session: string;
+  dialog: Dialog;
+  done: () => void;
+}) {
+  const [value, setValue] = useState(dialog.prefill ?? '');
+  const reply = async (body: Record<string, unknown>) => {
+    try {
+      await api('sessions/answer', { session, dialog: dialog.dialog, ...body });
+      done();
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  };
+  return (
+    <section className="s-approval" aria-label="The session asks">
+      <p>
+        <strong>{dialog.title || 'The session asks'}</strong>
+      </p>
+      {dialog.message && <p className="s-text">{dialog.message}</p>}
+      {dialog.method === 'select' && (
+        <div className="row">
+          {(dialog.options ?? []).map((option) => (
+            <button key={option} onClick={() => void reply({ value: option })}>
+              {option}
+            </button>
+          ))}
+        </div>
+      )}
+      {dialog.method === 'confirm' && (
+        <div className="row">
+          <button className="primary" onClick={() => void reply({ confirmed: true })}>
+            Yes
+          </button>
+          <button onClick={() => void reply({ confirmed: false })}>No</button>
+        </div>
+      )}
+      {(dialog.method === 'input' || dialog.method === 'editor') && (
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void reply({ value });
+          }}
+        >
+          <textarea
+            className="grow"
+            rows={dialog.method === 'editor' ? 6 : 2}
+            placeholder={dialog.placeholder ?? ''}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+          <button className="primary">Send</button>
+        </form>
+      )}
+      <p>
+        <button className="link small" onClick={() => void reply({ cancelled: true })}>
+          Cancel
+        </button>
+      </p>
+    </section>
+  );
+}
+function Composer({ session, busy }: { session: string; busy: boolean }) {
+  const [text, setText] = useState('');
+  const [asText, setAsText] = useState(false);
+  const [command, setCommand] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const pending = useRef<string | null>(null);
+  const send = async (deliverAs: 'steer' | 'followUp') => {
+    const words = text.trim();
+    if (!words) return;
+    setSending(true);
+    setError('');
+    // One id per message: a retry after a restart is never delivered twice.
+    pending.current ??= newId();
+    const until = Date.now() + 20_000;
+    for (;;)
+      try {
+        const reply = await api<{ disposition: string }>('sessions/send', {
+          session,
+          text: words,
+          deliverAs,
+          clientId: pending.current,
+          ...(asText ? { asText: true } : {}),
+        });
+        pending.current = null;
+        setText('');
+        setAsText(false);
+        setCommand(false);
+        if (reply.disposition === 'queued') toast('Queued: it goes in when the agent is ready.');
+        if (reply.disposition === 'held')
+          toast('Held: it goes in once the session finishes summarising.');
+        break;
+      } catch (e) {
+        const message = (e as ApiError).message;
+        // Restarting (a hand-over): the same message again in a moment.
+        if (/not reachable right now|restarting/i.test(message) && Date.now() < until) {
+          await new Promise((r) => setTimeout(r, 1000));
+          continue;
+        }
+        pending.current = null;
+        if (/terminal command/.test(message)) setCommand(true);
+        setError(message);
+        break;
+      }
+    setSending(false);
+  };
+  if (!host().can('sessions/send'))
+    return (
+      <p className="s-composer muted small">
+        Typing into sessions is off on this computer. Turn it on there:{' '}
+        <code>mypi remote sessions on</code>
+      </p>
+    );
+  return (
+    <form
+      className="s-composer"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send('followUp');
+      }}
+    >
+      <textarea
+        aria-label="Message to the session"
+        rows={2}
+        value={text}
+        placeholder={
+          busy ? 'It is working: send now, or queue for after this turn' : 'Message the session'
+        }
+        onChange={(e) => {
+          setText(e.target.value);
+          pending.current = null;
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void send('followUp');
+        }}
+      />
+      {error && <p className="error-text small">{error}</p>}
+      {command && (
+        <label className="small">
+          <input type="checkbox" checked={asText} onChange={(e) => setAsText(e.target.checked)} />{' '}
+          Send as text (the agent reads it; nothing runs)
+        </label>
+      )}
+      <div className="row">
+        {busy ? (
+          <>
+            <button
+              type="button"
+              disabled={sending || !text.trim()}
+              onClick={() => void send('steer')}
+            >
+              Send now
+            </button>
+            <button className="primary" disabled={sending || !text.trim()}>
+              Queue
+            </button>
+          </>
+        ) : (
+          <button className="primary" disabled={sending || !text.trim()}>
+            Send
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+export function SessionPage({ id }: { id: string }) {
+  const s = useSession(id);
+  const end = useRef<HTMLDivElement>(null);
+  const [follow, setFollow] = useState(true);
+  useEffect(() => {
+    if (follow) end.current?.scrollIntoView({ block: 'end' });
+  }, [s.items, s.text, s.tools, follow]);
+  if (s.error && !s.view)
+    return (
+      <section>
+        <p className="notice error">{s.error}</p>
+        <a href="#/sessions">All sessions</a>
+      </section>
+    );
+  const view = s.view;
+  if (!view) return <p className="muted">Loading…</p>;
+  const busy = view.live && ['thinking', 'tool', 'waiting', 'compacting'].includes(view.state);
+  const act = async (route: string, body: Record<string, unknown> = {}) => {
+    try {
+      await api(route, { session: id, ...body });
+      await s.reload();
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  };
+  return (
+    <section className="session">
+      <p className="muted small">
+        <a href="#/sessions">Sessions</a>
+      </p>
+      <header className="s-head">
+        <h1>{view.title}</h1>
+        <p className="muted small">
+          {view.project?.name ?? view.cwd ?? ''}
+          {' · '}
+          {view.via === 'dashboard'
+            ? 'started from a browser'
+            : view.via === 'terminal'
+              ? 'in a terminal'
+              : 'Pi'}
+          {view.model ? ` · ${view.model}` : ''}
+          {view.startedBy && view.startedBy !== 'the browser on this computer'
+            ? ` · by ${view.startedBy}`
+            : ''}
+        </p>
+        <p className="s-state">
+          <span
+            className={`chip ${view.state === 'waiting' || view.state === 'failed' ? 'warn' : ''}`}
+          >
+            {STATES[view.state] ?? view.state}
+            {view.tool ? `: ${view.tool}` : ''}
+          </span>
+          {view.queued > 0 && <span className="chip">{view.queued} queued</span>}
+          {view.live && !s.connected && host().feed && (
+            <span className="chip warn">reconnecting…</span>
+          )}
+          {view.alsoOpen && <span className="chip warn">open twice: close one</span>}
+        </p>
+        <div className="row s-actions">
+          {view.live && host().can('sessions/notify') && (
+            <label className="small">
+              <input
+                type="checkbox"
+                checked={view.notify}
+                onChange={(e) => void act('sessions/notify', { on: e.target.checked })}
+              />{' '}
+              Notify me
+            </label>
+          )}
+          {view.live && host().can('sessions/approvals') && (
+            <label className="small">
+              <input
+                type="checkbox"
+                checked={view.approvals}
+                onChange={(e) => void act('sessions/approvals', { on: e.target.checked })}
+              />{' '}
+              Ask before commands and file changes
+            </label>
+          )}
+          {busy && host().can('sessions/stop') && (
+            <button onClick={() => void act('sessions/stop')}>Stop</button>
+          )}
+          {view.live && view.via === 'dashboard' && host().can('sessions/end') && (
+            <button onClick={() => void act('sessions/end')}>End</button>
+          )}
+          {!view.live && view.canContinue && host().can('sessions/continue') && (
+            <button className="primary" onClick={() => void act('sessions/continue')}>
+              Continue
+            </button>
+          )}
+        </div>
+        {!view.live && view.ended && <p className="muted small">{view.ended}</p>}
+        {!view.live && view.terminal && (
+          <p className="small s-terminal">
+            In a terminal: <code>{view.terminal}</code> <CopyButton text={view.terminal} />
+          </p>
+        )}
+      </header>
+      <div
+        className="s-transcript"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+        }}
+      >
+        {s.more && (
+          <p>
+            <button className="link small" onClick={() => void s.older()}>
+              Earlier messages
+            </button>
+          </p>
+        )}
+        {s.items.map((item) => (
+          <Item key={`${item.kind}:${item.id}`} item={item} session={id} />
+        ))}
+        {(s.thinking || s.text) && (
+          <div className="s-item s-assistant live">
+            {s.thinking && !s.text && <p className="s-text muted">{s.thinking.slice(-600)}</p>}
+            {s.text && <Markdown text={s.text} />}
+          </div>
+        )}
+        {s.tools.map((tool) => (
+          <LiveToolCard key={tool.id} tool={tool} />
+        ))}
+        <div ref={end} />
+      </div>
+      {s.approval && (
+        <ApprovalBar session={id} approval={s.approval} done={() => s.setApproval(null)} />
+      )}
+      {s.dialog && <DialogBox session={id} dialog={s.dialog} done={() => s.setDialog(null)} />}
+      {view.live && <Composer session={id} busy={busy} />}
+    </section>
+  );
+}

@@ -259,6 +259,25 @@ export function sessionsPlugin(d: DaemonContext) {
       : { items: [], leaf: null, more: false };
     return { view, ...page, items: labelled(id, page.items) };
   });
+  // For Ask MyPi (socket only): what a session is doing, and its last messages as plain text.
+  d.routes.set('/sessions/summary', (b) => {
+    const { id, view } = sessionArg(b);
+    const file = watch.file(id);
+    const last = file ? files.history(file, undefined, 30).items : [];
+    const text = last
+      .map((item) =>
+        item.kind === 'user'
+          ? `Person: ${item.text}`
+          : item.kind === 'assistant'
+            ? `Agent: ${item.text}`
+            : item.kind === 'tool'
+              ? `Tool: ${item.label}${item.error ? ' (failed)' : ''}`
+              : `(${item.text})`,
+      )
+      .join('\n')
+      .slice(-4000);
+    return { view, text };
+  });
   // A tool's whole output, a part at a time (`offset`: from the last part's `next`).
   d.routes.set('/sessions/output', (b) => {
     const { id } = sessionArg(b);

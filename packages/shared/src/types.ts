@@ -207,7 +207,11 @@ export type PageTarget =
   | { page: 'run'; run: string; tab?: string; item?: string }
   | { page: 'setup'; chat: string }
   | { page: 'team-run'; uid: string }
-  | { page: 'help'; doc?: string; anchor?: string };
+  | { page: 'help'; doc?: string; anchor?: string }
+  // 0.18: the Pi coding sessions on this computer.
+  | { page: 'sessions' }
+  | { page: 'new-session' }
+  | { page: 'session'; id: string };
 /** What the owner is looking at when they send a message; the selection is data, never instructions. */
 export type PageContext = PageTarget & { selection?: string };
 /** The assistant brought a page up in the main area (and maybe handed the rail to another chat). */

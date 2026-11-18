@@ -13,6 +13,9 @@ import { NewResearch } from './research/NewResearch.js';
 import { MemoriesPage } from './memories/Memories.js';
 import { TeamPage } from './team/Team.js';
 import { TeamRun } from './team/TeamRun.js';
+import { NewSession } from './sessions/NewSession.js';
+import { SessionPage } from './sessions/Session.js';
+import { SessionsPage } from './sessions/Sessions.js';
 import { Rail } from './chat/Rail.js';
 import { TopBar } from './shell/TopBar.js';
 import { ToastHost } from './ui/Toast.js';
@@ -27,6 +30,7 @@ import './memories/memories.css';
 import './research/research.css';
 import './team/team.css';
 import './chat/chat.css';
+import './sessions/sessions.css';
 import './ui/chart.css';
 
 /** In the cloud, teams and the guides have pages of their own there. */
@@ -69,6 +73,12 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
       return <TeamRun key={route.uid} uid={route.uid} />;
     case 'settings':
       return <SettingsPage status={status} />;
+    case 'sessions':
+      return <SessionsPage />;
+    case 'new-session':
+      return <NewSession />;
+    case 'session':
+      return <SessionPage key={route.id} id={route.id} />;
     case 'help':
       return <HelpPage page={route.doc ?? null} anchor={route.anchor ?? null} />;
   }

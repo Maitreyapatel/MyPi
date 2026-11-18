@@ -17,6 +17,7 @@ const ORDER = [
   'other-agents',
   'cloud',
   'remote',
+  'sessions',
   'team',
   'packages-and-settings',
   'commands',
