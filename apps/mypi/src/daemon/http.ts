@@ -33,19 +33,99 @@ const SECURITY = {
   'referrer-policy': 'no-referrer',
   'cache-control': 'no-store',
 };
-/** Daemon routes the browser may call (everything else, e.g. shutdown, stays socket-only). */
-const EXPOSED = new RegExp(
-  '^/(status|home|home/summary' +
-    '|memory/(list|get|search|edit|forget|pin|restore|feedback|undo|journal|last-recall|episodes|settings|review' +
-    '|map|project|project/change|topic/edit|move|curate|curate/undo)' +
-    '|research/(list|get|snapshot|stop|pause|resume|confirm|report|log|diff|note|note/retire|mode|agents|lead|budget|playbook' +
-    '|agent-stop|transcript|events|questions|answer|repos|specs|parse-spec|launch|plan|hosts/list|hosts/test|hosts/add|hosts/remove)' +
-    '|chat/(list|new|lead|get|send|stop|undo|decide|archive)' +
-    '|team/(status|view|sync|invite|conflict|suggestion|dismiss|runs|run|comment|direction|experts|digest)' +
-    '|memory/(private|share|ok|wrong)' +
-    '|agents/(status|connect)|sources/(preview|backfill)' +
-    '|notify/test)$',
-);
+/**
+ * Daemon routes the browser may call (everything else, e.g. shutdown, stays socket-only). Remote
+ * use classes each of these once (packages/remote/src/ops.ts); a test checks both lists agree.
+ */
+export const EXPOSED_ROUTES = [
+  'status',
+  'home',
+  'home/summary',
+  ...[
+    'list',
+    'get',
+    'search',
+    'edit',
+    'forget',
+    'pin',
+    'restore',
+    'feedback',
+    'undo',
+    'journal',
+    'last-recall',
+    'episodes',
+    'settings',
+    'review',
+    'map',
+    'project',
+    'project/change',
+    'topic/edit',
+    'move',
+    'curate',
+    'curate/undo',
+    'private',
+    'share',
+    'ok',
+    'wrong',
+  ].map((r) => `memory/${r}`),
+  ...[
+    'list',
+    'get',
+    'snapshot',
+    'stop',
+    'pause',
+    'resume',
+    'confirm',
+    'report',
+    'log',
+    'diff',
+    'note',
+    'note/retire',
+    'mode',
+    'agents',
+    'lead',
+    'budget',
+    'playbook',
+    'agent-stop',
+    'transcript',
+    'events',
+    'questions',
+    'answer',
+    'repos',
+    'specs',
+    'parse-spec',
+    'launch',
+    'plan',
+    'hosts/list',
+    'hosts/test',
+    'hosts/add',
+    'hosts/remove',
+  ].map((r) => `research/${r}`),
+  ...['list', 'new', 'lead', 'get', 'send', 'stop', 'undo', 'decide', 'archive'].map(
+    (r) => `chat/${r}`,
+  ),
+  ...[
+    'status',
+    'view',
+    'sync',
+    'invite',
+    'conflict',
+    'suggestion',
+    'dismiss',
+    'runs',
+    'run',
+    'comment',
+    'direction',
+    'experts',
+    'digest',
+  ].map((r) => `team/${r}`),
+  'agents/status',
+  'agents/connect',
+  'sources/preview',
+  'sources/backfill',
+  'notify/test',
+];
+const EXPOSED = new Set(EXPOSED_ROUTES.map((route) => `/${route}`));
 const body = (req: IncomingMessage) => readJson(req);
 const json = (res: ServerResponse, status: number, value: unknown) =>
   sendJson(res, status, value, { 'content-security-policy': SECURITY['content-security-policy'] });
@@ -127,7 +207,7 @@ export function webServer(d: DaemonContext) {
       if (req.method !== 'POST' || !safeEqual(String(req.headers['x-mypi-csrf'] ?? ''), csrf))
         return json(res, 403, { error: { message: 'Missing CSRF token.' } });
       const route = path.slice(4);
-      const handler = EXPOSED.test(route) ? d.routes.get(route) : undefined;
+      const handler = EXPOSED.has(route) ? d.routes.get(route) : undefined;
       if (!handler) return json(res, 404, { error: { message: 'Not found.' } });
       // A page's request is work in progress: a hand-over to a new release waits for it.
       inflight.count++;

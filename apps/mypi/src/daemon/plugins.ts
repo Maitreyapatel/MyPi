@@ -2,11 +2,12 @@
 import { agentRoutes } from './agents.js';
 import { chatPlugin } from './chat.js';
 import { homePlugin } from './home.js';
-import { webServer } from './http.js';
+import { forBrowser, webServer } from './http.js';
 import { registerDaemonPlugin } from './main.js';
 import { memoryMapPlugin } from './memory-map.js';
 import { notifier } from './notify.js';
 import { researchPlugin } from './research.js';
+import { runRoute } from './server.js';
 import { VERSION } from '../version.js';
 
 registerDaemonPlugin((d) => agentRoutes(d));
@@ -18,7 +19,7 @@ registerDaemonPlugin((d) => void homePlugin(d));
 registerDaemonPlugin(async (d) => {
   const { TeamApi, teamPlugin } = await import('@mypi/team');
   TeamApi.client = `mypi/${VERSION}`;
-  await teamPlugin({
+  const sync = await teamPlugin({
     memory: d.memory,
     routes: d.routes,
     state: d.context.dirs.state,
@@ -28,6 +29,28 @@ registerDaemonPlugin(async (d) => {
     addAlive: d.addAlive,
     on: (listener) => void d.events.on(listener),
     lead: d.lead,
+  });
+  // Remote use rides on the team sign-in: the same server, the same account.
+  const { remotePlugin } = await import('@mypi/remote');
+  await remotePlugin({
+    state: d.context.dirs.state,
+    routes: d.routes,
+    memoryName: d.context.name,
+    version: VERSION,
+    run: (path, body) => runRoute(d.routes, path, body, d.log),
+    forBrowser,
+    on: (listener) => d.events.on(listener),
+    emit: (type, data) => d.events.emit(type, data),
+    log: d.log,
+    addAlive: d.addAlive,
+    addBusy: d.addBusy,
+    lead: d.lead,
+    onStop: d.onStop,
+    sync,
+    knownRoots: () => {
+      const known = d.routes.get('/research/roots')?.({}) as { roots: string[] } | undefined;
+      return known?.roots ?? [];
+    },
   });
 });
 registerDaemonPlugin((d) => {

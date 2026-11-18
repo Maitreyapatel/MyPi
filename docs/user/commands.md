@@ -87,6 +87,16 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 | `mypi cloud on`       | Sync this repository to your private workspace<br>`--all` every repository mypi has notes for                                              |
 | `mypi cloud off`      | Stop syncing this repository and delete its copy on the server                                                                             |
 
+## Remote use
+
+| Command                        | What it does                                                                                                                             |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `mypi remote`                  | Use this computer from the dashboard: status, paired browsers, recent use                                                                |
+| `mypi remote on`               | Turn it on for this memory (only ever here, at this computer)<br>`--view` viewing only: nothing can be changed or started from a browser |
+| `mypi remote off`              | Turn it off (paired browsers stay paired)                                                                                                |
+| `mypi remote pair [CODE]`      | Pair this computer's browser (opens it), or the device that shows CODE<br>`--no-browser` print the address instead of opening it         |
+| `mypi remote forget NAME\|all` | Forget a paired browser: it can no longer use this computer                                                                              |
+
 ## Team
 
 | Command                     | What it does                                                                                                                                                                            |

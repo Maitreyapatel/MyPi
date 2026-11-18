@@ -120,6 +120,14 @@ const TABLE = `
   cloud on                      Sync this repository to your private workspace
     --all                       Every repository MyPi has notes for
   cloud off                     Stop syncing this repository and delete its copy on the server
+# Remote use
+* remote                        Use this computer from the dashboard: status, paired browsers, recent use
+  remote on                     Turn it on for this memory (only ever here, at this computer)
+    --view                      Viewing only: nothing can be changed or started from a browser
+  remote off                    Turn it off (paired browsers stay paired)
+  remote pair [CODE]            Pair this computer's browser (opens it), or the device that shows CODE
+    --no-browser                Print the address instead of opening it
+  remote forget NAME|all        Forget a paired browser: it can no longer use this computer
 # Team
 * team join LINK                Join your team with an invite link (opens the browser)
     --no-browser                Create the account on another device and approve this computer with a code

@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { ChatService, chatScopes, pageOf } from '@mypi/assistant';
 import { bwrapAvailable } from '@mypi/research';
 import type { ChatScope } from '@mypi/shared';
@@ -19,6 +19,19 @@ export function chatPlugin(d: DaemonContext) {
   const call = async (route: string, body: Record<string, unknown>) => {
     const handler = ALLOWED.test(route) ? routes.get(route) : undefined;
     if (!handler) throw new UserError(`MyPi cannot do ${route} here.`);
+    // A folder the model names must be a project this memory knows, never one it made up (and
+    // so never one a chat from the dashboard could reach otherwise).
+    for (const name of ['cwd', 'repo']) {
+      const value = body[name];
+      if (typeof value !== 'string') continue;
+      const known = (await routes.get('/research/roots')?.({})) as { roots: string[] } | undefined;
+      const path = resolve(value);
+      if (!(known?.roots ?? []).some((root) => path === root || path.startsWith(root + sep)))
+        throw new UserError(
+          'That folder is not a project MyPi knows.',
+          'Work in the repository with `mypi` once, then ask again.',
+        );
+    }
     return handler(body);
   };
   const service = new ChatService({

@@ -11,6 +11,7 @@
       "@mypi/research": ["packages/research/src/index.ts"],
       "@mypi/assistant": ["packages/assistant/src/index.ts"],
       "@mypi/team": ["packages/team/src/index.ts"],
+      "@mypi/remote": ["packages/remote/src/index.ts"],
       "@mypi/extension": ["packages/extension/src/index.ts"],
       "@mypi/mcp": ["packages/mcp/src/index.ts"],
       "@mypi/mcp/hook": ["packages/mcp/src/hook.ts"]

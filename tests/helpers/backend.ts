@@ -1,7 +1,27 @@
 // The sync server that client tests talk to. In this repository that is the stand-in server; a
 // real server's own test suite runs the same client tests against itself.
-import type { TeamRecord } from '@mypi/protocol';
+import type { LinkView, RemoteResult, SignedCall, TeamRecord } from '@mypi/protocol';
+import type { Feed } from './fake-links.js';
 import { FakeTeamServer } from './fake-team-server.js';
+
+/** A person's browser on the dashboard, for remote use (servers that offer it). */
+export interface BackendBrowser {
+  links(): Promise<LinkView[]>;
+  /** Relay a signed call and wait for its answer. */
+  call(link: string, signed: SignedCall): Promise<RemoteResult>;
+  /** Start a signed feed; events collect as they come. */
+  subscribe(link: string, signed: SignedCall): Promise<Feed>;
+  /** File a code pairing request (the browser shows the code). */
+  request(lookup: string, key: string, label: string, mac: string): Promise<void>;
+  /** Whether the code was typed at a computer yet. */
+  poll(lookup: string): Promise<{
+    paired?: { link: string; computerKey: string; mac: string };
+    waiting?: boolean;
+  } | null>;
+  /** Answer a one-click pairing the computer announced. */
+  answer(lookup: string, key: string, label: string, mac: string): Promise<Record<string, unknown>>;
+  close(): Promise<void>;
+}
 
 export interface Backend {
   base: string;
@@ -19,6 +39,8 @@ export interface Backend {
   joinTeam?(team: string, person: string): Promise<void>;
   /** Mark a project as living in a private workspace (servers that have them). */
   personal?(project: string): void;
+  /** The person's browser on the dashboard (servers that offer remote use). */
+  browser?(person: string): Promise<BackendBrowser>;
   /** Everything the server stores, for assertions. */
   records(): TeamRecord[];
   close(): Promise<void>;
@@ -59,6 +81,17 @@ export async function standInBackend(
     approveSignIn: (person) => void (fake.nextSignIn = person),
     joinTeam: (team, person) => Promise.resolve(fake.joinTeam(team, person)),
     personal: (project) => void Object.assign(fake.projects.get(project) ?? {}, { personal: true }),
+    browser: (person) =>
+      Promise.resolve({
+        links: () => Promise.resolve(fake.links.views(person)),
+        call: (link, signed) => fake.links.call(person, link, signed),
+        subscribe: (link, signed) => Promise.resolve(fake.links.subscribe(person, link, signed)),
+        request: (lookup, key, label, mac) =>
+          Promise.resolve(fake.links.request(person, lookup, key, label, mac)),
+        poll: (lookup) => Promise.resolve(fake.links.poll(person, lookup)),
+        answer: (lookup, key, label, mac) => fake.links.answer(person, lookup, key, label, mac),
+        close: () => Promise.resolve(),
+      }),
     records: () => [...fake.records.values()],
     close: () => fake.close(),
   };

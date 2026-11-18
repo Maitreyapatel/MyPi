@@ -12,6 +12,7 @@ export default defineConfig({
       '@mypi/research': src('./packages/research/src/index.ts'),
       '@mypi/assistant': src('./packages/assistant/src/index.ts'),
       '@mypi/team': src('./packages/team/src/index.ts'),
+      '@mypi/remote': src('./packages/remote/src/index.ts'),
       '@mypi/extension': src('./packages/extension/src/index.ts'),
       '@mypi/mcp/hook': src('./packages/mcp/src/hook.ts'),
       '@mypi/mcp': src('./packages/mcp/src/index.ts'),

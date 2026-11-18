@@ -34,7 +34,7 @@ async function main(argv: string[]) {
   // `mypi <command> --help` explains that command; Pi's own commands answer for themselves.
   const asked = rest.includes('--help') || rest.includes('-h');
   const known = command && asked ? findCommand(args) : null;
-  if (asked && ['memory', 'research', 'team', 'cloud'].includes(command ?? '') && !known)
+  if (asked && ['memory', 'research', 'team', 'cloud', 'remote'].includes(command ?? '') && !known)
     return out(helpText(command));
   if (known && known.spec.group !== 'Pi packages') return out(renderCommand(known.spec, COMMAND));
   // Pi's own command line: packages, settings, MCP, and `mypi pi …` for anything else.
@@ -101,6 +101,10 @@ async function main(argv: string[]) {
     case 'cloud': {
       const { cloudCommand } = await import('./commands/team.js');
       return cloudCommand(contexts, rest);
+    }
+    case 'remote': {
+      const { remoteCommand } = await import('./commands/remote.js');
+      return remoteCommand(contexts, rest);
     }
     case 'research':
       return rest[0] === 'help' ? out(helpText('research')) : researchCommand(contexts, rest);

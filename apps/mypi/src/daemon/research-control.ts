@@ -202,6 +202,8 @@ export function controlRoutes({
     for (const task of store.list(100)) roots.add(task.repo);
     return [...roots].filter((root) => existsSync(join(root, '.git')));
   };
+  // Socket only: the folders a remote call or Ask may name (projects this memory knows).
+  routes.set('/research/roots', () => ({ roots: knownRoots() }));
   const allowedRepo = async (path: string) => {
     let repo: string;
     try {

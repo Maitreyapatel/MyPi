@@ -25,6 +25,7 @@
     "@mypi/memory": "workspace:*",
     "@mypi/assistant": "workspace:*",
     "@mypi/team": "workspace:*",
+    "@mypi/remote": "workspace:*",
     "@mypi/research": "workspace:*",
     "@mypi/shared": "workspace:*",
     "@mypi/web": "workspace:*",

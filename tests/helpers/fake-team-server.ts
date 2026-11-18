@@ -14,6 +14,7 @@ import {
   type PushResult,
   type TeamRecord,
 } from '@mypi/protocol';
+import { FakeLinks } from './fake-links.js';
 
 interface Person {
   id: string;
@@ -56,6 +57,8 @@ const cursors = (text: string) =>
   );
 
 export class FakeTeamServer {
+  /** Remote use: memories linked from computers, and their streams. */
+  links = new FakeLinks();
   people = new Map<string, Person>();
   projects = new Map<string, Project>();
   records = new Map<string, TeamRecord>();
@@ -94,7 +97,10 @@ export class FakeTeamServer {
   constructor(
     readonly name = 'Acme',
     /** `privateWorkspaces`: every account gets one, and a new project lands there. */
-    readonly options: { privateWorkspaces?: boolean | undefined } = {},
+    readonly options: {
+      privateWorkspaces?: boolean | undefined;
+      noRemote?: boolean | undefined;
+    } = {},
   ) {}
 
   async start() {
@@ -409,6 +415,7 @@ export class FakeTeamServer {
         mode: this.options.privateWorkspaces ? 'cloud' : 'team',
         personal: !!this.options.privateWorkspaces,
         ...(this.client ? { client: this.client } : {}),
+        features: this.options.noRemote ? [] : ['remote'],
       });
     if (this.signIn(path, url, body, res)) return;
     const token = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
@@ -419,6 +426,10 @@ export class FakeTeamServer {
     const user = { id: me, name: person.name, email: person.email, admin: false };
     const parts = path.split('/');
     const route = `${method} ${parts[0]}`;
+    const linked = this.options.noRemote
+      ? null
+      : await this.links.handle(me, person.token, method, parts, body, url, res);
+    if (linked) return linked[0] ? answer(linked[0], linked[1]) : undefined;
     if (route === 'GET me')
       return answer(200, {
         user,

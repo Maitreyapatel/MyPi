@@ -3,7 +3,13 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
 
-const ROOTS = ['apps/mypi/src', 'packages/team/src', 'packages/extension/src', 'apps/web/src'];
+const ROOTS = [
+  'apps/mypi/src',
+  'packages/team/src',
+  'packages/remote/src',
+  'packages/extension/src',
+  'apps/web/src',
+];
 const BANNED = [
   /\bbounded\b/i,
   /\bcustody\b/i,
