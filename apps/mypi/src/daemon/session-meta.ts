@@ -18,6 +18,8 @@ export interface SessionMeta {
   created?: number;
   ended?: number;
   reason?: string;
+  /** The Pi process of a terminal session when its channel closed (0.18.1). */
+  pid?: number;
   /** Messages typed from a browser: a hash of each text, who sent it, when. */
   inputs?: { hash: string; from: string; at: number }[];
   /** When it last alerted (done, failed, waiting), to space alerts out. */

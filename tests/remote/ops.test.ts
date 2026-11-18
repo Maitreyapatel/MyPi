@@ -246,6 +246,26 @@ describe('0.18 groundwork', () => {
       JSON.stringify(maskResult('sessions/get', { text: 'TOKEN=abcdefgh1234' })),
     ).not.toContain('abcdefgh1234');
   });
+
+  it('keeps project folders readable, a folder name at a time (0.18.1)', () => {
+    // Masked whole in 0.18.0, so such a project could not be picked in New session.
+    for (const root of [
+      '/Users/bob/Documents/GitHub/my-app-v2',
+      '/home/alice/work/2024/ClientX/api-gateway',
+      '/tmp/claude-1000/-media-ssd1-data-matt-MyPi/0ad89d5d-af26-4eaf-8be1-ac28bef279ce/x/beta',
+    ]) {
+      expect(redactLive(root)).toBe(root);
+      expect(maskResult('sessions/projects', { projects: [{ root }] })).toEqual({
+        projects: [{ root }],
+      });
+      expect(redactLive(`cd '${root}' && mypi --session 019a8f3e-1c2b-7d4e`)).toContain(root);
+    }
+    // A random folder name is still masked, and only it.
+    const random = 'K7gN2pQ9xWv4Lm8RtY3zBc6Hd1Jf5Sa0';
+    expect(redactLive(`/srv/reset/${random}/done`)).toBe('/srv/reset/[REDACTED]/done');
+    // A key with slashes in it, outside a path, is masked whole as before.
+    expect(redactLive(`key ${random}/Ab9+xY2/qq`)).toBe('key [REDACTED]');
+  });
 });
 
 describe('trust', () => {

@@ -59,8 +59,9 @@ started from a browser also shows the command to continue it in a terminal:
 cd 'PROJECT' && mypi --session ID
 ```
 
-A session that was open in a terminal in the last ten minutes cannot be continued from a browser,
-so that two copies never write to it at once.
+A session still open in a terminal cannot be continued from a browser, so that two copies never
+write to it at once. Once you leave it there, you can. A session from MyPi before 0.18 can be
+continued ten minutes after its last change.
 
 ## Ask before commands and file changes
 
