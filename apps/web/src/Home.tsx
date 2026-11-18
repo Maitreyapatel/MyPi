@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { GetStarted, HomeRun, HomeView } from '@mypi/shared';
 import { api } from './api.js';
-import { remember } from './host.js';
+import { host, remember } from './host.js';
 import { onEvent } from './store.js';
 import { ago, fmt, pct } from './util.js';
 
@@ -122,6 +122,8 @@ export function HomePage() {
   if (!view)
     return error ? <p className="notice error">{error}</p> : <p className="muted">Loading…</p>;
   const m = view.memory;
+  // Inside MyPi Cloud the bar above has Ask MyPi, and the cloud's Home has the team's news.
+  const embedded = !!host().embedded;
   return (
     <section className="home">
       {view.start && !view.start.dismissed && view.start.steps.some((s) => !s.done) && (
@@ -134,9 +136,33 @@ export function HomePage() {
           }
         />
       )}
-      <TeamDigest />
+      {view.questions.length > 0 && (
+        <section>
+          <h2>
+            Waiting for you{' '}
+            <a className="small" href="#/research/inbox">
+              open the inbox
+            </a>
+          </h2>
+          <ul className="plain">
+            {view.questions.map((q) => (
+              <li key={q.id}>
+                <strong>{q.name}:</strong> {q.text}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {/* In MyPi Cloud the team's news is on the cloud's own Home. */}
+      {!embedded && <TeamDigest />}
       <h1>Since you were away</h1>
-      <p className="muted small">Changes after {new Date(view.since).toLocaleString()}</p>
+      <p className="muted small">
+        Changes after{' '}
+        {new Date(view.since).toLocaleString(undefined, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        })}
+      </p>
       <div className="summary card">
         {view.summary ? (
           <>
@@ -157,41 +183,26 @@ export function HomePage() {
           Write it now
         </button>
       </div>
-      <form
-        className="quick-ask"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!ask.trim()) return;
-          dispatchEvent(new CustomEvent('mypi:ask', { detail: ask.trim() }));
-          setAsk('');
-        }}
-      >
-        <input
-          type="text"
-          value={ask}
-          placeholder="Ask MyPi about your notes or research…"
-          onChange={(e) => setAsk(e.target.value)}
-        />
-        <button className="primary" disabled={!ask.trim()}>
-          Ask
-        </button>
-      </form>
-      {view.questions.length > 0 && (
-        <section>
-          <h2>
-            Waiting for you{' '}
-            <a className="small" href="#/research/inbox">
-              open the inbox
-            </a>
-          </h2>
-          <ul className="plain">
-            {view.questions.map((q) => (
-              <li key={q.id}>
-                <strong>{q.name}:</strong> {q.text}
-              </li>
-            ))}
-          </ul>
-        </section>
+      {!embedded && (
+        <form
+          className="quick-ask"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!ask.trim()) return;
+            dispatchEvent(new CustomEvent('mypi:ask', { detail: ask.trim() }));
+            setAsk('');
+          }}
+        >
+          <input
+            type="text"
+            value={ask}
+            placeholder="Ask MyPi about your notes or research…"
+            onChange={(e) => setAsk(e.target.value)}
+          />
+          <button className="primary" disabled={!ask.trim()}>
+            Ask
+          </button>
+        </form>
       )}
       <h2>Research</h2>
       {view.runs.length ? (

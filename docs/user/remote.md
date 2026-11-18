@@ -57,8 +57,8 @@ pairing a browser also sends a notification to this computer.
 
 - `mypi remote off` turns it off for this memory. Paired browsers stay paired for next time.
 - `mypi remote forget NAME` (or `all`) forgets a browser: it can no longer use this computer.
-- In the dashboard, Account → "Forget this browser" removes this browser's key.
-- Signing the computer out (Account → "Sign out this computer", or `mypi logout`) ends remote use.
+- In the dashboard, Account → Computers → "Forget this browser" removes this browser's key.
+- Signing the computer out (Account → Computers → "Sign out", or `mypi logout`) ends remote use.
 
 A browser unused for 90 days is forgotten. Safari and in-app browsers may forget a pairing sooner.
 

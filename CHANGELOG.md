@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.2
+
+- **In MyPi Cloud,** a computer's page now sits inside the cloud's sidebar. Its own top bar keeps
+  only Ask MyPi and what is live; its Team and Help pages point to the cloud's Teams and Docs. The
+  Ask panel starts closed there.
+- **Home** shows research questions waiting for you first, then the summary, research and memory.
+  The time "since you were away" is shorter to read.
+
 ## 0.17.1
 
 - Fixed: starting research from the dashboard was refused for a repository whose folder path

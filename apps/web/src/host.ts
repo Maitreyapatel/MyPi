@@ -26,6 +26,11 @@ export interface WebHost {
   storageKey(name: string): string;
   /** The computer's name, when the page is not on it. */
   computer?: string;
+  /**
+   * Shown inside another app's navigation (MyPi Cloud's sidebar): no top bar of its own, and its
+   * Team and Help pages are the other app's (`teams` and `docs` are where they live there).
+   */
+  embedded?: { teams: string; docs: string };
 }
 let current: WebHost | undefined;
 export const setHost = (host: WebHost) => void (current = host);
