@@ -53,6 +53,7 @@ export function TopBar({ route, status }: { route: PageTarget; status: MemorySta
           >
             {link('memories', 'Memories')}
             {link('research', 'Research', questions)}
+            {link('sessions', 'Sessions')}
             {link('team', 'Team')}
             {link('help', 'Help')}
           </nav>

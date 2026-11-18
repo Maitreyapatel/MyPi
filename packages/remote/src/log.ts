@@ -8,6 +8,8 @@ export interface Activity {
   browser: string;
   op: string;
   ok: boolean;
+  /** Which session or run it was about (an id, never its content). */
+  ref?: string;
 }
 const MAX = 1024 * 1024;
 export const logPath = (state: string) => join(state, 'remote.log');

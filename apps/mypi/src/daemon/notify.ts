@@ -32,6 +32,12 @@ function remoteWhat(op: string, name: string) {
     'chat/send': 'asked MyPi something',
     'chat/new': 'started a chat',
     'memory/curate': 'reorganised memories',
+    'sessions/send': 'typed into a Pi session',
+    'sessions/new': 'started a Pi session',
+    'sessions/continue': 'continued a Pi session',
+    'sessions/answer': 'answered a Pi session',
+    'sessions/approvals': 'turned approvals off in a Pi session',
+    'sessions/approve': 'allowed a command in a Pi session',
   };
   return `${what[op] ?? op}${name ? ` (${name})` : ''}.`;
 }
@@ -90,6 +96,24 @@ export function messageFor(event: DaemonEvent, settings: NotifySettings): Messag
       detail: '',
       priority: 'default',
     };
+  // A Pi session the person asked to hear about: finished, failed, or waiting. Never its text.
+  if (event.type === 'sessions.alert') {
+    const where = event.project ? `Your session in ${String(event.project)}` : 'A session';
+    const kind = String(event.kind);
+    return {
+      title: `MyPi · ${kind === 'done' ? 'session finished' : kind === 'failed' ? 'session stopped' : 'a session needs you'}`,
+      body:
+        kind === 'done'
+          ? `${where} finished its turn.`
+          : kind === 'failed'
+            ? `${where} stopped with an error.`
+            : event.waiting === 'approval'
+              ? `${where} asks before running something.`
+              : `${where} asks you something.`,
+      detail: '',
+      priority: kind === 'done' ? 'default' : 'high',
+    };
+  }
   if (event.type === 'remote.paired')
     return {
       title: 'MyPi · a browser was paired',
@@ -182,17 +206,28 @@ export function notifier(d: DaemonContext) {
   d.events.on((event) => {
     if (
       typeof event.seq !== 'number' &&
-      !['mypi.summary', 'team.comment', 'team.digest', 'remote.run', 'remote.paired'].includes(
-        event.type,
-      )
+      ![
+        'mypi.summary',
+        'team.comment',
+        'team.digest',
+        'remote.run',
+        'remote.paired',
+        'sessions.alert',
+      ].includes(event.type)
     )
       return;
     const message = messageFor(event, settings());
     if (!message) return;
-    // At most one alert per run and kind every 30 seconds.
-    const key = `${String(event.task)}:${event.type}`;
-    if (Date.now() - (recent.get(key) ?? 0) < 30_000) return;
+    // At most one alert per run (or session), kind, remote action and browser every 30 seconds:
+    // one browser's actions never hide another's.
+    const key = [event.task, event.session, event.type, event.op, event.browser]
+      .map((part) => (part === undefined ? '' : String(part)))
+      .join(':');
+    // Typing into a session from a browser: once an hour per session and browser is enough.
+    const quiet = event.type === 'remote.run' && event.op === 'sessions/send' ? 3_600_000 : 30_000;
+    if (Date.now() - (recent.get(key) ?? 0) < quiet) return;
     recent.set(key, Date.now());
+    if (recent.size > 1000) recent.delete(recent.keys().next().value!);
     void send(message).catch(() => {});
   });
   d.routes.set('/notify/test', async () => ({

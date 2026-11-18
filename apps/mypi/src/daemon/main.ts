@@ -38,6 +38,7 @@ import {
   ITEM_TYPES,
   UserError,
   writeJsonAtomic,
+  type FeedProvider,
   type ItemKind,
   type ItemType,
   validatePatch,
@@ -48,7 +49,15 @@ import { quietPi } from '../pi.js';
 import { BUILD, COMMAND, VERSION } from '../version.js';
 import { bool, int, optStr, str, strList } from './body.js';
 import { Jobs } from './jobs.js';
-import { draining, Events, inflight, jsonServer, type Handler } from './server.js';
+import {
+  channels,
+  draining,
+  Events,
+  inflight,
+  jsonServer,
+  type Handler,
+  type Upgrade,
+} from './server.js';
 
 export interface DaemonContext {
   context: ResolvedContext;
@@ -75,6 +84,10 @@ export interface DaemonContext {
    * new work and finish what it has. Every hook runs at once; each caps its own wait.
    */
   onStop: (stop: () => Promise<void>) => void;
+  /** Two-way channels by their `Upgrade:` kind (0.18: `mypi-live` from each Pi session). */
+  upgrades: Map<string, Upgrade>;
+  /** Feed topics besides `events` (0.18: `session`), for the local page and paired browsers. */
+  topics: Map<string, FeedProvider>;
 }
 /** Extra route groups (research, web UI) register themselves here. */
 export type DaemonPlugin = (daemon: DaemonContext) => void | Promise<void>;
@@ -446,9 +459,18 @@ export async function runDaemon(
     touch: () => void (lastActivity = Date.now()),
     lead: (start) => (leading ? start() : void leaders.push(start)),
     onStop: (stop) => void stopHooks.push(stop),
+    upgrades: new Map(),
+    topics: new Map(),
   };
   memoryRoutes(d);
-  const server: Server = jsonServer(routes, events, () => (lastActivity = Date.now()), log);
+  const server: Server = jsonServer(
+    routes,
+    events,
+    () => (lastActivity = Date.now()),
+    log,
+    d.upgrades,
+    d.topics,
+  );
   // The socket is ours while its inode is the one we put in place. A successor replaces it.
   let inode = -1;
   const ours = () => {
@@ -481,6 +503,8 @@ export async function runDaemon(
     await closed;
     clearTimeout(cap);
     await stopping;
+    // Then the sessions' channels: each reconnects, to the successor if there is one.
+    for (const channel of [...channels]) channel.close();
     await jobs.stop();
     await memory.embedder?.close?.();
     memory.close();
@@ -621,6 +645,7 @@ export async function runDaemon(
   const idleTimer = setInterval(() => {
     if (
       events.listeners === 0 &&
+      channels.size === 0 &&
       !d.busy() &&
       !jobs.running &&
       !aliveChecks.some((check) => check()) &&

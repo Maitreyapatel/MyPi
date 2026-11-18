@@ -19,6 +19,11 @@ with is paired at once.
 `mypi remote on` also asks whether MyPi should start when you log in, so the computer stays
 reachable. Say yes on a computer you want to use from elsewhere.
 
+It asks one more question: whether paired browsers may also type into your Pi sessions and start
+new ones. That is no unless you say yes, because an agent then runs commands as you. Paired
+browsers can always watch sessions. Change it later with `mypi remote sessions on` or `off`. See
+[sessions](sessions.md).
+
 ## Pair a browser
 
 Each browser is paired once, at the computer. Two ways:
@@ -36,6 +41,10 @@ The dashboard stores project notes and research results, as it always did. Remot
 stays on your computer: notes about you, research details, Ask MyPi, and settings. That is read
 from the computer while you look, passed through MyPi Cloud, and never stored there.
 
+That includes the Pi sessions you watch: what you and the agent wrote, the commands it ran, and
+their output. Output can include any file the agent read. Secrets are masked before they leave
+the computer, as well as it can: a password written as plain words passes.
+
 - Every request is signed by a paired browser and checked at the computer.
 - Secrets are masked in what the computer sends.
 - Settings that decide what leaves the computer, or where alerts go, change only at the computer.
@@ -44,8 +53,9 @@ from the computer while you look, passed through MyPi Cloud, and never stored th
 **What this cannot protect against.** The people who run the server, and Cloudflare, which carries
 its traffic, can read what passes while it passes. Whoever controls the server's pages could also
 act through a paired browser. A team server's operators could do the same. In full mode a paired
-browser can start research runs, and research runs run code on your computer. Use `--view` if
-that is too much, or keep remote use off.
+browser can start research runs, and research runs run code on your computer. With sessions on,
+it can also type into Pi sessions: that is a shell on your computer, for them too. Use `--view`,
+or answer no to sessions, if that is too much, or keep remote use off.
 
 ## See what happened
 

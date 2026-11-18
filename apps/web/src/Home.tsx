@@ -4,6 +4,7 @@ import { api } from './api.js';
 import { host, remember } from './host.js';
 import { onEvent } from './store.js';
 import { CopyButton, CopyLine } from './ui/Copy.js';
+import { useSessions } from './sessions/Sessions.js';
 import { ago, fmt, pct } from './util.js';
 
 const lastVisit = () => Number(remember.get<number>('lastHome')) || Date.now() - 86_400_000;
@@ -120,6 +121,32 @@ function Checklist({ start, onHide }: { start: GetStarted; onHide: () => void })
           ))}
         </p>
       )}
+    </section>
+  );
+}
+/** The Pi sessions running now (those waiting for you first), when there are any. */
+function SessionsNow() {
+  const { list } = useSessions();
+  if (!list?.live.length) return null;
+  return (
+    <section>
+      <h2>
+        Sessions{' '}
+        <a className="small" href="#/sessions">
+          all
+        </a>
+      </h2>
+      <ul className="plain">
+        {list.live.slice(0, 5).map((s) => (
+          <li key={s.id}>
+            <a href={`#/sessions/${encodeURIComponent(s.id)}`}>{s.title}</a>{' '}
+            <span className={s.waiting ? 'warn-text small' : 'muted small'}>
+              {s.project?.name ? `${s.project.name} · ` : ''}
+              {s.waiting ? 'needs you' : s.state === 'idle' ? 'idle' : 'working'}
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -246,6 +273,7 @@ export function HomePage() {
           </button>
         </form>
       )}
+      <SessionsNow />
       <h2>Research</h2>
       {view.runs.length ? (
         <div className="run-cards">

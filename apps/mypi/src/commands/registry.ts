@@ -127,6 +127,10 @@ const TABLE = `
     --view                      Viewing only: nothing can be changed or started from a browser
     --autostart                 Also start MyPi at login without asking (Linux, macOS)
     --no-autostart              Do not set up starting at login
+    --sessions                  Also let paired browsers type into and start Pi sessions, without asking
+    --no-sessions               Watching sessions only, without asking
+  remote sessions [on|off]      Whether paired browsers may type into and start Pi sessions here (agents then run commands as you)
+    --yes                       Do not ask
   remote off                    Turn it off and stop starting at login (paired browsers stay paired)
   remote pair [CODE]            Pair this computer's browser (opens it), or the device that shows CODE
     --no-browser                Print the address instead of opening it
@@ -178,6 +182,11 @@ const TABLE = `
   daemon restart                Restart the background service (waits while it is busy)
     --force                     Restart it even while it is busy
 - daemon run                    Internal: the background service
+- session host                  Internal: runs a Pi session started from a browser
+    --id ID                     The session's id
+    --file FILE                 Continue this session file
+    --model MODEL               The model to use
+    --approvals                 Ask before commands and file changes
 # Inside Pi
 / /memory                       What was recalled for your last message, and fixes
 / /remember TEXT                Save a note now

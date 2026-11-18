@@ -104,6 +104,23 @@ export const EXPOSED_ROUTES = [
   ...['list', 'new', 'lead', 'get', 'send', 'stop', 'undo', 'decide', 'archive'].map(
     (r) => `chat/${r}`,
   ),
+  // 0.18: the Pi coding sessions on this computer.
+  ...[
+    'list',
+    'get',
+    'output',
+    'models',
+    'projects',
+    'send',
+    'stop',
+    'notify',
+    'approvals',
+    'approve',
+    'new',
+    'continue',
+    'end',
+    'answer',
+  ].map((r) => `sessions/${r}`),
   ...[
     'status',
     'view',
@@ -204,6 +221,7 @@ export function webServer(d: DaemonContext) {
         return json(res, 401, { error: { message: 'Session expired. Run mypi ui again.' } });
       d.touch();
       if (req.method === 'GET' && path === '/api/events') return stream(req, res);
+      if (req.method === 'GET' && path === '/api/feed') return feed(req, res);
       if (req.method !== 'POST' || !safeEqual(String(req.headers['x-mypi-csrf'] ?? ''), csrf))
         return json(res, 403, { error: { message: 'Missing CSRF token.' } });
       const route = path.slice(4);
@@ -296,6 +314,49 @@ export function webServer(d: DaemonContext) {
         }
         send(event);
       }
+    }
+  };
+  /**
+   * One feed other than the events (0.18: `?topic=session&session=…&since=…`), as server-sent
+   * events. This page is at the computer, so nothing is masked; it ends with `{type: "ended"}`.
+   */
+  const feed = async (req: IncomingMessage, res: ServerResponse) => {
+    const args: Record<string, unknown> = Object.fromEntries(
+      new URL(req.url ?? '/', 'http://local').searchParams,
+    );
+    const provider = d.topics.get(String(args.topic ?? ''));
+    if (!provider) return json(res, 404, { error: { message: 'No such feed.' } });
+    res.writeHead(200, {
+      ...SECURITY,
+      'content-type': 'text/event-stream',
+      connection: 'keep-alive',
+    });
+    res.write(': connected\n\n');
+    let live = true;
+    const send = (event: Record<string, unknown>) => {
+      if (live) res.write(`data: ${JSON.stringify(event)}\n\n`);
+    };
+    let stop: () => void = () => {};
+    streams++;
+    open.add(res);
+    const keepalive = setInterval(() => res.write(': ping\n\n'), 25_000);
+    req.on('close', () => {
+      live = false;
+      stop();
+      streams--;
+      open.delete(res);
+      clearInterval(keepalive);
+    });
+    try {
+      stop = await provider.start(args, send, (message) => {
+        send({ type: 'ended', message });
+        live = false;
+        res.end();
+      });
+      if (!live) stop();
+    } catch (error) {
+      send({ type: 'ended', message: (error as Error).message });
+      res.end();
     }
   };
   /** Listen once, on the port used last time (or the ui-port setting) when it is free. */

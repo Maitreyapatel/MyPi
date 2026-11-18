@@ -17,6 +17,7 @@ import {
 import { Actions, actionView, type ActionRecord, type Undo } from './actions.js';
 import { applyMemory, memoryTool, type MemoryToolDeps, type TurnEnv } from './tools-memory.js';
 import { applyResearch, researchTool, showTool, type Call } from './tools-research.js';
+import { sessionsTool } from './tools-sessions.js';
 import { describePage, openTool } from './tools-open.js';
 import { readChat, withContext } from './transcript.js';
 import { findScope, mapSummary } from './sources.js';
@@ -199,6 +200,7 @@ export class ChatService {
     const tools = [
       memoryTool(this.deps.memory, env),
       researchTool(this.deps.call, env, setup),
+      sessionsTool(this.deps.call),
       showTool(this.deps.db, env),
       openTool(this.deps.db, this.deps.call, env),
       ...(extra?.tools ?? []),

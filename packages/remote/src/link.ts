@@ -29,6 +29,7 @@ import { readLink, TeamError, type TeamApi, type TeamSync } from '@mypi/team';
 import { Feeds } from './feeds.js';
 import { logActivity } from './log.js';
 import { classOf, fitResult, maskResult, offeredOps, opTime, refusal } from './ops.js';
+import type { FeedProvider } from '@mypi/shared';
 import { addBrowser, readTrust, saveTrust, type Browser, type TrustFile } from './trust.js';
 
 /** What the remote link needs from the background service. */
@@ -54,7 +55,11 @@ export interface RemoteHost {
   sync: TeamSync;
   /** Project folders this memory knows: the only ones a call may name. */
   knownRoots: () => string[];
+  /** Feed topics besides `events` (0.18: `session`). */
+  topics?: Map<string, FeedProvider>;
 }
+/** Calls that may carry a large text (a research spec and its files); others are small. */
+const LARGE = /^research\/(launch|parse-spec|specs)$/;
 export type LinkState =
   | 'off'
   | 'signed-out'
@@ -136,8 +141,22 @@ export class RemoteLink {
         used: b.used,
       })),
       autostart: trust?.autostart ?? false,
+      sessions: trust?.sessions === true,
       error: this.lastError,
     };
+  }
+  /** Whether paired browsers may type into and start Pi sessions here (only ever set here). */
+  get sessions() {
+    return this.current()?.sessions === true;
+  }
+  /** The person's yes or no, at this computer, to typing into sessions from paired browsers. */
+  async setSessions(on: boolean) {
+    const trust = this.current();
+    if (!trust) throw new UserError('Sign in first.', 'Run `mypi login`.');
+    trust.sessions = on;
+    await saveTrust(this.host.state, trust);
+    // The browsers learn what they are offered now (the dashboard hides typing when it is off).
+    if (this.state === 'online') await this.register().catch(() => {});
   }
   /** Change the mode (only ever here, at the computer). */
   async setMode(mode: RemoteMode) {
@@ -269,7 +288,7 @@ export class RemoteLink {
       proof: await this.sign(registerProofText(challenge)),
       memory: this.host.memoryName,
       version: this.host.version,
-      ops: offeredOps(trust.mode),
+      ops: offeredOps(trust.mode, trust.sessions === true),
       mode: trust.mode,
     });
     if (trust.link !== reply.link) {
@@ -367,6 +386,8 @@ export class RemoteLink {
     }
     if (envelope.link !== trust.link)
       return fault('That call was for another memory.', 'BAD_REQUEST');
+    if (text.length > REMOTE_LIMITS.envelope && !LARGE.test(envelope.op))
+      return fault('That call is too large.', 'TOO_LARGE');
     // Made for an earlier daemon process, or too long ago: refused before anything runs.
     if (envelope.nonce !== this.nonce || Math.abs(Date.now() - envelope.at) > REMOTE_TIMES.callAge)
       return fault('This computer restarted since. Try again.', 'STALE');
@@ -401,11 +422,25 @@ export class RemoteLink {
     return done;
   }
   private async execute(envelope: Envelope, browser: Browser): Promise<RemoteResult> {
-    const { op, args } = envelope;
-    const no = refusal(op, args, this.trust!.mode, this.host.knownRoots);
+    const { op } = envelope;
+    // Who sent it, as this computer knows the browser (never what the page says): for the
+    // terminal's "From the dashboard (Chrome on Android)" and the session's history.
+    const args = op.startsWith('sessions/')
+      ? { ...envelope.args, _remote: { browser: browser.label, id: browser.id } }
+      : envelope.args;
+    const no = refusal(op, args, this.trust!.mode, this.host.knownRoots, {
+      sessions: this.trust!.sessions === true,
+    });
     this.used(browser);
+    const ref = typeof args.session === 'string' ? { ref: args.session } : {};
     if (no) {
-      logActivity(this.host.state, { at: Date.now(), browser: browser.label, op, ok: false });
+      logActivity(this.host.state, {
+        at: Date.now(),
+        browser: browser.label,
+        op,
+        ok: false,
+        ...ref,
+      });
       return fault(no, 'FORBIDDEN');
     }
     if (classOf(op, args) === 'run')
@@ -413,6 +448,7 @@ export class RemoteLink {
         browser: browser.label,
         op,
         name: String(args.name ?? args.task ?? ''),
+        ...(typeof args.session === 'string' ? { session: args.session } : {}),
       });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<{ status: number; value: unknown }>((resolve) => {
@@ -429,7 +465,7 @@ export class RemoteLink {
     const reply = await Promise.race([this.host.run(`/${op}`, args), late]);
     clearTimeout(timer);
     const ok = reply.status === 200;
-    logActivity(this.host.state, { at: Date.now(), browser: browser.label, op, ok });
+    logActivity(this.host.state, { at: Date.now(), browser: browser.label, op, ok, ...ref });
     if (!ok) {
       const error = (reply.value as { error?: { message?: string; code?: string; fix?: string } })
         .error;
@@ -460,7 +496,29 @@ export class RemoteLink {
       until: Date.now() + REMOTE_TIMES.callAge,
     });
     this.used(browser);
+    // A feed is a read like any other: the same mode and folder checks, and the log.
+    const topic = envelope.args.topic === undefined ? 'events' : String(envelope.args.topic);
+    const no = refusal(`feed/${topic}`, envelope.args, this.trust!.mode, this.host.knownRoots, {
+      sessions: this.trust!.sessions === true,
+    });
+    this.watched(browser, topic, envelope.args.session, !no);
+    if (no) return this.post('events', { batches: [{ sub, ended: no }] });
     await this.feeds.start(sub, envelope.args);
+  }
+  private logged = new Map<string, number>();
+  /** Log watching once per 10 minutes per browser and feed (a page subscribes again often). */
+  private watched(browser: Browser, topic: string, session: unknown, ok: boolean) {
+    const key = `${browser.id}:${topic}:${typeof session === 'string' ? session : ''}`;
+    if (ok && Date.now() - (this.logged.get(key) ?? 0) < 600_000) return;
+    this.logged.set(key, Date.now());
+    if (this.logged.size > 500) this.logged.delete(this.logged.keys().next().value!);
+    logActivity(this.host.state, {
+      at: Date.now(),
+      browser: browser.label,
+      op: `feed/${topic}`,
+      ok,
+      ...(typeof session === 'string' ? { ref: session } : {}),
+    });
   }
   /** Note a browser was used (saved at most once a minute). */
   private used(browser: Browser) {

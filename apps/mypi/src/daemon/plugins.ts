@@ -8,6 +8,7 @@ import { memoryMapPlugin } from './memory-map.js';
 import { notifier } from './notify.js';
 import { researchPlugin } from './research.js';
 import { runRoute } from './server.js';
+import { sessionsPlugin } from './sessions.js';
 import { VERSION } from '../version.js';
 
 registerDaemonPlugin((d) => agentRoutes(d));
@@ -16,6 +17,7 @@ registerDaemonPlugin((d) => notifier(d));
 registerDaemonPlugin((d) => memoryMapPlugin(d));
 registerDaemonPlugin((d) => void chatPlugin(d));
 registerDaemonPlugin((d) => void homePlugin(d));
+registerDaemonPlugin((d) => void sessionsPlugin(d));
 registerDaemonPlugin(async (d) => {
   const { TeamApi, teamPlugin } = await import('@mypi/team');
   TeamApi.client = `mypi/${VERSION}`;
@@ -47,6 +49,7 @@ registerDaemonPlugin(async (d) => {
     lead: d.lead,
     onStop: d.onStop,
     sync,
+    topics: d.topics,
     knownRoots: () => {
       const known = d.routes.get('/research/roots')?.({}) as { roots: string[] } | undefined;
       return known?.roots ?? [];

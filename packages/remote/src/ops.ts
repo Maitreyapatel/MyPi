@@ -2,7 +2,8 @@
 // local page can call is listed once: `read`, `change` (notes, settings), `run` (starts work or
 // tells agents what to do: notified and logged), or `never` (things only for the person at this
 // computer). `view` mode allows `read`; `full` allows all but `never`.
-import { resolve, sep } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import {
   findSecret,
   STANDING_POLICIES,
@@ -11,7 +12,7 @@ import {
   type OpClass,
   type RemoteMode,
 } from '@mypi/shared';
-import { maskStrings } from './mask.js';
+import { maskLive, maskStrings } from './mask.js';
 
 /** Every route the local page may call, and its class (a function when the body decides). */
 export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => OpClass)> = {
@@ -75,6 +76,26 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'research/hosts/add': 'never',
   'research/hosts/remove': 'never',
   'chat/list': 'read',
+  // 0.18: the Pi coding sessions on this computer (watching is reading).
+  'sessions/list': 'read',
+  'sessions/get': 'read',
+  'sessions/output': 'read',
+  'sessions/models': 'read',
+  'sessions/projects': 'read',
+  // Starting or continuing a session sets an agent to work in a project folder.
+  'sessions/new': 'run',
+  'sessions/continue': 'run',
+  // Ending one (started from a browser) stops it; answering its dialog tells it what to do.
+  'sessions/end': 'change',
+  'sessions/answer': 'run',
+  // Typing into a session tells its agent what to do; Stop and alerts protect, so they change.
+  'sessions/send': 'run',
+  'sessions/stop': 'change',
+  'sessions/notify': 'change',
+  // Turning approvals on protects; off lets the agent act without asking.
+  'sessions/approvals': (args) => (args.on === true ? 'change' : 'run'),
+  // Allowing a command lets it run; blocking it protects.
+  'sessions/approve': (args) => (args.allow === true ? 'run' : 'change'),
   'chat/new': 'run', // a setup chat copies the repository
   'chat/lead': 'run',
   'chat/get': 'read',
@@ -111,21 +132,55 @@ const EDITABLE = new Set(['research/specs', 'research/get', 'research/parse-spec
 /** How long a call may run here before it answers (the model can take a while). */
 export const opTime = (op: string) =>
   op === 'memory/curate' || op === 'chat/send' ? 600_000 : 60_000;
-
+/**
+ * Ops that type into a Pi session or start one (0.18). They also need the computer's own yes to
+ * sessions (`mypi remote sessions on`), since an agent then runs commands as the person.
+ */
+export function needsSessions(op: string, args: Record<string, unknown>): boolean {
+  if (['sessions/send', 'sessions/new', 'sessions/continue', 'sessions/answer'].includes(op))
+    return true;
+  // Turning approvals off, and allowing a command, also let an agent act without asking.
+  if (op === 'sessions/approvals') return args.on !== true;
+  if (op === 'sessions/approve') return args.allow === true;
+  return false;
+}
 export const classOf = (op: string, args: Record<string, unknown>): OpClass | null => {
+  // A feed (`feed/events`, `feed/session`): reading, as the page would with a call.
+  if (/^feed\/[a-z][a-z-]{0,30}$/.test(op)) return 'read';
   const rule = OPS[op];
   return rule === undefined ? null : typeof rule === 'function' ? rule(args) : rule;
 };
 /** What a browser may do in a mode: the ops it is offered (sent to the server for the dashboard). */
-export function offeredOps(mode: RemoteMode): string[] {
+export function offeredOps(mode: RemoteMode, sessions = false): string[] {
   if (mode === 'off') return [];
   return Object.keys(OPS).filter((op) => {
     const rule = OPS[op]!;
     const cls = typeof rule === 'function' ? rule({}) : rule;
     if (cls === 'never') return false;
+    if (!sessions && needsSessions(op, {})) return false;
     // An op whose class depends on its body is offered when its plain form is.
     return mode === 'full' || cls === 'read';
   });
+}
+/**
+ * A path with its links resolved, so `project/link -> /etc` cannot pass as inside a project. A
+ * path that does not exist yet keeps its missing end on the resolved folder above it.
+ */
+export function realPath(path: string): string {
+  let rest = '';
+  let here = resolve(path);
+  while (!existsSync(here)) {
+    const up = dirname(here);
+    if (up === here) return resolve(path);
+    rest = rest ? join(basename(here), rest) : basename(here);
+    here = up;
+  }
+  try {
+    const real = realpathSync(here);
+    return rest ? join(real, rest) : real;
+  } catch {
+    return resolve(path);
+  }
 }
 /**
  * Whether this call may run here, as a refusal in words (null: it may). Checks the mode, the
@@ -136,12 +191,15 @@ export function refusal(
   args: Record<string, unknown>,
   mode: RemoteMode,
   knownRoots: () => string[],
+  options: { sessions?: boolean } = {},
 ): string | null {
   const cls = classOf(op, args);
   if (!cls) return 'This computer does not offer that here.';
   if (cls === 'never') return 'Only the person at this computer can do that.';
   if (mode === 'off') return 'Remote use is off on this computer.';
   if (mode === 'view' && cls !== 'read') return 'This computer allows viewing only.';
+  if (needsSessions(op, args) && !options.sessions)
+    return 'Typing into sessions is off on this computer. Turn it on there: mypi remote sessions on';
   if (op === 'memory/settings' && args.patch && typeof args.patch === 'object') {
     // Checked on the stored names, so a command-line name cannot slip past.
     let clean: Record<string, unknown>;
@@ -155,11 +213,13 @@ export function refusal(
     );
     if (policy) return 'That setting can only be changed at this computer.';
   }
-  const roots = PATHS.some((name) => typeof args[name] === 'string') ? knownRoots() : [];
+  const roots = PATHS.some((name) => typeof args[name] === 'string')
+    ? knownRoots().map(realPath)
+    : [];
   for (const name of PATHS) {
     const value = args[name];
     if (typeof value !== 'string') continue;
-    const path = resolve(value);
+    const path = realPath(value);
     if (!roots.some((root) => path === root || path.startsWith(root + sep)))
       return 'That folder is not a project this memory knows.';
   }
@@ -183,12 +243,14 @@ export function maskResult(op: string, value: unknown): unknown {
     return settings;
   }
   if (EDITABLE.has(op)) return value;
+  // A coding session's text: the stronger mask (tool output can hold any file's contents).
+  if (op.startsWith('sessions/')) return maskLive(value);
   return maskStrings(value);
 }
 /** Trim a reply that would not fit the relay (long diffs, transcripts), saying so. */
 export function fitResult(value: unknown, max: number): unknown {
-  const text = JSON.stringify(value ?? null);
-  if (text.length <= max) return value;
+  // Bytes, as the relay counts them (a reply in a script with wide letters is larger than its length).
+  if (Buffer.byteLength(JSON.stringify(value ?? null)) <= max) return value;
   throw new UserError(
     'That is too large to show remotely.',
     'Open it at the computer, or ask for less (a shorter range).',

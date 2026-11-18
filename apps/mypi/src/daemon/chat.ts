@@ -11,7 +11,7 @@ type ChatSettings = { chatModel?: string; researchModel?: string; chatDailyTurns
 const SCOPES: ChatScope[] = ['global', 'run', 'setup'];
 /** The only routes the assistant's tools may call (reads, steering, and proposals the owner applied). */
 const ALLOWED =
-  /^\/(home|research\/(specs|list|get|snapshot|report|note|note\/retire|plan|mode|agents|pause|resume|budget|stop|remove|start|launch)|team\/(runs|experts|digest))$/;
+  /^\/(home|research\/(specs|list|get|snapshot|report|note|note\/retire|plan|mode|agents|pause|resume|budget|stop|remove|start|launch)|team\/(runs|experts|digest)|sessions\/(list|summary))$/;
 /** Chats with the assistant: routes for the browser, sessions kept in the daemon. */
 export function chatPlugin(d: DaemonContext) {
   const { memory, routes, events } = d;

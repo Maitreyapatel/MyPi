@@ -1,7 +1,18 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
-import { UserError, errorMessage, type DaemonEvent } from '@mypi/shared';
+import {
+  lineChannel,
+  UserError,
+  errorMessage,
+  type Channel,
+  type DaemonEvent,
+  type FeedProvider,
+} from '@mypi/shared';
 
 export type Handler = (body: Record<string, unknown>) => unknown | Promise<unknown>;
+/** Takes a two-way channel opened with `Upgrade: <kind>` (0.18: `mypi-live`, `mypi-host`). */
+export type Upgrade = (channel: Channel) => void;
+/** Events about sessions and chats carry their text: never on the stream every Pi process reads. */
+const PRIVATE = ['chat.', 'sessions.'];
 const MAX_BODY = 4 * 1024 * 1024;
 
 /** Fan-out of daemon events to NDJSON subscribers (the extension, the web UI). */
@@ -13,8 +24,9 @@ export class Events {
   emit(type: string, data: Record<string, unknown> = {}) {
     const event: DaemonEvent = { type, at: Date.now(), ...data };
     const line = `${JSON.stringify(event)}\n`;
-    // Chat streams are for the browser only; Pi's extension does not need them.
-    if (!type.startsWith('chat.')) for (const res of this.subscribers) res.write(line);
+    // Chats and sessions are for the browser only; every Pi process reads the shared stream.
+    if (!PRIVATE.some((prefix) => type.startsWith(prefix)))
+      for (const res of this.subscribers) res.write(line);
     for (const listener of this.local) listener(event);
   }
   private local = new Set<(event: DaemonEvent) => void>();
@@ -87,13 +99,15 @@ export function routeFailure(
   const status =
     code === 'NOT_FOUND'
       ? 404
-      : code === 'TOO_LARGE'
-        ? 413
-        : code === 'CONFLICT'
-          ? 409
-          : user
-            ? 400
-            : 500;
+      : code === 'RETRY'
+        ? 503
+        : code === 'TOO_LARGE'
+          ? 413
+          : code === 'CONFLICT'
+            ? 409
+            : user
+              ? 400
+              : 500;
   return {
     status,
     value: {
@@ -130,18 +144,55 @@ export async function runRoute(
     inflight.count--;
   }
 }
+/**
+ * `GET /feed?topic=…` on the socket: one feed (0.18: `session`) as JSON lines, as paired browsers
+ * and the local page get it. It ends with `{type: "ended"}` when the feed ends.
+ */
+async function feed(req: IncomingMessage, res: ServerResponse, topics: Map<string, FeedProvider>) {
+  const args: Record<string, unknown> = Object.fromEntries(
+    new URL(req.url ?? '/', 'http://socket').searchParams,
+  );
+  const provider = topics.get(String(args.topic ?? ''));
+  if (!provider) return send(res, 404, { error: { message: 'No such feed.', code: 'NOT_FOUND' } });
+  res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
+  let open = true;
+  const write = (event: Record<string, unknown>) => {
+    if (open) res.write(`${JSON.stringify(event)}\n`);
+  };
+  let stop: () => void = () => {};
+  res.on('close', () => {
+    open = false;
+    stop();
+  });
+  try {
+    stop = await provider.start(args, write, (message) => {
+      write({ type: 'ended', message });
+      open = false;
+      res.end();
+    });
+    if (!open) stop();
+  } catch (error) {
+    write({ type: 'ended', message: errorMessage(error) });
+    res.end();
+  }
+}
+/** Channels open now (closed after the drain when the daemon stops). */
+export const channels = new Set<Channel>();
 /** JSON-over-HTTP router for the daemon's unix socket. */
 export function jsonServer(
   routes: Map<string, Handler>,
   events: Events,
   onRequest: () => void,
   log: (line: string) => void,
+  upgrades: Map<string, Upgrade> = new Map(),
+  topics: Map<string, FeedProvider> = new Map(),
 ): Server {
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     if (draining.on) res.setHeader('connection', 'close');
     onRequest();
     const path = (req.url ?? '/').split('?')[0]!;
     if (req.method === 'GET' && path === '/events') return events.attach(res);
+    if (req.method === 'GET' && path === '/feed') return feed(req, res, topics);
     const handler = routes.get(path);
     if (!handler)
       return send(res, 404, { error: { message: `Unknown route ${path}.`, code: 'NOT_FOUND' } });
@@ -158,4 +209,26 @@ export function jsonServer(
       send(res, reply.status, reply.value);
     }
   });
+  server.on('upgrade', (req, socket, head) => {
+    const kind = String(req.headers.upgrade ?? '').toLowerCase();
+    const take = upgrades.get(kind);
+    // Stopping: the client tries again and reaches the successor.
+    if (!take || draining.on) {
+      socket.end(
+        `HTTP/1.1 ${take ? '503 Service Unavailable' : '404 Not Found'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+      );
+      return;
+    }
+    onRequest();
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: ${kind}\r\nConnection: Upgrade\r\n\r\n`,
+    );
+    const channel = lineChannel(socket, head, (bytes) =>
+      log(`${kind}: dropped a line of ${bytes} bytes (over the limit)`),
+    );
+    channels.add(channel);
+    channel.onClose(() => channels.delete(channel));
+    take(channel);
+  });
+  return server;
 }

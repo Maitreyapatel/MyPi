@@ -18,7 +18,8 @@ nor a stolen cookie should be enough to act on someone's computer.
    Only the computer changes the mode (`mypi remote on`, `off`, or the question at `mypi login`).
 2. **Live, never stored.** What only the computer has is read from it while someone looks,
    passed through the server, and never stored or logged there. The server keeps only which
-   memories are linked, and records pairings and runs started remotely, never their content.
+   memories are linked, and records links and pairings, never what passes through. (Until 0.18
+   this said it also recorded runs started remotely; it never did. The computer's own log does.)
 3. **Each memory has its own key** (P-256, in `remote.json`). It registers its link and opens its
    stream only with a signature over a fresh challenge from the server. A device token alone
    cannot pose as a memory, read the calls sent to it, or answer them.

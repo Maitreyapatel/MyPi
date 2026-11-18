@@ -27,6 +27,17 @@ export interface WebHost {
   /** The computer's name, when the page is not on it. */
   computer?: string;
   /**
+   * One feed other than the events (0.18: `session`). `args` is read again on every
+   * (re)subscription, so the page resumes from what it has. Missing on older cloud pages: the
+   * page then reads the session again every few seconds instead.
+   */
+  feed?(
+    topic: string,
+    args: () => Record<string, unknown>,
+    onEvent: (event: Record<string, unknown>) => void,
+    onState: (connected: boolean) => void,
+  ): () => void;
+  /**
    * Shown inside another app's navigation (MyPi Cloud's sidebar): no top bar of its own, and its
    * Team and Help pages are the other app's (`teams` and `docs` are where they live there).
    */

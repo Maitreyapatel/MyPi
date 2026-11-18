@@ -115,6 +115,12 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
 - **Research runs are teams.** A detached coordinator per run, the database as the bus,
   compare-and-swap integration, a lead with short wakes, autonomy as a policy table, commands on
   SSH hosts.
+- **Sessions from anywhere (ADR 0003).** The extension keeps a channel to the service
+  (`packages/extension/src/live.ts`, `apps/mypi/src/daemon/live.ts`): state always, live detail
+  while watched. History is read from the session file (`daemon/session-files.ts`); the feed
+  topic `session` (`daemon/watch.ts`) sends the rest. Typed text reaches Pi through
+  `sendUserMessage` in the extension. Sessions started from a browser run under a session host
+  (`apps/mypi/src/session-host.ts`, Pi in RPC mode) that the leading service starts and watches.
 - **Subscription-friendly model calls.** One `contextLlm()` uses the context's Pi login via
   `ModelRuntime.completeSimple`, omitting `maxTokens` for subscription routes. Budgets are calls per
   day, experiments and time, not provider-side caps.

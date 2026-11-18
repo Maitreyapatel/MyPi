@@ -14,6 +14,7 @@ import {
 import { registerMemoryTools } from './tools.js';
 import { registerRecallRenderer, statusText, type StatusState } from './ui.js';
 import { registerResearch } from './research.js';
+import { registerLive } from './live.js';
 
 /** MyPi's Pi extension: visible recall, citations, memory tools and commands, research status. */
 export default function mypi(pi: ExtensionAPI) {
@@ -46,6 +47,8 @@ export default function mypi(pi: ExtensionAPI) {
     });
     return;
   }
+  // 0.18: this session's live channel, so the Sessions page lists and shows it.
+  registerLive(pi, process.env.MYPI_SOCKET);
   registerMemoryTools(
     pi,
     daemon,

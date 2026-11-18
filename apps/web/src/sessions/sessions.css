@@ -1,0 +1,139 @@
+/* Sessions: the list, one session's transcript with its composer (phone first). */
+.s-list {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 0 1.2rem;
+  padding: 0;
+  list-style: none;
+}
+.s-row a {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--board-line);
+  border-radius: var(--radius);
+  background: var(--board-2);
+  color: inherit;
+  text-decoration: none;
+}
+.s-row a:hover {
+  border-color: var(--board-line-strong);
+}
+.s-row-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-height: calc(100vh - var(--top-h) - 2rem);
+}
+.s-head h1 {
+  margin-bottom: 0.2rem;
+  font-size: 1.4rem;
+  overflow-wrap: anywhere;
+}
+.s-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.3rem 0;
+}
+.s-actions {
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+.s-terminal code {
+  overflow-wrap: anywhere;
+}
+.s-transcript {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-height: 0;
+  /* Room above the composer, so the last line is never under it. */
+  padding-bottom: 1.5rem;
+}
+.s-item {
+  max-width: 52rem;
+  padding: 0.5rem 0.8rem;
+  border-radius: var(--radius);
+}
+.s-user {
+  align-self: flex-end;
+  max-width: min(52rem, 90%);
+  background: var(--board-3);
+}
+.s-assistant.live {
+  border: 1px dashed var(--board-line-strong);
+}
+.s-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.s-marker {
+  align-self: center;
+  margin: 0.3rem 0;
+}
+.s-tool {
+  max-width: 52rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--board-line);
+  border-radius: var(--radius);
+  background: var(--board-2);
+}
+.s-tool summary {
+  overflow: hidden;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.s-tool.error {
+  border-color: rgb(255 122 107 / 0.5);
+}
+.tool-args,
+.tool-output {
+  max-height: 20rem;
+  overflow: auto;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.s-approval {
+  position: sticky;
+  bottom: 5.5rem;
+  z-index: 5;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--yellow);
+  border-radius: var(--radius);
+  background: var(--board-2);
+}
+.s-composer {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.6rem 0 0.4rem;
+  background: var(--board);
+}
+.s-composer textarea {
+  width: 100%;
+  resize: vertical;
+}
+.new-session .stack {
+  display: grid;
+  gap: 0.8rem;
+  max-width: 40rem;
+}
+.new-session label {
+  display: grid;
+  gap: 0.3rem;
+}
+.new-session label.small {
+  display: block;
+}
