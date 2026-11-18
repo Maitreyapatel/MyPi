@@ -67,8 +67,8 @@ export async function status(contexts: Contexts, args: string[]) {
   );
   const home = await call<HomeView>(context, '/home', {}).catch(() => null);
   const agents = await agentLines(context);
-  const next = home?.start?.steps.find((s) => !s.done && !s.label.includes('optional'));
-  emit(flags, { memory, research, next: next ?? null }, () => {
+  const next = home?.start?.steps.find((s) => !s.done);
+  emit(flags, { memory, research, next: next ?? null, start: home?.start ?? null }, () => {
     const notes = memory.items.active + memory.items.pinned;
     const lines = [
       `MyPi ${VERSION} · context "${context.name}" · ${context.vault}`,
@@ -85,7 +85,11 @@ export async function status(contexts: Contexts, args: string[]) {
         : 'Last recall: none yet.',
     ];
     for (const a of agents) lines.push(`${a.text}.`);
-    if (next) lines.push('', `Next: ${next.label.toLowerCase()}. ${next.how}`);
+    if (next) {
+      lines.push('', `Next: ${next.label.toLowerCase()}. ${next.how}`);
+      for (const c of next.commands ?? [])
+        lines.push(`  ${c.command}${c.where ? `   # ${c.where}` : ''}`);
+    }
     if (research.tasks.length) {
       lines.push('', 'Research:');
       for (const t of research.tasks.slice(0, 8))

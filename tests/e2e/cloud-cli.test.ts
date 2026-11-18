@@ -48,7 +48,8 @@ describe('mypi login and mypi cloud', () => {
     expect(out).toContain('Never stored on the server');
     // Then what to do next, and where the dashboard is. This server lists no guides, so no link.
     expect(out).toContain('Next:\n  1. Work in a repository with `mypi`.');
-    expect(out).toContain(`  2. The dashboard: ${server.base}/app`);
+    expect(out).toContain('  2. Invite a teammate: `mypi team create "My team"`');
+    expect(out).toContain(`  3. The dashboard: ${server.base}/app`);
     expect(out).not.toContain('/docs');
     // The server is one this MyPi can talk to, and nothing synced yet.
     expect(server.fake.seen.some((r) => r.path === 'info')).toBe(true);

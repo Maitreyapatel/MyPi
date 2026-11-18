@@ -15,6 +15,7 @@ export * from './team.js';
 export * from './remote.js';
 export * from './cloud.js';
 export * from './projects.js';
+export * from './quickstart.js';
 export * from './jsonl.js';
 export * from './agents.js';
 export * from './contexts.js';

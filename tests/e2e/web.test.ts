@@ -273,7 +273,7 @@ test('launch from the browser, replay missed events, steer, and send a test noti
   expect(home.status).toBe(200);
   expect(home.body).toMatchObject({ questions: [], memory: { forgot: 0 } });
   expect((home.body.start as { steps: { id: string }[] }).steps.map((x) => x.id)).toContain(
-    'login',
+    'session',
   );
   // One folder, one project: two folders named app get told apart, merge, and split again.
   for (const parent of ['x', 'y']) {

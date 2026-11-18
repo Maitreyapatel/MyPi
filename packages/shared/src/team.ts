@@ -29,6 +29,11 @@ export {
   type TeamUser,
   type TeamWorkspace,
   type TokenResponse,
+  isProgressStep,
+  PROGRESS_STEPS,
+  type ProgressReport,
+  type ProgressResponse,
+  type ProgressStep,
 } from '@mypi/protocol';
 /** The local project id for a normalized git remote (the same rule as projectIdentity). */
 export const localProjectId = (remote: string) => `git:${sha256(remote).slice(0, 16)}`;

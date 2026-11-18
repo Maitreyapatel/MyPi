@@ -312,7 +312,18 @@ export interface HomeRun {
 /** The Get started steps on Home (they tick off on their own). */
 export interface GetStarted {
   dismissed: boolean;
-  steps: { id: string; done: boolean; label: string; how: string; href?: string }[];
+  /** Since 0.17.4: the six steps of quickstart(), with commands to copy (older: no commands). */
+  steps: {
+    id: string;
+    done: boolean;
+    label: string;
+    how: string;
+    href?: string;
+    commands?: { command: string; where?: string }[];
+    doc?: string;
+  }[];
+  /** Worth doing later, not part of the six steps. */
+  more?: { id: string; done: boolean; label: string; command?: string; href?: string }[];
 }
 export interface HomeView {
   summary: { text: string; at: number } | null;

@@ -149,4 +149,15 @@ esac
 case "$platform" in
   darwin-*) echo "Note: MyPi on macOS is experimental. Research runs there without a sandbox." ;;
 esac
-echo "Next: $command_name doctor, then $command_name and type /login."
+# The first steps, as in Get started (docs/user/get-started.md and packages/shared/src/quickstart.ts):
+# each line can be copied as it is (a shell skips what follows #).
+cat <<EOF
+
+Next steps (copy a line, or run $command_name doctor to check the install):
+  $command_name                                          # start a session in a project folder, then type /login
+  $command_name remember "We deploy on Tuesdays"         # learn something, then: $command_name recall "deploy"
+  $command_name login                                    # MyPi Cloud: your notes everywhere, teams and invites
+  $command_name connect                                  # Claude Code and Codex
+  $command_name research setup "make the tests faster"   # a research run, in a project folder
+Guide: https://cloud.orqira.dev/docs/get-started
+EOF

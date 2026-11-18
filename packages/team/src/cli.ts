@@ -124,6 +124,11 @@ async function nextSteps(cli: Cli, server: string, known?: InfoResponse | null) 
       : shared
         ? `Work in a shared repository with \`${cli.command}\`.`
         : `In a repository, run \`${cli.command} team share\` to share its notes with the team.`,
+    ...(personal
+      ? [
+          `Invite a teammate: \`${cli.command} team create "My team"\`, then in the repository \`${cli.command} team share --team "My team"\` and \`${cli.command} team invite\`.`,
+        ]
+      : []),
     `The dashboard: ${server}/app`,
     ...(info?.features?.includes('docs') ? [`How MyPi works: ${server}/docs`] : []),
   ];
