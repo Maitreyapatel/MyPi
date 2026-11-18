@@ -75,6 +75,8 @@ export class RemoteLink {
   state: LinkState = 'off';
   lastError: string | null = null;
   private trust: TrustFile | null = null;
+  /** The team link read from disk by load(), before sync has started. */
+  private read: { server: string; user: { id: string } } | null = null;
   private session = '';
   private abort: AbortController | undefined;
   private running = false;
@@ -104,12 +106,13 @@ export class RemoteLink {
   /** Who this memory is signed in as, read from its team link when sync has not started yet. */
   async load() {
     if (this.host.sync.link) return this.current();
-    const link = await readLink(this.host.state).catch(() => null);
-    return link ? this.current(link) : null;
+    // Kept, so status() and mode agree with this answer until sync has the link itself.
+    this.read = await readLink(this.host.state).catch(() => null);
+    return this.current();
   }
   /** The trust file for the account this memory is signed in with (null: not signed in). */
   current(
-    link: { server: string; user: { id: string } } | null = this.host.sync.link,
+    link: { server: string; user: { id: string } } | null = this.host.sync.link ?? this.read,
   ): TrustFile | null {
     if (!link) return null;
     if (!this.trust || this.trust.server !== link.server || this.trust.user !== link.user.id)
