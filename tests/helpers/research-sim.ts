@@ -68,6 +68,8 @@ export interface SimResult {
   cost: number;
   notes: string[];
   calibrationRuns: number;
+  /** Where the final noise estimate came from (baseline, pooled or tasks). */
+  noiseSource: string | null;
 }
 
 const METRIC = `const fs = require('fs'); const path = require('path');
@@ -259,6 +261,7 @@ export async function runScenario(s: Scenario, seed: number): Promise<SimResult>
       cost: final.cost ?? 0,
       notes: experiments.map((e) => `#${e.n} ${e.hypothesis}: ${e.status} ${e.note ?? ''}`.trim()),
       calibrationRuns: final.calibration?.runs.length ?? 0,
+      noiseSource: final.noise?.source ?? null,
     };
     db.close();
     return result;

@@ -31,7 +31,7 @@ import { incumbentOf, integrate, measureCandidate } from './integrate.js';
 import type { Noise } from './policy.js';
 import { pastExperimentsTool } from './history.js';
 import { Measurements } from './measurements.js';
-import { itemTable, metricNotes } from './per-item.js';
+import { itemChanges, itemTable, metricNotes } from './per-item.js';
 import { experimentPrompt } from './prompt.js';
 
 export { experimentPrompt, fmt } from './prompt.js';
@@ -297,6 +297,19 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
         note: recheckNote,
       } = await measureCandidate(ctx, sandbox, { experiment: n }, () => incumbentOf(ctx, base));
       await writeFile(join(ctx.dir, `exp-${n}.metric.log`), m.output, { mode: 0o600 });
+      // What changed task by task (names only for the owner unless the spec shares them).
+      const perTask =
+        spec.metric.items && m.ok
+          ? itemChanges(
+              new Measurements(ctx.board.db).list(ctx.id),
+              n,
+              base,
+              spec.metric.direction,
+              spec.metric.showItems === 'agents',
+              history.find((e) => e.status === 'kept' && e.commit === base)?.n ?? null,
+            )
+          : null;
+      const withTasks = (note: string | null) => [note, perTask].filter(Boolean).join('; ') || null;
       if (m.unavailable) {
         outcome.infraError = true;
         await discard('cancelled', m.error);
@@ -310,7 +323,7 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
             : null;
         const hold = review && store.get(ctx.id)!.autonomy === 'ask';
         if (review) ctx.emit('research.flag', { n, reason: review, held: Boolean(hold) });
-        if (!verdict.keep) await discard('discarded', recheckNote);
+        if (!verdict.keep) await discard('discarded', withTasks(recheckNote));
         else if (check) await discard('discarded', check);
         else if (hold) {
           const patch = await diff(lane.path, base).catch(() => '');
@@ -326,12 +339,13 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
               metric: merged.metric,
               runs: merged.runs,
               delta: merged.delta,
-              note:
+              note: withTasks(
                 spec.kind === 'build' && merged.passed
                   ? 'acceptance passes'
                   : review
                     ? `flagged by the reviewer: ${review}`
                     : null,
+              ),
             });
             ctx.emit('research.kept', {
               n,

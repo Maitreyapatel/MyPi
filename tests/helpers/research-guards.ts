@@ -10,6 +10,10 @@ export function guard(expect: ExpectStatic, r: SimResult) {
   // A harmful change is never kept, and a gain is never confirmed when there is none.
   expect(r.harmKept, why).toBe(0);
   if (r.verdict === 'confirmed') expect(r.trueGain, why).toBeGreaterThan(0);
+  // A fix for a task nothing else solves is named in its experiment's note when measured.
+  const fix = r.notes.find((n) => / fix-unsolved: (kept|discarded)/.test(n));
+  if (fix && r.scenario.startsWith('tasks'))
+    expect(fix, why).toContain('no earlier version reached it');
   // A clean metric keeps every planted win and confirms the result.
   if (r.scenario === 'clean') {
     expect(r.wins, why).toBe(r.winsPlanted);

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { NoiseView } from '@mypi/shared';
 import type { MetricRun } from './metric.js';
+import { itemNoise } from './per-item.js';
 import { pooledNoise } from './rigor.js';
 
 /** Why a metric run happened. */
@@ -88,14 +89,11 @@ export class Measurements {
   }
 }
 
-/** Per-task results in a fixed order, to compare runs. */
-const itemKey = (items: Record<string, number> | null) =>
-  items ? JSON.stringify(Object.entries(items).sort(([a], [b]) => (a < b ? -1 : 1))) : null;
 /**
  * Noise from every version measured more than once: runs are grouped by commit, or by experiment
  * for a change that was never committed. The keep rule never uses less than the calibration said.
- * Zero noise is trusted only when it is clear: 5 identical baseline runs, or 3 whose per-task
- * results are identical too (equal totals alone happen often on pass/fail benchmarks).
+ * Zero noise is trusted only after five identical observations (4 degrees of freedom), per-task
+ * results included: three identical runs happen by chance on pass/fail benchmarks.
  */
 export function noiseFrom(rows: MeasureRow[], calibrationSd: number, calibrationDf = 0): NoiseView {
   const groups = new Map<string, number[]>();
@@ -106,18 +104,19 @@ export function noiseFrom(rows: MeasureRow[], calibrationSd: number, calibration
   }
   const pooled = pooledNoise([...groups.values()]);
   const fromRun = pooled.df > 0 && pooled.sd > calibrationSd;
-  const used = fromRun ? pooled.sd : calibrationSd;
-  const cal = rows.filter((r) => r.kind === 'calibration' && r.value !== null);
-  const sameItems =
-    cal.length > 0 &&
-    cal[0]!.items !== null &&
-    cal.every((r) => itemKey(r.items) === itemKey(cal[0]!.items));
+  const total = fromRun ? pooled.sd : calibrationSd;
+  const totalDf = Math.max(calibrationDf, pooled.df);
+  // Task by task says more about the noise (more degrees of freedom), but only the larger of the
+  // two estimates is safe when tasks can vary together.
+  const tasks = itemNoise(rows);
+  const byTasks = tasks !== null && tasks.sd > total;
+  const used = byTasks ? tasks.sd : total;
   return {
     ...pooled,
     calibrationSd,
     used,
-    usedDf: Math.max(calibrationDf, pooled.df),
-    source: fromRun ? 'pooled' : 'baseline',
-    exact: used === 0 && (cal.length >= 5 || (cal.length >= 3 && sameItems)),
+    usedDf: byTasks ? tasks.df : totalDf,
+    source: byTasks ? 'tasks' : fromRun ? 'pooled' : 'baseline',
+    exact: used === 0 && totalDf >= 4 && (tasks === null || tasks.sd === 0),
   };
 }

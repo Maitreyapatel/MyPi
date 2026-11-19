@@ -60,7 +60,7 @@ test('a lucky keep is measured again, and the next real win is kept against the 
   }
 }, 60_000);
 
-test('equal totals with changing per-task results are not taken as "no noise"', () => {
+test('zero noise is trusted only after five identical runs, per-task results included', () => {
   const row = (id: number, items: Record<string, number> | null, value = 12): MeasureRow => ({
     id,
     task: 't',
@@ -76,21 +76,11 @@ test('equal totals with changing per-task results are not taken as "no noise"', 
   });
   const shifting = [row(1, { a: 2, b: 0 }), row(2, { a: 0, b: 2 }), row(3, { a: 1, b: 1 })];
   expect(noiseFrom(shifting, 0, 2)).toMatchObject({ used: 0, exact: false });
-  const same = [1, 2, 3].map((i) => row(i, { a: 2, b: 0 }));
-  expect(noiseFrom(same, 0, 2).exact).toBe(true);
-  // Without per-task results, five identical runs are needed.
-  expect(
-    noiseFrom(
-      [1, 2, 3].map((i) => row(i, null)),
-      0,
-      2,
-    ).exact,
-  ).toBe(false);
-  expect(
-    noiseFrom(
-      [1, 2, 3, 4, 5].map((i) => row(i, null)),
-      0,
-      4,
-    ).exact,
-  ).toBe(true);
+  // Three identical runs, per-task results included, still happen by chance: five are needed.
+  const same = (n: number) => Array.from({ length: n }, (_, i) => row(i, { a: 2, b: 0 }, 2));
+  expect(noiseFrom(same(3), 0, 2).exact).toBe(false);
+  expect(noiseFrom(same(5), 0, 4).exact).toBe(true);
+  const plain = Array.from({ length: 5 }, (_, i) => row(i, null));
+  expect(noiseFrom(plain.slice(0, 3), 0, 2).exact).toBe(false);
+  expect(noiseFrom(plain, 0, 4).exact).toBe(true);
 });

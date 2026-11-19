@@ -54,6 +54,15 @@ test('research bench, layer 0: how often the first decision keeps a do-nothing c
       cells.push(simulatePolicy(model, calibration, 2, 5_000));
     }
   await saveBench('policy', cells as never);
-  // Sanity only here; the targets for 0.21 are asserted once the rule changes.
-  for (const c of cells) expect(c.kept).toBeGreaterThanOrEqual(0);
+  for (const c of cells) {
+    const what = `${c.model}, ${c.calibration} baseline runs, effect ${c.effect}`;
+    if (c.effect === 0) {
+      // A change that does nothing is kept at most about 1 time in 20, whatever the noise.
+      expect(c.kept, what).toBeLessThanOrEqual(0.055);
+      // And it costs little: most are dropped after one run.
+      expect(c.runsPerChange, what).toBeLessThanOrEqual(1.3);
+    } else if (c.calibration === 3 && c.model !== 'shock')
+      // A real win of 2 noise widths is kept at least 2 times in 5 with 3 baseline runs.
+      expect(c.kept, what).toBeGreaterThanOrEqual(0.4);
+  }
 }, 60_000);
