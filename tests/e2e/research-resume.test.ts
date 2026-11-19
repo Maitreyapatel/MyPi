@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { mkdir, readdir } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
@@ -126,4 +126,46 @@ test('a killed coordinator is restarted; the interrupted attempt is cancelled an
   const log = await mypi(env, repo, 'research', 'log', 'speed');
   expect(log).toContain('note to the team');
   expect(contexts).toHaveLength(1);
+}, 120_000);
+
+test('a run that failed in setup restarts with the edited spec when resumed', async () => {
+  const path = join(repo, '.mypi', 'research', 'early.md');
+  const spec = (setup: string) =>
+    SPEC.replace('experiments: 3', 'experiments: 1') +
+    (setup ? `\n# Setup\ncommand: ${setup}\n` : '');
+  await writeFile(
+    path,
+    spec(`node -e "console.error('git remote origin found'); process.exit(1)"`),
+  );
+  await mypi(env, repo, 'research', 'run', 'early', '--worktree-only');
+  const snap = async () =>
+    JSON.parse(await mypi(env, repo, 'research', 'status', 'early', '--json')) as Snapshot & {
+      task: { error: string | null };
+    };
+  let detail = await snap();
+  for (let i = 0; i < 100 && detail.task.state !== 'failed'; i++) {
+    await sleep(200);
+    detail = await snap();
+  }
+  expect(detail.task.state).toBe('failed');
+  expect(detail.task.error).toContain("Setup failed in the run's copy");
+  expect(detail.experiments).toHaveLength(0);
+  // The owner removes the setup step and resumes: the run starts over on the edited spec.
+  await writeFile(path, spec(''));
+  await mypi(env, repo, 'research', 'resume', 'early');
+  detail = await snap();
+  for (let i = 0; i < 200 && !['done', 'failed'].includes(detail.task.state); i++) {
+    await sleep(300);
+    detail = await snap();
+  }
+  expect(detail.task.state).toBe('done');
+  expect(detail.experiments).toHaveLength(1);
+  const db = new DatabaseSync(join(env.HOME, 'MyPi', 'Personal', 'mypi.sqlite'), {
+    readOnly: true,
+  });
+  const row = db.prepare('SELECT spec FROM tasks WHERE id = ?').get(detail.task.id) as {
+    spec: string;
+  };
+  db.close();
+  expect(JSON.parse(row.spec).setup).toBeNull();
 }, 120_000);

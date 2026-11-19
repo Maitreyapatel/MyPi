@@ -198,6 +198,7 @@ const COLUMNS: Record<string, string> = {
   confirmation: 'confirmation',
   review: 'review',
   spec: 'spec',
+  specHash: 'spec_hash',
   digestState: 'digest_state',
   confirmRequest: 'confirm_request',
   host: 'host',

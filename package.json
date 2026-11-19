@@ -1,6 +1,6 @@
 {
   "name": "mypi",
-  "version": "0.20.3",
+  "version": "0.21.0",
   "private": true,
   "license": "MIT",
   "packageManager": "pnpm@10.34.7",
@@ -16,6 +16,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:repo": "node --test tests/repository/*.test.mjs",
+    "bench:research": "node scripts/research-bench.mjs",
     "docs:check": "node scripts/check-docs.mjs",
     "check:style": "node scripts/check-style.mjs",
     "check": "pnpm build && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm test:repo && pnpm docs:check && pnpm check:style",

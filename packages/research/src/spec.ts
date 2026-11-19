@@ -55,6 +55,8 @@ export interface Spec {
     metricSlots: number;
     /** Measure a win on one run of a noisy metric once more before keeping it (default on). */
     recheck?: boolean;
+    /** Most runs one change may get when it looks promising (default 3; 0.21). */
+    maxRuns?: number;
   };
   ideas: string;
 }
@@ -88,6 +90,7 @@ const SECTIONS: Record<string, string[]> = {
     'max agents',
     'metric slots',
     'recheck',
+    'max runs',
   ],
   ideas: [],
 };
@@ -101,10 +104,14 @@ export function parseDuration(value: string, line: number): number {
     n * (unit === 'ms' ? 1 : unit === 's' ? 1000 : unit === 'h' ? 3_600_000 : 60_000),
   );
 }
+/**
+ * A comma-separated list. Markdown escapes count as the plain character: a formatter such as
+ * Prettier writes `src/**` as `src/\*\*` in a .md file.
+ */
 const list = (value: string) =>
   value
     .split(',')
-    .map((v) => v.trim())
+    .map((v) => v.trim().replace(/\\([*_[\]#])/g, '$1'))
     .filter(Boolean);
 /** Turn a repo-relative glob (`**`, `*`, `?`) into a matcher. */
 export function globMatcher(globs: string[]): (path: string) => boolean {
@@ -324,6 +331,7 @@ export function parseSpec(text: string, path = 'research.md'): Spec {
       maxAgents: budget.has('max agents') ? Math.min(16, count('max agents', 1)) : null,
       metricSlots: Math.min(16, count('metric slots', 1)),
       ...(/^(off|no|false)$/i.test(budget.get('recheck')?.value ?? 'on') ? { recheck: false } : {}),
+      ...(budget.has('max runs') ? { maxRuns: Math.min(10, count('max runs', 3)) } : {}),
     },
     ideas: [prose('ideas'), kind === 'explore' ? prose('questions') : '']
       .filter(Boolean)
@@ -388,9 +396,11 @@ Hints for the agent: what to try, what not to touch.
 const FINISH = {
   pi: `5. Write the spec to \`.mypi/research/NAME.md\` (helper files under \`.mypi/research/NAME/\`).
    Show it with the baseline value and ask whether to start. When the owner says yes, call the
-   \`research_run\` tool with the NAME. Do not start without their go-ahead.`,
+   \`research_run\` tool with the NAME. Do not start without their go-ahead. \`research_run\` first
+   checks the spec in a fresh copy, the way the run will; fix what it reports and call it again.`,
   chat: `5. Call \`propose_spec\` with a short NAME, the spec text and any helper files. The owner sees
-   it as a Start card with MyPi's review notes. Fix problems it reports and propose again, and
+   it as a Start card with MyPi's review notes. Before that, MyPi checks the spec in a fresh copy
+   (setup, one metric run, the check). Fix problems it reports and propose again, and
    change it when the owner asks. The current directory is a scratch copy of the repo: nothing you
    change here is kept except attached files. Start runs in Auto mode, with a lead when the spec has
    more than one agent; the owner changes mode, agents and the lead on the run page later. When the

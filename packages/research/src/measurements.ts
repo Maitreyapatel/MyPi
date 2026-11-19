@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { NoiseView } from '@mypi/shared';
 import type { MetricRun } from './metric.js';
+import { itemNoise } from './per-item.js';
 import { pooledNoise } from './rigor.js';
 
 /** Why a metric run happened. */
@@ -47,8 +48,8 @@ export class Measurements {
     where: MeasureWhere,
     run: MetricRun,
     extra: { items?: Record<string, number> | null; notes?: string | null } = {},
-  ) {
-    this.db
+  ): number {
+    const result = this.db
       .prepare(
         `INSERT INTO measurements(task, at, kind, commit_sha, experiment, value, ms, error, items, notes)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -65,6 +66,11 @@ export class Measurements {
         extra.items ? JSON.stringify(extra.items) : null,
         extra.notes ?? null,
       );
+    return Number(result.lastInsertRowid);
+  }
+  /** Forget a run's measurements (a run restarted from scratch after an early failure). */
+  clear(task: string) {
+    this.db.prepare('DELETE FROM measurements WHERE task = ?').run(task);
   }
   list(task: string): MeasureRow[] {
     return (
@@ -86,8 +92,10 @@ export class Measurements {
 /**
  * Noise from every version measured more than once: runs are grouped by commit, or by experiment
  * for a change that was never committed. The keep rule never uses less than the calibration said.
+ * Zero noise is trusted only after five identical observations (4 degrees of freedom), per-task
+ * results included: three identical runs happen by chance on pass/fail benchmarks.
  */
-export function noiseFrom(rows: MeasureRow[], calibrationSd: number): NoiseView {
+export function noiseFrom(rows: MeasureRow[], calibrationSd: number, calibrationDf = 0): NoiseView {
   const groups = new Map<string, number[]>();
   for (const r of rows) {
     if (r.value === null) continue;
@@ -95,9 +103,20 @@ export function noiseFrom(rows: MeasureRow[], calibrationSd: number): NoiseView 
     groups.set(key, [...(groups.get(key) ?? []), r.value]);
   }
   const pooled = pooledNoise([...groups.values()]);
+  const fromRun = pooled.df > 0 && pooled.sd > calibrationSd;
+  const total = fromRun ? pooled.sd : calibrationSd;
+  const totalDf = Math.max(calibrationDf, pooled.df);
+  // Task by task says more about the noise (more degrees of freedom), but only the larger of the
+  // two estimates is safe when tasks can vary together.
+  const tasks = itemNoise(rows);
+  const byTasks = tasks !== null && tasks.sd > total;
+  const used = byTasks ? tasks.sd : total;
   return {
     ...pooled,
     calibrationSd,
-    used: Math.max(calibrationSd, pooled.df > 0 ? pooled.sd : 0),
+    used,
+    usedDf: byTasks ? tasks.df : totalDf,
+    source: byTasks ? 'tasks' : fromRun ? 'pooled' : 'baseline',
+    exact: used === 0 && totalDf >= 4 && (tasks === null || tasks.sd === 0),
   };
 }

@@ -54,49 +54,98 @@ export function tCritical(df: number): number {
   for (const [d, t] of T) if (d <= df) value = t;
   return value;
 }
-/** One-sided 95% minimum detectable difference between two means of r runs each. */
-export const mde = (noise: number, r: number) => 1.645 * noise * Math.sqrt(2 / r);
-/** The smallest gain that beats noise for these run counts (used by the keep rule). */
-export const noiseFloor = (noise: number, rBest: number, rCand: number) =>
-  1.645 * noise * Math.sqrt(1 / Math.max(1, rBest) + 1 / Math.max(1, rCand));
-export type Calibration = CalibrationView;
-/** How many baseline runs to spend on calibration: about 10% of the time budget, 2 to 5 runs. */
-export const calibrationRuns = (hours: number, runMs: number) =>
-  Math.max(2, Math.min(5, Math.floor((0.1 * hours * 3_600_000) / Math.max(1, runMs))));
+const T_ONE: [number, number][] = [
+  [1, 6.314],
+  [2, 2.92],
+  [3, 2.353],
+  [4, 2.132],
+  [5, 2.015],
+  [6, 1.943],
+  [7, 1.895],
+  [8, 1.86],
+  [9, 1.833],
+  [10, 1.812],
+  [12, 1.782],
+  [15, 1.753],
+  [20, 1.725],
+  [30, 1.697],
+  [60, 1.671],
+  [Infinity, 1.645],
+];
 /**
- * From baseline runs, pick the fewest repeats that can detect the minimum improvement (or 1% of the
- * baseline when none is set). If even 5 repeats cannot, raise the threshold and say so.
+ * One-sided 95% t value for a noise estimate with `df` degrees of freedom. A noise level measured
+ * from a few runs is uncertain: with 2 baseline runs (df 1) the bar is 6.3 noise widths, not 1.6.
+ * Between table rows the smaller df (the more cautious value) is used.
+ */
+export function tOne(df: number): number {
+  let value = T_ONE[0]![1];
+  for (const [d, t] of T_ONE) if (d <= df) value = t;
+  return value;
+}
+/** The one-sided z value that gives 80% power (for "the smallest gain found 4 times in 5"). */
+const Z80 = 0.842;
+/** One-sided 95% minimum detectable difference between two means of r runs each. */
+export const mde = (noise: number, r: number, df = Infinity) => tOne(df) * noise * Math.sqrt(2 / r);
+/** The smallest gain that beats noise for these run counts (used by the keep rule). */
+export const noiseFloor = (noise: number, rBest: number, rCand: number, df = Infinity) =>
+  tOne(df) * noise * Math.sqrt(1 / Math.max(1, rBest) + 1 / Math.max(1, rCand));
+/**
+ * The true gain the keep rule finds about 4 times in 5, when the best has `rBest` runs and a
+ * candidate gets up to `rCand`. Smaller noise, more runs or more baseline runs lower it.
+ */
+export const detectable = (noise: number, df: number, rBest: number, rCand: number) =>
+  (tOne(df) + Z80) * noise * Math.sqrt(1 / Math.max(1, rBest) + 1 / Math.max(1, rCand));
+export type Calibration = CalibrationView;
+/**
+ * How many baseline runs to spend on calibration: about 10% of the time budget, 3 to 5 runs. Three
+ * is the fewest that says anything about the noise (2 runs leave a 6-noise-width bar).
+ */
+export const calibrationRuns = (hours: number, runMs: number) =>
+  Math.max(3, Math.min(5, Math.floor((0.1 * hours * 3_600_000) / Math.max(1, runMs))));
+/** Up front, a change is measured at most this long per experiment; more runs come only if it looks promising. */
+const REPEAT_MS = 60_000;
+/**
+ * From baseline runs, pick how many runs each change gets up front: the fewest that can detect the
+ * minimum improvement (or 1% of the baseline when none is set), but no more than a minute's worth.
+ * Promising changes get more runs later (`max runs`). The minimum improvement stays the owner's;
+ * the noise is a separate bar in the keep rule, so it is not added to the minimum here.
  */
 export function calibrate(
   runs: number[],
   min: { value: number; percent: boolean },
   runMs: number,
   commit: string,
+  maxRuns = 3,
 ): Calibration {
   const m = mean(runs);
   const s = sd(runs);
+  const df = Math.max(1, runs.length - 1);
   const target =
     min.value > 0
       ? min.percent
         ? (min.value / 100) * Math.abs(m)
         : min.value
       : 0.01 * Math.abs(m);
-  const repeat = [1, 2, 3, 5].find((r) => mde(s, r) <= target) ?? 5;
-  // With no minimum set, only the noise itself sets the bar (zero for a deterministic metric).
-  const threshold = min.value > 0 ? Math.max(target, mde(s, repeat)) : mde(s, repeat);
+  const affordable = Math.max(1, Math.floor(REPEAT_MS / Math.max(1, runMs)));
+  const repeat = Math.min(affordable, [1, 2, 3, 5].find((r) => mde(s, r, df) <= target) ?? 5);
+  const threshold = min.value > 0 ? target : 0;
+  const reachable = detectable(s, df, runs.length, Math.max(repeat, maxRuns));
   const pct = m ? ` (${((s / Math.abs(m)) * 100).toFixed(1)}%)` : '';
+  const f = (x: number) => Number(x.toPrecision(3));
   return {
     commit,
     runs,
     mean: m,
     sd: s,
+    df,
     runMs,
     repeat,
     threshold,
+    detectable: reachable,
     applied: false,
     warning:
-      mde(s, 5) > target
-        ? `The metric varies by ±${Number(s.toPrecision(3))}${pct} between identical runs. Fix random seeds or raise min improvement; for now only gains above ${Number(threshold.toPrecision(3))} count.`
+      s > 0 && reachable > target
+        ? `The metric varies by ±${f(s)}${pct} between identical runs, so a change must gain about ${f(reachable)} to be found reliably. Fix random seeds, measure more per run, or accept that smaller gains are missed.`
         : null,
   };
 }

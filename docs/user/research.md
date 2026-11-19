@@ -16,8 +16,10 @@ In the browser: `mypi ui` → **Research → + New research**.
 
 1. Pick a repository: one MyPi knows, or type the path of any git repository that belongs to you.
 2. **Talk it through:** write your goal. An agent looks at a scratch copy of the repo, finds or
-   writes a command that prints the number to improve, runs it once, asks what it cannot find out
-   and shows the spec as a **Start** card with MyPi's review notes. Press **Start**; the chat
+   writes a command that prints the number to improve, runs it once, and asks what it cannot find
+   out. Before showing the spec, MyPi checks it in a fresh copy (see
+   [Before a run starts](#before-a-run-starts)); the agent fixes what fails. The spec appears as a
+   **Start** card with the check's result and MyPi's review notes. Press **Start**; the chat
    continues as your chat with the run's lead (see [assistant](assistant.md)).
 3. Or pick an existing spec, or **Write a spec** from the template, choose the mode, the number of
    agents and whether to use a lead, then **Start research**.
@@ -31,6 +33,32 @@ mypi research report loader                         # the report when it is done
 ```
 
 With a spec you already have, `mypi research run NAME` starts it (`--agents 3 --lead --mode auto`).
+
+## Before a run starts
+
+Most runs that fail, fail before their first experiment: a setup step that expects a fresh clone,
+a metric script that was never committed, a metric that prints its number only sometimes. MyPi
+checks for these before anything is spent:
+
+- **Files the commands need.** A file named in the setup, metric or check command that is not
+  committed, is ignored by git, or sits in your home folder (which the sandbox hides) is named
+  with what to do. Run copies hold your committed files, `node_modules` folders, top-level links
+  and `.mypi/research/<name>/`, nothing else.
+- **A real copy.** The run makes a copy the way agents get one, runs setup there, the check once on
+  the unchanged code, and then the baseline. If one fails, the run stops at once and says why in
+  plain words, with what to change and the last lines the command printed. For example: "The setup
+  command refused to run in the run's copy. Run copies are git worktrees of your repository: they
+  share its remotes and git config."
+- **In the setup chat and Pi,** the same check runs before the Start card (or before Pi's
+  `research_run` starts the run), so the agent can fix it first. A metric slower than a few minutes
+  is checked when the run starts instead.
+
+Run copies are git worktrees of your repository: they share its remotes, branches and git config.
+The metric must print its number on every run; when the service it calls is busy, it should exit
+with code 75 (MyPi waits and tries again).
+
+After fixing the cause, `mypi research resume NAME` (or **Resume**). A run that stopped before its
+first experiment starts again from your current commit and spec.
 
 ## Three kinds of run
 
@@ -53,15 +81,26 @@ The spec's sections decide the kind.
    hidden.
 2. The agent edits and calls `submit_experiment`. MyPi checks that only editable files changed and
    read-only files are untouched.
-3. MyPi runs the metric. If it beats the best, the change is committed onto the result branch with
-   a compare-and-swap, so two agents can never overwrite each other. When one run of a noisy metric
-   says "keep", MyPi measures the change once more and decides on both runs. A lucky first run is
-   dropped with a note such as "looked better (16) but measured 13 on a second run". Turn this off
-   with `recheck: off` under `# Budget`.
-4. If another agent's change landed meanwhile, the change is re-applied on top of it and measured
+3. MyPi runs the metric. A change gets a few runs up front (at most a minute's worth), then:
+   - if it clearly does not beat the best, it is dropped after that one measurement;
+   - if it looks promising (at least half of the gain it needs), it is measured again, up to
+     `max runs` (3 by default);
+   - it is kept only when it beats the best by your minimum improvement and by more than the noise
+     allows, on at least two runs. A metric with no noise at all decides on one run.
+
+   A lucky first run is dropped with a note such as "looked better (16) but measured 13 on a
+   second run". Every dropped change says what the decision was based on, for example "15 vs 13.5
+   (2 runs): +1.5, needed +2.4 (±1, 4 df)". `recheck: off` under `# Budget` decides on one
+   measurement. A kept change is committed onto the result branch with a compare-and-swap, so two
+   agents can never overwrite each other.
+
+4. **The new best is measured again** (twice, or as many times as a change gets up front). Picking
+   the best of several noisy measurements favours a lucky one, so later changes are compared with
+   these fresh runs, and "best" is their mean.
+5. If another agent's change landed meanwhile, the change is re-applied on top of it and measured
    again. If it only helped on its own, it is dropped. If it conflicts, its idea goes back to the
    front of the queue to be redone on the new code.
-5. With a `# Check` command, a kept change must also pass it. An optional reviewer reads each winning
+6. With a `# Check` command, a kept change must also pass it. An optional reviewer reads each winning
    diff and flags changes that look like gaming the metric.
 
 Agents can read earlier attempts: `past_experiments` lists the finished experiments and shows any one
@@ -73,20 +112,29 @@ toward the budget, up to a few per run; the idea is paused and the lead is told.
 
 Timings and training runs are noisy, and a single lucky run is not an improvement. MyPi checks:
 
-- **Before agents start,** it runs the unchanged code a few times (2–5) and measures the noise. It
-  then picks how many runs each measurement needs and how big a gain must be to count. A warning
-  appears when the metric varies a lot ("fix seeds or raise min improvement").
+- **Before agents start,** it runs the unchanged code 3–5 times and measures the noise. It then
+  picks how many runs a change gets up front and says what size of gain the run can find ("finds a
+  true gain of about 2.3 4 times in 5"). A warning appears when that is larger than the gains you
+  hope for: fix random seeds, measure more per run (for example run each case more often), or
+  accept that smaller gains are missed.
 - **The keep rule** uses that noise: a change is kept only if it beats the best by more than your
-  minimum and more than the noise allows.
+  minimum and more than the noise allows. A noise level measured from a few runs counts as
+  uncertain (a one-sided 95% t bar), so the bar is higher early in a run and drops as repeated runs
+  pile up. Equal baseline runs count as "no noise" only after five of them.
+- **Per-task results** (`items:` in the spec), when the score adds them up: the noise is also
+  estimated task by task, which says more than a few totals. MyPi uses the larger of the two
+  estimates, because a slow machine that slows every task at once shows only in the totals. Each
+  experiment's note says what changed task by task, for example "+2 on task #10 (no earlier version
+  reached it)", so a tie that solves something new is not lost.
 - **During the run,** every metric run is recorded. Each version measured more than once adds to the
   noise estimate, which never drops below the calibration's. When the noise turns out higher, the
   "How sure" card and the report say so, and later changes must clear the higher bar.
 - **Before the run starts,** a quick check and a separate reviewer look at the spec for loopholes:
   an editable metric script, no correctness check, network on, benchmarks that can be cached.
 - **At the end,** MyPi runs the baseline and the best version alternately (3–8 pairs) and tests the
-  difference. The report says, for example,
-  `0.412 → 0.398 (−3.4% ± 1.1%, 95% CI, 5 pairs): confirmed`, or "not confirmed" when the gain is
-  within noise, or "worse". Builds run the acceptance command three more times to catch flaky passes.
+  difference. The report leads with it, for example "score improved by +2.1 (95% interval +1.2 to
+  +3.0, 5 paired runs): confirmed", or "no confirmed gain", or "worse". The best during the run
+  follows; a best picked from noisy runs tends to overstate the gain. Builds run the acceptance command three more times to catch flaky passes.
   If a measurement fails part-way (after one retry), the pairs so far are kept and the verdict is
   "incomplete", with the error.
 - **Later,** **Check again** on a finished run (or `mypi research confirm NAME --pairs 3`) measures
@@ -237,7 +285,7 @@ command: pip install -e . # optional, runs once per agent copy
 # Budget
 
 experiments: 40 hours: 8 experiment timeout: 20m metric timeout: 10m plateau: 12
-agents: 3 max agents: 6 metric slots: 1 recheck: on
+agents: 3 max agents: 6 metric slots: 1 recheck: on max runs: 3
 
 # Ideas
 
@@ -255,6 +303,7 @@ agents: 3 max agents: 6 metric slots: 1 recheck: on
 - Files in `.mypi/research/<name>/` (for example a metric script) are added to the run's branch
   automatically, read-only for agents.
 - `metric slots` limits how many measurements run at once (keep 1 for timing benchmarks).
+- `max runs` is the most runs one promising change may get (default 3, or one more than `repeat`).
 - Each command is one line (join steps with `&&`); ` #` starts a comment.
 - Commands run in a sandbox that hides your home folder. Tools come from the system, the copy, or
   the folders listed under `path:`; agents are told the check command and those folders.

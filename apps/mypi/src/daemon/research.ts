@@ -1,11 +1,14 @@
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
-import { readdir, readFile, rmdir } from 'node:fs/promises';
+import { readdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
   Board,
   bwrapAvailable,
+  checkCopy,
+  describeProblem,
+  git,
   Ideas,
   Inbox,
   listHosts,
@@ -14,6 +17,7 @@ import {
   questionSpec,
   removeWorktree,
   repoRoot,
+  restartRun,
   TaskStore,
   type TaskRecord,
   setupPrompt,
@@ -256,6 +260,39 @@ export function researchPlugin(d: DaemonContext) {
       throw new UserError(`Mode must be one of: ${AUTONOMY.join(', ')}.`, undefined, 'BAD_REQUEST');
     return value as Autonomy;
   };
+  // Check a spec in a copy of the repository, the way a run will (Pi calls it before starting).
+  routes.set('/research/check', async (b) => {
+    const { repo, text, path } = await findSpec(str(b, 'cwd'), optStr(b, 'name'));
+    const spec = parseSpec(text, path);
+    const id = randomUUID().slice(0, 8);
+    const common = resolve(repo, await git(repo, 'rev-parse', '--git-common-dir'));
+    const scratch = ['logs', 'cache'].map((k) => join(context.dirs.worktrees, `check-${id}-${k}`));
+    const check = await checkCopy({
+      repo,
+      spec,
+      path: join(context.dirs.worktrees, `check-${id}`),
+      logDir: join(context.dirs.worktrees, `check-${id}-logs`),
+      capMs: 8 * 60_000,
+      setupCapMs: 8 * 60_000,
+      sandbox: (copy) => ({
+        isolation: bwrapAvailable() ? 'bwrap' : 'worktree',
+        worktree: copy,
+        readOnly: [],
+        data: spec.scope.data,
+        path: spec.scope.path,
+        network: spec.scope.network,
+        cache: join(context.dirs.worktrees, `check-${id}-cache`),
+        protect: [context.vault, context.paths.config, context.paths.data, context.dirs.agent],
+        gitCommonDir: common,
+      }),
+    }).finally(() => Promise.all(scratch.map((p) => rm(p, { recursive: true, force: true }))));
+    return {
+      ok: check.ok,
+      line: check.line,
+      problems: check.problems.map(describeProblem),
+      notes: check.notes.map((n) => `${n.severity}: ${n.text}`),
+    };
+  });
   routes.set('/research/start', async (b) => {
     const { repo, path, text } = await findSpec(str(b, 'cwd'), optStr(b, 'name'));
     memory.workIn(repo);
@@ -327,13 +364,31 @@ export function researchPlugin(d: DaemonContext) {
     record(task, 'research.pause', {});
     return { task: view(store.get(task.id)!) };
   });
-  routes.set('/research/resume', (b) => {
+  routes.set('/research/resume', async (b) => {
     const task = require(str(b, 'task'));
     if (task.state === 'done')
       throw new UserError(
         `"${task.name}" already finished.`,
         `Start a fresh run with \`${COMMAND} research run ${task.name} --fresh\`.`,
       );
+    // A run that failed before its first experiment starts again when its spec or the
+    // repository changed (the fix): new copies, new baseline, the edited spec.
+    if (task.state === 'failed' && !store.experiments(task.id).length) {
+      const path = join(task.repo, task.specPath);
+      const text = existsSync(path) ? await readFile(path, 'utf8') : null;
+      const head = await git(task.repo, 'rev-parse', 'HEAD').catch(() => null);
+      const hash = text === null ? task.specHash : sha256(text);
+      if (hash !== task.specHash || (head && head !== task.baseCommit)) {
+        const spec = text === null ? task.spec! : parseSpec(text, path);
+        if ((spec.kind ?? 'optimize') !== task.kind)
+          throw new UserError(
+            `The spec of "${task.name}" changed its kind.`,
+            `Start a fresh run with \`${COMMAND} research run ${task.name} --fresh\`.`,
+          );
+        await restartRun(store, memory.db, task, spec, hash, context.dirs.worktrees);
+        record(task, 'research.restarted', { spec: hash !== task.specHash, commit: head });
+      }
+    }
     // A failed run continues where it stopped: baseline runs, experiments and branch are kept.
     store.update(task.id, {
       stopRequested: false,

@@ -42,9 +42,15 @@ export interface CalibrationView {
   runs: number[];
   mean: number;
   sd: number;
+  /** Degrees of freedom of `sd`: baseline runs minus one (0.21). */
+  df?: number;
   runMs: number;
+  /** Runs each change gets up front. */
   repeat: number;
+  /** The owner's minimum improvement as a number (0: none; the noise bar is separate since 0.21). */
   threshold: number;
+  /** The true gain the keep rule finds about 4 times in 5 (0.21). */
+  detectable?: number;
   applied: boolean;
   warning: string | null;
 }
@@ -59,6 +65,12 @@ export interface NoiseView {
   calibrationSd: number;
   /** What the keep rule uses: the larger of the pooled and the calibration values. */
   used: number;
+  /** Degrees of freedom behind `used` (0.21). */
+  usedDf?: number;
+  /** Where `used` comes from (0.21). */
+  source?: 'baseline' | 'pooled' | 'tasks';
+  /** Repeated runs were identical (and their per-task results too): no noise at all (0.21). */
+  exact?: boolean;
 }
 export interface ConfirmationView {
   pairs: [number, number][];
@@ -76,7 +88,7 @@ export interface ConfirmationView {
 export interface ReviewItem {
   severity: 'high' | 'medium' | 'low';
   text: string;
-  source: 'lint' | 'critic';
+  source: 'lint' | 'critic' | 'preflight';
 }
 export interface TaskView {
   id: string;

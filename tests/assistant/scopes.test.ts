@@ -217,6 +217,60 @@ test('setting up by chat: look at the repo, fix a bad spec, propose a Start card
   }
 }, 40_000);
 
+test('setting up by chat: the spec is checked in a fresh copy, and a failing check goes back to the agent', async () => {
+  const { dir, db, repo } = await setup('experiments: 3   agents: 1');
+  // The agent wrote verify.js in its scratch copy but forgot to attach it: a run's copies won't have it.
+  const SPEC =
+    '# Goal\nLower the score.\n\n# Metric\ncommand: node .mypi/research/score/verify.js && node metric.js\nparse: json:score\ndirection: minimize\n\n# Scope\neditable: a.json, b.json\nread-only: metric.js\n';
+  const { llm, svc, done } = await service(
+    db,
+    dir.path,
+    (r) => {
+      const results = r.messages.filter((m) => m.role === 'tool').length;
+      if (results === 0)
+        return { toolCalls: [{ name: 'propose_spec', arguments: { name: 'score', text: SPEC } }] };
+      if (results === 1)
+        return {
+          toolCalls: [
+            {
+              name: 'propose_spec',
+              arguments: {
+                name: 'score',
+                text: SPEC,
+                files: [{ path: 'verify.js', content: 'process.exit(0)' }],
+              },
+            },
+          ],
+        };
+      return { text: 'Here is the spec.' };
+    },
+    async () => ({}),
+  );
+  try {
+    const chat = svc.create('setup', repo, 'New research');
+    await svc.send(chat.id, 'Make the score lower');
+    await done(1);
+    const tools = llm.requests
+      .at(-1)!
+      .messages.filter((m) => m.role === 'tool')
+      .map((m) => messageText(m.content));
+    expect(tools[0]).toContain('Not shown yet');
+    expect(tools[0]).toContain("is missing in the run's copy");
+    expect(tools[1]).toContain('Start card');
+    expect(tools[1]).toContain('Checked in a copy: metric 200');
+    const { actions } = await svc.detail(chat.id);
+    expect(actions).toHaveLength(1);
+    expect(actions[0]!.detail).toContain('Checked in a copy: metric 200');
+    // The check's copy is gone afterwards.
+    expect(existsSync(join(dir.path, 'worktrees', `check-${chat.id.slice(0, 8)}`))).toBe(false);
+  } finally {
+    svc.dispose();
+    db.close();
+    await llm.close();
+    await dir.cleanup();
+  }
+}, 40_000);
+
 test('the setup copy and what the agent wrote there survive a restart; archiving removes it', async () => {
   const { dir, db, repo } = await setup('experiments: 3   agents: 1');
   const scorer = (r: FakeRequest): Reply =>

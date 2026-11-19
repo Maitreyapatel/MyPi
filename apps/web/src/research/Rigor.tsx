@@ -21,6 +21,8 @@ export function RigorCard({ task }: { task: TaskView }) {
     Boolean(cal) &&
     task.kept > 0;
   const warnings = review.filter((r) => r.severity !== 'low');
+  // Since 0.21 a kept change is measured again unless the metric has no noise at all.
+  const firmed = task.kind === 'optimize' && task.kept > 0 && Boolean(cal) && !noise?.exact;
   if (!cal && !conf && !warnings.length) return null;
   return (
     <section className="rigor" aria-label="How sure is this">
@@ -52,21 +54,36 @@ export function RigorCard({ task }: { task: TaskView }) {
       {cal && (
         <p className="small">
           <strong>Noise:</strong> ±{fmt(cal.sd)} between identical runs ({cal.runs.length} baseline
-          runs, mean {fmt(cal.mean)}
-          ). Each change is measured {cal.repeat}× and must gain at least {fmt(cal.threshold)} to
-          count.
+          runs, mean {fmt(cal.mean)}). Each change gets {cal.repeat}{' '}
+          {cal.repeat === 1 ? 'run' : 'runs'} first, and more when it looks promising. A gain counts
+          when it beats the noise
+          {cal.threshold > 0 ? ` and your minimum of ${fmt(cal.threshold)}` : ''}.
+          {cal.detectable !== undefined && cal.sd > 0 && (
+            <> The run finds a gain of about {fmt(cal.detectable)} 4 times in 5.</>
+          )}
+        </p>
+      )}
+      {firmed && (
+        <p className="small">
+          <strong>Best measured again:</strong> after each keep, the new best is measured again and
+          later changes are compared with those runs.
         </p>
       )}
       {pooled && (
         <p className="small">
           <strong>Measured since:</strong> ±{fmt(pooled.sd)} from {pooled.runs} runs on{' '}
-          {pooled.versions} versions. Changes must clear ±{fmt(pooled.used)}.
+          {pooled.versions} versions. Changes must clear ±{fmt(pooled.used)}
+          {pooled.source === 'tasks' ? ', estimated task by task' : ''}.
         </p>
       )}
       {cal?.warning && <p className="notice small">{cal.warning}</p>}
       {warnings.map((r, i) => (
         <p key={i} className={`notice small ${r.severity === 'high' ? 'error' : ''}`}>
-          {r.source === 'critic' ? 'Reviewer: ' : ''}
+          {r.source === 'critic'
+            ? 'Reviewer: '
+            : r.source === 'preflight'
+              ? 'Before the run: '
+              : ''}
           {r.text}
         </p>
       ))}

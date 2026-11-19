@@ -34,7 +34,7 @@ function snapshotText(s: ResearchSnapshot) {
     `Goal: ${truncate(t.goal, 400)}`,
     t.focus ? `Lead focus: ${t.focus.headline}. ${truncate(t.focus.narrative, 300)}` : '',
     t.calibration
-      ? `Noise ±${t.calibration.sd}; each change measured ${t.calibration.repeat}×.${t.noise ? ` Measured during the run: ±${t.noise.sd.toPrecision(3)} from ${t.noise.runs} runs; the keep rule uses ±${t.noise.used.toPrecision(3)}.` : ''}`
+      ? `Noise ±${t.calibration.sd}; each change gets ${t.calibration.repeat} run(s) first, more when promising.${t.calibration.detectable !== undefined ? ` Gains of about ${t.calibration.detectable.toPrecision(3)} are found 4 times in 5.` : ''}${t.noise ? ` Measured during the run: ±${t.noise.sd.toPrecision(3)} from ${t.noise.runs} runs; the keep rule uses ±${t.noise.used.toPrecision(3)}.` : ''}`
       : '',
     t.confirmation ? `Confirmation: ${t.confirmation.line}` : '',
     `Mode ${t.autonomy}, ${t.agentsTarget} agents, lead ${t.lead ? 'on' : 'off'}.`,

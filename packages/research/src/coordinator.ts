@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { cp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
@@ -18,15 +18,9 @@ import {
   type ModelChoice,
 } from './agent.js';
 import type { Board } from './board.js';
-import {
-  addDetachedWorktree,
-  changedFiles,
-  commitAll,
-  git,
-  moveRef,
-  readRef,
-  resetTo,
-} from './git.js';
+import { changedFiles, commitAll, git, moveRef, readRef, resetTo } from './git.js';
+import { copySupport, freshWorktree, runSetup, SetupFailure } from './lanes.js';
+import { classifyFailure, noEditable, staticChecks, unmatchedEditable } from './preflight.js';
 import { Findings } from './explore.js';
 import {
   runExperiment,
@@ -41,7 +35,8 @@ import { confirmAgain, finish } from './finish.js';
 import { writeFailedReport } from './journal.js';
 import { lintSpec } from './review.js';
 import { runBaseline } from './baseline.js';
-import type { Spec } from './spec.js';
+import { noiseOf } from './policy.js';
+import { globMatcher, type Spec } from './spec.js';
 import { listHosts } from './hosts.js';
 import { autoFocus, budgetReason, Mutex, Semaphore } from './schedule.js';
 import { allowance, hardLimit, maybeRaise, paceFull, readPace, softLimit } from './pace.js';
@@ -82,6 +77,8 @@ export interface CoordinatorDeps {
   retry?: Pick<MeasureOptions, 'waits' | 'retryMs'>;
   /** The CLI's name, for "resume with …" hints (default mypi). */
   command?: string;
+  /** Plan runs as if each metric run took this long (the research bench simulates slow metrics). */
+  assumeRunMs?: number;
 }
 /** Chooses work for idle lanes and reacts to results (ideas, lead, questions plug in here). */
 export interface Planner {
@@ -113,12 +110,14 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     emit('research.state', { state, ...extra });
   };
   /** End the run as failed. It keeps its state, so `research resume` can continue it later. */
-  const fail = async (error: string) => {
+  const fail = async (error: string, printed?: string) => {
     const command = deps.command ?? 'mypi';
     store.update(task.id, { state: 'failed', error, ended: Date.now(), agentsBusy: 0 });
     emit('research.failed', { error, resume: `${command} research resume ${task.id.slice(0, 8)}` });
     const failed = store.get(task.id)!;
-    await writeFailedReport(dir, failed, store.experiments(task.id), command).catch(() => {});
+    await writeFailedReport(dir, failed, store.experiments(task.id), command, printed).catch(
+      () => {},
+    );
     return failed;
   };
   const measurements = new Measurements(board.db);
@@ -127,10 +126,10 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
   const refreshNoise = () => {
     const cal = store.get(task.id)!.calibration;
     if (!cal) return;
-    const noise = noiseFrom(measurements.list(task.id), cal.sd);
+    const noise = noiseFrom(measurements.list(task.id), cal.sd, cal.df ?? cal.runs.length - 1);
     const before = store.get(task.id)!.noise?.used ?? cal.sd;
     store.update(task.id, { noise });
-    if (ctxRef) ctxRef.noise = noise.used;
+    if (ctxRef) ctxRef.noise = noiseOf(noise);
     if (noise.used > before * 1.2)
       emit('research.noise', {
         before,
@@ -142,11 +141,16 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
   const record =
     (kind: MeasureKind, where: MeasureWhere) =>
     (run: MetricRun): void => {
-      measurements.record(task.id, kind, where, run, {
+      const id = measurements.record(task.id, kind, where, run, {
         items: run.items ?? null,
         notes: run.notes ?? null,
       });
       if (run.value !== null) refreshNoise();
+      // A failed run's output is the clue to what went wrong: keep it.
+      else
+        void mkdir(join(dir, 'runs'), { recursive: true, mode: 0o700 })
+          .then(() => writeFile(join(dir, 'runs', `${id}.log`), run.output, { mode: 0o600 }))
+          .catch(() => {});
     };
   const sandboxBase = {
     isolation: task.isolation as Isolation,
@@ -204,7 +208,8 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       setState('preparing', { started: task.started ?? Date.now() });
       const branch = `mypi/research/${task.name}-${task.id.slice(0, 6)}`;
       const head = await git(task.repo, 'rev-parse', 'HEAD');
-      await git(task.repo, 'branch', branch, head).catch(() => {});
+      // -f: a run restarted after an early failure begins again at the current commit.
+      await git(task.repo, 'branch', '-f', branch, head).catch(() => {});
       const base = await readRef(task.repo, branch);
       store.update(task.id, { branch, baseCommit: base, bestCommit: base });
       task = store.get(task.id)!;
@@ -226,11 +231,9 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       }
       const lane = { k, path: join(deps.worktrees, task.id, `l${k}`) };
       await mkdir(join(deps.worktrees, task.id), { recursive: true, mode: 0o700 });
-      await addDetachedWorktree(task.repo, lane.path, best);
+      await freshWorktree(task.repo, lane.path, best);
       // Files kept with the spec (e.g. a metric script) join the result branch once.
-      const support = join(task.repo, '.mypi', 'research', spec.name);
-      if (commitSetup && existsSync(support)) {
-        await cp(support, join(lane.path, '.mypi', 'research', spec.name), { recursive: true });
+      if (commitSetup && (await copySupport(task.repo, lane.path, spec.name))) {
         if ((await changedFiles(lane.path, best)).length) {
           const commit = await commitAll(lane.path, 'mypi: research files');
           if (await moveRef(lane.path, branch, commit, best))
@@ -238,17 +241,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
         }
       }
       if (spec.setup) {
-        const setup = await runIsolated({ ...sandbox(lane.path), network: true }, spec.setup, {
-          timeout: 30 * 60_000,
-          signal: hard,
-        });
-        await writeFile(join(dir, `setup-l${k}.log`), `${setup.stdout}\n${setup.stderr}`, {
-          mode: 0o600,
-        });
-        if (setup.code !== 0)
-          throw new Error(
-            `Setup command failed in lane ${k} (exit ${setup.code}). See setup-l${k}.log.`,
-          );
+        await runSetup(spec, sandbox(lane.path), join(dir, `setup-l${k}.log`), hard, `lane ${k}`);
         const current = store.get(task.id)!.bestCommit!;
         if (commitSetup && (await changedFiles(lane.path, current)).length) {
           const commit = await commitAll(lane.path, 'mypi: setup');
@@ -261,10 +254,56 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       saveLanes();
       return lane;
     };
+    // Before anything is spent: files the commands need, then setup in a real copy.
+    const first = store.get(task.id)!.baseline === null && spec.kind !== 'explore';
+    const notes = first
+      ? await staticChecks(task.repo, spec, { sandboxed: task.isolation === 'bwrap' }).catch(
+          () => [],
+        )
+      : [];
+    if (first) {
+      store.update(task.id, {
+        focus: {
+          headline: 'Checking the setup',
+          narrative: 'Making a copy of the repository and running setup, the check and the metric.',
+          next: [],
+          by: 'auto',
+          at: Date.now(),
+        },
+      });
+      emit('research.focus', {});
+    }
+    // Nothing the agents may edit: every change would be rejected, so stop before spending.
+    const editable = spec.scope.editable;
+    if (
+      first &&
+      editable.length &&
+      (await unmatchedEditable(task.repo, spec)).length === editable.length
+    ) {
+      const p = noEditable(spec);
+      return fail(`${p.message} ${p.fix}`);
+    }
+    const also = notes
+      .filter((n) => n.severity !== 'low')
+      .map((n) => ` Also: ${n.text}`)
+      .join('');
     try {
       await ensureLane(1, store.get(task.id)!.baseline === null);
     } catch (error) {
-      return fail(errorMessage(error));
+      if (!(error instanceof SetupFailure)) return fail(errorMessage(error));
+      const p = classifyFailure(
+        'setup',
+        {
+          code: error.result.code,
+          output: `${error.result.stdout}\n${error.result.stderr}`,
+          timedOut: error.result.timedOut,
+        },
+        spec,
+      );
+      return fail(
+        `Setup failed in the run's copy of the repository. ${p.message} ${p.fix} See setup-l1.log.${also}`,
+        p.tail,
+      );
     }
     task = store.get(task.id)!;
     if (task.confirmRequest)
@@ -283,6 +322,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       );
     if (!task.review.length && spec.kind !== 'explore') {
       const review = [
+        ...notes,
         ...lintSpec(spec),
         ...((await deps.reviewSpec?.(spec).catch(() => [])) ?? []),
       ];
@@ -292,6 +332,31 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
           items: review.length,
           high: review.filter((r) => r.severity === 'high').length,
         });
+      }
+    }
+    // A check that fails on the unchanged code would discard every change: stop now.
+    if (first && spec.check) {
+      const lane = lanes.get(1)!;
+      const sb = sandbox(lane.path);
+      const ro = globMatcher(spec.scope.readOnly);
+      const tracked = (await git(lane.path, 'ls-files')).split('\n').filter(Boolean);
+      sb.readOnly = tracked.filter((f) => ro(f)).map((f) => join(lane.path, f));
+      const check = await runIsolated(sb, spec.check, {
+        timeout: spec.budget.metricTimeoutMs,
+        signal: hard,
+      });
+      await writeFile(join(dir, 'check.log'), `${check.stdout}\n${check.stderr}`, { mode: 0o600 });
+      if (check.code !== 0 && !hard.aborted) {
+        const output = `${check.stdout}\n${check.stderr}`;
+        const p = classifyFailure(
+          'check',
+          { code: check.code, output, timedOut: check.timedOut },
+          spec,
+        );
+        return fail(
+          `The check fails on the unchanged code, so no change could be kept. ${p.message} ${p.fix} See check.log.${also}`,
+          p.tail,
+        );
       }
     }
     if (spec.kind !== 'explore' && (task.baseline === null || !task.bestRuns.length)) {
@@ -309,8 +374,9 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
         record,
         saved: (commit) => measurements.saved(task.id, 'calibration', commit),
         retry: deps.retry,
+        assumeRunMs: deps.assumeRunMs,
       });
-      if (error) return fail(error);
+      if (error) return fail(error.error, error.printed);
     }
     setState('running', { resumeAt: null, error: null });
 
@@ -357,7 +423,17 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
             : null,
         };
       },
-      noise: store.get(task.id)!.noise?.used ?? store.get(task.id)!.calibration?.sd,
+      noise: (() => {
+        const t = store.get(task.id)!;
+        return t.noise
+          ? noiseOf(t.noise)
+          : t.calibration
+            ? noiseOf({
+                used: t.calibration.sd,
+                usedDf: t.calibration.df ?? t.calibration.runs.length - 1,
+              })
+            : undefined;
+      })(),
       record,
       ...(deps.retry ? { retry: deps.retry } : {}),
       critic: deps.critic,
