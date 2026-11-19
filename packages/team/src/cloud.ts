@@ -116,7 +116,7 @@ const workspaceName = (sync: TeamSync, id: string | null) =>
 export function cloudRoutes(
   host: TeamHost,
   sync: TeamSync,
-  backfill: (project: string) => Promise<number> = async () => 0,
+  backfill: (project?: string) => Promise<number> = async () => 0,
 ): Everywhere {
   const { memory, routes } = host;
   const every = everywhere(host, sync, backfill);

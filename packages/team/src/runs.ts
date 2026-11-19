@@ -129,24 +129,40 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     sync.put('run', uid, team, { ...result, finished: Date.now() });
   };
   const sharing = () => (memory.settings() as { teamShareRuns?: boolean }).teamShareRuns !== false;
-  /** A project just started syncing: its finished runs go too (0.20; before, only new results did). */
-  const backfill = async (project: string) => {
-    const team = sync.teamOf(project);
-    if (!team || !sharing()) return 0;
-    const done = memory.db
-      .prepare(
-        "SELECT id FROM tasks WHERE project = ? AND private = 0 AND state IN ('done','stopped','failed')",
-      )
-      .all(project) as Row[];
-    for (const row of done) {
-      const snap = await call<ResearchSnapshot>('/research/snapshot', {
-        task: String(row.id),
-      }).catch(() => null);
-      if (snap?.task && !snap.task.private && ENDED.has(snap.task.state))
-        await publish(snap, String(team.id));
+  /**
+   * Finished runs of projects in your private workspace that the server has no result for yet
+   * (0.20; before, only new results went). Run after each sync, so one that could not be read
+   * (research still starting) goes the next time. A team gets results only from runs that end
+   * after its project is shared.
+   */
+  let backfilling = false;
+  const backfill = async (only?: string) => {
+    if (backfilling || !sync.api || !sharing()) return 0;
+    backfilling = true;
+    try {
+      const mine = sync.projects().filter((p) => p.personal && (!only || p.project === only));
+      let sent = 0;
+      for (const p of mine) {
+        const done = memory.db
+          .prepare(
+            `SELECT id FROM tasks WHERE project = ? AND private = 0 AND state IN ('done','stopped','failed')
+             AND NOT EXISTS (SELECT 1 FROM team_records WHERE kind = 'run' AND uid = ? || ':' || tasks.id)`,
+          )
+          .all(p.project, sync.me) as Row[];
+        for (const row of done) {
+          const snap = await call<ResearchSnapshot>('/research/snapshot', {
+            task: String(row.id),
+          }).catch(() => null);
+          if (!snap?.task || snap.task.private || !ENDED.has(snap.task.state)) continue;
+          await publish(snap, p.id);
+          sent++;
+        }
+      }
+      if (sent) await sync.push().catch(() => {});
+      return sent;
+    } finally {
+      backfilling = false;
     }
-    if (done.length) await sync.push().catch(() => {});
-    return done.length;
   };
   host.on(async (event: DaemonEvent) => {
     if (!sync.api || !event.type.startsWith('research.') || typeof event.task !== 'string') return;

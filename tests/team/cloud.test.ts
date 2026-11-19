@@ -170,6 +170,50 @@ describe('your private workspace', () => {
   });
 });
 
+describe('research results in your private workspace', () => {
+  it('a finished run goes when its project joins, or the next time if it could not be read', async (ctx) => {
+    if (!server.privateWorkspaces) return ctx.skip();
+    const project = alice.memory.project(repo).id;
+    alice.memory.db
+      .prepare(
+        `INSERT INTO tasks(id, name, project, repo, spec_path, spec_hash, spec, mode, state, isolation, created)
+         VALUES ('t1', 'speed', ?, ?, 'spec.md', 'h', 'spec', 'loop', 'done', 'worktree', 1)`,
+      )
+      .run(project, repo);
+    // Research is still starting: its snapshot can't be read yet.
+    add(alice, 'The API listens on port 8080');
+    await work(alice);
+    const runs = () => server.records().filter((r) => r.kind === 'run');
+    expect(runs()).toEqual([]);
+    alice.routes.set('/research/snapshot', () => ({
+      task: {
+        id: 't1',
+        name: 'speed',
+        kind: 'optimize',
+        goal: 'Make the tests faster',
+        state: 'done',
+        project,
+        metricName: 'seconds',
+        direction: 'minimize',
+        baseline: 90,
+        best: 40,
+        experiments: 4,
+        kept: 1,
+        branch: 'mypi/speed',
+        focus: null,
+        confirmation: { verdict: 'confirmed' },
+      },
+      experiments: [{ n: 1, status: 'kept', hypothesis: 'Run tests in parallel', metric: 40 }],
+      findings: [],
+      playbook: [],
+    }));
+    alice.routes.set('/research/report', () => ({ text: '# Speed\nParallel won.\n' }));
+    await alice.sync.sync();
+    await until(() => runs().length === 1, 'the run result');
+    expect(runs()[0]!.data).toMatchObject({ name: 'speed', best: 40 });
+  });
+});
+
 describe('from your private workspace to a team', () => {
   it('`team share --team` moves the repository; teammates get it, and web notes wait again', async (ctx) => {
     if (!server.privateWorkspaces || !server.joinTeam) return ctx.skip();
