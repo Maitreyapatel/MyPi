@@ -39,6 +39,22 @@ export function mypi(env: Env, cwd: string, ...args: string[]): Promise<string> 
     ),
   );
 }
+/** Run the mypi CLI from source with something on its stdin (hooks read their event there). */
+export function mypiInput(
+  env: Env,
+  cwd: string,
+  input: string,
+  ...args: string[]
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(MYPI, args, { env, cwd, timeout: 60_000 }, (error, stdout, stderr) =>
+      error
+        ? reject(new Error(`${args.join(' ')} failed: ${stderr || error.message}`))
+        : resolve(stdout),
+    );
+    child.stdin!.end(input);
+  });
+}
 type Record_ = { type: string; [key: string]: unknown };
 /** Drive `mypi --mode rpc` (real Pi with the MyPi extension). */
 export class PiRpc {

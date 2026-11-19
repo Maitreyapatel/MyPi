@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { mypi, ROOT, testEnv, type Env } from '../helpers/cli.js';
+import { mypi, mypiInput, ROOT, testEnv, type Env } from '../helpers/cli.js';
 import { standInBackend } from '../helpers/backend.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 
@@ -80,6 +80,29 @@ describe('mypi login and mypi cloud', () => {
     await expect(mypi(alice, repo, 'cloud', 'off')).rejects.toThrow('mypi team leave');
     expect(notes()).toContain('The API listens on port 8080');
   }, 120_000);
+
+  it('a repository joins when Claude Code starts a session there, with nothing else run', async () => {
+    const tools = await gitRepo(join(dir.path, 'tools'), { 'README.md': '# tools\n' });
+    git(tools, 'remote', 'add', 'origin', 'git@github.com:acme/tools.git');
+    // What Claude Code runs at the start of a session (`mypi connect` installs it as a hook).
+    await mypiInput(
+      alice,
+      tools,
+      JSON.stringify({
+        hook_event_name: 'SessionStart',
+        session_id: 'cc-session-1',
+        cwd: tools,
+        source: 'startup',
+      }),
+      'hook',
+      'claude-code',
+    );
+    const joined = () =>
+      [...server.fake.projects.values()].some((p) => p.remote === 'github.com/acme/tools');
+    for (let i = 0; i < 100 && !joined(); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(joined()).toBe(true);
+    expect(await mypi(alice, tools, 'cloud')).toContain('Here: tools syncs (private to you).');
+  }, 60_000);
 
   it('signs out, and signs in again with a code when there is no browser', async () => {
     expect(await mypi(alice, repo, 'logout')).toContain('Signed out of MyPi Cloud');
