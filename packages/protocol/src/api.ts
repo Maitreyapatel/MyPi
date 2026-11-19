@@ -15,7 +15,8 @@ export interface InfoResponse {
    * What this server offers beyond sync, so a client never links to something that is not there.
    * `docs`: public guides at /docs. From 0.20 (API 3): `keys` (projects without a git remote),
    * `me` (your own project: notes about you, kept notes, session summaries) and `handbook`
-   * (a team's notes that are not about one repository). Older servers send nothing.
+   * (a team's notes that are not about one repository). From 0.22: `topics` (each computer's
+   * topic names for its notes, `PUT /v1/topics/:project`). Older servers send nothing.
    */
   features?: string[];
   /**
@@ -164,6 +165,18 @@ export interface ProgressReport {
 export interface ProgressResponse {
   done: ProgressStep[];
   hidden: boolean;
+}
+/**
+ * One computer's topics for notes in one project (`PUT /v1/topics/:project`, 0.22). They are the
+ * names this computer groups notes under; the server keeps them per signed-in computer, shows them
+ * only to their owner and never sends them in a pull. `name: null` removes a note's topic.
+ */
+export interface TopicsBody {
+  topics: { uid: string; name: string | null; position?: number }[];
+}
+export interface TopicsResult {
+  /** Topic assignments the server now holds for this computer and project. */
+  stored: number;
 }
 /** Every failed call answers with this body. */
 export interface ErrorBody {

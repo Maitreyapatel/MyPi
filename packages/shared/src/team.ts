@@ -38,6 +38,8 @@ export {
   type TeamRecord,
   type TeamUser,
   type TeamWorkspace,
+  type TopicsBody,
+  type TopicsResult,
   type TokenResponse,
   isProgressStep,
   PROGRESS_STEPS,

@@ -67,6 +67,10 @@ changed. New notes join the closest topic without a model call; a model call is 
 many notes do not fit or a topic changed a lot. Large projects are grouped by meaning first, so the
 call stays small. Topics keep their names and ids across reorganizations.
 
+Signed in to [MyPi Cloud](cloud.md), each computer also sends its topic names, so the dashboard
+groups your notes the same way. Only you see them, and they never change a note or reach a
+teammate.
+
 You stay in charge: rename a topic (MyPi will not rename it again), move a note (it stays there),
 **Organize now**, or **Undo** to put back the last reorganization. From a terminal:
 `mypi memory map` lists the map and `mypi memory organize` organizes it now. (`mypi memory tidy` is

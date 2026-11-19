@@ -5,6 +5,7 @@ import { cloudRoutes, moveToTeam, upgradeNotice } from './cloud.js';
 import { progressRoute } from './progress.js';
 import { shareCheck } from './guard.js';
 import { TeamSync } from './sync.js';
+import { watchTopics } from './topics.js';
 import { teamResearch } from './runs.js';
 import { pendingLinks } from './everywhere.js';
 import { keyFor } from './workspaces.js';
@@ -71,6 +72,8 @@ export async function teamPlugin(host: TeamHost) {
     return sync.api;
   };
   const research = teamResearch(host, sync);
+  // Topic changes go about 10 seconds after notes are regrouped (and after every sync).
+  watchTopics(host, sync);
   const every = cloudRoutes(host, sync, research.backfill);
   /** Your notes in this project and whether each would be shared. */
   const preview = (folder: string) => {

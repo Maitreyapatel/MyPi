@@ -21,6 +21,7 @@ import { TeamApi, TeamError } from './api.js';
 import { loadToken, readLink, type TeamLink } from './credentials.js';
 import { applyRecord } from './apply.js';
 import { sweep } from './workspaces.js';
+import { forgetTopics, sendTopics, topicsFor } from './topics.js';
 import { liveChannel } from './live.js';
 import { shareCheck, sourceKind } from './guard.js';
 import {
@@ -120,6 +121,7 @@ export class TeamSync {
     }
     this.lookTries = 0;
     this.api = new TeamApi(this.link.server, token);
+    topicsFor(this, this.link.server, token);
     this.items.onChange = (before, after) => this.changed(before, after);
     this.items.onSuggest = (item, patch, cause) => this.suggest(item, patch, cause);
     this.abort = new AbortController();
@@ -127,6 +129,10 @@ export class TeamSync {
     this.timer.unref?.();
     this.ready = this.sync().catch(() => {});
     void liveChannel(this, this.abort.signal);
+  }
+  /** Read what the server offers again on the next sync (it may have been upgraded). */
+  forgetInfo() {
+    this.infoRead = false;
   }
   stop() {
     this.infoRead = false;
@@ -184,6 +190,8 @@ export class TeamSync {
       sweepMe(this);
       queueSummaries(this);
       await this.push();
+      // This computer's topics for the notes the server now has (never fails the sync).
+      await sendTopics(this);
     });
     this.onSynced?.();
   }
@@ -370,6 +378,7 @@ export class TeamSync {
       | Row
       | undefined;
     if (!row) return;
+    forgetTopics(this, team);
     const batch = newBatch('team-leave');
     for (const r of this.db
       .prepare('SELECT uid FROM items WHERE project = ? AND author IS NOT NULL')
@@ -832,6 +841,7 @@ export class TeamSync {
       this.db.exec('UPDATE team_projects SET cursor = 0');
       this.db.exec('UPDATE team_records SET version = 0');
       setMeta(this.db, `team.resend:${server}`, true);
+      forgetTopics(this);
     });
     if (seen)
       this.options.log('team: the server was restored from a copy; pulling everything again');
