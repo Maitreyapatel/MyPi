@@ -81,6 +81,19 @@ export class FakeTeamServer {
   tooOld = false;
   /** Play a server from before 0.20: no other keys, no `me:` project, no handbooks (API 2). */
   legacy = false;
+  /** Play a server from before 0.22: no `topics` feature and no `PUT /v1/topics`. */
+  noTopics = false;
+  /** Each signed-in computer's topics: `${token} ${project}` → note uid → name (0.22). */
+  topics = new Map<string, Map<string, { name: string; position?: number }>>();
+  /** The topics one person's computer (by token) sent for a project. */
+  topicsOf(token: string, project: string): Record<string, string> {
+    return Object.fromEntries(
+      [...(this.topics.get(`${token} ${project}`) ?? new Map()).entries()].map(([uid, t]) => [
+        uid,
+        t.name,
+      ]),
+    );
+  }
   /** The client releases this server knows of (servers from 0.16 on). */
   client: { latest: string; minimum: string; download: string } | undefined = undefined;
   /** What a backup would hold now. */
@@ -526,7 +539,12 @@ export class FakeTeamServer {
           ...(this.options.noRemote ? [] : ['remote']),
           ...(this.legacy
             ? []
-            : ['keys', 'handbook', ...(this.options.privateWorkspaces ? ['me'] : [])]),
+            : [
+                'keys',
+                'handbook',
+                ...(this.options.privateWorkspaces ? ['me'] : []),
+                ...(this.noTopics ? [] : ['topics']),
+              ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),
       });
@@ -612,6 +630,27 @@ export class FakeTeamServer {
       return answer(200, { ok: true });
     }
     if (route === 'GET activity') return answer(200, []);
+    // One computer's topic names for notes in one project (0.22): stored per sign-in, never pulled.
+    if (route === 'PUT topics' && !this.noTopics && !this.legacy) {
+      const project = parts[1] ?? '';
+      if (!this.role(project, me)) return fail(404, 'You are not a member of this project.');
+      const list = (body.topics ?? []) as { uid: string; name: string | null; position?: number }[];
+      if (!Array.isArray(list) || list.length > LIMITS.topicsPerCall)
+        return fail(400, 'Too many topics in one call.');
+      const key = `${person.token} ${project}`;
+      const held = this.topics.get(key) ?? new Map<string, { name: string; position?: number }>();
+      for (const t of list) {
+        const live = this.records.get(`${project}/note/${t.uid}`);
+        if (t.name === null || !live || live.deleted) held.delete(t.uid);
+        else
+          held.set(t.uid, {
+            name: String(t.name).slice(0, LIMITS.topicName),
+            ...(t.position !== undefined ? { position: t.position } : {}),
+          });
+      }
+      this.topics.set(key, held);
+      return answer(200, { stored: held.size });
+    }
     return fail(404, 'Not found.');
   }
 }

@@ -45,6 +45,8 @@ export async function liveChannel(sync: TeamSync, signal: AbortSignal) {
     await new Promise((r) => setTimeout(r, wait).unref?.());
     wait = Math.min(60_000, wait * 2);
     if (!signal.aborted) {
+      // The server may have been upgraded while the channel was down: read what it offers again.
+      sync.forgetInfo();
       await sync.sync().catch(() => {});
       for (const again of sync.reconnected) again();
     }

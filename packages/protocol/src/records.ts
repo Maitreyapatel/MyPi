@@ -29,6 +29,10 @@ export const LIMITS = {
   liveCard: 16_000,
   /** A session summary, in JSON characters (its text, decisions and open threads). */
   summary: 12_000,
+  /** Topic assignments in one `PUT /v1/topics/:project` (0.22). */
+  topicsPerCall: 500,
+  /** A topic's name. */
+  topicName: 80,
 };
 /** A record as the server stores and returns it. */
 export interface TeamRecord {
@@ -122,7 +126,7 @@ export const looksPersonal = (note: { type?: unknown; text?: unknown }, names: s
 /** A person's name as the words that make a note about them. */
 export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p{L}'-]+$/u.test(w));
 /** What a server built from this code offers (InfoResponse.features). */
-export const SYNC_FEATURES = ['keys', 'me', 'handbook'] as const;
+export const SYNC_FEATURES = ['keys', 'me', 'handbook', 'topics'] as const;
 export const OP_ID = /^[\w-]{8,64}$/;
 type Check = (value: unknown) => boolean;
 const text =

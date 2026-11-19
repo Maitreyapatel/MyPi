@@ -259,6 +259,14 @@ const SYNC_EVERYWHERE = [
   `ALTER TABLE episodes ADD COLUMN share TEXT NOT NULL DEFAULT 'local'`,
   `ALTER TABLE items ADD COLUMN private_to TEXT`,
 ];
+/**
+ * v0.22: the topic name this computer last sent the server for each synced note (`PUT
+ * /v1/topics/:project`), so only changes go. Losing it only means sending them all again.
+ */
+const TEAM_TOPICS = [
+  `CREATE TABLE team_topics(team TEXT NOT NULL, uid TEXT NOT NULL, name TEXT NOT NULL,
+     PRIMARY KEY(team, uid))`,
+];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -275,6 +283,7 @@ const MIGRATIONS: string[][] = [
   REVIEW,
   WORKSPACES,
   SYNC_EVERYWHERE,
+  TEAM_TOPICS,
 ];
 
 /** The schema this code reads and writes: one step per entry of MIGRATIONS. */

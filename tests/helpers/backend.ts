@@ -43,6 +43,11 @@ export interface Backend {
   browser?(person: string): Promise<BackendBrowser>;
   /** Everything the server stores, for assertions. */
   records(): TeamRecord[];
+  /**
+   * The topics one signed-in computer (by its token) sent for a project: note uid → name (servers
+   * from 0.22). Teammates' and other computers' topics are never in it.
+   */
+  topics?(token: string, project: string): Record<string, string>;
   close(): Promise<void>;
 }
 /** Call the sync API as someone (`version`: the sync API the call says it speaks). */
@@ -98,6 +103,7 @@ export async function standInBackend(
         close: () => Promise.resolve(),
       }),
     records: () => [...fake.records.values()],
+    topics: (token, project) => fake.topicsOf(token, project),
     close: () => fake.close(),
   };
 }
