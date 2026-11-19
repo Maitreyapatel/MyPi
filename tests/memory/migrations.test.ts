@@ -35,6 +35,22 @@ function backTo13() {
   db.close();
 }
 
+describe('a memory made by MyPi 0.18.2 (the release before 0.19)', () => {
+  it('opens with every note and a clean check', () => {
+    const copy = join(dir.path, 'mypi-0.18.2.sqlite');
+    copyFileSync(
+      fileURLToPath(new URL('../fixtures/vault/mypi-0.18.2.sqlite', import.meta.url)),
+      copy,
+    );
+    const db = openDb(copy, { backups, release: 'MyPi test' });
+    expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
+    expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
+    expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    db.close();
+  });
+});
+
 describe('a memory made by MyPi 0.15.1', () => {
   it('opens with every note, a clean check, and records compat and who wrote it', () => {
     const db = openDb(vault, { backups, release: 'MyPi test' });

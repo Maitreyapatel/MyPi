@@ -2,7 +2,8 @@
 // user unit per memory supervises its background service: `mypi daemon start` starts it and
 // exits, the daemon writes the unit's PID file, and each successor (a newer release taking
 // over) writes it too, so systemd follows the hand-over. Stopping the unit never stops research
-// runs (KillMode=process). macOS gets a LaunchAgent that only starts it at login (experimental).
+// runs (KillMode=process). On macOS a LaunchAgent runs `mypi daemon start` at login and every two
+// minutes after: it exits at once while the service answers, and starts it again if it stopped.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
@@ -14,7 +15,25 @@ export interface Autostart {
   launcher: string;
   /** Paths the service needs to find this memory; never a token. */
   env: Record<string, string>;
+  /** macOS: where launchd writes what `mypi daemon start` prints. */
+  log?: string;
 }
+/** Runs launchctl (stand-ins in tests); throws with its message when it fails. */
+export type Launchctl = (args: string[]) => string;
+/** For tests: a stand-in launchctl, and the platform to act for. */
+export interface ServiceDeps {
+  run?: Launchctl;
+  platform?: NodeJS.Platform;
+}
+const launchctl: Launchctl = (args) =>
+  execFileSync('launchctl', args, { stdio: 'pipe', timeout: 30_000, encoding: 'utf8' });
+/** The login session's launchd domain, and this memory's agent in it. */
+const domain = () => `gui/${typeof process.getuid === 'function' ? process.getuid() : 0}`;
+const agentTarget = (context: string) => `${domain()}/${agentName(context)}`;
+const failure = (error: unknown): string =>
+  String((error as { stderr?: string }).stderr || (error as Error).message)
+    .trim()
+    .split('\n')[0] ?? 'launchctl failed';
 /** The variables a started service gets, when set here. */
 const KEEP = [
   'HOME',
@@ -97,12 +116,19 @@ export function unitText({ context, launcher, env }: Autostart): string {
     '',
   ].join('\n');
 }
-/** The macOS LaunchAgent: start the service at login (launchd does not supervise it). */
-export function agentText({ context, launcher, env }: Autostart): string {
+/**
+ * The macOS LaunchAgent: `mypi daemon start` at login and every two minutes, which starts the
+ * service when it does not answer (after a crash, say) and otherwise exits at once. The service
+ * itself runs on its own (a successor takes over from it), so launchd never holds it.
+ */
+export function agentText({ context, launcher, env, log }: Autostart): string {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const vars = Object.entries(env)
+  const vars = Object.entries({ ...env, MYPI_AUTOSTART: 'launchd' })
     .map(([k, v]) => `      <key>${esc(k)}</key><string>${esc(v)}</string>`)
     .join('\n');
+  const logs = log
+    ? `\n    <key>StandardOutPath</key><string>${esc(log)}</string>\n    <key>StandardErrorPath</key><string>${esc(log)}</string>`
+    : '';
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -114,6 +140,9 @@ export function agentText({ context, launcher, env }: Autostart): string {
       <string>--context</string><string>${esc(context)}</string>
     </array>
     <key>RunAtLoad</key><true/>
+    <key>StartInterval</key><integer>120</integer>
+    <key>AbandonProcessGroup</key><true/>
+    <key>ProcessType</key><string>Interactive</string>${logs}
     <key>EnvironmentVariables</key>
     <dict>
 ${vars}
@@ -128,37 +157,55 @@ const systemctl = (...args: string[]) =>
     timeout: 30_000,
     encoding: 'utf8',
   });
-/** Set up starting at login, and start (or take over) the service now. */
-export function installAutostart(setup: Autostart, env: NodeJS.ProcessEnv = process.env) {
+/**
+ * Set up starting at login, and start (or take over) the service now. On macOS it returns what
+ * kept launchd from loading the agent now (it still loads at the next login), or null.
+ */
+export function installAutostart(
+  setup: Autostart,
+  env: NodeJS.ProcessEnv = process.env,
+  { run = launchctl, platform = process.platform }: ServiceDeps = {},
+): string | null {
   const home = resolveHome(env);
-  if (process.platform === 'darwin') {
+  if (platform === 'darwin') {
     const file = agentFile(home, setup.context);
     mkdirSync(join(home, 'Library', 'LaunchAgents'), { recursive: true });
     writeFileSync(file, agentText(setup));
+    // `enable` clears a "disabled" record left by `launchctl unload -w` (MyPi 0.18 and before);
+    // `bootout` unloads an older copy of the agent, so the new one is read.
+    for (const args of [
+      ['enable', agentTarget(setup.context)],
+      ['bootout', agentTarget(setup.context)],
+    ])
+      try {
+        run(args);
+      } catch {
+        /* not disabled, or not loaded */
+      }
     try {
-      execFileSync('launchctl', ['load', '-w', file], { stdio: 'ignore', timeout: 30_000 });
-    } catch {
-      /* loads at the next login */
+      run(['bootstrap', domain(), file]);
+      return null;
+    } catch (error) {
+      return failure(error);
     }
-    return;
   }
   mkdirSync(unitDir(home), { recursive: true });
   writeFileSync(join(unitDir(home), unitName(setup.context)), unitText(setup));
   systemctl('daemon-reload');
   systemctl('enable', unitName(setup.context));
   systemctl('start', unitName(setup.context));
+  return null;
 }
 /** Stop starting at login (the running service goes on until it is idle). */
-export function removeAutostart(context: string, env: NodeJS.ProcessEnv = process.env) {
+export function removeAutostart(
+  context: string,
+  env: NodeJS.ProcessEnv = process.env,
+  { run = launchctl, platform = process.platform }: ServiceDeps = {},
+) {
   const home = resolveHome(env);
-  if (process.platform === 'darwin') {
-    const file = agentFile(home, context);
-    try {
-      execFileSync('launchctl', ['unload', '-w', file], { stdio: 'ignore', timeout: 30_000 });
-    } catch {
-      /* not loaded */
-    }
-    rmSync(file, { force: true });
+  if (platform === 'darwin') {
+    bootoutAgent(context, run);
+    rmSync(agentFile(home, context), { force: true });
     return;
   }
   const file = join(unitDir(home), unitName(context));
@@ -176,16 +223,43 @@ export function removeAutostart(context: string, env: NodeJS.ProcessEnv = proces
   }
 }
 /** Whether this memory has a unit (Linux) or agent (macOS). */
-export function hasAutostart(context: string, env: NodeJS.ProcessEnv = process.env) {
+export function hasAutostart(
+  context: string,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+) {
   const home = resolveHome(env);
-  return process.platform === 'darwin'
+  return platform === 'darwin'
     ? existsSync(agentFile(home, context))
     : existsSync(join(unitDir(home), unitName(context)));
 }
-/** The unit's state and whether it keeps running after logout (linger), for doctor. */
-export function autostartStatus(context: string, env: NodeJS.ProcessEnv = process.env) {
-  if (!hasAutostart(context, env)) return { installed: false, active: false, linger: null };
-  if (process.platform === 'darwin') return { installed: true, active: true, linger: null };
+/** macOS: unload the agent until the next login (or `mypi remote on`). Never `disable`. */
+export function bootoutAgent(context: string, run: Launchctl = launchctl) {
+  try {
+    run(['bootout', agentTarget(context)]);
+  } catch {
+    /* not loaded */
+  }
+}
+/**
+ * The unit's state and whether it keeps running after logout (linger), for doctor. On macOS
+ * `active` says whether launchd has the agent loaded now.
+ */
+export function autostartStatus(
+  context: string,
+  env: NodeJS.ProcessEnv = process.env,
+  { run = launchctl, platform = process.platform }: ServiceDeps = {},
+) {
+  if (!hasAutostart(context, env, platform))
+    return { installed: false, active: false, linger: null };
+  if (platform === 'darwin') {
+    try {
+      run(['print', agentTarget(context)]);
+      return { installed: true, active: true, linger: null };
+    } catch {
+      return { installed: true, active: false, linger: null };
+    }
+  }
   let active = false;
   let linger: boolean | null = null;
   try {

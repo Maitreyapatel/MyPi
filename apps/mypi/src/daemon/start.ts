@@ -1,18 +1,22 @@
-// `mypi daemon start`: what the systemd unit runs (autostart). It starts the background service
-// (or takes over one already running outside the unit, so the unit supervises it), waits until it
-// leads, and exits. The service gets the user's login-shell environment, so research runs find
-// the same programs and keys as in a terminal.
+// `mypi daemon start`: what the systemd unit and the macOS login item run (autostart). It starts
+// the background service, waits until it leads, and exits. Under systemd it takes over one already
+// running outside the unit, so the unit supervises it; under launchd (every two minutes) it exits
+// at once while one answers. The service gets the user's login-shell environment, so sessions and
+// research runs find the same programs and keys as in a terminal.
 import { execFile, spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ResolvedContext } from '../context.js';
 import { daemonHealth, installedLauncher } from './client.js';
 
-/** Never taken from the login shell: sign-ins, and what systemd sets for this unit itself. */
+/** Never taken from the login shell: sign-ins, and what systemd or launchd set for the service. */
 const DROP = new Set([
   'MYPI_TEAM_TOKEN',
   'MYPI_PIDFILE',
+  'MYPI_AUTOSTART',
+  'XPC_SERVICE_NAME',
   'INVOCATION_ID',
   'JOURNAL_STREAM',
   'NOTIFY_SOCKET',
@@ -26,26 +30,33 @@ const DROP = new Set([
   '_',
 ]);
 const MARK = 'MYPI-ENV-START';
-/** The environment a login shell has (PATH, keys), or {} when it does not answer in 10 s. */
+const quote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
+/**
+ * The environment a login shell has (PATH, keys), or {} when it does not answer in 10 s. This
+ * Node prints it as JSON after a marker (whatever a profile prints first is skipped), so it works
+ * with any shell and any `env`. Nothing can be typed in: a profile that asks gets no answer.
+ */
 export function loginShellEnv(
-  shell = process.env.SHELL || '/bin/sh',
+  shell = process.env.SHELL || userInfo().shell || '/bin/sh',
 ): Promise<Record<string, string>> {
+  const print = `printf '${MARK}\\n'; exec ${quote(process.execPath)} -e 'process.stdout.write(JSON.stringify(process.env))'`;
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       shell,
-      ['-lic', `printf '\\0${MARK}\\0'; env -0`],
+      ['-lic', print],
       { timeout: 10_000, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8', env: process.env },
-      (error, stdout) => {
-        const at = stdout?.indexOf(`\0${MARK}\0`) ?? -1;
+      (_error, stdout) => {
+        const at = stdout?.lastIndexOf(`${MARK}\n`) ?? -1;
         if (at < 0) return resolve({});
-        const vars: Record<string, string> = {};
-        for (const pair of stdout.slice(at + MARK.length + 2).split('\0')) {
-          const eq = pair.indexOf('=');
-          if (eq > 0 && !DROP.has(pair.slice(0, eq))) vars[pair.slice(0, eq)] = pair.slice(eq + 1);
+        try {
+          const all = JSON.parse(stdout.slice(at + MARK.length + 1)) as Record<string, string>;
+          resolve(Object.fromEntries(Object.entries(all).filter(([key]) => !DROP.has(key))));
+        } catch {
+          resolve({});
         }
-        resolve(error && !Object.keys(vars).length ? {} : vars);
       },
     );
+    child.stdin?.end();
   });
 }
 const pidIn = (file: string) => {
@@ -57,7 +68,10 @@ const pidIn = (file: string) => {
 };
 export async function daemonStart(context: ResolvedContext): Promise<number> {
   const pidFile = process.env.MYPI_PIDFILE;
-  const shellEnv = pidFile ? await loginShellEnv() : {};
+  const launchd = process.env.MYPI_AUTOSTART === 'launchd';
+  // The login item's check every two minutes: nothing to do while the service answers.
+  if (launchd && (await daemonHealth(context))) return 0;
+  const shellEnv = pidFile || launchd ? await loginShellEnv() : {};
   // The shell's PATH and keys win over the unit's bare environment; the unit's own variables
   // (which memory, where its files are) win over the shell's.
   const ours = Object.fromEntries(
@@ -69,13 +83,15 @@ export async function daemonStart(context: ResolvedContext): Promise<number> {
         key === 'PI_CODING_AGENT_DIR',
     ),
   );
-  const env = {
+  const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...shellEnv,
     ...ours,
     MYPI_DAEMON: '1',
     MYPI_SHELL_ENV: shellEnv.PATH ? 'ok' : 'none',
   };
+  // Only this check is the login item's; the service and what it starts are not.
+  delete env.MYPI_AUTOSTART;
   const running = await daemonHealth(context);
   if (running?.supervised && pidFile && pidIn(pidFile) === running.pid) return 0;
   const launcher = installedLauncher() ?? process.argv[1]!;

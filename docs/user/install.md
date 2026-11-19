@@ -5,9 +5,10 @@ is the reference.
 
 ## Requirements
 
-- Linux x64 with git. On a Mac, read [macOS (experimental)](#macos-experimental) first.
-- Node 24.22 or newer, with npm for Pi packages from npm. `nvm install 24`, or the download for
-  your system from [nodejs.org](https://nodejs.org).
+- Linux x64, or a Mac with Apple silicon (M1 or newer) on macOS 13.5 or newer. Read
+  [macOS](#macos) for what differs there. Intel Macs are not supported yet.
+- git. On a Mac, the Command Line Tools have it: `xcode-select --install`.
+- Nothing else: the installer uses your Node 24 if you have one, and otherwise installs its own.
 - Optional, on Linux: bubblewrap (`sudo apt install bubblewrap`), so experiments run in a sandbox.
 
 ## Install
@@ -21,28 +22,36 @@ That line downloads a small script and runs it. The script gets the release, che
 checksum and runs the release's own installer. Nothing runs as root. Read it first if you like:
 `curl -fsSL https://cloud.orqira.dev/install.sh`.
 
-To do the same by hand:
+To do the same by hand (on a Mac, use `darwin-arm64` instead of `linux-x64`):
 
 ```sh
-base=https://cloud.orqira.dev/download/v0.17.4
-curl -fsSLO $base/mypi-0.17.4-linux-x64.tar.gz
-curl -fsSLO $base/mypi-0.17.4-linux-x64.tar.gz.sha256
+base=https://cloud.orqira.dev/download/v0.19.0
+curl -fsSLO $base/mypi-0.19.0-linux-x64.tar.gz
+curl -fsSLO $base/mypi-0.19.0-linux-x64.tar.gz.sha256
 curl -fsSLO $base/install.sh
-sh install.sh mypi-0.17.4-linux-x64.tar.gz
+sh install.sh mypi-0.19.0-linux-x64.tar.gz
 mypi doctor
 ```
 
 The installer:
 
 - checks the download against its checksum;
-- finds Node 24.22+ (`MYPI_NODE`, a Node in `~/.local/opt/mypi/runtime`, your PATH, nvm or fnm);
+- picks a Node: yours if it is Node 24 (24.22 or newer) and built for this computer, found on your
+  PATH, in Homebrew's `node@24`, nvm or fnm;
+- without one, installs MyPi's own: the official Node 24 build from nodejs.org, checked against a
+  checksum in the installer, in `~/.local/opt/mypi/runtime`. It changes nothing else on your
+  computer, and a later install or `mypi upgrade` keeps it up to date;
 - unpacks MyPi into `~/.local/opt/mypi/<release>/` and keeps the three newest releases;
 - creates `~/.local/bin/mypi`, replacing the one from an earlier install;
 - tells you if `~/.local/bin` is not on your PATH.
 
+MyPi runs on the Node it picked, by its full path. That Node's folder goes last on PATH, so in
+sessions and research your own `node` still comes first.
+
 Options:
 
-- `MYPI_NODE=/path/to/node sh install.sh …` picks a specific Node.
+- `MYPI_NODE=/path/to/node sh install.sh …` picks a specific Node (24.22 or newer).
+- `MYPI_NODE=own sh install.sh …` uses MyPi's own Node even when you have one.
 
 ## Update
 
@@ -76,8 +85,10 @@ then resume it (`mypi research resume NAME`). Paused time does not count against
 
 ```sh
 rm ~/.local/bin/mypi
-rm -r ~/.local/opt/mypi/mypi-*
+rm -r ~/.local/opt/mypi/mypi-* ~/.local/opt/mypi/runtime
 ```
+
+On a Mac with the login item, run `mypi remote off` first.
 
 Your data stays where it is: notes in `~/MyPi/Personal`, research runs and logs in
 `~/.local/share/mypi`, settings in `~/.config/mypi`, Pi's own folder in `~/.pi/agent`. Delete those
@@ -105,30 +116,18 @@ pnpm release:next          # builds, checks and installs it in a home of its own
 
 You need Node 24.22 or newer and pnpm 10. `CONTRIBUTING.md` in the source repository has the steps.
 
-An archive is built for the computer that packs it, and its name says which: `linux-x64`,
-`darwin-arm64` (a Mac with Apple silicon) or `darwin-x64` (an Intel Mac). The installer refuses an
-archive made for another system.
+An archive is built for the computer that packs it, and its name says which: `linux-x64` or
+`darwin-arm64` (a Mac with Apple silicon). The installer refuses an archive made for another
+system.
 
-## macOS (experimental)
+## macOS
 
-MyPi is developed and tested on Linux. The macOS parts are written and unit-tested there, with the
-system faked. **The authors have not yet run MyPi on a real Mac.** Expect rough edges, and please
-[report](https://github.com/Maitreyapatel/MyPi/issues) what you find.
+MyPi runs on Macs with Apple silicon (M1 or newer), macOS 13.5 or newer. The install line is the
+same as on Linux. Intel Macs are not supported yet: the installer says so.
 
-### Get a build
-
-The Releases page has no macOS download. Either:
-
-- **Build it on your Mac**, as in [From source](#from-source). `bin/mypi-dev` runs MyPi from the
-  checkout, and `pnpm release:next` installs it in a home of its own, run as `.local/mypi-next`.
-  Build on the Mac itself: an archive packed on Linux does not run on macOS.
-- **Take the archive from CI.** The `ci` workflow is started by hand: Actions → ci → Run workflow →
-  `macos-smoke`. It packs and checks a `darwin-arm64` archive and keeps it as the artifact
-  `mypi-macos-experimental`. Unzip it and run `sh install.sh mypi-…-darwin-arm64.tar.gz`. This job
-  is new and had not run when this page was written. For an Intel Mac, build from source.
-
-You need git and Node 24.22 or newer, as on Linux. Your files live in the same places
-([Where things live](#where-things-live)).
+You need git: `xcode-select --install` gets Apple's Command Line Tools, which include it. `mypi
+doctor` checks for them without opening the install dialog. Your files live in the same places as
+on Linux ([Where things live](#where-things-live)).
 
 ### What is different on a Mac
 
@@ -138,7 +137,8 @@ You need git and Node 24.22 or newer, as on Linux. Your files live in the same p
 | Desktop alerts       | Shown through `osascript`. macOS lists them under Script Editor in its notification settings.     |
 | Your sign-in         | Kept in the macOS Keychain (`security`), or in a private file when the Keychain is not reachable. |
 | Opening the browser  | `open`, or `$BROWSER` when you set it.                                                            |
-| Research on machines | The other machine must run Linux. Your Mac needs `ssh` and `rsync`; this is the least checked.    |
+| Starting at login    | A login item (`~/Library/LaunchAgents/dev.mypi.<id>.plist`), shown under Login Items.             |
+| Research on machines | The other machine must run Linux. Your Mac needs `ssh` and `rsync`.                               |
 
 - **No sandbox.** bubblewrap is a Linux tool, and MyPi has no replacement for it on macOS.
   `mypi doctor` says so. Run research only on repositories and metric commands you trust. Sending
@@ -147,7 +147,17 @@ You need git and Node 24.22 or newer, as on Linux. Your files live in the same p
 - **Sign-in.** `mypi login` stores the token in your login Keychain as the item `mypi-team`. Over
   ssh the Keychain is often locked; MyPi then keeps the token in a file only you can read, under
   `~/.config/mypi/team`. `MYPI_TEAM_KEYRING=off` always uses the file.
-- **Alerts.** Allow notifications for Script Editor if none appear. Phone alerts work as on Linux.
-
-Everything else (memory, the dashboard, Claude Code and Codex, team sync) uses the same code as on
-Linux and is expected to work, but has not been checked on a Mac either.
+- **Alerts.** `mypi notify test` sends one. If none appears, allow notifications for Script Editor
+  in System Settings > Notifications. Phone alerts work as on Linux.
+- **Starting at login.** `mypi remote on` asks whether MyPi should start when you log in. macOS
+  then lists it under System Settings > General > Login Items (allow it there if you turned
+  background items off). The login item checks on the background service every two minutes and
+  starts it again if it stopped. It gets your login shell's PATH and variables, so Homebrew tools
+  work in sessions started from the dashboard. `mypi daemon stop` stops the service until your
+  next login; `mypi remote off` removes the login item.
+- **Folders macOS protects.** A session or research run started from the dashboard runs under the
+  login item. For a project in Documents, Desktop or Downloads, macOS may ask whether "node" may
+  open files there, or refuse quietly. Allow it, or keep projects elsewhere (for example in
+  `~/code`).
+- **A browser download.** The install line uses curl, so macOS does not mark the files. If you
+  downloaded an archive in a browser, the installer removes that mark after the checksum matched.

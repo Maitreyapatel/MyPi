@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stand-in for a research host's rsync on a Mac (tests/research/hosts.test.ts). The "remote" side of
+# those tests runs on this Mac, but real hosts run Linux's rsync: macOS's own (openrsync) cannot
+# serve a .gitignore filter. So the server side uses GNU rsync (MYPI_TEST_HOST_RSYNC), and this
+# Mac's own rsync stays the client, as in real use.
+for arg in "$@"; do
+  if [ "$arg" = --server ]; then exec "${MYPI_TEST_HOST_RSYNC:?}" "$@"; fi
+done
+exec /usr/bin/rsync "$@"

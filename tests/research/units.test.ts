@@ -173,4 +173,13 @@ test('one setup prompt for the CLI, Pi and the browser, with the spec format and
   expect(chat).toContain('propose_spec');
   expect(chat).not.toContain('research_run');
   expect(chat).not.toContain('{{');
+  // It says "sandbox" only where there is one (0.19: macOS and Linux without bubblewrap).
+  const linux = setupPrompt('pi', undefined, { sandbox: true, platform: 'linux' });
+  expect(linux).toContain('Commands run in a sandbox that hides the home folder. Your copy');
+  const mac = setupPrompt('pi', undefined, { sandbox: false, platform: 'darwin' });
+  expect(mac).not.toContain('sandbox');
+  expect(mac).toContain('/bin/bash is version 3.2 on macOS. Your copy');
+  expect(setupPrompt('pi', undefined, { sandbox: false, platform: 'linux' })).toContain(
+    'tell the owner\n   the value. Your copy',
+  );
 });

@@ -1,6 +1,7 @@
-import { existsSync, accessSync, constants } from 'node:fs';
+import { existsSync, accessSync, constants, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { verifyEmbeddingModel } from '@mypi/memory';
 import { bwrapAvailable, sandboxSupported } from '@mypi/research';
 import {
@@ -208,15 +209,84 @@ export function sandboxLine(platform: NodeJS.Platform, available: boolean, insta
       : 'Install it with `sudo apt install bubblewrap`; meanwhile experiments use git worktrees only.',
   };
 }
+const newer = (a: string, b: string) => {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number));
+  for (let i = 0; i < 3; i++) if ((x![i] ?? 0) !== (y![i] ?? 0)) return (x![i] ?? 0) > (y![i] ?? 0);
+  return false;
+};
+/**
+ * Doctor's Node line: its version, where it comes from (MyPi's own, Homebrew, nvm, fnm, other) and
+ * what it is built for. MyPi's own Node older than the one this release installs: run the install
+ * line again.
+ */
+export function nodeLine({
+  version,
+  execPath,
+  platform,
+  arch,
+  home,
+  pin,
+  own,
+}: {
+  version: string;
+  execPath: string;
+  platform: string;
+  arch: string;
+  home: string;
+  /** The Node this release installs as MyPi's own (its release.json), if known. */
+  pin: string | null;
+  /** Whether execPath is MyPi's own Node (a marked runtime). */
+  own: boolean;
+}): { state: 'ok' | 'bad' | 'optional'; text: string; fix?: string } {
+  const [major = 0, minor = 0] = version.split('.').map(Number);
+  const from = own
+    ? "MyPi's own"
+    : execPath.startsWith(join(home, '.local', 'opt', 'mypi', 'runtime'))
+      ? "in MyPi's folder"
+      : /\/(Cellar|homebrew)\/|\/usr\/local\/opt\//.test(execPath)
+        ? 'Homebrew'
+        : execPath.includes('/.nvm/')
+          ? 'nvm'
+          : /fnm/.test(execPath)
+            ? 'fnm'
+            : dirname(execPath).replace(home, '~');
+  const text = `Node ${version} (${from}, ${platform}-${arch})${major > 24 ? ', newer than tested' : ''}`;
+  if (major < 24 || (major === 24 && minor < 22))
+    return { state: 'bad', text, fix: 'MyPi needs Node 24.22 or newer: install MyPi again.' };
+  if (own && pin && newer(pin, version))
+    return {
+      state: 'optional',
+      text: `${text}, older than ${pin}`,
+      fix: 'Run the install line again to update it.',
+    };
+  return { state: major > 24 ? 'optional' : 'ok', text };
+}
+/** The Node the installed release pins (release.json next to the app), or null from source. */
+const releaseNode = () => {
+  try {
+    const app = dirname(dirname(process.argv[1] ?? ''));
+    const info = JSON.parse(readFileSync(join(dirname(app), 'release.json'), 'utf8')) as {
+      node?: string;
+    };
+    return info.node ?? null;
+  } catch {
+    return null;
+  }
+};
 export async function doctor(contexts: Contexts) {
   let healthy = true;
-  const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
-  healthy =
-    line(
-      major === 24 && minor >= 22 ? 'ok' : major > 24 ? 'optional' : 'bad',
-      `Node ${process.versions.node}${major > 24 ? ' (newer than tested)' : ''}`,
-      'MyPi needs Node 24.22 or newer: https://nodejs.org (or nvm install 24).',
-    ) && healthy;
+  const home = process.env.HOME ?? homedir();
+  const runtime = join(home, '.local', 'opt', 'mypi', 'runtime');
+  const node = nodeLine({
+    version: process.versions.node,
+    execPath: process.execPath,
+    platform: process.platform,
+    arch: process.arch,
+    home,
+    pin: releaseNode(),
+    own: process.execPath.startsWith(`${runtime}/`) && existsSync(join(runtime, '.mypi-runtime')),
+  });
+  healthy = line(node.state, node.text, node.fix) && healthy;
   try {
     healthy =
       line(
@@ -312,7 +382,30 @@ export async function doctor(contexts: Contexts) {
   line(sandbox.state, sandbox.text, sandbox.fix);
   if (context) for (const a of await agentLines(context)) line(a.state, a.text, a.fix);
   const has = (cmd: string) => spawnSync(cmd, ['--version'], { stdio: 'ignore' }).status === 0;
-  healthy = line(has('git') ? 'ok' : 'bad', 'git', 'Install git; research needs it.') && healthy;
+  // On a Mac without the Command Line Tools, /usr/bin/git only opens their install dialog: ask
+  // xcode-select first, which shows nothing.
+  const tools =
+    process.platform !== 'darwin' ||
+    spawnSync('xcode-select', ['-p'], { stdio: 'ignore' }).status === 0;
+  if (!tools)
+    healthy =
+      line(
+        'bad',
+        'git (Command Line Tools)',
+        'Run `xcode-select --install`; research needs git.',
+      ) && healthy;
+  else
+    healthy = line(has('git') ? 'ok' : 'bad', 'git', 'Install git; research needs it.') && healthy;
+  if (context && process.platform === 'darwin') {
+    const { autostartStatus } = await import('@mypi/remote');
+    const at = autostartStatus(context.id);
+    if (at.installed)
+      line(
+        at.active ? 'ok' : 'optional',
+        at.active ? 'Starts at login (loaded)' : 'Starts at login (not loaded now)',
+        'It loads at your next login. Check System Settings > General > Login Items for MyPi.',
+      );
+  }
   line(
     has('npm') ? 'ok' : 'optional',
     'npm (for npm packages)',

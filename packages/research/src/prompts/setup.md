@@ -10,7 +10,7 @@ what to improve and write the spec for that run.
    to it by that path in the command (for example `node .mypi/research/NAME/check.js && node bench.js`)
    and list it under read-only. Only files in that folder reach the run.
 2. Run the exact metric command once from the repo root to confirm it works, and tell the owner
-   the value. Commands run in a sandbox that hides the home folder. Your copy, like every run copy,
+   the value. {{SANDBOX}}Your copy, like every run copy,
    already has the checkout's installed packages (each `node_modules` folder) and its top-level
    links (such as a toolchain link): use them instead of installing again. If commands need
    folders from the repo on PATH (a toolchain link, `node_modules/.bin`, `.venv/bin`), list them

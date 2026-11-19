@@ -162,4 +162,4 @@ test('mypi connect: dry run, connect both, run again, then remove', async () => 
   ).toEqual({});
   expect(read(join(env.HOME, '.codex', 'config.toml'))).not.toContain('mcp_servers.mypi');
   expect(await mypi(env, repo, 'settings')).toMatch(/learn-from-codex\s+off/);
-});
+}, 60_000);

@@ -21,8 +21,16 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     testTimeout: 20000,
+    // Setup and cleanup start and stop real daemons: slower on CI machines (GitHub's took >10 s).
+    hookTimeout: 30000,
     maxWorkers: Math.min(8, availableParallelism()),
-    // No test reaches the real cloud: tests that need a server name their own.
-    env: { PI_OFFLINE: '1', MYPI_CLOUD_URL: '' },
+    // No test reaches the real cloud (tests that need a server name their own), the person's
+    // Keychain or keyring, or their desktop.
+    env: {
+      PI_OFFLINE: '1',
+      MYPI_CLOUD_URL: '',
+      MYPI_TEAM_KEYRING: 'off',
+      MYPI_DESKTOP_ALERTS: 'off',
+    },
   },
 });

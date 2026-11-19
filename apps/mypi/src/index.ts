@@ -73,12 +73,17 @@ async function main(argv: string[]) {
     case 'notify': {
       if (rest[0] !== 'test') throw new UserError(`Usage: ${COMMAND} notify test`);
       const { call } = await import('./daemon/client.js');
-      const { sent } = await call<{ sent: string[] }>(await contexts.require(), '/notify/test');
-      return out(
+      const { sent, notes = [] } = await call<{ sent: string[]; notes?: string[] }>(
+        await contexts.require(),
+        '/notify/test',
+      );
+      out(
         sent.length
           ? `Sent to: ${sent.join(', ')}.`
           : 'No alerts are set up. See `mypi settings` (Alerts).',
       );
+      for (const note of notes) out(note);
+      return;
     }
     case 'ui': {
       const context = await contexts.require();
@@ -151,6 +156,16 @@ async function main(argv: string[]) {
       if (rest[0] === 'stop') {
         const context = await contexts.require();
         const { daemonHealth, stopDaemon } = await import('./daemon/client.js');
+        // On macOS the login item would start it again within two minutes: unload it until the
+        // next login first.
+        if (process.platform === 'darwin') {
+          const { bootoutAgent, hasAutostart } = await import('@mypi/remote');
+          if (hasAutostart(context.id)) {
+            bootoutAgent(context.id);
+            await stopDaemon(context);
+            return out('Stopped the MyPi background service (it starts again at your next login).');
+          }
+        }
         // Under the unit, stop it through systemd, so it knows the stop was meant.
         if ((await daemonHealth(context))?.supervised) {
           const { hasAutostart, stopUnit } = await import('@mypi/remote');
@@ -189,9 +204,10 @@ async function main(argv: string[]) {
       // `--context ID` was taken off the arguments above (it set MYPI_CONTEXT).
       const context = await contexts.require();
       const takeOver = rest.includes('--take-over') || rest.includes('--restart');
-      // One way in while the autostart unit exists: every start goes through the unit, and a
-      // replacement is started by the running service itself, so it stays inside the unit.
-      if (!process.env.MYPI_PIDFILE) {
+      // One way in while the autostart unit exists (Linux): every start goes through the unit, and
+      // a replacement is started by the running service itself, so it stays inside the unit. On
+      // macOS a start from a terminal runs directly (with the terminal's access to your files).
+      if (!process.env.MYPI_PIDFILE && process.platform === 'linux') {
         const { hasAutostart, startUnit } = await import('@mypi/remote');
         if (hasAutostart(context.id)) {
           const { daemonHealth } = await import('./daemon/client.js');

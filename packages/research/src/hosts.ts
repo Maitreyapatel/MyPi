@@ -1,7 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { UserError } from '@mypi/shared';
+import { isPrivateFolder, shortPrivateRoot, UserError } from '@mypi/shared';
 import { run, type RunOptions, type RunResult } from './process.js';
 
 /** A machine you added: commands run there over ssh; the agent and its edits stay here. */
@@ -48,11 +47,18 @@ export function addHost(
 }
 /** Single-quote for a POSIX shell. */
 export const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-let controlDir = '';
-/** Where ssh keeps shared connections (one per host, reused for 10 minutes). */
-export function setSshState(dir: string) {
-  controlDir = dir;
-}
+/**
+ * Where ssh keeps shared connections (one per host, reused for 10 minutes): a short private
+ * folder, since a socket path over 104 bytes (macOS) or 108 (Linux) makes ssh fail at once.
+ */
+const controlDir = () => {
+  const dir = join(shortPrivateRoot(), 'ssh');
+  try {
+    return isPrivateFolder(dir) ? dir : null;
+  } catch {
+    return null;
+  }
+};
 export function sshArgs(): string[] {
   const args = [
     '-o',
@@ -66,13 +72,14 @@ export function sshArgs(): string[] {
     '-o',
     'ClearAllForwardings=yes',
   ];
-  if (controlDir) {
-    mkdirSync(controlDir, { recursive: true, mode: 0o700 });
+  // Without a private folder, each command opens its own connection.
+  const dir = controlDir();
+  if (dir) {
     args.push(
       '-o',
       'ControlMaster=auto',
       '-o',
-      `ControlPath=${join(controlDir, '%C')}`,
+      `ControlPath=${join(dir, '%C')}`,
       '-o',
       'ControlPersist=10m',
     );
@@ -100,7 +107,7 @@ async function rsync(from: string, to: string, signal?: AbortSignal) {
   );
   if (result.code !== 0)
     throw new UserError(
-      `Syncing files over ssh failed (exit ${result.code}): ${result.stderr.trim().split('\n').slice(-2).join(' ')}`,
+      `Syncing files over ssh failed (exit ${result.code}): ${result.stderr.trim().split('\n').slice(-3).join(' ')}`,
     );
 }
 /**
@@ -153,7 +160,9 @@ export async function runOnHost(
     throw new UserError(
       `Lost the ssh connection to ${host.id}: ${result.stderr.trim().split('\n').slice(-1)[0] ?? ''}`,
     );
-  await rsync(`${target}:${remote}/`, `${worktree}/`).catch(() => {});
+  // The changes come back even when the command failed. A copy back that fails is said: the
+  // run would otherwise go on without the command's changes.
+  await rsync(`${target}:${remote}/`, `${worktree}/`);
   return result;
 }
 /** Check a host: ssh works without a password, and git, rsync and setsid exist. */

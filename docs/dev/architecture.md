@@ -57,10 +57,10 @@ The first-run question lives in `apps/mypi/src/first-run.ts` and is asked only a
 
 ## Platforms
 
-Linux x64 is the platform MyPi is developed and tested on. macOS is experimental: its code paths
-are unit-tested on Linux with the platform passed in, and have not run on a real Mac yet. Each
-difference is one small function that takes the platform (default `process.platform`), so nothing
-else in the code asks which system it runs on:
+MyPi runs on Linux x64 and on Macs with Apple silicon. It is developed on Linux, where the macOS
+code paths are unit-tested with the platform passed in; the `macos-release` CI job runs them on a
+real Mac. Each difference is one small function that takes the platform (default
+`process.platform`), so nothing else in the code asks which system it runs on:
 
 | Difference         | Where                                                                            | Linux                               | macOS                                              |
 | ------------------ | -------------------------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------- |
@@ -70,7 +70,8 @@ else in the code asks which system it runs on:
 | Process start time | `processStartTime`, `packages/research/src/process.ts`                           | `/proc/<pid>/stat`                  | `ps -o lstart=` (used wherever `/proc` is missing) |
 | Experiment sandbox | `sandboxSupported`, `packages/research/src/sandbox.ts`; `sandboxLine` for doctor | bubblewrap when available           | none, git worktrees only                           |
 | Copying into a run | `copyTreeArgs`, `packages/research/src/git.ts`                                   | `cp -a --reflink=auto`              | `cp -a`                                            |
-| Archive name       | `scripts/release-platform.mjs`, `scripts/install.sh`                             | `linux-x64`                         | `darwin-arm64`, `darwin-x64`                       |
+| Archive name       | `scripts/release-platform.mjs`, `scripts/install.sh`                             | `linux-x64`                         | `darwin-arm64` (Rosetta shells too)                |
+| Start at login     | `installAutostart`, `packages/remote/src/autostart.ts`                           | systemd user unit                   | login item (`launchctl bootstrap`), every 2 min    |
 
 A token is never a program argument on either system: `secret-tool` and `security -i` read it from
 standard input, and the macOS path reads it back before trusting the Keychain. A private file
@@ -210,8 +211,9 @@ Schema changes go in `MIGRATIONS` in `packages/memory/src/db.ts`.
   hooks and `scripts/install.sh`.
 - The macOS paths are tested on Linux: `tests/app/platform.test.ts` (browser, alerts, doctor, the
   daemon's Pi environment), `tests/team/credentials.test.ts` (stand-in `security` and `secret-tool`
-  on a temporary PATH), `tests/research/process.test.ts` (the `ps` route, forced) and
-  `tests/repository/install.test.mjs` (a stand-in `uname`).
+  on a temporary PATH), `tests/research/process.test.ts` (the `ps` route, forced),
+  `tests/remote/autostart.test.ts` (a stand-in `launchctl`) and `tests/repository/install.test.mjs`
+  (stand-ins for `uname`, `sysctl`, `sw_vers`, Node and nodejs.org).
 
 ### Running the team tests against a real server
 

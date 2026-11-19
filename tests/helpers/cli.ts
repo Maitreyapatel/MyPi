@@ -20,6 +20,9 @@ export function testEnv(root: string, extra: Record<string, string> = {}): Env {
     PI_OFFLINE: '1',
     // Tests know no cloud unless they name one: nothing here may reach the real service.
     MYPI_CLOUD_URL: '',
+    // Nor the person's Keychain or keyring, nor their desktop (alerts would pop up on a Mac).
+    MYPI_TEAM_KEYRING: 'off',
+    MYPI_DESKTOP_ALERTS: 'off',
     ...extra,
   };
 }

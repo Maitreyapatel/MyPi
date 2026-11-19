@@ -10,7 +10,6 @@ import {
   Playbook,
   probeHost,
   saveHosts,
-  setSshState,
   Ideas,
   Inbox,
   parseSpec,
@@ -242,7 +241,6 @@ export function controlRoutes({
       }),
     );
   };
-  setSshState(join(d.context.dirs.state, 'ssh'));
   // `sandbox` says whether commands on this machine run in bubblewrap (never on macOS).
   routes.set('/research/hosts/list', () => ({
     hosts: listHosts(memory.db),

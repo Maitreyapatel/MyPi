@@ -1,6 +1,6 @@
 name: ci
-# Started by hand for now (Actions → ci → Run workflow). To check every pull request, add
-# `pull_request:` and `push: { branches: [main] }` under `on:` once Actions runs for this repository.
+# Started by hand (Actions → ci → Run workflow, or `gh workflow run ci.yaml -f job=...`). To
+# check every pull request, add `pull_request:` and `push: { branches: [main] }` under `on:`.
 on:
   workflow_dispatch:
     inputs:
@@ -10,7 +10,15 @@ on:
         default: check
         options:
           - check
-          - macos-smoke
+          - macos-release
+      rehearsal:
+        description: 'macos-release from a branch: a trial, its archive kept for a day'
+        type: boolean
+        default: false
+      full:
+        description: macos-release runs every test (slower)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -30,40 +38,101 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-  # Experimental: macOS is not a supported platform yet, and this job has not run so far.
-  # It also builds the macOS archive: native modules are built for the machine that packs them,
-  # so a macOS archive can only come from a Mac. macos-latest is Apple silicon (darwin-arm64).
-  macos-smoke:
-    name: macos-smoke (experimental)
-    if: github.event_name == 'workflow_dispatch' && inputs.job == 'macos-smoke'
-    runs-on: macos-latest
-    timeout-minutes: 45
+  # The macOS archive of a release (darwin-arm64): native modules are built for the machine that
+  # packs them, so it can only come from a Mac. Started from the release tag:
+  #   gh workflow run ci.yaml --ref vX.Y.Z -f job=macos-release
+  # then `gh run download` its artifact and publish it with the Linux archive (see the cloud's
+  # runbook, "Downloads"). Lint, formatting and the docs checks do not depend on the platform
+  # and run on Linux only.
+  macos-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.job == 'macos-release'
+    runs-on: macos-15
+    timeout-minutes: 35
+    concurrency:
+      group: macos-release-${{ github.ref }}
+    env:
+      # No ._ files in the archive; no Keychain, desktop alerts or real cloud in tests.
+      COPYFILE_DISABLE: '1'
+      MYPI_TEAM_KEYRING: 'off'
+      MYPI_DESKTOP_ALERTS: 'off'
+      MYPI_CLOUD_URL: ''
     steps:
+      - name: Only from a release tag (or a rehearsal)
+        if: github.ref_type != 'tag' && !inputs.rehearsal
+        run: |
+          echo "Start it from a release tag: gh workflow run ci.yaml --ref vX.Y.Z -f job=macos-release" >&2
+          exit 1
       - uses: actions/checkout@v4
+        with:
+          # The tag, so `release:pack` gives the archive its release name.
+          fetch-depth: 0
+      - name: The Node MyPi installs as its own (scripts/install.sh pins it)
+        id: pin
+        run: echo "node=$(sed -n 's/^node_version=//p' scripts/install.sh)" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ steps.pin.outputs.node }}
           cache: pnpm
+      - name: Apple silicon, and the tag names this version
+        run: |
+          sw_vers
+          rsync --version | head -2
+          test "$(uname -m)" = arm64
+          version=$(node -p "require('./apps/mypi/package.json').version")
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+            git tag --points-at HEAD | grep -qx "v$version"
+          fi
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm typecheck
-      - run: pnpm vitest run tests/memory tests/team tests/protocol
       - name: Pack the macOS archive
         run: pnpm release:pack
-      - name: Verify the macOS archive
-        run: pnpm release:verify --archive "$(ls .local/releases/mypi-*.tar.gz)"
-      - name: Upload the macOS archive
-        uses: actions/upload-artifact@v4
+      - name: Verify it on the pinned Node (clean, native modules load, it runs)
+        run: pnpm release:verify --archive "$(ls .local/releases/mypi-*-darwin-arm64.tar.gz)" --strict-node
+      - name: What names the runner's home folder (for information; libraries built on runners do)
+        run: node --input-type=module -e "import('./scripts/release-tar.mjs').then(async (m) => { for (const e of await m.tarEntries(process.argv[1], [process.env.HOME])) if (e.mentions.length) console.log(e.name); })" "$(ls .local/releases/mypi-*-darwin-arm64.tar.gz)"
+      - run: pnpm typecheck
+      - name: GNU rsync, to stand in for a Linux research host in the tests
+        run: brew install rsync
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+      - name: Tests
+        env:
+          FULL: ${{ inputs.full }}
+        run: |
+          if [ "$FULL" = true ]; then
+            pnpm test
+          else
+            pnpm vitest run tests/app tests/remote tests/research tests/sessions tests/protocol \
+              tests/team/credentials.test.ts tests/e2e/upgrade.test.ts \
+              tests/e2e/daemon-handover.test.ts tests/e2e/home.test.ts
+          fi
+          pnpm test:repo
+          # The login item's plist, as macOS reads it.
+          node --input-type=module -e "import('./packages/remote/dist/index.js').then((m) => process.stdout.write(m.agentText({ context: 'x', launcher: '/x', env: { HOME: '/Users/x' }, log: '/x/launchd.log' })))" > "$RUNNER_TEMP/agent.plist"
+          plutil -lint "$RUNNER_TEMP/agent.plist"
+      - name: Name the archive, and its checksum in the summary
+        id: name
+        run: |
+          echo "name=$(basename "$(ls .local/releases/mypi-*-darwin-arm64.tar.gz)" .tar.gz)" >> "$GITHUB_OUTPUT"
+          {
+            echo '### macOS archive'
+            echo '```'
+            cat .local/releases/*.sha256
+            sw_vers
+            node --version
+            git rev-parse HEAD
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
         with:
-          name: mypi-macos-experimental
-          path: .local/releases/*
-          # The folder name starts with a dot; the files in it are the archive, its checksum
-          # and install.sh.
+          name: ${{ inputs.rehearsal && 'rehearsal-' || '' }}${{ steps.name.outputs.name }}
+          path: |
+            .local/releases/*.tar.gz
+            .local/releases/*.sha256
+            .local/releases/install.sh
+            .local/releases/release.json
           include-hidden-files: true
           if-no-files-found: error
-      # Last, so a failure here still leaves the archive: the macOS code paths on a real Mac.
-      - name: Platform checks
-        run: |
-          pnpm vitest run tests/app/platform.test.ts tests/research/process.test.ts
-          node --test tests/repository/install.test.mjs
+          compression-level: 0
+          retention-days: ${{ inputs.rehearsal && 1 || 7 }}
