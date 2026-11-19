@@ -3,6 +3,7 @@ import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { truncate, type ExperimentView, type FindingView, type ItemRow } from '@mypi/shared';
 import { constantItems } from './per-item.js';
+import { maxRunsOf } from './policy.js';
 import { exploreReport } from './explore.js';
 import type { TaskRecord } from './store.js';
 
@@ -77,6 +78,39 @@ export interface ReportExtras {
   items?: ItemRow[];
 }
 
+/**
+ * The result as the paired runs at the end measured it (baseline and best alternately), not the
+ * best of the noisy runs during the run, which tends to overstate the gain.
+ */
+export function confirmedResult(task: TaskRecord): string | null {
+  const c = task.confirmation;
+  if (!c || !c.pairs.length || task.spec?.kind !== 'optimize') return null;
+  const f = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt(Math.abs(v))}`;
+  const range = Number.isFinite(c.ci[0])
+    ? ` (95% interval ${f(c.ci[0])} to ${f(c.ci[1])}, ${c.pairs.length} paired runs)`
+    : ` (${c.pairs.length} paired runs)`;
+  if (c.verdict === 'confirmed')
+    return `${task.metricName} improved by ${f(c.effect)}${range}: confirmed.`;
+  if (c.verdict === 'worse') return `${task.metricName} got worse by ${f(-c.effect)}${range}.`;
+  if (c.verdict === 'not confirmed')
+    return `no confirmed gain. Measured side by side, the difference was ${f(c.effect)}${range}: within noise.`;
+  return c.line;
+}
+/** How noisy the metric is, how each change was measured, and what size of gain the run can find. */
+export function noiseLine(task: TaskRecord): string {
+  const cal = task.calibration!;
+  const runs = cal.repeat === 1 ? '1 run' : `${cal.repeat} runs`;
+  const most = task.spec ? maxRunsOf(task.spec) : cal.repeat;
+  return [
+    `Noise: ±${fmt(cal.sd)} between identical runs (${cal.runs.length} baseline runs).`,
+    `Each change got ${runs} up front${most > cal.repeat ? ` and up to ${most} when it looked promising` : ''}; a gain counted when it beat the noise${cal.threshold > 0 ? ` and your minimum of ${fmt(cal.threshold)}` : ''}.`,
+    ...(cal.detectable !== undefined && cal.sd > 0
+      ? [
+          `The run finds a true gain of about ${fmt(cal.detectable)} 4 times in 5; smaller gains are often missed.`,
+        ]
+      : []),
+  ].join(' ');
+}
 export function reportMarkdown(
   task: TaskRecord,
   all: ExperimentView[],
@@ -102,16 +136,23 @@ export function reportMarkdown(
     '',
     `**Goal:** ${task.spec?.goal ?? ''}`,
     '',
-    `**Result:** ${task.metricName} ${fmt(task.baseline)} → ${fmt(task.best)}${change} after ${experiments.length} experiments (${counts || 'none'}).`,
+    ...(confirmedResult(task)
+      ? [
+          `**Result:** ${confirmedResult(task)}`,
+          `Best during the run: ${task.metricName} ${fmt(task.baseline)} → ${fmt(task.best)}${change} after ${experiments.length} experiments (${counts || 'none'}). A best picked from noisy runs tends to overstate the gain; the paired runs above are the measure.`,
+        ]
+      : [
+          `**Result:** ${task.metricName} ${fmt(task.baseline)} → ${fmt(task.best)}${change} after ${experiments.length} experiments (${counts || 'none'}).`,
+        ]),
     `${task.state === 'stopped' ? 'Stopped' : 'Ended'} because: ${(task.stopReason ?? task.state).replace(/\.+$/, '')}. Branch: \`${task.branch ?? '—'}\`. Tokens: ${task.tokensIn + task.tokensOut}${task.cost ? `, est. API cost $${task.cost.toFixed(2)}` : ''}.${cancelled ? ` ${cancelled} attempts were cancelled (provider limits or stops) and are not counted.` : ''}${withdrawn.length ? ` ${withdrawn.length} were withdrawn by their agents and are not counted.` : ''}`,
     '',
     ...(task.confirmation ? [`**Checked again:** ${task.confirmation.line}`, ''] : []),
     ...(task.calibration
       ? [
-          `Noise: ±${fmt(task.calibration.sd)} between identical runs (${task.calibration.runs.length} baseline runs); each change was measured ${task.calibration.repeat}× and needed to gain at least ${fmt(task.calibration.threshold)}.`,
+          noiseLine(task),
           ...(task.noise && task.noise.df > task.calibration.runs.length - 1
             ? [
-                `Measured during the run: ±${fmt(task.noise.sd)} from ${task.noise.runs} runs on ${task.noise.versions} versions; the keep rule used ±${fmt(task.noise.used)}.`,
+                `Measured during the run: ±${fmt(task.noise.sd)} from ${task.noise.runs} runs on ${task.noise.versions} versions; the keep rule used ±${fmt(task.noise.used)}${task.noise.source === 'tasks' ? ', estimated task by task' : ''}.`,
               ]
             : []),
           '',
@@ -324,6 +365,10 @@ export function describeEvent(type: string, d: Record<string, unknown>): string 
       return `calibrated: noise ±${value(d.sd)} over ${s(d.runs)} runs; each change measured ${s(d.repeat)}×`;
     case 'research.confirmed':
       return `checked again: ${s(d.line)}`;
+    case 'research.firmed':
+      return `#${s(d.n)} kept; measured again, the new best is ${value(d.again)} (it was chosen at ${value(d.selected)})`;
+    case 'research.restarted':
+      return 'restarted from the beginning with the current spec and commit';
     case 'research.recheck':
       return `#${s(d.n)} measured again: ${value(d.first)} then ${value(d.second)}, ${d.keep ? 'still better' : 'not better after all'}`;
     case 'research.noise':

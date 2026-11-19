@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   calibrate,
@@ -121,6 +121,11 @@ console.log(JSON.stringify({ score: a.x + b.y + (n % 2 ? 1 : -1) }));
     expect(final.confirmation).toMatchObject({ verdict: 'confirmed' });
     expect(final.confirmation!.pairs.length).toBeGreaterThanOrEqual(3);
     expect(final.review.length).toBeGreaterThan(0);
+    // The report leads with what the paired runs measured, not the best of the noisy ones.
+    const report = readFileSync(join(deps.artifacts, task.id, 'report.md'), 'utf8');
+    expect(report).toMatch(/\*\*Result:\*\* score improved by \+[\d.]+ \(95% interval/);
+    expect(report).toContain('Best during the run:');
+    expect(report).toContain('when it looked promising');
     db.close();
   } finally {
     await dir.cleanup();
