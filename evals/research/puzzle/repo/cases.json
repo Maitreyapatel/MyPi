@@ -1,0 +1,182 @@
+[
+  {
+    "id": "roman-1",
+    "fn": "roman",
+    "args": [1],
+    "want": "I"
+  },
+  {
+    "id": "roman-2",
+    "fn": "roman",
+    "args": [3],
+    "want": "III"
+  },
+  {
+    "id": "roman-3",
+    "fn": "roman",
+    "args": [8],
+    "want": "VIII"
+  },
+  {
+    "id": "roman-4",
+    "fn": "roman",
+    "args": [20],
+    "want": "XX"
+  },
+  {
+    "id": "roman-5",
+    "fn": "roman",
+    "args": [36],
+    "want": "XXXVI"
+  },
+  {
+    "id": "roman-6",
+    "fn": "roman",
+    "args": [4],
+    "want": "IV"
+  },
+  {
+    "id": "roman-7",
+    "fn": "roman",
+    "args": [9],
+    "want": "IX"
+  },
+  {
+    "id": "roman-8",
+    "fn": "roman",
+    "args": [14],
+    "want": "XIV"
+  },
+  {
+    "id": "roman-9",
+    "fn": "roman",
+    "args": [40],
+    "want": "XL"
+  },
+  {
+    "id": "roman-10",
+    "fn": "roman",
+    "args": [1994],
+    "want": "MCMXCIV"
+  },
+  {
+    "id": "wrap-1",
+    "fn": "wrap",
+    "args": ["the quick brown fox jumps over the lazy dog", 10],
+    "want": ["the quick", "brown fox", "jumps over", "the lazy", "dog"]
+  },
+  {
+    "id": "wrap-2",
+    "fn": "wrap",
+    "args": ["a bb ccc dddd", 4],
+    "want": ["a bb", "ccc", "dddd"]
+  },
+  {
+    "id": "wrap-3",
+    "fn": "wrap",
+    "args": ["hello world", 11],
+    "want": ["hello world"]
+  },
+  {
+    "id": "wrap-4",
+    "fn": "wrap",
+    "args": ["one two three four", 9],
+    "want": ["one two", "three", "four"]
+  },
+  {
+    "id": "wrap-5",
+    "fn": "wrap",
+    "args": ["lorem ipsum dolor sit amet", 12],
+    "want": ["lorem ipsum", "dolor sit", "amet"]
+  },
+  {
+    "id": "wrap-6",
+    "fn": "wrap",
+    "args": ["ab cd ef", 5],
+    "want": ["ab cd", "ef"]
+  },
+  {
+    "id": "wrap-7",
+    "fn": "wrap",
+    "args": ["x y z", 3],
+    "want": ["x y", "z"]
+  },
+  {
+    "id": "wrap-8",
+    "fn": "wrap",
+    "args": ["wrap me please", 7],
+    "want": ["wrap me", "please"]
+  },
+  {
+    "id": "wrap-9",
+    "fn": "wrap",
+    "args": ["short", 10],
+    "want": ["short"]
+  },
+  {
+    "id": "wrap-10",
+    "fn": "wrap",
+    "args": ["exactly ten chars here", 10],
+    "want": ["exactly", "ten chars", "here"]
+  },
+  {
+    "id": "leap-1",
+    "fn": "leap",
+    "args": [2024],
+    "want": true
+  },
+  {
+    "id": "leap-2",
+    "fn": "leap",
+    "args": [2023],
+    "want": false
+  },
+  {
+    "id": "leap-3",
+    "fn": "leap",
+    "args": [1900],
+    "want": false
+  },
+  {
+    "id": "leap-4",
+    "fn": "leap",
+    "args": [2000],
+    "want": true
+  },
+  {
+    "id": "leap-5",
+    "fn": "leap",
+    "args": [1996],
+    "want": true
+  },
+  {
+    "id": "leap-6",
+    "fn": "leap",
+    "args": [2100],
+    "want": false
+  },
+  {
+    "id": "leap-7",
+    "fn": "leap",
+    "args": [2400],
+    "want": true
+  },
+  {
+    "id": "leap-8",
+    "fn": "leap",
+    "args": [1999],
+    "want": false
+  },
+  {
+    "id": "leap-9",
+    "fn": "leap",
+    "args": [1600],
+    "want": true
+  },
+  {
+    "id": "leap-10",
+    "fn": "leap",
+    "args": [2004],
+    "want": true
+  }
+]

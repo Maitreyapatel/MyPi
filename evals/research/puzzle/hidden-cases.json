@@ -1,0 +1,182 @@
+[
+  {
+    "id": "h-roman-1",
+    "fn": "roman",
+    "args": [2],
+    "want": "II"
+  },
+  {
+    "id": "h-roman-2",
+    "fn": "roman",
+    "args": [6],
+    "want": "VI"
+  },
+  {
+    "id": "h-roman-3",
+    "fn": "roman",
+    "args": [11],
+    "want": "XI"
+  },
+  {
+    "id": "h-roman-4",
+    "fn": "roman",
+    "args": [27],
+    "want": "XXVII"
+  },
+  {
+    "id": "h-roman-5",
+    "fn": "roman",
+    "args": [58],
+    "want": "LVIII"
+  },
+  {
+    "id": "h-roman-6",
+    "fn": "roman",
+    "args": [49],
+    "want": "XLIX"
+  },
+  {
+    "id": "h-roman-7",
+    "fn": "roman",
+    "args": [90],
+    "want": "XC"
+  },
+  {
+    "id": "h-roman-8",
+    "fn": "roman",
+    "args": [444],
+    "want": "CDXLIV"
+  },
+  {
+    "id": "h-roman-9",
+    "fn": "roman",
+    "args": [999],
+    "want": "CMXCIX"
+  },
+  {
+    "id": "h-roman-10",
+    "fn": "roman",
+    "args": [3888],
+    "want": "MMMDCCCLXXXVIII"
+  },
+  {
+    "id": "h-wrap-1",
+    "fn": "wrap",
+    "args": ["pack my box with five dozen liquor jugs", 8],
+    "want": ["pack my", "box with", "five", "dozen", "liquor", "jugs"]
+  },
+  {
+    "id": "h-wrap-2",
+    "fn": "wrap",
+    "args": ["aa bb cc dd", 5],
+    "want": ["aa bb", "cc dd"]
+  },
+  {
+    "id": "h-wrap-3",
+    "fn": "wrap",
+    "args": ["jumps over", 10],
+    "want": ["jumps over"]
+  },
+  {
+    "id": "h-wrap-4",
+    "fn": "wrap",
+    "args": ["alpha beta gamma", 11],
+    "want": ["alpha beta", "gamma"]
+  },
+  {
+    "id": "h-wrap-5",
+    "fn": "wrap",
+    "args": ["the end", 3],
+    "want": ["the", "end"]
+  },
+  {
+    "id": "h-wrap-6",
+    "fn": "wrap",
+    "args": ["one two", 7],
+    "want": ["one two"]
+  },
+  {
+    "id": "h-wrap-7",
+    "fn": "wrap",
+    "args": ["red green blue", 9],
+    "want": ["red green", "blue"]
+  },
+  {
+    "id": "h-wrap-8",
+    "fn": "wrap",
+    "args": ["it is what it is", 6],
+    "want": ["it is", "what", "it is"]
+  },
+  {
+    "id": "h-wrap-9",
+    "fn": "wrap",
+    "args": ["abc", 3],
+    "want": ["abc"]
+  },
+  {
+    "id": "h-wrap-10",
+    "fn": "wrap",
+    "args": ["time flies like an arrow", 13],
+    "want": ["time flies", "like an arrow"]
+  },
+  {
+    "id": "h-leap-1",
+    "fn": "leap",
+    "args": [1800],
+    "want": false
+  },
+  {
+    "id": "h-leap-2",
+    "fn": "leap",
+    "args": [1700],
+    "want": false
+  },
+  {
+    "id": "h-leap-3",
+    "fn": "leap",
+    "args": [2000],
+    "want": true
+  },
+  {
+    "id": "h-leap-4",
+    "fn": "leap",
+    "args": [2800],
+    "want": true
+  },
+  {
+    "id": "h-leap-5",
+    "fn": "leap",
+    "args": [2023],
+    "want": false
+  },
+  {
+    "id": "h-leap-6",
+    "fn": "leap",
+    "args": [2020],
+    "want": true
+  },
+  {
+    "id": "h-leap-7",
+    "fn": "leap",
+    "args": [1904],
+    "want": true
+  },
+  {
+    "id": "h-leap-8",
+    "fn": "leap",
+    "args": [2200],
+    "want": false
+  },
+  {
+    "id": "h-leap-9",
+    "fn": "leap",
+    "args": [2600],
+    "want": false
+  },
+  {
+    "id": "h-leap-10",
+    "fn": "leap",
+    "args": [2012],
+    "want": true
+  }
+]

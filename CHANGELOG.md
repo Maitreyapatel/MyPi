@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.0
+
+- **Research runs check their setup before they spend anything.** Files the commands need but the
+  run's copies won't have are named, and setup and the check run in a real copy first.
+- **A run that fails before it starts says why.** It stops at once with the cause, what to change
+  and what the command printed; the setup chat and Pi's `research_run` check the same way first.
+- **A run that failed before its first experiment starts again on resume** once you changed its
+  spec or committed a fix. A folder left behind by a failed setup no longer blocks it.
+- **Fewer false wins.** A change that does nothing is kept about 1 time in 20 instead of up to 1 in
+  6, because a noise level measured from few runs now counts as uncertain.
+- **Cheaper decisions on slow metrics.** A change gets at most a minute of runs up front, and one
+  that looks promising gets more, up to `max runs` (new, default 3).
+- **In the same measuring time, more real gain is kept.** On the research bench: 0.33 → 0.66 tasks
+  on a 12-task benchmark, and 39.7 → 55.0 on a timing benchmark.
+- **The best is measured again after each keep.** Later changes are compared with those fresh runs,
+  so one lucky measurement can no longer block every later change.
+- **Per-task results count.** With `items:` the noise is also estimated task by task, and each
+  experiment says what changed task by task ("+2 on task #10 (no earlier version reached it)").
+- **Reports lead with the confirmed result,** for example "score improved by +2.1 (95% interval
+  +1.2 to +3.0, 5 paired runs): confirmed". They also say what size of gain the run can find.
+- **The research bench** (`pnpm bench:research`, [docs](docs/dev/research-bench.md)) measures the
+  engine against simulated metrics with known truth. `evals/research/` holds live checks.
+- Deleted: the z-based noise floor, folding the noise into `min improvement`, and the single fixed
+  recheck. Also the early stop after three identical baseline runs, and setup code in the
+  coordinator (now `lanes.ts`).
+
 ## 0.20.3
 
 - **Sign in once, and your notes are on every computer you use.** This release includes 0.20.0 to
