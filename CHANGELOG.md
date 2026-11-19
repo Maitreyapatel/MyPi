@@ -6,6 +6,10 @@
   run's copies won't have are named, and setup and the check run in a real copy first.
 - **A run that fails before it starts says why.** It stops at once with the cause, what to change
   and what the command printed; the setup chat and Pi's `research_run` check the same way first.
+- **Specs survive Markdown formatters.** `src/\*\*` reads as `src/**`, and a scope that matches no
+  committed file stops the run before it spends anything.
+- **A program in the sandbox that is older than your shell's is named,** with the fix: list the
+  right one's folder under `path:`.
 - **A run that failed before its first experiment starts again on resume** once you changed its
   spec or committed a fix. A folder left behind by a failed setup no longer blocks it.
 - **Fewer false wins.** A change that does nothing is kept about 1 time in 20 instead of up to 1 in
