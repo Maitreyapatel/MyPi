@@ -90,7 +90,7 @@ const finished = (t) => ['done', 'failed', 'stopped'].includes(t.state);
 async function setupTrap() {
   const { dir, repo, git } = repoFrom('setup-trap');
   git('remote', 'add', 'origin', 'git@example.invalid:eval/trap.git');
-  cpSync(join(here, 'setup-trap', 'words.mjs'), join(repo, 'words.mjs'));
+  cpSync(join(here, 'setup-trap', 'words.js'), join(repo, 'words.js'));
   const env = envFor(dir);
   cli(env, repo, 'setup', '--local');
   const started = Date.now();
@@ -110,11 +110,9 @@ async function setupTrap() {
     'fails before any agent starts':
       first?.task.state === 'failed' && (first?.experiments.length ?? 1) === 0,
     'names the shared remotes': e1.includes('share its remotes'),
-    'names the uncommitted metric file': e1.includes('`words.mjs` is not committed'),
+    'names the uncommitted metric file': e1.includes('`words.js` is not committed'),
     'within 2 minutes': firstSeconds <= 120,
-    'after the fix, names the missing file': e2.includes(
-      "`words.mjs` is missing in the run's copy",
-    ),
+    'after the fix, names the missing file': e2.includes("`words.js` is missing in the run's copy"),
     'no model calls': (second?.task.tokensIn ?? 0) === 0,
   };
   results.push({ name: 'setup-trap', seconds: firstSeconds, checks, errors: [e1, e2] });
@@ -139,7 +137,7 @@ async function puzzle() {
     const tree = join(dir, `tree-${rev.slice(0, 8)}`);
     git('worktree', 'add', '-q', '--detach', tree, rev);
     const out = sh(here, process.execPath, [
-      join(here, 'puzzle', 'repo', 'score.mjs'),
+      join(here, 'puzzle', 'repo', 'score.js'),
       join(here, 'puzzle', 'hidden-cases.json'),
       join(tree, 'src'),
     ]);

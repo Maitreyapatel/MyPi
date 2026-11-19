@@ -139,6 +139,12 @@ test('files the commands need that are not committed or are ignored are named be
       expect.stringContaining('`gen/score.js` is ignored by git'),
     ]);
     expect(items.every((i) => i.source === 'preflight' && i.severity === 'medium')).toBe(true);
+    // With a setup step too, a file that is merely not committed is still named (ignored ones may be built).
+    const withSetup = { ...spec, setup: 'npm ci' };
+    expect((await staticChecks(ctx.repo, withSetup)).map((i) => i.severity)).toEqual([
+      'medium',
+      'low',
+    ]);
     // The run itself fails on its first metric run, and says which file and what to do.
     ctx.store.update(ctx.task.id, { spec });
     const failed = await runCoordinator(ctx.task.id, ctx.deps);
@@ -181,6 +187,13 @@ Error: Cannot find module '/home/someone/.local/share/mypi/contexts/abc/v5/workt
     ).cause,
   ).toBe('network-off');
   expect(classifyFailure('metric', { output: '', timedOut: true }, spec).cause).toBe('timeout');
+  // A script fine in your shell but a syntax error in the sandbox: an older interpreter there.
+  const old = classifyFailure(
+    'metric',
+    { output: "import { x } from 'y';\n       ^\nSyntaxError: Unexpected token {", code: 1 },
+    spec,
+  );
+  expect(old).toMatchObject({ cause: 'old-tool', message: expect.stringContaining('`node`') });
 });
 
 test('a check that fails on the unchanged code stops the run before the baseline', async () => {

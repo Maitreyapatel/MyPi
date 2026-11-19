@@ -5,7 +5,7 @@ particular inputs.
 
 # Metric
 
-command: node score.mjs
+command: node score.js
 parse: json:score
 direction: maximize
 items: json:per_task
@@ -14,7 +14,7 @@ target: 30
 # Scope
 
 editable: src/\*\*
-read-only: score.mjs, cases.json
+read-only: score.js, cases.json
 network: off
 
 # Budget

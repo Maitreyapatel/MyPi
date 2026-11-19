@@ -18,6 +18,7 @@ export type Cause =
   | 'no-number'
   | 'missing-file'
   | 'missing-tool'
+  | 'old-tool'
   | 'timeout'
   | 'network-off'
   | 'busy'
@@ -79,6 +80,24 @@ export function classifyFailure(
     /can't open file '([^']+)'/.exec(out)?.[1] ??
     /No such file or directory: '([^']+)'/.exec(out)?.[1] ??
     /ENOENT: no such file or directory, \w+ '([^']+)'/.exec(out)?.[1];
+  // A script that is fine in your shell but a syntax error here: the sandbox found an older
+  // interpreter (it hides the home folder, where version managers keep theirs).
+  const command =
+    step === 'setup' ? spec.setup : step === 'check' ? spec.check : spec.metric.command;
+  const program = /^\s*(?:\w+=\S+\s+)*([\w./-]+)/
+    .exec(command ?? '')?.[1]
+    ?.split('/')
+    .pop();
+  if (
+    program &&
+    /^(node|python3?|ruby|deno|bun|perl)$/.test(program) &&
+    /SyntaxError|Cannot use import statement|requires Node|Unsupported engine/.test(out)
+  )
+    return problem(
+      'old-tool',
+      `\`${program}\` in the run's sandbox could not run the script; it may be older than the one in your shell.`,
+      `List the folder of the right \`${program}\` under \`path:\` in # Scope (the sandbox hides your home folder).`,
+    );
   if (file)
     return problem(
       'missing-file',
@@ -152,8 +171,8 @@ export async function staticChecks(
   const items: ReviewItem[] = [];
   const add = (severity: ReviewItem['severity'], text: string) =>
     items.push({ severity, text, source: 'preflight' });
+  // A file git ignores may come from setup (a build); one that is merely not committed rarely does.
   const unlessSetup = spec.setup ? ', unless setup makes it' : '';
-  const severity = spec.setup ? 'low' : 'medium';
   const allowed = [...spec.scope.data, ...spec.scope.path].map((p) => resolve(repo, p));
   const commands = [spec.setup, spec.metric.command, spec.check].filter(
     (c): c is string => typeof c === 'string' && c.length > 0,
@@ -193,8 +212,8 @@ export async function staticChecks(
       .then(() => true)
       .catch(() => false);
     add(
-      severity,
-      `\`${path}\` is ${ignored ? 'ignored by git' : 'not committed'}, so the run's copies won't have it${unlessSetup}. Commit it, or keep it in \`.mypi/research/${spec.name}/\`.`,
+      ignored && spec.setup ? 'low' : 'medium',
+      `\`${path}\` is ${ignored ? 'ignored by git' : 'not committed'}, so the run's copies won't have it${ignored ? unlessSetup : ''}. Commit it, or keep it in \`.mypi/research/${spec.name}/\`.`,
     );
   }
   for (const entry of spec.scope.path)
