@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.2
+
+- **Sign in once, and your notes are on every computer you use.** This release includes 0.20.0 and
+  0.20.1 below.
+- Fixed: two copies of one repository without a remote are one project. The second copy's earlier
+  notes now join it, so its folder recalls them again.
+
 ## 0.20.1
 
 - **Sign in once, and your notes are on every computer you use.** This is the first published
