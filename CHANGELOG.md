@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.3
+
+- **Sign in once, and your notes are on every computer you use.** This release includes 0.20.0 to
+  0.20.2 below.
+- Fixed: notes that join a synced project later now go too. That covers a folder you link and a
+  second copy of a repository.
+- Fixed: finished research runs reach your private workspace even when research was still
+  starting as the project joined. MyPi tries again with each sync.
+
 ## 0.20.2
 
 - **Sign in once, and your notes are on every computer you use.** This release includes 0.20.0 and

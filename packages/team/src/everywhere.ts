@@ -72,7 +72,7 @@ export interface SyncScreen {
 export function everywhere(
   host: TeamHost,
   sync: TeamSync,
-  backfill: (project: string) => Promise<number>,
+  backfill: (project?: string) => Promise<number>,
 ): Everywhere {
   const { memory } = host;
   const db = memory.db;
@@ -138,6 +138,7 @@ export function everywhere(
   // Signing in (or upgrading to 0.20 while signed in): every project with notes joins once, so
   // nothing waits for someone to work there again. After that, projects join as you work.
   sync.onSynced = () => {
+    void backfill().catch(() => 0);
     if (getMeta<boolean>(db, 'cloud.joinedAll') || !sync.features.has('keys')) return;
     if (!hasPrivate(sync) || !syncAll(memory)) return;
     setMeta(db, 'cloud.joinedAll', true);

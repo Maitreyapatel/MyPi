@@ -20,6 +20,7 @@ import {
 import { TeamApi, TeamError } from './api.js';
 import { loadToken, readLink, type TeamLink } from './credentials.js';
 import { applyRecord } from './apply.js';
+import { sweep } from './workspaces.js';
 import { liveChannel } from './live.js';
 import { shareCheck, sourceKind } from './guard.js';
 import {
@@ -175,6 +176,11 @@ export class TeamSync {
     await this.guard(async () => {
       await this.refresh();
       await this.pull();
+      // Notes that came into a project of your private workspace after it joined (a folder you
+      // linked, a second copy of a repository): they go now. A team's project only takes notes
+      // from before you joined through `mypi team share`.
+      for (const p of this.allProjects())
+        if (p.personal && !/^(me|handbook):/.test(p.remote)) sweep(this, p.id);
       sweepMe(this);
       queueSummaries(this);
       await this.push();

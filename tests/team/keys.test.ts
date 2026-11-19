@@ -90,10 +90,20 @@ describe('projects without a git remote', () => {
     await laptop.route('/cloud/link', { cwd: other, answer: 'no' });
     note(laptop, other, 'This site is a draft');
     await until(() => laptop.sync.projects().length === 2, 'the other folder to join');
-    // The folder that is the same one: asked too, and linked on yes.
+    // The folder that is the same one: asked too, and linked on yes. Its own earlier note joins
+    // the project and goes to the server with the next sync (0.20.3).
     await laptop.route('/session/start', { cwd: lap });
+    note(laptop, lap, 'The laptop copy deploys with rsync');
     await laptop.route('/cloud/link', { cwd: lap });
-    expect(notesIn(laptop, lap)).toEqual(['The site builds with npm run build']);
+    expect(notesIn(laptop, lap).sort()).toEqual([
+      'The laptop copy deploys with rsync',
+      'The site builds with npm run build',
+    ]);
+    await laptop.sync.sync();
+    await laptop.sync.push();
+    expect(server.records().some((r) => r.data.text === 'The laptop copy deploys with rsync')).toBe(
+      true,
+    );
     expect(notesIn(laptop, other)).toEqual(['This site is a draft']);
     expect((await laptop.route<{ links: unknown[] }>('/cloud/status', {})).links).toEqual([]);
   });
