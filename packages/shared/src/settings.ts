@@ -27,7 +27,8 @@ Memory    learnCodex         learn-from-codex        bool    -        false     
 Memory    backfillCalls      backfill-calls-per-day  int     0-500    20               Model calls per day for learning from the 30 days before you connected
 Memory    relevantBrief      relevant-brief          bool    -        true             Start a session with notes that match its first message (off: the most used notes)
 Memory    lastSessionDays    last-session-days       int     0-90     7                Mention the last session only if it ended this many days ago or less
-Team      cloudSyncAll       cloud-sync              bool    -        true             Sync every repository you work in to your private workspace (off: only those you turn on)
+Team      cloudSyncAll       cloud-sync              bool    -        true             Sync every project you work in to your private workspace (off: only those you turn on)
+Team      cloudSyncMe        cloud-sync-me           bool    -        true             Sync notes about you and session summaries to your other computers (off: they stay here)
 Team      teamPublishDelay   team-publish-delay      int     0-1440   10               Minutes before a new note goes to your team (time to keep it private)
 Team      teamShareRuns      team-share-runs         bool    -        true             Share summaries of finished research runs in team projects
 Team      teamDigestDay      team-digest-day         int     0-7      1                Day of the weekly team digest (1 Monday … 7 Sunday, 0 off)

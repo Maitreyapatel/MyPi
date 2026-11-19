@@ -70,5 +70,6 @@ memories share the same Pi folder and logins.
 
 Pi refreshes the list of available models in the background and checks your packages for updates.
 No notes or code are sent. Set `PI_OFFLINE=1` before starting `mypi` to turn that off. Your notes
-leave the machine only in the model calls MyPi makes with your login. Project notes in
-[team projects](team.md) also go to your team's server.
+leave the machine only in the model calls MyPi makes with your login, and when you sign in. Then
+they sync to your private workspace on [MyPi Cloud](cloud.md#what-syncs-and-what-never-leaves),
+and the notes of [team projects](team.md) go to your team's server.

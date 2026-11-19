@@ -211,7 +211,7 @@ describe('the doctor line about the cloud', () => {
     const base = { server: 'https://cloud.example.com', name: 'MyPi Cloud', user: { name: 'Ann' } };
     expect(cloudLine({ ...base, state: 'ok' })).toEqual({
       state: 'ok',
-      text: 'MyPi Cloud (https://cloud.example.com), signed in as Ann · dashboard https://cloud.example.com/app',
+      text: 'MyPi Cloud (https://cloud.example.com), signed in as Ann · 0 projects syncing · dashboard https://cloud.example.com/app',
       fix: '',
     });
     expect(cloudLine({ ...base, state: 'signed-out' })).toMatchObject({

@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, resolve } from 'node:path';
 import {
   getMeta,
+  keyKind,
   localProjectId,
   pairKey,
   projectLabels,
@@ -20,7 +21,13 @@ export interface ProjectIdentity {
   id: string;
   name: string;
   root: string | null;
+  /** The git remote (normalized), or null. */
   remote: string | null;
+  /**
+   * How the project is known on a server, the same on every computer: the remote, the first
+   * commit (`gitroot:`), `home:`, or for a plain folder null until it first syncs (`folder:`).
+   */
+  key?: string | null;
 }
 const gitEnv = {
   ...process.env,
@@ -58,41 +65,104 @@ const real = (path: string) => {
     return resolve(path);
   }
 };
-/** Stable project identity: git remote, else the repo's common git dir, else the directory. */
+/**
+ * The repository's remote: `origin`, or the only one. A remote on this disk (a path or file://)
+ * says nothing on another computer, so it counts as none.
+ */
+function remoteOf(cwd: string): string | null {
+  let url = git(cwd, ['config', '--get', 'remote.origin.url']);
+  if (!url) {
+    const names = (git(cwd, ['remote']) ?? '').split('\n').filter(Boolean);
+    if (names.length === 1) url = git(cwd, ['config', '--get', `remote.${names[0]}.url`]);
+  }
+  if (!url || /^(file:|\/|\.|~|[a-z]:\\)/i.test(url.trim())) return null;
+  const normalized = normalizeRemote(url);
+  return keyKind(normalized) === 'address' ? normalized : null;
+}
+/** First commits never change, so each repository is asked once per process. */
+const roots = new Map<string, string | null>();
+/**
+ * The first commit on the main line of history, the same in every full clone. A shallow clone
+ * cuts history off at a different place, so it has none; neither has a repository with no commits.
+ */
+function firstCommit(cwd: string, common: string): string | null {
+  if (roots.has(common)) return roots.get(common)!;
+  let sha: string | null = null;
+  if (git(cwd, ['rev-parse', '--is-shallow-repository']) !== 'true') {
+    const lines = (git(cwd, ['rev-list', '--first-parent', '--max-parents=0', 'HEAD']) ?? '')
+      .split('\n')
+      .filter((line) => /^([0-9a-f]{40}|[0-9a-f]{64})$/.test(line));
+    sha = lines.at(-1) ?? null;
+  }
+  roots.set(common, sha);
+  return sha;
+}
+/**
+ * Temporary folders without a git remote are scratch work, never worth syncing on their own
+ * (`MYPI_SYNC_TEMP=1` lets tests and trials sync them).
+ */
+export function isTemporary(path: string | null): boolean {
+  if (!path || process.env.MYPI_SYNC_TEMP === '1') return false;
+  const temp = [real(tmpdir()), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders'];
+  return temp.some((t) => path === t || path.startsWith(`${t}/`));
+}
+/**
+ * Stable project identity: the git remote, else the first commit, else the repo's common git dir;
+ * outside git, the home folder, else the directory.
+ */
 export function projectIdentity(cwd: string): ProjectIdentity {
   const top = git(cwd, ['rev-parse', '--show-toplevel']);
   if (top) {
     // Relative to cwd on older git; absolute from linked worktrees.
     const commonRaw = git(cwd, ['rev-parse', '--git-common-dir']);
     const common = commonRaw ? resolve(cwd, commonRaw) : null;
-    const remote = git(cwd, ['config', '--get', 'remote.origin.url']);
+    const remote = remoteOf(cwd);
     const mainRoot = common && basename(common) === '.git' ? resolve(common, '..') : top;
-    if (remote) {
-      const normalized = normalizeRemote(remote);
+    if (remote)
       return {
-        id: localProjectId(normalized),
-        name: basename(normalized),
+        id: localProjectId(remote),
+        name: basename(remote),
         root: real(mainRoot),
-        remote: normalized,
+        remote,
+        key: remote,
+      };
+    const gitDir = real(resolve(cwd, common ?? `${top}/.git`));
+    const first = firstCommit(cwd, gitDir);
+    if (first) {
+      const key = `gitroot:${first}`;
+      return {
+        id: localProjectId(key),
+        name: basename(real(mainRoot)),
+        root: real(mainRoot),
+        remote: null,
+        key,
       };
     }
-    const gitDir = real(resolve(cwd, common ?? `${top}/.git`));
     return {
       id: `gitdir:${sha256(gitDir).slice(0, 16)}`,
       name: basename(real(mainRoot)),
       root: real(mainRoot),
       remote: null,
+      key: null,
     };
   }
   const dir = real(cwd);
+  if (dir === real(homedir()))
+    return { id: 'home:', name: basename(dir) || dir, root: dir, remote: null, key: 'home:' };
   return {
     id: `path:${sha256(dir).slice(0, 16)}`,
     name: basename(dir) || dir,
     root: dir,
     remote: null,
+    key: null,
   };
 }
 const cache = new Map<string, { at: number; value: ProjectIdentity }>();
+/** Look at every folder afresh (tests; a folder's remote changed). */
+export function forgetIdentities() {
+  cache.clear();
+  roots.clear();
+}
 export function cachedProjectIdentity(cwd: string): ProjectIdentity {
   const hit = cache.get(cwd);
   if (hit && Date.now() - hit.at < 60_000) return hit.value;
@@ -126,30 +196,108 @@ export const separatedPairs = (db: Db) => new Set(getMeta<string[]>(db, SEPARATE
 export function keepSeparate(db: Db, a: string, b: string) {
   setMeta(db, SEPARATE, [...separatedPairs(db).add(pairKey(a, b))]);
 }
+/** A synced project that already stands for this folder: a linked folder, or a team's project. */
+function linkedTo(db: Db, identity: ProjectIdentity): string | null {
+  if (!identity.root) return null;
+  const rows = db
+    .prepare(
+      `SELECT p.id, t.personal FROM projects p JOIN team_projects t ON t.project = p.id
+       WHERE p.root = ? AND p.id != ? AND p.merged_into IS NULL`,
+    )
+    .all(identity.root, identity.id) as Row[];
+  for (const row of rows) {
+    const id = String(row.id);
+    // A plain folder you linked to a synced one; a team's project keeps its folder even when the
+    // folder later gets a git remote (the team shares one project).
+    if (identity.id.startsWith('path:') && id.startsWith('folder:')) return id;
+    if (!row.personal && projectRank(id) < projectRank(identity.id)) return id;
+  }
+  // A linked folder that no longer syncs still keeps its notes together.
+  if (identity.id.startsWith('path:')) {
+    const folder = db
+      .prepare(
+        "SELECT id FROM projects WHERE root = ? AND id LIKE 'folder:%' AND merged_into IS NULL",
+      )
+      .get(identity.root) as Row | undefined;
+    if (folder) return String(folder.id);
+  }
+  return null;
+}
 /**
  * Insert or refresh the project row and return the id notes should use. One folder, one project:
  * when a folder gets a more specific identity (git init, a remote), its older project merges in.
+ * A project that syncs to your private workspace is handed to `synced` instead (its key on the
+ * server changes first, then it merges).
  */
-export function upsertProject(db: Db, identity: ProjectIdentity, now = Date.now()): string {
+export function upsertProject(
+  db: Db,
+  identity: ProjectIdentity,
+  now = Date.now(),
+  synced?: (from: string, identity: ProjectIdentity) => void,
+): string {
+  const linked = linkedTo(db, identity);
+  if (linked) {
+    db.prepare('UPDATE projects SET last_seen = ? WHERE id = ?').run(now, linked);
+    return resolveProject(db, linked);
+  }
   const known = db.prepare('SELECT 1 FROM projects WHERE id = ?').get(identity.id);
   db.prepare(
-    `INSERT INTO projects(id, name, root, remote, created, last_seen) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen, root = coalesce(excluded.root, root)`,
-  ).run(identity.id, identity.name, identity.root, identity.remote, now, now);
+    `INSERT INTO projects(id, name, root, remote, key, created, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen, root = coalesce(excluded.root, root),
+       key = coalesce(excluded.key, key)`,
+  ).run(identity.id, identity.name, identity.root, identity.remote, identity.key ?? null, now, now);
   if (!known && identity.root) {
     const separate = separatedPairs(db);
     const older = db
       .prepare('SELECT id FROM projects WHERE root = ? AND id != ? AND merged_into IS NULL')
       .all(identity.root, identity.id) as Row[];
     for (const id of older.map((r) => String(r.id)))
-      if (
-        projectRank(id) < projectRank(identity.id) &&
-        !separate.has(pairKey(id, identity.id)) &&
-        !isTeam(db, id)
-      )
-        mergeProjects(db, id, identity.id, 'same folder');
+      if (projectRank(id) < projectRank(identity.id) && !separate.has(pairKey(id, identity.id))) {
+        if (!isTeam(db, id)) mergeProjects(db, id, identity.id, 'same folder');
+        else synced?.(id, identity);
+      }
   }
   return resolveProject(db, identity.id);
+}
+/**
+ * Give every known folder its identity again (0.20: first commits, home), so projects get the
+ * ids that match on your other computers without anyone opening each folder. Gone folders and
+ * temporary ones are left alone.
+ */
+export function reidentify(
+  db: Db,
+  identify: (cwd: string) => ProjectIdentity = projectIdentity,
+  synced?: (from: string, identity: ProjectIdentity) => void,
+) {
+  const rows = db
+    .prepare(
+      "SELECT DISTINCT root FROM projects WHERE root IS NOT NULL AND merged_into IS NULL AND (id LIKE 'gitdir:%' OR id LIKE 'path:%')",
+    )
+    .all() as Row[];
+  let changed = 0;
+  for (const row of rows) {
+    const root = String(row.root);
+    if (isTemporary(root)) continue;
+    try {
+      if (!realpathSync(root)) continue;
+    } catch {
+      continue;
+    }
+    const identity = identify(root);
+    if (identity.root !== root) continue;
+    const before = resolveProject(
+      db,
+      String(
+        (
+          db
+            .prepare('SELECT id FROM projects WHERE root = ? AND merged_into IS NULL')
+            .get(root) as Row
+        ).id,
+      ),
+    );
+    if (upsertProject(db, identity, Date.now(), synced) !== before) changed++;
+  }
+  return changed;
 }
 const logChange = (db: Db, batch: string, op: string, before: object, cause: string) =>
   db
@@ -209,7 +357,7 @@ export function mergeProjects(
           .prepare('SELECT root, coalesce(label, name) AS name FROM projects WHERE id = ?')
           .get(id) as Row,
     );
-    const before = projectRank(from) === 1 ? 'git init' : 'the remote was added';
+    const before = projectRank(from) <= 2 ? 'git init' : 'the remote was added';
     const text =
       a!.root && a!.root === b!.root
         ? `${String(b!.name)}: merged its project from before ${before} (${count}).`

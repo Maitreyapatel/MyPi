@@ -1,8 +1,9 @@
-import { toast } from '../ui/Toast.js';
+import { toast, undoable } from '../ui/Toast.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { MemoryItem } from '@mypi/shared';
 import { api } from '../api.js';
 import { onEvent } from '../store.js';
+import { andList } from '../sync.js';
 import { ago, fmt } from '../util.js';
 
 interface Member {
@@ -26,7 +27,24 @@ interface Project {
   notes: number;
   members: Member[];
   activity: Activity[];
-  start: { conventions: Note[]; commands: Note[]; decisions: Note[] };
+  /** `handbook`: the team handbook's top notes (0.20). */
+  start: { conventions: Note[]; commands: Note[]; decisions: Note[]; handbook?: Note[] };
+}
+/** A team's handbook: notes for the whole team, recalled in every one of its projects (0.20). */
+interface Handbook {
+  id: string;
+  project: string;
+  workspace: string | null;
+  name: string;
+  notes: MemoryItem[];
+}
+/** The same note in two projects of one team: it may belong in the handbook. */
+interface TeamWide {
+  key: string;
+  text: string;
+  ids: number[];
+  projects: string[];
+  team: string;
 }
 interface Comment {
   uid: string;
@@ -80,10 +98,12 @@ interface View {
     conflicts: { uid: string; field: string; current?: string; other?: string; by: string }[];
     suggestions: Comment[];
     comments: Comment[];
+    teamWide?: TeamWide[];
   } | null;
   projects: Project[];
   /** Repositories that sync to your private workspace: only you see them. */
   private?: { id: string; name: string; remote: string; notes: number }[];
+  handbooks?: Handbook[];
 }
 const ACTIONS: Record<string, string> = {
   'note.create': 'shared a note',
@@ -109,6 +129,88 @@ const STATE: Record<string, string> = {
   error: 'sync problem',
 };
 
+/** One team's handbook: its notes with who wrote them, a way to add one, and to take one out. */
+function HandbookCard({ book, onChange }: { book: Handbook; onChange: () => void }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const notes = book.notes.filter((n) => n.status === 'active' || n.status === 'pinned');
+  const change = async (route: string, id: number, message: string) => {
+    try {
+      const r = await api<{ batch?: string } | null>(route, { id });
+      undoable(message, r?.batch);
+      onChange();
+    } catch (error) {
+      toast((error as Error).message);
+    }
+  };
+  return (
+    <li className="card handbook">
+      <div className="row spread">
+        <h3>{book.name}</h3>
+        <span className="small muted">
+          {notes.length} {notes.length === 1 ? 'note' : 'notes'}
+        </span>
+      </div>
+      {notes.length ? (
+        <ul className="handbook-notes">
+          {notes.map((n) => (
+            <li key={n.id}>
+              <span>{n.text}</span>{' '}
+              <span className="small muted">
+                · {n.author ? (n.authorName ?? 'a teammate') : 'you'}
+              </span>{' '}
+              {n.author ? (
+                <button
+                  className="link small"
+                  onClick={() => void change('memory/wrong', n.id, 'Marked wrong for the team.')}
+                >
+                  Wrong
+                </button>
+              ) : (
+                <button
+                  className="link small"
+                  onClick={() => void change('memory/forget', n.id, 'Removed from the handbook.')}
+                >
+                  Remove
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="small muted">No notes yet. Add what everyone on the team should know.</p>
+      )}
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!text.trim()) return;
+          setBusy(true);
+          api('team/handbook/add', { text: text.trim(), team: book.workspace ?? undefined })
+            .then(
+              () => {
+                setText('');
+                toast(`Added to the ${book.name} handbook.`);
+                onChange();
+              },
+              (error: Error) => toast(error.message),
+            )
+            .finally(() => setBusy(false));
+        }}
+      >
+        <input
+          className="grow"
+          value={text}
+          maxLength={600}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="A convention, command or decision for the whole team"
+          aria-label={`New note for the ${book.name} handbook`}
+        />
+        <button disabled={busy || !text.trim()}>Add</button>
+      </form>
+    </li>
+  );
+}
 export function TeamPage() {
   const [view, setView] = useState<View | null>(null);
   const [links, setLinks] = useState<Record<string, string>>({});
@@ -141,7 +243,7 @@ export function TeamPage() {
         <h1>Team</h1>
         <p>
           Share what your coding agents learn about a project with your team. Notes about you never
-          leave this computer.
+          reach a team. Once you sign in, they sync to your own other computers.
         </p>
         <ol className="steps">
           <li>A teammate sends you an invite link.</li>
@@ -151,14 +253,22 @@ export function TeamPage() {
           </li>
         </ol>
         <p className="muted">
-          No invite? <code>mypi login</code> signs you in to a server. Your project notes then sync
-          to a private workspace, and you can create a team there.
+          No invite? <code>mypi login</code> signs you in to a server. Every project you work in
+          then syncs to your private workspace, and you can create a team there.
         </p>
       </section>
     );
+  const teamWide = needs?.teamWide ?? [];
   const waiting = needs
-    ? needs.held.length + needs.conflicts.length + needs.suggestions.length + needs.comments.length
+    ? needs.held.length +
+      needs.conflicts.length +
+      needs.suggestions.length +
+      needs.comments.length +
+      teamWide.length
     : 0;
+  const handbooks = view.handbooks ?? [];
+  const teamName = (id: string) =>
+    handbooks.length > 1 ? handbooks.find((h) => h.workspace === id)?.name : undefined;
   return (
     <section className="team">
       <h1>{status.team}</h1>
@@ -274,6 +384,31 @@ export function TeamPage() {
                 </div>
               </li>
             ))}
+            {teamWide.map((t) => (
+              <li key={t.key} className="card">
+                <span className="small muted">
+                  The same note is in {andList(t.projects)}
+                  {teamName(t.team) ? ` · ${teamName(t.team)}` : ''}
+                </span>
+                <p>{t.text}</p>
+                <span className="small muted">
+                  In the handbook, MyPi recalls it in every project of the team.
+                </span>
+                <div className="row actions">
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      void run('memory/team-wide', { id: t.ids[0] }, 'Moved to the handbook.')
+                    }
+                  >
+                    Move to handbook
+                  </button>
+                  <button onClick={() => void run('team/dismiss', { uid: t.key }, 'Dismissed.')}>
+                    Dismiss
+                  </button>
+                </div>
+              </li>
+            ))}
           </ul>
         </>
       )}
@@ -335,6 +470,19 @@ export function TeamPage() {
                   <span className="small">{r.goal}</span>
                 </a>
               </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {handbooks.length > 0 && (
+        <>
+          <h2>Handbook</h2>
+          <p className="muted small">
+            Notes for the whole team. MyPi recalls them in every project of the team.
+          </p>
+          <ul className="cards">
+            {handbooks.map((book) => (
+              <HandbookCard key={book.id} book={book} onChange={load} />
             ))}
           </ul>
         </>
@@ -412,7 +560,12 @@ export function TeamPage() {
             <p className="small">
               {p.members.map((m) => `${m.name}${m.role === 'owner' ? ' (owner)' : ''}`).join(', ')}
             </p>
-            {[...p.start.conventions, ...p.start.commands, ...p.start.decisions].length > 0 && (
+            {[
+              ...p.start.conventions,
+              ...p.start.commands,
+              ...p.start.decisions,
+              ...(p.start.handbook ?? []),
+            ].length > 0 && (
               <details>
                 <summary className="small">Start here: what the team agreed on</summary>
                 {(['conventions', 'commands', 'decisions'] as const).map((k) =>
@@ -429,6 +582,19 @@ export function TeamPage() {
                       </ul>
                     </div>
                   ) : null,
+                )}
+                {!!p.start.handbook?.length && (
+                  <div>
+                    <h3>From the team handbook</h3>
+                    <ul className="small">
+                      {p.start.handbook.map((n) => (
+                        <li key={n.id}>
+                          {n.text}
+                          {n.authorName ? <span className="muted"> · {n.authorName}</span> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
               </details>
             )}

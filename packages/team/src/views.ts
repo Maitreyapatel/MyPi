@@ -97,8 +97,18 @@ export async function teamView(sync: TeamSync, memory: Memory) {
         : undefined,
     }));
   // Repositories in your private workspace are yours alone: no members, invites or activity to ask
-  // the server for. They are listed apart, from what is already here.
+  // the server for. They are listed apart, from what is already here. Your own `me:` project and
+  // the teams' handbooks are not repositories.
   const all = sync.projects();
+  const handbooks = sync.handbookProjects().map((p) => ({
+    id: p.id,
+    project: p.project,
+    workspace: p.workspace,
+    name: sync.workspaces.find((w) => w.id === p.workspace)?.name ?? p.name,
+    notes: memory.items
+      .list({ project: p.project, kind: 'project', limit: 500, recall: true })
+      .filter((n) => n.share !== 'blocked'),
+  }));
   const notesIn = (project: string) =>
     Number(
       (
@@ -128,7 +138,12 @@ export async function teamView(sync: TeamSync, memory: Memory) {
           members: info?.members ?? [],
           invites: info?.invites ?? [],
           activity: activity ?? [],
-          start: starterPack(memory, p.project),
+          start: {
+            ...starterPack(memory, p.project),
+            handbook: (handbooks.find((h) => h.workspace === p.workspace)?.notes ?? [])
+              .filter((n) => n.status === 'pinned' || (n.votes ?? 0) > 0 || n.type !== 'fact')
+              .slice(0, 6),
+          },
         };
       }),
   );
@@ -145,10 +160,59 @@ export async function teamView(sync: TeamSync, memory: Memory) {
       conflicts,
       suggestions: comments.filter((c) => c.suggestion),
       comments: comments.filter((c) => !c.suggestion),
+      teamWide: teamWide(memory, all, handbooks, skip),
     },
     projects,
     private: privateOnes,
+    handbooks,
   };
+}
+const normal = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+/**
+ * The same note in two projects of one team: it is about the team, not a repository, so MyPi
+ * suggests the handbook (one suggestion per text, until done or dismissed).
+ */
+function teamWide(
+  memory: Memory,
+  projects: { project: string; workspace: string | null; personal: boolean; name: string }[],
+  handbooks: { workspace: string | null; notes: MemoryItem[] }[],
+  skip: Set<string>,
+) {
+  const out: { key: string; text: string; ids: number[]; projects: string[]; team: string }[] = [];
+  const byTeam = new Map<string, typeof projects>();
+  for (const p of projects.filter((p) => !p.personal && p.workspace))
+    byTeam.set(p.workspace!, [...(byTeam.get(p.workspace!) ?? []), p]);
+  for (const [team, members] of byTeam) {
+    if (members.length < 2) continue;
+    const inHandbook = new Set(
+      (handbooks.find((h) => h.workspace === team)?.notes ?? []).map((n) => normal(n.text)),
+    );
+    const seen = new Map<string, { text: string; ids: number[]; projects: Set<string> }>();
+    for (const p of members)
+      for (const n of memory.items.list({ project: p.project, kind: 'project', limit: 2000 })) {
+        if (n.share === 'private' || n.share === 'blocked' || n.status === 'superseded') continue;
+        const key = normal(n.text);
+        if (key.length < 12 || inHandbook.has(key)) continue;
+        const entry = seen.get(key) ?? { text: n.text, ids: [], projects: new Set<string>() };
+        entry.ids.push(n.id);
+        entry.projects.add(p.name);
+        seen.set(key, entry);
+      }
+    for (const [key, entry] of seen)
+      if (entry.projects.size > 1 && !skip.has(`teamwide:${team}:${key}`))
+        out.push({
+          key: `teamwide:${team}:${key}`,
+          text: entry.text,
+          ids: entry.ids,
+          projects: [...entry.projects],
+          team,
+        });
+  }
+  return out.slice(0, 20);
 }
 /** Keep yours, use the other value, or keep both (for text: the other becomes a note of its own). */
 export async function resolveConflict(sync: TeamSync, memory: Memory, uid: string, choice: string) {

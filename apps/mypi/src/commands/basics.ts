@@ -68,6 +68,10 @@ export async function status(contexts: Contexts, args: string[]) {
   );
   const home = await call<HomeView>(context, '/home', {}).catch(() => null);
   const agents = await agentLines(context);
+  const cloud = await call<CloudSummary>(context, '/cloud/status', {
+    cwd: process.cwd(),
+    mark: !flags.json,
+  }).catch(() => null);
   const next = home?.start?.steps.find((s) => !s.done);
   emit(flags, { memory, research, next: next ?? null, start: home?.start ?? null }, () => {
     const notes = memory.items.active + memory.items.pinned;
@@ -86,6 +90,7 @@ export async function status(contexts: Contexts, args: string[]) {
         : 'Last recall: none yet.',
     ];
     for (const a of agents) lines.push(`${a.text}.`);
+    lines.push(...cloudSummary(cloud));
     if (next) {
       lines.push('', `Next: ${next.label.toLowerCase()}. ${next.how}`);
       for (const c of next.commands ?? [])
@@ -148,6 +153,30 @@ export interface CloudLineStatus {
   user: { name: string } | null;
   state: string;
   newer?: { latest: string; minimum: string; behind: boolean } | null;
+  projects?: { personal: boolean }[];
+  cantSync?: { name: string; why: string }[];
+  links?: { folder: string; name: string }[];
+}
+interface CloudSummary extends CloudLineStatus {
+  notice?: string | null;
+  synced?: number | null;
+  me?: { on: boolean; available: boolean };
+}
+/** `mypi status`: one line on what syncs, what needs you, and the notice after an upgrade. */
+export function cloudSummary(status: CloudSummary | null): string[] {
+  if (!status?.server)
+    return [`Cloud: not signed in, so everything stays here (\`${COMMAND} login\`).`];
+  const lines: string[] = [];
+  if (status.notice) lines.push(status.notice);
+  const n = status.projects?.length ?? 0;
+  const cant = status.cantSync?.length ?? 0;
+  const asks = status.links?.length ?? 0;
+  lines.push(
+    status.state === 'ok'
+      ? `Cloud: ${n} project${n === 1 ? '' : 's'} syncing to ${status.name ?? status.server}${status.synced ? `, last sync ${ago(status.synced)}` : ''}${asks ? ` · ${asks} need${asks === 1 ? 's' : ''} you` : ''}${cant ? ` · ${cant} can't (\`${COMMAND} cloud\`)` : ''}.`
+      : `Cloud: ${status.name ?? status.server} is ${status.state === 'signed-out' ? 'signed out' : status.state} (\`${COMMAND} cloud\`).`,
+  );
+  return lines;
 }
 /**
  * The doctor's line about the server this memory syncs with. Never a failure (local works),
@@ -162,15 +191,18 @@ export function cloudLine(status: CloudLineStatus | null): {
     return {
       state: 'optional',
       text: 'Not signed in: everything stays on this computer',
-      fix: `\`${COMMAND} login\` keeps project notes on all your computers and adds the dashboard.`,
+      fix: `\`${COMMAND} login\` keeps your notes on all your computers and adds the dashboard.`,
     };
   const where = `${status.name ?? 'Server'} (${status.server})`;
-  if (status.state === 'ok')
+  if (status.state === 'ok') {
+    const n = status.projects?.length ?? 0;
+    const cant = status.cantSync?.length ?? 0;
     return {
       state: 'ok',
-      text: `${where}, signed in as ${status.user?.name ?? 'you'} · dashboard ${status.server}/app`,
-      fix: '',
+      text: `${where}, signed in as ${status.user?.name ?? 'you'} · ${n} project${n === 1 ? '' : 's'} syncing${cant ? `, ${cant} can't` : ''} · dashboard ${status.server}/app`,
+      fix: cant ? `\`${COMMAND} cloud\` says why each one can't.` : '',
     };
+  }
   // Turned away as too old: the one thing that fixes it is an upgrade.
   if (status.state === 'update-required')
     return {

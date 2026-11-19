@@ -9,7 +9,7 @@ import {
 } from '@mypi/shared';
 import { TeamApi, TeamError } from './api.js';
 import { joinWithBrowser, loginWithCode, parseInvite, type SignedIn } from './auth.js';
-import { loginTarget, signInTo, WHAT_SYNCS } from './cloud.js';
+import { loginTarget, signInTo, syncScreen, type CloudStatus } from './cloud.js';
 import {
   deleteToken,
   loadToken,
@@ -71,11 +71,12 @@ async function signedIn(cli: Cli, server: string, result: SignedIn) {
   const me = await new TeamApi(server, result.token).get<Me>('me');
   cli.out(`Signed in to ${result.team} as ${result.user.name} (${result.user.email}).`);
   cli.out(`Your sign-in is kept in ${tokenPlace(where)}.`);
-  const shared = me.projects.filter((p) => !p.personal);
+  // Repositories and folders only: a team's handbook comes with the team.
+  const shared = me.projects.filter((p) => !p.personal && !/^(me|handbook):/.test(p.remote));
   projectsLine(cli, shared);
   if (shared.length)
     cli.out(
-      `Notes in these projects now reach your teammates (notes about you never do). See \`${cli.command} team status\`.`,
+      `Notes in these projects now reach your teammates (notes about you and session summaries never do). See \`${cli.command} team status\`.`,
     );
 }
 /**
@@ -117,7 +118,7 @@ async function nextSteps(cli: Cli, server: string, known?: InfoResponse | null) 
     .then(({ api }) => api.get<Me>('me'))
     .catch(() => null);
   const personal = me?.teams?.some((t) => t.personal) ?? !!info?.personal;
-  const shared = (me?.projects ?? []).some((p) => !p.personal);
+  const shared = (me?.projects ?? []).some((p) => !p.personal && !/^(me|handbook):/.test(p.remote));
   const steps = [
     personal
       ? `Work in a repository with \`${cli.command}\`. Its project notes show in the dashboard.`
@@ -240,14 +241,22 @@ export async function teamCli(sub: string, cli: Cli) {
       if (paired) cli.out('This browser is paired: it opens this computer from the dashboard.');
       else if (!remote && offered?.features?.includes('remote'))
         cli.out(`To use this computer from the dashboard too: \`${cli.command} remote on\`.`);
-      if (result.info?.personal)
-        cli.out(
-          [
-            'Each repository you work in now syncs to your private workspace.',
-            ...WHAT_SYNCS,
-            `Turn one off with \`${cli.command} cloud off\`; see them all with \`${cli.command} cloud\`.`,
-          ].join('\n'),
-        );
+      // One screen says what syncs and what stays; nothing else needs setting up.
+      await cli.call('/team/sync', {}, 120_000).catch(() => {});
+      const status = await cli
+        .call<CloudStatus>('/cloud/status', { screen: true, mark: true })
+        .catch(() => null);
+      cli.out(
+        [
+          '',
+          ...syncScreen(status?.screen ?? null, cli.command),
+          ...(result.info?.personal
+            ? [
+                `New projects join the first time you work in them. Turn one off with \`${cli.command} cloud off\`.`,
+              ]
+            : []),
+        ].join('\n'),
+      );
       return nextSteps(cli, server, result.info);
     }
     case 'logout': {
@@ -337,6 +346,28 @@ export async function teamCli(sub: string, cli: Cli) {
         `Share a repository with it: \`${cli.command} team share --team ${team.slug}\`.`,
         'Invite people from the dashboard, under the team.',
       ]);
+    }
+    case 'handbook': {
+      const team =
+        typeof flags.values.get('team') === 'string' ? flags.values.get('team') : undefined;
+      const book = await cli.call<{
+        team: { name: string; slug: string };
+        notes: { id: number; type: string; text: string; authorName?: string | null }[];
+      }>('/team/handbook', { cwd: process.cwd(), ...(team ? { team } : {}) });
+      return cli.emit(flags, book, () =>
+        book.notes.length
+          ? [
+              `${book.team.name}'s handbook (recalled in every project the team shares):`,
+              ...book.notes.map(
+                (n) =>
+                  `  #${String(n.id).padEnd(5)} ${n.type.padEnd(11)} ${n.text.slice(0, 90)}${n.authorName ? ` · ${n.authorName}` : ''}`,
+              ),
+            ]
+          : [
+              `${book.team.name}'s handbook is empty.`,
+              `Add a note for the whole team: \`${cli.command} remember --team "We squash-merge"\`.`,
+            ],
+      );
     }
     case 'runs': {
       const runs = await cli.call<Record<string, unknown>[]>('/team/runs');

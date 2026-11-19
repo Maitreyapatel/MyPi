@@ -1,3 +1,4 @@
+import { keyKind } from '@mypi/protocol';
 import { sha256 } from './digest.js';
 
 /** The sync protocol lives in @mypi/protocol; it is re-exported here for the client's packages. */
@@ -5,7 +6,16 @@ export {
   API_HEADER,
   CLIENT_HEADER,
   compareVersions,
+  keptUid,
+  keyKind,
+  type KeyKind,
   LIMITS,
+  looksPersonal,
+  nameWords,
+  OWN_KEYS,
+  PERSONAL_KEYS,
+  SYNC_FEATURES,
+  unkeptUid,
   readReleaseList,
   RELEASE_KEY,
   type ReleaseList,
@@ -51,5 +61,14 @@ export {
   type SessionOutput,
   toolLabel,
 } from '@mypi/protocol';
-/** The local project id for a normalized git remote (the same rule as projectIdentity). */
-export const localProjectId = (remote: string) => `git:${sha256(remote).slice(0, 16)}`;
+/**
+ * The local project id for a project key (the same rule as projectIdentity): `git:<hash>` for a
+ * git address, `root:<hash>` for a first commit, and the key itself for folders, home, your own
+ * project and handbooks.
+ */
+export function localProjectId(key: string) {
+  const kind = keyKind(key);
+  if (kind === 'gitroot') return `root:${sha256(key).slice(0, 16)}`;
+  if (kind && kind !== 'address') return key;
+  return `git:${sha256(key).slice(0, 16)}`;
+}

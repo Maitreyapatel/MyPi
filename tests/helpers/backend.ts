@@ -45,17 +45,22 @@ export interface Backend {
   records(): TeamRecord[];
   close(): Promise<void>;
 }
-/** Call the sync API as someone. */
+/** Call the sync API as someone (`version`: the sync API the call says it speaks). */
 export async function api<T = unknown>(
   base: string,
   token: string,
   method: string,
   path: string,
   body?: unknown,
+  version?: number,
 ): Promise<{ status: number; body: T }> {
   const res = await fetch(`${base}/v1/${path}`, {
     method,
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      ...(version ? { 'x-mypi-api': String(version) } : {}),
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   return { status: res.status, body: (await res.json()) as T };

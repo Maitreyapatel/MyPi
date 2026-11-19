@@ -1,8 +1,10 @@
 import { findSecret } from './secrets.js';
 
 /** What syncs between a person's computers and between teammates. */
-export type RecordKind = 'note' | 'vote' | 'run' | 'comment';
-export const RECORD_KINDS: readonly RecordKind[] = ['note', 'vote', 'run', 'comment'];
+export type RecordKind = 'note' | 'vote' | 'run' | 'comment' | 'summary';
+export const RECORD_KINDS: readonly RecordKind[] = ['note', 'vote', 'run', 'comment', 'summary'];
+/** The kinds a client older than API 3 knows: it never receives the others. */
+export const LEGACY_KINDS: readonly RecordKind[] = ['note', 'vote', 'run', 'comment'];
 export const ITEM_TYPES = [
   'preference',
   'convention',
@@ -25,6 +27,8 @@ export const LIMITS = {
   report: 30_000,
   pullPage: 500,
   liveCard: 16_000,
+  /** A session summary, in JSON characters (its text, decisions and open threads). */
+  summary: 12_000,
 };
 /** A record as the server stores and returns it. */
 export interface TeamRecord {
@@ -49,15 +53,76 @@ export interface PushOp {
   patch?: Record<string, unknown>;
   before?: Record<string, unknown> | null;
   deleted?: boolean;
+  /**
+   * The workspace the client believes the project is in (API 3). When the project has moved since,
+   * the op is refused with code `moved`, so the client can check it again under the new rules.
+   */
+  workspace?: string;
+  /** Bring back a note kept private by its author (API 3; older clients cannot, see `kept`). */
+  unkeep?: boolean;
 }
 export interface PushResult {
   opId: string;
   ok: boolean;
   record?: TeamRecord;
   error?: string;
+  /** Why it was refused, for a client to act on: `moved` (see PushOp.workspace). */
+  code?: string;
 }
 
 export const UID = /^[\w:.@-]{1,200}$/;
+
+/**
+ * What identifies a project on every computer (stored as the project's `remote`):
+ * - `address`: a git remote without its scheme, as `github.com/acme/api` (every API);
+ * - `gitroot`: a git repository without a remote, by its first commit;
+ * - `folder`: a folder that is not a git repository, by an id made when it first synced;
+ * - `home`: your home folder; `legacy`: notes from an early MyPi that had no project;
+ * - `me`: your own project, in your private workspace (notes about you, summaries, kept notes);
+ * - `handbook`: a team's notes that are not about one repository.
+ */
+export type KeyKind = 'address' | 'gitroot' | 'folder' | 'home' | 'legacy' | 'me' | 'handbook';
+export const ADDRESS = /^[\w.-]+(:\d+)?\/[\w./~-]+$/;
+const KEYS: [KeyKind, RegExp][] = [
+  ['gitroot', /^gitroot:([0-9a-f]{40}|[0-9a-f]{64})$/],
+  ['folder', /^folder:[0-9a-z]{16,40}$/],
+  ['home', /^home:$/],
+  ['legacy', /^legacy:unknown$/],
+  ['me', /^me:$/],
+  ['handbook', /^handbook:[\w-]{1,80}$/],
+];
+/** The kind of a project key, or null when it is not one. */
+export function keyKind(key: string): KeyKind | null {
+  for (const [kind, pattern] of KEYS) if (pattern.test(key)) return kind;
+  return ADDRESS.test(key) ? 'address' : null;
+}
+/** Keys that exist only in a private workspace, and never move to a team. */
+export const PERSONAL_KEYS: readonly KeyKind[] = ['home', 'legacy', 'me'];
+/** Keys a person can create (`me:` and handbooks are made by the server). */
+export const OWN_KEYS: readonly KeyKind[] = ['address', 'gitroot', 'folder', 'home', 'legacy'];
+/** A note kept to its author's computers moves to their `me:` project under this id. */
+export const keptUid = (uid: string) => `${uid}.me`;
+export const unkeptUid = (uid: string) => (uid.endsWith('.me') ? uid.slice(0, -3) : uid);
+/** Preferences, first-person notes and notes about "the user" are usually about the person. */
+const FIRST_PERSON = /\b(I|I'm|I've|I'd)\b/;
+const ABOUT_YOU = /\b(me|my|mine|the user|user (prefers|likes|wants|has|had)|user['’]s)\b/i;
+/**
+ * Whether a note reads as being about its author. Clients keep such notes from a team the first
+ * time; a server moving a private project into a team keeps them to the author's computers (0.20).
+ */
+export const looksPersonal = (note: { type?: unknown; text?: unknown }, names: string[] = []) => {
+  const text = String(note.text ?? '');
+  return (
+    note.type === 'preference' ||
+    FIRST_PERSON.test(text) ||
+    ABOUT_YOU.test(text) ||
+    names.some((name) => name.length > 2 && new RegExp(`\\b${name}\\b`, 'i').test(text))
+  );
+};
+/** A person's name as the words that make a note about them. */
+export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p{L}'-]+$/u.test(w));
+/** What a server built from this code offers (InfoResponse.features). */
+export const SYNC_FEATURES = ['keys', 'me', 'handbook'] as const;
 export const OP_ID = /^[\w-]{8,64}$/;
 type Check = (value: unknown) => boolean;
 const text =
@@ -94,6 +159,9 @@ export const FIELDS: Record<RecordKind, Record<string, Check>> = {
     source: oneOf(...NOTE_SOURCES),
     conflict: objectOrNull,
     learned: (v) => typeof v === 'number',
+    // In your `me:` project only: the project key a kept note belongs to ('' for notes about you).
+    scope: (v) => v === '' || (typeof v === 'string' && keyKind(v) !== null),
+    scopeName: textOrNull(200),
   },
   vote: { note: (v) => typeof v === 'string' && UID.test(v), value: oneOf(-1, 0, 1) },
   // A finished research run, as its author's computer summarised it. Shapes only: text is shown as text.
@@ -122,6 +190,20 @@ export const FIELDS: Record<RecordKind, Record<string, Check>> = {
     direction: flag,
     used: flag,
     suggestion: objectOrNull,
+  },
+  // A session summary, in your `me:` project only: what a session was about and where it stopped.
+  summary: {
+    goal: textOrNull(600),
+    summary: text(4000),
+    decisions: list(40, text(600)),
+    openThreads: list(40, text(600)),
+    nextStep: textOrNull(600),
+    started: numberOrNull,
+    ended: numberOrNull,
+    session: text(200),
+    source: oneOf('compaction', 'extract', 'research', 'import'),
+    scope: (v) => v === '' || (typeof v === 'string' && keyKind(v) !== null),
+    scopeName: textOrNull(200),
   },
 };
 function strings(value: unknown, out: string[] = []): string[] {

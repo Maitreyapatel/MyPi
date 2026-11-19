@@ -78,16 +78,10 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       ...(JSON.parse(String(r.data)) as Data),
     }));
 
-  host.on(async (event: DaemonEvent) => {
-    if (!sync.api || !event.type.startsWith('research.') || typeof event.task !== 'string') return;
-    const snap = await call<ResearchSnapshot>('/research/snapshot', { task: event.task }).catch(
-      () => null,
-    );
-    const task = snap?.task;
-    const team = task?.project ? sync.teamOf(task.project) : null;
-    if (!snap || !task || !team || task.private) return;
-    const uid = `${sync.me}:${task.id}`;
-    const card = () => ({
+  /** A run's card: what a teammate sees while it works (and the base of its result). */
+  const cardOf = (snap: ResearchSnapshot) => {
+    const task = snap.task;
+    return {
       name: task.name,
       goal: scrub(task.goal, 300),
       state: task.state,
@@ -104,26 +98,16 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
         metric: e.metric,
         hypothesis: scrub(e.hypothesis ?? '', 160),
       })),
-    });
-    // `team-share-runs off` keeps research to this computer: no live card and no result.
-    const share = (memory.settings() as { teamShareRuns?: boolean }).teamShareRuns !== false;
-    if (share && ACTIVE.has(task.state)) {
-      // At most one card update every 30 seconds per run.
-      if (Date.now() - (sent.get(uid) ?? 0) < 30_000) return;
-      sent.set(uid, Date.now());
-      const shown = card();
-      cards.set(uid, { project: String(team.id), card: shown, at: Date.now() });
-      await sync.api.request('PUT', 'live', { project: team.id, uid, card: shown }).catch(() => {});
-      return;
-    }
-    sent.delete(uid);
-    cards.delete(uid);
-    await sync.api.request('DELETE', 'live', { project: team.id, uid }).catch(() => {});
-    if (!share || !ENDED.has(task.state) || !RESULT_EVENTS.has(event.type)) return;
+    };
+  };
+  /** Put a finished run's result where its project syncs (once per version of the result). */
+  const publish = async (snap: ResearchSnapshot, team: string) => {
+    const task = snap.task;
+    const uid = `${sync.me}:${task.id}`;
     const report = await call<{ text: string | null }>('/research/report', { task: task.id }).catch(
       () => null,
     );
-    const { focus: _focus, recent: _recent, ...summary } = card();
+    const { focus: _focus, recent: _recent, ...summary } = cardOf(snap);
     const result = {
       ...summary,
       verdict: task.confirmation?.verdict ?? null,
@@ -142,7 +126,54 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     const fingerprint = JSON.stringify(result);
     if (shared.get(uid) === fingerprint) return;
     shared.set(uid, fingerprint);
-    sync.put('run', uid, String(team.id), { ...result, finished: Date.now() });
+    sync.put('run', uid, team, { ...result, finished: Date.now() });
+  };
+  const sharing = () => (memory.settings() as { teamShareRuns?: boolean }).teamShareRuns !== false;
+  /** A project just started syncing: its finished runs go too (0.20; before, only new results did). */
+  const backfill = async (project: string) => {
+    const team = sync.teamOf(project);
+    if (!team || !sharing()) return 0;
+    const done = memory.db
+      .prepare(
+        "SELECT id FROM tasks WHERE project = ? AND private = 0 AND state IN ('done','stopped','failed')",
+      )
+      .all(project) as Row[];
+    for (const row of done) {
+      const snap = await call<ResearchSnapshot>('/research/snapshot', {
+        task: String(row.id),
+      }).catch(() => null);
+      if (snap?.task && !snap.task.private && ENDED.has(snap.task.state))
+        await publish(snap, String(team.id));
+    }
+    if (done.length) await sync.push().catch(() => {});
+    return done.length;
+  };
+  host.on(async (event: DaemonEvent) => {
+    if (!sync.api || !event.type.startsWith('research.') || typeof event.task !== 'string') return;
+    const snap = await call<ResearchSnapshot>('/research/snapshot', { task: event.task }).catch(
+      () => null,
+    );
+    const task = snap?.task;
+    const team = task?.project ? sync.teamOf(task.project) : null;
+    if (!snap || !task || !team || task.private) return;
+    const uid = `${sync.me}:${task.id}`;
+    const card = () => cardOf(snap);
+    // `team-share-runs off` keeps research to this computer: no live card and no result.
+    const share = sharing();
+    if (share && ACTIVE.has(task.state)) {
+      // At most one card update every 30 seconds per run.
+      if (Date.now() - (sent.get(uid) ?? 0) < 30_000) return;
+      sent.set(uid, Date.now());
+      const shown = card();
+      cards.set(uid, { project: String(team.id), card: shown, at: Date.now() });
+      await sync.api.request('PUT', 'live', { project: team.id, uid, card: shown }).catch(() => {});
+      return;
+    }
+    sent.delete(uid);
+    cards.delete(uid);
+    await sync.api.request('DELETE', 'live', { project: team.id, uid }).catch(() => {});
+    if (!share || !ENDED.has(task.state) || !RESULT_EVENTS.has(event.type)) return;
+    await publish(snap, String(team.id));
   });
 
   routes.set('/team/runs', () => runs());
@@ -201,5 +232,5 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       .slice(0, 12);
     return { entries };
   });
-  return { runs };
+  return { runs, backfill };
 }

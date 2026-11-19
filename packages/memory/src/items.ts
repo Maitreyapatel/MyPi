@@ -38,6 +38,7 @@ export type ItemPatch = Partial<
     | 'kind'
     | 'project'
     | 'share'
+    | 'privateTo'
     | 'held'
   >
 >;
@@ -52,12 +53,17 @@ const columns: Record<string, string> = {
   project: 'project',
   share: 'share',
   held: 'held',
+  privateTo: 'private_to',
 };
 /** What a person may change on a teammate's note (the rest is theirs). */
 const TEAMMATE_FIELDS = new Set(['status', 'supersededBy', 'held', 'share']);
-/** A teammate's note as it arrives from the team server. */
+/** A note as it arrives from a server: a teammate's, or your own from another computer. */
 export interface RemoteNote {
-  project: string;
+  /** Notes about you have no project (0.20; default 'project'). */
+  kind?: ItemKind;
+  project: string | null;
+  /** 'me': kept to your own computers (it came from your `me:` project). */
+  privateTo?: 'me' | null;
   text: string;
   type: ItemType;
   status: ItemStatus;
@@ -95,6 +101,7 @@ export function toItem(row: Row): MemoryItem {
     authorName: (row.author_name as string | null | undefined) ?? null,
     share: (row.share as ShareState | undefined) ?? 'local',
     held: !!row.held,
+    privateTo: row.private_to === 'me' ? 'me' : null,
     hidden: !!row.hidden,
     votes: Number(row.votes ?? 0),
     review: reviewFlag(row.review),
@@ -361,23 +368,46 @@ export class Items {
         return null;
       }
       const fields = [note.text, note.type, note.status, note.supersededBy, Number(note.held)];
+      const kind = note.kind ?? 'project';
+      const project = kind === 'profile' ? null : note.project;
+      const share = note.privateTo === 'me' ? 'private' : 'shared';
       let id = before?.id;
       if (before)
         this.db
           .prepare(
             `UPDATE items SET text = ?, type = ?, status = ?, superseded_by = ?, held = ?, updated = ?,
-               share = CASE WHEN author IS NULL THEN share ELSE 'shared' END WHERE id = ?`,
+               kind = ?, project = ?, private_to = ?,
+               share = CASE WHEN author IS NULL AND ? = 'shared' THEN share ELSE ? END WHERE id = ?`,
           )
-          .run(...fields, Date.now(), before.id);
+          .run(
+            ...fields,
+            Date.now(),
+            kind,
+            project,
+            note.privateTo ?? null,
+            share,
+            share,
+            before.id,
+          );
       else
         id = Number(
           this.db
             .prepare(
               `INSERT INTO items(uid, kind, project, text, type, status, superseded_by, held, source, author,
-                 share, confidence, created, updated) VALUES (?, 'project', ?, ?, ?, ?, ?, ?, 'team', ?, 'shared', 0.8, ?, ?)`,
+                 share, private_to, confidence, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'team', ?, ?, ?, 0.8, ?, ?)`,
             )
-            .run(uid, note.project, ...fields, note.author, note.created, Date.now())
-            .lastInsertRowid,
+            .run(
+              uid,
+              kind,
+              project,
+              ...fields,
+              note.author,
+              share,
+              note.privateTo ?? null,
+              note.created,
+              Date.now(),
+            ).lastInsertRowid,
         );
       this.log(batch, 'sync', id!, before, this.require(id!), 'team');
       return id!;

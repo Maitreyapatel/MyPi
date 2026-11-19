@@ -104,6 +104,7 @@ function memoryRoutes(d: DaemonContext) {
   routes.set('/session/start', async (b) => {
     const session = str(b, 'session');
     const project = memory.project(str(b, 'cwd'));
+    memory.workIn(str(b, 'cwd'));
     void jobs.queue('index', () => memory.index());
     const latest = latestEpisode(memory.db, project.id, session);
     // An old "next step" was usually done long ago: mention only a recent last session.
@@ -165,6 +166,7 @@ function memoryRoutes(d: DaemonContext) {
       batch,
     });
     events.emit('memory.changed', { op: 'add', id: item.id });
+    memory.workIn(str(b, 'cwd'));
     return { ...item, batch };
   });
   routes.set('/memory/get', (b) => memory.items.require(int(b, 'id')));

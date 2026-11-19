@@ -1,7 +1,8 @@
-// Your private workspace on a server: adding a repository to it, sending the notes you already
-// had, and switching a repository off again.
-import { getMeta, setMeta, type Row } from '@mypi/memory';
-import type { TeamProjectInfo } from '@mypi/shared';
+// Your private workspace on a server: adding a project to it, sending the notes you already had,
+// and switching a project off again. From 0.20 any project can join (by its key, see keyKind).
+import { randomBytes } from 'node:crypto';
+import { getMeta, isTemporary, mergeProjects, setMeta, type Row } from '@mypi/memory';
+import { keyKind, localProjectId, type TeamProjectInfo } from '@mypi/shared';
 import type { TeamSync } from './sync.js';
 
 /** True when the server gives every account a private workspace. */
@@ -29,22 +30,86 @@ export function sweep(sync: TeamSync, team: string) {
   }
   return notes.length;
 }
+export interface Joinable {
+  id: string;
+  name: string;
+  root?: string | null;
+  remote?: string | null;
+  key?: string | null;
+}
+const project = (sync: TeamSync, id: string) =>
+  sync.db
+    .prepare(
+      'SELECT id, name, root, remote, key FROM projects WHERE id = ? AND merged_into IS NULL',
+    )
+    .get(id) as Row | undefined;
+const notesIn = (sync: TeamSync, id: string) =>
+  Number(
+    (
+      sync.db
+        .prepare(
+          "SELECT count(*) AS n FROM items WHERE project = ? AND kind = 'project' AND status IN ('active','pinned')",
+        )
+        .get(id) as Row
+    ).n,
+  );
 /**
- * Add a repository to a workspace on the server (your private one unless `team` names another),
+ * Why a project can't join your private workspace on its own (null: it can). A git repository
+ * with a remote joins the first time you work there; any other project once it has a note.
+ */
+export function cantJoin(sync: TeamSync, p: Joinable): string | null {
+  if (!sync.api || sync.state === 'signed-out') return 'not signed in';
+  if (!hasPrivate(sync)) return 'this server has no private workspace';
+  if (switchedOff(sync).includes(p.id)) return 'switched off';
+  if (p.id.startsWith('handbook:') || p.id === 'me:') return 'not a folder';
+  const key = p.key ?? null;
+  const kind = key ? keyKind(key) : null;
+  if (kind !== 'address' && isTemporary(p.root ?? null)) return 'a temporary folder';
+  if (kind !== 'address' && !sync.features.has('keys')) return 'it has no git remote';
+  if (p.id.startsWith('gitdir:')) return 'its git history is empty or shallow';
+  if (!key && !p.id.startsWith('path:')) return 'it has no folder here';
+  if (kind !== 'address' && !notesIn(sync, p.id)) return 'no notes yet';
+  return null;
+}
+/**
+ * The key a project syncs under. A plain folder gets one the first time (a random folder id), and
+ * its notes move to the project of that id, which the folder keeps from then on.
+ */
+export function keyFor(sync: TeamSync, p: Joinable): { id: string; key: string } | null {
+  if (p.key) return { id: p.id, key: p.key };
+  if (!p.id.startsWith('path:') || !p.root) return null;
+  const key = `folder:${randomBytes(16).toString('hex').slice(0, 26)}`;
+  const id = localProjectId(key);
+  const now = Date.now();
+  sync.db
+    .prepare(
+      'INSERT INTO projects(id, name, root, remote, key, created, last_seen) VALUES (?, ?, ?, NULL, ?, ?, ?)',
+    )
+    .run(id, p.name, p.root, key, now, now);
+  mergeProjects(sync.db, p.id, id, 'synced as a folder');
+  return { id, key };
+}
+/**
+ * Add a project to a workspace on the server (your private one unless `team` names another),
  * then send the notes you already had here. Returns the server's project.
  */
-export async function adopt(
-  sync: TeamSync,
-  identity: { id: string; name: string; remote: string },
-  team?: string,
-) {
+export async function adopt(sync: TeamSync, identity: Joinable, team?: string) {
+  const row = project(sync, identity.id);
+  const known = keyFor(sync, {
+    ...identity,
+    root: identity.root ?? (row?.root as string | null | undefined) ?? null,
+    key: identity.key ?? (row?.key as string | null | undefined) ?? identity.remote ?? null,
+  });
+  if (!known)
+    throw new Error(`${identity.name} has nothing that identifies it on another computer.`);
   const info = await sync.api!.post<TeamProjectInfo>('projects', {
     name: identity.name,
-    remote: identity.remote,
+    remote: known.key,
     ...(team ? { team } : {}),
   });
   sync.addProject(info);
   setOff(sync, identity.id, false);
+  setOff(sync, known.id, false);
   sweep(sync, info.id);
   await sync.push();
   return info;

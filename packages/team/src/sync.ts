@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
-import { newBatch, transaction, type Memory, type Row } from '@mypi/memory';
+import { mergeProjects, newBatch, transaction, type Memory, type Row } from '@mypi/memory';
 import {
   compareVersions,
   type InfoResponse,
   errorMessage,
   getMeta,
+  keyKind,
   localProjectId,
   setMeta,
+  unkeptUid,
   type MemoryItem,
   type MeResponse,
   type PushOp,
@@ -20,6 +22,17 @@ import { loadToken, readLink, type TeamLink } from './credentials.js';
 import { applyRecord } from './apply.js';
 import { liveChannel } from './live.js';
 import { shareCheck, sourceKind } from './guard.js';
+import {
+  applyMe,
+  inMe,
+  meData,
+  meRow,
+  projectFor,
+  queueMe,
+  queueSummaries,
+  summaryPushed,
+  sweepMe,
+} from './me.js';
 
 export interface SyncOptions {
   memory: Memory;
@@ -55,6 +68,15 @@ export class TeamSync {
   private pushing: Promise<void> | null = null;
   /** Your workspaces on the server: a private one (servers that have them) and your teams. */
   workspaces: TeamWorkspace[] = [];
+  /** What the server offers (InfoResponse.features): `keys`, `me`, `handbook` from 0.20. */
+  features = new Set<string>();
+  private infoRead = false;
+  /** Set by cloud.ts: a note was added in a project that does not sync yet. */
+  onUnjoined: ((project: string) => void) | undefined;
+  /** Set by cloud.ts: a sync went through (refresh, pull and push). */
+  onSynced: (() => void) | undefined;
+  /** Teams whose handbook this computer asked the server for (once per start). */
+  private handbooks = new Set<string>();
   /** The first sync after start (start itself never waits for the network). */
   ready: Promise<void> = Promise.resolve();
   /** Run after the live channel comes back (the server may have restarted and lost what it held). */
@@ -106,6 +128,8 @@ export class TeamSync {
     void liveChannel(this, this.abort.signal);
   }
   stop() {
+    this.infoRead = false;
+    this.handbooks.clear();
     clearTimeout(this.lookAgain);
     clearInterval(this.timer);
     this.abort?.abort();
@@ -151,8 +175,11 @@ export class TeamSync {
     await this.guard(async () => {
       await this.refresh();
       await this.pull();
+      sweepMe(this);
+      queueSummaries(this);
       await this.push();
     });
+    this.onSynced?.();
   }
   /** Projects with any notes still waiting to go out (keeps the background service running). */
   pending() {
@@ -174,7 +201,16 @@ export class TeamSync {
       newer: this.newerRelease(),
     };
   }
+  /** Your projects on the server: repositories and folders (not your `me:` project or handbooks). */
   projects() {
+    return this.allProjects().filter((p) => !/^(me|handbook):/.test(p.remote));
+  }
+  /** The team handbooks you can read. */
+  handbookProjects() {
+    return this.allProjects().filter((p) => p.remote.startsWith('handbook:'));
+  }
+  /** Every project this computer syncs, your `me:` project and handbooks included. */
+  allProjects() {
     return (this.db.prepare('SELECT * FROM team_projects ORDER BY name').all() as Row[]).map(
       (r) => ({
         id: String(r.id),
@@ -228,10 +264,31 @@ export class TeamSync {
   pullSoon() {
     return this.guard(() => this.pull()).catch(() => {});
   }
+  /** When this computer last finished pulling from the server (0: not yet). */
+  get lastSynced() {
+    return this.lastPull;
+  }
 
   /** Your projects from the server; projects you left or were removed from are cleaned up. */
   async refresh() {
-    const me = await this.api!.get<MeResponse>('me');
+    if (!this.infoRead) {
+      const info = await this.api!.get<InfoResponse>('info').catch(() => null);
+      this.features = new Set(info?.features ?? []);
+      this.infoRead = !!info;
+    }
+    let me = await this.api!.get<MeResponse>('me');
+    // Each team's handbook, made on the server the first time someone asks (0.20).
+    if (this.features.has('handbook')) {
+      const have = new Set(me.projects.map((p) => p?.remote));
+      const missing = (me.teams ?? []).filter(
+        (t) => !t.personal && !have.has(`handbook:${t.id}`) && !this.handbooks.has(t.id),
+      );
+      for (const team of missing) {
+        this.handbooks.add(team.id);
+        await this.api!.post(`teams/${team.id}/handbook`, {}).catch(() => {});
+      }
+      if (missing.length) me = await this.api!.get<MeResponse>('me');
+    }
     this.workspaces = me.teams ?? [];
     this.upsertUsers({ [me.user.id]: me.user.name });
     const all = me.projects.filter((p): p is TeamProjectInfo => !!p);
@@ -242,16 +299,25 @@ export class TeamSync {
       if (!other || (other.personal && !p.personal)) chosen.set(p.remote, p);
     }
     const projects = [...chosen.values()];
-    for (const extra of all.filter((p) => chosen.get(p.remote) !== p && p.personal))
+    for (const extra of all.filter((p) => chosen.get(p.remote) !== p && p.personal)) {
+      // Your notes from the private copy stay on your computers (kept from the team) before it goes.
+      if (this.features.has('me'))
+        this.db
+          .prepare(
+            `UPDATE items SET private_to = 'me', share = 'private' WHERE project = ? AND kind = 'project'
+             AND author IS NULL AND share IN ('shared','pending','local') AND private_to IS NULL`,
+          )
+          .run(localProjectId(extra.remote));
       await this.api!.request('DELETE', `projects/${extra.id}`).catch(() => {});
+    }
     transaction(this.db, () => {
       const keep = new Set(projects.map((p) => p.id));
-      for (const p of this.projects()) if (!keep.has(p.id)) this.removeProject(p.id);
+      for (const p of this.allProjects()) if (!keep.has(p.id)) this.removeProject(p.id);
       for (const p of projects) this.addProject(p);
     });
     Object.assign(me, { projects });
     // Teammates' names, also for those who have not shared anything yet (projects of one skip this).
-    for (const p of projects.filter((project) => project.members > 1)) {
+    for (const p of projects.filter((p) => p.members > 1 && keyKind(p.remote) !== 'handbook')) {
       const info = await this.api!.get<{ members: { id: string; name: string }[] }>(
         `projects/${p.id}`,
       );
@@ -259,23 +325,37 @@ export class TeamSync {
     }
   }
   addProject(p: TeamProjectInfo) {
+    const before = this.db.prepare('SELECT project FROM team_projects WHERE id = ?').get(p.id) as
+      | Row
+      | undefined;
+    const project = localProjectId(p.remote);
+    // Projects this computer has not seen get a row (no folder yet), so notes have a home here.
+    if (keyKind(p.remote) !== 'me') projectFor(this, p.remote, p.name);
     this.db
       .prepare(
         `INSERT INTO team_projects(id, project, name, remote, role, joined, personal, workspace)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, role = excluded.role,
-           personal = excluded.personal, workspace = excluded.workspace`,
+           personal = excluded.personal, workspace = excluded.workspace, remote = excluded.remote,
+           project = excluded.project`,
       )
-      .run(
-        p.id,
-        localProjectId(p.remote),
-        p.name,
-        p.remote,
-        p.role,
-        Date.now(),
-        p.personal ? 1 : 0,
-        p.team ?? null,
-      );
+      .run(p.id, project, p.name, p.remote, p.role, Date.now(), p.personal ? 1 : 0, p.team ?? null);
+    // Its key changed on another computer (a remote was added): its notes follow it here.
+    const old = before ? String(before.project) : null;
+    if (old && old !== project && old !== 'me:') {
+      const root = this.db.prepare('SELECT root FROM projects WHERE id = ?').get(old) as
+        | Row
+        | undefined;
+      if (root?.root)
+        this.db
+          .prepare('UPDATE projects SET root = coalesce(root, ?) WHERE id = ?')
+          .run(String(root.root), project);
+      try {
+        mergeProjects(this.db, old, project, 'key changed on another computer');
+      } catch (error) {
+        this.options.log(`team: could not move ${old} to ${project}: ${errorMessage(error)}`);
+      }
+    }
   }
   /** After leaving or removal: teammates' notes go, your own stay here as personal notes. */
   /** @internal */
@@ -289,7 +369,10 @@ export class TeamSync {
       .prepare('SELECT uid FROM items WHERE project = ? AND author IS NOT NULL')
       .all(String(row.project)) as Row[])
       this.items.applyRemote(String(r.uid), null, batch);
-    this.db.prepare("UPDATE items SET share = 'local' WHERE project = ?").run(String(row.project));
+    // Notes you keep to your own computers stay kept; the rest are local again.
+    this.db
+      .prepare("UPDATE items SET share = 'local' WHERE project = ? AND private_to IS NULL")
+      .run(String(row.project));
     for (const table of ['team_records', 'team_outbox'])
       this.db.prepare(`DELETE FROM ${table} WHERE team = ?`).run(team);
     this.db.prepare('DELETE FROM team_projects WHERE id = ?').run(team);
@@ -305,7 +388,21 @@ export class TeamSync {
   // Outgoing: every change to a note in a team project is queued, then sent after a short delay.
   private changed(before: MemoryItem | null, after: MemoryItem | null) {
     const item = after ?? before;
-    if (!item?.uid || item.kind !== 'project') return;
+    if (!item?.uid || item.author) {
+      if (item?.uid && item.author) this.queueTeam(item, before, after);
+      return;
+    }
+    // Your own computers: notes about you, notes kept from a team (and their removal there).
+    // A new note goes at once; an edit waits a moment, so a burst of edits goes as one change.
+    if (inMe(this, item) || (before && inMe(this, before))) queueMe(this, item, before ? 2000 : 0);
+    if (item.kind !== 'project') return;
+    if (!this.teamOf(item.project)) {
+      if (after && !before && item.project) this.onUnjoined?.(item.project);
+      return;
+    }
+    this.queueTeam(item, before, after);
+  }
+  private queueTeam(item: MemoryItem, before: MemoryItem | null, after: MemoryItem | null) {
     const team = this.teamOf(item.project);
     if (!team) return;
     // In a team, notes from before you joined stay put until `mypi team share`; new ones are shared
@@ -324,7 +421,7 @@ export class TeamSync {
         .run(after.id);
     this.queue(
       'note',
-      item.uid,
+      String(item.uid),
       String(team.id),
       fresh ? this.options.publishMinutes() * 60_000 : 2000,
     );
@@ -376,8 +473,13 @@ export class TeamSync {
     this.options.emit('notify', { message });
     this.options.emit('team.comment', { message, on });
   }
-  /** Write a record of your own (comment, vote, run) here and queue it for the server. */
-  put(kind: 'comment' | 'vote' | 'run', uid: string, team: string, data: Record<string, unknown>) {
+  /** Write a record of your own (comment, vote, run, summary) here and queue it for the server. */
+  put(
+    kind: 'comment' | 'vote' | 'run' | 'summary',
+    uid: string,
+    team: string,
+    data: Record<string, unknown>,
+  ) {
     this.db
       .prepare(
         `INSERT INTO team_records(kind, uid, team, author, updated_by, version, data, seq, created, updated)
@@ -448,7 +550,21 @@ export class TeamSync {
     const shadow = this.db
       .prepare('SELECT * FROM team_records WHERE kind = ? AND uid = ?')
       .get(kind, uid) as Row | undefined;
-    const base = { opId: String(row.op), kind, uid, project: String(row.team) };
+    const target = this.db
+      .prepare('SELECT remote, personal, workspace FROM team_projects WHERE id = ?')
+      .get(String(row.team)) as Row | undefined;
+    // The workspace this op was built for: if the project moved since, the server refuses it and
+    // this computer checks it again under the new rules.
+    const base = {
+      opId: String(row.op),
+      kind,
+      uid,
+      project: String(row.team),
+      ...(target?.workspace && this.features.has('keys')
+        ? { workspace: String(target.workspace) }
+        : {}),
+    };
+    if (kind === 'note' && target?.remote === 'me:') return this.buildMeOp(row, base, shadow);
     const old = shadow ? (JSON.parse(String(shadow.data)) as Record<string, unknown>) : null;
     const live = shadow && !shadow.deleted && Number(shadow.version) > 0;
     if (kind !== 'note') {
@@ -462,10 +578,25 @@ export class TeamSync {
     const mine = !item?.author || item.author === this.me;
     if (!item)
       return live && String(shadow!.author) === this.me ? { ...base, deleted: true } : null;
-    const decision = shareCheck(item, true, this.names());
+    const decision = shareCheck(item, target?.personal ? 'personal' : 'team', this.names());
     if (!item.author && item.share !== decision.share)
       this.db.prepare('UPDATE items SET share = ? WHERE id = ?').run(decision.share, item.id);
-    if (decision.share !== 'shared') return live && mine ? { ...base, deleted: true } : null;
+    // A note that looks personal goes to your own computers instead of the team.
+    if (decision.keep && !item.author && this.features.has('me')) {
+      this.db.prepare("UPDATE items SET private_to = 'me' WHERE id = ?").run(item.id);
+      queueMe(this, { ...item, privateTo: 'me' });
+    }
+    if (decision.share !== 'shared')
+      return live && mine
+        ? {
+            ...base,
+            deleted: true,
+            // Kept to your computers: older MyPi on your other computers can't bring it back.
+            ...(this.features.has('me') && (decision.keep || item.privateTo === 'me')
+              ? { patch: { kept: true } }
+              : {}),
+          }
+        : null;
     const superseding = item.supersededBy
       ? ((
           this.db.prepare('SELECT uid FROM items WHERE id = ?').get(item.supersededBy) as
@@ -497,6 +628,31 @@ export class TeamSync {
     if (live && item.author && patch.held === false && !old?.held) delete patch.held;
     // Where a note came from never changes; a note that arrived from your other computer has no
     // local source to compare.
+    if (live) delete patch.source;
+    if (!Object.keys(patch).length) return null;
+    const from = row.base ? (JSON.parse(String(row.base)) as Record<string, unknown>) : old;
+    const before =
+      live && from ? Object.fromEntries(Object.keys(patch).map((k) => [k, from[k] ?? null])) : null;
+    // Sharing again a note you had kept to your own computers.
+    const unkeep = !live && !!shadow && old?.kept === true;
+    return { ...base, patch, before, ...(unkeep ? { unkeep: true } : {}) };
+  }
+  /** The op for a note in your `me:` project (a note about you, or one kept from a team). */
+  private buildMeOp(row: Row, base: Omit<PushOp, 'patch'>, shadow: Row | undefined) {
+    const uid = String(row.uid);
+    const old = shadow ? (JSON.parse(String(shadow.data)) as Record<string, unknown>) : null;
+    const live = !!shadow && !shadow.deleted && Number(shadow.version) > 0;
+    const found = this.db.prepare('SELECT id FROM items WHERE uid = ?').get(unkeptUid(uid)) as
+      | Row
+      | undefined;
+    const item = found ? this.items.get(Number(found.id)) : undefined;
+    const data = meData(this, item);
+    if (data === 'blocked' && item?.kind === 'profile')
+      this.db.prepare("UPDATE items SET share = 'blocked' WHERE id = ?").run(item.id);
+    if (!data || data === 'blocked') return live ? { ...base, deleted: true } : null;
+    const patch: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(data))
+      if (!live || !same(value, old?.[key])) patch[key] = value;
     if (live) delete patch.source;
     if (!Object.keys(patch).length) return null;
     const from = row.base ? (JSON.parse(String(row.base)) as Record<string, unknown>) : old;
@@ -534,13 +690,43 @@ export class TeamSync {
             .run(Date.now(), errorMessage(error), op.kind, op.uid);
         throw error;
       }
+      let moved = false;
       transaction(this.db, () => {
         for (const [i, result] of results.entries()) {
           const op = ops[i]!;
+          // The project moved to another workspace since: check it again after a refresh.
+          if (!result.ok && result.code === 'moved') {
+            moved = true;
+            this.db
+              .prepare(
+                'UPDATE team_outbox SET due = ?, op = ?, base = NULL WHERE kind = ? AND uid = ?',
+              )
+              .run(Date.now() + 2000, opId(), op.kind, op.uid);
+            continue;
+          }
           this.db
             .prepare('DELETE FROM team_outbox WHERE kind = ? AND uid = ?')
             .run(op.kind, op.uid);
           if (result.record) this.saveRecord(result.record);
+          if (op.kind === 'summary') {
+            summaryPushed(this, op.uid, result.ok, result.error);
+            continue;
+          }
+          const toMe = meRow(this)?.id === op.project;
+          if (toMe && op.kind === 'note') {
+            if (!result.ok && /secret/.test(result.error ?? ''))
+              this.db
+                .prepare("UPDATE items SET share = 'blocked' WHERE uid = ? AND kind = 'profile'")
+                .run(op.uid);
+            else if (result.ok)
+              this.db
+                .prepare(
+                  "UPDATE items SET share = CASE WHEN ? THEN 'local' ELSE 'shared' END WHERE uid = ? AND kind = 'profile' AND author IS NULL",
+                )
+                .run(Number(!!op.deleted), op.uid);
+            if (!result.ok) this.options.log(`team: note ${op.uid} not synced: ${result.error}`);
+            continue;
+          }
           if (!result.ok) {
             this.options.log(`team: ${op.kind} ${op.uid} not shared: ${result.error}`);
             if (op.kind === 'note' && /secret/.test(result.error ?? ''))
@@ -567,6 +753,7 @@ export class TeamSync {
         }
       });
       this.options.emit('team.changed', {});
+      if (moved) setTimeout(() => void this.sync().catch(() => {}), 500).unref?.();
     })().finally(() => (this.pushing = null));
     return this.pushing;
   }
@@ -578,7 +765,7 @@ export class TeamSync {
       let restarted = false;
       let complete = false;
       for (let page = 0; page < 50; page++) {
-        const since = this.projects()
+        const since = this.allProjects()
           .map(
             (p) =>
               `${p.id}:${String((this.db.prepare('SELECT cursor FROM team_projects WHERE id = ?').get(p.id) as Row).cursor)}`,
@@ -704,6 +891,10 @@ export class TeamSync {
   }
   /** Apply one record from the server; returns 1 when a note changed here. */
   private apply(r: TeamRecord, batch: string): number {
+    if (meRow(this)?.id === r.project) {
+      this.saveRecord(r);
+      return applyMe(this, r, batch);
+    }
     return applyRecord(this, r, batch);
   }
 }

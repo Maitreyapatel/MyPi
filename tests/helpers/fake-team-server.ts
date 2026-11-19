@@ -3,10 +3,15 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import {
+  API_HEADER,
   heldAfterMove,
+  keyKind,
+  LEGACY_KINDS,
   LIMITS,
   mergeOp,
   OP_ID,
+  OWN_KEYS,
+  PERSONAL_KEYS,
   TEAM_API,
   TEAM_API_OLDEST,
   type LiveCard,
@@ -74,6 +79,8 @@ export class FakeTeamServer {
   epoch: string | undefined = undefined;
   /** Play a server that turns this client away as too old (HTTP 426). */
   tooOld = false;
+  /** Play a server from before 0.20: no other keys, no `me:` project, no handbooks (API 2). */
+  legacy = false;
   /** The client releases this server knows of (servers from 0.16 on). */
   client: { latest: string; minimum: string; download: string } | undefined = undefined;
   /** What a backup would hold now. */
@@ -164,11 +171,57 @@ export class FakeTeamServer {
         role: t.members.get(user)!,
       }));
   }
-  private role(project: string, user: string) {
-    return this.projects.get(project)?.members.get(user)?.role ?? null;
+  private role(project: string, user: string): 'owner' | 'member' | null {
+    const p = this.projects.get(project);
+    if (!p) return null;
+    // A team's handbook is for everyone in the team; its owners act as the handbook's owners.
+    if (keyKind(p.remote) === 'handbook') {
+      const role = this.teams.get(p.team ?? '')?.members.get(user);
+      return role ? (role === 'owner' ? 'owner' : 'member') : null;
+    }
+    return p.members.get(user)?.role ?? null;
   }
-  private mine(user: string) {
-    return [...this.projects.values()].filter((p) => p.members.has(user)).map((p) => p.id);
+  private mine(user: string, api = TEAM_API) {
+    return [...this.projects.values()]
+      .filter((p) => this.role(p.id, user))
+      .filter((p) => api >= 3 || keyKind(p.remote) === 'address')
+      .map((p) => p.id);
+  }
+  private personalTeam(user: string) {
+    return [...this.teams.values()].find((t) => t.personal && t.members.has(user));
+  }
+  /** Your own project, in your private workspace (made on first use, as `me` does). */
+  ensureMe(user: string) {
+    const home = this.personalTeam(user);
+    if (!home) return null;
+    const found = [...this.projects.values()].find((p) => p.team === home.id && p.remote === 'me:');
+    if (found) return found;
+    const project: Project = {
+      id: id('p'),
+      name: 'Me',
+      remote: 'me:',
+      members: new Map([[user, { role: 'owner' as const, joined: Date.now() }]]),
+      team: home.id,
+      personal: true,
+    };
+    this.projects.set(project.id, project);
+    return project;
+  }
+  /** A team's handbook (made on first use). */
+  ensureHandbook(team: Workspace) {
+    const key = `handbook:${team.id}`;
+    const found = [...this.projects.values()].find((p) => p.team === team.id && p.remote === key);
+    if (found) return found;
+    const project: Project = {
+      id: id('p'),
+      name: `${team.name} handbook`,
+      remote: key,
+      members: new Map(),
+      team: team.id,
+      personal: false,
+    };
+    this.projects.set(project.id, project);
+    return project;
   }
   private info(project: string, user: string) {
     const p = this.projects.get(project);
@@ -178,15 +231,23 @@ export class FakeTeamServer {
           name: p.name,
           remote: p.remote,
           role: this.role(project, user),
-          members: p.members.size,
+          members:
+            keyKind(p.remote) === 'handbook'
+              ? (this.teams.get(p.team ?? '')?.members.size ?? 0)
+              : p.members.size,
           ...(p.team ? { team: p.team, personal: !!p.personal } : {}),
         }
       : null;
   }
+  /** The API of the request being handled. */
+  private api = TEAM_API;
+  private ensureMeIfAny(user: string) {
+    const home = this.personalTeam(user);
+    return [...this.projects.values()].some((p) => p.team === home?.id && p.remote === 'me:');
+  }
   private send(project: string, event: string, data: object = {}) {
-    const members = this.projects.get(project)?.members;
     for (const s of this.streams)
-      if (members?.has(s.user))
+      if (this.role(project, s.user))
         s.res.write(`event: ${event}\ndata: ${JSON.stringify({ project, ...data })}\n\n`);
   }
   private push(user: string, ops: PushOp[]): PushResult[] {
@@ -197,14 +258,23 @@ export class FakeTeamServer {
       if (seen) return seen;
       const key = `${op.project}/${op.kind}/${op.uid}`;
       const old = this.records.get(key) ?? null;
+      const target = this.projects.get(op.project);
       const merged = mergeOp(old, op, {
         user,
         role: this.role(op.project, user),
         now: Date.now(),
-        personal: !!this.projects.get(op.project)?.personal,
+        personal: !!target?.personal,
+        ...(target ? { key: target.remote } : {}),
+        ...(target?.team ? { workspace: target.team } : {}),
       });
       let result: PushResult;
-      if (!merged.ok) result = { opId, ok: false, error: merged.error };
+      if (!merged.ok)
+        result = {
+          opId,
+          ok: false,
+          error: merged.error,
+          ...(merged.code ? { code: merged.code } : {}),
+        };
       else if (merged.action === 'none')
         result = { opId, ok: true, ...(old ? { record: old } : {}) };
       else {
@@ -225,13 +295,14 @@ export class FakeTeamServer {
       return result;
     });
   }
-  private pull(user: string, since: Record<string, number>, limit: number) {
-    const projects = this.mine(user);
+  private pull(user: string, since: Record<string, number>, limit: number, api: number) {
+    const projects = this.mine(user, api);
     const removed = Object.keys(since).filter((p) => !projects.includes(p));
     const at = Object.fromEntries(projects.map((p) => [p, Math.max(0, since[p] ?? 0)]));
     const size = Math.min(limit || LIMITS.pullPage, LIMITS.pullPage);
     const rows = [...this.records.values()]
       .filter((r) => r.project in at && r.seq > at[r.project]!)
+      .filter((r) => api >= 3 || LEGACY_KINDS.includes(r.kind))
       .sort((a, b) => a.seq - b.seq);
     const page = rows.slice(0, size);
     const more = rows.length > size;
@@ -258,9 +329,14 @@ export class FakeTeamServer {
     body: Record<string, unknown>,
   ): { project: Project } | { status: number; message: string } {
     const remote = String(body.remote ?? '').toLowerCase();
+    const kind = keyKind(remote);
+    if (!kind || !OWN_KEYS.includes(kind) || (this.legacy && kind !== 'address'))
+      return { status: 400, message: 'That is not a project key this server knows.' };
     const wanted = body.team ? this.findTeam(body.team) : undefined;
     if (body.team && !wanted?.members.has(me))
       return { status: 404, message: 'No such team, or you are not in it.' };
+    if (PERSONAL_KEYS.includes(kind) && (wanted ? !wanted.personal : !this.personalTeam(me)))
+      return { status: 409, message: 'This project stays in your private workspace.' };
     // A repository syncs to one place: a project you already have for it is used.
     const mine = [...this.projects.values()].filter(
       (p) => p.remote === remote && p.members.has(me),
@@ -334,7 +410,8 @@ export class FakeTeamServer {
       { error: { message } },
     ];
     const project = this.projects.get(parts[1] ?? '');
-    if (!project?.members.has(me)) return fail(404, 'No such project, or you are not a member.');
+    if (!project || !this.role(project.id, me))
+      return fail(404, 'No such project, or you are not a member.');
     const owner = this.role(project.id, me) === 'owner';
     if (method === 'GET' && parts.length === 2)
       return [
@@ -357,10 +434,35 @@ export class FakeTeamServer {
       this.projects.delete(project.id);
       return [200, { ok: true }];
     }
+    if (method === 'POST' && parts[2] === 'key') {
+      const key = String(body.key ?? '').toLowerCase();
+      if (!project.personal || !owner)
+        return fail(409, 'Only a project in your private workspace changes its key.');
+      if (keyKind(key) !== 'address') return fail(400, 'A new key is a git address.');
+      if ([...this.projects.values()].some((p) => p.team === project.team && p.remote === key))
+        return fail(409, 'Your private workspace already has a project for that address.');
+      project.remote = key;
+      this.send(project.id, 'member');
+      return [200, this.info(project.id, me)];
+    }
     if (method === 'POST' && parts[2] === 'move') {
       const to = this.findTeam(body.team);
       if (!to?.members.has(me)) return fail(404, 'No such team, or you are not in it.');
       if (!project.personal) return fail(409, 'Only a project in your private workspace can move.');
+      const kind = keyKind(project.remote);
+      if (!kind || PERSONAL_KEYS.includes(kind) || to.personal)
+        return fail(409, 'This project stays in your private workspace.');
+      if (this.api < 3 && this.ensureMeIfAny(me))
+        return fail(409, 'Update MyPi on this computer, then share again.');
+      // Changed since the client last looked: it pulls, checks what goes, and asks again.
+      if (typeof body.seen === 'number') {
+        const top = Math.max(
+          0,
+          ...[...this.records.values()].filter((r) => r.project === project.id).map((r) => r.seq),
+        );
+        if (top > body.seen)
+          return fail(409, 'This project changed on another computer. Try again.');
+      }
       Object.assign(project, { team: to.id, personal: false });
       for (const r of this.records.values())
         if (r.project === project.id && heldAfterMove(r))
@@ -415,7 +517,13 @@ export class FakeTeamServer {
         mode: this.options.privateWorkspaces ? 'cloud' : 'team',
         personal: !!this.options.privateWorkspaces,
         ...(this.client ? { client: this.client } : {}),
-        features: this.options.noRemote ? [] : ['remote'],
+        features: [
+          ...(this.options.noRemote ? [] : ['remote']),
+          ...(this.legacy
+            ? []
+            : ['keys', 'handbook', ...(this.options.privateWorkspaces ? ['me'] : [])]),
+        ],
+        ...(this.legacy ? { api: 2 } : {}),
       });
     if (this.signIn(path, url, body, res)) return;
     const token = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
@@ -423,6 +531,7 @@ export class FakeTeamServer {
     if (!person) return fail(401, 'Sign in again: mypi login');
     if (this.tooOld) return fail(426, 'This server needs a newer MyPi.');
     const me = person.id;
+    this.api = Math.min(Number(req.headers[API_HEADER] ?? 1) || 1, this.legacy ? 2 : TEAM_API);
     const user = { id: me, name: person.name, email: person.email, admin: false };
     const parts = path.split('/');
     const route = `${method} ${parts[0]}`;
@@ -430,14 +539,22 @@ export class FakeTeamServer {
       ? null
       : await this.links.handle(me, person.token, method, parts, body, url, res);
     if (linked) return linked[0] ? answer(linked[0], linked[1]) : undefined;
-    if (route === 'GET me')
+    if (route === 'GET me') {
+      if (this.api >= 3 && this.options.privateWorkspaces) this.ensureMe(me);
       return answer(200, {
         user,
         team: this.name,
-        projects: this.mine(me).map((p) => this.info(p, me)),
+        projects: this.mine(me, this.api).map((p) => this.info(p, me)),
         version: 'stand-in',
         ...(this.teams.size ? { teams: this.teamsOf(me) } : {}),
       });
+    }
+    if (method === 'POST' && parts[0] === 'teams' && parts[2] === 'handbook') {
+      const team = this.findTeam(parts[1]);
+      if (!team?.members.has(me) || team.personal || this.legacy || this.api < 3)
+        return fail(404, 'No such team, or you are not in it.');
+      return answer(200, this.info(this.ensureHandbook(team).id, me));
+    }
     if (route === 'POST auth') return answer(200, { ok: true });
     if (route === 'POST teams') {
       const team = this.addTeam(me, String(body.name ?? ''));
@@ -461,6 +578,7 @@ export class FakeTeamServer {
           me,
           cursors(url.searchParams.get('since') ?? ''),
           Number(url.searchParams.get('limit') ?? 500),
+          this.api,
         ),
       );
     if (route === 'GET events') {

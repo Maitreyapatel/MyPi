@@ -23,6 +23,7 @@ export function testEnv(root: string, extra: Record<string, string> = {}): Env {
     // Nor the person's Keychain or keyring, nor their desktop (alerts would pop up on a Mac).
     MYPI_TEAM_KEYRING: 'off',
     MYPI_DESKTOP_ALERTS: 'off',
+    MYPI_SYNC_TEMP: '1',
     ...extra,
   };
 }
@@ -37,6 +38,22 @@ export function mypi(env: Env, cwd: string, ...args: string[]): Promise<string> 
         : resolve(stdout),
     ),
   );
+}
+/** Run the mypi CLI from source with something on its stdin (hooks read their event there). */
+export function mypiInput(
+  env: Env,
+  cwd: string,
+  input: string,
+  ...args: string[]
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(MYPI, args, { env, cwd, timeout: 60_000 }, (error, stdout, stderr) =>
+      error
+        ? reject(new Error(`${args.join(' ')} failed: ${stderr || error.message}`))
+        : resolve(stdout),
+    );
+    child.stdin!.end(input);
+  });
 }
 type Record_ = { type: string; [key: string]: unknown };
 /** Drive `mypi --mode rpc` (real Pi with the MyPi extension). */

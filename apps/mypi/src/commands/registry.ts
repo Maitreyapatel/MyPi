@@ -32,6 +32,7 @@ const TABLE = `
 * remember "TEXT"               Save a note
     --global                    About you, in every project
     --project                   Only for this repository
+    --team                      For your whole team: the handbook every team project recalls (--team=NAME picks a team)
     --type TYPE                 preference, convention, decision, lesson, fact or command
 * recall "WORDS"                Search your notes
     --all                       Also search past conversations
@@ -45,8 +46,10 @@ const TABLE = `
   memory forget N               Delete a note (undo brings it back)
     --purge                     Also delete the undo copy
     --yes                       Do not ask
-  memory private N              Keep a project note off the team (removes it there if it was shared)
+  memory private N              Keep a note to your own computers, never the team (removes it there if it was shared)
+    --here                      Keep it on this computer only
   memory share N                Share a project note that MyPi kept private because it looked personal
+  memory team-wide N            Move a note to your team's handbook, recalled in every team project
   memory wrong N                Mark a note wrong so it is no longer recalled (also for teammates' notes)
   memory ok N                   OK a teammate's note learned from research or the web, so agents recall it
   memory pin N                  Always recall this note
@@ -117,10 +120,13 @@ const TABLE = `
     --no-browser                Approve this computer with a code on another device
   logout                        Sign this computer out (your notes stay)
     --all                       Sign out on every computer
-  cloud                         What syncs: your account, your workspaces and this repository
-  cloud on                      Sync this repository to your private workspace
-    --all                       Every repository MyPi has notes for
-  cloud off                     Stop syncing this repository and delete its copy on the server
+  cloud                         What syncs, what can't and why: your account, projects and this folder
+  cloud on                      Sync this project to your private workspace (projects join on their own)
+    --all                       Every project MyPi has notes for
+  cloud off                     Stop syncing this project and delete its copy on the server
+  cloud me ON|OFF               Notes about you and session summaries on your other computers (on by default)
+  cloud link [NAME]             This folder is a project from your other computer (answers MyPi's question)
+    --not                       It is not: keep it apart
 # Remote use
 * remote                        Use this computer from the dashboard: status, paired browsers, recent use
   remote on                     Turn it on for this memory (only ever here, at this computer)
@@ -150,6 +156,8 @@ const TABLE = `
     --owner                     The person becomes an owner (can remove people)
     --days N                    How long the link works (default 3)
   team members                  Who is in this repository's team project
+  team handbook                 Your team's handbook: notes recalled in every project the team shares
+    --team NAME                 Another of your teams
   team runs                     Research results your teammates shared
   team experts "WORDS"          Who on the team knows about something (from their notes and runs)
   team remove EMAIL             Remove someone from this repository's team project (owners)

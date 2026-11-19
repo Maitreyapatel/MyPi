@@ -31,6 +31,7 @@ export default defineConfig({
       MYPI_CLOUD_URL: '',
       MYPI_TEAM_KEYRING: 'off',
       MYPI_DESKTOP_ALERTS: 'off',
+      MYPI_SYNC_TEMP: '1',
     },
   },
 });

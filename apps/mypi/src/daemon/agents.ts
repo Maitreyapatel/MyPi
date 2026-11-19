@@ -96,10 +96,13 @@ export function agentRoutes(d: DaemonContext) {
     if (['compact', 'clear'].includes(optStr(b, 'source', 40) ?? ''))
       served.set(session, { refs: new Set(), briefed: false });
     void jobs.queue('index', () => memory.index());
+    // Working in a folder is what makes its project join your private workspace (0.20).
+    memory.workIn(cwd);
     return recall(agent, session, cwd, '', true);
   });
   routes.set('/agent/prompt', (b) => {
     const { agent, session, cwd } = read(b);
+    memory.workIn(cwd);
     const prompt = optStr(b, 'prompt', 4000) ?? '';
     const first = !state(session).briefed;
     if (!first && contentWords(prompt) < 3) return { context: '' };

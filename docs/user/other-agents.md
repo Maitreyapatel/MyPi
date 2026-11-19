@@ -9,6 +9,8 @@ MyPi works inside Claude Code and Codex too. Your notes follow you, whichever ag
   for each agent.
 - **MyPi learns from those sessions.** When a Claude Code or Codex session goes quiet or ends, MyPi
   reads it and updates your notes, as it does for Pi sessions.
+- **Their projects sync too.** Signed in to [MyPi Cloud](cloud.md), a project joins your private
+  workspace the first time any agent works in it, Claude Code and Codex included.
 
 ## Connect
 

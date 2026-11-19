@@ -2,13 +2,14 @@
 
 MyPi works with no account: everything stays on your computer. Signing in adds three things:
 
-- **Your project notes on all your computers.** What your agent learned on the desktop is there on
-  the laptop.
+- **Your notes on all your computers.** Project notes, notes about you and session summaries. What
+  your agent learned on the desktop is there on the laptop.
 - **A web dashboard** for your notes and research results.
-- **Teams.** Share a repository's notes with the people you work with.
+- **Teams.** Share a project's notes with the people you work with.
 
 MyPi Cloud is a separate, closed-source service. Your organisation may run its own server instead
-(the team edition); everything on this page works with either.
+(the team edition). It works the same, except that it has no private workspace: see
+[your organisation's server](#on-your-organisations-server).
 
 ## Sign in
 
@@ -25,28 +26,52 @@ local. Scripts answer up front: `mypi setup --cloud` or `mypi setup --local`. `m
 to MyPi Cloud ([cloud.orqira.dev](https://cloud.orqira.dev)); `mypi login URL` names another server, for example your
 organisation's.
 
+Once you are signed in, one screen says what syncs and what stays:
+
+```text
+Your notes sync to your private workspace on MyPi Cloud. Only you see it; the people who run the server can read it.
+  ✓ project notes      4 projects · 212 notes
+  ✓ notes about you    9 notes
+  ✓ session summaries  31 summaries
+  ✓ research results   2 runs
+  · stays here         conversations, code, notes with a secret
+Change any of these: mypi cloud, or Settings in the dashboard.
+```
+
+That is all you do. From then on every project joins your private workspace the first time you
+work in it. Any agent's work counts: Pi, Claude Code, Codex, a research run or `mypi remember`.
+`mypi status` and `mypi doctor` show a cloud line.
+
 The dashboard is at [cloud.orqira.dev/app](https://cloud.orqira.dev/app), and these guides are at
 [cloud.orqira.dev/docs](https://cloud.orqira.dev/docs).
 
 Sign out with `mypi logout` (`--all` for every computer). Your notes stay on this computer.
 
-## What is sent, and what never is
+## What syncs, and what never leaves
 
-| Sent to the server                                                      | Never leaves your computer                |
-| ----------------------------------------------------------------------- | ----------------------------------------- |
-| The name and git address of each repository that syncs                  | Notes about you (your preferences)        |
-| Project notes: facts, conventions, decisions, lessons, commands         | Your conversations with coding agents     |
-| Research results you share: a summary and a report                      | Your source files                         |
-| A running research run's progress: goal, the number, recent ideas tried | Notes you keep private                    |
-| Your votes and comments                                                 | Your model keys and logins                |
-| Your name, your email address, and a label for each signed-in computer  | Notes that seem to contain a key or token |
+Your things live in three places:
+
+| This computer only                   | Your private workspace (all your computers) | A team (projects you share)      |
+| ------------------------------------ | ------------------------------------------- | -------------------------------- |
+| Your conversations and their archive | Notes of every project you work in          | Notes of the projects you share  |
+| Your source code                     | Notes about you                             | The team handbook                |
+| Notes that contain a key or token    | Your session summaries                      | Research summaries and live runs |
+| Your model keys and logins           | Notes you keep from a team                  | Your votes and comments          |
+| Notes you mark "this computer only"  | Research results of your projects           |                                  |
+
+The server also stores your name, your email address and a label for each signed-in computer. It
+knows each project that syncs by its name and its git address, or an id.
+
+Only you see your private workspace. It is plain sync, without end-to-end encryption: the people
+who run the server can read what is stored there, notes about you and summaries included. They
+cannot read your password or your sign-in tokens.
+
+Notes about you and session summaries never reach a team. The server refuses them anywhere but
+your private workspace, and MyPi from before 0.20 never receives them.
 
 A research report can quote small pieces of code. The progress of a running run is shown while it
 works and removed when it ends. To keep research results and progress local, run
 `mypi settings team-share-runs off`.
-
-The people who run the server can read what is stored there. They cannot read your password or
-your sign-in tokens.
 
 **Remote use** (off unless you turn it on): the dashboard can also open this computer's MyPi,
 from browsers you pair. What it shows then is read from the computer and passes through the
@@ -55,40 +80,83 @@ server, never stored. The server's operators and Cloudflare can read it in trans
 
 ## Your private workspace
 
-Every account has a private workspace. Only you can see it.
+Every account on MyPi Cloud has a private workspace. Only you can see it.
 
-- **A repository joins it the first time you work there** after signing in, with the project notes
-  you already had. MyPi says so in one line. The repository needs a git remote: that is how the
-  same repository is recognised on another computer.
-- **A note that looks personal stays local** (first person, a preference, your name). Share one
-  anyway with `mypi memory share N`; keep one back with `mypi memory private N`.
+- **Every project joins it on its own.** A git repository with a remote joins the first time you
+  work in it. Any other folder joins once it has a note. MyPi says so in one line.
+- **Notes about you and your session summaries are there too,** so each computer starts with
+  them. Summaries of projects that do not sync stay on this computer.
+- **A note that looks personal syncs too.** Only you see this workspace. The looks-personal check
+  matters only when a project goes to a team.
+- **Keep a note on this computer only** with `mypi memory private N --here`.
 - **Nothing waits for an OK here.** In a team, notes learned from research or the web wait for a
   teammate's OK. In a workspace of one they do not.
 
 ```sh
-mypi cloud            # your account, what syncs, and the repository you are in
-mypi cloud off        # stop syncing this repository and delete its copy on the server
+mypi cloud            # what syncs, what can't and why, and the project you are in
+mypi cloud off        # stop syncing this project and delete its copy on the server
 mypi cloud on         # sync it again
-mypi cloud on --all   # every repository MyPi has notes for
+mypi cloud me off     # keep notes about you and summaries on this computer
+mypi cloud me on      # sync them to your other computers again
 ```
 
-To choose repositories one by one, turn the automatic part off:
-`mypi settings cloud-sync off`. Then only `mypi cloud on` adds a repository.
+`mypi cloud me off` is the same as `mypi settings cloud-sync-me off`. What is already on the server
+stays there until you forget those notes.
+
+To choose projects one by one, turn the automatic part off: `mypi settings cloud-sync off`. Then
+only `mypi cloud on` adds a project.
+
+**Signed in before 0.20?** After the upgrade, notes about you, your summaries and every project
+with notes start syncing at once. A one-time notice says so: in the terminal, in Pi, in the
+dashboard and in one desktop alert. Notes you kept on this computer before 0.20 stay there.
+
+## How a project is matched on your other computers
+
+| The project                         | Matched on another computer by                                       |
+| ----------------------------------- | -------------------------------------------------------------------- |
+| A git repository with a remote      | Its remote                                                           |
+| A git repository without a remote   | Its first commit. A shallow clone or an empty repository can't match |
+| Your home folder                    | Your home folder there                                               |
+| Any other folder                    | Its own id. MyPi asks once on the other computer (below)             |
+| Notes from MyPi 0.4 with no project | They sync as one project                                             |
+
+A plain folder with the same name as one from your other computer gets one question:
+
+```text
+Is /home/ann/site the same as site from your other computer? In that folder: mypi cloud link (yes) or mypi cloud link --not.
+```
+
+Answer in that folder with `mypi cloud link` (yes) or `mypi cloud link --not` (keep it apart). To
+link a folder by hand, run `mypi cloud link NAME` in it, with the project's name from your other
+computer.
+
+Adding a git remote later keeps the project's notes, on every computer. Folders in temporary
+directories without a git remote never join on their own.
 
 ## From private to a team
 
 ```sh
 mypi team create "Acme Robotics"       # or create the team in the dashboard
-mypi team share --team acme-robotics   # in the repository
+mypi team share --team acme-robotics   # in the project
 ```
 
-`team share` shows which notes go, then moves the repository from your private workspace into the
-team. Everyone in the team gets it. Research and web notes wait for a teammate's OK again.
+`team share` shows which notes go, then moves the project from your private workspace into the
+team. Notes that look personal leave it first: they stay on your own computers, never the team.
+The server moves the project only if nothing changed since that check, so a note from another
+computer gets the same check first. Everyone in the team gets the project. Research and web notes
+wait for a teammate's OK again.
 
-A repository syncs to one place. If your team already has it and you join that team, the team's
+A project syncs to one place. If your team already has it and you join that team, the team's
 project is used; your earlier notes go to the team only when you run `mypi team share`.
 
-Invite people from the team's Invites tab in the dashboard. More in [Teams](team.md).
+Notes about the team rather than one project ("We squash-merge") go in the
+[team handbook](team.md#team-handbook). Invite people from the team's Invites tab in the dashboard.
+More in [Teams](team.md).
+
+## On your organisation's server
+
+The team edition has no private workspace. Notes about you and session summaries stay on this
+computer there. Projects you share with a team still go to the team.
 
 ## If something is wrong
 
@@ -98,5 +166,6 @@ Invite people from the team's Invites tab in the dashboard. More in [Teams](team
   fixes itself when the network is back.
 - **Changes from teammates take a minute:** normally they arrive at once. Some proxies hold the
   live channel back; MyPi notices the silence and syncs about once a minute instead.
-- **A repository does not appear:** it needs a git remote (`git remote add origin URL`), and it
-  must not be switched off (`mypi cloud on`).
+- **A project does not sync:** `mypi cloud` lists each project that can't, and why. It may be
+  switched off (`mypi cloud on`), or have no notes yet or a shallow git history. Or MyPi waits for
+  your answer (`mypi cloud link`).

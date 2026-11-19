@@ -6,7 +6,9 @@ Status: accepted (0.17.0).
 
 The dashboard shows what a computer copies to the server: project notes, research results,
 teams. Everything else MyPi knows stays on the computer, in `mypi ui`: notes about you, research
-control, logs and transcripts, Ask MyPi, settings. People want one place to use MyPi, from any
+control, logs and transcripts, Ask MyPi, settings. (Superseded in part by
+[ADR 0004](0004-me-circle.md): notes about you and session summaries now sync to your private
+workspace.) People want one place to use MyPi, from any
 browser, including their phone.
 
 The server must not become a store of what stays on the computer. And neither a leaked password
@@ -53,6 +55,8 @@ nor a stolen cookie should be enough to act on someone's computer.
 
 - The invariant in `AGENTS.md` now reads: notes about a person and transcripts are never stored
   off the machine; with remote use on they pass through to browsers the person paired.
+  Superseded in part by [ADR 0004](0004-me-circle.md), which lets notes about a person go to
+  their own private workspace.
 - `packages/protocol/src/remote.ts` is part of the contract. Servers must check keys as above and
   never store or log what they relay.
 - The client's page must keep working with daemons two minor versions back; daemon routes stay

@@ -47,7 +47,13 @@ describe('what may go to the team', () => {
     expect(shareCheck(note({ text: 'README lists the setup steps' }), true).share).toBe('shared');
     expect(shareCheck(note({ share: 'private' }), true)).toMatchObject({
       share: 'private',
-      why: 'kept private',
+      why: 'kept on this computer',
+    });
+    // 0.20: a note that looks personal is kept to your own computers instead of the team.
+    expect(shareCheck(note({ type: 'preference' }), 'team')).toMatchObject({ keep: true });
+    expect(shareCheck(note({ privateTo: 'me', share: 'private' }), 'team')).toMatchObject({
+      share: 'private',
+      why: 'kept to your computers',
     });
     // `memory share N` overrides the personal check, never the secret check.
     expect(shareCheck(note({ type: 'preference', share: 'shared' }), true).share).toBe('shared');

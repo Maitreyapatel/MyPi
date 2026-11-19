@@ -59,10 +59,29 @@ const parseId = (value: string | undefined) => {
 const textArg = (flags: Flags) => flags.positionals.join(' ').trim();
 
 export async function remember(contexts: Contexts, args: string[]) {
-  const flags = parseFlags(args, ['global', 'project', 'json']);
+  const flags = parseFlags(args, ['global', 'project', 'team', 'json']);
   const context = await contexts.require();
   const text = textArg(flags);
   if (!text) throw new UserError(`Usage: ${COMMAND} remember "what to remember"`);
+  if (flags.values.has('team')) {
+    const team = flag(flags, 'team');
+    const result = await call<{ item: MemoryItem; team: { name: string } }>(
+      context,
+      '/team/handbook/add',
+      {
+        text,
+        cwd: process.cwd(),
+        ...(team ? { team } : {}),
+        ...(flag(flags, 'type') ? { type: flag(flags, 'type') } : {}),
+      },
+    );
+    return emit(
+      flags,
+      result.item,
+      () =>
+        `Saved #${result.item.id} to ${result.team.name}'s handbook. It goes to the team in a few minutes; keep it back with \`${COMMAND} memory private ${result.item.id}\`.`,
+    );
+  }
   const kind = flags.values.has('global')
     ? 'profile'
     : flags.values.has('project')
@@ -215,7 +234,16 @@ async function runEval(context: ResolvedContext, flags: Flags) {
 }
 export async function memoryCommand(contexts: Contexts, args: string[]) {
   const [sub = 'list', ...rest] = args;
-  const flags = parseFlags(rest, ['all', 'everywhere', 'purge', 'json', 'yes', 'build', 'full']);
+  const flags = parseFlags(rest, [
+    'all',
+    'everywhere',
+    'purge',
+    'json',
+    'yes',
+    'build',
+    'full',
+    'here',
+  ]);
   if (sub === 'help' || sub === '--help') return out(helpText('memory'));
   requireKnown('memory', sub);
   if (sub === 'install-search') {
@@ -312,16 +340,33 @@ export async function memoryCommand(contexts: Contexts, args: string[]) {
     case 'share':
     case 'wrong':
     case 'ok': {
-      const item = await call<MemoryItem>(context, `/memory/${sub}`, {
+      const here = sub === 'private' && flags.values.has('here');
+      const item = await call<MemoryItem>(context, here ? '/memory/here' : `/memory/${sub}`, {
         id: parseId(flags.positionals[0]),
       });
       const done = {
-        private: 'stays on this computer',
+        private:
+          item.privateTo === 'me'
+            ? 'stays on your own computers, never the team'
+            : 'stays on this computer',
         share: 'will be shared with your team',
         wrong: 'is marked wrong (undo with memory undo)',
         ok: 'is now recalled for everyone',
       }[sub];
       return emit(flags, item, () => `#${item.id} ${done}.`);
+    }
+    case 'team-wide': {
+      const result = await call<{ item: MemoryItem; team: { name: string } }>(
+        context,
+        '/memory/team-wide',
+        { id: parseId(flags.positionals[0]), cwd },
+      );
+      return emit(
+        flags,
+        result.item,
+        () =>
+          `Moved to ${result.team.name}'s handbook as #${result.item.id}: every project of the team recalls it.`,
+      );
     }
     case 'pin':
     case 'unpin': {
