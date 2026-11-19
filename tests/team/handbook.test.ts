@@ -104,6 +104,28 @@ describe('the team handbook', () => {
     expect((await recalled(solo)).some((l) => l.text.includes('squash-merge'))).toBe(false);
   });
 
+  it('a guest invited to one project of the team reads the handbook too', async (ctx) => {
+    if (!server.privateWorkspaces || !server.joinTeam) return ctx.skip();
+    const { alice, b } = await acme();
+    await alice.route('/team/handbook/add', { text: 'We squash-merge pull requests', cwd: api_ });
+    await alice.sync.push();
+    const project = alice.sync.projects().find((p) => p.remote === 'github.com/acme/api')!.id;
+    const c = await server.person('Carol', 'c@example.com', { project, by: b.token });
+    const carol = await person('carol', c.token);
+    await carol.sync.sync();
+    const book = await carol.route<{ notes: { text: string }[] }>('/team/handbook', { cwd: api_ });
+    expect(book.notes.map((n) => n.text)).toContain('We squash-merge pull requests');
+    const lines = (
+      await carol.memory.recall({
+        session: 'carol-1',
+        cwd: api_,
+        prompt: 'how do we merge pull requests here',
+        first: false,
+      })
+    ).lines;
+    expect(lines.some((l) => l.text.includes('squash-merge'))).toBe(true);
+  });
+
   it('members add and edit their own; team owners remove anyone’s', async (ctx) => {
     if (!server.privateWorkspaces || !server.joinTeam) return ctx.skip();
     const { a, b, alice, bob } = await acme();

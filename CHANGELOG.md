@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.1
+
+- **Sign in once, and your notes are on every computer you use.** This is the first published
+  release with the 0.20.0 changes below: every project syncs, notes about you and session summaries
+  reach your other computers, and teams get a handbook.
+- Fixed: someone invited to one project of a team reads its handbook too. `mypi team handbook` and
+  `mypi remember --team` work for them.
+
 ## 0.20.0
 
 - **Sign in once, and every project syncs.** A project joins your private workspace the first time

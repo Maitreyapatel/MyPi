@@ -1,4 +1,4 @@
-import { getMeta, setMeta, type Memory, type Row } from '@mypi/memory';
+import { getMeta, setMeta, type Memory } from '@mypi/memory';
 import { UserError, type DaemonEvent, type MemoryItem, type TeamProjectInfo } from '@mypi/shared';
 import { TeamError } from './api.js';
 import { cloudRoutes, moveToTeam, upgradeNotice } from './cloud.js';
@@ -215,33 +215,48 @@ export async function teamPlugin(host: TeamHost) {
       throw new UserError(`[m:${item.id}] is about you; notes about you are never shared.`);
     return change('share', { share: 'shared', privateTo: null })(b);
   });
-  /** The handbook of a team: the one named, else the team of this project, else your only team. */
+  /**
+   * The handbook of a team: the one named, else the team of this project, else your only one. A
+   * guest invited to one project of a team is not in the team, but reads its handbook all the same.
+   */
   const handbookOf = (b: Record<string, unknown>) => {
     const named = typeof b.team === 'string' && b.team ? b.team : null;
     const teams = sync.workspaces.filter((w) => !w.personal);
-    let workspace = named ? teams.find((w) => w.slug === named || w.id === named) : undefined;
-    if (named && !workspace) throw new UserError(`You are not in a team called ${named}.`);
-    if (!workspace && typeof b.cwd === 'string' && b.cwd) {
+    const books = sync.handbookProjects();
+    const nameOf = (id: string) =>
+      teams.find((w) => w.id === id)?.name ??
+      books.find((h) => h.workspace === id)?.name.replace(/ handbook$/, '') ??
+      'Your team';
+    let id: string | undefined;
+    if (named)
+      id =
+        teams.find((w) => w.slug === named || w.id === named)?.id ??
+        books.find((h) => h.workspace === named)?.workspace ??
+        undefined;
+    if (named && !id) throw new UserError(`You are not in a team called ${named}.`);
+    if (!id && typeof b.cwd === 'string' && b.cwd) {
       const row = sync.teamOf(memory.project(b.cwd).id);
-      if (row && !row.personal) workspace = teams.find((w) => w.id === row.workspace);
+      if (row && !row.personal && row.workspace) id = String(row.workspace);
     }
-    if (!workspace && teams.length === 1) workspace = teams[0];
-    if (!workspace)
+    const known = [
+      ...new Set([...teams.map((w) => w.id), ...books.map((h) => String(h.workspace))]),
+    ];
+    if (!id && known.length === 1) id = known[0];
+    if (!id)
       throw new UserError(
-        teams.length ? 'Which team? Add --team NAME.' : 'You are not in a team yet.',
-        teams.length
-          ? `Your teams: ${teams.map((w) => w.slug).join(', ')}.`
+        known.length ? 'Which team? Add --team NAME.' : 'You are not in a team yet.',
+        known.length
+          ? `Your teams: ${teams.map((w) => w.slug).join(', ') || 'see mypi team status'}.`
           : 'Create one with `mypi team create NAME`.',
       );
-    const row = memory.db
-      .prepare('SELECT project FROM team_projects WHERE remote = ?')
-      .get(`handbook:${workspace.id}`) as Row | undefined;
-    if (!row)
+    const book = books.find((h) => h.workspace === id);
+    const workspace = { id, name: nameOf(id), slug: teams.find((w) => w.id === id)?.slug ?? id };
+    if (!book)
       throw new UserError(
         `${workspace.name} has no handbook here yet.`,
         'It arrives with the next sync: `mypi team sync`, then try again.',
       );
-    return { workspace, project: String(row.project) };
+    return { workspace, project: book.project };
   };
   routes.set('/team/handbook', (b) => {
     const { workspace, project } = handbookOf(b);
