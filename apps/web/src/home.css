@@ -85,3 +85,21 @@
 .get-more code {
   white-space: nowrap;
 }
+.home .cloud-card {
+  margin: 0.8rem 0 1.2rem;
+}
+.cloud-card p,
+.cloud-line p {
+  margin: 0;
+}
+.cloud-card code {
+  overflow-wrap: anywhere;
+}
+.cloud-line {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+.cloud-line ul.plain {
+  margin: 0;
+}

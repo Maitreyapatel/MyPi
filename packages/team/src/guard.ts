@@ -1,4 +1,10 @@
-import { findSecret, forTeam, type MemoryItem, type ShareState } from '@mypi/shared';
+import {
+  findSecret,
+  forTeam,
+  looksPersonal as personal,
+  type MemoryItem,
+  type ShareState,
+} from '@mypi/shared';
 
 export interface Decision {
   share: ShareState;
@@ -9,14 +15,9 @@ export interface Decision {
   /** The text as teammates see it (home folders become ~). */
   text?: string;
 }
-/** Preferences, first-person notes and notes about "the user" are usually about the person. */
-const FIRST_PERSON = /\b(I|I'm|I've|I'd)\b/;
-const ABOUT_YOU = /\b(me|my|mine|the user|user (prefers|likes|wants|has|had)|user['’]s)\b/i;
+/** The same check as the server's (it lives in the protocol): a note that reads as about you. */
 export const looksPersonal = (item: Pick<MemoryItem, 'type' | 'text'>, names: string[] = []) =>
-  item.type === 'preference' ||
-  FIRST_PERSON.test(item.text) ||
-  ABOUT_YOU.test(item.text) ||
-  names.some((name) => name.length > 2 && new RegExp(`\\b${name}\\b`, 'i').test(item.text));
+  personal(item, names);
 /**
  * Whether a project note may go to where its project syncs, checked every time before it is sent.
  * `personal`: your private workspace, which only you see; everything goes but notes with secrets

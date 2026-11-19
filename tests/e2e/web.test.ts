@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { createServer, request } from 'node:http';
 import { readFileSync } from 'node:fs';
 import type { MemoryMap } from '@mypi/shared';
+import { cloudFix, cloudLine, type CloudStatus } from '../../apps/web/src/sync.js';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
 import { mypi, testEnv, type Env } from '../helpers/cli.js';
 
@@ -341,4 +342,34 @@ test('launch from the browser, replay missed events, steer, and send a test noti
   ntfy.close();
   expect(sent.body).toMatchObject({ sent: ['phone'] });
   expect(pushes[0]).toMatchObject({ title: 'MyPi test' });
+}, 60_000);
+
+test('0.20: the page reads what syncs, answers link questions and keeps notes here', async () => {
+  const { post } = await login();
+  // Home's cloud line, signed out: everything stays here, and the command to sign in.
+  const cloud = await post('cloud/status');
+  expect(cloud.status).toBe(200);
+  expect(cloud.body).toMatchObject({ server: null, links: [], cantSync: [], notice: null });
+  const status = cloud.body as unknown as CloudStatus;
+  expect(cloudLine(status)).toBe('Not signed in: everything stays on this computer.');
+  expect(cloudFix(status)).toBe('mypi login');
+  // A link card's answer for a folder with no question says so, and links nothing.
+  const link = await post('cloud/link', { cwd: dir.path });
+  expect(link.status).not.toBe(200);
+  expect(JSON.stringify(link.body)).toContain('Nothing to link here.');
+  // Settings: both sync choices can be changed from the page on this computer.
+  const off = await post('memory/settings', { patch: { cloudSyncAll: false, cloudSyncMe: false } });
+  expect(off.body).toMatchObject({ cloudSyncAll: false, cloudSyncMe: false });
+  await post('memory/settings', { patch: { cloudSyncAll: true, cloudSyncMe: true } });
+  // "This computer only" on a note, and the handbook asks for a team first.
+  const [note] = (await post('memory/list', { everywhere: true })).body as unknown as {
+    id: number;
+  }[];
+  expect((await post('memory/here', { id: note!.id })).body).toMatchObject({
+    share: 'private',
+    privateTo: null,
+  });
+  const book = await post('team/handbook', {});
+  expect(book.status).not.toBe(200);
+  expect(JSON.stringify(book.body)).toContain('not in a team');
 }, 60_000);

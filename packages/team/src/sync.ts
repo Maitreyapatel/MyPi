@@ -73,6 +73,8 @@ export class TeamSync {
   private infoRead = false;
   /** Set by cloud.ts: a note was added in a project that does not sync yet. */
   onUnjoined: ((project: string) => void) | undefined;
+  /** Set by cloud.ts: a sync went through (refresh, pull and push). */
+  onSynced: (() => void) | undefined;
   /** Teams whose handbook this computer asked the server for (once per start). */
   private handbooks = new Set<string>();
   /** The first sync after start (start itself never waits for the network). */
@@ -177,6 +179,7 @@ export class TeamSync {
       queueSummaries(this);
       await this.push();
     });
+    this.onSynced?.();
   }
   /** Projects with any notes still waiting to go out (keeps the background service running). */
   pending() {

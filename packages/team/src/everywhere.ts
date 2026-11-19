@@ -135,6 +135,16 @@ export function everywhere(
   };
 
   memory.onWork = (identity: ProjectIdentity) => join(identity as Joinable);
+  // Signing in (or upgrading to 0.20 while signed in): every project with notes joins once, so
+  // nothing waits for someone to work there again. After that, projects join as you work.
+  sync.onSynced = () => {
+    if (getMeta<boolean>(db, 'cloud.joinedAll') || !sync.features.has('keys')) return;
+    if (!hasPrivate(sync) || !syncAll(memory)) return;
+    setMeta(db, 'cloud.joinedAll', true);
+    for (const r of withNotes()) join(asJoinable(r));
+  };
+  // The first sync may have finished before this was set up.
+  void sync.ready.then(() => sync.onSynced?.());
   sync.onUnjoined = (id: string) => {
     const found = row(id);
     if (found) join(asJoinable(found));
@@ -257,6 +267,14 @@ export function everywhere(
     if (mark) setMeta(db, TOLD, '0.20');
     return `MyPi now syncs every project with notes, your notes about you and your session summaries to your private workspace on ${sync.link?.team ?? 'the server'}. Only you see them there. To choose: mypi cloud`;
   };
+  // One desktop alert says what now syncs (once; the terminal, Pi and the dashboard say it too).
+  const alert = setInterval(() => {
+    const text = notice(false);
+    if (!text || getMeta<boolean>(db, 'cloud.told.alert')) return;
+    setMeta(db, 'cloud.told.alert', true);
+    host.emit('notify', { message: text });
+  }, 30_000);
+  alert.unref?.();
   // Folders from before 0.20 get the identities that match on your other computers, once.
   setTimeout(() => {
     try {

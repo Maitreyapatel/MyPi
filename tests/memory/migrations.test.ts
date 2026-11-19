@@ -51,6 +51,32 @@ describe('a memory made by MyPi 0.18.2 (the release before 0.19)', () => {
   });
 });
 
+describe('a memory made by MyPi 0.19.1 (the release before 0.20)', () => {
+  it('opens with every note; summaries get an id, projects a key, and nothing is shared yet', () => {
+    const copy = join(dir.path, 'mypi-0.19.1.sqlite');
+    copyFileSync(
+      fileURLToPath(new URL('../fixtures/vault/mypi-0.19.1.sqlite', import.meta.url)),
+      copy,
+    );
+    const db = openDb(copy, { backups, release: 'MyPi test' });
+    expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
+    expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
+    expect(one(db, 'SELECT COUNT(*) FROM items WHERE private_to IS NOT NULL')).toBe(0);
+    expect(one(db, "SELECT COUNT(*) FROM episodes WHERE uid LIKE 'e_%' AND share = 'local'")).toBe(
+      1,
+    );
+    expect(one(db, "SELECT key FROM projects WHERE name = 'api'")).toBe('github.com/example/api');
+    expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    // A summary written now gets its id from the trigger.
+    db.exec(
+      "INSERT INTO episodes(project, session, source, summary) VALUES (NULL, 'pi:new', 'extract', 'x')",
+    );
+    expect(one(db, "SELECT uid IS NOT NULL FROM episodes WHERE session = 'pi:new'")).toBe(1);
+    db.close();
+  });
+});
+
 describe('a memory made by MyPi 0.15.1', () => {
   it('opens with every note, a clean check, and records compat and who wrote it', () => {
     const db = openDb(vault, { backups, release: 'MyPi test' });

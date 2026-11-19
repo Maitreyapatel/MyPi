@@ -71,7 +71,8 @@ async function signedIn(cli: Cli, server: string, result: SignedIn) {
   const me = await new TeamApi(server, result.token).get<Me>('me');
   cli.out(`Signed in to ${result.team} as ${result.user.name} (${result.user.email}).`);
   cli.out(`Your sign-in is kept in ${tokenPlace(where)}.`);
-  const shared = me.projects.filter((p) => !p.personal);
+  // Repositories and folders only: a team's handbook comes with the team.
+  const shared = me.projects.filter((p) => !p.personal && !/^(me|handbook):/.test(p.remote));
   projectsLine(cli, shared);
   if (shared.length)
     cli.out(
@@ -117,7 +118,7 @@ async function nextSteps(cli: Cli, server: string, known?: InfoResponse | null) 
     .then(({ api }) => api.get<Me>('me'))
     .catch(() => null);
   const personal = me?.teams?.some((t) => t.personal) ?? !!info?.personal;
-  const shared = (me?.projects ?? []).some((p) => !p.personal);
+  const shared = (me?.projects ?? []).some((p) => !p.personal && !/^(me|handbook):/.test(p.remote));
   const steps = [
     personal
       ? `Work in a repository with \`${cli.command}\`. Its project notes show in the dashboard.`

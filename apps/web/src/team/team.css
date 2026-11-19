@@ -14,3 +14,15 @@
 .team .team-activity li {
   padding: 0.1rem 0;
 }
+.team .handbook h3 {
+  margin: 0;
+}
+.team .handbook-notes {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.team .handbook-notes li {
+  padding: 0.3rem 0;
+  border-bottom: 1px dashed var(--board-line);
+}

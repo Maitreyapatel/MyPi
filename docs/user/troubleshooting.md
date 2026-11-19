@@ -37,7 +37,9 @@ Start with `mypi doctor`. Each line is ✓ (fine), ✗ (needs fixing, with the f
 | A note was not shared with the team          | `mypi memory list` says why: `kept private`, `not shared: secret`, or it is about you. `mypi memory share N` shares a note that only looked personal.             |
 | A teammate's note is wrong                   | `mypi memory wrong N` marks it wrong for everyone, or `mypi memory edit N "…"` to correct it. Undo with `mypi memory undo`.                                       |
 | Signed up, but what now?                     | Read [Welcome](welcome.md): it says what MyPi is, where things are and what to do in the first hour.                                                              |
-| The dashboard shows no repository            | Sign this computer in with `mypi login`, then work in a repository that has a git remote. `mypi cloud` shows what syncs and why.                                  |
+| The dashboard shows no project               | Sign this computer in with `mypi login`, then work in the project. `mypi cloud` shows what syncs, what can't and why.                                             |
+| A folder doesn't sync                        | `mypi cloud` says why: switched off (`mypi cloud on`), no notes yet, or a shallow or empty git repository. Temporary folders without a git remote never sync.     |
+| Asked if a folder is from my other computer  | The two folders have the same name. In that folder, `mypi cloud link` makes them one project; `mypi cloud link --not` keeps them apart.                           |
 | The browser page does not load               | MyPi's background service stops after a while without use. Run `mypi ui` again; the bookmarked address works once it is running.                                  |
 
 Logs: `~/.local/share/mypi/contexts/<id>/v5/daemon.log`.

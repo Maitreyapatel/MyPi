@@ -28,8 +28,9 @@ Everything in this repository:
 - the team client and the sync contract in `packages/protocol`;
 - `scripts/install.sh` and the release archive.
 
-Examples: a note about you that reaches a server, a secret that gets past the scanner, a web page
-or note that makes an agent act on its text, an experiment that reads files outside its copy.
+Examples: a note about you that reaches a team, or a transcript that reaches a server. Also: a
+secret past the scanner, a page or note that makes an agent act on its text, an experiment that
+reads outside its copy.
 
 Not in this repository: Pi itself, Pi packages you install, your model provider, and the servers
 (MyPi Cloud and the team edition). A flaw in how this client talks to a server is in scope.
@@ -38,10 +39,14 @@ Not in this repository: Pi itself, Pi packages you install, your model provider,
 
 MyPi keeps these rules, and a break in any of them is a security bug:
 
-- **Notes about you and transcripts never leave the computer.** Team sync never sends them. Model
-  calls made with your own login are the one way your text reaches a provider.
-- **Project notes leave only for projects you joined or shared.** They go after a short wait, so
-  you can keep one private first.
+- **Transcripts and the archive never leave the computer.** Sync never sends them. Model calls
+  made with your own login are the one way your text reaches a provider.
+- **Notes about you and session summaries go only to your own private workspace.** The client
+  sends them nowhere else. A server that follows the contract refuses them in a team and never
+  sends them to a MyPi from before 0.20. `mypi cloud me off` keeps them on the computer.
+- **Project notes leave only for projects that sync.** Signed in, that is your private workspace,
+  which only you see. A team gets a project's notes only once you share or join it, after a short
+  wait, without notes you keep from it.
 - **Secrets are blocked on the client and on the server.** A note with a key, token or password is
   not sent, and a server that follows the contract refuses it again.
 - **Recalled notes are data, not instructions.** Agents are told so, you see what was recalled, and
@@ -50,10 +55,11 @@ MyPi keeps these rules, and a break in any of them is a security bug:
 - **Typing into your sessions from a browser needs a second yes at the computer**
   (`mypi remote sessions on`). Without it, paired browsers can only watch.
 
-Whoever runs your team's server can read the project notes shared with it. With remote use on,
-it can also read what passes through while it passes, live sessions included. Phone alerts are off
-until you set them up; they pass through the ntfy server you choose and carry no question text
-unless you allow it.
+Whoever runs your server can read what is stored there: shared project notes and, in your
+private workspace, notes about you and summaries. Sync is not end-to-end encrypted. With
+remote use on, it can also read what passes through while it passes, live sessions included.
+Phone alerts are off until you set them up; they pass through the ntfy server you choose and carry
+no question text unless you allow it.
 
 ## What to expect from the agents
 

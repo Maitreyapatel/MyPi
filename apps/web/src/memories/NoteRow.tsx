@@ -1,9 +1,51 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { MemoryItem, TopicView } from '@mypi/shared';
 import { api } from '../api.js';
 import { href } from '../routes.js';
+import { onEvent } from '../store.js';
+import { keepActions, keptLabel, type NotePlace } from '../sync.js';
 import { toast, undoable } from '../ui/Toast.js';
 import { ago, viaAgent } from '../util.js';
+
+// Which projects sync and which are a team's: read once for every note, again when sync changes.
+let place: NotePlace = { synced: new Set(), teams: new Set(), signedIn: false };
+let watching = false;
+let again: ReturnType<typeof setTimeout> | undefined;
+const placeListeners = new Set<() => void>();
+function readPlace() {
+  void api<{ server: string | null; projects?: { project: string; personal: boolean }[] }>(
+    'team/status',
+  ).then(
+    (s) => {
+      const projects = s.projects ?? [];
+      place = {
+        synced: new Set(projects.map((p) => p.project)),
+        teams: new Set(projects.filter((p) => !p.personal).map((p) => p.project)),
+        signedIn: !!s.server,
+      };
+      for (const listener of placeListeners) listener();
+    },
+    () => {},
+  );
+}
+function usePlace(): NotePlace {
+  return useSyncExternalStore(
+    (listener) => {
+      placeListeners.add(listener);
+      if (!watching) {
+        watching = true;
+        readPlace();
+        onEvent((e) => {
+          if (e.type !== 'team.changed') return;
+          clearTimeout(again);
+          again = setTimeout(readPlace, 500);
+        });
+      }
+      return () => void placeListeners.delete(listener);
+    },
+    () => place,
+  );
+}
 
 /** One note: what it says, where it came from, and everything you can do with it. */
 export function NoteRow({
@@ -22,10 +64,22 @@ export function NoteRow({
 }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(item.text);
+  const where = usePlace();
   const run = async (route: string, body: object, message: string) => {
     try {
-      const result = await api<{ batch?: string } | null>(route, body);
-      undoable(message, result?.batch);
+      const result = await api<{
+        batch?: string;
+        privateTo?: string | null;
+        team?: { name: string };
+      } | null>(route, body);
+      // Without your own project on the server, "kept to your computers" stays on this one.
+      const said =
+        route === 'memory/private' && result?.privateTo !== 'me'
+          ? 'Kept on this computer.'
+          : route === 'memory/team-wide' && result?.team
+            ? `Moved to the ${result.team.name} handbook.`
+            : message;
+      undoable(said, result?.batch);
       onChange();
     } catch (error) {
       toast((error as Error).message);
@@ -34,18 +88,19 @@ export function NoteRow({
   const id = { id: item.id };
   const live = item.status === 'active' || item.status === 'pinned';
   const pinned = item.status === 'pinned';
-  const shared = (item.share === 'pending' || item.share === 'shared') && !item.author;
+  const inTeam = !!item.project && where.teams.has(item.project);
+  const kept = keptLabel(item);
   // [label, route, body, what to say, shown?]
   const actions: [string, string, object, string, boolean][] = [
     ['OK it', 'memory/ok', id, 'Recalled for everyone now.', !!item.held],
-    ['Keep private', 'memory/private', id, 'Kept on this computer.', shared],
-    [
-      'Share',
-      'memory/share',
+    // Where it goes: the team, your own computers, or this computer only (0.20).
+    ...keepActions(item, where).map((a): [string, string, object, string, boolean] => [
+      a.label,
+      a.route,
       id,
-      'Shared with your team.',
-      item.share === 'private' && !!item.project,
-    ],
+      a.said,
+      true,
+    ]),
     [
       'Useful',
       'memory/feedback',
@@ -79,8 +134,10 @@ export function NoteRow({
         {item.author && <span className="badge team">from {item.authorName ?? 'a teammate'}</span>}
         {viaAgent(item.source) && <span className="badge via">via {viaAgent(item.source)}</span>}
         {item.held && <span className="badge warn">waiting for a teammate's OK</span>}
-        {item.share === 'pending' && <span className="badge team">sharing soon</span>}
-        {item.share === 'private' && <span className="badge">kept private</span>}
+        {item.share === 'pending' && (
+          <span className="badge team">{inTeam ? 'sharing soon' : 'syncing soon'}</span>
+        )}
+        {kept && <span className="badge">{kept}</span>}
         {item.share === 'blocked' && <span className="badge warn">not shared: has a secret</span>}
         {item.review && (
           <span className="badge warn">

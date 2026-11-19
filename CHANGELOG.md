@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.20.0
+
+- **Sign in once, and every project syncs.** A project joins your private workspace the first time
+  any agent works in it: Pi, Claude Code, Codex, a research run or `mypi remember`. Before, only a
+  Pi session made a repository join, so people who used Claude Code or Codex synced nothing.
+- **Notes about you and session summaries reach your other computers.** They sync to your private
+  workspace, which only you see; the people who run the server can read it. `mypi cloud me off`
+  keeps them on this computer.
+- **Projects without a git remote sync too.** A repository without a remote is matched by its first
+  commit, and a plain folder asks once on your other computer (`mypi cloud link`). Adding a remote
+  later keeps the project's notes, on every computer.
+- **A team handbook for notes about the team, not one repository.** They are recalled in every
+  project the team shares, below the project's own notes. Add one with `mypi remember --team "…"`
+  or `mypi memory team-wide N`; `mypi team handbook` lists them.
+- **Keep a note to your computers, or to this one.** `mypi memory private N` now keeps a note to
+  your own computers, never the team, and `--here` keeps it on this computer only. In your own
+  projects a note that looks personal now syncs, since only you see that workspace.
+- **Notes about you and summaries never reach a team.** The server refuses them there, and MyPi
+  from before 0.20 never receives them. Moving a project to a team first keeps notes that look
+  personal to your own computers, and is refused if another computer changed it.
+- **Signed in already: syncing starts with the upgrade.** Notes about you, summaries and every
+  project with notes start syncing at once, and a one-time notice says so. Notes you kept on this
+  computer before 0.20 stay there.
+- **MyPi says what syncs, and why a project can't.** Signing in shows one screen of what syncs and
+  what stays; `mypi status` and `mypi doctor` show a cloud line, and `mypi cloud` lists the reasons.
+- On a team edition, which has no private workspace, notes about you and summaries stay on this
+  computer.
+- The sync API is now 3: project keys other than git addresses, your own `me:` project, session
+  summaries and handbooks ([ADR 0004](docs/adr/0004-me-circle.md)).
+- Deleted: the Pi-only join (`seen()` wrapping `/session/start`) and the old wording of
+  `WHAT_SYNCS` (now `syncScreen`). Also the "this folder has no git remote" refusals and the
+  looks-personal hold in private projects.
+
 ## 0.19.1
 
 - **Macs with Apple silicon, and no Node needed first.** This is the first published release with

@@ -67,8 +67,10 @@ research run.
   live in `~/MyPi/Personal`.
 - MyPi needs no account. It uses the model login you already have in Pi.
 - Text goes to your model provider only in model calls made with your own login.
-- Apart from those model calls, notes about you and transcripts are never stored off the computer.
-  That holds with or without a team. With remote use on, they pass through to browsers you paired.
+- Transcripts and the archive never leave the computer, apart from those model calls.
+  With remote use on, what you look at passes through to browsers you paired.
+- Signed in, your notes, notes about you and session summaries sync to your private workspace,
+  which only you see. Notes about you and summaries never reach a team.
 - Pi checks for new model lists and package updates in the background. `PI_OFFLINE=1` turns that
   off.
 
@@ -80,12 +82,14 @@ More in [SECURITY.md](SECURITY.md).
 mypi login https://your-server    # MyPi Cloud, or a server your organisation runs
 ```
 
-Signed in, the project notes of each repository you work in sync to a private workspace: the same
-notes on all your computers, and a web dashboard. `mypi cloud` shows what syncs and `mypi cloud off`
-stops a repository. Notes about you, your conversations and your source files are never stored
-there. With [remote use](docs/user/remote.md) on, you can open this computer from the dashboard,
-and watch, type into and start your Pi [sessions](docs/user/sessions.md) from your phone.
-More in [MyPi Cloud](docs/user/cloud.md).
+Sign in once. Every project you work in then syncs to a private workspace, whichever agent works
+there, with notes about you and your session summaries. You get the same notes on all your
+computers, and a web dashboard. Only you see the workspace; the people who run the server can read
+it. `mypi cloud` shows what syncs and why not. `mypi cloud off` stops a project, and
+`mypi cloud me off` keeps notes about you on this computer. Your conversations and your source
+files are never stored there. With [remote use](docs/user/remote.md) on, you can open this computer
+from the dashboard, and watch, type into and start your Pi [sessions](docs/user/sessions.md) from
+your phone. More in [MyPi Cloud](docs/user/cloud.md).
 
 ## Working with a team
 
@@ -96,8 +100,8 @@ decisions, research results and dead ends. A teammate or admin sends you an invi
 mypi team join LINK
 ```
 
-Project notes leave your computer only for projects you joined or shared. Notes with secrets are
-blocked before they go.
+A team gets the notes of projects you share with it, and its handbook. Notes about you and your
+session summaries never reach a team. Notes with secrets are blocked before they go.
 
 Team sync needs a server. That is MyPi Cloud, or a team edition your organisation runs. Both are
 separate, closed-source products, and this repository has no server. The contract between client

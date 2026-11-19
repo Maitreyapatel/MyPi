@@ -9,8 +9,10 @@ MyPi keeps four kinds of memory, each with one job:
 | **Session summaries** | Goal, decisions, open threads and next step per session     | "Last time here…" and recall                   |
 | **Archive**           | Your past conversations                                     | Searched only when you or the agent ask        |
 
-A project is identified by its git remote (or repository), so worktrees and clones of the same repo
-share notes.
+A project is identified by its git remote (or, without one, its first commit), so worktrees and
+clones of the same repo share notes. Any other folder is a project too.
+[MyPi Cloud](cloud.md#how-a-project-is-matched-on-your-other-computers) says how each kind is
+matched on your other computers.
 
 ## How notes get in
 
@@ -113,7 +115,9 @@ nothing in your memory.
 Everything is in your memory folder (`~/MyPi/Personal` by default): `mypi.sqlite`, plus a daily
 copy under `~/.local/share/mypi/contexts/<id>/v5/backups` (seven kept), taken before the daily
 tidy. An upgrade that changes how the memory is stored copies it there first (five kept).
-`mypi memory backups` lists them. Nothing leaves your
-machine except the model calls made with your own login, and project notes once you sign in to
-[MyPi Cloud](cloud.md) or share a [team project](team.md). Notes about you are never stored
-elsewhere. With [remote use](remote.md) on, they pass through to browsers you paired.
+`mypi memory backups` lists them. Nothing leaves your machine except the model calls made with
+your own login, and what you sync. Signed in to [MyPi Cloud](cloud.md), project notes, notes about
+you and session summaries go to your private workspace, which only you see. A
+[team project](team.md) gets that project's notes, never notes about you or your summaries. Your
+conversations and the archive never leave this computer. With [remote use](remote.md) on, what you
+look at passes through to browsers you paired.

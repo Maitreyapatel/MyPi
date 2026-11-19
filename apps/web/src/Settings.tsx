@@ -19,6 +19,10 @@ interface Settings {
   teamPublishDelay?: number;
   teamShareRuns?: boolean;
   teamDigestDay?: number;
+  /** 0.20: every project you work in syncs to your private workspace. */
+  cloudSyncAll?: boolean;
+  /** 0.20: notes about you and session summaries reach your other computers. */
+  cloudSyncMe?: boolean;
 }
 export function SettingsPage({ status }: { status: MemoryStatus | null }) {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -39,6 +43,37 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
         from their sessions. The same as <code>mypi connect</code>.
       </p>
       <OtherAgents />
+      <h2>Cloud</h2>
+      {!host().canSet('cloudSyncAll') && <AtComputer what="What syncs" />}
+      <label className="setting">
+        <input
+          type="checkbox"
+          checked={settings.cloudSyncAll ?? true}
+          disabled={!host().canSet('cloudSyncAll')}
+          onChange={(e) => void save({ cloudSyncAll: e.target.checked })}
+        />
+        <span>
+          <strong>Sync every project you work in</strong>
+          <span className="muted small">
+            To your private workspace, once you sign in. Off: only projects you turn on with{' '}
+            <code>mypi cloud on</code>.
+          </span>
+        </span>
+      </label>
+      <label className="setting">
+        <input
+          type="checkbox"
+          checked={settings.cloudSyncMe ?? true}
+          disabled={!host().canSet('cloudSyncMe')}
+          onChange={(e) => void save({ cloudSyncMe: e.target.checked })}
+        />
+        <span>
+          <strong>Sync notes about you and session summaries to your other computers</strong>
+          <span className="muted small">
+            They never reach a team. Off: they stay on this computer.
+          </span>
+        </span>
+      </label>
       <h2>Team</h2>
       {!host().canSet('teamShareRuns') && <AtComputer what="What goes to your team" />}
       <label className="setting">

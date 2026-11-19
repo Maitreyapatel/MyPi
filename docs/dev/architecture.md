@@ -46,12 +46,18 @@
 There is no server in this repository. Sync servers (MyPi Cloud, the team edition) are separate
 products that follow `packages/protocol`. See [ADR 0001](../adr/0001-open-client-closed-platform.md).
 
-**Signing in and private workspaces** (`packages/team/src/cloud.ts`). A memory links to one server
-(`team.json`). On a server that gives each account a private workspace, a repository with a git
-remote is added there the first time a session starts in it (`/session/start`), and its earlier
-project notes are sent (`TeamSync.adopt`, `sweep`). The same share check as for teams decides what
-goes. `cloud off` deletes the server copy and remembers the choice (`cloud.off` in the memory's
-meta). `team share --team` moves a private project into a team. The cloud address is one constant
+**Signing in and private workspaces** (`packages/team/src/cloud.ts`, `everywhere.ts`,
+`workspaces.ts`, `me.ts`; [ADR 0004](../adr/0004-me-circle.md)). A memory links to one server
+(`team.json`). On a server that gives each account a private workspace, a project is added there
+the first time any work happens in it. `Memory.workIn` is called by Pi sessions, the hooks for
+Claude Code and Codex, research runs and `remember`; `Memory.onWork` joins the project. Its earlier
+project notes are sent (`adopt`, `sweep`), and `cantJoin` says why a project can't. Projects are
+known by a key (`keyKind` in `packages/protocol`): the git remote, the first commit, a folder id,
+or the home folder. Notes about you, notes kept from a team and session summaries go to the
+account's own `me:` project (`me.ts`), never to a team. The guard lets notes that look personal
+into the private workspace and keeps them from teams. `cloud off` deletes the server copy and
+remembers the choice (`cloud.off` in the memory's meta). `team share --team` moves a private
+project into a team (`moveToTeam`). The cloud address is one constant
 (`packages/shared/src/cloud.ts`); `MYPI_CLOUD_URL` overrides it, and tests set it to nothing.
 The first-run question lives in `apps/mypi/src/first-run.ts` and is asked only at a terminal.
 

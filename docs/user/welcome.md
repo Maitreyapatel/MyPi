@@ -7,7 +7,7 @@ MyPi is the Pi coding agent with a memory and a research team. It does three thi
 - **It runs experiments while you sleep.** Give it a goal and a number to improve. Agents try
   changes in private copies of your repository, and MyPi keeps only the ones that measurably help.
 - **It shares what a project needs with your team.** Project notes and research results reach your
-  teammates' agents. Notes about you stay on your computer.
+  teammates' agents. Notes about you and your session summaries never reach a team.
 
 MyPi works without an account. Signing in to MyPi Cloud adds your notes on every computer, a web
 dashboard and teams.
@@ -25,18 +25,20 @@ dashboard and teams.
 
 ## Where your data is
 
-| What                                                   | Where                                                                               |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| Your notes, about you and about each project           | Your computer                                                                       |
-| Your conversations with coding agents                  | Your computer only                                                                  |
-| Research runs: reports, charts, agents' logs, patches  | Your computer, and a result branch in your repository                               |
-| Project notes and research results, once you sign in   | Also in MyPi Cloud: your private workspace, or a team you share the repository with |
-| The progress of a running research run, once signed in | MyPi Cloud shows it while the run works, then removes it                            |
+| What                                                   | Where                                                            |
+| ------------------------------------------------------ | ---------------------------------------------------------------- |
+| Your notes, about you and about each project           | Your computer                                                    |
+| Your conversations with coding agents, and the archive | Your computer only                                               |
+| Research runs: reports, charts, agents' logs, patches  | Your computer, and a result branch in your repository            |
+| Your notes and session summaries, once you sign in     | Also in your private workspace in MyPi Cloud, which only you see |
+| Project notes and research results of shared projects  | Also in the team you share the project with                      |
+| The progress of a running research run, once signed in | MyPi Cloud shows it while the run works, then removes it         |
 
-Notes about you, your conversations and your source files are never stored outside your computer.
-A research report can quote small pieces of code. [MyPi Cloud](cloud.md) lists exactly what is
-sent. With [remote use](remote.md) on, the dashboard reads them from your computer while you
-look, and keeps none of it.
+Your conversations, your source code, your model logins and notes with a key or token never leave
+your computer. Notes about you and your summaries never reach a team. A research report can quote
+small pieces of code. [MyPi Cloud](cloud.md) lists exactly what is sent. With
+[remote use](remote.md) on, the dashboard reads the rest from your computer while you look, and
+keeps none of it.
 
 ## Private, or with a team
 
@@ -45,11 +47,11 @@ goes:
 
 - **Only on your computer.** No account, and nothing goes to MyPi Cloud. Your coding agent still
   talks to your model provider with your own login.
-- **Private in MyPi Cloud.** Your notes and research results on all your computers, and in the
-  dashboard at [cloud.orqira.dev](https://cloud.orqira.dev/app). They sit in a workspace only you
-  can see.
-- **With a team.** Only when you create or join a team and share a repository with it do that
-  repository's notes and results reach your teammates.
+- **Private in MyPi Cloud.** Your notes, notes about you, session summaries and research results
+  on all your computers, and in the dashboard at [cloud.orqira.dev](https://cloud.orqira.dev/app).
+  They sit in a workspace only you can see. The people who run the server can read it.
+- **With a team.** Only when you create or join a team and share a project with it do that
+  project's notes and results reach your teammates.
 
 You can use the full private experience and never create or join a team.
 
@@ -62,7 +64,7 @@ You can use the full private experience and never create or join a team.
    session starts with it.
 4. **Look:** `mypi ui` shows the notes. Correct anything that is wrong.
 5. **Research:** `mypi research setup "make the tests faster"` in a repository.
-6. **Signed in?** The dashboard shows the repository and its notes. Working with others is
+6. **Signed in?** The dashboard shows the project and its notes. Working with others is
    optional: create a team there and invite someone when you want to.
 
 [Get started](get-started.md) walks through each step.
@@ -81,10 +83,10 @@ computer in.
 | Word              | Meaning                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------ |
 | Note              | One thing MyPi remembers about you or about a project                                |
-| Project           | A git repository. Clones of the same repository share notes                          |
+| Project           | A git repository or a folder. Clones of the same repository share notes              |
 | Research run      | One job that tries to improve a number in one repository, with its own result branch |
 | Dashboard         | The web pages of MyPi Cloud. `mypi ui` is the same idea on your own computer         |
-| Private workspace | Your space in MyPi Cloud. Repositories you work in sync there; only you see them     |
+| Private workspace | Your space in MyPi Cloud. Projects you work in sync there; only you see them         |
 | Team              | A shared workspace. Everyone in it sees its projects                                 |
 
 More words: [get started](get-started.md#words-used-in-these-guides).

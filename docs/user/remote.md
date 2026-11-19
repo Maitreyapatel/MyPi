@@ -37,9 +37,10 @@ The code and the one-click address work once, for 10 minutes. Never type a code 
 
 ## What passes through
 
-The dashboard stores project notes and research results, as it always did. Remote use adds what
-stays on your computer: notes about you, research details, Ask MyPi, and settings. That is read
-from the computer while you look, passed through MyPi Cloud, and never stored there.
+The dashboard stores what syncs: project notes, research results and, in your private workspace,
+notes about you and session summaries. Remote use adds what stays on your computer: research
+details, Ask MyPi, settings, and anything you keep on this computer only. That is read from the
+computer while you look, passed through MyPi Cloud, and never stored there.
 
 That includes the Pi sessions you watch: what you and the agent wrote, the commands it ran, and
 their output. Output can include any file the agent read. Secrets are masked before they leave

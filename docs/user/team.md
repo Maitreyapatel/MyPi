@@ -4,8 +4,8 @@ Share what your coding agents learn about a project with your team. When Alice's
 the full test suite needs Docker, Bob's agent knows it too, the next time he works in that repo.
 Research results and failed ideas reach everyone, so nobody tries the same dead end twice.
 
-Notes about you never reach your team. Only project notes do, and only for projects your team
-shares.
+Notes about you and your session summaries never reach your team. Only the notes of projects
+your team shares do, and the team's handbook.
 
 ## Your team's server
 
@@ -18,7 +18,7 @@ Both are separate products, and neither is part of the open-source MyPi. You do 
 up: a teammate or admin sends you an invite link, and the link names the server.
 
 Signed in already (see [MyPi Cloud](cloud.md))? Create a team with `mypi team create NAME`, then
-share a repository with it: `mypi team share --team NAME`.
+share a project with it: `mypi team share --team NAME`.
 
 ## Join a team
 
@@ -35,15 +35,15 @@ the link on any device, then approve this computer with the code the terminal sh
 Another computer later: `mypi login https://mypi.example.com`, then approve this computer in your
 browser. `mypi team status` shows your team, projects and who is in them.
 
-## Share a repository
+## Share a project
 
-In a repository with a git remote:
+In the project's folder:
 
 ```sh
 mypi team share
 ```
 
-It makes the repository a team project (or joins it, if it already is one) and shows which of your
+It makes the project a team project (or joins it, if it already is one) and shows which of your
 earlier notes would go first:
 
 ```text
@@ -54,28 +54,39 @@ Making a team project of api (github.com/acme/api).
 Share? [y/N]
 ```
 
-Then invite people: `mypi team invite` prints a single-use link (`--owner` for another owner).
-Clones and worktrees of the same remote are the same project for everyone.
+Notes that look personal stay on your own computers, never the team. Then invite people:
+`mypi team invite` prints a single-use link (`--owner` for another owner).
+
+Clones and worktrees of the same repository are the same project for everyone. A folder without
+git has nothing a teammate's computer can match: they link theirs with `mypi cloud link NAME`.
 
 ## What is shared, and what never is
 
-| Shared with the team                                       | Never leaves your computer                        |
-| ---------------------------------------------------------- | ------------------------------------------------- |
-| Project notes: conventions, decisions, lessons, commands   | Notes about you (preferences, habits)             |
-| Research summaries: goal, result, what worked, what failed | Session transcripts, quotes, the archive          |
-| Live progress of a running research run                    | Code, diffs, logs, run transcripts                |
-| Your votes, comments and corrections                       | Notes you keep private, notes containing a secret |
+| Shared with the team                                        | Never reaches the team                           |
+| ----------------------------------------------------------- | ------------------------------------------------ |
+| Notes of projects you share: conventions, lessons, commands | Notes about you, your session summaries          |
+| The team handbook                                           | Notes you keep private, notes that look personal |
+| Research summaries: goal, result, what worked, what failed  | Session transcripts, quotes, the archive         |
+| Live progress of a running research run                     | Code, diffs, logs, run transcripts               |
+| Your votes, comments and corrections                        | Notes containing a secret                        |
+
+On MyPi Cloud, notes about you, your summaries and notes you keep from the team go to your own
+[private workspace](cloud.md#your-private-workspace) instead. Only you see it. Transcripts, the
+archive and code never leave this computer.
 
 Before a note goes, MyPi checks it every time:
 
-- **Notes about you stay.** So do notes that look personal the first time ("I prefer…", "the user
-  likes…", your own name). `mypi memory share N` shares one anyway.
+- **Notes about you never go to a team.** Notes that look personal the first time ("I prefer…",
+  "the user likes…", your own name) stay on your own computers. `mypi memory share N` shares one
+  anyway.
 - **Secrets block a note.** Keys, tokens, passwords in links. Fix the text and it goes. The server
   checks again.
 - **Home folders** become `~` (`/home/alice/work/api` → `~/work/api`).
-- **A short wait.** New notes go after 10 minutes, so you can keep one private first:
-  `mypi memory private N`, `/memory private N` in Pi, or **Keep private** in the browser. Change
-  the wait with `mypi settings team-publish-delay 5`.
+- **A short wait.** New notes go after 10 minutes, so you can keep one back first.
+  `mypi memory private N` keeps it to your own computers, never the team; so do
+  `/memory private N` in Pi and **Keep to my computers** in the browser.
+  `mypi memory private N --here` (**This computer only**) keeps it on this computer only. Change the
+  wait with `mypi settings team-publish-delay 5`.
 
 `mypi memory list` shows the state of each note: `sharing soon`, `kept private`, `not shared:
 secret`, or `from Bob` for a teammate's note.
@@ -101,6 +112,25 @@ Notes learned from a research run or a web page wait for a teammate's OK before 
 
 Anyone can mark a note wrong or bring it back. Only its author edits the text. MyPi itself never
 changes a teammate's note: when it thinks one is out of date, it leaves a suggestion for the author.
+
+## Team handbook
+
+Some notes are about the team, not one repository: "We squash-merge", "Releases go out on
+Tuesdays". They belong in the team's handbook. Agents recall it in every project the team shares,
+below the project's own notes. It is never recalled in your private projects.
+
+```sh
+mypi remember --team "We squash-merge"   # add to your team's handbook (--team=NAME picks a team)
+mypi memory team-wide 42                 # move a note there
+mypi team handbook                       # list it (--team NAME for another team)
+```
+
+**Make team-wide** on a note in the dashboard moves it too. When the same note is in two projects
+of one team, MyPi suggests moving it on the Team page.
+
+Handbook notes follow the rules of other team notes: the 10-minute wait, the secret check, and an
+OK for notes from research or the web. Anyone in the team adds notes. Authors edit their own, and
+team owners can remove anyone's.
 
 ## The Team page
 
@@ -134,5 +164,6 @@ dead ends. `mypi team runs` lists results. Keep one run to yourself with
   Their computer deletes teammates' notes the next time it connects.
 - `mypi team logout` signs this computer out; `--all` signs out everywhere.
 
-Whoever runs your team's server can read the team's project notes. Notes about you are never on
-the server.
+Whoever runs your team's server can read the team's project notes and handbook. Notes about you and
+your summaries are never in a team. On MyPi Cloud they can be in your private workspace, which its
+operators can read. On a team edition they stay on your computer.

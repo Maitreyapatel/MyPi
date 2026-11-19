@@ -103,6 +103,24 @@ export const OWN_KEYS: readonly KeyKind[] = ['address', 'gitroot', 'folder', 'ho
 /** A note kept to its author's computers moves to their `me:` project under this id. */
 export const keptUid = (uid: string) => `${uid}.me`;
 export const unkeptUid = (uid: string) => (uid.endsWith('.me') ? uid.slice(0, -3) : uid);
+/** Preferences, first-person notes and notes about "the user" are usually about the person. */
+const FIRST_PERSON = /\b(I|I'm|I've|I'd)\b/;
+const ABOUT_YOU = /\b(me|my|mine|the user|user (prefers|likes|wants|has|had)|user['’]s)\b/i;
+/**
+ * Whether a note reads as being about its author. Clients keep such notes from a team the first
+ * time; a server moving a private project into a team keeps them to the author's computers (0.20).
+ */
+export const looksPersonal = (note: { type?: unknown; text?: unknown }, names: string[] = []) => {
+  const text = String(note.text ?? '');
+  return (
+    note.type === 'preference' ||
+    FIRST_PERSON.test(text) ||
+    ABOUT_YOU.test(text) ||
+    names.some((name) => name.length > 2 && new RegExp(`\\b${name}\\b`, 'i').test(text))
+  );
+};
+/** A person's name as the words that make a note about them. */
+export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p{L}'-]+$/u.test(w));
 /** What a server built from this code offers (InfoResponse.features). */
 export const SYNC_FEATURES = ['keys', 'me', 'handbook'] as const;
 export const OP_ID = /^[\w-]{8,64}$/;

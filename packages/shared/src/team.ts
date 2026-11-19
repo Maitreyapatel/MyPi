@@ -10,6 +10,8 @@ export {
   keyKind,
   type KeyKind,
   LIMITS,
+  looksPersonal,
+  nameWords,
   OWN_KEYS,
   PERSONAL_KEYS,
   SYNC_FEATURES,

@@ -29,7 +29,8 @@ server.
    sign-in. A server answers 426 with a plain message when the client is too old. The client says
    "update MyPi" in words, not as a status code.
 5. **The data rules hold on both sides.**
-   - Notes about you and transcripts never leave the machine.
+   - Notes about you and transcripts never leave the machine. (Superseded in part by
+     [ADR 0004](0004-me-circle.md): notes about you may go to your own private workspace.)
    - Secrets are blocked on the client and again on the server.
    - Deleted records keep no text.
 

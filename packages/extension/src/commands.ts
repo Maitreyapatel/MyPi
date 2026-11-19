@@ -46,11 +46,13 @@ async function act(
     await daemon.call('/memory/feedback', { id, helpful: true });
     ctx.ui.notify(`Thanks. [m:${id}] ranks higher (for your team too, if shared).`, 'info');
   } else if (action === 'private' || action === 'ok') {
-    await daemon.call(`/memory/${action}`, { id });
+    const item = await daemon.call<MemoryItem>(`/memory/${action}`, { id });
     ctx.ui.notify(
       action === 'ok'
         ? `[m:${id}] is now recalled for everyone.`
-        : `[m:${id}] stays on this computer.`,
+        : item.privateTo === 'me'
+          ? `[m:${id}] stays on your own computers, never the team.`
+          : `[m:${id}] stays on this computer.`,
       'info',
     );
   } else if (action === 'pin' || action === 'unpin') {

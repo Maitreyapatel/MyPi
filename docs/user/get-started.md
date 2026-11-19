@@ -32,7 +32,7 @@ mypi
 ```
 
 - The first time, MyPi asks whether to sign in to MyPi Cloud or stay local. Staying local sends
-  nothing; you can sign in later (step 4).
+  nothing; you can sign in later (step 4). Signed in, every project you work in syncs on its own.
 - Then type `/login` and pick **OpenAI → Sign in with ChatGPT**, or another provider. On a machine
   without a browser, open the link it prints on another computer.
 - Ask something about the project, as you would in Pi. The status line shows
@@ -58,12 +58,14 @@ mypi recall "deploy"
 
 ## 4. Set up the cloud and invite a teammate
 
-Sign in to MyPi Cloud. Your project notes then follow you to every computer, and you get a
-dashboard at [cloud.orqira.dev/app](https://cloud.orqira.dev/app):
+Sign in to MyPi Cloud. Your notes then follow you to every computer, and you get a dashboard at
+[cloud.orqira.dev/app](https://cloud.orqira.dev/app):
 
 ```sh
 mypi login
 ```
+
+One screen then says what syncs and what stays. Every project you work in joins on its own.
 
 Make a team, move this project into it, and make an invite link to send. Run the last two in the
 project folder:
@@ -74,7 +76,8 @@ mypi team share --team "My team"
 mypi team invite
 ```
 
-- `team share` shows what goes to the team first. Notes about you never leave your computer.
+- `team share` shows what goes to the team first. Notes about you and your session summaries
+  never reach the team.
 - Your teammate opens the link, makes an account and runs `mypi login`. With MyPi installed,
   `mypi team join LINK` does both.
 - The dashboard does the same: **Teams → New team**, then the team's **Invites** tab.
@@ -125,7 +128,7 @@ is real. More: [research](research.md).
 | Word                     | Meaning                                                                             |
 | ------------------------ | ----------------------------------------------------------------------------------- |
 | Note                     | One thing MyPi remembers: a preference, convention, decision, lesson, fact, command |
-| Project                  | A git repository; clones and worktrees of the same repo share notes                 |
+| Project                  | A git repository or a folder; clones and worktrees of the same repo share notes     |
 | Topic                    | A group of related notes inside a project, made by MyPi                             |
 | Recall                   | Adding the relevant notes to your message                                           |
 | Learning                 | MyPi reading a finished session and saving notes from it                            |
