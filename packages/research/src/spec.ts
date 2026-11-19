@@ -388,9 +388,11 @@ Hints for the agent: what to try, what not to touch.
 const FINISH = {
   pi: `5. Write the spec to \`.mypi/research/NAME.md\` (helper files under \`.mypi/research/NAME/\`).
    Show it with the baseline value and ask whether to start. When the owner says yes, call the
-   \`research_run\` tool with the NAME. Do not start without their go-ahead.`,
+   \`research_run\` tool with the NAME. Do not start without their go-ahead. \`research_run\` first
+   checks the spec in a fresh copy, the way the run will; fix what it reports and call it again.`,
   chat: `5. Call \`propose_spec\` with a short NAME, the spec text and any helper files. The owner sees
-   it as a Start card with MyPi's review notes. Fix problems it reports and propose again, and
+   it as a Start card with MyPi's review notes. Before that, MyPi checks the spec in a fresh copy
+   (setup, one metric run, the check). Fix problems it reports and propose again, and
    change it when the owner asks. The current directory is a scratch copy of the repo: nothing you
    change here is kept except attached files. Start runs in Auto mode, with a lead when the spec has
    more than one agent; the owner changes mode, agents and the lead on the run page later. When the

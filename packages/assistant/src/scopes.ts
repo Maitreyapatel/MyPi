@@ -7,6 +7,8 @@ import { Type } from 'typebox';
 import {
   addDetachedWorktree,
   Board,
+  checkCopy,
+  describeProblem,
   describeEvent,
   experimentTools,
   git,
@@ -154,6 +156,12 @@ async function setupScope(
       files: Type.Optional(
         Type.Array(Type.Object({ path: Type.String(), content: Type.String() }), { maxItems: 5 }),
       ),
+      start_anyway: Type.Optional(
+        Type.Boolean({
+          description:
+            'Show the card although the check in a copy failed. Only if the owner says so.',
+        }),
+      ),
     }),
     async execute(_call, p) {
       const name =
@@ -163,8 +171,10 @@ async function setupScope(
           .replace(/^-+|-+$/g, '')
           .slice(0, 40) || 'improve';
       let review: string[];
+      let spec: ReturnType<typeof parseSpec>;
       try {
-        review = lintSpec(parseSpec(p.text, `${name}.md`)).map((r) => `${r.severity}: ${r.text}`);
+        spec = parseSpec(p.text, `${name}.md`);
+        review = lintSpec(spec).map((r) => `${r.severity}: ${r.text}`);
       } catch (error) {
         return toolText(`The spec has a problem: ${errorMessage(error)} Fix it and propose again.`);
       }
@@ -182,6 +192,36 @@ async function setupScope(
         return toolText(
           `Attached files live in .mypi/research/${name}/ in every run copy. Run them from there in the metric command, then propose again.`,
         );
+      // Check it in a fresh copy of the repository, the way the run will: committed files plus
+      // the attached ones, setup, one metric run and the check, in the run's sandbox.
+      const id = chat.id.slice(0, 8);
+      const check = await checkCopy({
+        repo,
+        spec,
+        path: join(deps.worktrees, `check-${id}`),
+        logDir: join(deps.worktrees, `setup-${id}-cache`, 'check'),
+        capMs: 5 * 60_000,
+        setupCapMs: 5 * 60_000,
+        files,
+        sandbox: (copy) => ({
+          ...sandbox,
+          worktree: copy,
+          data: spec.scope.data,
+          path: spec.scope.path,
+          network: spec.scope.network,
+        }),
+      }).catch((error: unknown) => ({
+        ok: false,
+        problems: [],
+        notes: [],
+        value: null,
+        line: `Could not check it: ${errorMessage(error)}`,
+      }));
+      review.push(...check.notes.map((n) => `${n.severity}: ${n.text}`));
+      if (!check.ok && !p.start_anyway)
+        return toolText(
+          `Not shown yet. MyPi checked the spec in a fresh copy of the repository, the way the run will, and it failed:\n${check.problems.map(describeProblem).join('\n\n') || check.line}\nFix it and propose again. Files the run needs must be committed or attached. If only the owner can fix it, tell them and propose with start_anyway once they agree.`,
+        );
       const e = env();
       for (const old of e.actions
         .list(e.chat)
@@ -198,12 +238,14 @@ async function setupScope(
           op: { op: 'launch', repo, name, text: p.text, files, overwrite: true },
           detail: [
             p.text,
+            '',
+            check.line,
             ...(review.length ? ['', 'Review:', ...review.map((r) => `- ${r}`)] : []),
           ].join('\n'),
         },
       });
       return toolText(
-        `Shown to the owner as a Start card (action ${action.id}).${review.length ? ` MyPi's review notes:\n${review.join('\n')}\nMention any serious ones.` : ''}`,
+        `Shown to the owner as a Start card (action ${action.id}). ${check.line}${review.length ? ` MyPi's review notes:\n${review.join('\n')}\nMention any serious ones.` : ''}`,
       );
     },
   });

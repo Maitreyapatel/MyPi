@@ -47,8 +47,8 @@ export class Measurements {
     where: MeasureWhere,
     run: MetricRun,
     extra: { items?: Record<string, number> | null; notes?: string | null } = {},
-  ) {
-    this.db
+  ): number {
+    const result = this.db
       .prepare(
         `INSERT INTO measurements(task, at, kind, commit_sha, experiment, value, ms, error, items, notes)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -65,6 +65,11 @@ export class Measurements {
         extra.items ? JSON.stringify(extra.items) : null,
         extra.notes ?? null,
       );
+    return Number(result.lastInsertRowid);
+  }
+  /** Forget a run's measurements (a run restarted from scratch after an early failure). */
+  clear(task: string) {
+    this.db.prepare('DELETE FROM measurements WHERE task = ?').run(task);
   }
   list(task: string): MeasureRow[] {
     return (

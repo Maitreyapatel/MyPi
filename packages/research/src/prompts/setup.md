@@ -8,7 +8,9 @@ what to improve and write the spec for that run.
    command that runs in a few minutes or less and prints one number. If none exists, write a small
    script that prints it under `.mypi/research/NAME/` (NAME is the spec name you will use), refer
    to it by that path in the command (for example `node .mypi/research/NAME/check.js && node bench.js`)
-   and list it under read-only. Only files in that folder reach the run.
+   and list it under read-only. Run copies hold the repo's committed files plus that folder:
+   untracked and git-ignored files do not reach them (except `node_modules` folders and top-level
+   links).
 2. Run the exact metric command once from the repo root to confirm it works, and tell the owner
    the value. {{SANDBOX}}Your copy, like every run copy,
    already has the checkout's installed packages (each `node_modules` folder) and its top-level
@@ -16,6 +18,9 @@ what to improve and write the spec for that run.
    folders from the repo on PATH (a toolchain link, `node_modules/.bin`, `.venv/bin`), list them
    under `path:` in `# Scope`; MyPi puts them first on PATH for every command and agent. While
    testing here, export PATH the same way. Run the check command too, if you add one.
+   Run copies are git worktrees of the owner's repo: they share its remotes, branches and git
+   config, so setup must not expect a fresh clone. The metric must print its number on every run;
+   if it calls a service that can be busy, make it exit with code 75 then (MyPi waits and retries).
 3. Ask the owner when something important is unclear (what to optimize, what must not change), a
    few short questions at a time. Do not ask what you can find out yourself.
 4. Write the spec in exactly this format:

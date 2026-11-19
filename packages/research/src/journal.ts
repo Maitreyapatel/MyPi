@@ -191,8 +191,14 @@ function itemSection(items: ItemRow[]): string[] {
   ];
 }
 /** A run that failed: what went wrong, what was kept, and how to continue it. */
-export function failedReport(task: TaskRecord, all: ExperimentView[], command: string): string {
+export function failedReport(
+  task: TaskRecord,
+  all: ExperimentView[],
+  command: string,
+  printed?: string,
+): string {
   const experiments = all.filter(shown);
+  const resume = `\`${command} research resume ${task.id.slice(0, 8)}\``;
   return [
     `# Research report: ${task.name}`,
     '',
@@ -200,8 +206,16 @@ export function failedReport(task: TaskRecord, all: ExperimentView[], command: s
     '',
     `**The run failed:** ${task.error ?? 'unknown error'}`,
     '',
-    `The baseline runs, finished experiments and the branch \`${task.branch ?? '—'}\` are kept.`,
-    `Fix the cause, then continue with \`${command} research resume ${task.id.slice(0, 8)}\`.`,
+    ...(printed?.trim() ? ['What it printed last:', '', '```', printed.trim(), '```', ''] : []),
+    ...(all.length
+      ? [
+          `The baseline runs, finished experiments and the branch \`${task.branch ?? '—'}\` are kept.`,
+          `Fix the cause, then continue with ${resume}.`,
+        ]
+      : [
+          `Fix the cause (commit the fix if it is in the repository), then run ${resume}.`,
+          'A run that stopped before its first experiment starts again from your current commit and spec.',
+        ]),
     '',
     ...(experiments.length
       ? [
@@ -223,10 +237,11 @@ export async function writeFailedReport(
   task: TaskRecord,
   experiments: ExperimentView[],
   command: string,
+  printed?: string,
 ) {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, 'report.md');
-  await writeFile(path, failedReport(task, experiments, command), { mode: 0o600 });
+  await writeFile(path, failedReport(task, experiments, command, printed), { mode: 0o600 });
   return path;
 }
 /** Explore runs: findings and investigations instead of a metric chart. */

@@ -217,15 +217,35 @@ export function registerResearch(
       'Start (or resume) the MyPi research loop for a spec in .mypi/research/NAME.md. Only call after the user agreed to start. It runs in the background.',
     parameters: Type.Object({
       name: Type.String({ description: 'Spec name (file name without .md).' }),
+      start_anyway: Type.Optional(
+        Type.Boolean({
+          description: 'Start although the check in a copy failed. Only when the user says so.',
+        }),
+      ),
     }),
     async execute(_id, params) {
+      // First check the spec in a copy of the repository, the way the run will.
+      let checked = '';
+      if (!params.start_anyway) {
+        const check = await daemon.call<{
+          ok: boolean;
+          line: string;
+          problems: string[];
+          notes: string[];
+        }>('/research/check', { cwd: getCwd(), name: params.name }, { timeout: 20 * 60_000 });
+        if (!check.ok)
+          return text(
+            `Not started. MyPi checked the spec in a copy of the repository, the way the run will, and it failed:\n${check.problems.join('\n\n')}\nFix it (commit files the run needs) and try again.`,
+          );
+        checked = ` ${check.line}${check.notes.length ? `\nNotes:\n${check.notes.join('\n')}` : ''}`;
+      }
       const result = await daemon.call<{ task: TaskView; resumed: boolean; sandboxed?: boolean }>(
         '/research/start',
         { cwd: getCwd(), name: params.name },
       );
       void refresh();
       return text(
-        `${result.resumed ? 'Resumed' : 'Started'} "${result.task.name}" (${result.task.isolation === 'bwrap' ? 'sandboxed' : 'git worktree only'}). The user can follow it with /research or \`mypi research status ${result.task.name}\`.`,
+        `${result.resumed ? 'Resumed' : 'Started'} "${result.task.name}" (${result.task.isolation === 'bwrap' ? 'sandboxed' : 'git worktree only'}). The user can follow it with /research or \`mypi research status ${result.task.name}\`.${checked}`,
       );
     },
   });

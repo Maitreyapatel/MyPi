@@ -76,7 +76,7 @@ export interface ConfirmationView {
 export interface ReviewItem {
   severity: 'high' | 'medium' | 'low';
   text: string;
-  source: 'lint' | 'critic';
+  source: 'lint' | 'critic' | 'preflight';
 }
 export interface TaskView {
   id: string;

@@ -14,6 +14,8 @@ export * from './lead-tools.js';
 export * from './plan.js';
 export * from './playbook.js';
 export * from './lane.js';
+export * from './lanes.js';
+export * from './preflight.js';
 export * from './pace.js';
 export * from './policy.js';
 export * from './metric.js';
