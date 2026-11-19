@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.22.0
+
+- **Your topics reach MyPi Cloud.** Each computer sends the names it groups notes under, so the
+  dashboard shows them the same way; only you see them, and they change no note.
+- **Sending topics costs no note changes.** A reorganization sends only the topics that changed,
+  and a teammate never receives your topic names.
+- **MyPi reads what the server offers again after reconnecting,** so a computer that stayed running
+  through a server upgrade picks up new features.
+- Older servers and team editions without topics get nothing new; notes sync as before.
+
 ## 0.21.0
 
 - **Research runs check their setup before they spend anything.** Files the commands need but the

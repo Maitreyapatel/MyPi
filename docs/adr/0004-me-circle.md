@@ -48,6 +48,11 @@ person sees that workspace.
    address. It cannot move a project to a team once the person has a `me:` project. A pushed op
    names the workspace the client believes in. If the project moved, the op is refused with
    `moved`, and the client checks it again.
+8. **Topics and computers (0.22).** Each computer sends its topic names for the notes the server
+   holds (`PUT /v1/topics/:project`, feature `topics`). The server keeps them per signed-in
+   computer, outside the records: never pulled, never shown to teammates, never part of a note.
+   The server also records which computer created a record, shown only on the person's own
+   records. Neither changes the sync API (still 3).
 
 ## Consequences
 

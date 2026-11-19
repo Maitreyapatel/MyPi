@@ -110,6 +110,21 @@ only `mypi cloud on` adds a project.
 with notes start syncing at once. A one-time notice says so: in the terminal, in Pi, in the
 dashboard and in one desktop alert. Notes you kept on this computer before 0.20 stay there.
 
+## Your memory on the dashboard
+
+**Memory** in the dashboard shows what every computer of yours synced, from any browser or phone:
+
+- **Where you left off** in each project: the goal, next step and open threads of your latest
+  session there, and on which computer.
+- **Learned recently,** across projects, and what **needs you** (notes waiting for an OK, conflicts).
+- **Sessions:** your session summaries by day, with search. **Forget** removes one from all your
+  computers.
+- **Projects and topics:** each project's notes, grouped the way one of your computers groups them
+  (pick which). About you, and notes you kept to your own computers, have pages of their own.
+
+Topic names and computer names are shown only to you, never to teammates. The people who run the
+server can read them, as they can read your notes. Topics show once a computer runs MyPi 0.22.
+
 ## How a project is matched on your other computers
 
 | The project                         | Matched on another computer by                                       |
