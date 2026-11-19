@@ -1,6 +1,6 @@
 {
   "name": "mypi",
-  "version": "0.20.0",
+  "version": "0.20.1",
   "private": true,
   "license": "MIT",
   "packageManager": "pnpm@10.34.7",

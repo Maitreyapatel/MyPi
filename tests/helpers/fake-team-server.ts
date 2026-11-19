@@ -174,10 +174,15 @@ export class FakeTeamServer {
   private role(project: string, user: string): 'owner' | 'member' | null {
     const p = this.projects.get(project);
     if (!p) return null;
-    // A team's handbook is for everyone in the team; its owners act as the handbook's owners.
+    // A team's handbook is for everyone in the team, and for guests of one of its projects; the
+    // team's owners act as the handbook's owners.
     if (keyKind(p.remote) === 'handbook') {
       const role = this.teams.get(p.team ?? '')?.members.get(user);
-      return role ? (role === 'owner' ? 'owner' : 'member') : null;
+      if (role) return role === 'owner' ? 'owner' : 'member';
+      const guest = [...this.projects.values()].some(
+        (q) => q.team === p.team && q.id !== p.id && q.members.has(user),
+      );
+      return guest ? 'member' : null;
     }
     return p.members.get(user)?.role ?? null;
   }
