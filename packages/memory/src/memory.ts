@@ -122,13 +122,16 @@ export class Memory {
       // A folder that is gone or unreadable: nothing to join.
     }
   }
-  /** Give known folders the identities 0.20 matches across computers, once. */
+  /**
+   * Give known folders the identities 0.20 matches across computers, once per version of the
+   * rules (2: 0.20.2 also merges a second copy of a repository).
+   */
   reidentify() {
-    if (getMeta<boolean>(this.db, 'projects.reidentified')) return 0;
+    if (getMeta<unknown>(this.db, 'projects.reidentified') === 2) return 0;
     const changed = reidentify(this.db, projectIdentity, (from, next) =>
       this.onIdentityChange?.(from, next),
     );
-    setMeta(this.db, 'projects.reidentified', true);
+    setMeta(this.db, 'projects.reidentified', 2);
     return changed;
   }
   /** Build the memory block for one prompt: brief on the first prompt, plus relevant notes. */

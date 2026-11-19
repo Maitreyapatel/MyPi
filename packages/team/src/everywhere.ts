@@ -150,10 +150,13 @@ export function everywhere(
     if (found) join(asJoinable(found));
   };
   // A folder whose project syncs privately got a git remote: its key on the server changes first.
+  const rekeying = new Set<string>();
   memory.onIdentityChange = (from: string, identity: ProjectIdentity) => {
     const team = sync.teamOf(from);
     if (!team?.personal || !sync.api || !sync.features.has('keys')) return;
     if (!identity.key || keyKind(identity.key) !== 'address') return;
+    if (rekeying.has(from)) return;
+    rekeying.add(from);
     void sync.api
       .post<TeamProjectInfo>(`projects/${String(team.id)}/key`, { key: identity.key })
       .then((info) => {
@@ -162,7 +165,8 @@ export function everywhere(
       })
       .catch((error: unknown) =>
         host.log(`cloud: ${identity.name} keeps its earlier key: ${errorMessage(error)}`),
-      );
+      )
+      .finally(() => rekeying.delete(from));
   };
 
   const link = (folder: string, yes: boolean, name?: string) => {

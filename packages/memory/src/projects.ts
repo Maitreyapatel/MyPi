@@ -240,13 +240,14 @@ export function upsertProject(
     db.prepare('UPDATE projects SET last_seen = ? WHERE id = ?').run(now, linked);
     return resolveProject(db, linked);
   }
-  const known = db.prepare('SELECT 1 FROM projects WHERE id = ?').get(identity.id);
   db.prepare(
     `INSERT INTO projects(id, name, root, remote, key, created, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen, root = coalesce(excluded.root, root),
        key = coalesce(excluded.key, key)`,
   ).run(identity.id, identity.name, identity.root, identity.remote, identity.key ?? null, now, now);
-  if (!known && identity.root) {
+  // Every time, not only when the project is new: a second copy of a repository (the same remote,
+  // or since 0.20 the same first commit) brings its own older project along too.
+  if (identity.root) {
     const separate = separatedPairs(db);
     const older = db
       .prepare('SELECT id FROM projects WHERE root = ? AND id != ? AND merged_into IS NULL')

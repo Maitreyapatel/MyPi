@@ -63,3 +63,48 @@ test('clones without a remote match by their first commit; shallow and empty one
     await dir.cleanup();
   }
 });
+
+// 0.20.2: two copies of one repository without a remote on one computer share its first commit,
+// so they are one project, and the second copy's older notes come along (as clones of one remote).
+test('a second copy of a repository brings its older project into the shared one', async () => {
+  const dir = await tempDir();
+  const { Memory, forgetIdentities } = await import('@mypi/memory');
+  const { mkdirSync } = await import('node:fs');
+  mkdirSync(join(dir.path, 'vault'), { recursive: true });
+  const memory = Memory.open({ vault: join(dir.path, 'vault'), sessions: join(dir.path, 's') });
+  try {
+    const a = await gitRepo(join(dir.path, 'auto-test'), { 'a.txt': 'a' });
+    git(dir.path, 'clone', '-q', a, join(dir.path, 'tbench'));
+    const b = join(dir.path, 'tbench');
+    git(b, 'remote', 'remove', 'origin');
+    // Before 0.20 both folders had their own project, by their git folder.
+    const older = (cwd: string, text: string) => {
+      const id = `gitdir:${cwd.length.toString(16).padStart(16, '0')}`;
+      memory.db
+        .prepare(
+          'INSERT INTO projects(id, name, root, remote, created, last_seen) VALUES (?, ?, ?, NULL, 1, 1)',
+        )
+        .run(id, cwd.split('/').at(-1)!, cwd);
+      memory.items.add(
+        { kind: 'project', type: 'fact', project: id, text, source: 'user' },
+        'user',
+      );
+    };
+    older(a, 'auto-test runs the eval in 20 minutes');
+    older(b, 'tbench keeps its results in runs/');
+    forgetIdentities();
+    memory.reidentify();
+    const one = memory.project(a).id;
+    expect(memory.project(b).id).toBe(one);
+    const texts = memory.items
+      .list({ project: one, kind: 'project', limit: 10 })
+      .map((n) => n.text);
+    expect(texts.sort()).toEqual([
+      'auto-test runs the eval in 20 minutes',
+      'tbench keeps its results in runs/',
+    ]);
+  } finally {
+    memory.close();
+    await dir.cleanup();
+  }
+});
