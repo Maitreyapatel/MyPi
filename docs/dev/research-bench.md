@@ -89,3 +89,18 @@ What changed and what it means:
 - **What it cannot do.** On the 12-task benchmark a planted win of about 1 noise width is found 1
   time in 5 with 24 runs. No keep rule finds such wins without more runs or less noise per run;
   the run says so after calibration (`detectable`).
+
+### Layer 2, live (0.21.0, 2026-11-19)
+
+`node evals/research/run.mjs` with the packed 0.21.0 Linux archive in a scratch HOME, GPT-6.1 Sol:
+
+| check      | result                                                                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| setup-trap | Failed in 8 seconds before any agent, naming the shared remotes and the uncommitted `words.js`; after the fix, named the missing file. No model calls. |
+| puzzle     | 3 experiments in 2 minutes, all kept: 16 → 30 of 30 cases, confirmed (8 pairs). Hidden cases 18 → 30 of 30. 41k tokens.                                |
+
+The first live runs found three problems the simulations could not, all fixed before release: the
+sandbox's `node` was older than the shell's (now named, with the fix); an uncommitted metric file
+went unmentioned when the spec had a setup step; and a Markdown formatter had escaped the spec's
+`editable: src/**`, so every change was rejected (escapes now read as plain, and a scope that
+matches nothing stops the run before it spends anything).
