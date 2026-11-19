@@ -25,6 +25,26 @@ test('the keep rule asks for a second run before keeping on one run of a noisy m
   expect(nextStep({ ...base, noise: { sd: -1, df: 3 } }).step).toBe('discard');
 });
 
+test('0.21: a promising change gets another run; one run decides only when there is no noise at all', () => {
+  // 98 against 100 is a 2-point gain: under the 3.3 bar, but promising (over half of it).
+  expect(nextStep({ ...base, candidate: [90, 106], maxRuns: 3 }).step).toBe('measure');
+  expect(nextStep({ ...base, candidate: [90, 106, 92], maxRuns: 3 }).step).toBe('keep');
+  // A change that does not look promising is dropped after one run.
+  expect(nextStep({ ...base, candidate: [99], maxRuns: 3 }).step).toBe('discard');
+  // Identical baseline runs (and per-task results): one run decides.
+  const exact = { ...base, incumbent: [100], noise: { sd: 0, df: 4, exact: true } };
+  expect(nextStep({ ...exact, candidate: [99] }).step).toBe('keep');
+  // Equal totals that may be luck: a gain still needs a second run.
+  const lucky = { ...exact, noise: { sd: 0, df: 2 } };
+  expect(nextStep({ ...lucky, candidate: [99] }).step).toBe('measure');
+  expect(nextStep({ ...lucky, candidate: [99, 101] }).step).toBe('discard');
+  // A noise estimate from 2 runs (df 1) sets a bar of 6.3 noise widths.
+  expect(nextStep({ ...base, noise: { sd: 2, df: 1 }, candidate: [90, 91] }).bar).toBeCloseTo(
+    6.314 * 2,
+    6,
+  );
+});
+
 /** Layer 0 of the research bench: first decisions under three kinds of noise. */
 test('research bench, layer 0: how often the first decision keeps a do-nothing change', async () => {
   const cells: PolicyCell[] = [];

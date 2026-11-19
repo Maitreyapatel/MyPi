@@ -88,11 +88,16 @@ export class Measurements {
   }
 }
 
+/** Per-task results in a fixed order, to compare runs. */
+const itemKey = (items: Record<string, number> | null) =>
+  items ? JSON.stringify(Object.entries(items).sort(([a], [b]) => (a < b ? -1 : 1))) : null;
 /**
  * Noise from every version measured more than once: runs are grouped by commit, or by experiment
  * for a change that was never committed. The keep rule never uses less than the calibration said.
+ * Zero noise is trusted only when it is clear: 5 identical baseline runs, or 3 whose per-task
+ * results are identical too (equal totals alone happen often on pass/fail benchmarks).
  */
-export function noiseFrom(rows: MeasureRow[], calibrationSd: number): NoiseView {
+export function noiseFrom(rows: MeasureRow[], calibrationSd: number, calibrationDf = 0): NoiseView {
   const groups = new Map<string, number[]>();
   for (const r of rows) {
     if (r.value === null) continue;
@@ -100,9 +105,19 @@ export function noiseFrom(rows: MeasureRow[], calibrationSd: number): NoiseView 
     groups.set(key, [...(groups.get(key) ?? []), r.value]);
   }
   const pooled = pooledNoise([...groups.values()]);
+  const fromRun = pooled.df > 0 && pooled.sd > calibrationSd;
+  const used = fromRun ? pooled.sd : calibrationSd;
+  const cal = rows.filter((r) => r.kind === 'calibration' && r.value !== null);
+  const sameItems =
+    cal.length > 0 &&
+    cal[0]!.items !== null &&
+    cal.every((r) => itemKey(r.items) === itemKey(cal[0]!.items));
   return {
     ...pooled,
     calibrationSd,
-    used: Math.max(calibrationSd, pooled.df > 0 ? pooled.sd : 0),
+    used,
+    usedDf: Math.max(calibrationDf, pooled.df),
+    source: fromRun ? 'pooled' : 'baseline',
+    exact: used === 0 && (cal.length >= 5 || (cal.length >= 3 && sameItems)),
   };
 }

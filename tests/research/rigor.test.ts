@@ -9,10 +9,31 @@ import {
   mde,
   parseSpec,
   runCoordinator,
+  detectable,
+  noiseFloor,
   sd,
   tCritical,
+  tOne,
 } from '@mypi/research';
 import { fakeAgent, setup } from '../helpers/research.js';
+
+test('0.21: a noise level measured from few runs is uncertain, and calibration says what can be found', () => {
+  expect(tOne(1)).toBe(6.314);
+  expect(tOne(2)).toBe(2.92);
+  expect(tOne(11)).toBe(1.812); // between rows: the more cautious value
+  expect(tOne(Infinity)).toBe(1.645);
+  // Three baseline runs (df 2) need about 1.8 times the bar a perfectly known noise would.
+  expect(noiseFloor(1, 3, 2, 2) / noiseFloor(1, 3, 2)).toBeCloseTo(2.92 / 1.645, 6);
+  expect(detectable(1, 4, 5, 3)).toBeCloseTo((2.132 + 0.842) * Math.sqrt(1 / 5 + 1 / 3), 6);
+  // A 10-minute metric gets one run up front, whatever the noise: more runs come only if promising.
+  const slow = calibrate([12, 13, 12], { value: 3, percent: false }, 600_000, 'c');
+  expect(slow).toMatchObject({ repeat: 1, threshold: 3, df: 2 });
+  expect(slow.detectable).toBeGreaterThan(0);
+  // The noise is a separate bar in the keep rule: it no longer raises the minimum improvement.
+  const fast = calibrate([100, 104, 96, 101, 99], { value: 0, percent: false }, 100, 'c');
+  expect(fast.threshold).toBe(0);
+  expect(fast.warning).toContain('to be found reliably');
+});
 
 test('statistics: spread, t values, detectable effects and paired verdicts', () => {
   expect(sd([2, 4, 4, 4, 5, 5, 7, 9])).toBeCloseTo(2.138, 3);

@@ -49,13 +49,18 @@ export async function runBaseline(
   const once = { ...spec, metric: { ...spec.metric, repeat: 1 } };
   const commit = await git(lanePath, 'rev-parse', 'HEAD');
   let runMs = 0;
+  const times: number[] = [];
+  const items: (string | null)[] = [];
   const record = env.record(first ? 'calibration' : 'best', { commit });
   const options: MeasureOptions = {
     ...env.retry,
     trusted: true,
     onRun: (run) => {
       record(run);
-      if (run.value !== null) runMs = run.ms;
+      if (run.value === null) return;
+      times.push(run.ms);
+      runMs = mean(times);
+      items.push(run.items ? JSON.stringify(Object.entries(run.items).sort()) : null);
     },
   };
   // A resumed run keeps the calibration runs it already made.
@@ -89,7 +94,10 @@ export async function runBaseline(
     ? calibrationRuns(task.maxHours ?? spec.budget.hours, env.assumeRunMs ?? runMs)
     : spec.metric.repeat;
   while (runs.length < k) {
-    if (runs.length === 3 && runs.every((r) => r === runs[0])) break;
+    // Three identical runs say "no noise" only when their per-task results are identical too.
+    const same =
+      runs.every((r) => r === runs[0]) && items.every((i) => i !== null && i === items[0]);
+    if (runs.length >= 3 && same) break;
     const more = await measure(once, sb, signal, options);
     if (!more.ok) {
       // The first run worked: keep what the failing repeat printed, it is the clue.
@@ -106,7 +114,7 @@ export async function runBaseline(
   base = { ...base, runs, mean: mean(runs), passed };
   runMs = env.assumeRunMs ?? runMs;
   if (first && spec.kind === 'optimize') {
-    const cal = calibrate(runs, spec.metric.minImprovement, runMs, commit);
+    const cal = calibrate(runs, spec.metric.minImprovement, runMs, commit, spec.budget.maxRuns);
     applyCalibration(spec, cal);
     store.update(task.id, { calibration: cal, spec });
     emit('research.calibrated', {

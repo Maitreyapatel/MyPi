@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { openDb } from '@mypi/memory';
 import {
@@ -44,6 +44,12 @@ export interface Scenario {
   /** Plan as if each metric run took this long (a slow benchmark). */
   assumeRunMs?: number;
   hours?: number;
+  /**
+   * A slow metric's real limit is measuring time: after this many metric runs the scripted agents
+   * stop changing anything (each later experiment is "no changes"). The agents keep cycling
+   * through the changes until then, so a cheaper keep rule gets to try more of them.
+   */
+  runBudget?: number;
 }
 export interface SimResult {
   scenario: string;
@@ -139,13 +145,21 @@ function shuffled<T>(items: T[], seed: number): T[] {
   }
   return out;
 }
+/** Metric runs so far (each run claims one file in the state folder). */
+async function runsSoFar(state: string): Promise<number> {
+  let n = 0;
+  for (const dir of await readdir(state).catch(() => [] as string[]))
+    n += (await readdir(join(state, dir)).catch(() => [])).length;
+  return n;
+}
 /** Scripted agents: experiment n switches on the n-th change of a seeded order, then submits. */
-function simAgent(order: Effect[]) {
+function simAgent(order: Effect[], state: string, runBudget?: number) {
   return async (o: AgentOptions): Promise<AgentResult> => {
     const n = Number(/Experiment (\d+) of/.exec(o.prompt)![1]);
     const effect = order[(n - 1) % order.length]!;
+    const spent = runBudget !== undefined && (await runsSoFar(state)) >= runBudget;
     await mkdir(join(o.cwd, 'effects'), { recursive: true });
-    await writeFile(join(o.cwd, 'effects', `${effect.id}.on`), '1\n');
+    if (!spent) await writeFile(join(o.cwd, 'effects', `${effect.id}.on`), '1\n');
     const submit = o.tools.find((t) => t.name === 'submit_experiment')!;
     await submit.execute(
       'call',
@@ -170,7 +184,7 @@ editable: effects/**
 read-only: sim-metric.cjs, sim.json
 
 # Budget
-experiments: ${s.effects.length}   agents: ${s.agents ?? 1}   metric slots: ${s.slots ?? 1}   hours: ${s.hours ?? 4}   plateau: 100
+experiments: ${s.runBudget ? s.effects.length * 3 : s.effects.length}   agents: ${s.agents ?? 1}   metric slots: ${s.slots ?? 1}   hours: ${s.hours ?? 4}   plateau: 100
 `;
 
 /** One run of a scenario with one seed, scored against the truth. */
@@ -214,13 +228,15 @@ export async function runScenario(s: Scenario, seed: number): Promise<SimResult>
       protect: [],
       tickMs: 10,
       retry: { retryMs: 5, waits: [5, 5] },
-      agent: simAgent(shuffled(s.effects, seed)),
+      agent: simAgent(shuffled(s.effects, seed), state, s.runBudget),
       ...(s.assumeRunMs ? { assumeRunMs: s.assumeRunMs } : {}),
     });
     const wallMs = Date.now() - started;
     const experiments = store.experiments(task.id);
     const kind = (id: string | null) => s.effects.find((e) => e.id === id)?.kind;
-    const kept = experiments.filter((e) => e.status === 'kept').map((e) => kind(e.hypothesis));
+    const kept = [
+      ...new Set(experiments.filter((e) => e.status === 'kept').map((e) => e.hypothesis)),
+    ].map(kind);
     const on = git(repo, 'ls-tree', '-r', '--name-only', final.bestCommit!, 'effects')
       .split('\n')
       .filter((f) => f.endsWith('.on'))
@@ -284,6 +300,7 @@ export const SCENARIOS = {
     agents: 2,
     slots: 2,
     assumeRunMs: 600_000,
+    runBudget: 24,
   },
   tasks: {
     name: 'tasks',
@@ -296,6 +313,7 @@ export const SCENARIOS = {
       ...nulls(9),
     ],
     assumeRunMs: 600_000,
+    runBudget: 24,
   },
   tasksMargin: {
     name: 'tasks-margin3',
@@ -309,6 +327,7 @@ export const SCENARIOS = {
     ],
     minImprovement: '3',
     assumeRunMs: 600_000,
+    runBudget: 24,
   },
   timing: {
     name: 'timing',

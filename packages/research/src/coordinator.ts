@@ -126,7 +126,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
   const refreshNoise = () => {
     const cal = store.get(task.id)!.calibration;
     if (!cal) return;
-    const noise = noiseFrom(measurements.list(task.id), cal.sd);
+    const noise = noiseFrom(measurements.list(task.id), cal.sd, cal.df ?? cal.runs.length - 1);
     const before = store.get(task.id)!.noise?.used ?? cal.sd;
     store.update(task.id, { noise });
     if (ctxRef) ctxRef.noise = noiseOf(noise);
@@ -418,7 +418,10 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
         return t.noise
           ? noiseOf(t.noise)
           : t.calibration
-            ? noiseOf({ used: t.calibration.sd })
+            ? noiseOf({
+                used: t.calibration.sd,
+                usedDf: t.calibration.df ?? t.calibration.runs.length - 1,
+              })
             : undefined;
       })(),
       record,

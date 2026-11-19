@@ -2,16 +2,41 @@ import { truncate, type ExperimentStatus } from '@mypi/shared';
 import { commitAll, commitOnto, diff, moveRef, resetTo } from './git.js';
 import type { RunContext } from './lane.js';
 import { measure, type Measurement } from './metric.js';
-import { evidenceFor, nextStep, type Evidence } from './policy.js';
-import { mean } from './rigor.js';
-import type { MeasureWhere } from './measurements.js';
+import { Measurements, type MeasureWhere } from './measurements.js';
+import { evidenceFor, incumbentRuns, nextStep, type Decision, type Evidence } from './policy.js';
 import { fmt } from './prompt.js';
+import { mean } from './rigor.js';
 import type { SandboxConfig } from './sandbox.js';
 import type { Lane } from './store.js';
 
 /** What the keep rule needs to know about one candidate (policy.ts decides). */
 export const evidence = (ctx: RunContext, incumbent: number[], runs: number[]): Evidence =>
   evidenceFor(ctx.spec, ctx.noise, incumbent, runs);
+/**
+ * The runs of version `commit` that a candidate built on it is compared against: its standing
+ * runs (firming, canary, confirmation, baseline), else the runs that chose it.
+ */
+export function incumbentOf(ctx: RunContext, commit: string): number[] {
+  const runs = ctx.record ? incumbentRuns(new Measurements(ctx.board.db).list(ctx.id), commit) : [];
+  if (runs.length) return runs;
+  const task = ctx.store.get(ctx.id)!;
+  const chosen =
+    commit === task.bestCommit
+      ? task.bestRuns
+      : (ctx.store.experiments(ctx.id).find((e) => e.status === 'kept' && e.commit === commit)
+          ?.runs ?? (task.calibration?.commit === commit ? task.calibration.runs : []));
+  return chosen.length ? chosen : [task.best!];
+}
+/** "15, 16 vs 13.5 (3 runs): +2, needed +2.4 (±1, 6 df)": what a decision was based on. */
+export function decisionLine(ctx: RunContext, runs: number[], base: number[], d: Decision): string {
+  const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt(Math.abs(v))}`;
+  const noise = ctx.noise
+    ? ` (±${fmt(ctx.noise.sd)}, ${Number.isFinite(ctx.noise.df) ? `${ctx.noise.df} df` : 'known'})`
+    : '';
+  const bar = Number.isFinite(d.bar) ? `, needed ${signed(d.bar)}${noise}` : '';
+  const counted = `${base.length} run${base.length === 1 ? '' : 's'}`;
+  return `${runs.map((v) => fmt(v)).join(', ')} vs ${fmt(mean(base))} (${counted}): ${signed(d.gain)}${bar}`;
+}
 /**
  * Measure a candidate, then ask the keep rule after each measurement: keep, discard, or measure
  * once more (a keep on one lucky run of a noisy metric is the most common false win).
@@ -20,7 +45,8 @@ export async function measureCandidate(
   ctx: RunContext,
   sandbox: SandboxConfig,
   where: MeasureWhere,
-  baseRuns: number[],
+  /** The best version's runs, looked up at each decision (firming may add runs meanwhile). */
+  incumbent: () => number[],
 ): Promise<{ m: Measurement; verdict: { keep: boolean; delta: number }; note: string | null }> {
   const options = (kind: 'experiment' | 'recheck') => ({
     ...ctx.retry,
@@ -34,7 +60,7 @@ export async function measureCandidate(
   let passed = Boolean(m.passed);
   let output = m.output;
   const extra: number[] = [];
-  let decision = nextStep(evidence(ctx, baseRuns, runs));
+  let decision = nextStep(evidence(ctx, incumbent(), runs));
   const once = { ...ctx.spec, metric: { ...ctx.spec.metric, repeat: 1 } };
   while (decision.step === 'measure') {
     const again = await ctx.measureSlot(() =>
@@ -53,7 +79,7 @@ export async function measureCandidate(
     extra.push(...again.runs);
     passed = Boolean(passed && again.passed);
     output = again.output;
-    decision = nextStep(evidence(ctx, baseRuns, runs));
+    decision = nextStep(evidence(ctx, incumbent(), runs));
     ctx.emit('research.recheck', {
       n: where.experiment ?? null,
       first: m.mean,
@@ -63,13 +89,15 @@ export async function measureCandidate(
   }
   const keep = decision.step === 'keep';
   const measured: Measurement = extra.length ? { ...m, runs, mean: mean(runs), passed, output } : m;
+  const why = decisionLine(ctx, runs, incumbent(), decision);
   return {
     m: measured,
     verdict: { keep, delta: decision.delta },
-    note:
-      keep || !extra.length
-        ? null
-        : `looked better (${fmt(m.mean)}) but measured ${extra.map((v) => fmt(v)).join(', ')} on ${extra.length === 1 ? 'a second run' : 'more runs'}`,
+    note: keep
+      ? null
+      : extra.length
+        ? `looked better (${fmt(m.mean)}) but measured ${extra.map((v) => fmt(v)).join(', ')} on ${extra.length === 1 ? 'a second run' : 'more runs'}: ${why}`
+        : why,
   };
 }
 interface Merge {
@@ -85,7 +113,8 @@ interface Merge {
 }
 /**
  * Put a winning change on the result branch. If another lane moved the branch meanwhile, the
- * change is re-applied on the new best and measured again (it must still help there).
+ * change is re-applied on the new best and measured again (it must still help there). Then the
+ * new best is measured again (firmed up): the runs that chose it favour a lucky one.
  */
 export function integrate(
   ctx: RunContext,
@@ -101,7 +130,7 @@ export function integrate(
     const parent = cur.bestCommit!;
     const message = `exp ${n}: ${truncate(hypothesis, 72)} (${fmt(cur.best)} → ${fmt(m.mean)})`;
     let runs = m.runs;
-    let mean = m.mean!;
+    let value = m.mean!;
     let passed = m.passed;
     let commit: string | null;
     if (parent === base) commit = await commitAll(lane.path, message);
@@ -121,7 +150,7 @@ export function integrate(
         ctx,
         sandbox,
         { commit, experiment: n },
-        cur.bestRuns.length ? cur.bestRuns : [cur.best!],
+        () => incumbentOf(ctx, parent),
       );
       if (!again.ok)
         return {
@@ -136,27 +165,56 @@ export function integrate(
           note: `helped alone (${fmt(m.mean)}) but not on top of ${label} (${fmt(again.mean)})`,
         };
       runs = again.runs;
-      mean = again.mean!;
+      value = again.mean!;
       passed = again.passed;
     }
     if (!(await moveRef(lane.path, ctx.branch, commit, parent)))
       return { ok: false, note: 'the result branch changed outside MyPi' };
     ctx.store.update(ctx.id, {
-      best: mean,
+      best: value,
       bestRuns: runs,
       bestCommit: commit,
       kept: cur.kept + 1,
     });
+    // Later changes are compared against these fresh runs, and "best" is their mean.
+    const firm = await firmUp(ctx, sandbox, commit, n, value);
+    if (firm.length) ctx.store.update(ctx.id, { best: mean(firm), bestRuns: firm });
     const previous = cur.best;
     return {
       ok: true,
       passed,
       commit,
-      metric: mean,
+      metric: value,
       runs,
       previous,
-      delta: previous === null ? 0 : mean - previous,
+      delta: previous === null ? 0 : value - previous,
       note: null,
     };
   });
+}
+/**
+ * Measure a newly kept version max(2, repeat) times, unless the metric has no noise at all. With
+ * a failed run the runs that chose it stand.
+ */
+async function firmUp(
+  ctx: RunContext,
+  sandbox: SandboxConfig,
+  commit: string,
+  n: number,
+  selected: number,
+): Promise<number[]> {
+  if (ctx.spec.kind !== 'optimize' || !ctx.noise || (ctx.noise.sd === 0 && ctx.noise.exact))
+    return [];
+  const times = Math.max(2, ctx.spec.metric.repeat);
+  const spec = { ...ctx.spec, metric: { ...ctx.spec.metric, repeat: times } };
+  const m = await ctx.measureSlot(() =>
+    measure(spec, sandbox, ctx.signal, {
+      ...ctx.retry,
+      trusted: true,
+      ...(ctx.record ? { onRun: ctx.record('best', { commit }) } : {}),
+    }),
+  );
+  if (!m.ok) return [];
+  ctx.emit('research.firmed', { n, selected, again: m.mean, runs: m.runs.length });
+  return m.runs;
 }

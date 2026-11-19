@@ -27,7 +27,7 @@ import { runIsolated, type SandboxConfig } from './sandbox.js';
 import { globMatcher, type Spec } from './spec.js';
 import type { Lane, TaskStore } from './store.js';
 import { experimentTools } from './tools.js';
-import { integrate, measureCandidate } from './integrate.js';
+import { incumbentOf, integrate, measureCandidate } from './integrate.js';
 import type { Noise } from './policy.js';
 import { pastExperimentsTool } from './history.js';
 import { Measurements } from './measurements.js';
@@ -139,7 +139,6 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
   const { store, board, spec } = ctx;
   const task = store.get(ctx.id)!;
   const base = task.bestCommit!;
-  const baseRuns = task.bestRuns.length ? task.bestRuns : [task.best!];
   const idea = work.idea;
   const n = store.startExperiment(ctx.id, { lane: lane.k, idea: idea?.id ?? null, base });
   const agentId = `${ctx.id.slice(0, 8)}-${n}`;
@@ -296,7 +295,7 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
         m,
         verdict,
         note: recheckNote,
-      } = await measureCandidate(ctx, sandbox, { experiment: n }, baseRuns);
+      } = await measureCandidate(ctx, sandbox, { experiment: n }, () => incumbentOf(ctx, base));
       await writeFile(join(ctx.dir, `exp-${n}.metric.log`), m.output, { mode: 0o600 });
       if (m.unavailable) {
         outcome.infraError = true;

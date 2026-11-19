@@ -55,6 +55,8 @@ export interface Spec {
     metricSlots: number;
     /** Measure a win on one run of a noisy metric once more before keeping it (default on). */
     recheck?: boolean;
+    /** Most runs one change may get when it looks promising (default 3; 0.21). */
+    maxRuns?: number;
   };
   ideas: string;
 }
@@ -88,6 +90,7 @@ const SECTIONS: Record<string, string[]> = {
     'max agents',
     'metric slots',
     'recheck',
+    'max runs',
   ],
   ideas: [],
 };
@@ -324,6 +327,7 @@ export function parseSpec(text: string, path = 'research.md'): Spec {
       maxAgents: budget.has('max agents') ? Math.min(16, count('max agents', 1)) : null,
       metricSlots: Math.min(16, count('metric slots', 1)),
       ...(/^(off|no|false)$/i.test(budget.get('recheck')?.value ?? 'on') ? { recheck: false } : {}),
+      ...(budget.has('max runs') ? { maxRuns: Math.min(10, count('max runs', 3)) } : {}),
     },
     ideas: [prose('ideas'), kind === 'explore' ? prose('questions') : '']
       .filter(Boolean)

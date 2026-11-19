@@ -109,6 +109,7 @@ export function simulatePolicy(
     const noise = noiseFrom(
       base.map((b, i) => row(i, 'base', b.value, b.items)),
       cal.sd,
+      cal.df,
     );
     const candidate: number[] = [];
     const measureOnce = () => {
