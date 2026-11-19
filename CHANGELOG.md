@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.1
+
+- **Macs with Apple silicon, and no Node needed first.** This is the first published release with
+  the 0.19.0 changes below, including the fix for research over ssh.
+- Fixed: the notes `mypi upgrade` shows could have a stray line when a change's text wrapped
+  without an indent.
+
 ## 0.19.0
 
 - **Macs with Apple silicon.** The install line works on a Mac (M1 or newer, macOS 13.5 or newer),
@@ -15,9 +22,9 @@
   so `brew upgrade` no longer breaks MyPi; if MyPi's Node is ever gone, the launcher says so.
 - **Starting at login on a Mac works properly.** The login item is loaded with
   `launchctl bootstrap`, checks on the background service every two minutes and starts it again
-  if it stopped, and gives it your login shell's PATH and variables. `mypi remote` and `mypi
-doctor` say whether it is loaded. `mypi daemon stop` keeps the service stopped until your next
-  login.
+  if it stopped, and gives it your login shell's PATH and variables. `mypi remote` and
+  `mypi doctor` say whether it is loaded. `mypi daemon stop` keeps the service stopped until your
+  next login.
 - **`mypi doctor`** says where Node comes from and what it is built for, and on a Mac checks for
   the Command Line Tools without opening their install dialog. `mypi notify test` reports a
   desktop alert that failed, and on a Mac says where to allow them.
