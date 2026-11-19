@@ -257,3 +257,34 @@ test('checking a copy runs setup, the metric and the check the way a run does', 
     await ctx.dir.cleanup();
   }
 }, 60_000);
+
+test('an editable pattern that matches nothing stops the run; Markdown escapes read as plain', async () => {
+  // A formatter (Prettier) writes `src/**` as `src/\*\*` in a .md spec: it means the same.
+  const escaped = specText('experiments: 1').replace(
+    'editable: a.json, b.json',
+    'editable: \\*.json',
+  );
+  expect(parseSpec(escaped, '/r/.mypi/research/speed.md').scope.editable).toEqual(['*.json']);
+  const ctx = await setup('experiments: 1   agents: 1');
+  try {
+    const typo = specText('experiments: 1   agents: 1').replace(
+      'editable: a.json, b.json',
+      'editable: src/a.json',
+    );
+    ctx.store.update(ctx.task.id, {
+      spec: parseSpec(typo, join(ctx.repo, '.mypi/research/speed.md')),
+    });
+    const agentRuns: number[] = [];
+    const failed = await runCoordinator(ctx.task.id, {
+      ...ctx.deps,
+      agent: async (o) => (agentRuns.push(1), halve()(o)),
+    });
+    expect(failed.state).toBe('failed');
+    expect(failed.error).toContain('No committed file matches `editable: src/a.json`');
+    expect(agentRuns).toHaveLength(0);
+    expect(new Measurements(ctx.db).list(ctx.task.id)).toHaveLength(0);
+    ctx.db.close();
+  } finally {
+    await ctx.dir.cleanup();
+  }
+}, 60_000);

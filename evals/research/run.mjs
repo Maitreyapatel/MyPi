@@ -120,6 +120,7 @@ async function setupTrap() {
 
 async function puzzle() {
   const { dir, repo, git } = repoFrom('puzzle');
+  const start = git('rev-parse', 'HEAD');
   const env = envFor(dir);
   cli(env, repo, 'setup', '--local');
   const started = Date.now();
@@ -144,8 +145,10 @@ async function puzzle() {
     git('worktree', 'remove', '--force', tree);
     return JSON.parse(out).score;
   };
-  const base = t.baseCommit ? hidden(t.baseCommit) : null;
-  const best = t.bestCommit ? hidden(t.bestCommit) : null;
+  // The status view leaves commits out: the run started at HEAD and its result is the branch.
+  const result = t.branch ? git('rev-parse', t.branch) : null;
+  const base = hidden(start);
+  const best = result ? hidden(result) : null;
   results.push({
     name: 'puzzle',
     minutes: Math.round((Date.now() - started) / 60_000),

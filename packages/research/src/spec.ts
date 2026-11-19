@@ -104,10 +104,14 @@ export function parseDuration(value: string, line: number): number {
     n * (unit === 'ms' ? 1 : unit === 's' ? 1000 : unit === 'h' ? 3_600_000 : 60_000),
   );
 }
+/**
+ * A comma-separated list. Markdown escapes count as the plain character: a formatter such as
+ * Prettier writes `src/**` as `src/\*\*` in a .md file.
+ */
 const list = (value: string) =>
   value
     .split(',')
-    .map((v) => v.trim())
+    .map((v) => v.trim().replace(/\\([*_[\]#])/g, '$1'))
     .filter(Boolean);
 /** Turn a repo-relative glob (`**`, `*`, `?`) into a matcher. */
 export function globMatcher(globs: string[]): (path: string) => boolean {

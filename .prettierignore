@@ -4,3 +4,5 @@ coverage
 pnpm-lock.yaml
 .local
 **/prompts/**
+# Research eval fixtures: specs and planted code stay exactly as written.
+evals/research/*/repo/**

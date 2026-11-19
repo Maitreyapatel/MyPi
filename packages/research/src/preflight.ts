@@ -144,6 +144,14 @@ function parseLabel(spec: Spec): string {
   const p = spec.metric.parse;
   return p.kind === 'json' ? `json:${p.path}` : p.kind === 'regex' ? `regex:${p.pattern}` : p.kind;
 }
+/** Nothing the agents may edit exists: every change would be rejected. */
+export const noEditable = (spec: Spec): Problem => ({
+  step: 'setup',
+  cause: 'exit',
+  message: `No committed file matches \`editable: ${spec.scope.editable.join(', ')}\`, so every change would be rejected.`,
+  fix: 'Fix the pattern under # Scope (paths relative to the repository root, `**` for any folders).',
+  tail: '',
+});
 /** One problem as a sentence block for a failed run's error, the setup agent and the report. */
 export const describeProblem = (p: Problem) =>
   `${p.message} ${p.fix}${p.tail ? `\nIt printed:\n${p.tail}` : ''}`;
@@ -178,6 +186,11 @@ export async function staticChecks(
     (c): c is string => typeof c === 'string' && c.length > 0,
   );
   const home = homedir();
+  for (const glob of await unmatchedEditable(repo, spec))
+    add(
+      'high',
+      `No committed file matches \`editable: ${glob}\`, so agents can only add new files there.`,
+    );
   for (const word of new Set(commands.flatMap(commandFiles))) {
     const full = word.startsWith('~/') ? join(home, word.slice(2)) : resolve(repo, word);
     const rel = relative(repo, full);
@@ -224,6 +237,11 @@ export async function staticChecks(
   return items;
 }
 
+/** Editable patterns that match no committed file (a typo, or nothing agents could change). */
+export async function unmatchedEditable(repo: string, spec: Spec): Promise<string[]> {
+  const tracked = (await git(repo, 'ls-files').catch(() => '')).split('\n').filter(Boolean);
+  return spec.scope.editable.filter((glob) => !tracked.some(globMatcher([glob])));
+}
 export interface CopyCheck {
   ok: boolean;
   problems: Problem[];
@@ -259,6 +277,13 @@ export async function checkCopy(options: {
     sandboxed: options.sandbox(path).isolation === 'bwrap',
   });
   const problems: Problem[] = [];
+  const editable = spec.scope.editable;
+  if (
+    spec.kind !== 'explore' &&
+    editable.length &&
+    (await unmatchedEditable(repo, spec)).length === editable.length
+  )
+    problems.push(noEditable(spec));
   const said: string[] = [];
   let value: number | null = null;
   try {

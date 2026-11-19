@@ -20,7 +20,7 @@ import {
 import type { Board } from './board.js';
 import { changedFiles, commitAll, git, moveRef, readRef, resetTo } from './git.js';
 import { copySupport, freshWorktree, runSetup, SetupFailure } from './lanes.js';
-import { classifyFailure, staticChecks } from './preflight.js';
+import { classifyFailure, noEditable, staticChecks, unmatchedEditable } from './preflight.js';
 import { Findings } from './explore.js';
 import {
   runExperiment,
@@ -272,6 +272,16 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
         },
       });
       emit('research.focus', {});
+    }
+    // Nothing the agents may edit: every change would be rejected, so stop before spending.
+    const editable = spec.scope.editable;
+    if (
+      first &&
+      editable.length &&
+      (await unmatchedEditable(task.repo, spec)).length === editable.length
+    ) {
+      const p = noEditable(spec);
+      return fail(`${p.message} ${p.fix}`);
     }
     const also = notes
       .filter((n) => n.severity !== 'low')

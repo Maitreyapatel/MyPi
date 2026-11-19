@@ -13,7 +13,7 @@ target: 30
 
 # Scope
 
-editable: src/\*\*
+editable: src/**
 read-only: score.js, cases.json
 network: off
 
