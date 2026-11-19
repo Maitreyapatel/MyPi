@@ -62,8 +62,8 @@ describe('a memory made by MyPi 0.15.1', () => {
     expect(meta(db, 'compat')).toBe(SCHEMA_COMPAT);
     expect(meta(db, 'schema_by')).toEqual({ release: 'MyPi test', schema: SCHEMA_VERSION });
     db.close();
-    // Already current: no copy was needed.
-    expect(existsSync(backups)).toBe(false);
+    // 0.20 added a step since 0.15.1, so the memory was copied before it ran.
+    expect(existsSync(backups)).toBe(true);
   });
 
   it('copies the memory before a migration, then migrates', () => {

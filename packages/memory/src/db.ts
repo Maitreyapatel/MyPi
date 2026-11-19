@@ -241,6 +241,24 @@ const WORKSPACES = [
   `ALTER TABLE team_projects ADD COLUMN personal INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE team_projects ADD COLUMN workspace TEXT`,
 ];
+/**
+ * v0.20: every project, your notes about you and your session summaries can reach your other
+ * computers. `key` is how a project is known on the server (a git address, a first commit, a
+ * folder id, home:); episodes get a stable uid and a sync state; `private_to` 'me' keeps a note to
+ * your own computers (NULL with share 'private': this computer only).
+ */
+const SYNC_EVERYWHERE = [
+  `ALTER TABLE projects ADD COLUMN key TEXT`,
+  `UPDATE projects SET key = remote WHERE remote IS NOT NULL`,
+  `UPDATE projects SET key = 'legacy:unknown' WHERE id = 'legacy:unknown'`,
+  `ALTER TABLE episodes ADD COLUMN uid TEXT`,
+  `UPDATE episodes SET uid = 'e_' || lower(hex(randomblob(8)))`,
+  `CREATE UNIQUE INDEX episodes_uid ON episodes(uid)`,
+  `CREATE TRIGGER episodes_uid AFTER INSERT ON episodes WHEN new.uid IS NULL BEGIN
+     UPDATE episodes SET uid = 'e_' || lower(hex(randomblob(8))) WHERE id = new.id; END`,
+  `ALTER TABLE episodes ADD COLUMN share TEXT NOT NULL DEFAULT 'local'`,
+  `ALTER TABLE items ADD COLUMN private_to TEXT`,
+];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -256,6 +274,7 @@ const MIGRATIONS: string[][] = [
   RECALL_WHY,
   REVIEW,
   WORKSPACES,
+  SYNC_EVERYWHERE,
 ];
 
 /** The schema this code reads and writes: one step per entry of MIGRATIONS. */

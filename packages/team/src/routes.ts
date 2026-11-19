@@ -1,4 +1,4 @@
-import { getMeta, setMeta, type Memory } from '@mypi/memory';
+import { getMeta, setMeta, type Memory, type Row } from '@mypi/memory';
 import { UserError, type DaemonEvent, type MemoryItem, type TeamProjectInfo } from '@mypi/shared';
 import { TeamError } from './api.js';
 import { cloudRoutes, moveToTeam, upgradeNotice } from './cloud.js';
@@ -6,6 +6,8 @@ import { progressRoute } from './progress.js';
 import { shareCheck } from './guard.js';
 import { TeamSync } from './sync.js';
 import { teamResearch } from './runs.js';
+import { pendingLinks } from './everywhere.js';
+import { keyFor } from './workspaces.js';
 import {
   dismiss,
   experts,
@@ -68,13 +70,15 @@ export async function teamPlugin(host: TeamHost) {
       );
     return sync.api;
   };
-  /** Your notes in this repository and whether each would be shared. */
+  const research = teamResearch(host, sync);
+  const every = cloudRoutes(host, sync, research.backfill);
+  /** Your notes in this project and whether each would be shared. */
   const preview = (folder: string) => {
     const identity = memory.project(folder);
-    if (!identity.remote)
+    if (!identity.key && !identity.id.startsWith('path:'))
       throw new UserError(
-        'Team projects are matched by their git remote, and this folder has none.',
-        'Add one with `git remote add origin URL` first.',
+        `${identity.name} has nothing that identifies it on another computer yet.`,
+        'Make a first commit, or add a git remote, then share it.',
       );
     const notes = memory.items
       .list({ project: identity.id, kind: 'project', limit: 10_000 })
@@ -112,8 +116,19 @@ export async function teamPlugin(host: TeamHost) {
     const minutes = due ? Math.ceil((due - Date.now()) / 60_000) : 0;
     return `${label}${n ? ` · ${n} to ${team.personal ? 'sync' : 'share'}${minutes > 1 ? ` in ${minutes} min` : ''}` : ''}`;
   };
-  /** "MyPi 0.16.1 is available", at most once a day, at the start of a session. */
-  const notice = () => {
+  /**
+   * At the start of a session: what now syncs (once after the upgrade), a folder's question, or
+   * "MyPi 0.16.1 is available" (at most once a day).
+   */
+  const notice = (folder?: unknown) => {
+    const told = every.notice();
+    if (told) return told;
+    if (typeof folder === 'string') {
+      const root = memory.project(folder).root;
+      const question = pendingLinks(memory).find((q) => q.folder === root);
+      if (question)
+        return `Is this folder the same as ${question.name} from your other computer? Answer in a terminal here: mypi cloud link (yes) or mypi cloud link --not.`;
+    }
     const newer = sync.newerRelease();
     const today = new Date().toISOString().slice(0, 10);
     if (!newer || getMeta<string>(memory.db, 'upgrade.notice') === today) return undefined;
@@ -126,7 +141,7 @@ export async function teamPlugin(host: TeamHost) {
       routes.set(path, async (b) => {
         const reply = (await inner(b)) as Record<string, unknown>;
         const team = line(b.cwd);
-        const told = path === '/session/start' ? notice() : undefined;
+        const told = path === '/session/start' ? notice(b.cwd) : undefined;
         return { ...reply, ...(team ? { team } : {}), ...(told ? { notice: told } : {}) };
       });
   }
@@ -158,14 +173,15 @@ export async function teamPlugin(host: TeamHost) {
         ? new UserError(error.message)
         : error;
     };
-    // A repository in your private workspace moves into the team; anything else is created there.
+    // A project in your private workspace moves into the team; anything else is created there.
+    const known = mine ? null : keyFor(sync, identity);
     const info =
       team && mine?.personal
         ? await moveToTeam(sync, String(mine.id), team).catch(refused)
         : await api()
             .post<TeamProjectInfo>('projects', {
               name: identity.name,
-              remote: identity.remote,
+              remote: mine ? String(mine.remote) : known?.key,
               ...(team ? { team } : {}),
             })
             .catch(refused);
@@ -185,13 +201,106 @@ export async function teamPlugin(host: TeamHost) {
     host.emit('memory.changed', { op, id: item.id });
     return item;
   };
-  routes.set('/memory/private', change('private', { share: 'private' }));
+  // Kept private: to your own computers where the server has your `me:` project, else this one.
+  routes.set('/memory/private', (b) =>
+    change('private', {
+      share: 'private',
+      ...(sync.features.has('me') ? { privateTo: 'me' as const } : {}),
+    })(b),
+  );
+  routes.set('/memory/here', change('here', { share: 'private', privateTo: null }));
   routes.set('/memory/share', (b) => {
     const item = memory.items.require(id(b));
     if (item.kind !== 'project')
       throw new UserError(`[m:${item.id}] is about you; notes about you are never shared.`);
-    return change('share', { share: 'shared' })(b);
+    return change('share', { share: 'shared', privateTo: null })(b);
   });
+  /** The handbook of a team: the one named, else the team of this project, else your only team. */
+  const handbookOf = (b: Record<string, unknown>) => {
+    const named = typeof b.team === 'string' && b.team ? b.team : null;
+    const teams = sync.workspaces.filter((w) => !w.personal);
+    let workspace = named ? teams.find((w) => w.slug === named || w.id === named) : undefined;
+    if (named && !workspace) throw new UserError(`You are not in a team called ${named}.`);
+    if (!workspace && typeof b.cwd === 'string' && b.cwd) {
+      const row = sync.teamOf(memory.project(b.cwd).id);
+      if (row && !row.personal) workspace = teams.find((w) => w.id === row.workspace);
+    }
+    if (!workspace && teams.length === 1) workspace = teams[0];
+    if (!workspace)
+      throw new UserError(
+        teams.length ? 'Which team? Add --team NAME.' : 'You are not in a team yet.',
+        teams.length
+          ? `Your teams: ${teams.map((w) => w.slug).join(', ')}.`
+          : 'Create one with `mypi team create NAME`.',
+      );
+    const row = memory.db
+      .prepare('SELECT project FROM team_projects WHERE remote = ?')
+      .get(`handbook:${workspace.id}`) as Row | undefined;
+    if (!row)
+      throw new UserError(
+        `${workspace.name} has no handbook here yet.`,
+        'It arrives with the next sync: `mypi team sync`, then try again.',
+      );
+    return { workspace, project: String(row.project) };
+  };
+  routes.set('/team/handbook', (b) => {
+    const { workspace, project } = handbookOf(b);
+    return {
+      team: workspace,
+      notes: memory.items.list({ project, kind: 'project', limit: 1000 }),
+    };
+  });
+  /** A note for the whole team (`mypi remember --team`). */
+  routes.set('/team/handbook/add', (b) => {
+    const { workspace, project } = handbookOf(b);
+    const item = memory.items.add(
+      {
+        kind: 'project',
+        type: (typeof b.type === 'string' ? b.type : 'convention') as MemoryItem['type'],
+        project,
+        text: text(b, 'text'),
+        source: typeof b.source === 'string' ? b.source : 'user',
+        confidence: 0.9,
+      },
+      'user',
+    );
+    host.emit('memory.changed', { op: 'add', id: item.id });
+    return { item, team: workspace };
+  });
+  /** Move a note to its team's handbook: the handbook's copy replaces it. */
+  routes.set('/memory/team-wide', (b) => {
+    const item = memory.items.require(id(b));
+    const { workspace, project } = handbookOf({
+      ...b,
+      ...(item.project && !b.team
+        ? { cwd: undefined, team: teamOfProject(item.project) ?? undefined }
+        : {}),
+    });
+    const copy = memory.items.add(
+      {
+        kind: 'project',
+        type: item.type,
+        project,
+        text: item.text,
+        source: 'user',
+        confidence: item.confidence,
+      },
+      'user',
+    );
+    if (!item.author)
+      memory.items.update(
+        item.id,
+        { status: 'superseded', supersededBy: copy.id },
+        'team-wide',
+        'user',
+      );
+    host.emit('memory.changed', { op: 'team-wide', id: copy.id });
+    return { item: copy, team: workspace };
+  });
+  const teamOfProject = (project: string) => {
+    const row = sync.teamOf(project);
+    return row && !row.personal ? String(row.workspace) : null;
+  };
   routes.set('/memory/ok', (b) => {
     const item = memory.items.require(id(b));
     if (!item.author || !item.held) throw new UserError(`[m:${item.id}] is not waiting for an OK.`);
@@ -209,7 +318,6 @@ export async function teamPlugin(host: TeamHost) {
     if (typeof b[key] !== 'string' || !b[key]) throw new UserError(`Missing "${key}".`);
     return b[key];
   };
-  const research = teamResearch(host, sync);
   routes.set('/team/view', async () => ({
     ...(await teamView(sync, memory)),
     runs: research.runs().slice(0, 20),
@@ -253,7 +361,6 @@ export async function teamPlugin(host: TeamHost) {
     dismiss(memory, text(b, 'uid'));
     return { ok: true };
   });
-  cloudRoutes(host, sync);
   routes.set('/team/progress', progressRoute(sync));
   return sync;
 }

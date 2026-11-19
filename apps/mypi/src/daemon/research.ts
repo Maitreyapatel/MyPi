@@ -258,6 +258,7 @@ export function researchPlugin(d: DaemonContext) {
   };
   routes.set('/research/start', async (b) => {
     const { repo, path, text } = await findSpec(str(b, 'cwd'), optStr(b, 'name'));
+    memory.workIn(repo);
     return startTask({
       repo,
       path,

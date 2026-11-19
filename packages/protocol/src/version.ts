@@ -1,5 +1,8 @@
-/** The sync API version this code speaks. */
-export const TEAM_API = 2;
+/**
+ * The sync API version this code speaks. 3 (0.20): project keys other than git addresses, your
+ * own `me:` project (notes about you, kept-private notes, session summaries) and team handbooks.
+ */
+export const TEAM_API = 3;
 /** The oldest API a server built from this code still answers (0.13 clients speak 1). */
 export const TEAM_API_OLDEST = 1;
 /** Request headers a client sends with every call. */

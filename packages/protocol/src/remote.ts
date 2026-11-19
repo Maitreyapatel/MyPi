@@ -29,6 +29,7 @@ export const REMOTE_LIMITS = {
  */
 export const STANDING_POLICIES = [
   'cloudSyncAll',
+  'cloudSyncMe',
   'teamShareRuns',
   'teamPublishDelay',
   'learnClaudeCode',

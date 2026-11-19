@@ -80,8 +80,17 @@ describe('your private workspace', () => {
     expect(alice.sync.projects()).toEqual([]);
     await work(alice);
     expect(alice.sync.projects()).toMatchObject([{ name: 'api', personal: true }]);
-    // Project notes go; a note that looks personal and notes about you stay here.
-    expect(texts(server.records())).toEqual(['The API listens on port 8080']);
+    // 0.20: every project note goes, even one that looks personal: only you see this workspace.
+    const own = alice.sync.projects()[0]!.id;
+    expect(texts(server.records().filter((r) => r.project === own))).toEqual([
+      'I like tabs over spaces here',
+      'The API listens on port 8080',
+    ]);
+    // Notes about you go to your own `me:` project there, never into the repository's.
+    await alice.sync.sync();
+    const about = server.records().find((r) => r.data.text === 'Prefers short answers');
+    expect(about?.data.scope).toBe('');
+    expect(about?.project).toBe(alice.sync.allProjects().find((p) => p.remote === 'me:')?.id);
     expect(alice.emitted.find((e) => e.type === 'notify')?.message).toContain(
       'now syncs to your private workspace',
     );
@@ -143,7 +152,7 @@ describe('your private workspace', () => {
     expect(texts(server.records())).toEqual(['The API listens on port 8080']);
   });
 
-  it('with cloud-sync off, only repositories you turn on sync; no remote, no sync', async (ctx) => {
+  it('with cloud-sync off, only projects you turn on sync, a folder without a remote too', async (ctx) => {
     if (!server.privateWorkspaces) return ctx.skip();
     alice.memory.updateSettings({ cloudSyncAll: false } as never);
     add(alice, 'The API listens on port 8080');
@@ -153,9 +162,11 @@ describe('your private workspace', () => {
     expect(server.records()).toEqual([]);
     await alice.route('/cloud/on', { cwd: repo });
     expect(texts(server.records())).toHaveLength(1);
-    // A folder with no git remote has nothing to be matched by: it stays on this computer.
+    // 0.20: a repository with no git remote is matched by its first commit.
     const loose = await gitRepo(join(dir.path, 'loose'), { 'a.txt': 'a' });
-    await expect(alice.route('/cloud/on', { cwd: loose })).rejects.toThrow('git remote');
+    const on = await alice.route<{ added: string[] }>('/cloud/on', { cwd: loose });
+    expect(on.added).toEqual(['loose']);
+    expect(alice.sync.projects().find((p) => p.name === 'loose')?.remote).toMatch(/^gitroot:/);
   });
 });
 
@@ -208,8 +219,12 @@ describe('from your private workspace to a team', () => {
     await server.joinTeam(team.id, alice.id);
     await alice.sync.sync();
     expect(alice.sync.projects()).toMatchObject([{ personal: false }]);
-    // Her earlier note did not go to the team by itself, and the private copy is gone.
-    expect(server.records()).toEqual([]);
-    expect(alice.memory.items.get(note.id)).toMatchObject({ share: 'local' });
+    // Her earlier note did not go to the team by itself, and the private copy is gone. It is kept
+    // to her own computers instead (0.20), in her `me:` project.
+    const shared = alice.sync.projects()[0]!.id;
+    expect(server.records().filter((r) => r.project === shared)).toEqual([]);
+    expect(texts(server.records())).toEqual(['The staging database is on port 5433']);
+    expect(server.records().find((r) => !r.deleted)?.uid).toBe(`${note.uid}.me`);
+    expect(alice.memory.items.get(note.id)).toMatchObject({ share: 'private', privateTo: 'me' });
   });
 });

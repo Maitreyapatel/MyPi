@@ -13,9 +13,18 @@ import { serverUrl, TeamApi } from './api.js';
 import { loginWithBrowser, loginWithCode, type AfterSignIn, type SignedIn } from './auth.js';
 import type { Cli } from './cli.js';
 import { readLink } from './credentials.js';
+import {
+  everywhere,
+  pendingLinks,
+  type Everywhere,
+  type LinkQuestion,
+  type SyncScreen,
+} from './everywhere.js';
+import { shareCheck } from './guard.js';
+import { meOn, meRow } from './me.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
-import { adopt, forget, hasPrivate, setOff, switchedOff } from './workspaces.js';
+import { adopt, cantJoin, forget, hasPrivate, setOff, switchedOff } from './workspaces.js';
 
 type Body = Record<string, unknown>;
 /** One line saying a newer MyPi is out, and how to get it. */
@@ -47,28 +56,70 @@ export interface CloudStatus {
     personal: boolean;
     workspace: string | null;
   }[];
-  /** The repository you are in, when the call names a folder. */
+  /** The project you are in, when the call names a folder. */
   here?: {
     name: string;
     remote: string | null;
     synced: string | null;
     personal: boolean;
     off: boolean;
+    /** Why it does not sync (null: it does, or it will). */
+    why?: string | null;
   };
+  /** Notes about you and session summaries reach your other computers (0.20). */
+  me?: { on: boolean; available: boolean };
+  /** Projects with notes that do not sync, and why. */
+  cantSync?: { id: string; name: string; why: string }[];
+  /** Folders here that may be projects from your other computer. */
+  links?: LinkQuestion[];
+  /** The one-time "what now syncs" notice, until it has been shown. */
+  notice?: string | null;
+  /** When this computer last synced (null: not yet). */
+  synced?: number | null;
+  screen?: SyncScreen;
 }
-/** What goes to a server, and what never does. One wording, used wherever a person is asked. */
-export const WHAT_SYNCS = [
-  'What is sent: repository names and addresses, project notes, research results, and the progress of running research.',
-  'A research report can quote small pieces of code.',
-  'Never stored on the server: notes about you, your conversations and your source files.',
-  'Remote use (`mypi remote on`, off until you turn it on) shows them to browsers you pair, passing through.',
-];
+/**
+ * What syncs, and what stays: one wording, shown when you sign in and kept in `mypi cloud`.
+ * `screen` gives the counts; without it the lines say what in general.
+ */
+export function syncScreen(screen: SyncScreen | null, command = 'mypi'): string[] {
+  const n = (count: number, one: string, many = `${one}s`) =>
+    `${count.toLocaleString('en')} ${count === 1 ? one : many}`;
+  if (screen && !screen.private)
+    return [
+      `${screen.name ?? 'This server'} is your organisation's. Projects you share with a team go there.`,
+      'Notes about you, session summaries, conversations and code stay on this computer.',
+    ];
+  const where = screen?.name
+    ? `your private workspace on ${screen.name}`
+    : 'your private workspace';
+  return [
+    `Your notes sync to ${where}. Only you see it; the people who run the server can read it.`,
+    `  ✓ project notes      ${screen ? `${n(screen.projects, 'project')} · ${n(screen.notes, 'note')}` : 'every project you work in'}`,
+    ...(screen && !screen.me
+      ? []
+      : [
+          `  ✓ notes about you    ${screen ? n(screen.aboutYou, 'note') : 'your preferences'}`,
+          `  ✓ session summaries  ${screen ? n(screen.summaries, 'summary', 'summaries') : 'what each session did'}`,
+        ]),
+    `  ✓ research results   ${screen ? n(screen.runs, 'run') : 'summaries and reports'}`,
+    '  · stays here         conversations, code, notes with a secret',
+    `Change any of these: ${command} cloud, or Settings in the dashboard.`,
+  ];
+}
+/** The general wording, for places that show it before anyone signs in. */
+export const WHAT_SYNCS = syncScreen(null);
 const workspaceName = (sync: TeamSync, id: string | null) =>
   sync.workspaces.find((w) => w.id === id)?.name ?? 'a team';
 
-/** Routes on the background service for `mypi cloud`, and adding repositories as you use them. */
-export function cloudRoutes(host: TeamHost, sync: TeamSync) {
+/** Routes on the background service for `mypi cloud`, and adding projects as you use them. */
+export function cloudRoutes(
+  host: TeamHost,
+  sync: TeamSync,
+  backfill: (project: string) => Promise<number> = async () => 0,
+): Everywhere {
   const { memory, routes } = host;
+  const every = everywhere(host, sync, backfill);
   const syncAll = () => (memory.settings() as { cloudSyncAll?: boolean }).cloudSyncAll !== false;
   const folder = (b: Body) => {
     if (typeof b.cwd !== 'string' || !b.cwd) throw new UserError('Missing "cwd".');
@@ -92,6 +143,7 @@ export function cloudRoutes(host: TeamHost, sync: TeamSync) {
       synced: row ? String(row.id) : null,
       personal: !!row?.personal,
       off: switchedOff(sync).includes(identity.id),
+      why: row ? null : cantJoin(sync, identity),
     };
   };
   routes.set(
@@ -113,24 +165,48 @@ export function cloudRoutes(host: TeamHost, sync: TeamSync) {
         personal,
         workspace,
       })),
+      me: { on: meOn(sync), available: sync.features.has('me') && hasPrivate(sync) },
+      cantSync: sync.link ? every.cantSync() : [],
+      links: sync.link ? pendingLinksOf(host) : [],
+      notice: every.notice(b.mark === true),
+      synced: sync.lastSynced || null,
+      ...(b.screen ? { screen: every.screen() } : {}),
       ...(typeof b.cwd === 'string' && b.cwd ? { here: here(b) } : {}),
     }),
   );
-  /** Sync this repository (or every repository MyPi knows) to your private workspace. */
+  /** Notes about you and summaries to your other computers, or not (this computer only). */
+  routes.set('/cloud/me', async (b) => {
+    memory.updateSettings({ cloudSyncMe: b.on !== false } as never);
+    await sync.sync().catch(() => {});
+    return { on: meOn(sync) };
+  });
+  /** Answer a folder's question: it is (or is not) a project from your other computer. */
+  routes.set('/cloud/link', (b) => {
+    if (typeof b.cwd !== 'string' || !b.cwd) throw new UserError('Missing "cwd".');
+    const result = every.link(
+      b.cwd,
+      b.answer !== 'no',
+      typeof b.name === 'string' && b.name ? b.name : undefined,
+    );
+    if (!result.linked) every.join(memory.project(b.cwd));
+    return result;
+  });
+  routes.set('/cloud/screen', () => every.screen());
+  /** Sync this project (or every project MyPi has notes for) to your private workspace. */
   routes.set('/cloud/on', async (b) => {
     signedIn();
     const wanted = b.all
-      ? knownRepositories(memory).filter((p) => !sync.teamOf(p.id))
+      ? knownProjects(memory).filter((p) => !sync.teamOf(p.id))
       : [folder(b)].filter((p) => !sync.teamOf(p.id));
-    if (!b.all && !folder(b).remote)
-      throw new UserError(
-        'Repositories are matched by their git remote, and this folder has none.',
-        'Add one with `git remote add origin URL` first.',
-      );
     const added: string[] = [];
     for (const identity of wanted) {
-      if (!identity.remote) continue;
-      const info = await adopt(sync, { ...identity, remote: identity.remote });
+      setOff(sync, identity.id, false);
+      const why = cantJoin(sync, identity);
+      if (why && why !== 'no notes yet') {
+        if (!b.all) throw new UserError(`${identity.name} can't sync: ${why}.`);
+        continue;
+      }
+      const info = await adopt(sync, identity);
       added.push(info.name);
     }
     host.emit('team.changed', {});
@@ -156,45 +232,26 @@ export function cloudRoutes(host: TeamHost, sync: TeamSync) {
     await sync.sync().catch(() => {});
     return team;
   });
-  // A repository you work in joins your private workspace the first time you use it there.
-  const adopting = new Set<string>();
-  const seen = (cwd: unknown) => {
-    if (typeof cwd !== 'string' || sync.state !== 'ok' || !hasPrivate(sync) || !syncAll()) return;
-    const identity = memory.project(cwd);
-    if (!identity.remote || sync.teamOf(identity.id) || switchedOff(sync).includes(identity.id))
-      return;
-    if (adopting.has(identity.id)) return;
-    adopting.add(identity.id);
-    void adopt(sync, { ...identity, remote: identity.remote })
-      .then((info) => {
-        host.emit('notify', {
-          message: `${info.name} now syncs to your private workspace on ${sync.link?.team ?? 'the server'}. To stop: mypi cloud off`,
-        });
-        host.emit('team.changed', {});
-      })
-      .catch((error: unknown) =>
-        host.log(`cloud: could not add ${identity.name}: ${String(error)}`),
-      )
-      .finally(() => adopting.delete(identity.id));
-  };
-  const start = routes.get('/session/start');
-  if (start)
-    routes.set('/session/start', async (b) => {
-      const reply = await start(b);
-      seen(b.cwd);
-      return reply;
-    });
+  return every;
 }
-/** Every project MyPi has notes for that lives in a repository with a remote. */
-function knownRepositories(memory: Memory) {
+const pendingLinksOf = (host: TeamHost) => pendingLinks(host.memory);
+/** Every project MyPi has notes for (any kind of folder; temporary ones are left out later). */
+function knownProjects(memory: Memory) {
   return (
     memory.db
       .prepare(
-        `SELECT id, name, remote FROM projects WHERE remote IS NOT NULL AND merged_into IS NULL
+        `SELECT id, name, root, remote, key FROM projects WHERE merged_into IS NULL
+         AND id NOT LIKE 'handbook:%'
          AND EXISTS (SELECT 1 FROM items i WHERE i.project = projects.id AND i.kind = 'project')`,
       )
-      .all() as { id: string; name: string; remote: string }[]
-  ).map((p) => ({ id: String(p.id), name: String(p.name), remote: String(p.remote) }));
+      .all() as Record<string, unknown>[]
+  ).map((p) => ({
+    id: String(p.id),
+    name: String(p.name),
+    root: (p.root as string | null) ?? null,
+    remote: (p.remote as string | null) ?? null,
+    key: (p.key as string | null) ?? null,
+  }));
 }
 
 /** The server to sign in to: the one named, else the one already linked, else MyPi Cloud. */
@@ -232,9 +289,34 @@ export async function signInTo(
   );
   return { ...result, info };
 }
-/** `mypi cloud`, `mypi cloud on [--all]`, `mypi cloud off`. */
+/** `mypi cloud`, `cloud on [--all]`, `cloud off`, `cloud me on|off`, `cloud link [NAME] [--not]`. */
 export async function cloudCli(sub: string, cli: Cli) {
   const cwd = process.cwd();
+  if (sub === 'me') {
+    const choice = cli.flags.positionals[0];
+    if (choice !== 'on' && choice !== 'off')
+      throw new UserError(`Usage: ${cli.command} cloud me on|off`);
+    const result = await cli.call<{ on: boolean }>('/cloud/me', { on: choice === 'on' }, 60_000);
+    return cli.out(
+      result.on
+        ? 'Notes about you and session summaries sync to your other computers.'
+        : 'Notes about you and session summaries stay on this computer. What is on the server already stays there until you forget those notes.',
+    );
+  }
+  if (sub === 'link') {
+    const name = cli.flags.positionals.join(' ') || undefined;
+    const no = cli.flags.values.has('not');
+    const result = await cli.call<{ name: string; linked: boolean }>('/cloud/link', {
+      cwd,
+      answer: no ? 'no' : 'yes',
+      ...(name ? { name } : {}),
+    });
+    return cli.out(
+      result.linked
+        ? `This folder is ${result.name} now: its notes are the same as on your other computer.`
+        : `Kept apart from ${result.name}. This folder syncs as its own project.`,
+    );
+  }
   if (sub === 'on') {
     const all = cli.flags.values.has('all');
     const result = await cli.call<{ added: string[] }>('/cloud/on', { cwd, all }, 120_000);
@@ -242,8 +324,8 @@ export async function cloudCli(sub: string, cli: Cli) {
       result.added.length
         ? `Now syncing to your private workspace: ${result.added.join(', ')}.`
         : all
-          ? 'Every repository MyPi knows already syncs.'
-          : 'This repository already syncs.',
+          ? 'Every project MyPi has notes for already syncs.'
+          : 'This project already syncs.',
     );
   }
   if (sub === 'off') {
@@ -252,8 +334,9 @@ export async function cloudCli(sub: string, cli: Cli) {
       `${result.name} no longer syncs${result.deleted ? '; its copy on the server is deleted' : ''}. Your notes stay on this computer.`,
     );
   }
-  if (sub !== 'status') throw new UserError(`Usage: ${cli.command} cloud [on|off] [--all]`);
-  const status = await cli.call<CloudStatus>('/cloud/status', { cwd });
+  if (sub !== 'status')
+    throw new UserError(`Usage: ${cli.command} cloud [on|off|me on|me off|link] [--all]`);
+  const status = await cli.call<CloudStatus>('/cloud/status', { cwd, mark: true });
   return cli.emit(cli.flags, status, () => {
     if (!status.server)
       return [
@@ -277,19 +360,45 @@ export async function cloudCli(sub: string, cli: Cli) {
     if (status.newer) lines.push(upgradeNotice(status.newer, cli.command));
     if (status.state !== 'ok')
       lines.push(`Sync: ${status.state}${status.error ? ` (${status.error})` : ''}`);
+    if (status.notice) lines.push(status.notice);
     if (status.private)
       lines.push(
         status.all
-          ? 'Every repository you work in syncs to your private workspace.'
-          : `Only repositories you turn on sync (\`${cli.command} cloud on\`).`,
+          ? 'Every project you work in syncs to your private workspace.'
+          : `Only projects you turn on sync (\`${cli.command} cloud on\`).`,
+      );
+    if (status.me?.available)
+      lines.push(
+        status.me.on
+          ? 'Notes about you and session summaries sync to your other computers.'
+          : `Notes about you and session summaries stay on this computer (\`${cli.command} cloud me on\`).`,
       );
     const where = (p: CloudStatus['projects'][number]) =>
       p.personal
         ? 'private'
         : (status.workspaces.find((w) => w.id === p.workspace)?.name ?? 'team');
+    const shown = (key: string) =>
+      key.startsWith('gitroot:')
+        ? 'git, no remote'
+        : key.startsWith('folder:')
+          ? 'folder'
+          : key === 'home:'
+            ? 'home folder'
+            : key === 'legacy:unknown'
+              ? 'from an earlier MyPi'
+              : key;
     for (const p of status.projects)
-      lines.push(`  ${p.name.padEnd(24)} ${where(p).padEnd(16)} ${p.remote}`);
-    if (!status.projects.length) lines.push('  No repositories sync yet.');
+      lines.push(`  ${p.name.padEnd(24)} ${where(p).padEnd(16)} ${shown(p.remote)}`);
+    if (!status.projects.length) lines.push('  No projects sync yet.');
+    for (const q of status.links ?? [])
+      lines.push(
+        `Is ${q.folder} the same as ${q.name} from your other computer? There: \`${cli.command} cloud link\` (yes) or \`${cli.command} cloud link --not\`.`,
+      );
+    const cant = status.cantSync ?? [];
+    if (cant.length) {
+      lines.push(`Not syncing (${cant.length}):`);
+      for (const p of cant.slice(0, 12)) lines.push(`  ${p.name.padEnd(24)} ${p.why}`);
+    }
     const here = status.here;
     if (here)
       lines.push(
@@ -297,16 +406,70 @@ export async function cloudCli(sub: string, cli: Cli) {
           ? `Here: ${here.name} syncs (${here.personal ? 'private to you' : 'shared with a team'}).`
           : here.off
             ? `Here: ${here.name} is switched off. Turn it on with \`${cli.command} cloud on\`.`
-            : here.remote
-              ? `Here: ${here.name} does not sync yet.`
-              : `Here: ${here.name} has no git remote, so it stays on this computer.`,
+            : here.why
+              ? `Here: ${here.name} does not sync: ${here.why}.`
+              : `Here: ${here.name} joins the next time you work here.`,
       );
     return lines;
   });
 }
-/** What `team share --team` does to a repository that is already in your private workspace. */
+/**
+ * What `team share --team` does to a project that is already in your private workspace. Notes
+ * that look personal leave it first (kept to your own computers), and the server moves it only
+ * when nothing changed since: another computer's note gets the same check before it goes.
+ */
 export async function moveToTeam(sync: TeamSync, project: string, team: string) {
-  const info = await sync.api!.post<TeamProjectInfo>(`projects/${project}/move`, { team });
-  sync.addProject(info);
-  return info;
+  const row = sync.db.prepare('SELECT * FROM team_projects WHERE id = ?').get(project) as
+    | Record<string, unknown>
+    | undefined;
+  for (let attempt = 0; ; attempt++) {
+    await sync.pull().catch(() => {});
+    if (row && sync.features.has('me')) {
+      const notes = sync.items
+        .list({ project: String(row.project), kind: 'project', limit: 10_000 })
+        .filter((n) => !n.author && n.privateTo !== 'me');
+      for (const note of notes) {
+        const decision = shareCheck(
+          { ...note, share: note.share === 'private' ? 'private' : 'pending' },
+          'team',
+          sync.names(),
+        );
+        if (!decision.keep) continue;
+        sync.db.prepare("UPDATE items SET private_to = 'me' WHERE id = ?").run(note.id);
+        await sync
+          .send({
+            kind: 'note',
+            uid: String(note.uid),
+            project,
+            deleted: true,
+            patch: { kept: true },
+          })
+          .catch(() => {});
+      }
+    }
+    const seen = Number(
+      (
+        sync.db
+          .prepare(
+            `SELECT max(coalesce((SELECT cursor FROM team_projects WHERE id = ?), 0),
+               coalesce((SELECT max(seq) FROM team_records WHERE team = ?), 0)) AS n`,
+          )
+          .get(project, project) as { n: number }
+      ).n,
+    );
+    try {
+      const info = await sync.api!.post<TeamProjectInfo>(`projects/${project}/move`, {
+        team,
+        ...(sync.features.has('keys') ? { seen } : {}),
+      });
+      sync.addProject(info);
+      await sync.sync().catch(() => {});
+      return info;
+    } catch (error) {
+      const again =
+        attempt < 3 && error instanceof Error && /changed on another computer/.test(error.message);
+      if (!again) throw error;
+    }
+  }
 }
+export { meRow };

@@ -35,6 +35,11 @@ export interface MemoryItem {
   held?: boolean;
   hidden?: boolean;
   votes?: number;
+  /**
+   * 'me': kept to your own computers, never sent to a team (0.20). With share 'private' and no
+   * value, the note stays on this computer only.
+   */
+  privateTo?: 'me' | null;
   /** Flagged for a look (v0.13): it may conflict with a newer note, or has gone unused. */
   review?: ReviewFlag | null;
 }
@@ -146,7 +151,15 @@ export interface RecallRequest {
 /** Why one recalled line came (v0.13). */
 export interface RecallWhy {
   ref: string;
-  via: 'about you' | 'pinned' | 'standing' | 'brief' | 'match' | 'last session' | 'earlier session';
+  via:
+    | 'about you'
+    | 'pinned'
+    | 'standing'
+    | 'brief'
+    | 'handbook'
+    | 'match'
+    | 'last session'
+    | 'earlier session';
   /** Words of the message found in it, of how many. */
   matched?: number;
   terms?: number;

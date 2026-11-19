@@ -23,6 +23,7 @@ export function testEnv(root: string, extra: Record<string, string> = {}): Env {
     // Nor the person's Keychain or keyring, nor their desktop (alerts would pop up on a Mac).
     MYPI_TEAM_KEYRING: 'off',
     MYPI_DESKTOP_ALERTS: 'off',
+    MYPI_SYNC_TEMP: '1',
     ...extra,
   };
 }

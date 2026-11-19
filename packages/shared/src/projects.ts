@@ -16,9 +16,22 @@ export interface ProjectRow {
   /** A team project is never merged away. */
   team?: boolean;
 }
-/** git remote > git folder > plain folder > imported. */
+/**
+ * How specific a project's identity is, so a folder's older project merges into its newer one:
+ * git remote > first commit > git folder > home or a synced folder > plain folder > imported.
+ */
 export const projectRank = (id: string) =>
-  id.startsWith('git:') ? 3 : id.startsWith('gitdir:') ? 2 : id.startsWith('path:') ? 1 : 0;
+  id.startsWith('git:')
+    ? 5
+    : id.startsWith('root:')
+      ? 4
+      : id.startsWith('gitdir:')
+        ? 3
+        : id.startsWith('home:') || id.startsWith('folder:')
+          ? 2
+          : id.startsWith('path:')
+            ? 1
+            : 0;
 export const pairKey = (a: string, b: string) => [a, b].sort().join('|');
 const parts = (row: ProjectRow) => (row.root ?? '').split(sep).filter(Boolean);
 /** A rename, "Home folder", "From an earlier version", or the folder or repository name. */

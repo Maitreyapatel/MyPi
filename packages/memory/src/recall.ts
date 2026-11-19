@@ -20,6 +20,7 @@ import {
   retrieveEpisode,
   retrieveItems,
   retrievalParams,
+  handbookFor,
 } from './search.js';
 import { queryTerms } from './terms.js';
 
@@ -74,7 +75,11 @@ export async function recall(
     why.push({ ref: `m:${item.id}`, ...reason, ageDays: age(item.updated) });
     lines.push({
       ref: `m:${item.id}`,
-      label: item.author ? `${item.type} · ${item.authorName ?? 'teammate'}` : item.type,
+      label: [
+        item.type,
+        ...(item.project?.startsWith('handbook:') ? ['team handbook'] : []),
+        ...(item.author ? [item.authorName ?? 'teammate'] : []),
+      ].join(' · '),
       text: line(item),
     });
   };
@@ -113,6 +118,24 @@ export async function recall(
       add(item, {
         via: !relevant ? 'brief' : item.status === 'pinned' ? 'pinned' : 'standing',
       });
+    // The team's handbook, after the project's own notes: pinned and standing ones only.
+    const handbook = handbookFor(db, identity.id);
+    if (handbook) {
+      const team = items
+        .list({ project: handbook, kind: 'project', limit: 100, recall: true })
+        .filter((item) => !used.has(item.id))
+        .sort(
+          (a, b) =>
+            Number(b.status === 'pinned') - Number(a.status === 'pinned') ||
+            (b.votes ?? 0) - (a.votes ?? 0) ||
+            b.updated - a.updated,
+        );
+      const picks = [
+        ...team.filter((i) => i.status === 'pinned'),
+        ...team.filter((i) => i.status !== 'pinned' && STANDING.includes(i.type)),
+      ].slice(0, 3);
+      for (const item of fitTokens(picks, line, 150)) add(item, { via: 'handbook' });
+    }
     const last =
       latest &&
       !excludeEpisodes.has(latest.id) &&

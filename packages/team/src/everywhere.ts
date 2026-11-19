@@ -1,0 +1,272 @@
+// Sign in once, and everything you work on reaches your other computers (0.20): projects join
+// your private workspace on their own, whichever agent works in them; a plain folder asks once
+// before it links to one from your other computer; a folder that gets a git remote keeps its notes.
+import { realpathSync } from 'node:fs';
+import { basename } from 'node:path';
+import {
+  getMeta,
+  isTemporary,
+  mergeProjects,
+  setMeta,
+  type Memory,
+  type ProjectIdentity,
+  type Row,
+} from '@mypi/memory';
+import {
+  errorMessage,
+  keyKind,
+  localProjectId,
+  UserError,
+  type TeamProjectInfo,
+} from '@mypi/shared';
+import { meOn } from './me.js';
+import type { TeamHost } from './routes.js';
+import type { TeamSync } from './sync.js';
+import { adopt, cantJoin, hasPrivate, type Joinable } from './workspaces.js';
+
+/** A folder here that may be a project from your other computer, waiting for your answer. */
+export interface LinkQuestion {
+  folder: string;
+  project: string;
+  name: string;
+}
+const PENDING = 'cloud.link.pending';
+const DECLINED = 'cloud.link.no';
+/** The version whose "what now syncs" notice was shown (once, after the upgrade). */
+const TOLD = 'cloud.told';
+export const pendingLinks = (memory: Memory) => getMeta<LinkQuestion[]>(memory.db, PENDING) ?? [];
+const real = (path: string) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+const syncAll = (memory: Memory) =>
+  (memory.settings() as { cloudSyncAll?: boolean }).cloudSyncAll !== false;
+
+export interface Everywhere {
+  join: (project: Joinable) => void;
+  /** Answer the question for a folder (or link it by hand to the project named). */
+  link: (folder: string, yes: boolean, name?: string) => { name: string; linked: boolean };
+  /** Projects with notes that do not sync, and why. */
+  cantSync: () => { id: string; name: string; why: string }[];
+  /** What the sign-in screen counts. */
+  screen: () => SyncScreen;
+  /** The one-time notice after the upgrade to 0.20 (null: shown already, or nothing to say). */
+  notice: (mark?: boolean) => string | null;
+}
+export interface SyncScreen {
+  server: string | null;
+  name: string | null;
+  private: boolean;
+  me: boolean;
+  projects: number;
+  notes: number;
+  aboutYou: number;
+  summaries: number;
+  runs: number;
+}
+
+/** Hook joining, linking and key changes into the memory and the sync loop. */
+export function everywhere(
+  host: TeamHost,
+  sync: TeamSync,
+  backfill: (project: string) => Promise<number>,
+): Everywhere {
+  const { memory } = host;
+  const db = memory.db;
+  const adopting = new Set<string>();
+  const row = (id: string) =>
+    db
+      .prepare(
+        'SELECT id, name, root, remote, key FROM projects WHERE id = ? AND merged_into IS NULL',
+      )
+      .get(id) as Row | undefined;
+  const asJoinable = (r: Row): Joinable => ({
+    id: String(r.id),
+    name: String(r.name),
+    root: (r.root as string | null) ?? null,
+    remote: (r.remote as string | null) ?? null,
+    key: (r.key as string | null) ?? null,
+  });
+
+  /** A plain folder with the name of a folder from your other computer: ask before linking. */
+  const ask = (identity: Joinable): boolean => {
+    if (!identity.id.startsWith('path:') || !identity.root || !sync.features.has('keys'))
+      return false;
+    const pending = pendingLinks(memory);
+    if (pending.some((q) => q.folder === identity.root)) return true;
+    const declined = getMeta<string[]>(db, DECLINED) ?? [];
+    const candidates = db
+      .prepare(
+        `SELECT p.id, p.name FROM projects p JOIN team_projects t ON t.project = p.id
+         WHERE t.personal = 1 AND p.root IS NULL AND p.id LIKE 'folder:%' AND p.merged_into IS NULL
+           AND lower(p.name) = lower(?)`,
+      )
+      .all(basename(identity.root)) as Row[];
+    const match = candidates.find((c) => !declined.includes(`${identity.root}|${String(c.id)}`));
+    if (!match) return false;
+    const question = { folder: identity.root, project: String(match.id), name: String(match.name) };
+    setMeta(db, PENDING, [...pending, question]);
+    host.emit('notify', {
+      message: `Is ${identity.root} the same as ${question.name} from your other computer? In that folder: mypi cloud link (yes) or mypi cloud link --not.`,
+    });
+    host.emit('team.changed', {});
+    return true;
+  };
+
+  const join = (project: Joinable) => {
+    if (sync.state !== 'ok' || !syncAll(memory) || sync.teamOf(project.id)) return;
+    if (adopting.has(project.id) || ask(project) || cantJoin(sync, project)) return;
+    adopting.add(project.id);
+    void adopt(sync, project)
+      .then(async (info: TeamProjectInfo) => {
+        host.emit('notify', {
+          message: `${info.name} now syncs to your private workspace on ${sync.link?.team ?? 'the server'}. To stop: mypi cloud off`,
+        });
+        host.emit('team.changed', {});
+        await backfill(localProjectId(info.remote)).catch(() => 0);
+      })
+      .catch((error: unknown) =>
+        host.log(`cloud: could not add ${project.name}: ${errorMessage(error)}`),
+      )
+      .finally(() => adopting.delete(project.id));
+  };
+
+  memory.onWork = (identity: ProjectIdentity) => join(identity as Joinable);
+  sync.onUnjoined = (id: string) => {
+    const found = row(id);
+    if (found) join(asJoinable(found));
+  };
+  // A folder whose project syncs privately got a git remote: its key on the server changes first.
+  memory.onIdentityChange = (from: string, identity: ProjectIdentity) => {
+    const team = sync.teamOf(from);
+    if (!team?.personal || !sync.api || !sync.features.has('keys')) return;
+    if (!identity.key || keyKind(identity.key) !== 'address') return;
+    void sync.api
+      .post<TeamProjectInfo>(`projects/${String(team.id)}/key`, { key: identity.key })
+      .then((info) => {
+        sync.addProject(info);
+        host.emit('team.changed', {});
+      })
+      .catch((error: unknown) =>
+        host.log(`cloud: ${identity.name} keeps its earlier key: ${errorMessage(error)}`),
+      );
+  };
+
+  const link = (folder: string, yes: boolean, name?: string) => {
+    const root = real(folder);
+    const pending = pendingLinks(memory);
+    let question = pending.find((q) => q.folder === root);
+    if (!question && name) {
+      const found = db
+        .prepare(
+          `SELECT p.id, p.name FROM projects p JOIN team_projects t ON t.project = p.id
+           WHERE lower(p.name) = lower(?) AND p.merged_into IS NULL AND (p.id LIKE 'folder:%' OR p.id LIKE 'root:%')`,
+        )
+        .get(name) as Row | undefined;
+      if (found) question = { folder: root, project: String(found.id), name: String(found.name) };
+    }
+    if (!question)
+      throw new UserError(
+        name
+          ? `No project named ${name} syncs from your other computers.`
+          : 'Nothing to link here.',
+        'See what syncs with `mypi cloud`.',
+      );
+    setMeta(
+      db,
+      PENDING,
+      pending.filter((q) => q.folder !== root),
+    );
+    if (!yes) {
+      setMeta(db, DECLINED, [
+        ...(getMeta<string[]>(db, DECLINED) ?? []),
+        `${root}|${question.project}`,
+      ]);
+      host.emit('team.changed', {});
+      return { name: question.name, linked: false };
+    }
+    db.prepare('UPDATE projects SET root = ? WHERE id = ?').run(root, question.project);
+    const here = db
+      .prepare(
+        "SELECT id FROM projects WHERE root = ? AND id LIKE 'path:%' AND merged_into IS NULL",
+      )
+      .get(root) as Row | undefined;
+    if (here) mergeProjects(db, String(here.id), question.project, 'linked to your other computer');
+    host.emit('memory.changed', { op: 'link' });
+    host.emit('team.changed', {});
+    return { name: question.name, linked: true };
+  };
+
+  const withNotes = () =>
+    db
+      .prepare(
+        `SELECT p.id, p.name, p.root, p.remote, p.key FROM projects p WHERE p.merged_into IS NULL
+           AND p.id NOT LIKE 'handbook:%'
+           AND EXISTS (SELECT 1 FROM items i WHERE i.project = p.id AND i.kind = 'project'
+             AND i.status IN ('active','pinned'))`,
+      )
+      .all() as Row[];
+  const cantSync = () => {
+    const links = new Set(pendingLinks(memory).map((q) => q.folder));
+    return withNotes()
+      .filter((r) => !sync.teamOf(String(r.id)))
+      .map((r) => {
+        const p = asJoinable(r);
+        const why = links.has(p.root ?? '')
+          ? 'waiting for your answer (mypi cloud link)'
+          : (cantJoin(sync, p) ?? 'joins the next time you work there');
+        return { id: p.id, name: p.name, why };
+      })
+      .filter((p) => p.why !== 'a temporary folder');
+  };
+  const count = (sql: string) => Number((db.prepare(sql).get() as Row).n);
+  const screen = (): SyncScreen => {
+    const projects = withNotes().filter(
+      (r) => sync.teamOf(String(r.id)) || !cantJoin(sync, asJoinable(r)),
+    );
+    const ids = JSON.stringify(projects.map((r) => String(r.id)));
+    return {
+      server: sync.link?.server ?? null,
+      name: sync.link?.team ?? null,
+      private: hasPrivate(sync),
+      me: meOn(sync) || (sync.features.has('me') && hasPrivate(sync)),
+      projects: projects.length,
+      notes: Number(
+        (
+          db
+            .prepare(
+              `SELECT count(*) AS n FROM items WHERE kind = 'project' AND status IN ('active','pinned')
+               AND project IN (SELECT value FROM json_each(?))`,
+            )
+            .get(ids) as Row
+        ).n,
+      ),
+      aboutYou: count(
+        "SELECT count(*) AS n FROM items WHERE kind = 'profile' AND status IN ('active','pinned')",
+      ),
+      summaries: count('SELECT count(*) AS n FROM episodes'),
+      runs: count("SELECT count(*) AS n FROM tasks WHERE state IN ('done','stopped','failed')"),
+    };
+  };
+  const notice = (mark = true) => {
+    if (sync.state !== 'ok' || !hasPrivate(sync) || !sync.features.has('me')) return null;
+    if (getMeta<string>(db, TOLD)) return null;
+    if (mark) setMeta(db, TOLD, '0.20');
+    return `MyPi now syncs every project with notes, your notes about you and your session summaries to your private workspace on ${sync.link?.team ?? 'the server'}. Only you see them there. To choose: mypi cloud`;
+  };
+  // Folders from before 0.20 get the identities that match on your other computers, once.
+  setTimeout(() => {
+    try {
+      const changed = memory.reidentify();
+      if (changed) host.log(`cloud: ${changed} folders got identities that match across computers`);
+    } catch (error) {
+      host.log(`cloud: could not check folders: ${errorMessage(error)}`);
+    }
+  }, 1000).unref?.();
+  return { join, link, cantSync, screen, notice };
+}
+/** Temporary folders never sync: re-exported for the status lines. */
+export { isTemporary };

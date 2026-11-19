@@ -464,6 +464,7 @@ export function sessionsPlugin(d: DaemonContext) {
   d.routes.set('/sessions/new', async (b) => {
     const cwd = inRoot(typeof b.cwd === 'string' ? b.cwd : '');
     if (!cwd) throw new UserError('That folder is not a project this memory knows.');
+    d.memory.workIn(cwd);
     checkText(plainText(String(b.text ?? '')).trim(), b.asText);
     if (typeof b.model === 'string' && b.model) {
       const models = await availableModels();

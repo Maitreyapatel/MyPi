@@ -41,7 +41,9 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'memory/curate': 'run', // asks the model to reorganise notes
   'memory/curate/undo': 'change',
   'memory/private': 'change',
+  'memory/here': 'change',
   'memory/share': 'change',
+  'memory/team-wide': 'change',
   'memory/ok': 'change',
   'memory/wrong': 'change',
   'research/list': 'read',
@@ -117,6 +119,12 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'team/direction': 'run',
   'team/experts': 'read',
   'team/digest': 'read',
+  'team/handbook': 'read',
+  'team/handbook/add': 'change',
+  'cloud/status': 'read',
+  'cloud/screen': 'read',
+  'cloud/link': 'change',
+  'cloud/me': 'never', // what leaves this computer is chosen here, as with cloud-sync-me
   'agents/status': 'read',
   'agents/connect': 'never', // changes Claude Code and Codex on this computer
   'sources/preview': 'never', // reads other agents' transcripts here

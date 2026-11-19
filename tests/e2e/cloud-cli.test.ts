@@ -44,8 +44,11 @@ describe('mypi login and mypi cloud', () => {
     expect(await mypi(alice, repo, 'cloud')).toContain('Not signed in. Everything stays');
     const out = await mypi(alice, repo, 'login', server.base);
     expect(out).toContain('Signed in to MyPi Cloud as Alice (alice@example.com).');
-    expect(out).toContain('Each repository you work in now syncs to your private workspace.');
-    expect(out).toContain('Never stored on the server');
+    // One screen says what syncs and what stays (0.20); nothing else to set up.
+    expect(out).toContain('Your notes sync to your private workspace on MyPi Cloud.');
+    expect(out).toContain('✓ notes about you');
+    expect(out).toContain('stays here         conversations, code, notes with a secret');
+    expect(out).toContain('New projects join the first time you work in them.');
     // Then what to do next, and where the dashboard is. This server lists no guides, so no link.
     expect(out).toContain('Next:\n  1. Work in a repository with `mypi`.');
     expect(out).toContain('  2. Invite a teammate: `mypi team create "My team"`');
@@ -56,23 +59,26 @@ describe('mypi login and mypi cloud', () => {
     expect(notes()).toEqual([]);
   }, 60_000);
 
-  it('turns a repository on, shows it, and moves it to a team', async () => {
+  it('a repository joins when you work in it, shows it, and moves it to a team', async () => {
+    // A note saved in the repository is work there: it joins by itself (0.20), no `cloud on`.
     await mypi(alice, repo, 'remember', '--project', 'The API listens on port 8080');
     await mypi(alice, repo, 'remember', '--global', 'Prefers short answers');
-    expect(await mypi(alice, repo, 'cloud', 'on')).toContain(
-      'Now syncing to your private workspace: api.',
-    );
-    expect(notes()).toEqual(['The API listens on port 8080']);
+    for (let i = 0; i < 100 && !notes().includes('The API listens on port 8080'); i++)
+      await new Promise((r) => setTimeout(r, 100));
+    expect(notes()).toContain('The API listens on port 8080');
+    expect(await mypi(alice, repo, 'cloud', 'on')).toContain('This project already syncs.');
     const status = await mypi(alice, repo, 'cloud');
     expect(status).toMatch(/api\s+private\s+github\.com\/acme\/api/);
     expect(status).toContain('Here: api syncs (private to you).');
     expect(await mypi(alice, repo, 'team', 'create', 'Acme')).toContain('Created the team Acme.');
     await mypi(alice, repo, 'team', 'share', '--team', 'acme', '--yes');
-    expect([...server.fake.projects.values()][0]).toMatchObject({ personal: false });
+    expect(
+      [...server.fake.projects.values()].find((p) => p.remote === 'github.com/acme/api'),
+    ).toMatchObject({ personal: false });
     expect(await mypi(alice, repo, 'cloud')).toMatch(/api\s+Acme\s+github/);
     // A shared repository is not deleted by `cloud off`: you leave the project instead.
     await expect(mypi(alice, repo, 'cloud', 'off')).rejects.toThrow('mypi team leave');
-    expect(notes()).toHaveLength(1);
+    expect(notes()).toContain('The API listens on port 8080');
   }, 120_000);
 
   it('signs out, and signs in again with a code when there is no browser', async () => {

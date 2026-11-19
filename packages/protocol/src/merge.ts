@@ -1,4 +1,5 @@
 import {
+  keyKind,
   LIMITS,
   patchProblem,
   RECORD_KINDS,
@@ -16,6 +17,10 @@ export interface MergeContext {
   now: number;
   /** A private workspace has no teammates, so nothing waits for an OK there. */
   personal?: boolean;
+  /** The project's key (its `remote`): `me:` holds summaries and notes with a scope (API 3). */
+  key?: string;
+  /** The workspace the project is in now, checked against PushOp.workspace. */
+  workspace?: string;
 }
 /** The record after an op. The server adds the sequence number and who wrote it. */
 export interface NextRecord {
@@ -29,7 +34,7 @@ export type Merge =
   | { ok: true; action: 'create' | 'restore' | 'update' | 'delete'; next: NextRecord }
   /** Nothing to do (deleting what is already gone). */
   | { ok: true; action: 'none' }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: string };
 
 /** What someone other than the author may change on a note. */
 const OTHERS = new Set(['status', 'supersededBy', 'held', 'conflict']);
@@ -43,20 +48,35 @@ const waitsForOk = (kind: RecordKind, patch: Record<string, unknown>, ctx: Merge
  * it) at once, the stored value stays and the other one is kept beside it as a conflict.
  */
 export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): Merge {
-  const refuse = (error: string): Merge => ({ ok: false, error });
+  const refuse = (error: string, code?: string): Merge => ({
+    ok: false,
+    error,
+    ...(code ? { code } : {}),
+  });
   if (!RECORD_KINDS.includes(op.kind)) return refuse('Unknown record kind.');
   if (!UID.test(String(op.uid))) return refuse('The record id is not valid.');
   if (!ctx.role) return refuse('You are not a member of this project.');
+  // Built for another workspace: the project moved since, and the client checks it again.
+  if (op.workspace && ctx.workspace && op.workspace !== ctx.workspace)
+    return refuse('This project has moved to another workspace.', 'moved');
+  const own = keyKind(ctx.key ?? '') === 'me';
+  if (op.kind === 'summary' && !own)
+    return refuse('Session summaries are kept in your own project only.');
   const patch = op.patch && typeof op.patch === 'object' ? { ...op.patch } : {};
-  if (JSON.stringify(patch).length > (op.kind === 'run' ? LIMITS.run : LIMITS.patch))
-    return refuse('The record is too large.');
+  if (op.kind === 'note' && !own && ('scope' in patch || 'scopeName' in patch))
+    return refuse('Only notes in your own project have a scope.');
+  const limit =
+    op.kind === 'run' ? LIMITS.run : op.kind === 'summary' ? LIMITS.summary : LIMITS.patch;
+  if (JSON.stringify(patch).length > limit) return refuse('The record is too large.');
   if (old && old.project !== op.project) return refuse('The record belongs to another project.');
   const mine = !old || old.author === ctx.user;
   if (op.deleted) {
     if (!old || old.deleted) return { ok: true, action: 'none' };
     if (!mine && (ctx.role !== 'owner' || op.kind === 'vote'))
       return refuse('Only its author or a project owner can delete this.');
-    // A deleted record keeps no text: people who join later never receive it.
+    // A deleted record keeps no text: people who join later never receive it. A note its author
+    // kept to their own computers says so, and only a client that knows about that brings it back.
+    const kept = mine && op.kind === 'note' && op.patch?.kept === true;
     return {
       ok: true,
       action: 'delete',
@@ -65,7 +85,7 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
         created: old.created,
         version: old.version + 1,
         deleted: true,
-        data: {},
+        data: kept ? { kept: true } : {},
       },
     };
   }
@@ -73,6 +93,13 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
   if (problem) return refuse(problem);
   if (!old || old.deleted) {
     if (old && !mine) return refuse('This was deleted by its author.');
+    if (old?.data.kept === true && !op.unkeep)
+      return refuse(
+        'You kept this note to your own computers. Share it again from MyPi 0.20.',
+        'kept',
+      );
+    if (op.kind === 'note' && own && typeof patch.scope !== 'string')
+      return refuse('A note in your own project needs a scope.');
     if (op.kind === 'vote' && !op.uid.endsWith(`:${ctx.user}`))
       return refuse('A vote id ends with your id.');
     if (op.kind === 'run' && !op.uid.startsWith(`${ctx.user}:`))

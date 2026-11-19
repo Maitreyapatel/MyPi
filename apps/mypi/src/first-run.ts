@@ -31,9 +31,9 @@ export async function firstRun(contexts: Contexts) {
     [
       'Welcome to MyPi.',
       '',
-      'MyPi Cloud keeps your project notes on all your computers, shows them in a web dashboard,',
-      'and lets you work with a team. MyPi also works with no account: everything then stays here.',
-      ...WHAT_SYNCS.map((line) => `  ${line}`),
+      'MyPi Cloud keeps your notes on all your computers, shows them in a web dashboard, and lets',
+      'you work with a team. MyPi also works with no account: everything then stays here.',
+      ...WHAT_SYNCS.slice(0, -1).map((line) => `  ${line}`),
       '',
     ].join('\n'),
   );

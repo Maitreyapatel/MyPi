@@ -13,7 +13,9 @@ export interface InfoResponse {
   personal?: boolean;
   /**
    * What this server offers beyond sync, so a client never links to something that is not there.
-   * `docs`: public guides at /docs. Older servers send nothing.
+   * `docs`: public guides at /docs. From 0.20 (API 3): `keys` (projects without a git remote),
+   * `me` (your own project: notes about you, kept notes, session summaries) and `handbook`
+   * (a team's notes that are not about one repository). Older servers send nothing.
    */
   features?: string[];
   /**
@@ -47,6 +49,7 @@ export interface TeamWorkspace {
 export interface TeamProjectInfo {
   id: string;
   name: string;
+  /** The project's key (see `keyKind`): a git address, or from API 3 another kind of key. */
   remote: string;
   role: 'owner' | 'member';
   members: number;

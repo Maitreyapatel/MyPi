@@ -87,6 +87,6 @@ describe('protocol helpers', () => {
   it('says in words when a client and a server cannot talk', () => {
     expect(versionProblem({ api: 2, oldestApi: 1 })).toBeNull();
     expect(versionProblem({})).toBeNull();
-    expect(versionProblem({ api: 3, oldestApi: 3 })).toContain('newer MyPi');
+    expect(versionProblem({ api: 4, oldestApi: 4 })).toContain('newer MyPi');
   });
 });

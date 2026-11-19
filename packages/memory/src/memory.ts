@@ -19,7 +19,15 @@ import { extractSession, type ExtractResult } from './extract.js';
 import { Items } from './items.js';
 import { recall, type RecallOptions } from './recall.js';
 import type { Llm } from './llm.js';
-import { cachedProjectIdentity, labelItems, projectName, upsertProject } from './projects.js';
+import {
+  cachedProjectIdentity,
+  labelItems,
+  projectIdentity,
+  projectName,
+  reidentify,
+  upsertProject,
+  type ProjectIdentity,
+} from './projects.js';
 import { retrieveItems, retrievalParams, searchArchive, toEpisode, VectorIndex } from './search.js';
 import {
   indexSessions,
@@ -84,11 +92,44 @@ export class Memory {
   close() {
     this.db.close();
   }
+  /**
+   * Set by team sync: a folder whose project syncs to your private workspace got a more specific
+   * identity (a git remote was added). Its key on the server changes, then the two merge here.
+   */
+  onIdentityChange?: (from: string, identity: ProjectIdentity) => void;
+  /** Set by team sync: something worked in a folder (a session, a prompt, a note, a run). */
+  onWork?: (project: ProjectIdentity) => void;
   /** The project a folder belongs to (merges followed), with its display name. */
   project(cwd: string) {
     const identity = cachedProjectIdentity(cwd);
-    const id = upsertProject(this.db, identity);
-    return { ...identity, id, name: projectName(this.db, id) ?? identity.name };
+    const id = upsertProject(this.db, identity, Date.now(), (from, next) =>
+      this.onIdentityChange?.(from, next),
+    );
+    const row = this.db.prepare('SELECT key FROM projects WHERE id = ?').get(id) as Row | undefined;
+    return {
+      ...identity,
+      id,
+      key: (row?.key as string | null | undefined) ?? identity.key ?? null,
+      name: projectName(this.db, id) ?? identity.name,
+    };
+  }
+  /** Something works in this folder: the project may join your private workspace (team sync). */
+  workIn(cwd: unknown) {
+    if (typeof cwd !== 'string' || !cwd) return;
+    try {
+      this.onWork?.(this.project(cwd));
+    } catch {
+      // A folder that is gone or unreadable: nothing to join.
+    }
+  }
+  /** Give known folders the identities 0.20 matches across computers, once. */
+  reidentify() {
+    if (getMeta<boolean>(this.db, 'projects.reidentified')) return 0;
+    const changed = reidentify(this.db, projectIdentity, (from, next) =>
+      this.onIdentityChange?.(from, next),
+    );
+    setMeta(this.db, 'projects.reidentified', true);
+    return changed;
   }
   /** Build the memory block for one prompt: brief on the first prompt, plus relevant notes. */
   recall(request: RecallRequest, options: RecallOptions = {}): Promise<RecallResponse> {

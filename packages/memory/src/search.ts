@@ -99,14 +99,29 @@ async function queryVector(embedder: Embedder | undefined, text: string) {
     return undefined;
   }
 }
+/**
+ * The handbook of the team that shares this project (0.20), recalled with the project's own notes.
+ * Read from the sync state in this memory, so it works while signed out too.
+ */
+export function handbookFor(db: Db, project: string | null | undefined): string | null {
+  if (!project) return null;
+  const row = db
+    .prepare(
+      `SELECT h.project FROM team_projects t JOIN team_projects h ON h.remote = 'handbook:' || t.workspace
+       WHERE t.project = ? AND t.personal = 0`,
+    )
+    .get(project) as Row | undefined;
+  return row ? String(row.project) : null;
+}
 /** Hybrid retrieval: BM25 + cosine fused by reciprocal rank, then recency/usefulness/confidence. */
 export async function retrieveItems(db: Db, options: RetrieveOptions): Promise<Scored[]> {
   const params = options.params ?? retrievalParams(db);
   const now = options.now ?? Date.now();
   const terms = queryTerms(options.query);
   const candidates = new Map<number, Candidate>();
-  const scope = `i.status IN ('active','pinned') AND i.held = 0 AND i.hidden = 0 AND (? OR i.kind = 'profile' OR i.project IS ?)`;
-  const where = [Number(!!options.everywhere), options.project];
+  const handbook = handbookFor(db, options.project);
+  const scope = `i.status IN ('active','pinned') AND i.held = 0 AND i.hidden = 0 AND (? OR i.kind = 'profile' OR i.project IS ? OR (? IS NOT NULL AND i.project = ?))`;
+  const where = [Number(!!options.everywhere), options.project, handbook, handbook];
   if (terms.length) {
     const rows = db
       .prepare(
@@ -166,8 +181,16 @@ export async function retrieveItems(db: Db, options: RetrieveOptions): Promise<S
     const pinned = item.status === 'pinned';
     const days = (now - Math.max(item.updated, item.lastUsed ?? 0)) / 86_400_000;
     const recency = pinned ? 1 : 0.6 + 0.4 * Math.exp(-days / params.recencyDays);
-    // Your own project notes first, then teammates' (slightly lower), then notes about you.
-    const scope = item.kind === 'project' ? (item.author ? 0.95 : 1) : 0.9;
+    // Your own project notes first, then teammates' (slightly lower), the team handbook, then
+    // notes about you.
+    const scope =
+      item.kind === 'project'
+        ? handbook && item.project === handbook
+          ? 0.92
+          : item.author
+            ? 0.95
+            : 1
+        : 0.9;
     const useful = Math.min(
       1.4,
       Math.max(
@@ -297,7 +320,7 @@ export function searchArchive(db: Db, query: string, limit = 8): ArchiveHit[] {
   }));
 }
 export const itemLine = (item: MemoryItem, now = Date.now()) =>
-  `[m:${item.id}] ${item.type} · ${ago(item.updated, now)}${item.author ? ` · from ${item.authorName ?? 'a teammate'}` : ''} — ${item.text}`;
+  `[m:${item.id}] ${item.type} · ${ago(item.updated, now)}${item.project?.startsWith('handbook:') ? ' · team handbook' : ''}${item.author ? ` · from ${item.authorName ?? 'a teammate'}` : ''} — ${item.text}`;
 /** One line for a session; `next` adds its planned next step (only the latest, recent one). */
 export const episodeLine = (episode: Episode, now = Date.now(), next = true) =>
   `[e:${episode.id}] earlier session · ${ago(episode.ended ?? episode.started, now)} — ${truncate(

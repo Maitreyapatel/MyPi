@@ -28,6 +28,7 @@ export function whyText(w: RecallWhy | undefined): string {
     'about you': 'brief: a note about you',
     pinned: 'brief: pinned',
     standing: 'brief: a standing preference or convention',
+    handbook: "brief: your team's handbook",
     brief: 'brief: one of the most used notes',
     match: 'matched the message',
     'last session': 'brief: the last session here',

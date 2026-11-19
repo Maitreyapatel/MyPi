@@ -44,7 +44,7 @@ test('another agent is read only while learning from it is on', async () => {
     .prepare("SELECT agent, project FROM sessions WHERE id = 'claude:s1'")
     .get() as Row;
   expect(row.agent).toBe('claude-code');
-  expect(String(row.project)).toMatch(/^gitdir:/);
+  expect(String(row.project)).toMatch(/^root:/);
 });
 
 test('Claude Code: what the person and agent said is kept; injected text, sub-agents and MyPi’s own output are not', async () => {

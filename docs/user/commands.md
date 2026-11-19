@@ -23,32 +23,33 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 
 ## Memory
 
-| Command                      | What it does                                                                                                                                                                                                 |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `mypi remember "TEXT"`       | Save a note<br>`--global` about you, in every project<br>`--project` only for this repository<br>`--type TYPE` preference, convention, decision, lesson, fact or command                                     |
-| `mypi recall "WORDS"`        | Search your notes<br>`--all` also search past conversations                                                                                                                                                  |
-| `mypi memory list`           | Notes for this project and about you<br>`--everywhere` notes from every project<br>`--all` include replaced and retired notes                                                                                |
-| `mypi memory map`            | Your memories by project and topic, with summaries                                                                                                                                                           |
-| `mypi memory organize`       | Group each project's notes into topics now (undo with memory undo)                                                                                                                                           |
-| `mypi memory show N`         | One note with its source and how often it was used                                                                                                                                                           |
-| `mypi memory edit N "TEXT"`  | Correct a note (the old text is kept as replaced)                                                                                                                                                            |
-| `mypi memory forget N`       | Delete a note (undo brings it back)<br>`--purge` also delete the undo copy<br>`--yes` do not ask                                                                                                             |
-| `mypi memory private N`      | Keep a project note off the team (removes it there if it was shared)                                                                                                                                         |
-| `mypi memory share N`        | Share a project note that MyPi kept private because it looked personal                                                                                                                                       |
-| `mypi memory wrong N`        | Mark a note wrong so it is no longer recalled (also for teammates' notes)                                                                                                                                    |
-| `mypi memory ok N`           | OK a teammate's note learned from research or the web, so agents recall it                                                                                                                                   |
-| `mypi memory pin N`          | Always recall this note                                                                                                                                                                                      |
-| `mypi memory unpin N`        | Recall it only when relevant again                                                                                                                                                                           |
-| `mypi memory undo [ID]`      | Undo the last change, or the change with this id from memory journal                                                                                                                                         |
-| `mypi memory journal`        | Recent changes, including automatic ones                                                                                                                                                                     |
-| `mypi memory backups`        | Copies of this memory: daily, and before each upgrade that changed it                                                                                                                                        |
-| `mypi memory restore NAME`   | Put a copy back (what is there now is kept in a copy first)<br>`--yes` do not ask<br>`--limit N` how many changes to show                                                                                    |
-| `mypi memory pause`          | Stop learning new notes (recall keeps working)                                                                                                                                                               |
-| `mypi memory resume`         | Start learning again                                                                                                                                                                                         |
-| `mypi memory learn`          | Learn from the latest session now<br>`--session ID` learn from a specific session                                                                                                                            |
-| `mypi memory tidy`           | Merge duplicate notes and drop weak ones (uses the model)<br>`--calls N` at most n model calls                                                                                                               |
-| `mypi memory eval`           | Measure how well recall finds the right notes<br>`--build` create the test set first<br>`--full` also run each prompt through the whole recall (brief, notes, sessions)<br>`--calls N` at most n model calls |
-| `mypi memory install-search` | Download the local search model (about 90 MB; better matching)                                                                                                                                               |
+| Command                      | What it does                                                                                                                                                                                                                                                                 |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mypi remember "TEXT"`       | Save a note<br>`--global` about you, in every project<br>`--project` only for this repository<br>`--team` for your whole team: the handbook every team project recalls (--team=name picks a team)<br>`--type TYPE` preference, convention, decision, lesson, fact or command |
+| `mypi recall "WORDS"`        | Search your notes<br>`--all` also search past conversations                                                                                                                                                                                                                  |
+| `mypi memory list`           | Notes for this project and about you<br>`--everywhere` notes from every project<br>`--all` include replaced and retired notes                                                                                                                                                |
+| `mypi memory map`            | Your memories by project and topic, with summaries                                                                                                                                                                                                                           |
+| `mypi memory organize`       | Group each project's notes into topics now (undo with memory undo)                                                                                                                                                                                                           |
+| `mypi memory show N`         | One note with its source and how often it was used                                                                                                                                                                                                                           |
+| `mypi memory edit N "TEXT"`  | Correct a note (the old text is kept as replaced)                                                                                                                                                                                                                            |
+| `mypi memory forget N`       | Delete a note (undo brings it back)<br>`--purge` also delete the undo copy<br>`--yes` do not ask                                                                                                                                                                             |
+| `mypi memory private N`      | Keep a note to your own computers, never the team (removes it there if it was shared)<br>`--here` keep it on this computer only                                                                                                                                              |
+| `mypi memory share N`        | Share a project note that MyPi kept private because it looked personal                                                                                                                                                                                                       |
+| `mypi memory team-wide N`    | Move a note to your team's handbook, recalled in every team project                                                                                                                                                                                                          |
+| `mypi memory wrong N`        | Mark a note wrong so it is no longer recalled (also for teammates' notes)                                                                                                                                                                                                    |
+| `mypi memory ok N`           | OK a teammate's note learned from research or the web, so agents recall it                                                                                                                                                                                                   |
+| `mypi memory pin N`          | Always recall this note                                                                                                                                                                                                                                                      |
+| `mypi memory unpin N`        | Recall it only when relevant again                                                                                                                                                                                                                                           |
+| `mypi memory undo [ID]`      | Undo the last change, or the change with this id from memory journal                                                                                                                                                                                                         |
+| `mypi memory journal`        | Recent changes, including automatic ones                                                                                                                                                                                                                                     |
+| `mypi memory backups`        | Copies of this memory: daily, and before each upgrade that changed it                                                                                                                                                                                                        |
+| `mypi memory restore NAME`   | Put a copy back (what is there now is kept in a copy first)<br>`--yes` do not ask<br>`--limit N` how many changes to show                                                                                                                                                    |
+| `mypi memory pause`          | Stop learning new notes (recall keeps working)                                                                                                                                                                                                                               |
+| `mypi memory resume`         | Start learning again                                                                                                                                                                                                                                                         |
+| `mypi memory learn`          | Learn from the latest session now<br>`--session ID` learn from a specific session                                                                                                                                                                                            |
+| `mypi memory tidy`           | Merge duplicate notes and drop weak ones (uses the model)<br>`--calls N` at most n model calls                                                                                                                                                                               |
+| `mypi memory eval`           | Measure how well recall finds the right notes<br>`--build` create the test set first<br>`--full` also run each prompt through the whole recall (brief, notes, sessions)<br>`--calls N` at most n model calls                                                                 |
+| `mypi memory install-search` | Download the local search model (about 90 MB; better matching)                                                                                                                                                                                                               |
 
 ## Research
 
@@ -79,13 +80,15 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 
 ## Cloud
 
-| Command               | What it does                                                                                                                               |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `mypi login [SERVER]` | Sign in to MyPi Cloud, or to the server you name (opens the browser)<br>`--no-browser` approve this computer with a code on another device |
-| `mypi logout`         | Sign this computer out (your notes stay)<br>`--all` sign out on every computer                                                             |
-| `mypi cloud`          | What syncs: your account, your workspaces and this repository                                                                              |
-| `mypi cloud on`       | Sync this repository to your private workspace<br>`--all` every repository mypi has notes for                                              |
-| `mypi cloud off`      | Stop syncing this repository and delete its copy on the server                                                                             |
+| Command                  | What it does                                                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mypi login [SERVER]`    | Sign in to MyPi Cloud, or to the server you name (opens the browser)<br>`--no-browser` approve this computer with a code on another device |
+| `mypi logout`            | Sign this computer out (your notes stay)<br>`--all` sign out on every computer                                                             |
+| `mypi cloud`             | What syncs, what can't and why: your account, projects and this folder                                                                     |
+| `mypi cloud on`          | Sync this project to your private workspace (projects join on their own)<br>`--all` every project mypi has notes for                       |
+| `mypi cloud off`         | Stop syncing this project and delete its copy on the server                                                                                |
+| `mypi cloud me ON\|OFF`  | Notes about you and session summaries on your other computers (on by default)                                                              |
+| `mypi cloud link [NAME]` | This folder is a project from your other computer (answers MyPi's question)<br>`--not` it is not: keep it apart                            |
 
 ## Remote use
 
@@ -110,6 +113,7 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 | `mypi team share`           | Share this repository's notes with your team (shows what goes first)<br>`--team NAME` the team to share with (moves the repository out of your private workspace)<br>`--yes` do not ask |
 | `mypi team invite`          | Make an invite link for this repository's team project<br>`--owner` the person becomes an owner (can remove people)<br>`--days N` how long the link works (default 3)                   |
 | `mypi team members`         | Who is in this repository's team project                                                                                                                                                |
+| `mypi team handbook`        | Your team's handbook: notes recalled in every project the team shares<br>`--team NAME` another of your teams                                                                            |
 | `mypi team runs`            | Research results your teammates shared                                                                                                                                                  |
 | `mypi team experts "WORDS"` | Who on the team knows about something (from their notes and runs)                                                                                                                       |
 | `mypi team remove EMAIL`    | Remove someone from this repository's team project (owners)<br>`--notes` also delete the notes they shared                                                                              |
@@ -158,37 +162,38 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 
 Change one with `mypi settings NAME VALUE`; `default` resets it.
 
-| Setting                  | Default                                 | What it does                                                                              |
-| ------------------------ | --------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `learning`               | on                                      | Learn notes from your sessions automatically                                              |
-| `learning-calls-per-day` | 30                                      | Model calls per day for learning                                                          |
-| `recall-tokens`          | Most tokens of notes added to a message | undefined                                                                                 |
-| `learning-model`         | -                                       | Model for learning and organizing (empty: your Pi model)                                  |
-| `topic-updates-per-day`  | 12                                      | Model calls per day for organizing topics                                                 |
-| `learn-from-claude-code` | off                                     | Read and learn from Claude Code sessions (mypi connect turns it on)                       |
-| `learn-from-codex`       | off                                     | Read and learn from Codex sessions (mypi connect turns it on)                             |
-| `backfill-calls-per-day` | 20                                      | Model calls per day for learning from the 30 days before you connected                    |
-| `relevant-brief`         | on                                      | Start a session with notes that match its first message (off: the most used notes)        |
-| `last-session-days`      | 7                                       | Mention the last session only if it ended this many days ago or less                      |
-| `cloud-sync`             | on                                      | Sync every repository you work in to your private workspace (off: only those you turn on) |
-| `team-publish-delay`     | 10                                      | Minutes before a new note goes to your team (time to keep it private)                     |
-| `team-share-runs`        | on                                      | Share summaries of finished research runs in team projects                                |
-| `team-digest-day`        | 1                                       | Day of the weekly team digest (1 Monday … 7 Sunday, 0 off)                                |
-| `research-model`         | -                                       | Model for experiment agents (empty: your Pi model)                                        |
-| `lead-model`             | -                                       | Model for the lead (empty: the research model)                                            |
-| `max-agents`             | 6                                       | Most agents working at once in one run                                                    |
-| `question-minutes`       | 30                                      | In Auto mode, minutes before a question takes its default                                 |
-| `chat-model`             | -                                       | Model for Ask MyPi and the lead chat (empty: research model)                              |
-| `chat-replies-per-day`   | 200                                     | Most chat replies per day                                                                 |
-| `summary-hour`           | 8                                       | Hour of the daily summary (-1 turns it off)                                               |
-| `desktop-alerts`         | on                                      | Desktop pop-ups                                                                           |
-| `ntfy-topic`             | -                                       | ntfy topic for phone alerts (empty: off)                                                  |
-| `ntfy-server`            | https://ntfy.sh                         | ntfy server                                                                               |
-| `ntfy-token`             | -                                       | ntfy access token, for private servers                                                    |
-| `ntfy-details`           | off                                     | Include question text in phone alerts                                                     |
-| `alert-kept`             | off                                     | Alert on every kept change                                                                |
-| `alert-progress`         | on                                      | Alert with progress updates                                                               |
-| `alert-summary`          | on                                      | Alert with the daily summary                                                              |
-| `alert-team`             | on                                      | Alert when a teammate comments on your run or note                                        |
-| `ui-port`                | 0                                       | Port for mypi ui (0: keep the last one)                                                   |
-| `get-started`            | on                                      | Show the Get started steps on Home                                                        |
+| Setting                  | Default                                 | What it does                                                                             |
+| ------------------------ | --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `learning`               | on                                      | Learn notes from your sessions automatically                                             |
+| `learning-calls-per-day` | 30                                      | Model calls per day for learning                                                         |
+| `recall-tokens`          | Most tokens of notes added to a message | undefined                                                                                |
+| `learning-model`         | -                                       | Model for learning and organizing (empty: your Pi model)                                 |
+| `topic-updates-per-day`  | 12                                      | Model calls per day for organizing topics                                                |
+| `learn-from-claude-code` | off                                     | Read and learn from Claude Code sessions (mypi connect turns it on)                      |
+| `learn-from-codex`       | off                                     | Read and learn from Codex sessions (mypi connect turns it on)                            |
+| `backfill-calls-per-day` | 20                                      | Model calls per day for learning from the 30 days before you connected                   |
+| `relevant-brief`         | on                                      | Start a session with notes that match its first message (off: the most used notes)       |
+| `last-session-days`      | 7                                       | Mention the last session only if it ended this many days ago or less                     |
+| `cloud-sync`             | on                                      | Sync every project you work in to your private workspace (off: only those you turn on)   |
+| `cloud-sync-me`          | on                                      | Sync notes about you and session summaries to your other computers (off: they stay here) |
+| `team-publish-delay`     | 10                                      | Minutes before a new note goes to your team (time to keep it private)                    |
+| `team-share-runs`        | on                                      | Share summaries of finished research runs in team projects                               |
+| `team-digest-day`        | 1                                       | Day of the weekly team digest (1 Monday … 7 Sunday, 0 off)                               |
+| `research-model`         | -                                       | Model for experiment agents (empty: your Pi model)                                       |
+| `lead-model`             | -                                       | Model for the lead (empty: the research model)                                           |
+| `max-agents`             | 6                                       | Most agents working at once in one run                                                   |
+| `question-minutes`       | 30                                      | In Auto mode, minutes before a question takes its default                                |
+| `chat-model`             | -                                       | Model for Ask MyPi and the lead chat (empty: research model)                             |
+| `chat-replies-per-day`   | 200                                     | Most chat replies per day                                                                |
+| `summary-hour`           | 8                                       | Hour of the daily summary (-1 turns it off)                                              |
+| `desktop-alerts`         | on                                      | Desktop pop-ups                                                                          |
+| `ntfy-topic`             | -                                       | ntfy topic for phone alerts (empty: off)                                                 |
+| `ntfy-server`            | https://ntfy.sh                         | ntfy server                                                                              |
+| `ntfy-token`             | -                                       | ntfy access token, for private servers                                                   |
+| `ntfy-details`           | off                                     | Include question text in phone alerts                                                    |
+| `alert-kept`             | off                                     | Alert on every kept change                                                               |
+| `alert-progress`         | on                                      | Alert with progress updates                                                              |
+| `alert-summary`          | on                                      | Alert with the daily summary                                                             |
+| `alert-team`             | on                                      | Alert when a teammate comments on your run or note                                       |
+| `ui-port`                | 0                                       | Port for mypi ui (0: keep the last one)                                                  |
+| `get-started`            | on                                      | Show the Get started steps on Home                                                       |
