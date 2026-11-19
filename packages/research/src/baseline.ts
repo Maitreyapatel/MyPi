@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { git } from './git.js';
 import type { MeasureKind, MeasureRow, MeasureWhere } from './measurements.js';
 import { measure, type Measurement, type MeasureOptions, type MetricRun } from './metric.js';
-import { calibrate, calibrationRuns, mean } from './rigor.js';
+import { calibrate, calibrationRuns, mean, type Calibration } from './rigor.js';
 import type { SandboxConfig } from './sandbox.js';
 import { globMatcher, type Spec } from './spec.js';
 import type { TaskRecord, TaskStore } from './store.js';
@@ -22,8 +22,16 @@ export interface BaselineEnv {
   /** Calibration runs an earlier attempt already made on this commit (a resumed run reuses them). */
   saved: (commit: string) => MeasureRow[];
   retry?: Pick<MeasureOptions, 'waits' | 'retryMs'> | undefined;
+  /** Plan runs as if each metric run took this long (the research bench simulates slow metrics). */
+  assumeRunMs?: number | undefined;
 }
 
+/** Use the calibration's repeats and threshold from now on (recorded and shown to the owner). */
+export function applyCalibration(spec: Spec, cal: Calibration) {
+  spec.metric.repeat = cal.repeat;
+  if (cal.threshold > 0) spec.metric.minImprovement = { value: cal.threshold, percent: false };
+  cal.applied = true;
+}
 /**
  * Measure the unchanged code. The first time, run it a few times to learn how noisy the metric is.
  * Returns what went wrong, or null when the baseline is recorded.
@@ -65,7 +73,9 @@ export async function runBaseline(env: BaselineEnv): Promise<string | null> {
   if (!base.ok) return `The metric failed on the unchanged code: ${base.error}. See baseline.log.`;
   const runs = [...base.runs];
   let passed = base.passed ?? false;
-  const k = first ? calibrationRuns(task.maxHours ?? spec.budget.hours, runMs) : spec.metric.repeat;
+  const k = first
+    ? calibrationRuns(task.maxHours ?? spec.budget.hours, env.assumeRunMs ?? runMs)
+    : spec.metric.repeat;
   while (runs.length < k) {
     if (runs.length === 3 && runs.every((r) => r === runs[0])) break;
     const more = await measure(once, sb, signal, options);
@@ -74,12 +84,10 @@ export async function runBaseline(env: BaselineEnv): Promise<string | null> {
     passed = passed && (more.passed ?? false);
   }
   base = { ...base, runs, mean: mean(runs), passed };
+  runMs = env.assumeRunMs ?? runMs;
   if (first && spec.kind === 'optimize') {
     const cal = calibrate(runs, spec.metric.minImprovement, runMs, commit);
-    // Use the suggested repeats and threshold from now on (recorded and shown to the owner).
-    spec.metric.repeat = cal.repeat;
-    if (cal.threshold > 0) spec.metric.minImprovement = { value: cal.threshold, percent: false };
-    cal.applied = true;
+    applyCalibration(spec, cal);
     store.update(task.id, { calibration: cal, spec });
     emit('research.calibrated', {
       mean: cal.mean,

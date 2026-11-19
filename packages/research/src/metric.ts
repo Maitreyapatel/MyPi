@@ -1,5 +1,6 @@
 import type { Parse, Spec } from './spec.js';
-import { noiseFloor } from './rigor.js';
+import { marginOf, nextStep } from './policy.js';
+import { mean } from './rigor.js';
 import { runIsolated, type SandboxConfig } from './sandbox.js';
 
 /** Extract the metric from command output. */
@@ -214,11 +215,10 @@ export async function measure(
     output,
   };
 }
-const range = (values: number[]) =>
-  values.length > 1 ? Math.max(...values) - Math.min(...values) : 0;
 /**
  * Keep a candidate only if it beats the best by more than the minimum improvement and, with
- * repeats, by more than the spread of both sets of runs.
+ * repeats, by more than noise (or the spread of both sets of runs) allows. One decision on the
+ * runs given; the run loop uses `nextStep` (policy.ts), which may ask for another run first.
  */
 export function decide(
   spec: Spec,
@@ -226,32 +226,14 @@ export function decide(
   candidate: number[],
   noise?: number,
 ): { keep: boolean; delta: number } {
-  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
-  const b = mean(best);
-  const c = mean(candidate);
-  const delta = spec.metric.direction === 'minimize' ? b - c : c - b;
-  // Invalid measurements or calibration must never turn into a winning comparison. Check the
-  // derived gain too: even finite inputs can overflow while averaging or subtracting.
-  if (
-    best.length === 0 ||
-    candidate.length === 0 ||
-    !best.every(Number.isFinite) ||
-    !candidate.every(Number.isFinite) ||
-    !Number.isFinite(delta) ||
-    (noise !== undefined && (!Number.isFinite(noise) || noise < 0))
-  )
-    return { keep: false, delta: c - b };
-  const margin = spec.metric.minImprovement.percent
-    ? (spec.metric.minImprovement.value / 100) * Math.abs(b)
-    : spec.metric.minImprovement.value;
-  const spread = range(best) + range(candidate);
-  // With a calibrated noise level, a gain must clear it for these run counts; otherwise fall back
-  // to the spread of the runs.
-  const keep =
-    delta > 0 &&
-    delta >= margin &&
-    (noise !== undefined
-      ? delta >= noiseFloor(noise, best.length, candidate.length)
-      : spec.metric.repeat === 1 || delta > spread);
-  return { keep, delta: c - b };
+  const d = nextStep({
+    direction: spec.metric.direction,
+    margin: marginOf(spec, mean(best)),
+    incumbent: best,
+    candidate,
+    noise: noise === undefined ? undefined : { sd: noise, df: Infinity },
+    repeat: spec.metric.repeat,
+    maxRuns: 1,
+  });
+  return { keep: d.step === 'keep', delta: d.delta };
 }

@@ -41,6 +41,7 @@ import { confirmAgain, finish } from './finish.js';
 import { writeFailedReport } from './journal.js';
 import { lintSpec } from './review.js';
 import { runBaseline } from './baseline.js';
+import { noiseOf } from './policy.js';
 import type { Spec } from './spec.js';
 import { listHosts } from './hosts.js';
 import { autoFocus, budgetReason, Mutex, Semaphore } from './schedule.js';
@@ -82,6 +83,8 @@ export interface CoordinatorDeps {
   retry?: Pick<MeasureOptions, 'waits' | 'retryMs'>;
   /** The CLI's name, for "resume with …" hints (default mypi). */
   command?: string;
+  /** Plan runs as if each metric run took this long (the research bench simulates slow metrics). */
+  assumeRunMs?: number;
 }
 /** Chooses work for idle lanes and reacts to results (ideas, lead, questions plug in here). */
 export interface Planner {
@@ -130,7 +133,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     const noise = noiseFrom(measurements.list(task.id), cal.sd);
     const before = store.get(task.id)!.noise?.used ?? cal.sd;
     store.update(task.id, { noise });
-    if (ctxRef) ctxRef.noise = noise.used;
+    if (ctxRef) ctxRef.noise = noiseOf(noise);
     if (noise.used > before * 1.2)
       emit('research.noise', {
         before,
@@ -309,6 +312,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
         record,
         saved: (commit) => measurements.saved(task.id, 'calibration', commit),
         retry: deps.retry,
+        assumeRunMs: deps.assumeRunMs,
       });
       if (error) return fail(error);
     }
@@ -357,7 +361,14 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
             : null,
         };
       },
-      noise: store.get(task.id)!.noise?.used ?? store.get(task.id)!.calibration?.sd,
+      noise: (() => {
+        const t = store.get(task.id)!;
+        return t.noise
+          ? noiseOf(t.noise)
+          : t.calibration
+            ? noiseOf({ used: t.calibration.sd })
+            : undefined;
+      })(),
       record,
       ...(deps.retry ? { retry: deps.retry } : {}),
       critic: deps.critic,

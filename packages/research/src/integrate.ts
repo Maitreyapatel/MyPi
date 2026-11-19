@@ -1,21 +1,20 @@
 import { truncate, type ExperimentStatus } from '@mypi/shared';
 import { commitAll, commitOnto, diff, moveRef, resetTo } from './git.js';
 import type { RunContext } from './lane.js';
-import { decide, measure, type Measurement } from './metric.js';
+import { measure, type Measurement } from './metric.js';
+import { evidenceFor, nextStep, type Evidence } from './policy.js';
+import { mean } from './rigor.js';
 import type { MeasureWhere } from './measurements.js';
 import { fmt } from './prompt.js';
 import type { SandboxConfig } from './sandbox.js';
 import type { Lane } from './store.js';
 
-/** A second run is worth it when one run of a noisy metric says "keep". */
-const recheck = (ctx: RunContext, runs: number[]) =>
-  ctx.spec.kind === 'optimize' &&
-  ctx.spec.budget.recheck !== false &&
-  runs.length < 2 &&
-  (ctx.noise ?? 0) > 0;
+/** What the keep rule needs to know about one candidate (policy.ts decides). */
+export const evidence = (ctx: RunContext, incumbent: number[], runs: number[]): Evidence =>
+  evidenceFor(ctx.spec, ctx.noise, incumbent, runs);
 /**
- * Measure a candidate. When one run of a noisy metric says keep, measure once more and decide on
- * both runs: a lucky first run is the most common false win.
+ * Measure a candidate, then ask the keep rule after each measurement: keep, discard, or measure
+ * once more (a keep on one lucky run of a noisy metric is the most common false win).
  */
 export async function measureCandidate(
   ctx: RunContext,
@@ -31,37 +30,46 @@ export async function measureCandidate(
     measure(ctx.spec, sandbox, ctx.signal, options('experiment')),
   );
   if (!m.ok) return { m, verdict: { keep: false, delta: 0 }, note: null };
-  const verdict = decide(ctx.spec, baseRuns, m.runs, ctx.noise);
-  if (!verdict.keep || !recheck(ctx, m.runs)) return { m, verdict, note: null };
+  let runs = m.runs;
+  let passed = Boolean(m.passed);
+  let output = m.output;
+  const extra: number[] = [];
+  let decision = nextStep(evidence(ctx, baseRuns, runs));
   const once = { ...ctx.spec, metric: { ...ctx.spec.metric, repeat: 1 } };
-  const again = await ctx.measureSlot(() => measure(once, sandbox, ctx.signal, options('recheck')));
-  if (!again.ok)
-    return {
-      m: { ...again, error: `the second run failed: ${again.error}` },
-      verdict: { keep: false, delta: 0 },
-      note: null,
-    };
-  const runs = [...m.runs, ...again.runs];
-  const both: Measurement = {
-    ...m,
-    runs,
-    mean: runs.reduce((a, b) => a + b, 0) / runs.length,
-    passed: Boolean(m.passed && again.passed),
-    output: again.output,
-  };
-  const second = decide(ctx.spec, baseRuns, runs, ctx.noise);
-  ctx.emit('research.recheck', {
-    n: where.experiment ?? null,
-    first: m.mean,
-    second: again.mean,
-    keep: second.keep,
-  });
+  while (decision.step === 'measure') {
+    const again = await ctx.measureSlot(() =>
+      measure(once, sandbox, ctx.signal, options('recheck')),
+    );
+    if (!again.ok)
+      return {
+        m: {
+          ...again,
+          error: `${extra.length ? 'a repeat run' : 'the second run'} failed: ${again.error}`,
+        },
+        verdict: { keep: false, delta: 0 },
+        note: null,
+      };
+    runs = [...runs, ...again.runs];
+    extra.push(...again.runs);
+    passed = Boolean(passed && again.passed);
+    output = again.output;
+    decision = nextStep(evidence(ctx, baseRuns, runs));
+    ctx.emit('research.recheck', {
+      n: where.experiment ?? null,
+      first: m.mean,
+      second: again.mean,
+      keep: decision.step === 'keep',
+    });
+  }
+  const keep = decision.step === 'keep';
+  const measured: Measurement = extra.length ? { ...m, runs, mean: mean(runs), passed, output } : m;
   return {
-    m: both,
-    verdict: second,
-    note: second.keep
-      ? null
-      : `looked better (${fmt(m.mean)}) but measured ${fmt(again.mean)} on a second run`,
+    m: measured,
+    verdict: { keep, delta: decision.delta },
+    note:
+      keep || !extra.length
+        ? null
+        : `looked better (${fmt(m.mean)}) but measured ${extra.map((v) => fmt(v)).join(', ')} on ${extra.length === 1 ? 'a second run' : 'more runs'}`,
   };
 }
 interface Merge {

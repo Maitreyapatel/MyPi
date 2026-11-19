@@ -28,6 +28,7 @@ import { globMatcher, type Spec } from './spec.js';
 import type { Lane, TaskStore } from './store.js';
 import { experimentTools } from './tools.js';
 import { integrate, measureCandidate } from './integrate.js';
+import type { Noise } from './policy.js';
 import { pastExperimentsTool } from './history.js';
 import { Measurements } from './measurements.js';
 import { itemTable, metricNotes } from './per-item.js';
@@ -74,8 +75,8 @@ export interface RunContext {
   findings: Findings;
   /** Run the metric once on the best version (the supervisor's environment check). */
   canary?: () => Promise<{ ok: boolean; error: string | null }>;
-  /** Run-to-run noise (standard deviation) of the metric, when known; it can rise during a run. */
-  noise?: number | undefined;
+  /** Run-to-run noise of the metric, when known; it can rise during a run. */
+  noise?: Noise | undefined;
   /** Records each metric run (for noise and per-item results) and updates `noise`. */
   record?: (kind: MeasureKind, where: MeasureWhere) => (run: MetricRun) => void;
   /** Waits for retries (tests shorten them). */
