@@ -418,7 +418,7 @@ export function sessionsPlugin(d: DaemonContext) {
       live: true,
       state: 'starting',
       via: 'dashboard',
-      mode: 'rpc',
+      mode: m.agent === 'claude-code' ? 'stream-json' : m.agent === 'codex' ? 'app-server' : 'rpc',
       ...(m.model ? { model: m.model } : {}),
       started: m.host!.started,
       activity: m.host!.started,
@@ -426,6 +426,8 @@ export function sessionsPlugin(d: DaemonContext) {
       notify: m.notify === true,
       queued: 0,
       ...(m.startedBy ? { startedBy: m.startedBy } : {}),
+      // Claude Code or Codex (0.23): the page knows it from the start, not only after hello.
+      ...(m.agent ? { agent: m.agent, can: HOSTED(m.agent) } : {}),
       canContinue: false,
     };
   };

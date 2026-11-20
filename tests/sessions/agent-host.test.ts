@@ -114,6 +114,9 @@ describe.each([
     });
     session = started.session;
     expect(session.startsWith(prefix)).toBe(true);
+    // Its agent is known at once, before its program said hello (a page may load it then).
+    const early = await call<{ view: SessionView }>('/sessions/get', { session });
+    expect(early.view).toMatchObject({ agent, can: { send: true } });
     const live = await until(
       () => liveOf(session),
       (s) => !!s && s.state === 'idle',
