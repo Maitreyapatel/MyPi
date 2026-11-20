@@ -5,6 +5,7 @@ import { agentModel, agentModels, detect, detectAll } from '@mypi/harness';
 import {
   agentHomes,
   agentOf,
+  agentSessionId,
   agentOwnId,
   AGENTS,
   isOtherAgent,
@@ -158,6 +159,11 @@ export function sessionsPlugin(d: DaemonContext) {
   const terminal = new TerminalAgents(registry);
   d.routes.set('/sessions/terminal', (b) => {
     if (!isOtherAgent(b.agent)) throw new UserError('Which agent?', undefined, 'BAD_REQUEST');
+    // A session MyPi's own host runs is spoken for by the host. A hook from before 0.23 does
+    // not say so, so the host's sessions are known here too.
+    const id = agentSessionId(b.agent, String(b.session ?? '').slice(0, 200));
+    const hosted = registry.get(id)?.host || (meta.get(id)?.host && !meta.get(id)?.ended);
+    if (hosted) return { id, hosted: true };
     return terminal.event({
       event: String(b.event ?? ''),
       agent: b.agent,

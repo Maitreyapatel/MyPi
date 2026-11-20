@@ -12,7 +12,8 @@ import {
   type SessionItem,
   type SessionView,
 } from '@mypi/shared';
-import { mypi, testEnv, type Env } from '../helpers/cli.js';
+import { spawn } from 'node:child_process';
+import { MYPI, mypi, testEnv, type Env } from '../helpers/cli.js';
 import { CLAUDE_SESSION, CODEX_SESSION, fakeAgents } from '../helpers/fake-agents.js';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
 
@@ -129,6 +130,23 @@ describe.each([
     );
     expect(history[0]).toMatchObject({ kind: 'user', text: 'Hello from the phone' });
     expect(said(history)).toEqual(['You said: Hello from the phone']);
+    // A hook from before 0.23 says nothing of the host: the session is still listed once.
+    await new Promise<void>((resolve) => {
+      const child = spawn(MYPI, ['hook', agent], { env, cwd: repo });
+      child.on('close', () => resolve());
+      child.stdin.end(
+        JSON.stringify({
+          hook_event_name: 'UserPromptSubmit',
+          session_id: session.slice(prefix.length),
+          cwd: repo,
+          prompt: 'more',
+        }),
+      );
+    });
+    await sleep(500);
+    const once = (await list()).live.filter((s) => s.id === session);
+    expect(once).toHaveLength(1);
+    expect(once[0]!.alsoOpen).toBeUndefined();
     // It ran as the person's own session: MyPi's hooks know it is under the session host.
     const start = readFileSync(log, 'utf8')
       .trim()
