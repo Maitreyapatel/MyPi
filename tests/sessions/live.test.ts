@@ -1,7 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { contextDirs, ipc, mypiPaths, pickContext, type SessionView } from '@mypi/shared';
+import {
+  contextDirs,
+  ipc,
+  ipcChannel,
+  LIVE_CHANNEL,
+  mypiPaths,
+  pickContext,
+  type SessionView,
+} from '@mypi/shared';
 import { mypi, piDir, PiRpc, testEnv, type Env } from '../helpers/cli.js';
 import { configureAgent, fakeOpenAI, type FakeOpenAI } from '../helpers/fake-openai.js';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
@@ -112,4 +120,39 @@ describe('live sessions', () => {
       title: 'Run the slow check, please',
     });
   }, 60_000);
+
+  it("another agent's session, told by the program that runs it, is listed with its agent", async () => {
+    // 0.23: a session host speaks the live channel for Claude Code and Codex (no extension there).
+    const id = 'claude:11111111-2222-4333-8444-555555555555';
+    const channel = (await ipcChannel(socket, LIVE_CHANNEL))!;
+    channel.send({
+      type: 'hello',
+      v: 1,
+      session: id,
+      file: null,
+      cwd: repo,
+      mode: 'stream-json',
+      pid: process.pid,
+      model: 'claude-code/opus',
+      reason: 'startup',
+      via: 'dashboard',
+      host: null,
+      trusted: true,
+      version: '2.1.327',
+      agent: 'claude-code',
+    });
+    const seen = await until(list, (l) => l.live.some((s) => s.id === id));
+    expect(seen.live.find((s) => s.id === id)).toMatchObject({
+      agent: 'claude-code',
+      model: 'claude-code/opus',
+      via: 'dashboard',
+    });
+    // An agent MyPi does not know is shown as Pi, never trusted as something else.
+    const other = (await ipcChannel(socket, LIVE_CHANNEL))!;
+    other.send({ type: 'hello', v: 1, session: 'abcd-1234', cwd: repo, agent: 'gemini' });
+    const both = await until(list, (l) => l.live.some((s) => s.id === 'abcd-1234'));
+    expect(both.live.find((s) => s.id === 'abcd-1234')!.agent).toBeUndefined();
+    channel.close();
+    other.close();
+  }, 30_000);
 });

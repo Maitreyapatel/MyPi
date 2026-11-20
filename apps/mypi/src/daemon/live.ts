@@ -8,6 +8,7 @@ import {
   UserError,
   type Channel,
   type Frame,
+  type SessionAgent,
   type SessionState,
   type SessionVia,
   type SessionWaiting,
@@ -26,6 +27,7 @@ export interface LiveSession {
   host: string | null;
   trusted: boolean;
   version: string;
+  agent: SessionAgent;
   started: number;
   activity: number;
   state: SessionState;
@@ -202,6 +204,7 @@ export class LiveRegistry {
       host: text(frame.host, 80) || null,
       trusted: frame.trusted === true,
       version: text(frame.version, 40),
+      agent: frame.agent === 'claude-code' || frame.agent === 'codex' ? frame.agent : 'pi',
       started: was?.started ?? Date.now(),
       activity: Date.now(),
       state: was?.state ?? 'idle',

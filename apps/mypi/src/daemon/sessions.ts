@@ -208,6 +208,7 @@ export function sessionsPlugin(d: DaemonContext) {
     queued: s.queued,
     ...(s.others.size ? { alsoOpen: true } : {}),
     ...(meta.get(s.id)?.startedBy ? { startedBy: meta.get(s.id)!.startedBy! } : {}),
+    ...(s.agent !== 'pi' ? { agent: s.agent } : {}),
     canContinue: false,
   });
   const recentView = (row: Row): SessionView => {
