@@ -153,6 +153,31 @@ export interface AgentConnection {
   installed: string | null;
   mcp: boolean;
   hooks: boolean;
+  /**
+   * Codex runs a new hook only once the person trusted it there (0.23). Null: not Codex, or no
+   * hooks of MyPi's. Read from Codex's own record of trusted hooks; never written by MyPi.
+   */
+  trusted?: boolean | null;
+}
+const snake = (event: string) => event.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
+/** Whether Codex has a trust record for each of MyPi's hooks (by file, event and place). */
+export function codexHooksTrusted(env: NodeJS.ProcessEnv = process.env): boolean | null {
+  const files = agentFiles('codex', env);
+  const hooks = readJsonFile(files.hooks).hooks;
+  if (!isObject(hooks)) return null;
+  const toml = readText(files.mcp);
+  const ours = Object.entries(hooks).flatMap(([event, entries]) =>
+    (Array.isArray(entries) ? entries : []).flatMap((entry, i) =>
+      isObject(entry) && Array.isArray(entry.hooks)
+        ? entry.hooks
+            .map((h, j) => ({ h, j }))
+            .filter(({ h }) => isObject(h) && String(h.command ?? '').endsWith(' hook codex'))
+            .map(({ j }) => `${files.hooks}:${snake(event)}:${i}:${j}`)
+        : [],
+    ),
+  );
+  if (!ours.length) return null;
+  return ours.every((key) => toml.includes(`[hooks.state.${JSON.stringify(key)}]`));
 }
 /** Whether an agent is installed and has MyPi's MCP server and hooks (read from its own files). */
 export function connection(
@@ -170,5 +195,6 @@ export function connection(
     installed: findBinary(AGENTS[agent].binary, env),
     mcp,
     hooks: hasHooks(readJsonFile(files.hooks), agent),
+    ...(agent === 'codex' ? { trusted: codexHooksTrusted(env) } : {}),
   };
 }

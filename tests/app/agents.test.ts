@@ -9,7 +9,10 @@ import {
   OTHER_AGENTS,
   SESSION_ID,
 } from '@mypi/shared';
-import { agentFiles } from '../../apps/mypi/src/agents/config.js';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { agentFiles, codexHooksTrusted } from '../../apps/mypi/src/agents/config.js';
+import { tempDir } from '../helpers/tmp.js';
 
 // 0.23: one registry of what MyPi knows about each agent, used everywhere.
 describe('the agent registry', () => {
@@ -70,5 +73,38 @@ describe('the agent registry', () => {
       ANTHROPIC_API_KEY: 'k',
       MYPI_HARNESS: '1',
     });
+  });
+
+  it("knows whether Codex trusts MyPi's hooks, from Codex's own record", async () => {
+    const dir = await tempDir('mypi-trust-');
+    try {
+      const home = join(dir.path, 'codex');
+      mkdirSync(home);
+      const env = { HOME: dir.path, CODEX_HOME: home };
+      const hooks = join(home, 'hooks.json');
+      const hook = (command: string) => ({ hooks: [{ type: 'command', command }] });
+      writeFileSync(
+        hooks,
+        JSON.stringify({
+          hooks: {
+            SessionStart: [hook('say hi'), hook('/bin/mypi hook codex')],
+            Stop: [hook('/bin/mypi hook codex')],
+          },
+        }),
+      );
+      const state = (key: string) => `[hooks.state.${JSON.stringify(key)}]\ntrusted_hash = "x"\n`;
+      writeFileSync(join(home, 'config.toml'), state(`${hooks}:session_start:1:0`));
+      // The new Stop hook is not trusted yet.
+      expect(codexHooksTrusted(env)).toBe(false);
+      writeFileSync(
+        join(home, 'config.toml'),
+        state(`${hooks}:session_start:1:0`) + state(`${hooks}:stop:0:0`),
+      );
+      expect(codexHooksTrusted(env)).toBe(true);
+      writeFileSync(hooks, JSON.stringify({ hooks: { SessionStart: [hook('say hi')] } }));
+      expect(codexHooksTrusted(env)).toBeNull();
+    } finally {
+      await dir.cleanup();
+    }
   });
 });

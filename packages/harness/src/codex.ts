@@ -11,7 +11,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { childEnv, UserError } from '@mypi/shared';
+import { join } from 'node:path';
+import { childEnv, isPrivateFolder, shortPrivateRoot, UserError } from '@mypi/shared';
 import { scratchFolder } from './claude.js';
 import { output } from './run.js';
 
@@ -80,6 +81,15 @@ export async function codexIsolated(
     '-c',
     `mcp_servers=${servers}`,
   ];
+}
+/**
+ * The folder MyPi's own Codex runs work in: one private, empty folder for all of them. Codex keeps
+ * a list of folders it worked in; a new scratch folder per run would add one each time.
+ */
+export function codexWorkFolder() {
+  const dir = join(shortPrivateRoot(), 'codex-work');
+  if (!isPrivateFolder(dir)) throw new UserError(`${dir} is not private to this user.`);
+  return dir;
 }
 type Json = Record<string, unknown>;
 export interface CodexOptions {
@@ -215,7 +225,7 @@ export async function codexComplete(options: {
     server = await CodexServer.start({
       command: options.command,
       args: await codexIsolated(options.command, env, null),
-      cwd: scratch.dir,
+      cwd: codexWorkFolder(),
       env,
       onNotification: (method, params) => {
         if (method === 'thread/tokenUsage/updated') usage = codexUsage(params);
@@ -234,7 +244,7 @@ export async function codexComplete(options: {
       onExit: () => done(),
     });
     const thread = await server.request('thread/start', {
-      cwd: scratch.dir,
+      cwd: codexWorkFolder(),
       ephemeral: true,
       sandbox: 'read-only',
       approvalPolicy: 'never',

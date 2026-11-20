@@ -63,6 +63,16 @@ export async function connectCommand(contexts: Contexts, args: string[]) {
     }
     await history(contexts, agent, flags);
     out(`  ${AGENTS[agent].after}`);
+    // 0.23: whether MyPi can run it too (sessions from a browser, research, chats), or the fix.
+    const found = await call<{
+      agents: { agent: string; version?: string | null; canRun?: boolean; why?: string | null }[];
+    }>(context, '/agents/status').catch(() => ({ agents: [] }));
+    const me = found.agents.find((a) => a.agent === agent);
+    if (me?.canRun)
+      out(
+        `  ${label}${me.version ? ` ${me.version}` : ''} can also run sessions, research and chats from MyPi.`,
+      );
+    else if (me?.why) out(`  To run sessions, research and chats with it: ${me.why}`);
   }
 }
 async function history(

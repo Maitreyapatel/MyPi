@@ -19,7 +19,7 @@ import {
 import { AGENTS, redact, truncate, UserError, type OtherAgent } from '@mypi/shared';
 import { ToolBridge, type BridgeTool } from './bridge.js';
 import { ClaudeProcess, claudeIsolated, claudeUsage, scratchFolder } from './claude.js';
-import { agentText, CodexServer, codexIsolated, codexUsage } from './codex.js';
+import { agentText, CodexServer, codexIsolated, codexUsage, codexWorkFolder } from './codex.js';
 import { detect } from './detect.js';
 import { PiTranscript } from './transcript.js';
 
@@ -227,7 +227,7 @@ export async function runCliAgent(
           ...r,
           timeoutSec: Math.ceil(Math.max(60_000, options.timeoutMs) / 1000),
         }),
-        cwd: scratch.dir,
+        cwd: codexWorkFolder(),
         env,
         onNotification: (method, params) => {
           lastEvent = Date.now();
@@ -276,7 +276,7 @@ export async function runCliAgent(
         setTimeout(() => server.kill('SIGKILL'), 5000).unref();
       };
       const started = await server.request('thread/start', {
-        cwd: scratch.dir,
+        cwd: codexWorkFolder(),
         ephemeral: true,
         sandbox: 'read-only',
         approvalPolicy: 'never',

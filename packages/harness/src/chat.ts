@@ -10,7 +10,7 @@ import type { ModelChoice } from '@mypi/research';
 import { AGENTS, UserError, type OtherAgent } from '@mypi/shared';
 import { ToolBridge, type BridgeTool } from './bridge.js';
 import { ClaudeProcess, claudeIsolated, claudeUsage, scratchFolder } from './claude.js';
-import { agentText, CodexServer, codexIsolated } from './codex.js';
+import { agentText, CodexServer, codexIsolated, codexWorkFolder } from './codex.js';
 import { detect } from './detect.js';
 import { PiTranscript } from './transcript.js';
 
@@ -210,7 +210,7 @@ export class AgentChatSession {
       this.codex = await CodexServer.start({
         command: this.deps.command,
         args: await codexIsolated(this.deps.command, this.deps.env, { ...relay, timeoutSec: 600 }),
-        cwd: this.scratch.dir,
+        cwd: codexWorkFolder(),
         env: this.deps.env,
         onNotification: (method, params) => {
           if (
@@ -250,7 +250,7 @@ export class AgentChatSession {
         },
       });
       const thread = await this.codex.request('thread/start', {
-        cwd: this.scratch.dir,
+        cwd: codexWorkFolder(),
         ephemeral: true,
         sandbox: 'read-only',
         approvalPolicy: 'never',
