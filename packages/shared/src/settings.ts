@@ -20,7 +20,7 @@ const TABLE = `
 Memory    extraction         learning                bool    -        true             Learn notes from your sessions automatically
 Memory    dailyExtractions   learning-calls-per-day  int     0-500    30               Model calls per day for learning
 Memory    recallTokens       recall-tokens           int     100-4000 800              Most tokens of notes added to a message
-Memory    model              learning-model          model   -        -                Model for learning and organizing (empty: your Pi model)
+Memory    model              learning-model          model   -        -                Model for learning and organizing: Pi's, claude-code/… or codex/… (empty: your Pi model)
 Memory    curateDaily        topic-updates-per-day   int     0-100    12               Model calls per day for organizing topics
 Memory    learnClaudeCode    learn-from-claude-code  bool    -        false            Read and learn from Claude Code sessions (mypi connect turns it on)
 Memory    learnCodex         learn-from-codex        bool    -        false            Read and learn from Codex sessions (mypi connect turns it on)
@@ -32,11 +32,11 @@ Team      cloudSyncMe        cloud-sync-me           bool    -        true      
 Team      teamPublishDelay   team-publish-delay      int     0-1440   10               Minutes before a new note goes to your team (time to keep it private)
 Team      teamShareRuns      team-share-runs         bool    -        true             Share summaries of finished research runs in team projects
 Team      teamDigestDay      team-digest-day         int     0-7      1                Day of the weekly team digest (1 Monday … 7 Sunday, 0 off)
-Research  researchModel      research-model          model   -        -                Model for experiment agents (empty: your Pi model)
+Research  researchModel      research-model          model   -        -                Model for experiment agents: Pi's, claude-code/… or codex/… (empty: your Pi model)
 Research  researchLeadModel  lead-model              model   -        -                Model for the lead (empty: the research model)
 Research  researchMaxAgents  max-agents              int     1-16     6                Most agents working at once in one run
 Research  questionMinutes    question-minutes        int     1-1440   30               In Auto mode, minutes before a question takes its default
-Chat      chatModel          chat-model              model   -        -                Model for Ask MyPi and the lead chat (empty: research model)
+Chat      chatModel          chat-model              model   -        -                Model for Ask MyPi and the setup chat: Pi's, claude-code/… or codex/… (empty: research model)
 Chat      chatDailyTurns     chat-replies-per-day    int     0-2000   200              Most chat replies per day
 Summary   summaryHour        summary-hour            int     -1-23    8                Hour of the daily summary (-1 turns it off)
 Alerts    notifyDesktop      desktop-alerts          bool    -        true             Desktop pop-ups
@@ -134,8 +134,13 @@ export function validatePatch(patch: Record<string, unknown>): Record<string, un
       clean[spec.key] = n;
       continue;
     }
-    if (spec.kind === 'model' && (typeof value !== 'string' || !/^[\w.-]+\/[\w.:-]+$/.test(value)))
-      throw new UserError(`${spec.cli} is provider/model, for example openai/gpt-6.1-sol.`);
+    if (
+      spec.kind === 'model' &&
+      (typeof value !== 'string' || !/^[\w.-]+\/[\w.:[\]-]+$/.test(value))
+    )
+      throw new UserError(
+        `${spec.cli} is provider/model, for example openai/gpt-6.1-sol or claude-code/opus.`,
+      );
     if (spec.kind === 'url' && (typeof value !== 'string' || !/^https?:\/\//.test(value)))
       throw new UserError(`${spec.cli} is a web address starting with https://.`);
     if (spec.kind === 'text' && typeof value !== 'string')

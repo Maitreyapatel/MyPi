@@ -197,10 +197,11 @@ export function researchPlugin(d: DaemonContext) {
     lead?: boolean | undefined;
     host?: string | undefined;
     private?: boolean;
-    /** The model for this run (an agent's or Pi's); undefined: the research-model setting. */
-    model?: string | undefined;
+    /** The model for this run (an agent's or Pi's, as sent); undefined: research-model. */
+    model?: unknown;
   }) => {
     const spec = parseSpec(input.text, input.path);
+    const model = await runModel({ model: input.model });
     const host = input.host && input.host !== 'local' ? input.host : 'local';
     if (host !== 'local' && !listHosts(memory.db).some((h) => h.id === host))
       throw new UserError(
@@ -231,7 +232,7 @@ export function researchPlugin(d: DaemonContext) {
         stopRequested: false,
         pauseRequested: false,
         resumeAt: null,
-        ...(input.model ? { model: input.model } : {}),
+        ...(model ? { model } : {}),
         state:
           previous.state === 'stopped' || previous.state === 'paused' ? 'running' : previous.state,
       });
@@ -254,7 +255,7 @@ export function researchPlugin(d: DaemonContext) {
       lead: input.lead ?? (input.agents ?? spec.budget.agents) > 1,
       direction: spec.kind === 'optimize' ? spec.metric.direction : null,
       host,
-      model: input.model ?? null,
+      model: model ?? null,
     });
     if (input.private) store.update(task.id, { private: true });
     record(task, 'research.state', { state: 'created' });
@@ -271,7 +272,7 @@ export function researchPlugin(d: DaemonContext) {
    * bare agent (`claude-code`, its own default model). Undefined: the research-model setting.
    */
   const runModel = async (b: Record<string, unknown>) => {
-    const raw = optStr(b, 'model', 120) ?? optStr(b, 'agent', 120);
+    const raw = optStr(b, 'model', 120);
     if (!raw || raw === 'pi') return undefined;
     const ref = isOtherAgent(raw) ? `${raw}/default` : raw;
     if (!/^[\w.-]+\/[\w.:[\]-]+$/.test(ref))
@@ -346,7 +347,7 @@ export function researchPlugin(d: DaemonContext) {
       lead: typeof b.lead === 'boolean' ? b.lead : undefined,
       host: optStr(b, 'host', 40),
       private: bool(b, 'private'),
-      model: await runModel(b),
+      model: b.model ?? b.agent,
     });
   });
   /** Socket only: Pi's /research setup asks for the shared setup prompt. */

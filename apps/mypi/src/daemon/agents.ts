@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { detect, forgetDetected } from '@mypi/harness';
 import {
   agentHomes,
   agentSessionId,
@@ -130,25 +131,34 @@ export function agentRoutes(d: DaemonContext) {
     return b.agent;
   };
   /** Each agent: installed? connected? learning? how far the history is. */
-  routes.set('/agents/status', () => ({
-    agents: OTHER_AGENTS.map((agent) => {
-      const state = memory.sourceState(agent);
-      const row = memory.db
-        .prepare(
-          `SELECT count(*) AS n, sum(extracted_offset >= indexed_offset) AS done FROM sessions WHERE agent = ?`,
-        )
-        .get(agent) as Row;
-      return {
-        ...connection(agent),
-        label: AGENT_LABEL[agent],
-        learning: state !== null,
-        backfill: state?.backfill ?? false,
-        since: state?.baseline ?? null,
-        sessions: Number(row.n ?? 0),
-        learned: Number(row.done ?? 0),
-        lastHook: lastHook(d.context.dirs.state, agent),
-      };
-    }),
+  routes.set('/agents/status', async () => ({
+    agents: await Promise.all(
+      OTHER_AGENTS.map(async (agent) => {
+        const state = memory.sourceState(agent);
+        // 0.23: its version, sign-in, and what MyPi can run with it here (asked of the program).
+        const found = await detect(agent);
+        const row = memory.db
+          .prepare(
+            `SELECT count(*) AS n, sum(extracted_offset >= indexed_offset) AS done FROM sessions WHERE agent = ?`,
+          )
+          .get(agent) as Row;
+        return {
+          ...connection(agent),
+          label: AGENT_LABEL[agent],
+          learning: state !== null,
+          backfill: state?.backfill ?? false,
+          since: state?.baseline ?? null,
+          sessions: Number(row.n ?? 0),
+          learned: Number(row.done ?? 0),
+          lastHook: lastHook(d.context.dirs.state, agent),
+          version: found.version,
+          signedIn: found.signedIn,
+          auth: found.auth,
+          canRun: found.can.run,
+          why: found.why,
+        };
+      }),
+    ),
   }));
   routes.set('/agents/connect', async (b) => {
     const agent = agentOf(b);
@@ -156,6 +166,7 @@ export function agentRoutes(d: DaemonContext) {
     const done: string[] = [];
     await applySteps(planConnect(agent, remove), (line) => done.push(line.trim()));
     memory.updateSettings({ [AGENTS[agent].learnKey]: !remove } as never);
+    forgetDetected();
     return { done };
   });
   routes.set('/sources/preview', async (b) => {

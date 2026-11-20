@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Autonomy, TaskView } from '@mypi/shared';
 import { api, ApiError } from '../api.js';
 import { href } from '../routes.js';
+import { host as host_ } from '../host.js';
 import { refreshTasks } from '../store.js';
 
 interface Repo {
@@ -87,6 +88,9 @@ export function NewResearch({ chat }: { chat: string | null }) {
   const [agents, setAgents] = useState(2);
   const [lead, setLead] = useState(true);
   const [host, setHost] = useState('local');
+  // Which agent does the experiments (0.23): '' is the research-model setting (Pi by default).
+  const [doer, setDoer] = useState('');
+  const [doers, setDoers] = useState<{ agent: string; label: string }[]>([]);
   const [hosts, setHosts] = useState<{ id: string; target: string }[]>([]);
   const [sandbox, setSandbox] = useState(true);
   const [error, setError] = useState('');
@@ -98,6 +102,11 @@ export function NewResearch({ chat }: { chat: string | null }) {
       (r) => setRepos(r.repos),
       () => {},
     );
+    if (host_().can('agents/status'))
+      api<{ agents: { agent: string; label: string; canRun?: boolean }[] }>('agents/status').then(
+        (r) => setDoers(r.agents.filter((a) => a.canRun)),
+        () => {},
+      );
     api<{ hosts: { id: string; target: string }[]; sandbox?: boolean }>('research/hosts/list').then(
       (r) => {
         setHosts(r.hosts);
@@ -162,6 +171,7 @@ export function NewResearch({ chat }: { chat: string | null }) {
         lead,
         overwrite,
         host,
+        ...(doer ? { model: doer } : {}),
       });
       void refreshTasks();
       location.hash = `#/research/${result.task.id}`;
@@ -302,6 +312,24 @@ export function NewResearch({ chat }: { chat: string | null }) {
                 MyPi lowers this on its own if the model provider asks it to slow down.
               </span>
             </label>
+            {doers.length > 0 && (
+              <label className="field inline">
+                <span>Agents are</span>
+                <select value={doer} onChange={(e) => setDoer(e.target.value)}>
+                  <option value="">your research model (Pi by default)</option>
+                  {doers.map((d) => (
+                    <option key={d.agent} value={d.agent}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="muted small">
+                  {doer
+                    ? 'It thinks; MyPi runs every read, edit and command in its sandbox, and measures.'
+                    : ''}
+                </span>
+              </label>
+            )}
             {hosts.length > 0 && (
               <label className="field inline">
                 <span>Run commands on</span>
