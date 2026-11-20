@@ -90,7 +90,22 @@ export function agentRoutes(d: DaemonContext) {
     seen.briefed ||= first;
     return { context: frameRecall(result, agent) };
   };
+  /**
+   * What a hook said, for the Sessions page (0.23): a terminal session is listed live with its
+   * state. Not for sessions MyPi's own session host runs: the host speaks for those.
+   */
+  const live = (event: string, b: Record<string, unknown>) => {
+    if (optStr(b, 'host', 120) || !isOtherAgent(b.agent)) return;
+    void routes.get('/sessions/terminal')?.({
+      event,
+      agent: b.agent,
+      session: str(b, 'session', 200),
+      cwd: str(b, 'cwd', 4000),
+      transcript: optStr(b, 'transcript', 4000) ?? null,
+    });
+  };
   routes.set('/agent/start', (b) => {
+    live('start', b);
     const { agent, session, cwd } = read(b);
     // After compaction or /clear the agent has forgotten what it was shown: start over.
     if (['compact', 'clear'].includes(optStr(b, 'source', 40) ?? ''))
@@ -101,6 +116,7 @@ export function agentRoutes(d: DaemonContext) {
     return recall(agent, session, cwd, '', true);
   });
   routes.set('/agent/prompt', (b) => {
+    live('prompt', b);
     const { agent, session, cwd } = read(b);
     memory.workIn(cwd);
     const prompt = optStr(b, 'prompt', 4000) ?? '';
@@ -169,8 +185,14 @@ export function agentRoutes(d: DaemonContext) {
       );
     return state;
   });
+  routes.set('/agent/stop', (b) => {
+    live('stop', b);
+    read(b);
+    return { ok: true };
+  });
   for (const route of ['/agent/compact', '/agent/end'])
     routes.set(route, (b) => {
+      if (route === '/agent/end') live('end', b);
       const { session } = read(b);
       void jobs.queue('index', () => memory.index());
       jobs.extractSoon(session);

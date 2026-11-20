@@ -38,6 +38,7 @@ import { LiveRegistry, type LiveSession } from './live.js';
 import type { DaemonContext } from './main.js';
 import { SessionFiles } from './session-files.js';
 import { SessionMetaStore, textHash } from './session-meta.js';
+import { TerminalAgents } from './terminal-agents.js';
 import { SessionWatch } from './watch.js';
 
 type Row = Record<string, unknown>;
@@ -153,6 +154,18 @@ export function sessionsPlugin(d: DaemonContext) {
     (id) => starting(id),
   );
   d.topics.set('session', watch.provider());
+  // Claude Code and Codex sessions in a terminal, live from their hooks (0.23; socket only).
+  const terminal = new TerminalAgents(registry);
+  d.routes.set('/sessions/terminal', (b) => {
+    if (!isOtherAgent(b.agent)) throw new UserError('Which agent?', undefined, 'BAD_REQUEST');
+    return terminal.event({
+      event: String(b.event ?? ''),
+      agent: b.agent,
+      session: String(b.session ?? '').slice(0, 200),
+      cwd: String(b.cwd ?? ''),
+      transcript: typeof b.transcript === 'string' ? b.transcript : null,
+    });
+  });
   // A Claude Code or Codex session run from a browser (0.23): where its transcript is, and the
   // agent's own id when it differs (a Codex thread), so it is found and listed once.
   const remember = (session: LiveSession) => {
@@ -187,6 +200,7 @@ export function sessionsPlugin(d: DaemonContext) {
   });
   // Stopping: the sessions move at once (in a hand-over the successor already holds the socket).
   d.onStop(async () => {
+    terminal.stop();
     watch.stop();
     registry.stop();
     hosts.stop();
@@ -274,7 +288,8 @@ export function sessionsPlugin(d: DaemonContext) {
     ...(s.agent !== 'pi'
       ? {
           agent: s.agent,
-          can: s.host ? HOSTED(s.agent) : WATCH_ONLY,
+          can: s.host ? HOSTED(s.agent) : { ...WATCH_ONLY, continue: true },
+          ...(s.host ? {} : { continuesAsCopy: true }),
           ...(s.cwd
             ? {
                 terminal: `cd ${quote(s.cwd)} && ${AGENTS[s.agent].resume(agentOwnId(s.agentSession ?? s.id))}`,
@@ -282,7 +297,7 @@ export function sessionsPlugin(d: DaemonContext) {
             : {}),
         }
       : {}),
-    canContinue: false,
+    canContinue: s.agent !== 'pi' && !s.host && continuable(s.id) === MAYBE_OPEN,
   });
   const recentView = (row: Row): SessionView => {
     const cwd = (row.cwd as string | null) ?? null;
@@ -486,7 +501,7 @@ export function sessionsPlugin(d: DaemonContext) {
     const file = watch.file(id);
     if (!file) return 'Its file is not on this computer.';
     const m = meta.get(id);
-    const cwd = m?.cwd ?? rowCwd(id);
+    const cwd = m?.cwd ?? rowCwd(id) ?? registry.get(id)?.cwd ?? null;
     if (!inRoot(cwd)) return 'Its folder is not a project this memory knows.';
     // Run from a browser and ended, or quiet for a while: nothing else writes to it.
     if (m?.ended || Date.now() - statSync(file).mtimeMs >= RECENT_FILE) return null;
@@ -498,7 +513,11 @@ export function sessionsPlugin(d: DaemonContext) {
       | null) ?? null;
   /** Why an ended session cannot be continued from a browser now (null: it can). */
   const continuable = (id: string): string | null => {
-    if (registry.get(id)) return 'It is still running.';
+    const running = registry.get(id);
+    // Another agent's session open in a terminal: a copy can go on here.
+    if (running && running.agent !== 'pi' && !running.host)
+      return watch.file(id) ? MAYBE_OPEN : 'Its file is not on this computer yet.';
+    if (running) return 'It is still running.';
     if (agentOf(id) !== 'pi' && agentOf(id) !== null) return agentContinuable(id);
     const file = watch.file(id);
     if (!file) return 'Its file is not on this computer.';
@@ -668,7 +687,7 @@ export function sessionsPlugin(d: DaemonContext) {
       if (!status.can.run)
         throw new UserError(status.why ?? `${AGENTS[agent].label} cannot run here.`);
       const m = meta.get(id);
-      const cwd = inRoot(m?.cwd ?? rowCwd(id))!;
+      const cwd = inRoot(m?.cwd ?? rowCwd(id) ?? registry.get(id)?.cwd)!;
       const own = agentOwnId(m?.agentSession ?? id);
       const copy = why === MAYBE_OPEN;
       const next = copy ? newId(agent) : id;

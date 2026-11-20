@@ -11,6 +11,7 @@ export const HOOK_EVENTS: [string, number][] = [
   ['SessionStart', 5],
   ['UserPromptSubmit', 5],
   ['PreCompact', 10],
+  ['Stop', 5],
   ['SessionEnd', 3],
 ];
 /** Tools Claude Code may call without asking: reading memory and runs, and saving a note. */
