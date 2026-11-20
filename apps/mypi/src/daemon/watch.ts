@@ -45,8 +45,11 @@ export class SessionWatch {
     private files: SessionFiles,
     /** The session file of a session that is not live, from the memory's index (null: none). */
     private fileOf: (id: string) => string | null,
-    /** The memory's session folder: the only place session files are read from. */
-    private folder: string,
+    /**
+     * The only folder a session's file is read from: the memory's for Pi's sessions, the
+     * agent's own for Claude Code's and Codex's (0.23).
+     */
+    private folderOf: (id: string) => string,
     /** Labels items before they go out (who typed a message from a browser). */
     private label: (id: string, items: SessionItem[]) => SessionItem[] = (_id, items) => items,
     /** A session started from a browser whose Pi has not said hello yet. */
@@ -94,7 +97,7 @@ export class SessionWatch {
     if (!file) return null;
     try {
       const real = realpathSync(file);
-      const folder = realpathSync(this.folder);
+      const folder = realpathSync(this.folderOf(id));
       return real.startsWith(folder + sep) ? real : null;
     } catch {
       return null;

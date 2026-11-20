@@ -2,16 +2,24 @@
 // local page and paired browsers. Live ones come from their channels (live.ts); recent ones from
 // the memory's own index of session files. Nothing here keeps a session's text.
 import {
+  agentHomes,
+  agentOf,
+  agentOwnId,
+  AGENTS,
+  isOtherAgent,
   plainText,
   SESSION_LIMITS,
   SESSIONS_VERSION,
   UserError,
+  type OtherAgent,
+  type SessionCan,
   type SessionItem,
   type SessionState,
   type SessionView,
 } from '@mypi/shared';
 import { randomUUID } from 'node:crypto';
 import {
+  existsSync,
   lstatSync,
   openSync,
   readFileSync,
@@ -33,6 +41,14 @@ import { SessionWatch } from './watch.js';
 type Row = Record<string, unknown>;
 /** How many ended sessions the list shows. */
 const RECENT = 30;
+/** A session a page can only watch (another agent's, in a terminal). */
+const WATCH_ONLY: SessionCan = {
+  send: false,
+  steer: false,
+  stop: false,
+  approvals: false,
+  continue: false,
+};
 /** Text that Pi would read as a command typed at the terminal: `/name …` or `!…`. */
 const COMMAND_LIKE = /^\s*(?:\/[A-Za-z][\w:.-]*(?:\s|$)|!)/;
 /** Alerts for one session come at most this often. */
@@ -86,6 +102,14 @@ const senderOf = (b: Record<string, unknown>) => {
 };
 
 export function sessionsPlugin(d: DaemonContext) {
+  /** Where an agent's own transcripts are (the memory reads them there to learn). */
+  const agentRoot = (agent: OtherAgent) =>
+    d.memory.options.agentSessions?.[agent] ?? agentHomes()[agent].sessions;
+  /** The only folder a session's file is read from: Pi's, or that agent's own. */
+  const folderOf = (id: string) => {
+    const agent = agentOf(id);
+    return agent && agent !== 'pi' ? agentRoot(agent) : d.context.dirs.sessions;
+  };
   const registry = new LiveRegistry((type, data) => d.events.emit(type, data), d.log);
   d.upgrades.set(LiveRegistry.kind, (channel) => registry.attach(channel));
   const hosts = new SessionHosts(d.context, d.log);
@@ -107,7 +131,7 @@ export function sessionsPlugin(d: DaemonContext) {
       ((db.prepare(`SELECT file FROM sessions WHERE id = ?`).get(id) as Row | undefined)?.file as
         | string
         | undefined) ?? null,
-    d.context.dirs.sessions,
+    folderOf,
     labelled,
     (id) => starting(id),
   );
@@ -215,6 +239,8 @@ export function sessionsPlugin(d: DaemonContext) {
     const cwd = (row.cwd as string | null) ?? null;
     const m = meta.get(String(row.id));
     const dashboard = !!m?.startedBy;
+    const agent = isOtherAgent(row.agent) ? row.agent : null;
+    if (agent) return agentRecentView(row, agent, cwd);
     return {
       v: SESSIONS_VERSION,
       id: String(row.id),
@@ -238,6 +264,32 @@ export function sessionsPlugin(d: DaemonContext) {
           }
         : {}),
       canContinue: continuable(String(row.id)) === null,
+    };
+  };
+  /**
+   * A Claude Code or Codex session MyPi knows from that agent's own transcript: it ran in a
+   * terminal (or an editor), so a page can watch it and pick it up in a terminal.
+   */
+  const agentRecentView = (row: Row, agent: OtherAgent, cwd: string | null): SessionView => {
+    const id = String(row.id);
+    return {
+      v: SESSIONS_VERSION,
+      id,
+      title: titleOf(id),
+      project: projectOf(cwd),
+      cwd,
+      live: false,
+      state: 'ended',
+      via: 'terminal',
+      agent,
+      started: Number(row.started ?? 0),
+      activity: Number(row.last_activity ?? row.started ?? 0),
+      approvals: false,
+      notify: false,
+      queued: 0,
+      ...(cwd ? { terminal: `cd ${quote(cwd)} && ${AGENTS[agent].resume(agentOwnId(id))}` } : {}),
+      can: WATCH_ONLY,
+      canContinue: false,
     };
   };
   /** Remote use here, from the remote plugin: its mode, and whether browsers may type. */
@@ -292,7 +344,7 @@ export function sessionsPlugin(d: DaemonContext) {
     if (starting(id)) return startingView(id);
     const row = db
       .prepare(
-        `SELECT id, cwd, started, last_activity FROM sessions WHERE id = ? AND forgotten = 0`,
+        `SELECT id, agent, cwd, started, last_activity FROM sessions WHERE id = ? AND forgotten = 0`,
       )
       .get(id) as Row | undefined;
     return row ? recentView(row) : null;
@@ -679,27 +731,32 @@ export function sessionsPlugin(d: DaemonContext) {
     );
     return { done: true };
   });
-  d.routes.set('/sessions/list', async () => {
+  d.routes.set('/sessions/list', async (b) => {
     const live = registry.list();
     // Started from a browser and not yet said hello: running too, as "starting".
     const early = Object.keys(meta.all()).filter(starting).map(startingView);
     const ids = new Set([...live.map((s) => s.id), ...early.map((s) => s.id)]);
+    // One agent's sessions (0.23), so many of one agent never push the others off the list.
+    const only = b.agent === 'pi' || isOtherAgent(b.agent) ? String(b.agent) : null;
     const recent = (
       db
         .prepare(
-          `SELECT id, cwd, started, last_activity FROM sessions
-           WHERE agent = 'pi' AND forgotten = 0 ORDER BY coalesce(last_activity, started) DESC LIMIT ?`,
+          `SELECT id, agent, cwd, file, started, last_activity FROM sessions
+           WHERE forgotten = 0 AND (? IS NULL OR agent = ?)
+           ORDER BY coalesce(last_activity, started) DESC LIMIT ?`,
         )
-        .all(RECENT + ids.size) as Row[]
+        .all(only, only, RECENT * 2 + ids.size) as Row[]
     )
       .filter((row) => !ids.has(String(row.id)))
+      // Another agent's transcript that is gone (deleted, or its folder moved) is not listed.
+      .filter((row) => row.agent === 'pi' || (typeof row.file === 'string' && existsSync(row.file)))
       .slice(0, RECENT);
     return {
       v: SESSIONS_VERSION,
       // Waiting for the person first, then by last activity.
-      live: [...live.map(liveView), ...early].sort(
-        (a, b) => Number(!!b.waiting) - Number(!!a.waiting) || b.activity - a.activity,
-      ),
+      live: [...live.map(liveView), ...early]
+        .filter((s) => !only || (s.agent ?? 'pi') === only)
+        .sort((a, b) => Number(!!b.waiting) - Number(!!a.waiting) || b.activity - a.activity),
       recent: recent.map(recentView),
       limits: SESSION_LIMITS,
       // What paired browsers may do here (only ever changed at this computer).
