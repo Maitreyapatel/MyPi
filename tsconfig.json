@@ -14,7 +14,8 @@
       "@mypi/remote": ["packages/remote/src/index.ts"],
       "@mypi/extension": ["packages/extension/src/index.ts"],
       "@mypi/mcp": ["packages/mcp/src/index.ts"],
-      "@mypi/mcp/hook": ["packages/mcp/src/hook.ts"]
+      "@mypi/mcp/hook": ["packages/mcp/src/hook.ts"],
+      "@mypi/harness": ["packages/harness/src/index.ts"]
     }
   },
   "include": [

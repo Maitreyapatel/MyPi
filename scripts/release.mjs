@@ -172,6 +172,7 @@ async function verify(archive) {
       'app/dist/main.js',
       'app/dist/index.js',
       'app/node_modules/@mypi/mcp/dist/hook.js',
+      'app/node_modules/@mypi/harness/dist/index.js',
       'app/node_modules/@mypi/research/dist/prompts/setup.md',
       'app/node_modules/@mypi/extension/dist/index.js',
       'app/node_modules/@mypi/memory/dist/embed-worker.js',
