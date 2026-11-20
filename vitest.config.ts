@@ -16,6 +16,7 @@ export default defineConfig({
       '@mypi/extension': src('./packages/extension/src/index.ts'),
       '@mypi/mcp/hook': src('./packages/mcp/src/hook.ts'),
       '@mypi/mcp': src('./packages/mcp/src/index.ts'),
+      '@mypi/harness/relay': src('./packages/harness/src/relay.ts'),
       '@mypi/harness': src('./packages/harness/src/index.ts'),
     },
   },

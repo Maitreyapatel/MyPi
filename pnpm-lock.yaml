@@ -128,9 +128,15 @@ importers:
 
   packages/harness:
     dependencies:
+      '@mypi/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@mypi/shared':
         specifier: workspace:*
         version: link:../shared
+      typebox:
+        specifier: 1.3.27
+        version: 1.3.27
 
   packages/mcp:
     dependencies:

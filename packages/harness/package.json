@@ -9,6 +9,11 @@
       "development": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./relay": {
+      "development": "./src/relay.ts",
+      "types": "./dist/relay.d.ts",
+      "default": "./dist/relay.js"
     }
   },
   "types": "./dist/index.d.ts",
@@ -20,6 +25,8 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@mypi/shared": "workspace:*"
+    "@mypi/mcp": "workspace:*",
+    "@mypi/shared": "workspace:*",
+    "typebox": "1.3.27"
   }
 }
