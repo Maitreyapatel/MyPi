@@ -1,10 +1,25 @@
 // A run's transcript in Pi's session format (0.23), so MyPi's live research viewer and chat reader
 // show a Claude Code or Codex run the same way as a Pi run. Written as it happens; never resumed.
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 
 export class PiTranscript {
   private last: string | null = null;
+  /** Go on writing a transcript (a chat opened again): after its last entry. */
+  static append(file: string) {
+    const t = Object.create(PiTranscript.prototype) as PiTranscript;
+    Object.assign(t, { file, last: null });
+    try {
+      const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
+      for (let i = lines.length - 1; i >= 0 && !t.last; i--) {
+        const entry = JSON.parse(lines[i]!) as { id?: unknown; type?: string };
+        if (entry.type === 'message' && typeof entry.id === 'string') t.last = entry.id;
+      }
+    } catch {
+      /* unreadable: new entries start a branch of their own */
+    }
+    return t;
+  }
   constructor(
     readonly file: string,
     cwd: string,

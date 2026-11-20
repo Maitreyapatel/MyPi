@@ -146,3 +146,63 @@ export const CODEX_RESEARCHER = `(args) => {${MCP_CLIENT}
   }).on('close', () => { mcp.kill(); process.exit(0); });
   process.on('SIGTERM', () => { mcp.kill(); process.exit(0); });
 }`;
+
+/**
+ * Stand-in chat agents (0.23): turn N takes the steps of FAKE_SCRIPT[`turn${N}`] (from 1), or of
+ * `reopened` for a chat MyPi opened again (its first message carries the chat so far). Replies
+ * stream in chunks the way each program streams. Each message it gets is logged.
+ */
+export const CLAUDE_CHATTER = `(args) => {${MCP_CLIENT}
+  const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+  const server = JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8')).mcpServers.mypi;
+  const mcp = connect(server.command, server.args);
+  let n = 0;
+  const queue = []; let busy = false;
+  const turn = async (text) => {
+    await mcp.ready;
+    log({ message: text });
+    const steps = (/^Earlier in this chat/.test(text) && script.reopened) || script['turn' + ++n] || [{ text: 'ok' }];
+    for (const step of steps) {
+      if (step.tool) { await runTool(mcp, step); continue; }
+      out({ type: 'stream_event', event: { type: 'message_start', message: { id: 'm' + n + step.text.length } } });
+      for (const chunk of step.text.match(/.{1,5}/g)) out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: chunk } } });
+      out({ type: 'assistant', message: { content: [{ type: 'text', text: step.text }] } });
+    }
+    out({ type: 'result', subtype: 'success', is_error: false, result: 'ok', usage: { input_tokens: 50, output_tokens: 10 }, total_cost_usd: 0.001 });
+  };
+  const pump = async () => { if (busy) return; busy = true; while (queue.length) await turn(queue.shift()); busy = false; };
+  readline.createInterface({ input: process.stdin }).on('line', (l) => {
+    const m = JSON.parse(l);
+    if (m.type === 'user') { queue.push(m.message.content); void pump(); }
+    if (m.type === 'control_request') out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+  }).on('close', () => { mcp.kill(); process.exit(0); });
+}`;
+export const CODEX_CHATTER = `(args) => {${MCP_CLIENT}
+  if (args[0] === 'features') { console.log('shell_tool  stable  true'); process.exit(0); }
+  const write = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+  const table = args[args.findIndex((a) => a.startsWith('mcp_servers='))];
+  const command = JSON.parse(/command=("(?:[^"\\\\]|\\\\.)*")/.exec(table)[1]);
+  const rest = JSON.parse('[' + /args=\\[(.*?)\\],tool_timeout_sec/.exec(table)[1] + ']');
+  const mcp = connect(command, rest);
+  let n = 0;
+  readline.createInterface({ input: process.stdin }).on('line', async (l) => {
+    const m = JSON.parse(l);
+    if (m.method === 'initialize') write({ id: m.id, result: {} });
+    if (m.method === 'thread/start') write({ id: m.id, result: { thread: { id: 'th1' } } });
+    if (m.method === 'turn/start') {
+      const id = 'u' + ++n; write({ id: m.id, result: { turn: { id } } });
+      await mcp.ready;
+      log({ message: m.params.input[0].text });
+      const text = m.params.input[0].text;
+      for (const step of (/^Earlier in this chat/.test(text) && script.reopened) || script['turn' + n] || [{ text: 'ok' }]) {
+        if (step.tool) { await runTool(mcp, step); continue; }
+        write({ method: 'item/started', params: { item: { type: 'agentMessage' } } });
+        for (const chunk of step.text.match(/.{1,5}/g)) write({ method: 'item/agentMessage/delta', params: { delta: chunk } });
+        write({ method: 'item/completed', params: { item: { type: 'agentMessage', text: step.text } } });
+      }
+      write({ method: 'thread/tokenUsage/updated', params: { tokenUsage: { last: { inputTokens: 60, outputTokens: 12 } } } });
+      write({ method: 'turn/completed', params: { turn: { id, status: 'completed' } } });
+    }
+  }).on('close', () => { mcp.kill(); process.exit(0); });
+  process.on('SIGTERM', () => { mcp.kill(); process.exit(0); });
+}`;
