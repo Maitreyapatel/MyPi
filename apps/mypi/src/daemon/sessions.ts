@@ -269,7 +269,11 @@ export function sessionsPlugin(d: DaemonContext) {
       .replace(/<mypi-context>[\s\S]*?<\/mypi-context>/g, '')
       .replace(/\s+/g, ' ')
       .trim();
-    return first ? (first.length > 80 ? `${first.slice(0, 79)}…` : first) : 'New session';
+    if (first) return first.length > 80 ? `${first.slice(0, 79)}…` : first;
+    // Another agent's session MyPi's index does not have: the first message in its own file.
+    const file = agentOf(id) !== 'pi' && agentOf(id) !== null ? watch.file(id) : null;
+    const said = file ? files.firstUserText(file)?.replace(/\s+/g, ' ').trim() : '';
+    return said ? (said.length > 80 ? `${said.slice(0, 79)}…` : said) : 'New session';
   };
   const liveView = (s: LiveSession): SessionView => ({
     v: SESSIONS_VERSION,

@@ -228,6 +228,19 @@ export class SessionFiles {
       next: stop < all.length ? stop : null,
     };
   }
+  /** The first thing the person said in a session, from its file (a title when nothing else has one). */
+  firstUserText(file: string): string | null {
+    const found = this.path(file);
+    if (!found) return null;
+    for (let i = 0; i < found.path.length; i += 20) {
+      const user = this.items(file, found.path.slice(i, i + 20)).find(
+        (item) => item.kind === 'user',
+      );
+      if (user?.kind === 'user') return user.text;
+      if (i >= 100) break;
+    }
+    return null;
+  }
   /** Which agent's format a file is in (null: not read, or nothing in it says yet). */
   formatOf(file: string): FormatName | null {
     return this.index(file)?.format ?? null;

@@ -231,6 +231,8 @@ describe.each([
       agent,
       via: 'dashboard',
       canContinue: true,
+      // Titled by what was asked first, from the agent's own transcript when need be.
+      title: 'Hello from the phone',
     });
     const again = await call<{ session: string; copy?: boolean }>('/sessions/continue', {
       session,
