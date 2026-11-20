@@ -71,8 +71,10 @@ describe("other agents' sessions", () => {
       title: expect.stringContaining('touch first.txt'),
       project: { name: 'api' },
       terminal: `cd '${repo}' && claude --resume ${CLAUDE_ID}`,
-      can: { send: false, steer: false, stop: false, approvals: false, continue: false },
-      canContinue: false,
+      // Watched here; continued from a browser as a copy while it may still be open there.
+      can: { send: false, steer: false, stop: false, approvals: false, continue: true },
+      canContinue: true,
+      continuesAsCopy: true,
     });
     const codex = both.recent.find((s) => s.id === `codex:${CODEX_ID}`)!;
     expect(codex).toMatchObject({

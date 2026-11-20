@@ -28,6 +28,8 @@ export interface LiveSession {
   trusted: boolean;
   version: string;
   agent: SessionAgent;
+  /** The agent's own id when it differs from MyPi's (a Codex thread). */
+  agentSession?: string;
   started: number;
   activity: number;
   state: SessionState;
@@ -205,6 +207,9 @@ export class LiveRegistry {
       trusted: frame.trusted === true,
       version: text(frame.version, 40),
       agent: frame.agent === 'claude-code' || frame.agent === 'codex' ? frame.agent : 'pi',
+      ...(typeof frame.agentSession === 'string' && SESSION_ID.test(frame.agentSession)
+        ? { agentSession: frame.agentSession }
+        : {}),
       started: was?.started ?? Date.now(),
       activity: Date.now(),
       state: was?.state ?? 'idle',

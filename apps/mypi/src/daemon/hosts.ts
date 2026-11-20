@@ -26,6 +26,11 @@ export interface HostStart {
   file?: string | undefined;
   model?: string | undefined;
   approvals?: boolean;
+  /** Claude Code or Codex (0.23): the host runs that program instead of Pi. */
+  agent?: 'claude-code' | 'codex' | undefined;
+  /** The agent's own id of a session to continue, and whether as a copy. */
+  resume?: string | undefined;
+  fork?: boolean;
 }
 export class SessionHosts {
   static kind = HOST_CHANNEL;
@@ -119,7 +124,7 @@ export class SessionHosts {
     const dir = join(this.context.dirs.state, 'session-hosts');
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     // What the host prints before its own log is open (a crash at start) goes there too.
-    const out = openSync(join(dir, `${options.id}.log`), 'a', 0o600);
+    const out = openSync(join(dir, `${options.id.replace(':', '-')}.log`), 'a', 0o600);
     const child = spawn(
       process.execPath,
       [
@@ -134,6 +139,9 @@ export class SessionHosts {
         ...(options.file ? ['--file', options.file] : []),
         ...(options.model ? ['--model', options.model] : []),
         ...(options.approvals ? ['--approvals'] : []),
+        ...(options.agent ? ['--agent', options.agent] : []),
+        ...(options.resume ? ['--resume', options.resume] : []),
+        ...(options.fork ? ['--fork'] : []),
       ],
       {
         cwd: options.cwd,

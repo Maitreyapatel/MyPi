@@ -134,8 +134,22 @@ async function main(argv: string[]) {
       // Internal (0.18): the process that runs a session started from a browser.
       if (rest[0] !== 'host')
         throw new UserError(`Unknown command: ${COMMAND} session ${rest[0] ?? ''}`);
-      const flags = parseFlags(rest.slice(1), ['approvals']);
+      const flags = parseFlags(rest.slice(1), ['approvals', 'fork']);
       const context = await contexts.require();
+      const agent = flag(flags, 'agent');
+      if (agent === 'claude-code' || agent === 'codex') {
+        // 0.23: a Claude Code or Codex session, spoken for by this process.
+        const { agentSessionHost } = await import('./agent-host.js');
+        process.exitCode = await agentSessionHost(context, {
+          id: flag(flags, 'id') ?? '',
+          agent,
+          resume: flag(flags, 'resume'),
+          fork: flags.values.has('fork'),
+          model: flag(flags, 'model'),
+          approvals: flags.values.has('approvals'),
+        });
+        return;
+      }
       const { sessionHost } = await import('./session-host.js');
       process.exitCode = await sessionHost(context, {
         id: flag(flags, 'id') ?? '',

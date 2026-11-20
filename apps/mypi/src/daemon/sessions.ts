@@ -1,6 +1,7 @@
 // Sessions from anywhere (0.18): the Pi coding sessions on this computer, live and recent, for the
 // local page and paired browsers. Live ones come from their channels (live.ts); recent ones from
 // the memory's own index of session files. Nothing here keeps a session's text.
+import { agentModel, agentModels, detect, detectAll } from '@mypi/harness';
 import {
   agentHomes,
   agentOf,
@@ -12,6 +13,7 @@ import {
   SESSIONS_VERSION,
   UserError,
   type OtherAgent,
+  type SessionAgentChoice,
   type SessionCan,
   type SessionItem,
   type SessionState,
@@ -49,6 +51,17 @@ const WATCH_ONLY: SessionCan = {
   approvals: false,
   continue: false,
 };
+/**
+ * A Claude Code or Codex session run from a browser: everything but "Send now" for Claude Code,
+ * which takes a message only between turns.
+ */
+const HOSTED = (agent: OtherAgent): SessionCan => ({
+  send: true,
+  steer: agent === 'codex',
+  stop: true,
+  approvals: true,
+  continue: false,
+});
 /** Text that Pi would read as a command typed at the terminal: `/name …` or `!…`. */
 const COMMAND_LIKE = /^\s*(?:\/[A-Za-z][\w:.-]*(?:\s|$)|!)/;
 /** Alerts for one session come at most this often. */
@@ -59,6 +72,8 @@ const IDLE_END = 2 * 3_600_000;
 const START_WAIT = 60_000;
 /** A session file changed this recently may still be open in a terminal. */
 const RECENT_FILE = 10 * 60_000;
+/** Another agent's session that may still be open in a terminal: continued as a copy. */
+const MAYBE_OPEN = 'It may still be open in a terminal.';
 const quote = (path: string) => `'${path.replace(/'/g, `'\\''`)}'`;
 const alive = (pid: number) => {
   if (!pid) return false;
@@ -130,12 +145,36 @@ export function sessionsPlugin(d: DaemonContext) {
     (id) =>
       ((db.prepare(`SELECT file FROM sessions WHERE id = ?`).get(id) as Row | undefined)?.file as
         | string
-        | undefined) ?? null,
+        | undefined) ??
+      meta.get(id)?.file ??
+      null,
     folderOf,
     labelled,
     (id) => starting(id),
   );
   d.topics.set('session', watch.provider());
+  // A Claude Code or Codex session run from a browser (0.23): where its transcript is, and the
+  // agent's own id when it differs (a Codex thread), so it is found and listed once.
+  const remember = (session: LiveSession) => {
+    if (session.agent === 'pi' || !session.host) return;
+    const file = session.file;
+    const own = session.agentSession;
+    const m = meta.get(session.id);
+    if (
+      (file && m?.file !== file) ||
+      (own && m?.agentSession !== own) ||
+      m?.agent !== session.agent
+    )
+      meta.update(session.id, (x) => {
+        x.agent = session.agent as OtherAgent;
+        if (file) x.file = file;
+        if (own) x.agentSession = own;
+      });
+  };
+  registry.onHello(remember);
+  registry.onFrame((session, frame) => {
+    if (frame.type === 'commit') remember(session);
+  });
   // A host's dialogs and notices go to the session's watchers.
   hosts.onFrame((id, frame) => {
     if (frame.type === 'dialog' || frame.type === 'dialog-done' || frame.type === 'notice')
@@ -232,7 +271,17 @@ export function sessionsPlugin(d: DaemonContext) {
     queued: s.queued,
     ...(s.others.size ? { alsoOpen: true } : {}),
     ...(meta.get(s.id)?.startedBy ? { startedBy: meta.get(s.id)!.startedBy! } : {}),
-    ...(s.agent !== 'pi' ? { agent: s.agent } : {}),
+    ...(s.agent !== 'pi'
+      ? {
+          agent: s.agent,
+          can: s.host ? HOSTED(s.agent) : WATCH_ONLY,
+          ...(s.cwd
+            ? {
+                terminal: `cd ${quote(s.cwd)} && ${AGENTS[s.agent].resume(agentOwnId(s.agentSession ?? s.id))}`,
+              }
+            : {}),
+        }
+      : {}),
     canContinue: false,
   });
   const recentView = (row: Row): SessionView => {
@@ -272,6 +321,9 @@ export function sessionsPlugin(d: DaemonContext) {
    */
   const agentRecentView = (row: Row, agent: OtherAgent, cwd: string | null): SessionView => {
     const id = String(row.id);
+    const m = meta.get(id);
+    const own = agentOwnId(m?.agentSession ?? id);
+    const why = continuable(id);
     return {
       v: SESSIONS_VERSION,
       id,
@@ -280,16 +332,31 @@ export function sessionsPlugin(d: DaemonContext) {
       cwd,
       live: false,
       state: 'ended',
-      via: 'terminal',
+      via: m?.startedBy ? 'dashboard' : 'terminal',
       agent,
-      started: Number(row.started ?? 0),
-      activity: Number(row.last_activity ?? row.started ?? 0),
+      started: Number(row.started ?? m?.created ?? 0),
+      activity: Number(row.last_activity ?? row.started ?? m?.ended ?? 0),
       approvals: false,
-      notify: false,
+      notify: m?.notify === true,
       queued: 0,
-      ...(cwd ? { terminal: `cd ${quote(cwd)} && ${AGENTS[agent].resume(agentOwnId(id))}` } : {}),
-      can: WATCH_ONLY,
-      canContinue: false,
+      ...(m?.startedBy ? { startedBy: m.startedBy } : {}),
+      ...(m?.reason ? { ended: m.reason } : {}),
+      ...(cwd ? { terminal: `cd ${quote(cwd)} && ${AGENTS[agent].resume(own)}` } : {}),
+      can: { ...WATCH_ONLY, continue: true },
+      canContinue: why === null || why === MAYBE_OPEN,
+      ...(why === MAYBE_OPEN ? { continuesAsCopy: true } : {}),
+    };
+  };
+  /** A row for a session MyPi's index does not have (yet): from what its host said. */
+  const metaRow = (id: string): Row => {
+    const m = meta.get(id)!;
+    return {
+      id,
+      agent: m.agent ?? 'pi',
+      cwd: m.cwd ?? null,
+      file: m.file ?? null,
+      started: m.created ?? 0,
+      last_activity: m.ended ?? m.updated,
     };
   };
   /** Remote use here, from the remote plugin: its mode, and whether browsers may type. */
@@ -347,7 +414,9 @@ export function sessionsPlugin(d: DaemonContext) {
         `SELECT id, agent, cwd, started, last_activity FROM sessions WHERE id = ? AND forgotten = 0`,
       )
       .get(id) as Row | undefined;
-    return row ? recentView(row) : null;
+    if (row) return recentView(row);
+    const m = meta.get(id);
+    return m?.agent && m.file ? recentView(metaRow(id)) : null;
   };
   const sessionArg = (b: Record<string, unknown>) => {
     const id = typeof b.session === 'string' ? b.session : '';
@@ -408,9 +477,29 @@ export function sessionsPlugin(d: DaemonContext) {
     if (!folder) return null;
     return roots().some((root) => folder === root || folder.startsWith(root + sep)) ? folder : null;
   };
+  /**
+   * Whether another agent's ended session can be continued here: null (the same session),
+   * MAYBE_OPEN (as a copy: it may still be open in a terminal, and two writers would mix up its
+   * file), or why not.
+   */
+  const agentContinuable = (id: string): string | null => {
+    const file = watch.file(id);
+    if (!file) return 'Its file is not on this computer.';
+    const m = meta.get(id);
+    const cwd = m?.cwd ?? rowCwd(id);
+    if (!inRoot(cwd)) return 'Its folder is not a project this memory knows.';
+    // Run from a browser and ended, or quiet for a while: nothing else writes to it.
+    if (m?.ended || Date.now() - statSync(file).mtimeMs >= RECENT_FILE) return null;
+    return MAYBE_OPEN;
+  };
+  const rowCwd = (id: string) =>
+    ((db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(id) as Row | undefined)?.cwd as
+      | string
+      | null) ?? null;
   /** Why an ended session cannot be continued from a browser now (null: it can). */
   const continuable = (id: string): string | null => {
     if (registry.get(id)) return 'It is still running.';
+    if (agentOf(id) !== 'pi' && agentOf(id) !== null) return agentContinuable(id);
     const file = watch.file(id);
     if (!file) return 'Its file is not on this computer.';
     try {
@@ -459,7 +548,14 @@ export function sessionsPlugin(d: DaemonContext) {
     }).length;
   };
   /** Start a host for a session (new or continued), within the limits. */
-  const startHost = (id: string, cwd: string, b: Record<string, unknown>, file?: string) => {
+  const startHost = (
+    id: string,
+    cwd: string,
+    b: Record<string, unknown>,
+    file?: string,
+    /** Claude Code or Codex (0.23): which, and the agent's own id of a session to continue. */
+    other?: { agent: OtherAgent; resume?: string; fork?: boolean },
+  ) => {
     const running = registry.list().filter((s) => s.host).length + firstText.size;
     if (running >= SESSION_LIMITS.running)
       throw new UserError(
@@ -473,10 +569,20 @@ export function sessionsPlugin(d: DaemonContext) {
     const from = senderOf(b);
     const model = typeof b.model === 'string' && b.model ? b.model : undefined;
     const approvals = b.approvals === true;
-    const pid = hosts.start({ id, cwd, file, model, approvals });
+    const pid = hosts.start({
+      id,
+      cwd,
+      file,
+      model,
+      approvals,
+      ...(other
+        ? { agent: other.agent, resume: other.resume, ...(other.fork ? { fork: true } : {}) }
+        : {}),
+    });
     meta.update(id, (m) => {
       m.startedBy = from;
       m.cwd = cwd;
+      if (other) m.agent = other.agent;
       if (model) m.model = model;
       m.created = Date.now();
       m.host = { pid, started: Date.now() };
@@ -519,17 +625,59 @@ export function sessionsPlugin(d: DaemonContext) {
     if (!cwd) throw new UserError('That folder is not a project this memory knows.');
     d.memory.workIn(cwd);
     checkText(plainText(String(b.text ?? '')).trim(), b.asText);
-    if (typeof b.model === 'string' && b.model) {
+    // Claude Code or Codex (0.23): `claude-code/opus`, `codex/default`, or the agent alone.
+    const ref = typeof b.model === 'string' ? b.model : '';
+    const picked = agentModel(isOtherAgent(ref) ? `${ref}/default` : ref);
+    if (picked) {
+      const status = await detect(picked.agent);
+      if (!status.can.run)
+        throw new UserError(status.why ?? `${AGENTS[picked.agent].label} cannot run here.`);
+      return startHost(
+        newId(picked.agent),
+        cwd,
+        { ...b, model: `${picked.agent}/${picked.model ?? 'default'}` },
+        undefined,
+        {
+          agent: picked.agent,
+        },
+      );
+    }
+    if (ref) {
       const models = await availableModels();
-      if (!models.some((m) => m.id === b.model))
+      if (!models.some((m) => m.id === ref))
         throw new UserError('That model is not available here.');
     }
     return startHost(randomUUID(), cwd, b);
   });
+  /**
+   * MyPi's id for a new session of another agent. Claude Code takes the id it is given; Codex
+   * names its own threads, so MyPi's id stands for it (the thread's is kept as agentSession).
+   */
+  const newId = (agent: OtherAgent) =>
+    agent === 'claude-code' ? `claude:${randomUUID()}` : `codex:m-${randomUUID()}`;
   // Continue an ended session (terminal or dashboard) under a host, in its folder.
-  d.routes.set('/sessions/continue', (b) => {
+  d.routes.set('/sessions/continue', async (b) => {
     const { id } = sessionArg(b);
     const why = continuable(id);
+    const agent = agentOf(id);
+    if (agent && agent !== 'pi') {
+      // Claude Code or Codex: the same session, or a copy when it may still be open elsewhere.
+      if (why && why !== MAYBE_OPEN)
+        throw new UserError(`That session cannot be continued here: ${why}`);
+      const status = await detect(agent);
+      if (!status.can.run)
+        throw new UserError(status.why ?? `${AGENTS[agent].label} cannot run here.`);
+      const m = meta.get(id);
+      const cwd = inRoot(m?.cwd ?? rowCwd(id))!;
+      const own = agentOwnId(m?.agentSession ?? id);
+      const copy = why === MAYBE_OPEN;
+      const next = copy ? newId(agent) : id;
+      const model = m?.model ?? `${agent}/default`;
+      return {
+        ...startHost(next, cwd, { ...b, model }, undefined, { agent, resume: own, fork: copy }),
+        ...(copy ? { copy: true } : {}),
+      };
+    }
     if (why) throw new UserError(`That session cannot be continued here: ${why}`);
     const file = watch.file(id)!;
     const cwd = inRoot(header(file)!.cwd)!;
@@ -577,9 +725,33 @@ export function sessionsPlugin(d: DaemonContext) {
   };
   d.routes.set('/sessions/models', async () => {
     const choice = contextDefaultModel(readSettings(d.context.dirs.agent));
+    const pi = (await availableModels()).slice(0, 200);
+    // Claude Code and Codex (0.23): each agent with whether it can run here, and its models.
+    const agents: SessionAgentChoice[] = (await detectAll()).map((s) => ({
+      agent: s.agent,
+      label: s.label,
+      ready: s.can.run,
+      ...(s.why ? { why: s.why } : {}),
+      ...(s.version ? { version: s.version } : {}),
+      models: agentModels(s.agent),
+      default: `${s.agent}/default`,
+    }));
+    const ready = agents.filter((a) => a.ready);
     return {
-      models: (await availableModels()).slice(0, 200),
+      // Pages from before 0.23 show one list: theirs are in it too.
+      models: [...pi, ...ready.flatMap((a) => a.models)],
       default: choice ? `${choice.provider}/${choice.model}` : null,
+      agents: [
+        {
+          agent: 'pi',
+          label: 'Pi',
+          ready: pi.length > 0,
+          ...(pi.length ? {} : { why: 'Sign in to a model in Pi: `mypi`, then /login.' }),
+          models: pi,
+          default: choice ? `${choice.provider}/${choice.model}` : null,
+        },
+        ...agents,
+      ],
     };
   });
   /** Whether Pi loads a project's own extensions and settings (saved with /trust). */
@@ -738,16 +910,31 @@ export function sessionsPlugin(d: DaemonContext) {
     const ids = new Set([...live.map((s) => s.id), ...early.map((s) => s.id)]);
     // One agent's sessions (0.23), so many of one agent never push the others off the list.
     const only = b.agent === 'pi' || isOtherAgent(b.agent) ? String(b.agent) : null;
-    const recent = (
-      db
-        .prepare(
-          `SELECT id, agent, cwd, file, started, last_activity FROM sessions
-           WHERE forgotten = 0 AND (? IS NULL OR agent = ?)
-           ORDER BY coalesce(last_activity, started) DESC LIMIT ?`,
-        )
-        .all(only, only, RECENT * 2 + ids.size) as Row[]
-    )
-      .filter((row) => !ids.has(String(row.id)))
+    // A Codex session run from a browser is listed under MyPi's id, not under Codex's own.
+    const all = meta.all();
+    const aliases = new Set(
+      Object.values(all)
+        .map((m) => m.agentSession)
+        .filter(Boolean),
+    );
+    const indexed = db
+      .prepare(
+        `SELECT id, agent, cwd, file, started, last_activity FROM sessions
+         WHERE forgotten = 0 AND (? IS NULL OR agent = ?)
+         ORDER BY coalesce(last_activity, started) DESC LIMIT ?`,
+      )
+      .all(only, only, RECENT * 2 + ids.size) as Row[];
+    const known = new Set(indexed.map((row) => String(row.id)));
+    const fromMeta = Object.keys(all)
+      .filter((id) => all[id]!.agent && all[id]!.file && !known.has(id) && !ids.has(id))
+      .filter((id) => !only || all[id]!.agent === only)
+      .map(metaRow);
+    const recent = [...indexed, ...fromMeta]
+      .sort(
+        (a, b) =>
+          Number(b.last_activity ?? b.started ?? 0) - Number(a.last_activity ?? a.started ?? 0),
+      )
+      .filter((row) => !ids.has(String(row.id)) && !aliases.has(String(row.id)))
       // Another agent's transcript that is gone (deleted, or its folder moved) is not listed.
       .filter((row) => row.agent === 'pi' || (typeof row.file === 'string' && existsSync(row.file)))
       .slice(0, RECENT);
