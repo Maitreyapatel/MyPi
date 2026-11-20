@@ -1,8 +1,9 @@
 # Sessions
 
-Your Pi coding sessions, live: in `mypi ui`, and from any browser you paired for
+Your coding sessions, live: in `mypi ui`, and from any browser you paired for
 [remote use](remote.md). You can watch a session as it works, type into it, stop it, and start
-new ones that keep running when the page closes.
+new ones that keep running when the page closes. They are Pi's, and from 0.23 also Claude Code's
+and Codex's, each with a badge ([what each can do](other-agents.md#sessions-in-claude-code-and-codex)).
 
 ## Watch a session
 
@@ -41,7 +42,8 @@ can then only watch. The page on this computer (`mypi ui`) can always type.
 
 ## Start a session from a browser
 
-**Sessions → New session**: pick a project and a model, write a first message, and **Start**.
+**Sessions → New session**: pick a project, the agent (Pi, or Claude Code or Codex when they are
+installed and signed in) and a model, write a first message, and **Start**.
 
 - It works in the project folder itself, like `mypi` there, and runs commands as you.
 - It keeps running when you close the page, and through MyPi updates.
@@ -59,9 +61,13 @@ started from a browser also shows the command to continue it in a terminal:
 cd 'PROJECT' && mypi --session ID
 ```
 
-A session still open in a terminal cannot be continued from a browser, so that two copies never
+A Pi session still open in a terminal cannot be continued from a browser, so that two copies never
 write to it at once. Once you leave it there, you can. A session from MyPi before 0.18 can be
 continued ten minutes after its last change.
+
+A Claude Code or Codex session that may still be open in a terminal shows **Continue a copy
+here**: a copy with the conversation so far goes on in the browser, and the original stays as it
+was. In a terminal: `claude --resume ID` or `codex resume ID`.
 
 ## Ask before commands and file changes
 

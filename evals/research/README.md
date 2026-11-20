@@ -16,3 +16,8 @@ node evals/research/run.mjs --mypi /path/to/installed/mypi --minutes 60
 Each run uses a scratch HOME, scratch MyPi folders and a copy of the repository. Only the Pi folder
 (`--agent-dir`, default `~/.pi/agent`) is shared, for the model login. Results are written to
 `results.md` in the work folder.
+
+With `--with claude-code` or `--with codex` (0.23), Claude Code or Codex does the experiments.
+Its own folder (`~/.claude` or `~/.codex`) is shared instead, for its sign-in; HOME stays a
+scratch one. Claude Code then keeps its own small settings file in `~/.claude/.claude.json` while
+the evals run.
