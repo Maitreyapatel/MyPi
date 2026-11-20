@@ -83,6 +83,8 @@ export class FakeTeamServer {
   legacy = false;
   /** Play a server from before 0.22: no `topics` feature and no `PUT /v1/topics`. */
   noTopics = false;
+  /** A server from before 0.23: run records may not say which agent did them. */
+  noRunAgent = false;
   /** Each signed-in computer's topics: `${token} ${project}` → note uid → name (0.22). */
   topics = new Map<string, Map<string, { name: string; position?: number }>>();
   /** The topics one person's computer (by token) sent for a project. */
@@ -544,6 +546,7 @@ export class FakeTeamServer {
                 'handbook',
                 ...(this.options.privateWorkspaces ? ['me'] : []),
                 ...(this.noTopics ? [] : ['topics']),
+                ...(this.noRunAgent ? [] : ['run-agent']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),

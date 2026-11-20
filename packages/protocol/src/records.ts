@@ -126,7 +126,11 @@ export const looksPersonal = (note: { type?: unknown; text?: unknown }, names: s
 /** A person's name as the words that make a note about them. */
 export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p{L}'-]+$/u.test(w));
 /** What a server built from this code offers (InfoResponse.features). */
-export const SYNC_FEATURES = ['keys', 'me', 'handbook', 'topics'] as const;
+/**
+ * `run-agent` (0.23): run records may say which agent did the experiments. A server without it
+ * refuses a record with that field, so clients send it only where it is offered.
+ */
+export const SYNC_FEATURES = ['keys', 'me', 'handbook', 'topics', 'run-agent'] as const;
 export const OP_ID = /^[\w-]{8,64}$/;
 type Check = (value: unknown) => boolean;
 const text =
@@ -187,6 +191,8 @@ export const FIELDS: Record<RecordKind, Record<string, Check>> = {
     experiments: (v) => numberOrNull(v) || list(60, row)(v),
     finished: numberOrNull,
     project: textOrNull(600),
+    /** Who did the experiments (0.23): `claude-code/opus`, `codex/default`, a Pi model. */
+    agent: textOrNull(120),
   },
   comment: {
     on: (v) => typeof v === 'string' && /^(note|run):[\w:.@-]{1,200}$/.test(v),
