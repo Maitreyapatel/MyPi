@@ -1,15 +1,28 @@
-// Reading a Pi session's file for the Sessions page (0.18). Pi appends whole entries as JSON lines;
-// a session is a tree (each entry names its parent) and the page shows the branch ending at the
-// last entry. Only an index (where each entry is in the file) is kept; entries are read when shown.
-// The file is the one place a saved entry comes from: live text only covers what is in progress.
+// Reading a session's file for the Sessions page (0.18; Claude Code and Codex in 0.23). Agents
+// append whole entries as JSON lines; a session is a tree (each entry names its parent) and the
+// page shows the branch ending at the last entry. Only an index (where each entry is in the file)
+// is kept; entries are read when shown. The file is the one place a saved entry comes from: live
+// text only covers what is in progress. Each agent's format is in session-formats.ts.
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { partsText, plainText, toolLabel, type SessionItem } from '@mypi/shared';
 import {
-  partsText,
-  plainText,
-  toolLabel,
-  type SessionItem,
-  type SessionOutput,
-} from '@mypi/shared';
+  bytes,
+  claudeEntry,
+  claudeItems,
+  claudeOutput,
+  codexEntry,
+  codexItems,
+  codexOutput,
+  cut,
+  CUT,
+  outputFrom,
+  piOutput,
+  sniff,
+  tailOf,
+  type FormatName,
+} from './session-formats.js';
+
+export { CUT } from './session-formats.js';
 
 interface Entry {
   id: string;
@@ -26,37 +39,14 @@ interface Index {
   end: number;
   entries: Entry[];
   byId: Map<string, Entry>;
+  /** Whose format the file is in, once a line said so. */
+  format: FormatName | null;
 }
-/** What the page gets of each kind of text. */
-export const CUT = {
-  user: 16 * 1024,
-  assistant: 64 * 1024,
-  args: 8 * 1024,
-  head: 2 * 1024,
-  tail: 6 * 1024,
-};
 /** A file larger than this shows its last part only. */
 const LARGE = 256 * 1024 * 1024;
 const LAST = 32 * 1024 * 1024;
 const CACHED = 8;
 const CONTEXT = /<mypi-context>[\s\S]*?<\/mypi-context>\s*/g;
-const bytes = (text: string) => Buffer.byteLength(text);
-/** Text cut to `max` bytes, on a character boundary. */
-function cut(text: string, max: number): { text: string; cut: boolean } {
-  const all = Buffer.from(text);
-  if (all.length <= max) return { text, cut: false };
-  let end = max;
-  while (end > 0 && (all[end]! & 0xc0) === 0x80) end--;
-  return { text: all.subarray(0, end).toString('utf8'), cut: true };
-}
-/** The last `max` bytes of a text, on a character boundary. */
-function tailOf(text: string, max: number) {
-  const all = Buffer.from(text);
-  if (all.length <= max) return text;
-  let start = all.length - max;
-  while (start < all.length && (all[start]! & 0xc0) === 0x80) start++;
-  return all.subarray(start).toString('utf8');
-}
 export class SessionFiles {
   private cache = new Map<string, Index>();
   /** The index of a file, brought up to date with what was appended (or rebuilt). */
@@ -74,7 +64,14 @@ export class SessionFiles {
       if (index && (stat.ino !== index.inode || stat.size < index.size)) index = undefined;
       if (!index) {
         const start = stat.size > LARGE ? stat.size - LAST : 0;
-        index = { size: 0, inode: stat.ino, end: start, entries: [], byId: new Map() };
+        index = {
+          size: 0,
+          inode: stat.ino,
+          end: start,
+          entries: [],
+          byId: new Map(),
+          format: null,
+        };
         if (start > 0) {
           // Begin at the next whole line.
           const probe = Buffer.alloc(64 * 1024);
@@ -117,26 +114,24 @@ export class SessionFiles {
   }
   private add(index: Index, line: Buffer, offset: number) {
     if (line.length < 2) return;
-    let value: {
-      type?: string;
-      id?: string;
-      parentId?: string | null;
-      message?: { role?: string };
-    };
+    let value: Record<string, unknown>;
     try {
       value = JSON.parse(line.toString('utf8')) as typeof value;
+      if (typeof value !== 'object' || value === null) return;
     } catch {
       return;
     }
-    if (!value.id || !value.type || value.type === 'session') return;
-    const entry: Entry = {
-      id: String(value.id),
-      parent: value.parentId ?? null,
-      type: value.type,
-      ...(value.message?.role ? { role: value.message.role } : {}),
-      offset,
-      length: line.length,
-    };
+    index.format ??= sniff(value);
+    const found =
+      index.format === 'claude'
+        ? claudeEntry(value)
+        : index.format === 'codex'
+          ? codexEntry(value, offset, index.entries.at(-1)?.id ?? null)
+          : index.format === 'pi'
+            ? piEntry(value)
+            : null;
+    if (!found) return;
+    const entry: Entry = { ...found, offset, length: line.length };
     index.entries.push(entry);
     index.byId.set(entry.id, entry);
   }
@@ -212,8 +207,12 @@ export class SessionFiles {
     const found = index?.byId.get(entry);
     if (!found) return null;
     const [value] = this.read(file, [found]);
-    const message = (value?.message ?? {}) as Record<string, unknown>;
-    const text = outputText(message);
+    const text =
+      index!.format === 'claude'
+        ? claudeOutput(value ?? {})
+        : index!.format === 'codex'
+          ? codexOutput(value ?? {})
+          : piOutput((value?.message ?? {}) as Record<string, unknown>);
     const all = Buffer.from(text);
     const start = Math.max(0, Math.min(offset, all.length));
     let stop = Math.min(all.length, start + max);
@@ -229,9 +228,24 @@ export class SessionFiles {
       next: stop < all.length ? stop : null,
     };
   }
+  /** Which agent's format a file is in (null: not read, or nothing in it says yet). */
+  formatOf(file: string): FormatName | null {
+    return this.index(file)?.format ?? null;
+  }
   /** Entries as page items: tool calls joined with their results. */
   private items(file: string, entries: Entry[]): SessionItem[] {
     const values = this.read(file, entries);
+    const format = this.cache.get(file)?.format;
+    if (format === 'claude')
+      return claudeItems(
+        values,
+        entries.map((e) => e.id),
+      );
+    if (format === 'codex')
+      return codexItems(
+        values,
+        entries.map((e) => e.id),
+      );
     const out: SessionItem[] = [];
     const tools = new Map<string, Extract<SessionItem, { kind: 'tool' }>>();
     values.forEach((value, i) => {
@@ -376,20 +390,18 @@ export class SessionFiles {
     return out;
   }
 }
-/** A tool result's text (images and other parts are left out). */
-function outputText(message: Record<string, unknown>): string {
-  if (message.role === 'bashExecution') return plainText(String(message.output ?? ''));
-  return plainText(partsText(message.content, '\n'));
-}
-function outputOf(message: Record<string, unknown>, entry: string): SessionOutput {
-  const text = outputText(message);
-  const size = bytes(text);
-  if (size <= CUT.head + CUT.tail) return { head: text, tail: '', bytes: size, cut: false, entry };
+/** A Pi entry: every line with an id but the session header. */
+function piEntry(value: Record<string, unknown>) {
+  if (typeof value.id !== 'string' || typeof value.type !== 'string' || value.type === 'session')
+    return null;
+  const role = (value.message as { role?: unknown } | undefined)?.role;
   return {
-    head: cut(text, CUT.head).text,
-    tail: tailOf(text, CUT.tail),
-    bytes: size,
-    cut: true,
-    entry,
+    id: value.id,
+    parent: typeof value.parentId === 'string' ? value.parentId : null,
+    type: value.type,
+    ...(typeof role === 'string' && role ? { role } : {}),
   };
+}
+function outputOf(message: Record<string, unknown>, entry: string) {
+  return outputFrom(piOutput(message), entry);
 }

@@ -4,9 +4,9 @@ import { agentSessionId, stripRecall, truncate } from '@mypi/shared';
 import { firstLine, record, string, time, type SessionSource, type SourceEntry } from './types.js';
 
 /** Text Claude Code puts into a user turn itself: slash commands, their output, reminders, alerts. */
-const INJECTED =
+export const INJECTED =
   /^\s*<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|system-reminder|task-notification|bash-input|bash-stdout|bash-stderr|user-prompt-submit-hook)>/;
-const clean = (text: string) =>
+export const clean = (text: string) =>
   stripRecall(text)
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/g, '')
     .trim();
