@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ModelRuntime, parseArgs, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { commandName, UserError } from '@mypi/shared';
+import { agentLlm, agentModel } from '@mypi/harness';
 import type { Llm } from '@mypi/memory';
 
 export type ContextSettings = ReturnType<SettingsManager['getGlobalSettings']>;
@@ -94,6 +95,8 @@ export async function contextLlm(
   agentDir: string,
   override?: string | null,
 ): Promise<(Llm & { choice: ModelChoice }) | null> {
+  // A model setting may name Claude Code or Codex (0.23): their own program answers.
+  if (agentModel(override)) return agentLlm(override);
   const choice =
     parseModelRef(override ?? undefined) ?? contextDefaultModel(readSettings(agentDir));
   if (!choice) return null;

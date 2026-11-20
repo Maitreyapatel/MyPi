@@ -4,7 +4,7 @@ import type { MemoryStatus } from '@mypi/shared';
 import { api } from './api.js';
 import { host } from './host.js';
 import { ResearchSettings } from './research/ResearchSettings.js';
-import { OtherAgents } from './OtherAgents.js';
+import { AgentUses, OtherAgents } from './OtherAgents.js';
 import { AtComputer } from './ui/AtComputer.js';
 
 interface Settings {
@@ -37,12 +37,14 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
   };
   return (
     <section className="settings">
-      <h2>Other agents</h2>
+      <h2>Agents</h2>
       <p className="muted small">
-        Use MyPi inside Claude Code and Codex: its tools, your notes with each prompt, and learning
-        from their sessions. The same as <code>mypi connect</code>.
+        Pi is MyPi&apos;s own agent. Use MyPi inside Claude Code and Codex too: its tools, your
+        notes with each prompt, their sessions here, and learning from them. The same as{' '}
+        <code>mypi connect</code>.
       </p>
       <OtherAgents />
+      <AgentUses settings={settings} save={(patch) => void save(patch)} />
       <h2>Cloud</h2>
       {!host().canSet('cloudSyncAll') && <AtComputer what="What syncs" />}
       <label className="setting">

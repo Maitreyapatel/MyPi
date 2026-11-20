@@ -10,6 +10,10 @@ A research run is a small team working on one goal while you do something else:
 - **You** watch it in `mypi ui` or Pi, send directions, answer questions, and choose how
   independently it works.
 
+The agents are Pi by default. Claude Code or Codex can do the experiments instead (`--with
+claude-code`), with the same tools, sandbox and measuring: [research with other
+agents](other-agents.md#research-with-claude-code-or-codex).
+
 ## Your first run
 
 In the browser: `mypi ui` → **Research → + New research**.
@@ -237,6 +241,10 @@ without a password prompt; `mypi research hosts test gpu1` checks it.
   there always work this way.
 - All agents share your model login. When the provider limits you, MyPi lowers the number of agents,
   waits for the reset time, and continues. Waiting does not count against the `hours` budget.
+  Claude Code and Codex use their own sign-ins, so each has a pace of its own.
+- With Claude Code or Codex, their own tools are off: every read, edit and command goes through
+  MyPi's tools and sandbox, as for Pi. Their programs hold their sign-in and run outside the
+  sandbox, but run no command of the experiment. The sandbox also hides their own folders.
 - The lead wakes only when something happens (at most 4 times an hour by default). Its token use is
   shown with the run's.
 - Each run lives in `~/.local/share/mypi/contexts/<id>/v5/research/<run>/`: `report.md`, `chart.svg`,

@@ -4,6 +4,8 @@
 // releases older (it learns the limits from `sessions/list`).
 
 export const SESSIONS_VERSION = 1;
+/** A session id: Pi's own, or another agent's with its prefix (`claude:<uuid>`, `codex:<id>`). */
+export const SESSION_ID = /^(?:claude:|codex:)?[\w-]{4,80}$/;
 /** What a session is doing now. */
 export type SessionState =
   | 'idle'
@@ -16,6 +18,23 @@ export type SessionState =
   | 'ended';
 /** Where a session runs: a terminal `mypi`, a session started from a browser, or Pi elsewhere. */
 export type SessionVia = 'terminal' | 'dashboard' | 'other';
+/** The coding agent a session runs in (0.23). Absent means Pi, as before 0.23. */
+export type SessionAgent = 'pi' | 'claude-code' | 'codex';
+/**
+ * What a page may do with a session (0.23). Absent means all a Pi session offers. A Claude Code
+ * or Codex session in a terminal can only be watched; one started from a browser can do more.
+ */
+export interface SessionCan {
+  /** Type into it. */
+  send: boolean;
+  /** "Send now": deliver a message while it works, rather than after. */
+  steer: boolean;
+  stop: boolean;
+  /** Turn approvals on or off. */
+  approvals: boolean;
+  /** Continue it from a browser (`canContinue` says whether now). */
+  continue: boolean;
+}
 /** What a live session waits for. */
 export interface SessionWaiting {
   kind: 'approval' | 'dialog' | 'terminal';
@@ -55,6 +74,25 @@ export interface SessionView {
   canContinue: boolean;
   /** Why it ended (`stopped unexpectedly`, `idle`, …). */
   ended?: string;
+  /** The agent it runs in (0.23); Pi when absent. */
+  agent?: SessionAgent;
+  /** What a page may do (0.23); everything when absent. */
+  can?: SessionCan;
+  /** Continuing it from a browser makes a labelled copy (it may still be open in a terminal). */
+  continuesAsCopy?: boolean;
+}
+/** One agent the new-session form offers, in the `sessions/models` reply (0.23). */
+export interface SessionAgentChoice {
+  agent: SessionAgent;
+  label: string;
+  /** Installed, signed in and new enough to start sessions. */
+  ready: boolean;
+  /** When not ready: the one thing to do (`Sign in to Codex: codex login`). */
+  why?: string;
+  version?: string;
+  /** Model ids as `agent/model` (`claude-code/opus`), with names to show. */
+  models: { id: string; name: string }[];
+  default: string | null;
 }
 /** Sizes and counts a page should expect (sent with `sessions/list`). */
 export const SESSION_LIMITS = {
@@ -97,6 +135,8 @@ export interface LiveHello {
   /** Whether Pi loaded this project's own extensions and settings. */
   trusted: boolean;
   version: string;
+  /** The agent it runs in (0.23); Pi when absent. A session host speaks for other agents. */
+  agent?: SessionAgent;
 }
 /** A state change, sent always (a few a second at most). */
 export interface LiveStateFrame {

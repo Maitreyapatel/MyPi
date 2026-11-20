@@ -1,8 +1,10 @@
 import { join, resolve, sep } from 'node:path';
-import { ChatService, chatScopes, pageOf } from '@mypi/assistant';
-import { bwrapAvailable } from '@mypi/research';
+import { ChatService, chatScopes, pageOf, type ChatSession } from '@mypi/assistant';
+import { AgentChatSession } from '@mypi/harness';
+import { bwrapAvailable, createSession } from '@mypi/research';
 import type { ChatScope } from '@mypi/shared';
-import { UserError } from '@mypi/shared';
+import { isOtherAgent, UserError } from '@mypi/shared';
+import { launcher } from '../agents/config.js';
 import { contextDefaultModel, parseModelRef, readSettings } from '../models.js';
 import { int, optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
@@ -58,6 +60,13 @@ export function chatPlugin(d: DaemonContext) {
     call,
     dailyTurns: () => settings().chatDailyTurns ?? 200,
     scope: (chat, env) => scopes(chat, env),
+    // chat-model claude-code/… or codex/… (0.23): that agent answers, with MyPi's tools.
+    session: async (options) =>
+      isOtherAgent(options.model.provider)
+        ? ((await AgentChatSession.create(options.model.provider, options, {
+            launcher: launcher(),
+          })) as unknown as ChatSession)
+        : createSession(options),
   });
   const scopes = chatScopes({
     db: memory.db,

@@ -15,6 +15,64 @@ interface AgentRow {
   sessions: number;
   learned: number;
   lastHook: { at: number; text: string } | null;
+  /** 0.23: its version, sign-in, whether MyPi can run it here, and the one fix if not. */
+  version?: string | null;
+  signedIn?: boolean | null;
+  auth?: string | null;
+  canRun?: boolean;
+  why?: string | null;
+}
+/** Which agent does MyPi's own work: its research, Ask MyPi, and learning (0.23). */
+const USES: { key: 'researchModel' | 'chatModel' | 'model'; label: string }[] = [
+  { key: 'researchModel', label: 'Research runs with' },
+  { key: 'chatModel', label: 'Ask MyPi answers with' },
+  { key: 'model', label: 'Learning uses' },
+];
+type Uses = Partial<Record<(typeof USES)[number]['key'], string | null>>;
+const agentPart = (ref: string | null | undefined) =>
+  ref?.startsWith('claude-code/') ? 'claude-code' : ref?.startsWith('codex/') ? 'codex' : '';
+/** Pickers for which agent does MyPi's own work: Pi (your Pi model), or a connected agent. */
+export function AgentUses({ settings, save }: { settings: Uses; save: (patch: Uses) => void }) {
+  const [agents, setAgents] = useState<AgentRow[]>([]);
+  useEffect(
+    () =>
+      void api<{ agents: AgentRow[] }>('agents/status', {}).then(
+        (r) => setAgents(r.agents.filter((a) => a.canRun)),
+        () => {},
+      ),
+    [],
+  );
+  if (!agents.length) return null;
+  return (
+    <div className="agent-uses">
+      {USES.map((use) => {
+        const now = agentPart(settings[use.key]);
+        return (
+          <label className="setting" key={use.key}>
+            <span>{use.label}</span>
+            <select
+              value={now}
+              disabled={!host().canSet(use.key)}
+              onChange={(e) =>
+                save({ [use.key]: e.target.value ? `${e.target.value}/default` : null })
+              }
+            >
+              <option value="">Pi</option>
+              {agents.map((a) => (
+                <option key={a.agent} value={a.agent}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        );
+      })}
+      <p className="muted small">
+        Claude Code and Codex use your own sign-in to them. MyPi gives them only its own tools, so
+        research keeps its sandbox.
+      </p>
+    </div>
+  );
 }
 interface Preview {
   sessions: number;
@@ -60,14 +118,18 @@ export function OtherAgents() {
             <span>
               <strong>{a.label}</strong>
               <span className="muted small">
+                {a.version ? `${a.version} · ` : ''}
                 {!a.installed
                   ? 'Not installed on this computer.'
                   : connected
                     ? `Connected: MyPi's tools, and your notes with each prompt.${a.lastHook ? ` Notes last added ${ago(a.lastHook.at)}.` : ''}`
                     : 'Not connected.'}
+                {a.installed && a.signedIn === false ? ' Not signed in.' : ''}
+                {a.installed && a.auth === 'api key' ? ' Uses an API key (billed by use).' : ''}
                 {a.learning &&
                   ` Learning from its sessions: ${a.learned} of ${a.sessions} learned${a.backfill ? ', with the 30 days before' : ''}.`}
               </span>
+              {a.installed && a.why && <span className="small warn-text">{a.why}</span>}
               {p && (
                 <span className="small">
                   {p.sessions

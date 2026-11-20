@@ -60,3 +60,10 @@ Pi process can add a message (`pi.sendUserMessage`). Its RPC mode runs slash com
   Sessions.
 - Servers relay session text like any feed: never stored or logged. A browser stream that falls
   behind is told so (`event: behind`) and closed, never left with a silent gap.
+
+## Addendum (0.23.0)
+
+Claude Code and Codex sessions use the same channel, routes, feed and approvals. A session host
+speaks for a session it runs, and the background service speaks for a terminal session, from its
+hooks. See [ADR 0005](0005-other-agents-run-mypis-work.md). Session ids carry the agent's prefix
+(`claude:<uuid>`, `codex:<id>`). `SessionView.can` says what a page may do with each.

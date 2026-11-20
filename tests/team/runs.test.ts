@@ -195,6 +195,35 @@ describe('team research', () => {
     expect(await bob.route('/team/runs')).toMatchObject([{ verdict: 'not confirmed' }]);
   });
 
+  it('a run says which agent did it, only to a server that knows the field', async (ctx) => {
+    // 0.23: an older server would refuse the whole record with a field it does not know.
+    const fake = (server as Backend & { fake?: { noRunAgent: boolean } }).fake;
+    if (!fake) return ctx.skip();
+    const shared = () => server.records().filter((r) => r.kind === 'run');
+    fake.noRunAgent = true;
+    alice.sync.forgetInfo();
+    await alice.sync.sync();
+    alice.routes.set('/research/snapshot', () =>
+      snapshot('done', { model: 'codex/default' } as never),
+    );
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(shared().length).toBe(1);
+    expect(JSON.stringify(shared())).not.toContain('codex/default');
+    // A server that knows it: the next result says who did it.
+    fake.noRunAgent = false;
+    alice.sync.forgetInfo();
+    await alice.sync.sync();
+    alice.routes.set('/research/snapshot', () =>
+      snapshot('done', { model: 'claude-code/opus', best: 35 } as never),
+    );
+    alice.fire({ type: 'research.state', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(shared()[0]?.data).toMatchObject({ agent: 'claude-code/opus', best: 35 });
+  });
+
   it('with team-share-runs off, nothing about a run leaves: no card, no result', async () => {
     alice.memory.updateSettings({ teamShareRuns: false } as never);
     alice.fire({ type: 'research.experiment', task: 't1' });

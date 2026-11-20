@@ -40,6 +40,7 @@ interface Control {
     agents?: number | undefined;
     lead?: boolean | undefined;
     host?: string | undefined;
+    model?: unknown;
   }) => Promise<{ task: TaskView; resumed: boolean; sandboxed?: boolean }>;
   autonomy: (body: Record<string, unknown>) => Autonomy | undefined;
   spawn: (task: TaskRecord) => void;
@@ -366,6 +367,8 @@ export function controlRoutes({
       agents: b.agents === undefined ? undefined : int(b, 'agents'),
       lead: typeof b.lead === 'boolean' ? b.lead : undefined,
       host: optStr(b, 'host', 40),
+      // Which agent does the experiments (0.23): an agent, a model, or the setting.
+      model: b.model ?? b.agent,
     });
   });
 }

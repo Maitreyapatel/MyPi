@@ -24,6 +24,12 @@ export interface SessionMeta {
   inputs?: { hash: string; from: string; at: number }[];
   /** When it last alerted (done, failed, waiting), to space alerts out. */
   alerted?: number;
+  /** Claude Code or Codex (0.23); Pi when absent. */
+  agent?: 'claude-code' | 'codex';
+  /** The agent's own id when it differs from MyPi's (a Codex thread): `codex:<thread>`. */
+  agentSession?: string;
+  /** Its transcript, once the agent said where (sessions MyPi's index does not know yet). */
+  file?: string;
   updated: number;
 }
 const KEEP = 200;

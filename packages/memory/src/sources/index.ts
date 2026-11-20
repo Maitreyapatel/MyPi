@@ -10,5 +10,6 @@ export const SOURCES: Record<Agent, SessionSource> = {
   codex: codexSource,
 };
 export { messageText } from './pi.js';
+export { clean as cleanClaudeText, INJECTED as CLAUDE_INJECTED } from './claude-code.js';
 export type { ParsedLine, SessionSource, SourceEntry } from './types.js';
 export { previewHistory, type HistoryPreview } from './preview.js';

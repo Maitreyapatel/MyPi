@@ -12,6 +12,13 @@ import { OverviewTab } from './Overview.js';
 import { BoardTab } from './Board.js';
 import { PlaybookTab } from './Playbook.js';
 import { ReportTab } from './Report.js';
+/** `claude-code/opus` → `Claude Code · opus` (0.23); a Pi model as it is. */
+const modelName = (ref: string) => {
+  const [who, ...rest] = ref.split('/');
+  const model = rest.join('/');
+  const label = who === 'claude-code' ? 'Claude Code' : who === 'codex' ? 'Codex' : null;
+  return label ? `${label}${model && model !== 'default' ? ` · ${model}` : ''}` : ref;
+};
 
 const MODES: { id: Autonomy; label: string; help: string }[] = [
   { id: 'ask', label: 'Ask', help: 'Agents wait for your answers before risky steps.' },
@@ -284,7 +291,8 @@ export function Workspace(props: {
               : task.isolation === 'bwrap'
                 ? 'Sandboxed'
                 : 'Git worktrees, no sandbox'}{' '}
-            · branch <code>{task.branch ?? '—'}</code> · started {ago(task.started ?? task.created)}
+            {task.model ? `· agents: ${modelName(task.model)} ` : ''}· branch{' '}
+            <code>{task.branch ?? '—'}</code> · started {ago(task.started ?? task.created)}
           </p>
         </div>
         <div className="row">

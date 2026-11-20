@@ -5,7 +5,14 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOST_CHANNEL, plainText, UserError, type Channel, type Frame } from '@mypi/shared';
+import {
+  HOST_CHANNEL,
+  plainText,
+  SESSION_ID,
+  UserError,
+  type Channel,
+  type Frame,
+} from '@mypi/shared';
 import type { ResolvedContext } from '../context.js';
 
 interface Host {
@@ -19,6 +26,11 @@ export interface HostStart {
   file?: string | undefined;
   model?: string | undefined;
   approvals?: boolean;
+  /** Claude Code or Codex (0.23): the host runs that program instead of Pi. */
+  agent?: 'claude-code' | 'codex' | undefined;
+  /** The agent's own id of a session to continue, and whether as a copy. */
+  resume?: string | undefined;
+  fork?: boolean;
 }
 export class SessionHosts {
   static kind = HOST_CHANNEL;
@@ -51,7 +63,7 @@ export class SessionHosts {
     channel.onFrame((frame) => {
       if (frame.type === 'host-hello') {
         const session = plainText(String(frame.session ?? ''));
-        if (!/^[\w-]{4,80}$/.test(session)) return channel.close();
+        if (!SESSION_ID.test(session)) return channel.close();
         id = session;
         this.hosts.set(session, {
           channel,
@@ -112,7 +124,7 @@ export class SessionHosts {
     const dir = join(this.context.dirs.state, 'session-hosts');
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     // What the host prints before its own log is open (a crash at start) goes there too.
-    const out = openSync(join(dir, `${options.id}.log`), 'a', 0o600);
+    const out = openSync(join(dir, `${options.id.replace(':', '-')}.log`), 'a', 0o600);
     const child = spawn(
       process.execPath,
       [
@@ -127,6 +139,9 @@ export class SessionHosts {
         ...(options.file ? ['--file', options.file] : []),
         ...(options.model ? ['--model', options.model] : []),
         ...(options.approvals ? ['--approvals'] : []),
+        ...(options.agent ? ['--agent', options.agent] : []),
+        ...(options.resume ? ['--resume', options.resume] : []),
+        ...(options.fork ? ['--fork'] : []),
       ],
       {
         cwd: options.cwd,

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.23.0
+
+- **Claude Code and Codex run MyPi's work too,** wherever you pick them; Pi stays the default.
+  MyPi runs your own `claude` or `codex`, on your own sign-in, and never reads it.
+- **Their sessions are on Sessions,** with a badge and tabs per agent. One in a terminal shows live
+  from its hooks; watch it, or continue a copy in the browser, which leaves the original as it was.
+- **Start a Claude Code or Codex session from a browser:** pick the agent and its model. Type,
+  stop, end and continue it as with Pi, and allow or block what it asks before it acts.
+- **Research with Claude Code or Codex:** `mypi research start --with claude-code`, or
+  `research-model codex/default`. Their own tools are off; every read, edit and command goes
+  through MyPi's tools and sandbox, and MyPi measures and keeps, as for Pi.
+- **Ask MyPi, the setup chat and learning** can use them too (`chat-model`, `learning-model`, or
+  Settings → Agents).
+- **`mypi connect`, `status` and `doctor` say what each agent can do here:** its version, its
+  sign-in, and the one fix if MyPi cannot run it. They also say when Codex still needs you to trust
+  MyPi's hooks.
+- **A shared run says which agent did it** (on servers from 0.23).
+- **Fixes:** Claude Code's MCP config is found inside `CLAUDE_CONFIG_DIR`. The background service
+  a hook or MCP server starts no longer inherits a Claude Code session's variables.
+- Needs Claude Code 2.1.327 or Codex 0.163.0 or newer to run them. Memory works with any version.
+- Deleted: the separate per-agent tables (one registry now), and the Pi-only filter on the
+  Sessions list.
+
 ## 0.22.0
 
 - **Your topics reach MyPi Cloud.** Each computer sends the names it groups notes under, so the

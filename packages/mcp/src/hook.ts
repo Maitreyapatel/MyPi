@@ -8,6 +8,8 @@ const ROUTES: Record<string, string> = {
   SessionStart: '/agent/start',
   UserPromptSubmit: '/agent/prompt',
   PreCompact: '/agent/compact',
+  // A turn is done (0.23): the Sessions page shows the session idle.
+  Stop: '/agent/stop',
   SessionEnd: '/agent/end',
 };
 const DEADLINE_MS = 900;
@@ -33,7 +35,8 @@ export async function runHook(agent: string, env: NodeJS.ProcessEnv = process.en
   let event = '?';
   let outcome = 'skipped';
   try {
-    if (!isOtherAgent(agent) || !handle) return;
+    // Inside a run MyPi itself started (research, a chat, a one-shot call): nothing to add.
+    if (!isOtherAgent(agent) || !handle || env.MYPI_HARNESS) return;
     const input = JSON.parse(await readStdin()) as Record<string, unknown>;
     event = String(input.hook_event_name ?? '');
     const route = ROUTES[event];
@@ -44,6 +47,10 @@ export async function runHook(agent: string, env: NodeJS.ProcessEnv = process.en
       cwd: typeof input.cwd === 'string' ? input.cwd : process.cwd(),
       ...(typeof input.prompt === 'string' ? { prompt: input.prompt.slice(0, 4000) } : {}),
       ...(typeof input.source === 'string' ? { source: input.source } : {}),
+      // 0.23: where its transcript is (to show it live), and whether MyPi's session host runs it
+      // (then the host speaks for it, not the hooks).
+      ...(typeof input.transcript_path === 'string' ? { transcript: input.transcript_path } : {}),
+      ...(env.MYPI_SESSION_HOST ? { host: env.MYPI_SESSION_HOST } : {}),
     };
     try {
       const reply = await ipc<{ context?: string }>(handle.socket, route, body, { timeout: 700 });

@@ -1,7 +1,8 @@
-// The Pi coding sessions on this computer: the ones running now (those waiting for you first),
-// then the recent ones. Each opens to its transcript.
+// The coding sessions on this computer, in Pi, Claude Code or Codex (0.23): the ones running now
+// (those waiting for you first), then the recent ones. Each opens to its transcript.
 import { useEffect, useState } from 'react';
-import type { SessionView } from '@mypi/shared';
+import type { SessionAgent, SessionView } from '@mypi/shared';
+import { AGENT_NAME, agentOf } from './agents.js';
 import { api } from '../api.js';
 import { host } from '../host.js';
 import { onEvent } from '../store.js';
@@ -59,10 +60,41 @@ function Row({ s }: { s: SessionView }) {
             ago(s.activity)
           )}
           {' · '}
-          {s.via === 'dashboard' ? 'from a browser' : s.via === 'terminal' ? 'terminal' : 'Pi'}
+          {s.via === 'dashboard'
+            ? 'from a browser'
+            : s.via === 'terminal'
+              ? 'terminal'
+              : 'elsewhere'}
         </span>
+        <span className="badge via s-agent">{AGENT_NAME[agentOf(s)]}</span>
       </a>
     </li>
+  );
+}
+/** All sessions, or one agent's: shown once there is more than one agent here. */
+function AgentFilter({
+  agents,
+  value,
+  onChange,
+}: {
+  agents: SessionAgent[];
+  value: SessionAgent | null;
+  onChange: (agent: SessionAgent | null) => void;
+}) {
+  if (agents.length < 2) return null;
+  return (
+    <div className="tabs s-filter" role="tablist" aria-label="Agent">
+      {[null, ...agents].map((agent) => (
+        <button
+          key={agent ?? 'all'}
+          role="tab"
+          aria-selected={value === agent}
+          onClick={() => onChange(agent)}
+        >
+          {agent ? AGENT_NAME[agent] : 'All'}
+        </button>
+      ))}
+    </div>
   );
 }
 /** Live sessions, kept up to date (used by Home too). */
@@ -98,6 +130,7 @@ export function useSessions() {
 }
 export function SessionsPage() {
   const { list, error } = useSessions();
+  const [only, setOnly] = useState<SessionAgent | null>(null);
   if (!host().can('sessions/list'))
     return (
       <section>
@@ -123,12 +156,21 @@ export function SessionsPage() {
         <p className="muted">Loading…</p>
       ) : (
         <>
+          <AgentFilter
+            agents={(['pi', 'claude-code', 'codex'] as const).filter((a) =>
+              [...list.live, ...list.recent].some((s) => agentOf(s) === a),
+            )}
+            value={only}
+            onChange={setOnly}
+          />
           <h2>Running</h2>
-          {list.live.length ? (
+          {list.live.filter((s) => !only || agentOf(s) === only).length ? (
             <ul className="s-list">
-              {list.live.map((s) => (
-                <Row key={s.id} s={s} />
-              ))}
+              {list.live
+                .filter((s) => !only || agentOf(s) === only)
+                .map((s) => (
+                  <Row key={s.id} s={s} />
+                ))}
             </ul>
           ) : (
             <p className="muted">
@@ -137,11 +179,13 @@ export function SessionsPage() {
             </p>
           )}
           <h2>Recent</h2>
-          {list.recent.length ? (
+          {list.recent.filter((s) => !only || agentOf(s) === only).length ? (
             <ul className="s-list">
-              {list.recent.map((s) => (
-                <Row key={s.id} s={s} />
-              ))}
+              {list.recent
+                .filter((s) => !only || agentOf(s) === only)
+                .map((s) => (
+                  <Row key={s.id} s={s} />
+                ))}
             </ul>
           ) : (
             <p className="muted">No sessions yet.</p>

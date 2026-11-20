@@ -7,7 +7,13 @@ import { addEpisode, parseCompactionSummary } from './episodes.js';
 import { cachedProjectIdentity, normalizeRemote, upsertProject } from './projects.js';
 import { SOURCES, type SessionSource } from './sources/index.js';
 
-export { messageText, previewHistory, type HistoryPreview } from './sources/index.js';
+export {
+  CLAUDE_INJECTED,
+  cleanClaudeText,
+  messageText,
+  previewHistory,
+  type HistoryPreview,
+} from './sources/index.js';
 export interface IndexResult {
   files: number;
   messages: number;

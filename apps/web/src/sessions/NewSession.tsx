@@ -1,8 +1,10 @@
-// Start a Pi session on this computer, in one of its projects: it runs there, in that folder, and
-// keeps going when this page closes.
+// Start a session on this computer, in one of its projects: Pi, or Claude Code or Codex (0.23). It
+// runs there, in that folder, and keeps going when this page closes.
 import { useEffect, useState } from 'react';
+import type { SessionAgent, SessionAgentChoice } from '@mypi/shared';
 import { api } from '../api.js';
 import { host } from '../host.js';
+import { AGENT_NAME } from './agents.js';
 
 interface Projects {
   projects: { root: string; name: string; trusted: boolean | null }[];
@@ -10,11 +12,14 @@ interface Projects {
 interface Models {
   models: { id: string; name: string }[];
   default: string | null;
+  /** Each agent with whether it can run here (0.23; absent: a computer with Pi only). */
+  agents?: SessionAgentChoice[];
 }
 export function NewSession() {
   const [projects, setProjects] = useState<Projects['projects']>([]);
   const [models, setModels] = useState<Models | null>(null);
   const [cwd, setCwd] = useState('');
+  const [agent, setAgent] = useState<SessionAgent>('pi');
   const [model, setModel] = useState('');
   const [text, setText] = useState('');
   const [approvals, setApprovals] = useState(false);
@@ -45,6 +50,11 @@ export function NewSession() {
       </section>
     );
   const project = projects.find((p) => p.root === cwd);
+  const agents = models?.agents ?? [];
+  const chosen = agents.find((a) => a.agent === agent);
+  // A computer from before 0.23 lists Pi's models only.
+  const choices = chosen?.models ?? (agent === 'pi' ? (models?.models ?? []) : []);
+  const fallback = chosen ? chosen.default : (models?.default ?? null);
   const start = async () => {
     setBusy(true);
     setError('');
@@ -52,7 +62,7 @@ export function NewSession() {
       const { session } = await api<{ session: string }>('sessions/new', {
         cwd,
         text,
-        ...(model ? { model } : {}),
+        ...(model ? { model } : agent !== 'pi' ? { model: agent } : {}),
         approvals,
         notify,
       });
@@ -85,7 +95,30 @@ export function NewSession() {
             ))}
           </select>
         </label>
-        {project?.trusted === false && (
+        {agents.length > 1 && (
+          <fieldset className="s-agents">
+            <legend>Agent</legend>
+            {agents.map((a) => (
+              <label key={a.agent} className={a.ready ? '' : 'muted'}>
+                <input
+                  type="radio"
+                  name="agent"
+                  value={a.agent}
+                  checked={agent === a.agent}
+                  disabled={!a.ready}
+                  onChange={() => {
+                    setAgent(a.agent);
+                    setModel('');
+                  }}
+                />{' '}
+                {AGENT_NAME[a.agent]}
+                {a.version ? <span className="muted small"> {a.version}</span> : null}
+                {!a.ready && a.why ? <span className="muted small"> · {a.why}</span> : null}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {agent === 'pi' && project?.trusted === false && (
           <p className="muted small">
             Pi does not load this project's own extensions and settings here. Trust it once in a
             terminal with <code>/trust</code>.
@@ -94,12 +127,14 @@ export function NewSession() {
         <label>
           Model
           <select value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="">{models?.default ? `Default (${models.default})` : 'Default'}</option>
-            {(models?.models ?? []).map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name} ({m.id})
-              </option>
-            ))}
+            <option value="">{fallback ? `Default (${fallback})` : 'Default'}</option>
+            {choices
+              .filter((m) => m.id !== fallback)
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({m.id})
+                </option>
+              ))}
           </select>
         </label>
         <label>
@@ -124,8 +159,17 @@ export function NewSession() {
           Notify me when it finishes or needs me
         </label>
         <p className="muted small">
-          It works in the project folder itself, like <code>mypi</code> there, and runs commands as
-          you.
+          {agent === 'pi' ? (
+            <>
+              It works in the project folder itself, like <code>mypi</code> there, and runs commands
+              as you.
+            </>
+          ) : (
+            <>
+              It runs {AGENT_NAME[agent]} in the project folder, with your own settings and sign-in,
+              and runs commands as you.
+            </>
+          )}
         </p>
         {error && <p className="error-text">{error}</p>}
         <div className="row">

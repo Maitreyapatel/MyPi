@@ -1,6 +1,8 @@
 # Claude Code and Codex
 
-MyPi works inside Claude Code and Codex too. Your notes follow you, whichever agent you use.
+MyPi works inside Claude Code and Codex too. Your notes follow you, whichever agent you use. And
+from 0.23, MyPi can run them: sessions from a browser, research, Ask MyPi. Pi stays MyPi's default
+agent; you pick another one where you want it.
 
 - **Your notes arrive with each prompt.** Each agent runs a small MyPi hook on every prompt. It adds the
   notes that matter for what you asked, the same way MyPi does in Pi.
@@ -59,6 +61,70 @@ calls, so recalled notes are never learned again.
 
 Turn learning from one agent off with `mypi settings learn-from-codex off`. Recall and the tools keep
 working.
+
+## Sessions in Claude Code and Codex
+
+Their sessions show on **Sessions**, here and in your browser through [remote use](remote.md), with
+a badge for the agent. Tabs show one agent's sessions.
+
+- **In a terminal:** watch it live, each step as the agent saves it. It shows thinking or idle from
+  its hooks. Type in its terminal, or **Continue a copy here**: the copy has the conversation so
+  far, and the original stays as it was.
+- **From a browser:** **New session** → pick the agent and its model. It runs your own `claude` or
+  `codex` in the project folder, with your settings and sign-in, and keeps going when the page
+  closes. Type into it, stop a turn, end it and continue it later, as with Pi.
+- **Approvals:** with **Ask before commands and file changes** on, everything the agent would ask
+  you about waits for Allow or Block on the page. Off, Claude Code may do what its rules allow, and
+  Codex works in its own sandbox without asking.
+- **Send now** (a message while it works) is there for Codex. Claude Code takes a message once its
+  turn is done.
+
+Sessions show once learning from that agent is on (`mypi connect` turns it on). Codex needs you to
+trust MyPi's hooks once, including the Stop hook added in 0.23.
+
+## Research with Claude Code or Codex
+
+```sh
+mypi research start speed --with claude-code     # or: --with codex, or --model claude-code/opus
+mypi settings research-model codex/default        # every run, unless a run says otherwise
+```
+
+The agent thinks; MyPi acts. Its own tools are turned off, and it gets exactly the tools a Pi
+agent gets: reading and editing in the run's copy, commands in MyPi's sandbox, submit, past
+experiments, questions for you. MyPi measures, keeps or drops, and confirms the result, as for Pi.
+
+- The agent's program runs on your own sign-in, outside the sandbox, but runs none of the
+  experiment's commands.
+- None of your settings, hooks or other MCP servers load in these runs, and nothing is saved in the
+  agent's history. So MyPi's runs never show up as your sessions.
+- Claude Code reports tokens and a cost at API prices. Codex reports tokens only, so a run's cost
+  budget does not apply to it.
+- Each agent has its own pace: a limit on one slows only its runs.
+
+The run page and its shared result say which agent did the work.
+
+## Ask MyPi and learning with Claude Code or Codex
+
+```sh
+mypi settings chat-model claude-code/default      # Ask MyPi and the research setup chat
+mypi settings learning-model codex/default        # learning notes from your sessions
+```
+
+Or pick them in **Settings → Agents**. A chat runs with MyPi's tools only, as research does.
+
+## What runs where
+
+|                                             | Pi  | Claude Code        | Codex              |
+| ------------------------------------------- | --- | ------------------ | ------------------ |
+| Notes with each prompt, tools, learning     | ✓   | ✓ (`mypi connect`) | ✓ (`mypi connect`) |
+| Watch a terminal session                    | ✓   | ✓                  | ✓                  |
+| Type into a terminal session from a browser | ✓   | continue a copy    | continue a copy    |
+| Start a session from a browser, approvals   | ✓   | ✓                  | ✓                  |
+| "Send now" while it works                   | ✓   | —                  | ✓                  |
+| Research, Ask MyPi, learning                | ✓   | ✓                  | ✓                  |
+
+Running sessions, research and chats needs Claude Code 2.1.327 or Codex 0.163.0, or newer.
+`mypi status` says when to update or sign in.
 
 ## What the agent sees
 

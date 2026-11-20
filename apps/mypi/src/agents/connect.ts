@@ -1,9 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, statSync } from 'node:fs';
-import { UserError, writeFileAtomic, type OtherAgent } from '@mypi/shared';
+import { AGENTS, UserError, writeFileAtomic, type OtherAgent } from '@mypi/shared';
 import {
   agentFiles,
-  BINARY,
   codexApprovals,
   withoutCodexMcp,
   connection,
@@ -33,7 +32,7 @@ export function planConnect(
 ): Step[] {
   const files = agentFiles(agent, env);
   const now = connection(agent, env);
-  const bin = now.installed ?? BINARY[agent];
+  const bin = now.installed ?? AGENTS[agent].binary;
   const server = [...launcher(env), 'mcp-server', '--agent', agent];
   const pass = Object.entries(passEnv(env)).map(([k, v]) => `${k}=${v}`);
   const steps: Step[] = [];

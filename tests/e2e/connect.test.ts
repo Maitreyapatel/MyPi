@@ -22,7 +22,7 @@ test('hooks merge next to the person’s own, once, and come out cleanly', () =>
   expect(prompts).toHaveLength(2);
   expect(prompts[0]).toEqual(mine);
   expect(Object.keys(twice.hooks as object).sort()).toEqual(
-    ['PreCompact', 'SessionEnd', 'SessionStart', 'UserPromptSubmit'].sort(),
+    ['PreCompact', 'SessionEnd', 'SessionStart', 'Stop', 'UserPromptSubmit'].sort(),
   );
   expect(withHooks(twice, 'claude-code', null)).toEqual(start);
   // Codex's hooks are a separate agent's: removing Claude's leaves them.
@@ -131,7 +131,9 @@ test('mypi connect: dry run, connect both, run again, then remove', async () => 
     hooks: Record<string, unknown[]>;
     permissions: { allow: string[] };
   };
-  expect(claudeSettings.hooks.Stop).toHaveLength(1);
+  // The person's own Stop hook stays, next to MyPi's (0.23: a finished turn shows on Sessions).
+  expect(JSON.stringify(claudeSettings.hooks.Stop)).toContain('say done');
+  expect(claudeSettings.hooks.Stop).toHaveLength(2);
   expect(JSON.stringify(claudeSettings.hooks.UserPromptSubmit)).toMatch(/hook claude-code"/);
   expect(claudeSettings.permissions.allow).toContain('mcp__mypi__memory_save');
   expect(read(`${settings}.before-mypi`)).toBe(before);

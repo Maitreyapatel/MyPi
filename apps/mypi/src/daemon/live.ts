@@ -8,9 +8,11 @@ import {
   UserError,
   type Channel,
   type Frame,
+  type SessionAgent,
   type SessionState,
   type SessionVia,
   type SessionWaiting,
+  SESSION_ID,
 } from '@mypi/shared';
 
 export interface LiveSession {
@@ -25,6 +27,9 @@ export interface LiveSession {
   host: string | null;
   trusted: boolean;
   version: string;
+  agent: SessionAgent;
+  /** The agent's own id when it differs from MyPi's (a Codex thread). */
+  agentSession?: string;
   started: number;
   activity: number;
   state: SessionState;
@@ -184,7 +189,7 @@ export class LiveRegistry {
   }
   private hello(channel: Channel, frame: Frame): string | null {
     const id = text(frame.session, 80);
-    if (!/^[\w-]{4,80}$/.test(id)) return null;
+    if (!SESSION_ID.test(id)) return null;
     clearTimeout(this.ending.get(id));
     this.ending.delete(id);
     const was = this.live.get(id);
@@ -201,6 +206,10 @@ export class LiveRegistry {
       host: text(frame.host, 80) || null,
       trusted: frame.trusted === true,
       version: text(frame.version, 40),
+      agent: frame.agent === 'claude-code' || frame.agent === 'codex' ? frame.agent : 'pi',
+      ...(typeof frame.agentSession === 'string' && SESSION_ID.test(frame.agentSession)
+        ? { agentSession: frame.agentSession }
+        : {}),
       started: was?.started ?? Date.now(),
       activity: Date.now(),
       state: was?.state ?? 'idle',

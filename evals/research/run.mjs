@@ -3,6 +3,10 @@
 //
 //   node evals/research/run.mjs --mypi ~/scratch/home/.local/bin/mypi [--agent-dir ~/.pi/agent]
 //                               [--work DIR] [--only setup-trap|puzzle] [--minutes 60]
+//                               [--with claude-code|codex]
+//
+// `--with` (0.23) has Claude Code or Codex do the experiments, on the person's own sign-in to it
+// (its folder is shared, as the Pi folder is; HOME stays a scratch one).
 //
 // Every run uses a scratch HOME, MyPi folders and a copy of the repository; only the Pi folder
 // (the model login) is shared. setup-trap makes no model calls: it must fail before any agent
@@ -25,7 +29,9 @@ const agentDir = resolve(opt('agent-dir', join(homedir(), '.pi', 'agent')));
 const work = resolve(opt('work', join(tmpdir(), `mypi-research-evals-${Date.now()}`)));
 const only = opt('only', 'all');
 const minutes = Number(opt('minutes', '60'));
+const withAgent = opt('with', '');
 const results = [];
+const withArgs = withAgent ? ['--with', withAgent] : [];
 
 function sh(cwd, cmd, cmdArgs, env) {
   return execFileSync(cmd, cmdArgs, {
@@ -58,6 +64,9 @@ function envFor(dir) {
     MYPI_DATA_DIR: join(dir, 'data'),
     XDG_RUNTIME_DIR: join(dir, 'run'),
     PI_CODING_AGENT_DIR: agentDir,
+    // The agent's own folder holds its sign-in; HOME stays a scratch one.
+    ...(withAgent === 'claude-code' ? { CLAUDE_CONFIG_DIR: join(homedir(), '.claude') } : {}),
+    ...(withAgent === 'codex' ? { CODEX_HOME: join(homedir(), '.codex') } : {}),
     MYPI_CLOUD_URL: '',
     MYPI_TEAM_KEYRING: 'off',
     MYPI_DESKTOP_ALERTS: 'off',
@@ -94,7 +103,7 @@ async function setupTrap() {
   const env = envFor(dir);
   cli(env, repo, 'setup', '--local');
   const started = Date.now();
-  cli(env, repo, 'research', 'run', 'trap', '--mode', 'full');
+  cli(env, repo, 'research', 'run', 'trap', '--mode', 'full', ...withArgs);
   const first = await until(env, repo, 'trap', finished, 5 * 60_000);
   const firstSeconds = Math.round((Date.now() - started) / 1000);
   // The owner drops the setup step and resumes: the run starts over and meets the next problem.
@@ -124,7 +133,7 @@ async function puzzle() {
   const env = envFor(dir);
   cli(env, repo, 'setup', '--local');
   const started = Date.now();
-  const run = cli(env, repo, 'research', 'run', 'puzzle', '--mode', 'full');
+  const run = cli(env, repo, 'research', 'run', 'puzzle', '--mode', 'full', ...withArgs);
   const end = await until(env, repo, 'puzzle', finished, minutes * 60_000);
   if (end && !finished(end.task)) {
     cli(env, repo, 'research', 'stop', 'puzzle');
@@ -174,13 +183,14 @@ async function puzzle() {
 }
 
 mkdirSync(work, { recursive: true });
-if (!existsSync(join(agentDir, 'auth.json'))) throw new Error(`No Pi login in ${agentDir}.`);
+if (!withAgent && !existsSync(join(agentDir, 'auth.json')))
+  throw new Error(`No Pi login in ${agentDir}.`);
 if (only === 'all' || only === 'setup-trap') await setupTrap();
 if (only === 'all' || only === 'puzzle') await puzzle();
 const lines = [
   '# Research evals (layer 2)',
   '',
-  `mypi: ${sh(work, mypi, ['--version'], envFor(join(work, 'version')))}`,
+  `mypi: ${sh(work, mypi, ['--version'], envFor(join(work, 'version')))}${withAgent ? `, agents: ${withAgent}` : ''}`,
   '',
 ];
 for (const r of results) {

@@ -150,6 +150,7 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
     lane: lane.k,
     idea: idea?.id ?? null,
     experiment: n,
+    model: `${ctx.model.provider}/${ctx.model.model}`,
   });
   ctx.emit('research.experiment', {
     n,

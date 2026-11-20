@@ -7,6 +7,7 @@
   list-style: none;
 }
 .s-row a {
+  position: relative;
   display: grid;
   gap: 0.15rem;
   padding: 0.55rem 0.8rem;
@@ -20,10 +21,28 @@
   border-color: var(--board-line-strong);
 }
 .s-row-title {
+  padding-right: 6.5rem;
   overflow: hidden;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Which agent runs it (0.23): Pi, Claude Code or Codex. */
+.s-agent {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.8rem;
+}
+.s-filter {
+  margin: 0 0 0.6rem;
+}
+.s-agents {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--board-line);
+  border-radius: var(--radius);
 }
 .session {
   display: flex;

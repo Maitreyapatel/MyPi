@@ -132,6 +132,8 @@ export interface TaskView {
   reportPath: string | null;
   /** Kept off the team (no live card, no shared result). */
   private?: boolean;
+  /** The model chosen for this run (`claude-code/opus`); null: the research-model setting (0.23). */
+  model?: string | null;
 }
 export interface ExperimentView {
   task: string;
@@ -171,6 +173,8 @@ export interface AgentView {
   started: number;
   updated: number;
   ended: number | null;
+  /** Its model (`claude-code/opus`, `openai/gpt-6.1-sol`): which agent did the work (0.23). */
+  model?: string | null;
 }
 export interface NoteView {
   id: number;

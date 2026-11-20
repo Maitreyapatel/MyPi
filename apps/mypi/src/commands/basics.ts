@@ -117,6 +117,11 @@ interface AgentRow {
   sessions: number;
   learned: number;
   lastHook: { at: number; text: string } | null;
+  /** 0.23: its version, whether MyPi can run it here (sessions, research, chats), the fix. */
+  version?: string | null;
+  canRun?: boolean;
+  why?: string | null;
+  trusted?: boolean | null;
 }
 /** One line per installed agent: connected or not, and what MyPi has learned from it. */
 async function agentLines(context: ResolvedContext) {
@@ -131,12 +136,23 @@ async function agentLines(context: ResolvedContext) {
         ? `learning on, ${a.learned}/${a.sessions} sessions learned${a.backfill ? ' (with the 30 days before)' : ''}`
         : 'learning off';
       const hook = a.lastHook ? `, notes added ${ago(a.lastHook.at)}` : '';
+      const version = a.version ? ` ${a.version}` : '';
+      // Codex runs a new hook only after the person trusted it there.
+      const untrusted = connected && a.trusted === false;
+      const runs = a.canRun
+        ? '; sessions, research and chats can use it'
+        : a.why
+          ? `; to run it from MyPi: ${a.why}`
+          : '';
       return {
-        state: (connected ? 'ok' : 'optional') as 'ok' | 'optional',
+        // Connected is what memory needs; running it from MyPi is said in the line.
+        state: (connected && !untrusted ? 'ok' : 'optional') as 'ok' | 'optional',
         text: connected
-          ? `${a.label}: connected (tools and notes with each prompt), ${learning}${hook}`
-          : `${a.label}: ${a.mcp || a.hooks ? 'partly connected' : 'not connected'}`,
-        fix: `Run \`${COMMAND} connect ${a.agent}\` to use MyPi there.`,
+          ? `${a.label}${version}: connected (tools and notes with each prompt), ${learning}${hook}${runs}`
+          : `${a.label}${version}: ${a.mcp || a.hooks ? 'partly connected' : 'not connected'}`,
+        fix: !connected
+          ? `Run \`${COMMAND} connect ${a.agent}\` to use MyPi there.`
+          : 'Start codex and trust MyPi’s hooks when it says hooks need review.',
       };
     });
 }

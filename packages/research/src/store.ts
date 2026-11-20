@@ -102,6 +102,7 @@ export function toTask(row: Row, reportPath: string | null = null): TaskRecord {
     maxHours: spec ? spec.budget.hours + (extra.hours ?? 0) : null,
     lead: Boolean(row.lead),
     private: Boolean(row.private),
+    model: (row.model as string | null) ?? null,
     focus: json<Focus | null>(row.focus, null),
     openQuestions: 0,
     calibration: json<CalibrationView | null>(row.calibration, null),
@@ -191,6 +192,7 @@ const COLUMNS: Record<string, string> = {
   notebook: 'notebook',
   lead: 'lead',
   private: 'private',
+  model: 'model',
   leadState: 'lead_state',
   budgetExtra: 'budget_extra',
   calibration: 'calibration',
@@ -230,12 +232,13 @@ export class TaskStore {
     agents?: number;
     lead?: boolean;
     host?: string;
+    model?: string | null;
   }) {
     this.db
       .prepare(
         `INSERT INTO tasks(id, name, project, repo, spec_path, spec_hash, spec, mode, kind, state, isolation,
-           direction, autonomy, lanes_target, lead, host, created)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?)`,
+           direction, autonomy, lanes_target, lead, host, created, model)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -254,6 +257,7 @@ export class TaskStore {
         Number(input.lead ?? false),
         input.host ?? 'local',
         Date.now(),
+        input.model ?? null,
       );
     return this.get(input.id)!;
   }

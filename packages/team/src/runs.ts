@@ -122,6 +122,9 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
         .map((p) => ({ section: p.section, text: scrub(p.text, 300) })),
       findings: snap.findings.slice(0, 20).map((f) => scrub(f.text, 400)),
       report: scrub(report?.text ?? '', LIMITS.report),
+      // Which agent did it (0.23), only where the server knows the field: an older one would
+      // refuse the whole record.
+      ...(task.model && sync.features.has('run-agent') ? { agent: task.model.slice(0, 120) } : {}),
     };
     const fingerprint = JSON.stringify(result);
     if (shared.get(uid) === fingerprint) return;

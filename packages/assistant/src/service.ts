@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { callsToday, countBudget } from '@mypi/memory';
-import { createSession, type ModelChoice } from '@mypi/research';
+import { createSession, type ModelChoice, type SessionOptions } from '@mypi/research';
 import {
   commandName,
   errorMessage,
@@ -23,7 +23,19 @@ import { readChat, withContext } from './transcript.js';
 import { findScope, mapSummary } from './sources.js';
 import type { ScopeExtras } from './scopes.js';
 
-type Session = Awaited<ReturnType<typeof createSession>>;
+type PiSession = Awaited<ReturnType<typeof createSession>>;
+/**
+ * What a chat needs of its agent: Pi's session, or the same shape around Claude Code or Codex
+ * (0.23, @mypi/harness), which emits the Pi events read here.
+ */
+export interface ChatSession {
+  sessionFile?: string | undefined;
+  subscribe: PiSession['subscribe'];
+  prompt(text: string): Promise<unknown>;
+  abort(): Promise<unknown>;
+  dispose(): void;
+}
+type Session = ChatSession;
 type Row = Record<string, unknown>;
 export interface ChatServiceDeps {
   db: DatabaseSync;
@@ -44,6 +56,8 @@ export interface ChatServiceDeps {
   turnMs?: number;
   idleMs?: number;
   maxTools?: number;
+  /** Opens the agent for a chat (default: a Pi session on the context's login). */
+  session?: (options: SessionOptions) => Promise<ChatSession>;
 }
 type Page = PageContext;
 interface Live {
@@ -205,7 +219,7 @@ export class ChatService {
       openTool(this.deps.db, this.deps.call, env),
       ...(extra?.tools ?? []),
     ];
-    const session = await createSession({
+    const session = await (this.deps.session ?? createSession)({
       agentDir: this.deps.agentDir,
       scratch: join(this.deps.dir, 'pi'),
       model,

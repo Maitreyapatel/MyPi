@@ -7,7 +7,7 @@ import type { Inbox } from './inbox.js';
 import { leadTools } from './lead-tools.js';
 import { describeEvent } from './journal.js';
 import { fmt, type RunContext } from './lane.js';
-import { hardLimit, readPace } from './pace.js';
+import { hardLimit, paceKey, readPace } from './pace.js';
 import { Playbook } from './playbook.js';
 import type { LeadHooks } from './plan.js';
 import { counted, type LeadState, type TaskRecord, type TaskStore } from './store.js';
@@ -130,11 +130,16 @@ export function createLead(options: LeadOptions): LeadHooks {
       answered: inbox.answered(id, 10).filter((q) => (q.answeredAt ?? 0) > (before.lastWake ?? 0)),
       wakesToday: (before.wakes ?? []).filter((w) => w > day).length,
       perDay: limits.perDay,
-      pace: readPace(board.db),
+      pace: readPace(board.db, Date.now(), paceKey(options.model.provider)),
       playbook: new Playbook(store.db).prompt(id, 2000),
     });
     const agentId = `${id.slice(0, 8)}-lead-${++wakeCount}`;
-    board.startAgent({ id: agentId, task: id, role: 'lead' });
+    board.startAgent({
+      id: agentId,
+      task: id,
+      role: 'lead',
+      model: `${options.model.provider}/${options.model.model}`,
+    });
     run.emit('research.lead', { state: 'awake', reasons: why });
     const ended = { done: false };
     let lastWrite = 0;
@@ -200,7 +205,7 @@ export function createLead(options: LeadOptions): LeadHooks {
       errors,
     };
     if (result.rateLimited && result.limit) {
-      const pace = hardLimit(board.db, result.limit);
+      const pace = hardLimit(board.db, result.limit, Date.now(), paceKey(options.model.provider));
       patch.disabledUntil = pace.cooldownUntil;
     } else if (errors >= 3) {
       patch.disabledUntil = now + 3_600_000;
@@ -234,7 +239,11 @@ export function createLead(options: LeadOptions): LeadHooks {
       if (!task.lead || task.state !== 'running') return;
       const s = state(id);
       const now = Date.now();
-      if ((s.disabledUntil ?? 0) > now || readPace(board.db, now).cooldownUntil > now) return;
+      if (
+        (s.disabledUntil ?? 0) > now ||
+        readPace(board.db, now, paceKey(options.model.provider)).cooldownUntil > now
+      )
+        return;
       const why = [...reasons];
       if (!s.lastWake) why.push('the run started; make the first plan');
       // Owner actions since the last wake are urgent.

@@ -1,7 +1,7 @@
 import { accessSync, constants, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { agentHomes, commandName, type OtherAgent } from '@mypi/shared';
+import { AGENTS, agentHomes, commandName, type OtherAgent } from '@mypi/shared';
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json =>
@@ -11,6 +11,7 @@ export const HOOK_EVENTS: [string, number][] = [
   ['SessionStart', 5],
   ['UserPromptSubmit', 5],
   ['PreCompact', 10],
+  ['Stop', 5],
   ['SessionEnd', 3],
 ];
 /** Tools Claude Code may call without asking: reading memory and runs, and saving a note. */
@@ -125,16 +126,12 @@ export function findBinary(name: string, env: NodeJS.ProcessEnv = process.env): 
   }
   return null;
 }
-export const BINARY: Record<OtherAgent, string> = { 'claude-code': 'claude', codex: 'codex' };
 /** The files MyPi changes for each agent. */
 export function agentFiles(agent: OtherAgent, env: NodeJS.ProcessEnv = process.env) {
   const homes = agentHomes(env);
   return agent === 'claude-code'
-    ? {
-        hooks: join(homes['claude-code'].home, 'settings.json'),
-        mcp: join(env.HOME ?? homedir(), '.claude.json'),
-      }
-    : { hooks: join(homes.codex.home, 'hooks.json'), mcp: join(homes.codex.home, 'config.toml') };
+    ? { hooks: join(homes['claude-code'].home, 'settings.json'), mcp: homes['claude-code'].config }
+    : { hooks: join(homes.codex.home, 'hooks.json'), mcp: homes.codex.config };
 }
 const readText = (path: string) => {
   try {
@@ -156,6 +153,31 @@ export interface AgentConnection {
   installed: string | null;
   mcp: boolean;
   hooks: boolean;
+  /**
+   * Codex runs a new hook only once the person trusted it there (0.23). Null: not Codex, or no
+   * hooks of MyPi's. Read from Codex's own record of trusted hooks; never written by MyPi.
+   */
+  trusted?: boolean | null;
+}
+const snake = (event: string) => event.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
+/** Whether Codex has a trust record for each of MyPi's hooks (by file, event and place). */
+export function codexHooksTrusted(env: NodeJS.ProcessEnv = process.env): boolean | null {
+  const files = agentFiles('codex', env);
+  const hooks = readJsonFile(files.hooks).hooks;
+  if (!isObject(hooks)) return null;
+  const toml = readText(files.mcp);
+  const ours = Object.entries(hooks).flatMap(([event, entries]) =>
+    (Array.isArray(entries) ? entries : []).flatMap((entry, i) =>
+      isObject(entry) && Array.isArray(entry.hooks)
+        ? entry.hooks
+            .map((h, j) => ({ h, j }))
+            .filter(({ h }) => isObject(h) && String(h.command ?? '').endsWith(' hook codex'))
+            .map(({ j }) => `${files.hooks}:${snake(event)}:${i}:${j}`)
+        : [],
+    ),
+  );
+  if (!ours.length) return null;
+  return ours.every((key) => toml.includes(`[hooks.state.${JSON.stringify(key)}]`));
 }
 /** Whether an agent is installed and has MyPi's MCP server and hooks (read from its own files). */
 export function connection(
@@ -170,8 +192,9 @@ export function connection(
       : codexHasMcp(readText(files.mcp));
   return {
     agent,
-    installed: findBinary(BINARY[agent], env),
+    installed: findBinary(AGENTS[agent].binary, env),
     mcp,
     hooks: hasHooks(readJsonFile(files.hooks), agent),
+    ...(agent === 'codex' ? { trusted: codexHooksTrusted(env) } : {}),
   };
 }

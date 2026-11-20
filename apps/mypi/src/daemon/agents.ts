@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { detect, forgetDetected } from '@mypi/harness';
 import {
   agentHomes,
   agentSessionId,
   AGENT_LABEL,
+  AGENTS,
   OTHER_AGENTS,
   contentWords,
   isOtherAgent,
@@ -35,7 +37,6 @@ export function frameRecall(recall: RecallResponse, agent: OtherAgent): string {
     RECALL_CLOSE,
   ].join('\n');
 }
-const LEARN = { 'claude-code': 'learnClaudeCode', codex: 'learnCodex' } as const;
 /** The last line `mypi hook` logged for an agent (when MyPi last added notes there). */
 function lastHook(state: string, agent: OtherAgent) {
   try {
@@ -90,7 +91,22 @@ export function agentRoutes(d: DaemonContext) {
     seen.briefed ||= first;
     return { context: frameRecall(result, agent) };
   };
+  /**
+   * What a hook said, for the Sessions page (0.23): a terminal session is listed live with its
+   * state. Not for sessions MyPi's own session host runs: the host speaks for those.
+   */
+  const live = (event: string, b: Record<string, unknown>) => {
+    if (optStr(b, 'host', 120) || !isOtherAgent(b.agent)) return;
+    void routes.get('/sessions/terminal')?.({
+      event,
+      agent: b.agent,
+      session: str(b, 'session', 200),
+      cwd: str(b, 'cwd', 4000),
+      transcript: optStr(b, 'transcript', 4000) ?? null,
+    });
+  };
   routes.set('/agent/start', (b) => {
+    live('start', b);
     const { agent, session, cwd } = read(b);
     // After compaction or /clear the agent has forgotten what it was shown: start over.
     if (['compact', 'clear'].includes(optStr(b, 'source', 40) ?? ''))
@@ -101,6 +117,7 @@ export function agentRoutes(d: DaemonContext) {
     return recall(agent, session, cwd, '', true);
   });
   routes.set('/agent/prompt', (b) => {
+    live('prompt', b);
     const { agent, session, cwd } = read(b);
     memory.workIn(cwd);
     const prompt = optStr(b, 'prompt', 4000) ?? '';
@@ -114,32 +131,42 @@ export function agentRoutes(d: DaemonContext) {
     return b.agent;
   };
   /** Each agent: installed? connected? learning? how far the history is. */
-  routes.set('/agents/status', () => ({
-    agents: OTHER_AGENTS.map((agent) => {
-      const state = memory.sourceState(agent);
-      const row = memory.db
-        .prepare(
-          `SELECT count(*) AS n, sum(extracted_offset >= indexed_offset) AS done FROM sessions WHERE agent = ?`,
-        )
-        .get(agent) as Row;
-      return {
-        ...connection(agent),
-        label: AGENT_LABEL[agent],
-        learning: state !== null,
-        backfill: state?.backfill ?? false,
-        since: state?.baseline ?? null,
-        sessions: Number(row.n ?? 0),
-        learned: Number(row.done ?? 0),
-        lastHook: lastHook(d.context.dirs.state, agent),
-      };
-    }),
+  routes.set('/agents/status', async () => ({
+    agents: await Promise.all(
+      OTHER_AGENTS.map(async (agent) => {
+        const state = memory.sourceState(agent);
+        // 0.23: its version, sign-in, and what MyPi can run with it here (asked of the program).
+        const found = await detect(agent);
+        const row = memory.db
+          .prepare(
+            `SELECT count(*) AS n, sum(extracted_offset >= indexed_offset) AS done FROM sessions WHERE agent = ?`,
+          )
+          .get(agent) as Row;
+        return {
+          ...connection(agent),
+          label: AGENT_LABEL[agent],
+          learning: state !== null,
+          backfill: state?.backfill ?? false,
+          since: state?.baseline ?? null,
+          sessions: Number(row.n ?? 0),
+          learned: Number(row.done ?? 0),
+          lastHook: lastHook(d.context.dirs.state, agent),
+          version: found.version,
+          signedIn: found.signedIn,
+          auth: found.auth,
+          canRun: found.can.run,
+          why: found.why,
+        };
+      }),
+    ),
   }));
   routes.set('/agents/connect', async (b) => {
     const agent = agentOf(b);
     const remove = b.remove === true;
     const done: string[] = [];
     await applySteps(planConnect(agent, remove), (line) => done.push(line.trim()));
-    memory.updateSettings({ [LEARN[agent]]: !remove } as never);
+    memory.updateSettings({ [AGENTS[agent].learnKey]: !remove } as never);
+    forgetDetected();
     return { done };
   });
   routes.set('/sources/preview', async (b) => {
@@ -169,8 +196,14 @@ export function agentRoutes(d: DaemonContext) {
       );
     return state;
   });
+  routes.set('/agent/stop', (b) => {
+    live('stop', b);
+    read(b);
+    return { ok: true };
+  });
   for (const route of ['/agent/compact', '/agent/end'])
     routes.set(route, (b) => {
+      if (route === '/agent/end') live('end', b);
       const { session } = read(b);
       void jobs.queue('index', () => memory.index());
       jobs.extractSoon(session);

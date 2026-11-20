@@ -77,6 +77,8 @@ const TABLE = `
   research init [NAME]          Write a spec template to .mypi/research/NAME.md
   research run|start [NAME]     Start or resume a run in the background
     --agents N                  How many agents work at once
+    --with AGENT                Who does the experiments: pi, claude-code or codex
+    --model PROVIDER/MODEL      Or a model: claude-code/opus, codex/gpt-6.2-sol, a Pi model
     --mode ask|auto|full        How much the run waits for you
     --lead                      Use a lead agent that plans the work
     --no-lead                   Run without a lead

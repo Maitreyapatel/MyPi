@@ -1,26 +1,69 @@
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-/** Coding agents MyPi learns from and works inside. Pi sessions are MyPi's own. */
+/** Coding agents MyPi learns from, works inside and can run. Pi sessions are MyPi's own. */
 export type Agent = 'pi' | 'claude-code' | 'codex';
 export const OTHER_AGENTS = ['claude-code', 'codex'] as const;
 export type OtherAgent = (typeof OTHER_AGENTS)[number];
+export interface AgentInfo {
+  label: string;
+  /** The command on PATH. */
+  binary: string;
+  /** Session ids of this agent in MyPi: `claude:<uuid>`, `codex:<id>`. */
+  prefix: string;
+  /** The memory setting that turns learning from its sessions on, and its CLI name. */
+  learnKey: 'learnClaudeCode' | 'learnCodex';
+  learnSetting: string;
+  /** What to do after `mypi connect`. */
+  after: string;
+  /**
+   * The oldest version MyPi runs (sessions, research, chats). Protocol samples in
+   * tests/fixtures/agents come from it. Memory (hooks, tools, learning) works with any version.
+   */
+  floor: string;
+  /** How to continue a session in a terminal. */
+  resume: (id: string) => string;
+}
+export const AGENTS: Record<OtherAgent, AgentInfo> = {
+  'claude-code': {
+    label: 'Claude Code',
+    binary: 'claude',
+    prefix: 'claude:',
+    learnKey: 'learnClaudeCode',
+    learnSetting: 'learn-from-claude-code',
+    after: 'Start a new Claude Code session to use it.',
+    floor: '2.1.327',
+    resume: (id) => `claude --resume ${id}`,
+  },
+  codex: {
+    label: 'Codex',
+    binary: 'codex',
+    prefix: 'codex:',
+    learnKey: 'learnCodex',
+    learnSetting: 'learn-from-codex',
+    after:
+      'Codex asks you to review new hooks before they run: start codex and trust MyPi’s hooks when it says hooks need review.',
+    floor: '0.163.0',
+    resume: (id) => `codex resume ${id}`,
+  },
+};
 export const AGENT_LABEL: Record<Agent, string> = {
   pi: 'Pi',
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
+  'claude-code': AGENTS['claude-code'].label,
+  codex: AGENTS.codex.label,
 };
-const PREFIX: Record<OtherAgent, string> = { 'claude-code': 'claude:', codex: 'codex:' };
 export const isOtherAgent = (value: unknown): value is OtherAgent =>
   OTHER_AGENTS.includes(value as OtherAgent);
 /** A session id for another agent's session (`claude:<uuid>`, `codex:<uuid>`). */
-export const agentSessionId = (agent: OtherAgent, id: string) => `${PREFIX[agent]}${id}`;
+export const agentSessionId = (agent: OtherAgent, id: string) => `${AGENTS[agent].prefix}${id}`;
+/** The agent's own id for one of its sessions in MyPi (`claude:abc` → `abc`). */
+export const agentOwnId = (id: string) => id.replace(/^(claude|codex):/, '');
 /** Which agent a session id, or a note source (`session:<id>`, `tool:<agent>`), came from. */
 export function agentOf(ref: string | null | undefined): Agent | null {
   if (!ref) return null;
   const id = ref.replace(/^session:/, '');
-  if (id.startsWith('claude:') || ref === 'tool:claude-code') return 'claude-code';
-  if (id.startsWith('codex:') || ref === 'tool:codex') return 'codex';
+  for (const agent of OTHER_AGENTS)
+    if (id.startsWith(AGENTS[agent].prefix) || ref === `tool:${agent}`) return agent;
   return ref.startsWith('session:') ? 'pi' : null;
 }
 /** Where each agent keeps its own files (its config home) and its session transcripts. */
@@ -29,9 +72,25 @@ export function agentHomes(env: NodeJS.ProcessEnv = process.env) {
   const claude = resolve(env.CLAUDE_CONFIG_DIR ?? join(home, '.claude'));
   const codex = resolve(env.CODEX_HOME ?? join(home, '.codex'));
   return {
-    'claude-code': { home: claude, sessions: join(claude, 'projects') },
-    codex: { home: codex, sessions: join(codex, 'sessions') },
-  } satisfies Record<OtherAgent, { home: string; sessions: string }>;
+    'claude-code': {
+      home: claude,
+      sessions: join(claude, 'projects'),
+      // Its global config (MCP servers) sits next to the folder, or inside a chosen one.
+      config: env.CLAUDE_CONFIG_DIR ? join(claude, '.claude.json') : join(home, '.claude.json'),
+    },
+    codex: { home: codex, sessions: join(codex, 'sessions'), config: join(codex, 'config.toml') },
+  } satisfies Record<OtherAgent, { home: string; sessions: string; config: string }>;
+}
+/**
+ * The environment for a program MyPi starts (an agent, or MyPi again): without the variables of
+ * the Claude Code session MyPi may itself run in, which would tie the child to that session.
+ * `MYPI_HARNESS` tells MyPi's own hooks and tools inside that they run under MyPi.
+ */
+export function childEnv(env: NodeJS.ProcessEnv = process.env, extra: Record<string, string> = {}) {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(env))
+    if (!/^(CLAUDECODE|CLAUDE_CODE_\w+|CLAUDE_PID|CLAUDE_EFFORT)$/.test(key)) out[key] = value;
+  return { ...out, ...extra };
 }
 /** Notes cited in an answer: `[m:12]` → `m:12`, each once. */
 export const citedRefs = (text: string) => [
