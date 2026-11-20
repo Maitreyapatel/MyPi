@@ -4,7 +4,7 @@
 // control requests when `--permission-prompt-tool stdio` is given (recorded samples:
 // tests/fixtures/agents/claude-code-2.1.327).
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -27,6 +27,8 @@ export interface ClaudeOptions {
     { allow: true; input?: Record<string, unknown> } | { allow: false; message: string }
   >;
   onExit?: (code: number | null) => void;
+  /** Its error output, a line at a time (kept in the run's log; never shown to the agent). */
+  onStderr?: (line: string) => void;
 }
 /** The flags that keep a run MyPi starts to itself: no tools of its own, no settings, no history. */
 export function claudeIsolated(options: { model: string | null; system: string; mcp?: string }) {
@@ -69,7 +71,9 @@ export class ClaudeProcess {
         detached: true,
       },
     );
-    this.child.stderr?.resume();
+    if (options.onStderr)
+      createInterface({ input: this.child.stderr! }).on('line', (l) => options.onStderr!(l));
+    else this.child.stderr?.resume();
     this.child.stdin?.on('error', () => {});
     this.child.on('exit', (code) => {
       this.exited = true;
@@ -171,9 +175,13 @@ export function claudeUsage(event: ClaudeEvent) {
     cost: Number(event.total_cost_usd ?? 0),
   };
 }
-/** A scratch folder for one run: the agent starts there, where nothing of the person's is. */
-export function scratchFolder(prefix = 'mypi-agent-') {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+/**
+ * A scratch folder for one run: the agent starts there, where nothing of the person's is. Under
+ * `parent` (a run's own folder) when given, so a run that is killed leaves nothing in /tmp.
+ */
+export function scratchFolder(prefix = 'mypi-agent-', parent?: string) {
+  if (parent) mkdirSync(parent, { recursive: true, mode: 0o700 });
+  const dir = mkdtempSync(join(parent ?? tmpdir(), prefix));
   return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
 }
 /** One answer from Claude Code, with no tools: learning, critic, summaries, spec review. */

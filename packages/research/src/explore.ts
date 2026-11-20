@@ -202,6 +202,7 @@ export async function runExploration(ctx: RunContext, lane: Lane, work: Work): P
     lane: lane.k,
     idea: idea?.id ?? null,
     experiment: n,
+    model: `${ctx.model.provider}/${ctx.model.model}`,
   });
   ctx.emit('research.experiment', {
     n,

@@ -267,6 +267,11 @@ const TEAM_TOPICS = [
   `CREATE TABLE team_topics(team TEXT NOT NULL, uid TEXT NOT NULL, name TEXT NOT NULL,
      PRIMARY KEY(team, uid))`,
 ];
+/**
+ * 0.23: which model (and so which agent: Pi, Claude Code, Codex) a run uses, when it was chosen
+ * for that run; null means the research-model setting, as before.
+ */
+const ANY_AGENT = [`ALTER TABLE tasks ADD COLUMN model TEXT`];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -284,6 +289,7 @@ const MIGRATIONS: string[][] = [
   WORKSPACES,
   SYNC_EVERYWHERE,
   TEAM_TOPICS,
+  ANY_AGENT,
 ];
 
 /** The schema this code reads and writes: one step per entry of MIGRATIONS. */

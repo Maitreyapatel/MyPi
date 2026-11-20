@@ -11,16 +11,22 @@ import {
   TaskStore,
   trackProcessGroups,
   writeFailedReport,
+  type AgentOptions,
+  type ModelChoice,
   type TaskRecord,
 } from '@mypi/research';
+import { runCliAgent } from '@mypi/harness';
 import {
+  agentHomes,
   errorMessage,
   ipc,
+  isOtherAgent,
   truncate,
   type ExperimentView,
   type FindingView,
   type MemoryItem,
 } from '@mypi/shared';
+import { launcher } from './agents/config.js';
 import type { ResolvedContext } from './context.js';
 import { wakeDaemon } from './daemon/client.js';
 import { contextDefaultModel, contextLlm, parseModelRef, readSettings } from './models.js';
@@ -79,7 +85,8 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
         questionMinutes?: number;
       })
     : {};
-  const override = settings.researchModel;
+  // The model chosen for this run (0.23), else the research-model setting.
+  const override = task.model ?? settings.researchModel;
   const model = parseModelRef(override) ?? contextDefaultModel(readSettings(context.dirs.agent));
   const emit = (type: string, data: Record<string, unknown>) =>
     board.event(taskId, type, { name: task.name, ...data });
@@ -95,6 +102,18 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
     db.close();
     return;
   }
+  /**
+   * Who runs a model's agents: Pi (the default), or Claude Code or Codex for `claude-code/…` and
+   * `codex/…` (0.23). They get the same tools, prompts and limits; MyPi keeps every check.
+   */
+  const runnerFor = (choice: ModelChoice) =>
+    isOtherAgent(choice.provider)
+      ? {
+          agent: (o: AgentOptions) =>
+            runCliAgent(choice.provider as 'claude-code' | 'codex', o, { launcher: launcher() }),
+        }
+      : {};
+  const leadModel = parseModelRef(settings.researchLeadModel) ?? model;
   const socket = context.dirs.socket;
   const controller = new AbortController();
   process.on('SIGTERM', () => controller.abort());
@@ -144,7 +163,15 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
       worktrees: context.dirs.worktrees,
       agentDir: context.dirs.agent,
       model,
-      protect: [context.vault, context.paths.config, context.paths.data, context.dirs.agent],
+      ...runnerFor(model),
+      // Also the agents' own folders, which hold their sign-ins (HOME is hidden anyway).
+      protect: [
+        context.vault,
+        context.paths.config,
+        context.paths.data,
+        context.dirs.agent,
+        ...Object.values(agentHomes()).map((h) => h.home),
+      ],
       signal: controller.signal,
       command: COMMAND,
       maxAgents: settings.researchMaxAgents ?? 6,
@@ -160,7 +187,8 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
           inbox,
           ideas,
           agentDir: context.dirs.agent,
-          model: parseModelRef(settings.researchLeadModel) ?? model,
+          model: leadModel,
+          ...runnerFor(leadModel),
           memorySearch,
           questionMinutes: settings.questionMinutes ?? 30,
         }),

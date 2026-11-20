@@ -5,4 +5,6 @@ export * from './claude.js';
 export * from './codex.js';
 export { agentLlm } from './complete.js';
 export * from './detect.js';
+export { runCliAgent, type CliAgentDeps } from './research.js';
+export { PiTranscript } from './transcript.js';
 export { output } from './run.js';

@@ -91,6 +91,8 @@ export interface CodexOptions {
   /** A request from Codex (approvals): answer with a result. */
   onRequest?: (method: string, params: Json) => Promise<Json>;
   onExit?: (code: number | null) => void;
+  /** Its error output, a line at a time (kept in the run's log; never shown to the agent). */
+  onStderr?: (line: string) => void;
 }
 export class CodexServer {
   readonly child: ChildProcess;
@@ -104,7 +106,9 @@ export class CodexServer {
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: true,
     });
-    this.child.stderr?.resume();
+    if (options.onStderr)
+      createInterface({ input: this.child.stderr! }).on('line', (l) => options.onStderr!(l));
+    else this.child.stderr?.resume();
     this.child.stdin?.on('error', () => {});
     const gone = (code: number | null) => {
       if (this.exited) return;

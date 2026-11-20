@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { describeEvent, repoRoot, setupPrompt, SPEC_TEMPLATE } from '@mypi/research';
 import {
+  AGENT_LABEL,
+  isOtherAgent,
   ago,
   ipcStream,
   UserError,
@@ -87,6 +89,14 @@ function questionLines(questions: QuestionView[]) {
   });
 }
 /** Flags that never take a value (so `run --lead loader` keeps loader as the name). */
+/** `claude-code/opus` → `Claude Code · opus`; a Pi model as it is. */
+const modelLabel = (ref: string) => {
+  const [provider, ...rest] = ref.split('/');
+  const model = rest.join('/');
+  return isOtherAgent(provider)
+    ? `${AGENT_LABEL[provider]}${model && model !== 'default' ? ` · ${model}` : ''}`
+    : ref;
+};
 export const RESEARCH_SWITCHES = [
   'json',
   'follow',
@@ -147,6 +157,10 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
         private: flags.values.has('private'),
         ...(flag(flags, 'mode') ? { autonomy: flag(flags, 'mode') } : {}),
         ...(agents ? { agents: Number(agents) } : {}),
+        // Which agent does the work (0.23): `--with claude-code`, or any model with `--model`.
+        ...(flag(flags, 'model') || flag(flags, 'with')
+          ? { model: flag(flags, 'model') ?? flag(flags, 'with') }
+          : {}),
         ...(flag(flags, 'host') ? { host: flag(flags, 'host') } : {}),
         ...(flags.values.has('lead')
           ? { lead: true }
@@ -156,7 +170,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       });
       const t = result.task;
       emit(flags, result, () => [
-        `${result.resumed ? 'Resumed' : 'Started'} "${t.name}" with ${t.agentsTarget} agent${t.agentsTarget > 1 ? 's' : ''}${t.lead ? ' and a lead' : ''} ${t.isolation === 'bwrap' ? 'in a sandbox' : 'in git worktrees (no sandbox)'}, mode ${t.autonomy}.`,
+        `${result.resumed ? 'Resumed' : 'Started'} "${t.name}" with ${t.agentsTarget} agent${t.agentsTarget > 1 ? 's' : ''}${t.lead ? ' and a lead' : ''}${t.model ? ` (${modelLabel(t.model)})` : ''} ${t.isolation === 'bwrap' ? 'in a sandbox' : 'in git worktrees (no sandbox)'}, mode ${t.autonomy}.`,
         `Watch: \`${COMMAND} research status ${t.name} --follow\` or \`${COMMAND} ui\` · steer: \`${COMMAND} research steer ${t.name} "…"\``,
         ...(result.resumable
           ? [

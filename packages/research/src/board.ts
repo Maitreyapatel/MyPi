@@ -26,6 +26,7 @@ export function toAgent(row: Row): AgentView {
     started: Number(row.started),
     updated: Number(row.updated),
     ended: num(row.ended),
+    model: (row.model as string | null) ?? null,
   };
 }
 export function toNote(row: Row): NoteView {
@@ -110,12 +111,14 @@ export class Board {
     experiment?: number | null;
     host?: string;
     sessionPath?: string | null;
+    /** Its model (`claude-code/opus`): which agent does the work. */
+    model?: string | null;
   }) {
     const now = Date.now();
     this.db
       .prepare(
-        `INSERT OR REPLACE INTO agents(id, task, role, lane, node, experiment, host, state, activity, session_path, started, updated)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'starting', 'starting', ?, ?, ?)`,
+        `INSERT OR REPLACE INTO agents(id, task, role, lane, node, experiment, host, state, activity, session_path, started, updated, model)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'starting', 'starting', ?, ?, ?, ?)`,
       )
       .run(
         agent.id,
@@ -128,6 +131,7 @@ export class Board {
         agent.sessionPath ?? null,
         now,
         now,
+        agent.model ?? null,
       );
   }
   activity(id: string, activity: string, state = 'working') {

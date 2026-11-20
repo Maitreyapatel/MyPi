@@ -316,6 +316,11 @@ function researchTools(agent: OtherAgent, call: Call): Tool[] {
       inputSchema: object({
         name: { type: 'string', description: 'The spec name (empty: the only spec).' },
         agents: { type: 'integer', minimum: 1, maximum: 16 },
+        agent: {
+          type: 'string',
+          description:
+            "Which agent does the experiments: pi, claude-code or codex, or a model like claude-code/opus. Empty: the person's research-model setting.",
+        },
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       async run(args, ctx) {
@@ -325,6 +330,7 @@ function researchTools(agent: OtherAgent, call: Call): Tool[] {
             cwd: ctx.cwd(),
             ...(typeof args.name === 'string' && args.name ? { name: args.name } : {}),
             ...(Number.isInteger(args.agents) ? { agents: args.agents } : {}),
+            ...(typeof args.agent === 'string' && args.agent ? { model: args.agent } : {}),
           },
           { signal: ctx.signal, timeout: 30_000 },
         );

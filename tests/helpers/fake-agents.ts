@@ -47,3 +47,102 @@ ${c.run ? `(${c.run})(args);` : 'process.exit(2);'}`,
   }
   return bin;
 }
+
+/**
+ * A stand-in research agent's script (FAKE_SCRIPT): per experiment number (from the prompt's
+ * "Experiment N of"), the steps it takes; `nudge` for any other message. A step is a tool call
+ * through MyPi's MCP relay, or something it says.
+ */
+export type FakeStep = { tool: string; args: Record<string, unknown> } | { text: string };
+export type FakeScript = Record<string, FakeStep[]>;
+/** The MCP client both stand-ins use: start the relay from the MCP config, list tools, call. */
+const MCP_CLIENT = `
+  const fs = require('fs'), cp = require('child_process'), readline = require('readline');
+  const script = JSON.parse(process.env.FAKE_SCRIPT || '{}');
+  const log = (m) => process.env.FAKE_LOG && fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(m) + '\\n');
+  const connect = (command, args) => {
+    const mcp = cp.spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'] });
+    let id = 0; const wait = new Map();
+    readline.createInterface({ input: mcp.stdout }).on('line', (l) => {
+      const m = JSON.parse(l); if (wait.has(m.id)) { wait.get(m.id)(m); wait.delete(m.id); }
+    });
+    const call = (method, params = {}) => new Promise((r) => {
+      const n = ++id; wait.set(n, r);
+      mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: n, method, params }) + '\\n');
+    });
+    const ready = (async () => {
+      await call('initialize', { protocolVersion: '2025-06-18', capabilities: {} });
+      return (await call('tools/list')).result.tools.map((t) => t.name);
+    })();
+    return { call, ready, kill: () => mcp.kill() };
+  };
+  const stepsFor = (text) => {
+    const n = (/Experiment (\\d+) of/.exec(text) || [])[1];
+    return n ? script[n] || [{ text: 'done' }] : script.nudge || [{ text: 'Still nothing.' }];
+  };
+  const runTool = async (mcp, step) => {
+    const r = await mcp.call('tools/call', { name: step.tool, arguments: step.args });
+    const text = (r.result.content || []).map((c) => c.text).join('');
+    log({ tool: step.tool, text, isError: !!r.result.isError });
+    return { text, isError: !!r.result.isError };
+  };`;
+/** `claude -p` with stream-json, its tools from --mcp-config only (MyPi's relay). */
+export const CLAUDE_RESEARCHER = `(args) => {${MCP_CLIENT}
+  const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+  log({ args, harness: process.env.MYPI_HARNESS || null, cwd: process.cwd() });
+  const server = JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8')).mcpServers.mypi;
+  const mcp = connect(server.command, server.args);
+  const queue = []; let busy = false, closed = false, turns = 0;
+  const finish = () => { mcp.kill(); process.exit(0); };
+  const turn = async (text) => {
+    const tools = await mcp.ready;
+    if (!turns++) out({ type: 'system', subtype: 'init', tools: tools.map((t) => 'mcp__mypi__' + t) });
+    for (const step of stepsFor(text)) {
+      if (step.text) { out({ type: 'assistant', message: { content: [{ type: 'text', text: step.text }] } }); continue; }
+      out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'mcp__mypi__' + step.tool, input: step.args }] } });
+      const r = await runTool(mcp, step);
+      out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: r.text, is_error: r.isError }] } });
+    }
+    out({ type: 'result', subtype: 'success', is_error: false, result: 'ok', usage: { input_tokens: 100, output_tokens: 20 }, total_cost_usd: 0.002 });
+  };
+  const pump = async () => {
+    if (busy) return; busy = true;
+    while (queue.length) await turn(queue.shift());
+    busy = false; if (closed) finish();
+  };
+  readline.createInterface({ input: process.stdin }).on('line', (l) => {
+    const m = JSON.parse(l);
+    if (m.type === 'user') { queue.push(m.message.content); void pump(); }
+    if (m.type === 'control_request') out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+  }).on('close', () => { closed = true; if (!busy) finish(); });
+}`;
+/** `codex app-server`, its tools from the mcp_servers table only (MyPi's relay). */
+export const CODEX_RESEARCHER = `(args) => {${MCP_CLIENT}
+  if (args[0] === 'features') { console.log('shell_tool  stable  true\\napps  stable  true\\ncode_mode_host  stable  true'); process.exit(0); }
+  const write = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+  log({ args, harness: process.env.MYPI_HARNESS || null, cwd: process.cwd() });
+  const table = args[args.findIndex((a) => a.startsWith('mcp_servers='))];
+  const command = JSON.parse(/command=("(?:[^"\\\\]|\\\\.)*")/.exec(table)[1]);
+  const rest = JSON.parse('[' + /args=\\[(.*?)\\],tool_timeout_sec/.exec(table)[1] + ']');
+  const mcp = connect(command, rest);
+  const turn = async (id, text) => {
+    for (const step of stepsFor(text)) {
+      if (step.text) { write({ method: 'item/completed', params: { item: { type: 'agentMessage', text: step.text } } }); continue; }
+      const r = await runTool(mcp, step);
+      write({ method: 'item/completed', params: { item: { type: 'mcpToolCall', server: 'mypi', tool: step.tool, status: r.isError ? 'failed' : 'completed' } } });
+    }
+    write({ method: 'thread/tokenUsage/updated', params: { tokenUsage: { total: { inputTokens: 300, outputTokens: 40 } } } });
+    write({ method: 'turn/completed', params: { turn: { id, status: 'completed' } } });
+  };
+  let n = 0;
+  readline.createInterface({ input: process.stdin }).on('line', async (l) => {
+    const m = JSON.parse(l);
+    if (m.method === 'initialize') write({ id: m.id, result: {} });
+    if (m.method === 'thread/start') { log({ thread: m.params }); write({ id: m.id, result: { thread: { id: 'th1' } } }); }
+    if (m.method === 'turn/start') {
+      const id = 'u' + ++n; write({ id: m.id, result: { turn: { id } } });
+      await mcp.ready; await turn(id, m.params.input[0].text);
+    }
+  }).on('close', () => { mcp.kill(); process.exit(0); });
+  process.on('SIGTERM', () => { mcp.kill(); process.exit(0); });
+}`;

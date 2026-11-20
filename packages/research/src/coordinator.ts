@@ -39,7 +39,15 @@ import { noiseOf } from './policy.js';
 import { globMatcher, type Spec } from './spec.js';
 import { listHosts } from './hosts.js';
 import { autoFocus, budgetReason, Mutex, Semaphore } from './schedule.js';
-import { allowance, hardLimit, maybeRaise, paceFull, readPace, softLimit } from './pace.js';
+import {
+  allowance,
+  hardLimit,
+  maybeRaise,
+  paceFull,
+  paceKey,
+  readPace,
+  softLimit,
+} from './pace.js';
 import { runIsolated, type Isolation, type SandboxConfig } from './sandbox.js';
 import { counted, type Lane, type TaskRecord, type TaskStore } from './store.js';
 
@@ -186,7 +194,9 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
   const beat = () => {
     const now = Date.now();
     const t = store.get(task.id);
-    const active = t?.state === 'running' && readPace(board.db, now).cooldownUntil <= now;
+    const active =
+      t?.state === 'running' &&
+      readPace(board.db, now, paceKey(deps.model.provider)).cooldownUntil <= now;
     store.beat(task.id, active ? now - lastBeat : 0);
     lastBeat = now;
   };
@@ -505,14 +515,19 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
           const lane = await ensureLane(k, false);
           const outcome = await runExperiment(ctx, lane, work);
           if (outcome.limit) {
-            const pace = hardLimit(board.db, outcome.limit);
+            const pace = hardLimit(
+              board.db,
+              outcome.limit,
+              Date.now(),
+              paceKey(deps.model.provider),
+            );
             emit('research.limit', {
               limit: pace.limit,
               cooldownUntil: pace.cooldownUntil,
               message: outcome.limit.message,
             });
           } else if (outcome.softLimits) {
-            const pace = softLimit(board.db);
+            const pace = softLimit(board.db, Date.now(), paceKey(deps.model.provider));
             emit('research.limit', { limit: pace.limit, cooldownUntil: pace.cooldownUntil });
           }
           infraErrors = outcome.infraError ? infraErrors + 1 : 0;
@@ -532,7 +547,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     const cap = () => Math.max(1, Math.min(deps.maxAgents ?? 16, spec.budget.maxAgents ?? 16));
     for (;;) {
       const now = Date.now();
-      const cooling = readPace(board.db, now).cooldownUntil;
+      const cooling = readPace(board.db, now, paceKey(deps.model.provider)).cooldownUntil;
       deliverNotes();
       await deps.plan?.tick?.(ctx, busy);
       const t = store.get(task.id)!;
@@ -570,7 +585,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
         );
       } else {
         const target = Math.min(t.agentsTarget, cap());
-        let free = allowance(board.db, now);
+        let free = allowance(board.db, now, paceKey(deps.model.provider));
         const max = t.maxExperiments ?? spec.budget.experiments;
         let left = max - store.experiments(task.id).filter(counted).length - busy.size;
         for (let k = 1; k <= target && free > 0 && left > 0; k++) {
@@ -581,7 +596,13 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
           free--;
           left--;
         }
-        maybeRaise(board.db, cap(), paceFull(busy.size, target, free));
+        maybeRaise(
+          board.db,
+          cap(),
+          paceFull(busy.size, target, free),
+          Date.now(),
+          paceKey(deps.model.provider),
+        );
         refreshFocus();
       }
       await Promise.race([sleep(tick), ...running.values()]);
@@ -589,7 +610,10 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     await Promise.allSettled(running.values());
     const final = store.get(task.id)!;
     if (drain?.kind === 'pause' || drain?.kind === 'cooldown') {
-      const resumeAt = drain.kind === 'cooldown' ? readPace(board.db).cooldownUntil : null;
+      const resumeAt =
+        drain.kind === 'cooldown'
+          ? readPace(board.db, Date.now(), paceKey(deps.model.provider)).cooldownUntil
+          : null;
       store.update(task.id, { pauseRequested: false, resumeAt });
       setState('paused', { resumeAt });
       refreshFocus(

@@ -22,7 +22,16 @@ import {
   type TaskRecord,
   setupPrompt,
 } from '@mypi/research';
-import { ACTIVE_STATES, AUTONOMY, sha256, UserError, type Autonomy } from '@mypi/shared';
+import { agentModel, detect } from '@mypi/harness';
+import {
+  ACTIVE_STATES,
+  AGENT_LABEL,
+  AUTONOMY,
+  isOtherAgent,
+  sha256,
+  UserError,
+  type Autonomy,
+} from '@mypi/shared';
 import { COMMAND } from '../version.js';
 import { controlRoutes } from './research-control.js';
 import { readRoutes, view } from './research-read.js';
@@ -188,6 +197,8 @@ export function researchPlugin(d: DaemonContext) {
     lead?: boolean | undefined;
     host?: string | undefined;
     private?: boolean;
+    /** The model for this run (an agent's or Pi's); undefined: the research-model setting. */
+    model?: string | undefined;
   }) => {
     const spec = parseSpec(input.text, input.path);
     const host = input.host && input.host !== 'local' ? input.host : 'local';
@@ -220,6 +231,7 @@ export function researchPlugin(d: DaemonContext) {
         stopRequested: false,
         pauseRequested: false,
         resumeAt: null,
+        ...(input.model ? { model: input.model } : {}),
         state:
           previous.state === 'stopped' || previous.state === 'paused' ? 'running' : previous.state,
       });
@@ -242,6 +254,7 @@ export function researchPlugin(d: DaemonContext) {
       lead: input.lead ?? (input.agents ?? spec.budget.agents) > 1,
       direction: spec.kind === 'optimize' ? spec.metric.direction : null,
       host,
+      model: input.model ?? null,
     });
     if (input.private) store.update(task.id, { private: true });
     record(task, 'research.state', { state: 'created' });
@@ -252,6 +265,32 @@ export function researchPlugin(d: DaemonContext) {
       sandboxed: isolation === 'bwrap',
       ...(resumable && !input.fresh ? { resumable } : {}),
     };
+  };
+  /**
+   * The model a run is started with (0.23): `claude-code/opus`, `codex/default`, a Pi model, or a
+   * bare agent (`claude-code`, its own default model). Undefined: the research-model setting.
+   */
+  const runModel = async (b: Record<string, unknown>) => {
+    const raw = optStr(b, 'model', 120) ?? optStr(b, 'agent', 120);
+    if (!raw || raw === 'pi') return undefined;
+    const ref = isOtherAgent(raw) ? `${raw}/default` : raw;
+    if (!/^[\w.-]+\/[\w.:[\]-]+$/.test(ref))
+      throw new UserError(
+        `"${raw}" is not a model.`,
+        'Use provider/model, like claude-code/opus.',
+        'BAD_REQUEST',
+      );
+    const agent = agentModel(ref);
+    if (agent) {
+      const status = await detect(agent.agent);
+      if (!status.can.run)
+        throw new UserError(
+          status.why ?? `${AGENT_LABEL[agent.agent]} cannot run here.`,
+          undefined,
+          'BAD_REQUEST',
+        );
+    }
+    return ref;
   };
   const autonomy = (b: Record<string, unknown>) => {
     const value = optStr(b, 'autonomy') ?? optStr(b, 'mode');
@@ -307,6 +346,7 @@ export function researchPlugin(d: DaemonContext) {
       lead: typeof b.lead === 'boolean' ? b.lead : undefined,
       host: optStr(b, 'host', 40),
       private: bool(b, 'private'),
+      model: await runModel(b),
     });
   });
   /** Socket only: Pi's /research setup asks for the shared setup prompt. */
