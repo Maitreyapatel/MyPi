@@ -5,7 +5,14 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOST_CHANNEL, plainText, UserError, type Channel, type Frame } from '@mypi/shared';
+import {
+  HOST_CHANNEL,
+  plainText,
+  SESSION_ID,
+  UserError,
+  type Channel,
+  type Frame,
+} from '@mypi/shared';
 import type { ResolvedContext } from '../context.js';
 
 interface Host {
@@ -51,7 +58,7 @@ export class SessionHosts {
     channel.onFrame((frame) => {
       if (frame.type === 'host-hello') {
         const session = plainText(String(frame.session ?? ''));
-        if (!/^[\w-]{4,80}$/.test(session)) return channel.close();
+        if (!SESSION_ID.test(session)) return channel.close();
         id = session;
         this.hosts.set(session, {
           channel,

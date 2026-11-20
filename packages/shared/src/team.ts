@@ -50,6 +50,7 @@ export {
   LIVE_CHANNEL,
   LIVE_CHANNEL_VERSION,
   plainText,
+  SESSION_ID,
   SESSION_LIMITS,
   SESSIONS_VERSION,
   type LiveHello,

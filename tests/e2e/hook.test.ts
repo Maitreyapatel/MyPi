@@ -21,9 +21,9 @@ afterAll(async () => {
   await dir.cleanup();
 });
 /** Run `mypi hook <agent>` the way Claude Code and Codex do: JSON on stdin, JSON (or nothing) out. */
-function hook(agent: string, input: unknown) {
+function hook(agent: string, input: unknown, extra: Record<string, string> = {}) {
   return new Promise<{ code: number | null; out: string }>((resolve) => {
-    const child = spawn(MYPI, ['hook', agent], { env, cwd: repo });
+    const child = spawn(MYPI, ['hook', agent], { env: { ...env, ...extra }, cwd: repo });
     let out = '';
     child.stdout.on('data', (d) => (out += String(d)));
     child.on('close', (code) => resolve({ code, out }));
@@ -102,6 +102,10 @@ test('Codex: the first prompt of a session gets the brief in the same output sha
 });
 
 test('the hook never gets in the way: bad input, unknown events or agents, and no daemon', async () => {
+  // Inside a run MyPi itself started (research, a chat), the hook adds nothing.
+  expect(
+    await hook('claude-code', event('SessionStart', { source: 'startup' }), { MYPI_HARNESS: '1' }),
+  ).toEqual({ code: 0, out: '' });
   expect(await hook('claude-code', 'not json')).toEqual({ code: 0, out: '' });
   expect(await hook('claude-code', event('Stop'))).toEqual({ code: 0, out: '' });
   expect(await hook('cursor', event('SessionStart'))).toEqual({ code: 0, out: '' });

@@ -1,7 +1,7 @@
 import { accessSync, constants, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { agentHomes, commandName, type OtherAgent } from '@mypi/shared';
+import { AGENTS, agentHomes, commandName, type OtherAgent } from '@mypi/shared';
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json =>
@@ -125,16 +125,12 @@ export function findBinary(name: string, env: NodeJS.ProcessEnv = process.env): 
   }
   return null;
 }
-export const BINARY: Record<OtherAgent, string> = { 'claude-code': 'claude', codex: 'codex' };
 /** The files MyPi changes for each agent. */
 export function agentFiles(agent: OtherAgent, env: NodeJS.ProcessEnv = process.env) {
   const homes = agentHomes(env);
   return agent === 'claude-code'
-    ? {
-        hooks: join(homes['claude-code'].home, 'settings.json'),
-        mcp: join(env.HOME ?? homedir(), '.claude.json'),
-      }
-    : { hooks: join(homes.codex.home, 'hooks.json'), mcp: join(homes.codex.home, 'config.toml') };
+    ? { hooks: join(homes['claude-code'].home, 'settings.json'), mcp: homes['claude-code'].config }
+    : { hooks: join(homes.codex.home, 'hooks.json'), mcp: homes.codex.config };
 }
 const readText = (path: string) => {
   try {
@@ -170,7 +166,7 @@ export function connection(
       : codexHasMcp(readText(files.mcp));
   return {
     agent,
-    installed: findBinary(BINARY[agent], env),
+    installed: findBinary(AGENTS[agent].binary, env),
     mcp,
     hooks: hasHooks(readJsonFile(files.hooks), agent),
   };

@@ -3,7 +3,7 @@ import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { contextDirs, ipc, mypiPaths, pickContext, UserError } from '@mypi/shared';
+import { childEnv, contextDirs, ipc, mypiPaths, pickContext, UserError } from '@mypi/shared';
 
 /** The running daemon of the selected memory, found without loading the CLI. */
 export interface DaemonHandle {
@@ -39,7 +39,11 @@ export function spawnDaemon(handle: DaemonHandle) {
   const child = spawn(
     command[0]!,
     [...command.slice(1), 'daemon', 'run', '--context', handle.context],
-    { detached: true, stdio: ['ignore', out, out], env: { ...process.env, MYPI_DAEMON: '1' } },
+    {
+      detached: true,
+      stdio: ['ignore', out, out],
+      env: childEnv(process.env, { MYPI_DAEMON: '1' }),
+    },
   );
   child.unref();
   closeSync(out);

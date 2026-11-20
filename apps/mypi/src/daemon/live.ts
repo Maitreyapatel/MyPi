@@ -11,6 +11,7 @@ import {
   type SessionState,
   type SessionVia,
   type SessionWaiting,
+  SESSION_ID,
 } from '@mypi/shared';
 
 export interface LiveSession {
@@ -184,7 +185,7 @@ export class LiveRegistry {
   }
   private hello(channel: Channel, frame: Frame): string | null {
     const id = text(frame.session, 80);
-    if (!/^[\w-]{4,80}$/.test(id)) return null;
+    if (!SESSION_ID.test(id)) return null;
     clearTimeout(this.ending.get(id));
     this.ending.delete(id);
     const was = this.live.get(id);

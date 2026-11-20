@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import {
+  AGENTS,
   agentHomes,
   commandName,
   OTHER_AGENTS,
@@ -56,10 +57,6 @@ export interface SourceState {
   backfill: boolean;
 }
 const LOOKBACK = 30 * 24 * 3600 * 1000;
-const LEARN_KEY: Record<OtherAgent, 'learnClaudeCode' | 'learnCodex'> = {
-  'claude-code': 'learnClaudeCode',
-  codex: 'learnCodex',
-};
 /** Infer a sensible kind/type for text a person asked to remember. */
 export function classify(text: string, inProject: boolean): { kind: ItemKind; type: ItemType } {
   if (/^\s*(\$ |`)/.test(text) || /^\s*(pnpm|npm|uv|pip|python|make|cargo|go|git) /.test(text))
@@ -240,7 +237,7 @@ export class Memory {
   }
   /** The reading state of another agent's sessions, or null while learning from it is off. */
   sourceState(agent: OtherAgent): SourceState | null {
-    if (this.settings()[LEARN_KEY[agent]] !== true) return null;
+    if (this.settings()[AGENTS[agent].learnKey] !== true) return null;
     const all = getMeta<Record<string, SourceState>>(this.db, 'sources') ?? {};
     if (all[agent]) return all[agent];
     const now = Date.now();
@@ -355,7 +352,8 @@ export class Memory {
     for (const [key, value] of Object.entries(next)) if (value === null) delete next[key];
     setMeta(this.db, 'settings', next);
     // Turning an agent on starts its clock: sessions after now are live, the 30 days before are history.
-    for (const agent of OTHER_AGENTS) if (patch[LEARN_KEY[agent]] === true) this.sourceState(agent);
+    for (const agent of OTHER_AGENTS)
+      if (patch[AGENTS[agent].learnKey] === true) this.sourceState(agent);
     if (patch.recallTokens)
       setMeta(this.db, 'retrieval', {
         ...(getMeta(this.db, 'retrieval') ?? {}),

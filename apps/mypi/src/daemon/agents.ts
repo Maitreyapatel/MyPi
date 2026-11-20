@@ -4,6 +4,7 @@ import {
   agentHomes,
   agentSessionId,
   AGENT_LABEL,
+  AGENTS,
   OTHER_AGENTS,
   contentWords,
   isOtherAgent,
@@ -35,7 +36,6 @@ export function frameRecall(recall: RecallResponse, agent: OtherAgent): string {
     RECALL_CLOSE,
   ].join('\n');
 }
-const LEARN = { 'claude-code': 'learnClaudeCode', codex: 'learnCodex' } as const;
 /** The last line `mypi hook` logged for an agent (when MyPi last added notes there). */
 function lastHook(state: string, agent: OtherAgent) {
   try {
@@ -139,7 +139,7 @@ export function agentRoutes(d: DaemonContext) {
     const remove = b.remove === true;
     const done: string[] = [];
     await applySteps(planConnect(agent, remove), (line) => done.push(line.trim()));
-    memory.updateSettings({ [LEARN[agent]]: !remove } as never);
+    memory.updateSettings({ [AGENTS[agent].learnKey]: !remove } as never);
     return { done };
   });
   routes.set('/sources/preview', async (b) => {

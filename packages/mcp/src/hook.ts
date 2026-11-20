@@ -33,7 +33,8 @@ export async function runHook(agent: string, env: NodeJS.ProcessEnv = process.en
   let event = '?';
   let outcome = 'skipped';
   try {
-    if (!isOtherAgent(agent) || !handle) return;
+    // Inside a run MyPi itself started (research, a chat, a one-shot call): nothing to add.
+    if (!isOtherAgent(agent) || !handle || env.MYPI_HARNESS) return;
     const input = JSON.parse(await readStdin()) as Record<string, unknown>;
     event = String(input.hook_event_name ?? '');
     const route = ROUTES[event];

@@ -1,4 +1,11 @@
-import { AGENT_LABEL, isOtherAgent, OTHER_AGENTS, UserError, type OtherAgent } from '@mypi/shared';
+import {
+  AGENT_LABEL,
+  AGENTS,
+  isOtherAgent,
+  OTHER_AGENTS,
+  UserError,
+  type OtherAgent,
+} from '@mypi/shared';
 import { connection } from '../agents/config.js';
 import { applySteps, planConnect } from '../agents/connect.js';
 import type { Contexts } from '../context.js';
@@ -6,15 +13,6 @@ import { call } from '../daemon/client.js';
 import { confirm, out, parseFlags } from '../output.js';
 import { COMMAND } from '../version.js';
 
-const SETTING: Record<OtherAgent, string> = {
-  'claude-code': 'learn-from-claude-code',
-  codex: 'learn-from-codex',
-};
-const AFTER: Record<OtherAgent, string> = {
-  'claude-code': 'Start a new Claude Code session to use it.',
-  codex:
-    'Codex asks you to review new hooks before they run: start codex and trust MyPi’s hooks when it says hooks need review.',
-};
 interface Preview {
   sessions: number;
   turns: number;
@@ -50,19 +48,21 @@ export async function connectCommand(contexts: Contexts, args: string[]) {
     out(`${label}${dry ? ' (dry run, nothing changes)' : ''}:`);
     if (dry) {
       for (const step of steps) out(`  would ${step.what}`);
-      out(`  would turn ${remove ? 'off' : 'on'} ${SETTING[agent]}`);
+      out(`  would turn ${remove ? 'off' : 'on'} ${AGENTS[agent].learnSetting}`);
       continue;
     }
     await applySteps(steps, out);
     const context = await contexts.require();
-    await call(context, '/memory/settings', { patch: { [SETTING[agent]]: !remove } });
-    out(`  turned ${remove ? 'off' : 'on'} learning from ${label} sessions (${SETTING[agent]})`);
+    await call(context, '/memory/settings', { patch: { [AGENTS[agent].learnSetting]: !remove } });
+    out(
+      `  turned ${remove ? 'off' : 'on'} learning from ${label} sessions (${AGENTS[agent].learnSetting})`,
+    );
     if (remove) {
       out(`  Your notes stay. Backups of the agent's files: *.before-mypi.`);
       continue;
     }
     await history(contexts, agent, flags);
-    out(`  ${AFTER[agent]}`);
+    out(`  ${AGENTS[agent].after}`);
   }
 }
 async function history(

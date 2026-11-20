@@ -4,6 +4,8 @@
 // releases older (it learns the limits from `sessions/list`).
 
 export const SESSIONS_VERSION = 1;
+/** A session id: Pi's own, or another agent's with its prefix (`claude:<uuid>`, `codex:<id>`). */
+export const SESSION_ID = /^(?:claude:|codex:)?[\w-]{4,80}$/;
 /** What a session is doing now. */
 export type SessionState =
   | 'idle'

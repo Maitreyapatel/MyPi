@@ -23,7 +23,8 @@ export async function serveMcp(args: string[], env: NodeJS.ProcessEnv = process.
   process.stdout.write = process.stderr.write.bind(process.stderr) as typeof process.stdout.write;
   console.log = console.info = console.debug = console.error;
   process.stdout.on('error', () => process.exit(0));
-  const handle = findDaemon(env);
+  // A run MyPi itself started gets its own tools; it never reaches back into the daemon.
+  const handle = env.MYPI_HARNESS ? null : findDaemon(env);
   const call: Call = async (route, body, options = {}) => {
     if (!ROUTES.has(route)) throw new ToolError(`MyPi does not offer ${route} here.`);
     if (!handle)
