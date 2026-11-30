@@ -309,6 +309,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
           timedOut: error.result.timedOut,
         },
         spec,
+        task.repo,
       );
       return fail(
         `Setup failed in the run's copy of the repository. ${p.message} ${p.fix} See setup-l1.log.${also}`,
@@ -362,6 +363,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
           'check',
           { code: check.code, output, timedOut: check.timedOut },
           spec,
+          lane.path,
         );
         return fail(
           `The check fails on the unchanged code, so no change could be kept. ${p.message} ${p.fix} See check.log.${also}`,
