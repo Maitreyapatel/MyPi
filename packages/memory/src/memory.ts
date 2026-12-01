@@ -212,6 +212,8 @@ export class Memory {
       session: String(row.session),
       refs,
       cited: JSON.parse(String(row.cited)) as string[],
+      // Notes the agent acted on: ran their command or edited their file (0.24).
+      applied: JSON.parse(String(row.applied ?? '[]')) as string[],
       items,
       episodes,
       why: row.why ? (JSON.parse(String(row.why)) as RecallWhy[]) : [],

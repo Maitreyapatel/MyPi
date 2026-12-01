@@ -18,5 +18,6 @@ export * from './projects.js';
 export * from './quickstart.js';
 export * from './jsonl.js';
 export * from './agents.js';
+export * from './note-words.js';
 export * from './contexts.js';
 export * from './channel.js';

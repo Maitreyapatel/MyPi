@@ -11,6 +11,7 @@ interface LastRecall {
   at: number;
   refs: string[];
   cited: string[];
+  applied?: string[];
   items: MemoryItem[];
   episodes?: Episode[];
   why?: RecallWhy[];
@@ -124,7 +125,8 @@ export function History({ tab = 'changes' }: { tab?: string | undefined }) {
           <>
             <p className="muted">
               {ago(recall.at)}, MyPi gave the agent {recall.refs.length} item
-              {recall.refs.length === 1 ? '' : 's'}; it cited {recall.cited.length}.
+              {recall.refs.length === 1 ? '' : 's'}; it cited {recall.cited.length}
+              {recall.applied?.length ? ` and acted on ${recall.applied.length}` : ''}.
             </p>
             {recall.items.map((item) => (
               <div key={item.id} className="recalled">
