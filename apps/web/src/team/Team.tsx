@@ -211,6 +211,18 @@ function HandbookCard({ book, onChange }: { book: Handbook; onChange: () => void
     </li>
   );
 }
+interface Handed {
+  uid: string;
+  projectName: string;
+  fromName: string;
+  goal: string | null;
+  done: string;
+  nextStep: string | null;
+  openThreads: string[];
+  toYou: boolean;
+  created: number;
+  dismissed: boolean;
+}
 export function TeamPage() {
   const [view, setView] = useState<View | null>(null);
   const [links, setLinks] = useState<Record<string, string>>({});
@@ -218,7 +230,12 @@ export function TeamPage() {
   const [experts, setExperts] = useState<
     { name: string; notes: number; runs: number; examples: string[] }[] | null
   >(null);
-  const load = useCallback(() => void api<View>('team/view').then(setView, () => {}), []);
+  // Work teammates handed to you (0.26).
+  const [handed, setHanded] = useState<Handed[]>([]);
+  const load = useCallback(() => {
+    void api<View>('team/view').then(setView, () => {});
+    void api<Handed[]>('team/handoffs').then(setHanded, () => {});
+  }, []);
   useEffect(() => {
     load();
     return onEvent((e) => {
@@ -410,6 +427,40 @@ export function TeamPage() {
               </li>
             ))}
           </ul>
+        </>
+      )}
+      {handed.some((h) => !h.dismissed) && (
+        <>
+          <h2>Handed to you</h2>
+          <ul className="cards">
+            {handed
+              .filter((h) => !h.dismissed)
+              .map((h) => (
+                <li key={h.uid} className="card">
+                  <span className="small muted">
+                    {h.fromName} → {h.toYou ? 'you' : 'the team'} · {h.projectName} ·{' '}
+                    {ago(h.created)}
+                  </span>
+                  {h.goal && <p>Goal: {h.goal}</p>}
+                  <p>{h.done}</p>
+                  {h.nextStep && <p>Next: {h.nextStep}</p>}
+                  {h.openThreads.length > 0 && (
+                    <p className="small muted">Open: {h.openThreads.join(' · ')}</p>
+                  )}
+                  <div className="row actions">
+                    <button
+                      className="small"
+                      onClick={() => void run('team/handoff/dismiss', { uid: h.uid }, 'Dismissed.')}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </li>
+              ))}
+          </ul>
+          <p className="muted small">
+            It also comes with your first message in that project, until you dismiss it.
+          </p>
         </>
       )}
       {view.live.length > 0 && (

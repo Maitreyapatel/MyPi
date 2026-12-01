@@ -113,6 +113,23 @@ Notes learned from a research run or a web page wait for a teammate's OK before 
 Anyone can mark a note wrong or bring it back. Only its author edits the text. MyPi itself never
 changes a teammate's note: when it thinks one is out of date, it leaves a suggestion for the author.
 
+## Handing work to a teammate
+
+When you stop and someone else goes on, hand them your latest session in the project:
+
+```sh
+mypi team handoff --to Bob      # or leave out --to for everyone in the project
+```
+
+MyPi shows what goes (the goal, what was done, the next step and open threads) and asks first.
+Home folders read as `~`, a summary with a key or token is not sent, and a line that may be about
+you gets a warning. Bob is notified, sees it on the Team page under **Handed to you**, and it comes
+with his first message in that project for two weeks, until he dismisses it.
+`mypi team handoffs` lists what was handed to you.
+
+Your session summaries themselves still never reach the team. A hand-off is a copy you make each
+time, and only from your terminal: agents and paired browsers cannot send one.
+
 ## Team handbook
 
 Some notes are about the team, not one repository: "We squash-merge", "Releases go out on

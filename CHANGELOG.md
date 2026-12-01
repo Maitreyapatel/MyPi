@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Hand work to a teammate:** `mypi team handoff [--to NAME]` sends a previewed copy of your latest
+  session (goal, what was done, next step). It comes with their first message in that project and
+  shows on the Team page. Summaries themselves stay private ([ADR 0006](docs/adr/0006-handoffs.md)).
+- Protocol: kind `handoff` and feature `handoff`; no new API number.
+
 - **Recall brings fewer, better notes.** On real messages, 48% of the notes it shows now help, up
   from 38%, and nearly every helpful note still comes.
 - **The brief waits for your first message, in Claude Code and Codex too.** Notes about you come

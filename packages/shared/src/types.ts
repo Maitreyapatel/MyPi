@@ -166,7 +166,9 @@ export interface RecallWhy {
     | 'handbook'
     | 'match'
     | 'last session'
-    | 'earlier session';
+    | 'earlier session'
+    /** Work a teammate handed you in this project (0.26). */
+    | 'handoff';
   /** Words of the message found in it, of how many. */
   matched?: number;
   terms?: number;

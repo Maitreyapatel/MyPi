@@ -62,11 +62,20 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
   const own = keyKind(ctx.key ?? '') === 'me';
   if (op.kind === 'summary' && !own)
     return refuse('Session summaries are kept in your own project only.');
+  // A hand-off is for teammates (0.26): never in your own project or private workspace.
+  if (op.kind === 'handoff' && (own || ctx.personal))
+    return refuse("A hand-off goes to a team's project.");
   const patch = op.patch && typeof op.patch === 'object' ? { ...op.patch } : {};
   if (op.kind === 'note' && !own && ('scope' in patch || 'scopeName' in patch))
     return refuse('Only notes in your own project have a scope.');
   const limit =
-    op.kind === 'run' ? LIMITS.run : op.kind === 'summary' ? LIMITS.summary : LIMITS.patch;
+    op.kind === 'run'
+      ? LIMITS.run
+      : op.kind === 'summary'
+        ? LIMITS.summary
+        : op.kind === 'handoff'
+          ? LIMITS.handoff
+          : LIMITS.patch;
   if (JSON.stringify(patch).length > limit) return refuse('The record is too large.');
   if (old && old.project !== op.project) return refuse('The record belongs to another project.');
   const mine = !old || old.author === ctx.user;

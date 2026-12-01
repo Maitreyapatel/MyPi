@@ -241,6 +241,7 @@ export function notifier(d: DaemonContext) {
         'mypi.summary',
         'team.comment',
         'team.digest',
+        'team.handoff',
         'remote.run',
         'remote.paired',
         'sessions.alert',

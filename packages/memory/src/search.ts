@@ -113,6 +113,57 @@ export function handbookFor(db: Db, project: string | null | undefined): string 
     .get(project) as Row | undefined;
   return row ? String(row.project) : null;
 }
+/** Work a teammate handed you in a project (0.26), as recall shows it. */
+export interface HandedWork {
+  uid: string;
+  fromName: string;
+  goal: string | null;
+  done: string;
+  nextStep: string | null;
+  created: number;
+}
+/**
+ * The newest hand-off to you (or to the whole project) in this project from the last 14 days that
+ * you did not dismiss. Read from the sync state in this memory, so it works while signed out too.
+ */
+export function handoffFor(
+  db: Db,
+  project: string | null | undefined,
+  now = Date.now(),
+): HandedWork | undefined {
+  const me = getMeta<string>(db, 'team.me');
+  if (!project || !me) return undefined;
+  const dismissed = new Set(getMeta<string[]>(db, 'team.handoffs.dismissed') ?? []);
+  const rows = db
+    .prepare(
+      `SELECT r.uid, r.data, r.created, u.name FROM team_records r
+       JOIN team_projects t ON t.id = r.team LEFT JOIN team_users u ON u.id = r.author
+       WHERE r.kind = 'handoff' AND r.deleted = 0 AND t.project = ? AND r.author != ? AND r.created > ?
+       ORDER BY r.created DESC`,
+    )
+    .all(project, me, now - 14 * 86_400_000) as Row[];
+  for (const row of rows) {
+    const data = JSON.parse(String(row.data)) as Record<string, unknown>;
+    if ((data.to != null && data.to !== me) || dismissed.has(String(row.uid))) continue;
+    return {
+      uid: String(row.uid),
+      fromName: String(row.name ?? 'a teammate'),
+      goal: (data.goal as string | null) ?? null,
+      done: String(data.done ?? ''),
+      nextStep: (data.nextStep as string | null) ?? null,
+      created: Number(row.created),
+    };
+  }
+  return undefined;
+}
+/** One line for a hand-off: who, when, the goal and the next step. */
+export const handoffLine = (h: HandedWork, now = Date.now()) =>
+  `[h:${h.uid}] hand-off from ${h.fromName} · ${ago(h.created, now)} — ${truncate(
+    [h.goal && `Goal: ${h.goal}.`, h.nextStep ? `Next: ${h.nextStep}` : h.done]
+      .filter(Boolean)
+      .join(' '),
+    400,
+  )}`;
 /** Hybrid retrieval: BM25 + cosine fused by reciprocal rank, then recency/usefulness/confidence. */
 export async function retrieveItems(db: Db, options: RetrieveOptions): Promise<Scored[]> {
   const params = options.params ?? retrievalParams(db);

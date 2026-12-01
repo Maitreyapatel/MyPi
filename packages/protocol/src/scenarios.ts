@@ -28,8 +28,35 @@ const note = (uid: string, patch: Record<string, unknown>, before?: Record<strin
 });
 const base = { type: 'fact', status: 'active', source: 'session', learned: 1 };
 
+const handoff = (uid: string, patch: Record<string, unknown>) => ({
+  kind: 'handoff' as const,
+  uid,
+  patch,
+});
+const work = { goal: 'Fix the flaky upload test', done: 'Found the retry bug.', openThreads: [] };
+
 /** The sync rules as examples. Every server (and the stand-in used in client tests) must pass them. */
 export const SCENARIOS: Scenario[] = [
+  {
+    name: 'a hand-off goes to a team project; only its author changes it (0.26)',
+    people: { ann: 'owner', bob: 'member' },
+    steps: [
+      { as: 'ann', op: handoff('h1', { ...work, to: 'u_bob', nextStep: 'Add a test' }), ok: true },
+      {
+        as: 'bob',
+        op: handoff('h1', { nextStep: 'Ship it' }),
+        ok: false,
+        error: 'Only its author',
+      },
+      { as: 'ann', op: handoff('h1', { nextStep: 'Add a regression test' }), ok: true },
+    ],
+  },
+  {
+    name: 'a hand-off is refused in a private workspace (0.26)',
+    people: { ann: 'owner' },
+    personal: true,
+    steps: [{ as: 'ann', op: handoff('h1', { ...work, to: null }), ok: false, error: 'hand-off' }],
+  },
   {
     name: 'an author creates and edits a note; a teammate may only change its status',
     people: { ann: 'owner', bob: 'member' },

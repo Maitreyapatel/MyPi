@@ -2,6 +2,7 @@ import { getMeta, setMeta, type Memory } from '@mypi/memory';
 import { UserError, type DaemonEvent, type MemoryItem, type TeamProjectInfo } from '@mypi/shared';
 import { TeamError } from './api.js';
 import { cloudRoutes, mergeIntoProject, moveToTeam, upgradeNotice } from './cloud.js';
+import { dismissHandoff, draftHandoff, handoffs, sendHandoff } from './handoff.js';
 import { progressRoute } from './progress.js';
 import { shareCheck } from './guard.js';
 import { TeamSync } from './sync.js';
@@ -281,6 +282,25 @@ export async function teamPlugin(host: TeamHost) {
       );
     return { workspace, project: book.project };
   };
+  // Hand-offs (0.26, ADR 0006): a previewed copy of a session summary for teammates.
+  const draftFor = (b: Record<string, unknown>) =>
+    draftHandoff(sync, memory.project(cwd(b)).id, {
+      ...(typeof b.session === 'string' && b.session ? { session: b.session } : {}),
+      ...(typeof b.to === 'string' && b.to ? { to: b.to } : {}),
+    });
+  routes.set('/team/handoff/preview', async (b) => draftFor(b));
+  routes.set('/team/handoff', async (b) => {
+    const draft = draftFor(b);
+    const uid = await sendHandoff(sync, draft);
+    host.emit('team.changed', {});
+    return { uid, draft };
+  });
+  routes.set('/team/handoffs', () => handoffs(sync));
+  routes.set('/team/handoff/dismiss', (b) => {
+    dismissHandoff(sync, String(b.uid ?? ''));
+    host.emit('team.changed', {});
+    return { ok: true };
+  });
   routes.set('/team/handbook', (b) => {
     const { workspace, project } = handbookOf(b);
     return {

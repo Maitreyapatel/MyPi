@@ -311,6 +311,8 @@ export class TeamSync {
       if (missing.length) me = await this.api!.get<MeResponse>(mePath);
     }
     this.workspaces = me.teams ?? [];
+    // Who you are on the server, for recall to find hand-offs to you (0.26).
+    if (getMeta<string>(this.db, 'team.me') !== me.user.id) setMeta(this.db, 'team.me', me.user.id);
     this.upsertUsers({ [me.user.id]: me.user.name });
     const listed = me.projects.filter((p): p is TeamProjectInfo => !!p);
     const merged = listed.filter((p) => p.mergedInto);
@@ -538,7 +540,7 @@ export class TeamSync {
   }
   /** Write a record of your own (comment, vote, run, summary) here and queue it for the server. */
   put(
-    kind: 'comment' | 'vote' | 'run' | 'summary',
+    kind: 'comment' | 'vote' | 'run' | 'summary' | 'handoff',
     uid: string,
     team: string,
     data: Record<string, unknown>,

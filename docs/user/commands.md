@@ -103,21 +103,23 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 
 ## Team
 
-| Command                     | What it does                                                                                                                                                                            |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mypi team join LINK`       | Join your team with an invite link (opens the browser)<br>`--no-browser` create the account on another device and approve this computer with a code                                     |
-| `mypi team login [SERVER]`  | The same as login                                                                                                                                                                       |
-| `mypi team create NAME`     | Create a team (on servers where people create teams)                                                                                                                                    |
-| `mypi team logout`          | Sign this computer out (your notes stay)<br>`--all` sign out on every computer                                                                                                          |
-| `mypi team status`          | Your team, your projects and who is in them                                                                                                                                             |
-| `mypi team share`           | Share this repository's notes with your team (shows what goes first)<br>`--team NAME` the team to share with (moves the repository out of your private workspace)<br>`--yes` do not ask |
-| `mypi team invite`          | Make an invite link for this repository's team project<br>`--owner` the person becomes an owner (can remove people)<br>`--days N` how long the link works (default 3)                   |
-| `mypi team members`         | Who is in this repository's team project                                                                                                                                                |
-| `mypi team handbook`        | Your team's handbook: notes recalled in every project the team shares<br>`--team NAME` another of your teams                                                                            |
-| `mypi team runs`            | Research results your teammates shared                                                                                                                                                  |
-| `mypi team experts "WORDS"` | Who on the team knows about something (from their notes and runs)                                                                                                                       |
-| `mypi team remove EMAIL`    | Remove someone from this repository's team project (owners)<br>`--notes` also delete the notes they shared                                                                              |
-| `mypi team leave`           | Leave this repository's team project (your notes stay here)<br>`--yes` do not ask                                                                                                       |
+| Command                     | What it does                                                                                                                                                                                                      |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mypi team join LINK`       | Join your team with an invite link (opens the browser)<br>`--no-browser` create the account on another device and approve this computer with a code                                                               |
+| `mypi team login [SERVER]`  | The same as login                                                                                                                                                                                                 |
+| `mypi team create NAME`     | Create a team (on servers where people create teams)                                                                                                                                                              |
+| `mypi team logout`          | Sign this computer out (your notes stay)<br>`--all` sign out on every computer                                                                                                                                    |
+| `mypi team status`          | Your team, your projects and who is in them                                                                                                                                                                       |
+| `mypi team share`           | Share this repository's notes with your team (shows what goes first)<br>`--team NAME` the team to share with (moves the repository out of your private workspace)<br>`--yes` do not ask                           |
+| `mypi team invite`          | Make an invite link for this repository's team project<br>`--owner` the person becomes an owner (can remove people)<br>`--days N` how long the link works (default 3)                                             |
+| `mypi team members`         | Who is in this repository's team project                                                                                                                                                                          |
+| `mypi team handbook`        | Your team's handbook: notes recalled in every project the team shares<br>`--team NAME` another of your teams                                                                                                      |
+| `mypi team handoff`         | Hand your latest session here to teammates: goal, what was done, next step<br>`--to NAME` one teammate (default: everyone in the project)<br>`--session ID` another session than the latest<br>`--yes` do not ask |
+| `mypi team handoffs`        | Work teammates handed to you in the last 30 days                                                                                                                                                                  |
+| `mypi team runs`            | Research results your teammates shared                                                                                                                                                                            |
+| `mypi team experts "WORDS"` | Who on the team knows about something (from their notes and runs)                                                                                                                                                 |
+| `mypi team remove EMAIL`    | Remove someone from this repository's team project (owners)<br>`--notes` also delete the notes they shared                                                                                                        |
+| `mypi team leave`           | Leave this repository's team project (your notes stay here)<br>`--yes` do not ask                                                                                                                                 |
 
 ## Pi packages
 

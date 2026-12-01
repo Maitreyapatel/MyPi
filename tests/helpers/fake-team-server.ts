@@ -89,6 +89,8 @@ export class FakeTeamServer {
   noRunAgent = false;
   /** A server from before 0.25: projects that sync cannot be merged. */
   noMerge = false;
+  /** A server from before 0.26: no hand-offs. */
+  noHandoff = false;
   /** Each signed-in computer's topics: `${token} ${project}` → note uid → name (0.22). */
   topics = new Map<string, Map<string, { name: string; position?: number }>>();
   /** The topics one person's computer (by token) sent for a project. */
@@ -599,6 +601,7 @@ export class FakeTeamServer {
                 ...(this.noTopics ? [] : ['topics']),
                 ...(this.noRunAgent ? [] : ['run-agent']),
                 ...(this.options.privateWorkspaces && !this.noMerge ? ['merge'] : []),
+                ...(this.noHandoff ? [] : ['handoff']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),

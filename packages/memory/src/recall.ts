@@ -21,6 +21,8 @@ import {
   retrieveItems,
   retrievalParams,
   handbookFor,
+  handoffFor,
+  handoffLine,
 } from './search.js';
 import { queryTerms } from './terms.js';
 
@@ -162,6 +164,16 @@ export async function recall(
         text: episodeLine(last, now, !relevant || showNext(last)),
       });
     }
+  }
+  // Work a teammate handed you here (0.26), with the first message, until you dismiss it.
+  const handed = request.first ? handoffFor(db, identity.id, now) : undefined;
+  if (handed) {
+    why.push({ ref: `h:${handed.uid}`, via: 'handoff', ageDays: age(handed.created) });
+    lines.push({
+      ref: `h:${handed.uid}`,
+      label: `hand-off · ${handed.fromName}`,
+      text: handoffLine(handed, now),
+    });
   }
   const query = `${request.prompt.slice(0, 1000)}\n${(request.recent ?? '').slice(0, 300)}`;
   // An empty message (a session start) has nothing to match: similarity alone would guess.

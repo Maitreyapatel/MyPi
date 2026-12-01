@@ -34,6 +34,7 @@ export function whyText(w: RecallWhy | undefined): string {
     match: 'matched the message',
     'last session': 'brief: the last session here',
     'earlier session': 'an earlier session that matched',
+    handoff: 'brief: work a teammate handed you',
   };
   return [
     how[w.via],

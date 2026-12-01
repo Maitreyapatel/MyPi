@@ -27,6 +27,8 @@ change code.
   there.
 - **Notes about a person and session summaries leave the machine only for that person's own
   private workspace** (ADR 0004). Never a team, and never a client older than API 3 (0.20).
+  A hand-off (ADR 0006) is not a summary: an explicit copy the person previews and sends to one
+  team project, never sent by an agent or a browser.
   Transcripts, quotes and the archive never leave. With remote use on (ADR 0002), what stays
   passes through the server to browsers the person paired at this computer, and is never kept
   there. Live Pi sessions do too (ADR 0003). Typing into a session or starting one from a browser

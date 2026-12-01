@@ -167,6 +167,11 @@ const TABLE = `
   team members                  Who is in this repository's team project
   team handbook                 Your team's handbook: notes recalled in every project the team shares
     --team NAME                 Another of your teams
+  team handoff                  Hand your latest session here to teammates: goal, what was done, next step
+    --to NAME                   One teammate (default: everyone in the project)
+    --session ID                Another session than the latest
+    --yes                       Do not ask
+  team handoffs                 Work teammates handed to you in the last 30 days
   team runs                     Research results your teammates shared
   team experts "WORDS"          Who on the team knows about something (from their notes and runs)
   team remove EMAIL             Remove someone from this repository's team project (owners)

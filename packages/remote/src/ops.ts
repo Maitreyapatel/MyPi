@@ -123,6 +123,8 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'team/handbook/add': 'change',
   // Can't be undone, and into a team's project it shares notes: chosen at this computer (0.25).
   'team/merge': 'never',
+  'team/handoffs': 'read',
+  'team/handoff/dismiss': 'change',
   'cloud/status': 'read',
   'cloud/screen': 'read',
   'cloud/link': 'change',
