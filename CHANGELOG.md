@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **Recall brings fewer, better notes.** On real messages, 48% of the notes it shows now help, up
+  from 38%, and nearly every helpful note still comes.
+- **The brief waits for your first message, in Claude Code and Codex too.** Notes about you come
+  unasked only when pinned; the others come when they match what you asked.
+- **Notes about files that are gone are flagged.** They are recalled lower, never come unasked,
+  and show in Needs review with the missing files.
+- **Learning keeps fewer, more lasting notes.** No progress, versions or branch names; at most 3
+  new notes per part of a session and 8 per session.
+- **MyPi sees which notes helped in every agent:** running a note's command or editing a file it
+  names counts, not only citing it. History shows it.
+- **`mypi memory eval --replay`** replays your recent messages through recall (`--judge` asks
+  your model which notes helped), and **`--learning`** shows what learning would add.
+- **A folder that moves keeps its notes,** for example after a disk is mounted somewhere else.
+- Fixed: Merge on Memories no longer fails for two projects that both sync; it says why it's off.
+- Fixed: a teammate no longer gets the same "MyPi suggests a change" comment every day.
+- Migration 18 (additive): `recalls.applied` and an index on recalls by session.
+
 ## 0.23.0
 
 - **Claude Code and Codex run MyPi's work too,** wherever you pick them; Pi stays the default.
