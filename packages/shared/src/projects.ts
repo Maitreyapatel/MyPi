@@ -15,6 +15,8 @@ export interface ProjectRow {
   missing?: boolean;
   /** A team project is never merged away. */
   team?: boolean;
+  /** Syncs with a server (a team's project or your private workspace): it keeps its id. */
+  synced?: boolean;
 }
 /**
  * How specific a project's identity is, so a folder's older project merges into its newer one:
@@ -68,6 +70,7 @@ export function projectLabels(rows: ProjectRow[], home: string): Map<string, str
 }
 const keepScore = (row: ProjectRow) => [
   row.team ? 1 : 0,
+  row.synced ? 1 : 0,
   row.missing ? 0 : 1,
   projectRank(row.id),
   row.notes ?? 0,
@@ -96,10 +99,15 @@ export function projectSuggestions(
       const sameName = baseLabel(a, home).toLowerCase() === baseLabel(b, home).toLowerCase();
       if (!sameRoot && !copy && !sameName) continue;
       const into = better(a, b);
+      const from = into === a ? b : a;
       out.push({
-        from: (into === a ? b : a).id,
+        from: from.id,
         into: into.id,
         why: sameRoot ? 'Same folder.' : copy ? 'Same folder on another disk.' : 'Same name.',
+        // Merging away a project that syncs would leave the server's copy behind.
+        ...(from.synced
+          ? { blocked: 'Both sync with your server, so they can’t be merged here yet.' }
+          : {}),
       });
     }
   return out;

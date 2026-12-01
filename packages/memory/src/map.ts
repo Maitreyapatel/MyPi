@@ -93,10 +93,11 @@ function scopeView(db: Db, scope: string, labels: Map<string, string>): ScopeVie
  */
 export function memoryMap(db: Db, vault?: string): MemoryMap {
   const labels = projectLabelMap(db);
-  const team = new Set(
-    (db.prepare('SELECT project FROM team_projects WHERE personal = 0').all() as Row[]).map((r) =>
+  const synced = new Map(
+    (db.prepare('SELECT project, personal FROM team_projects').all() as Row[]).map((r) => [
       String(r.project),
-    ),
+      !Number(r.personal),
+    ]),
   );
   const rows = db
     .prepare(
@@ -123,7 +124,8 @@ export function memoryMap(db: Db, vault?: string): MemoryMap {
         notes: view.notes,
         lastSeen: Number(r.last_seen),
         missing: view.missing,
-        team: team.has(view.scope),
+        team: synced.get(view.scope) === true,
+        synced: synced.has(view.scope),
       });
   }
   map.suggestions = projectSuggestions(candidates, separatedPairs(db), homedir());

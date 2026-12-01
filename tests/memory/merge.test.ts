@@ -204,6 +204,23 @@ test('labels tell same-named projects apart; suggestions pick the project to kee
   expect(projectSuggestions(rows.slice(6), new Set(), '/h')).toEqual([
     { from: 'git:7', into: 'git:6', why: 'Same name.' },
   ]);
+  // 0.24: a project that syncs keeps its id; when both sync, Merge is shown but blocked.
+  const moved = [{ ...rows[0]!, synced: true }, { ...rows[1]! }];
+  expect(projectSuggestions(moved, new Set(), '/h')).toEqual([
+    { from: 'path:2', into: 'path:1', why: 'Same folder on another disk.' },
+  ]);
+  const both = [
+    { ...rows[0]!, synced: true },
+    { ...rows[1]!, synced: true },
+  ];
+  expect(projectSuggestions(both, new Set(), '/h')).toEqual([
+    {
+      from: 'path:1',
+      into: 'path:2',
+      why: 'Same folder on another disk.',
+      blocked: expect.stringContaining('sync with your server'),
+    },
+  ]);
 });
 
 test('the map hides empty projects, temporary folders and runs-only projects', () => {

@@ -96,11 +96,14 @@ function Suggestions({ map }: { map: MemoryMap }) {
           <span>
             <strong>{name(s.from)}</strong> and <strong>{name(s.into)}</strong> look like one
             project: {s.why.toLowerCase()}
+            {s.blocked ? ` ${s.blocked}` : ''}
           </span>
           <span className="row">
             <button
               className="primary small"
-              onClick={() => void changeProject({ action: 'merge', ...s })}
+              disabled={!!s.blocked}
+              title={s.blocked}
+              onClick={() => void changeProject({ action: 'merge', from: s.from, into: s.into })}
             >
               Merge into {name(s.into)}
             </button>

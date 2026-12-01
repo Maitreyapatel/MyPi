@@ -95,6 +95,8 @@ export interface ProjectSuggestion {
   from: string;
   into: string;
   why: string;
+  /** Why they can't be merged here yet (0.24): both sync with a server. */
+  blocked?: string;
 }
 export interface ProjectHub extends ScopeView {
   groups: { topic: TopicView | null; notes: MemoryItem[] }[];
