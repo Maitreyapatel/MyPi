@@ -109,6 +109,11 @@ const FILLER = new Set([
   'this',
   'now',
 ]);
+/**
+ * When Claude Code and Codex get the session brief: at session start (before 0.24) or with the first
+ * message, as Pi does. The daemon's hook routes and `mypi memory eval --replay` both follow it.
+ */
+export const HOOK_BRIEF: 'start' | 'prompt' = 'start';
 /** Words that carry meaning; a short follow-up ("thanks!", "yes do it") gets no new recall. */
 export const contentWords = (text: string) =>
   (text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !FILLER.has(w)).length;

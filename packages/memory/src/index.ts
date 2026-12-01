@@ -12,6 +12,7 @@ export * from './llm.js';
 export * from './memory.js';
 export * from './projects.js';
 export * from './recall.js';
+export * from './replay.js';
 export * from './review.js';
 export * from './search.js';
 export * from './sessions.js';
