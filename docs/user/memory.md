@@ -19,7 +19,10 @@ matched on your other computers.
 - **Automatically.** When a session has been quiet for two minutes, ends, or is compacted, MyPi asks
   your model to read what happened and update memory: add new notes, correct or replace outdated
   ones, retire obsolete ones. Every note keeps a short quote from the conversation that supports it.
-  This uses one model call per session (30 per day by default) with your existing login.
+  It keeps only what a new session next month would still find true, not progress or version
+  numbers: at most 3 new notes per part of a session and 8 per session. This uses one model call
+  per session (30 per day by default) with your existing login. `mypi memory eval --learning`
+  shows what it would add from your recent sessions, without saving anything.
 - **When you ask.** `/remember <text>`, `mypi remember "text"`, or ask the agent to remember
   something (it has a `memory_save` tool).
 - **From research.** Finished experiment runs save their lessons to the project.

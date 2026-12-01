@@ -278,6 +278,8 @@ export async function sessionWindow(
   db: Db,
   sessionId: string,
   maxChars = 80_000,
+  /** Read from here instead of where learning stopped (`memory eval --learning`). */
+  start?: number,
 ): Promise<Delta | undefined> {
   const row = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) as Row | undefined;
   if (!row || row.paused || row.forgotten) return undefined;
@@ -289,7 +291,7 @@ export async function sessionWindow(
     markExtracted(db, sessionId, null, indexed);
     return undefined;
   }
-  const from = await extractedOffset(db, row, source);
+  const from = start ?? (await extractedOffset(db, row, source));
   if (from >= indexed) return undefined;
   const read = await readJsonl(String(row.file), from, Math.min(PASS_BYTES, indexed - from));
   const lines: string[] = [];

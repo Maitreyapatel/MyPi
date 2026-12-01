@@ -75,6 +75,8 @@ const TABLE = `
     --judge                     With --replay: ask your model which notes helped (verdicts are saved)
     --max N                     With --judge: at most N messages (default 100)
     --hook-brief start|prompt   With --replay: when Claude Code and Codex get the brief
+    --learning                  Learn again from recent sessions and show what would be added (saves nothing)
+    --sessions N                With --learning: how many recent sessions (default 10)
   memory install-search         Download the local search model (about 90 MB; better matching)
 - memory settings               The same as settings
 # Research

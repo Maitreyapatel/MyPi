@@ -115,30 +115,47 @@ export interface ExtractResult {
   episode: number | null;
   usage: LlmUsage;
 }
+/** New notes one window may add (0.24): most windows teach one or two things worth keeping. */
+export const WINDOW_ADDS = 3;
+/** New notes one session may add across its windows; after that only updates and retires. */
+export const SESSION_ADDS = 8;
 export function extractionInput(
   delta: Delta,
   existing: MemoryItem[],
   project: string | null,
+  adds?: number,
 ): string {
   const notes =
     existing.map((item) => `${item.id} · ${item.kind} · ${item.type} · ${item.text}`).join('\n') ||
     '(none)';
-  return `PROJECT: ${project ?? 'unknown'}\n\nEXISTING NOTES:\n${notes}\n\nTRANSCRIPT:\n${delta.transcript}`;
+  const allowed = adds === undefined ? '' : `NEW NOTES ALLOWED: ${adds}\n\n`;
+  return `PROJECT: ${project ?? 'unknown'}\n\n${allowed}EXISTING NOTES:\n${notes}\n\nTRANSCRIPT:\n${delta.transcript}`;
+}
+/** How many more notes this session may add, within one window. */
+export function addsLeft(db: Db, session: string) {
+  const row = db
+    .prepare('SELECT count(*) AS n FROM items WHERE source = ?')
+    .get(`session:${session}`) as { n: number };
+  return Math.max(0, Math.min(WINDOW_ADDS, SESSION_ADDS - Number(row.n)));
 }
 async function similarActive(
   ctx: ExtractContext,
   text: string,
   scope: { kind: string; project: string | null },
+  ignore: (item: MemoryItem) => boolean = () => false,
 ) {
-  const exact = ctx.items
+  const candidates = ctx.items
     .list({ project: scope.project, limit: 1000 })
-    .find((item) => item.kind === scope.kind && normalize(item.text) === normalize(text));
+    .filter((item) => !ignore(item));
+  const exact = candidates.find(
+    (item) => item.kind === scope.kind && normalize(item.text) === normalize(text),
+  );
   if (exact) return exact;
   if (!ctx.embedder || !ctx.vectors) return undefined;
   try {
     const vector = await ctx.embedder.embed(text);
     const vectors = ctx.vectors.get('item', ctx.embedder.key);
-    for (const item of ctx.items.list({ project: scope.project, limit: 1000 })) {
+    for (const item of candidates) {
       const other = vectors.get(item.id);
       if (other && item.kind === scope.kind && cosine(vector, other) >= 0.92) return item;
     }
@@ -153,9 +170,12 @@ export async function applyExtraction(
   delta: Delta,
   output: ExtractOutput,
   allowed: Set<number>,
+  /** New notes this window may still add (0.24); further adds are skipped. */
+  adds = Infinity,
 ) {
   const batch = newBatch(`extract:${delta.session}`);
   const counts = { added: 0, updated: 0, retired: 0, skipped: 0 };
+  let planned = 0;
   const plan: (() => void)[] = [];
   for (const op of output.ops) {
     if (op.op === 'noop') continue;
@@ -175,6 +195,11 @@ export async function applyExtraction(
         counts.skipped++;
         continue;
       }
+      if (planned >= adds) {
+        counts.skipped++;
+        continue;
+      }
+      planned++;
       plan.push(() => {
         ctx.items.add(
           {
@@ -258,10 +283,11 @@ export async function extractSession(
     .map((s) => s.item);
   const profile = ctx.items.list({ kind: 'profile', limit: 20 });
   const existing = [...new Map([...related, ...profile].map((item) => [item.id, item])).values()];
+  const adds = addsLeft(ctx.db, session);
   const { value, usage } = await completeJson(
     ctx.llm,
     prompt('extract'),
-    extractionInput(delta, existing, projectName(ctx.db, delta.project)),
+    extractionInput(delta, existing, projectName(ctx.db, delta.project), adds),
     checkExtractOutput,
     ctx.signal,
   );
@@ -271,6 +297,114 @@ export async function extractSession(
     delta,
     value,
     new Set(existing.map((item) => item.id)),
+    adds,
   );
   return { session, usage, ...applied };
+}
+
+/** What learning would do with recent sessions, without changing anything (`memory eval --learning`). */
+export interface LearningReplay {
+  sessions: number;
+  windows: number;
+  calls: number;
+  added: { session: string; kind: string; type: string; text: string }[];
+  updates: number;
+  retires: number;
+  /** Ops whose quote is not in the transcript. */
+  ungrounded: number;
+  /** Adds that repeat a note learned elsewhere. */
+  duplicates: number;
+  /** Adds beyond the window and session limits. */
+  overLimit: number;
+}
+/**
+ * Run learning again on the first windows of these sessions, as if they were new: notes learned
+ * from the same session are hidden, and nothing is written. `system` swaps in another prompt and
+ * `limits: false` turns the add limits off, to compare with learning before 0.24.
+ */
+export async function replayLearning(
+  ctx: ExtractContext,
+  sessions: string[],
+  options: { system?: string; limits?: boolean; windows?: number } = {},
+): Promise<LearningReplay> {
+  const report: LearningReplay = {
+    sessions: 0,
+    windows: 0,
+    calls: 0,
+    added: [],
+    updates: 0,
+    retires: 0,
+    ungrounded: 0,
+    duplicates: 0,
+    overLimit: 0,
+  };
+  const limits = options.limits !== false;
+  for (const session of sessions) {
+    const own = (item: MemoryItem) => item.source === `session:${session}`;
+    let start = 0;
+    let added = 0;
+    let read = 0;
+    for (let w = 0; w < (options.windows ?? 3); w++) {
+      const delta = await sessionWindow(ctx.db, session, 80_000, start);
+      if (!delta) break;
+      start = delta.endOffset;
+      if (delta.userTurns === 0) continue;
+      const related = (
+        await retrieveItems(ctx.db, {
+          project: delta.project,
+          query: delta.transcript.slice(-4000),
+          embedder: ctx.embedder,
+          vectors: ctx.vectors,
+        })
+      )
+        .map((s) => s.item)
+        .filter((item) => !own(item))
+        .slice(0, 20);
+      const profile = ctx.items
+        .list({ kind: 'profile', limit: 40 })
+        .filter((i) => !own(i))
+        .slice(0, 20);
+      const existing = [...new Map([...related, ...profile].map((i) => [i.id, i])).values()];
+      const adds = limits ? Math.max(0, Math.min(WINDOW_ADDS, SESSION_ADDS - added)) : undefined;
+      const { value, usage } = await completeJson(
+        ctx.llm,
+        options.system ?? prompt('extract'),
+        extractionInput(delta, existing, projectName(ctx.db, delta.project), adds),
+        checkExtractOutput,
+        ctx.signal,
+      );
+      countBudget(ctx.db, 'eval', usage);
+      report.calls++;
+      read++;
+      let planned = 0;
+      for (const op of value.ops) {
+        if (op.op === 'noop') continue;
+        if (!quoteGrounded(op.quote, delta.transcript)) {
+          report.ungrounded++;
+          continue;
+        }
+        if (op.op !== 'add') {
+          if (op.op === 'retire') report.retires++;
+          else report.updates++;
+          continue;
+        }
+        const project = op.kind === 'profile' ? null : delta.project;
+        if (await similarActive(ctx, op.text, { kind: op.kind, project }, own)) {
+          report.duplicates++;
+          continue;
+        }
+        if (adds !== undefined && planned >= adds) {
+          report.overLimit++;
+          continue;
+        }
+        planned++;
+        report.added.push({ session, kind: op.kind, type: op.type, text: op.text });
+      }
+      added += planned;
+      if (!delta.more) break;
+    }
+    if (read) report.sessions++;
+    report.windows += read;
+  }
+  return report;
 }

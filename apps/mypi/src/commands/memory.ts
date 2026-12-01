@@ -23,6 +23,7 @@ import {
   Memory,
   replay,
   replayCases,
+  replayLearning,
   replaySince,
   summarize,
   type GoldenCase,
@@ -226,6 +227,38 @@ async function replayEval(context: ResolvedContext, flags: Flags, memory: Memory
       : []),
   ]);
 }
+/** Learning on recent sessions again, written nowhere: how many notes it would add, and which. */
+async function learningEval(context: ResolvedContext, flags: Flags, memory: Memory) {
+  const count = Number(flag(flags, 'sessions') ?? 10);
+  if (!Number.isInteger(count) || count <= 0) throw new UserError('--sessions takes a number.');
+  const sessions = (
+    memory.db
+      .prepare(
+        `SELECT id FROM sessions WHERE paused = 0 AND forgotten = 0 AND project IS NOT NULL
+         AND EXISTS (SELECT 1 FROM archive a WHERE a.session = sessions.id AND a.role = 'user')
+         ORDER BY last_activity DESC LIMIT ?`,
+      )
+      .all(count) as { id: string }[]
+  ).map((r) => r.id);
+  const override = (memory.settings() as { model?: string }).model ?? null;
+  const llm = await contextLlm(context.dirs.agent, override);
+  if (!llm) throw new UserError('Learning needs a model login.', 'Run mypi, then /login.');
+  out(
+    `Learning again from ${sessions.length} recent sessions with ${llm.label} (nothing is saved)…`,
+  );
+  const report = await replayLearning(
+    { db: memory.db, items: memory.items, llm, embedder: memory.embedder, vectors: memory.vectors },
+    sessions,
+  );
+  emit(flags, report, () => [
+    `${report.windows} windows from ${report.sessions} sessions (${report.calls} model calls):`,
+    `  would add ${report.added.length} notes (${(report.added.length / Math.max(1, report.sessions)).toFixed(1)} per session), update ${report.updates}, retire ${report.retires}`,
+    `  left out: ${report.duplicates} already known, ${report.ungrounded} not in the transcript, ${report.overLimit} over the limit`,
+    ...report.added.map(
+      (a) => `  + ${a.type}${a.kind === 'profile' ? ' (about you)' : ''}: ${a.text}`,
+    ),
+  ]);
+}
 async function runEval(context: ResolvedContext, flags: Flags) {
   const golden = join(context.vault, 'eval', 'golden.jsonl');
   const models = join(context.paths.data, 'models');
@@ -245,6 +278,7 @@ async function runEval(context: ResolvedContext, flags: Flags) {
   });
   try {
     if (flags.values.has('replay')) return await replayEval(context, flags, memory);
+    if (flags.values.has('learning')) return await learningEval(context, flags, memory);
     if (flags.values.has('build') || !existsSync(golden)) {
       const llm = await contextLlm(context.dirs.agent);
       if (!llm)
@@ -303,6 +337,7 @@ export async function memoryCommand(contexts: Contexts, args: string[]) {
     'here',
     'replay',
     'judge',
+    'learning',
   ]);
   if (sub === 'help' || sub === '--help') return out(helpText('memory'));
   requireKnown('memory', sub);
