@@ -32,11 +32,13 @@ On each message MyPi searches your notes (keywords plus meaning, if the search m
 and adds only those that clear a relevance bar, usually a few hundred tokens. The agent cites notes as
 `[m:42]`; cited notes rank higher next time, and notes that are never useful fade.
 
-**At the start of a session** the brief has your notes about you, your pinned project notes, and
-up to three of the project's most used preferences and conventions. Facts, decisions, lessons and
-commands come only when they match the message, so a new task in a busy folder isn't handed notes
-from unrelated work. `mypi settings relevant-brief off` brings back the old brief: the five most
-used project notes of any kind.
+**With the first message of a session** comes a brief: your pinned notes about you, your pinned
+project notes, and up to three of the project's most used preferences and conventions. Other
+notes about you, and facts, decisions, lessons and commands, come only when they match the
+message, so a new task isn't handed notes from unrelated work. Pin a note about you to have it
+every time. In Claude Code and Codex the brief also waits for the first message, as in Pi.
+`mypi settings relevant-brief off` brings back the old brief: every note about you and the five
+most used project notes.
 
 **Earlier sessions** are mentioned when they match the message, and fade with age. The last session
 appears only if it ended in the last 7 days (`mypi settings last-session-days 14` to change it). Its
@@ -114,6 +116,14 @@ Re-run `mypi memory eval` after changing settings. `--full` also sends each prom
 recall as a first message (brief, notes and sessions). It reports how often the right note came, how
 many notes and tokens were added, and how many off-topic messages still got notes. It changes
 nothing in your memory.
+
+`mypi memory eval --replay` runs the messages you typed in the last 14 days (`--days N`) through
+recall again, as of when you typed them. Notes learned later are left out. It reports, per agent,
+how many notes and tokens each message got. It also shows how many notes the agents cited or acted
+on, such as running a note's command or editing a file it names. With `--judge`, your model says
+which notes would have helped up to 100 of those messages (`--max N`). You get the share of notes
+shown that helped, and the share of helpful notes that were shown. Verdicts are saved in
+`eval/judged.jsonl`, so running it again after a change costs only the notes not judged yet.
 
 ## Where it lives
 

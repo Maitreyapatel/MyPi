@@ -90,10 +90,16 @@ export async function recall(
   const fresh = (e: Episode) => now - (e.ended ?? e.started ?? 0) <= windowMs;
   // "Next:" only for the project's latest session, and only while it is recent.
   const showNext = (e: Episode) => e.id === latest?.id && fresh(e);
+  // The most used facts and lessons say little about a new task: only pinned notes and a few
+  // standing preferences and conventions come unasked; the rest must match the message.
+  const relevant = settings.relevantBrief !== false && !request.fullBrief;
   if (request.first) {
+    // Notes about you too (0.24): with a message to match, only pinned ones come unasked; the
+    // others come when they match it, like any note. A brief without a message keeps them all.
     const profile = items
       .list({ kind: 'profile', limit: 50, recall: true })
-      .filter((item) => !used.has(item.id));
+      .filter((item) => !used.has(item.id))
+      .filter((item) => !relevant || terms.length < 3 || item.status === 'pinned');
     for (const item of fitTokens(profile, line, 250)) add(item, { via: 'about you' });
     // Notes flagged for a look never come unasked (0.24); they can still match a message.
     const project = items
@@ -106,9 +112,6 @@ export async function recall(
           (b.votes ?? 0) - (a.votes ?? 0) ||
           b.updated - a.updated,
       );
-    // The most used facts and lessons say little about a new task: only pinned notes and a few
-    // standing preferences and conventions come unasked; the rest must match the message.
-    const relevant = settings.relevantBrief !== false && !request.fullBrief;
     const brief = !relevant
       ? project.slice(0, 5)
       : [

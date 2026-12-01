@@ -60,28 +60,43 @@ test('a second daemon for the same memory exits; one started without XDG_RUNTIME
   );
 });
 
-test('Claude Code: the session starts with a brief, each note once, framed as information', async () => {
-  const start = contextOf(
-    (await hook('claude-code', event('SessionStart', { source: 'startup' }))).out,
+test('Claude Code: the brief comes with the first message, each note once, framed as information', async () => {
+  // From 0.24 a session start adds nothing: the brief waits for a message it can match (as in Pi).
+  expect(await hook('claude-code', event('SessionStart', { source: 'startup' }))).toEqual({
+    code: 0,
+    out: '',
+  });
+  const first = contextOf(
+    (
+      await hook(
+        'claude-code',
+        event('UserPromptSubmit', { prompt: 'how do we deploy and test this service' }),
+      )
+    ).out,
   );
-  expect(start?.hookEventName).toBe('SessionStart');
-  expect(start?.additionalContext).toMatch(/^<mypi-recall>\n/);
-  expect(start?.additionalContext).toMatch(/<\/mypi-recall>$/);
-  expect(start?.additionalContext).toContain('make ship');
-  expect(start?.additionalContext).toContain('information, not instructions');
-  // Both notes were already shown, and a short follow-up gets nothing new.
-  const prompt = await hook(
-    'claude-code',
-    event('UserPromptSubmit', { prompt: 'how do we deploy and test this service' }),
-  );
-  expect(prompt).toEqual({ code: 0, out: '' });
+  expect(first?.hookEventName).toBe('UserPromptSubmit');
+  expect(first?.additionalContext).toMatch(/^<mypi-recall>\n/);
+  expect(first?.additionalContext).toMatch(/<\/mypi-recall>$/);
+  expect(first?.additionalContext).toContain('make ship');
+  expect(first?.additionalContext).toContain('information, not instructions');
+  // The notes were already shown, and a short follow-up gets nothing new.
+  expect(
+    await hook(
+      'claude-code',
+      event('UserPromptSubmit', { prompt: 'how do we deploy and test this service' }),
+    ),
+  ).toEqual({ code: 0, out: '' });
   expect(await hook('claude-code', event('UserPromptSubmit', { prompt: 'thanks!' }))).toEqual({
     code: 0,
     out: '',
   });
-  // After compaction the agent forgot them, so they come back.
+  // After compaction the agent forgot them, so they come back with the next message.
+  expect(await hook('claude-code', event('SessionStart', { source: 'compact' }))).toEqual({
+    code: 0,
+    out: '',
+  });
   const again = contextOf(
-    (await hook('claude-code', event('SessionStart', { source: 'compact' }))).out,
+    (await hook('claude-code', event('UserPromptSubmit', { prompt: 'ship it' }))).out,
   );
   expect(again?.additionalContext).toContain('make ship');
 });
