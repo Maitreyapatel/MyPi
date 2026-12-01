@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, resolve } from 'node:path';
+import { basename, resolve, sep } from 'node:path';
 import {
   getMeta,
   keyKind,
@@ -240,6 +240,7 @@ export function upsertProject(
     db.prepare('UPDATE projects SET last_seen = ? WHERE id = ?').run(now, linked);
     return resolveProject(db, linked);
   }
+  const fresh = !db.prepare('SELECT 1 FROM projects WHERE id = ?').get(identity.id);
   db.prepare(
     `INSERT INTO projects(id, name, root, remote, key, created, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen, root = coalesce(excluded.root, root),
@@ -258,7 +259,45 @@ export function upsertProject(
         else synced?.(id, identity);
       }
   }
+  // A folder known by its path that moved (a disk mounted elsewhere, a renamed parent folder):
+  // its earlier project comes along (0.24), so its notes are recalled in the new place.
+  if (fresh && identity.root && /^(path|gitdir):/.test(identity.id)) {
+    const from = movedFrom(db, identity);
+    if (from) {
+      // A project that syncs, or knows the folder better, keeps its id and gets the new folder.
+      if (isTeam(db, from) || projectRank(from) > projectRank(identity.id)) {
+        db.prepare('UPDATE projects SET root = ?, last_seen = ? WHERE id = ?').run(
+          identity.root,
+          now,
+          from,
+        );
+        mergeProjects(db, identity.id, from, 'folder moved');
+      } else mergeProjects(db, from, identity.id, 'folder moved');
+    }
+  }
   return resolveProject(db, identity.id);
+}
+/** The one project whose folder is gone and had this folder's name and two parent folder names. */
+function movedFrom(db: Db, identity: ProjectIdentity): string | null {
+  const tail = (root: string) => root.split(sep).filter(Boolean).slice(-3);
+  const want = tail(identity.root!);
+  if (want.length < 3) return null;
+  const separate = separatedPairs(db);
+  const rows = db
+    .prepare(
+      'SELECT id, root FROM projects WHERE root IS NOT NULL AND merged_into IS NULL AND id != ?',
+    )
+    .all(identity.id) as Row[];
+  const matches = rows.filter((row) => {
+    const root = String(row.root);
+    return (
+      root !== identity.root &&
+      tail(root).join('/') === want.join('/') &&
+      !separate.has(pairKey(String(row.id), identity.id)) &&
+      !existsSync(root)
+    );
+  });
+  return matches.length === 1 ? String(matches[0]!.id) : null;
 }
 /**
  * Give every known folder its identity again (0.20: first commits, home), so projects get the

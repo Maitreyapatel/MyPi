@@ -61,7 +61,9 @@ activity. A project page has a short summary on a sheet of paper, its notes grou
 the notes it comes from; click a number to see the note.
 
 One folder is one project. When a folder becomes a git repository or gets a remote, its earlier
-notes move to the new project on their own. Projects that look like copies (the same folder on
+notes move to the new project on their own. So do a folder's notes when it moves, for example when
+a disk is mounted somewhere else: MyPi looks for the one old folder that is gone and had the same
+name and the same two parent folders. Projects that look like copies (the same folder on
 another disk, or the same name) are suggested at the top: **Merge** them or **Keep separate**.
 **Rename** a project to tell two apart; names that are still the same show the folder that differs
 ("website · disk2"). Every merge and rename is in **History**, where **Undo** takes it back.
