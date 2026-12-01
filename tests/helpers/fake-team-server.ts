@@ -36,6 +36,8 @@ interface Project {
   personal?: boolean;
   /** The workspace it belongs to (servers with workspaces). */
   team?: string;
+  /** Merged into this project (0.25): its records are there now. */
+  mergedInto?: string;
 }
 interface Workspace {
   id: string;
@@ -85,6 +87,8 @@ export class FakeTeamServer {
   noTopics = false;
   /** A server from before 0.23: run records may not say which agent did them. */
   noRunAgent = false;
+  /** A server from before 0.25: projects that sync cannot be merged. */
+  noMerge = false;
   /** Each signed-in computer's topics: `${token} ${project}` → note uid → name (0.22). */
   topics = new Map<string, Map<string, { name: string; position?: number }>>();
   /** The topics one person's computer (by token) sent for a project. */
@@ -201,9 +205,10 @@ export class FakeTeamServer {
     }
     return p.members.get(user)?.role ?? null;
   }
-  private mine(user: string, api = TEAM_API) {
+  private mine(user: string, api = TEAM_API, merged = false) {
     return [...this.projects.values()]
       .filter((p) => this.role(p.id, user))
+      .filter((p) => merged || !p.mergedInto)
       .filter((p) => api >= 3 || keyKind(p.remote) === 'address')
       .map((p) => p.id);
   }
@@ -256,6 +261,7 @@ export class FakeTeamServer {
               ? (this.teams.get(p.team ?? '')?.members.size ?? 0)
               : p.members.size,
           ...(p.team ? { team: p.team, personal: !!p.personal } : {}),
+          ...(p.mergedInto ? { mergedInto: p.mergedInto } : {}),
         }
       : null;
   }
@@ -279,6 +285,15 @@ export class FakeTeamServer {
       const key = `${op.project}/${op.kind}/${op.uid}`;
       const old = this.records.get(key) ?? null;
       const target = this.projects.get(op.project);
+      if (target?.mergedInto) {
+        const refused: PushResult = {
+          opId,
+          ok: false,
+          error: 'This project was merged into another one.',
+          code: 'moved',
+        };
+        return refused;
+      }
       const merged = mergeOp(old, op, {
         user,
         role: this.role(op.project, user),
@@ -316,7 +331,7 @@ export class FakeTeamServer {
     });
   }
   private pull(user: string, since: Record<string, number>, limit: number, api: number) {
-    const projects = this.mine(user, api);
+    const projects = this.mine(user, api, true);
     const removed = Object.keys(since).filter((p) => !projects.includes(p));
     const at = Object.fromEntries(projects.map((p) => [p, Math.max(0, since[p] ?? 0)]));
     const size = Math.min(limit || LIMITS.pullPage, LIMITS.pullPage);
@@ -495,6 +510,42 @@ export class FakeTeamServer {
       this.send(project.id, 'nudge');
       return [200, this.info(project.id, me)];
     }
+    if (method === 'POST' && parts[2] === 'merge' && !this.noMerge) {
+      const into = this.projects.get(String(body.into ?? ''));
+      if (!owner || !project.personal)
+        return fail(409, 'Only a project in your private workspace can be merged into another.');
+      if (!into || into.id === project.id || !this.role(into.id, me))
+        return fail(404, 'No such project to merge into, or you are not a member.');
+      for (const p of [project, into]) {
+        const kind = keyKind(p.remote);
+        if (!kind || PERSONAL_KEYS.includes(kind) || kind === 'handbook')
+          return fail(409, 'Your own project and handbooks cannot be merged.');
+        if (p.mergedInto) return fail(409, 'One of these projects was merged already. Try again.');
+      }
+      if (typeof body.seen === 'number') {
+        const top = Math.max(
+          0,
+          ...[...this.records.values()].filter((r) => r.project === project.id).map((r) => r.seq),
+        );
+        if (top > body.seen)
+          return fail(409, 'This project changed on another computer. Try again.');
+      }
+      for (const [key, r] of [...this.records]) {
+        if (r.project !== project.id) continue;
+        const next = `${into.id}/${r.kind}/${r.uid}`;
+        const there = this.records.get(next);
+        this.records.delete(key);
+        if (there && there.version >= r.version) continue;
+        const moved: TeamRecord = { ...r, project: into.id, seq: ++this.seq };
+        if (!into.personal && heldAfterMove(moved))
+          Object.assign(moved, { data: { ...moved.data, held: true }, version: moved.version + 1 });
+        this.records.set(next, moved);
+      }
+      project.mergedInto = into.id;
+      this.send(project.id, 'member');
+      this.send(into.id, 'nudge');
+      return [200, this.info(into.id, me)];
+    }
     if (method === 'POST' && parts[2] === 'invites')
       return project.personal
         ? fail(409, 'This project is private to you. Move it to a team to work on it with others.')
@@ -547,6 +598,7 @@ export class FakeTeamServer {
                 ...(this.options.privateWorkspaces ? ['me'] : []),
                 ...(this.noTopics ? [] : ['topics']),
                 ...(this.noRunAgent ? [] : ['run-agent']),
+                ...(this.options.privateWorkspaces && !this.noMerge ? ['merge'] : []),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),
@@ -570,7 +622,9 @@ export class FakeTeamServer {
       return answer(200, {
         user,
         team: this.name,
-        projects: this.mine(me, this.api).map((p) => this.info(p, me)),
+        projects: this.mine(me, this.api, url.searchParams.get('merged') === '1').map((p) =>
+          this.info(p, me),
+        ),
         version: 'stand-in',
         ...(this.teams.size ? { teams: this.teamsOf(me) } : {}),
       });

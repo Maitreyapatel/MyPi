@@ -55,6 +55,7 @@ export function applyRecord(s: TeamSync, r: TeamRecord, batch: string): number {
     // Your note echoed back: keep your text (teammates see it with home folders as ~).
     if (forTeam(here.text) === note.text) note.text = here.text;
     if (
+      here.project === note.project &&
       here.text === note.text &&
       here.type === note.type &&
       here.status === note.status &&

@@ -97,6 +97,8 @@ export interface ProjectSuggestion {
   why: string;
   /** Why they can't be merged here yet (0.24): both sync with a server. */
   blocked?: string;
+  /** Both sync, and the server merges them too (0.25): it can't be undone. */
+  synced?: boolean;
 }
 export interface ProjectHub extends ScopeView {
   groups: { topic: TopicView | null; notes: MemoryItem[] }[];

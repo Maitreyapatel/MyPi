@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import {
+  getMeta,
   isTemporary,
   projectSuggestions,
   UserError,
@@ -128,7 +129,11 @@ export function memoryMap(db: Db, vault?: string): MemoryMap {
         synced: synced.has(view.scope),
       });
   }
-  map.suggestions = projectSuggestions(candidates, separatedPairs(db), homedir());
+  // A server that merges projects (0.25) turns a blocked pair into one merged there too.
+  const canMerge = (getMeta<string[]>(db, 'team.features') ?? []).includes('merge');
+  map.suggestions = projectSuggestions(candidates, separatedPairs(db), homedir()).map((s) =>
+    s.blocked && canMerge ? { from: s.from, into: s.into, why: s.why, synced: true } : s,
+  );
   return map;
 }
 /** One project (or the profile): summary, notes grouped by topic, sessions, research and findings. */

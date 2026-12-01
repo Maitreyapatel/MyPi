@@ -58,6 +58,11 @@ export interface TeamProjectInfo {
   team?: string;
   /** True in your private workspace: nobody else can see it. */
   personal?: boolean;
+  /**
+   * 0.25 (feature `merge`): this project was merged into the one with this id. Its notes are
+   * there now; a computer merges its own copy the same way. Only sent to `me?merged=1`.
+   */
+  mergedInto?: string;
 }
 export interface MeResponse {
   user: TeamUser;

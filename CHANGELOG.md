@@ -15,7 +15,12 @@
 - **`mypi memory eval --replay`** replays your recent messages through recall (`--judge` asks
   your model which notes helped), and **`--learning`** shows what learning would add.
 - **A folder that moves keeps its notes,** for example after a disk is mounted somewhere else.
-- Fixed: Merge on Memories no longer fails for two projects that both sync; it says why it's off.
+- **Two projects that both sync can be merged,** on servers that offer it (MyPi Cloud from 0.25):
+  the server merges them and your other computers follow. Memories asks first.
+- Fixed: Merge on Memories no longer fails for two projects that both sync; on an older server
+  it says why it's off.
+- Protocol: feature `merge` (`POST /v1/projects/:id/merge`, `me?merged=1`, `mergedInto`), no new
+  API number. A push to a merged project is refused as `moved`.
 - Fixed: a teammate no longer gets the same "MyPi suggests a change" comment every day.
 - Migration 18 (additive): `recalls.applied` and an index on recalls by session.
 

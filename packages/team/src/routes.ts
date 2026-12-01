@@ -1,7 +1,7 @@
 import { getMeta, setMeta, type Memory } from '@mypi/memory';
 import { UserError, type DaemonEvent, type MemoryItem, type TeamProjectInfo } from '@mypi/shared';
 import { TeamError } from './api.js';
-import { cloudRoutes, moveToTeam, upgradeNotice } from './cloud.js';
+import { cloudRoutes, mergeIntoProject, moveToTeam, upgradeNotice } from './cloud.js';
 import { progressRoute } from './progress.js';
 import { shareCheck } from './guard.js';
 import { TeamSync } from './sync.js';
@@ -165,6 +165,26 @@ export async function teamPlugin(host: TeamHost) {
       team: sync.teamOf(identity.id),
       groups,
     };
+  });
+  /**
+   * Merge two projects that both sync (0.25; the Memories page): the server merges them, then every
+   * computer of yours does. Not undoable, so the page asks first.
+   */
+  routes.set('/team/merge', async (b) => {
+    const team = (local: unknown) =>
+      memory.db.prepare('SELECT id FROM team_projects WHERE project = ?').get(String(local)) as
+        | { id: string }
+        | undefined;
+    const from = team(b.from);
+    const into = team(b.into);
+    if (!from || !into) throw new UserError('Both projects must sync to merge them this way.');
+    await mergeIntoProject(sync, from.id, into.id).catch((error: unknown) => {
+      throw error instanceof TeamError && [404, 409].includes(error.status)
+        ? new UserError(error.message)
+        : error;
+    });
+    host.emit('memory.changed', { op: 'project' });
+    return { text: 'Merged them, here and on your server.' };
   });
   /** Make this repository a team project (or join it if you are a member) and share earlier notes. */
   routes.set('/team/share', async (b) => {

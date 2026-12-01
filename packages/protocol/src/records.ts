@@ -129,8 +129,12 @@ export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p
 /**
  * `run-agent` (0.23): run records may say which agent did the experiments. A server without it
  * refuses a record with that field, so clients send it only where it is offered.
+ * `merge` (0.25): `POST /v1/projects/:id/merge {into, seen}` merges a project of your private
+ * workspace into another of your projects, records and all; `me?merged=1` lists merged projects
+ * with `mergedInto`, so your other computers follow. A push to a merged project is refused
+ * (`moved`).
  */
-export const SYNC_FEATURES = ['keys', 'me', 'handbook', 'topics', 'run-agent'] as const;
+export const SYNC_FEATURES = ['keys', 'me', 'handbook', 'topics', 'run-agent', 'merge'] as const;
 export const OP_ID = /^[\w-]{8,64}$/;
 type Check = (value: unknown) => boolean;
 const text =

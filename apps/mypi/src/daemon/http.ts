@@ -139,6 +139,8 @@ export const EXPOSED_ROUTES = [
     'digest',
     'handbook',
     'handbook/add',
+    // 0.25: merging two projects that both sync (Memories asks first).
+    'merge',
   ].map((r) => `team/${r}`),
   ...['status', 'screen', 'link', 'me'].map((r) => `cloud/${r}`),
   'agents/status',

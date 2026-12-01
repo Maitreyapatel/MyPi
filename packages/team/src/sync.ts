@@ -292,8 +292,12 @@ export class TeamSync {
       const info = await this.api!.get<InfoResponse>('info').catch(() => null);
       this.features = new Set(info?.features ?? []);
       this.infoRead = !!info;
+      // What the server can do, for pages that offer it (0.25: merging projects that sync).
+      setMeta(this.db, 'team.features', [...this.features]);
     }
-    let me = await this.api!.get<MeResponse>('me');
+    // A server that merges projects (0.25) also lists merged ones, so this computer follows.
+    const mePath = this.features.has('merge') ? 'me?merged=1' : 'me';
+    let me = await this.api!.get<MeResponse>(mePath);
     // Each team's handbook, made on the server the first time someone asks (0.20).
     if (this.features.has('handbook')) {
       const have = new Set(me.projects.map((p) => p?.remote));
@@ -304,11 +308,13 @@ export class TeamSync {
         this.handbooks.add(team.id);
         await this.api!.post(`teams/${team.id}/handbook`, {}).catch(() => {});
       }
-      if (missing.length) me = await this.api!.get<MeResponse>('me');
+      if (missing.length) me = await this.api!.get<MeResponse>(mePath);
     }
     this.workspaces = me.teams ?? [];
     this.upsertUsers({ [me.user.id]: me.user.name });
-    const all = me.projects.filter((p): p is TeamProjectInfo => !!p);
+    const listed = me.projects.filter((p): p is TeamProjectInfo => !!p);
+    const merged = listed.filter((p) => p.mergedInto);
+    const all = listed.filter((p) => !p.mergedInto);
     // A repository syncs to one place, and a team wins over your private workspace.
     const chosen = new Map<string, TeamProjectInfo>();
     for (const p of all) {
@@ -328,9 +334,11 @@ export class TeamSync {
       await this.api!.request('DELETE', `projects/${extra.id}`).catch(() => {});
     }
     transaction(this.db, () => {
-      const keep = new Set(projects.map((p) => p.id));
+      // Merged on another computer (0.25): not removed here, but followed below.
+      const keep = new Set([...projects, ...merged].map((p) => p.id));
       for (const p of this.allProjects()) if (!keep.has(p.id)) this.removeProject(p.id);
       for (const p of projects) this.addProject(p);
+      for (const p of merged) this.followMerge(p, projects);
     });
     Object.assign(me, { projects });
     // Teammates' names, also for those who have not shared anything yet (projects of one skip this).
@@ -373,6 +381,38 @@ export class TeamSync {
         this.options.log(`team: could not move ${old} to ${project}: ${errorMessage(error)}`);
       }
     }
+  }
+  /**
+   * A project merged into another on the server (0.25): the sync state moves to the project it
+   * went into, then this computer's copies merge the same way (notes, sessions, runs, topics).
+   */
+  followMerge(from: TeamProjectInfo, listed: { id: string; remote: string }[]) {
+    const row = this.db.prepare('SELECT project FROM team_projects WHERE id = ?').get(from.id) as
+      | Row
+      | undefined;
+    const target = listed.find((p) => p.id === from.mergedInto);
+    if (!row) return;
+    // The project it went into is gone too (deleted, or you left it): as if removed.
+    if (!target) return this.removeProject(from.id);
+    const into = this.db
+      .prepare('SELECT project FROM team_projects WHERE id = ?')
+      .get(target.id) as Row | undefined;
+    const local = String(row.project);
+    const there = into ? String(into.project) : localProjectId(target.remote);
+    for (const table of ['team_records', 'team_outbox'])
+      this.db.prepare(`UPDATE ${table} SET team = ? WHERE team = ?`).run(target.id, from.id);
+    this.db
+      .prepare('UPDATE OR IGNORE team_topics SET team = ? WHERE team = ?')
+      .run(target.id, from.id);
+    this.db.prepare('DELETE FROM team_topics WHERE team = ?').run(from.id);
+    this.db.prepare('DELETE FROM team_projects WHERE id = ?').run(from.id);
+    if (local !== there)
+      try {
+        mergeProjects(this.db, local, there, 'merged on the server');
+      } catch (error) {
+        this.options.log(`team: could not merge ${local} into ${there}: ${errorMessage(error)}`);
+      }
+    this.options.emit('memory.changed', { op: 'team' });
   }
   /** After leaving or removal: teammates' notes go, your own stay here as personal notes. */
   /** @internal */
@@ -812,7 +852,11 @@ export class TeamSync {
         let notes = 0;
         transaction(this.db, () => {
           this.upsertUsers(result.users);
-          for (const p of result.projects) if (p) this.addProject(p);
+          const listed = result.projects.filter((p): p is TeamProjectInfo => !!p);
+          for (const p of listed) if (!p.mergedInto) this.addProject(p);
+          // Merged on the server (0.25): follow it, never add it back.
+          for (const p of listed)
+            if (p.mergedInto) this.followMerge(p, [...listed, ...this.allProjects()]);
           const batch = newBatch('team');
           for (const record of result.records) notes += this.apply(record, batch);
           for (const [team, cursor] of Object.entries(result.cursors))
@@ -897,7 +941,7 @@ export class TeamSync {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(kind, uid) DO UPDATE SET author = excluded.author, updated_by = excluded.updated_by,
            version = excluded.version, deleted = excluded.deleted, data = excluded.data, seq = excluded.seq,
-           updated = excluded.updated WHERE excluded.version >= team_records.version`,
+           updated = excluded.updated, team = excluded.team WHERE excluded.version >= team_records.version`,
       )
       .run(
         r.kind,

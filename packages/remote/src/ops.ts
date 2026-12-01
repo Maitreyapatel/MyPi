@@ -121,6 +121,8 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'team/digest': 'read',
   'team/handbook': 'read',
   'team/handbook/add': 'change',
+  // Can't be undone, and into a team's project it shares notes: chosen at this computer (0.25).
+  'team/merge': 'never',
   'cloud/status': 'read',
   'cloud/screen': 'read',
   'cloud/link': 'change',
