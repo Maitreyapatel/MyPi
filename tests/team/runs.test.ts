@@ -156,6 +156,61 @@ describe('team research', () => {
     ]);
   });
 
+  it('a teammate steers a run its owner opened to suggestions; the suggester is told (0.26)', async () => {
+    const notes = (alice as unknown as { notes: string[] }).notes;
+    const replay = async (who: typeof alice, type: string) => {
+      for (const e of who.emitted.filter((x) => x.type === type)) who.fire(e as never);
+      who.emitted.splice(0);
+      await new Promise((r) => setTimeout(r, 100));
+    };
+    alice.fire({ type: 'research.experiment', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    const cards = async () => (await teamView(bob.sync, bob.memory)).live ?? [];
+    const [live] = await cards();
+    const team = bob.sync.projects()[0]!.id;
+    // Not opened yet: a suggestion marked as a direction stays a comment.
+    await bob.route('/team/comment', {
+      on: `run:${live!.uid}`,
+      team,
+      text: 'Shard the docker suite',
+      direction: true,
+    });
+    await flush();
+    await replay(alice, 'team.comment');
+    expect(notes).toEqual([]);
+    // Alice lets teammates steer it: the card says so, and the next suggestion reaches the agents.
+    await alice.route('/team/steer', { task: 't1', on: true });
+    expect((await cards())[0]!.card).toMatchObject({ steer: true });
+    const sent = await bob.route<{ uid: string }>('/team/comment', {
+      on: `run:${live!.uid}`,
+      team,
+      text: 'Run the slow tests last',
+      direction: true,
+    });
+    await flush();
+    await replay(alice, 'team.comment');
+    expect(notes).toEqual(["From Bob (a teammate's suggestion): Run the slow tests last"]);
+    // The card lists it as used; Bob's computer tells him once.
+    const used = (await cards())[0]!.card as { used?: string[] };
+    expect(used.used).toEqual([sent.uid]);
+    bob.fire({ type: 'team.live', uid: live!.uid, card: used } as never);
+    bob.fire({ type: 'team.live', uid: live!.uid, card: used } as never);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(
+      bob.emitted.filter(
+        (e) => e.type === 'notify' && String(e.message).includes('now a direction'),
+      ),
+    ).toHaveLength(1);
+    // The finished run's shared result carries no steering fields (servers would refuse them).
+    (alice as unknown as { setState: (s: string) => void }).setState('done');
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    const [run] = await bob.route<{ uid: string }[]>('/team/runs');
+    expect(run).toBeTruthy();
+    expect(JSON.stringify(server.records().filter((r) => r.kind === 'run'))).not.toContain('steer');
+  });
+
   it('the card stays while a run finishes; a failed run still shares its result', async () => {
     const set = (alice as unknown as { setState: (s: string) => void }).setState;
     set('finishing');

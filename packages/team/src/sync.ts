@@ -536,7 +536,14 @@ export class TeamSync {
       | undefined;
     const message = `${String(who?.name ?? 'A teammate')} commented on your ${note ? 'note' : 'research run'}: ${String(r.data.text).slice(0, 200)}`;
     this.options.emit('notify', { message });
-    this.options.emit('team.comment', { message, on });
+    this.options.emit('team.comment', {
+      message,
+      on,
+      uid: r.uid,
+      author: r.author,
+      text: String(r.data.text ?? ''),
+      direction: r.data.direction === true,
+    });
   }
   /** Write a record of your own (comment, vote, run, summary) here and queue it for the server. */
   put(

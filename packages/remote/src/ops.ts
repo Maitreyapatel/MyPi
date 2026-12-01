@@ -125,6 +125,7 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'team/merge': 'never',
   'team/handoffs': 'read',
   'team/handoff/dismiss': 'change',
+  'team/steer': 'run', // lets teammates' suggestions reach a run's agents
   'cloud/status': 'read',
   'cloud/screen': 'read',
   'cloud/link': 'change',

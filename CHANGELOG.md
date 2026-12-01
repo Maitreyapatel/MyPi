@@ -6,6 +6,8 @@
   session (goal, what was done, next step). It comes with their first message in that project and
   shows on the Team page. Summaries themselves stay private ([ADR 0006](docs/adr/0006-handoffs.md)).
 - Protocol: kind `handoff` and feature `handoff`; no new API number.
+- **Teammates can steer your research run when you let them:** their suggestions marked as a
+  direction reach the run's agents, and they are told when one was used. Off by default.
 
 - **Recall brings fewer, better notes.** On real messages, 48% of the notes it shows now help, up
   from 38%, and nearly every helpful note still comes.

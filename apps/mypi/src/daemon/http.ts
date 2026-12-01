@@ -144,6 +144,7 @@ export const EXPOSED_ROUTES = [
     // 0.26: hand-offs to you, and dismissing one (sending one is for this computer's terminal).
     'handoffs',
     'handoff/dismiss',
+    'steer',
   ].map((r) => `team/${r}`),
   ...['status', 'screen', 'link', 'me'].map((r) => `cloud/${r}`),
   'agents/status',

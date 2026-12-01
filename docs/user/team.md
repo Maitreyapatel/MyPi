@@ -173,6 +173,13 @@ starts with what teammates' runs in the same project found, failures first, so a
 dead ends. `mypi team runs` lists results. Keep one run to yourself with
 `mypi research run NAME --private`, or turn summaries off with `mypi settings team-share-runs off`.
 
+**Let teammates steer a run.** On the Team page, under **Running now**, tick **Let teammates
+suggest directions** on your own run. Teammates then see **as a direction** next to the comment box
+on its card. Such a suggestion reaches the run's agents at once, marked as a teammate's
+suggestion, and its author is told when it was used. It is off unless you turn it on, and the
+run's sandbox and limits stay the same. Without it, a comment waits for you to choose **Use as
+direction**.
+
 ## Leaving and removal
 
 - `mypi team leave` (in the repository) leaves its team project. Teammates' notes go from your

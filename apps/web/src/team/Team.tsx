@@ -82,6 +82,9 @@ interface View {
       best: number | null;
       baseline: number | null;
       experiments: number;
+      /** Teammates may suggest directions (0.26), and the comments used so far. */
+      steer?: boolean;
+      used?: string[];
     };
   }[];
   runs: RunRow[];
@@ -476,18 +479,40 @@ export function TeamPage() {
                     ? ` · ${c.card.metric} ${fmt(c.card.baseline)} → ${fmt(c.card.best)}`
                     : ''}
                 </span>
+                {c.by === 'You' && (
+                  <label className="small">
+                    <input
+                      type="checkbox"
+                      checked={!!c.card.steer}
+                      onChange={(e) =>
+                        void run(
+                          'team/steer',
+                          { task: c.uid.slice(c.uid.indexOf(':') + 1), on: e.target.checked },
+                          e.target.checked
+                            ? 'Teammates can now suggest directions for this run.'
+                            : 'Only you direct this run again.',
+                        )
+                      }
+                    />{' '}
+                    Let teammates suggest directions (they reach the run's agents)
+                  </label>
+                )}
                 {c.by !== 'You' && (
                   <form
                     className="row"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      const input = e.currentTarget.elements.namedItem('text') as HTMLInputElement;
+                      const form = e.currentTarget;
+                      const input = form.elements.namedItem('text') as HTMLInputElement;
+                      const direction = (
+                        form.elements.namedItem('direction') as HTMLInputElement | null
+                      )?.checked;
                       const text = input.value;
                       input.value = '';
                       void run(
                         'team/comment',
-                        { on: `run:${c.uid}`, team: c.project, text },
-                        `Sent to ${c.by}.`,
+                        { on: `run:${c.uid}`, team: c.project, text, direction: !!direction },
+                        direction ? `Sent to ${c.by}'s run as a direction.` : `Sent to ${c.by}.`,
                       );
                     }}
                   >
@@ -497,8 +522,19 @@ export function TeamPage() {
                       placeholder="Suggest something to try"
                       aria-label="Comment"
                     />
+                    {c.card.steer && (
+                      <label className="small">
+                        <input type="checkbox" name="direction" /> as a direction
+                      </label>
+                    )}
                     <button>Comment</button>
                   </form>
+                )}
+                {(c.card.used?.length ?? 0) > 0 && (
+                  <span className="small muted">
+                    {c.card.used!.length} teammate suggestion{c.card.used!.length === 1 ? '' : 's'}{' '}
+                    used as directions
+                  </span>
                 )}
               </li>
             ))}
