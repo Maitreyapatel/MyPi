@@ -95,9 +95,10 @@ export async function recall(
       .list({ kind: 'profile', limit: 50, recall: true })
       .filter((item) => !used.has(item.id));
     for (const item of fitTokens(profile, line, 250)) add(item, { via: 'about you' });
+    // Notes flagged for a look never come unasked (0.24); they can still match a message.
     const project = items
       .list({ project: identity.id, kind: 'project', limit: 200, recall: true })
-      .filter((item) => !used.has(item.id))
+      .filter((item) => !used.has(item.id) && !item.review)
       .sort(
         (a, b) =>
           Number(b.status === 'pinned') - Number(a.status === 'pinned') ||
@@ -123,7 +124,7 @@ export async function recall(
     if (handbook) {
       const team = items
         .list({ project: handbook, kind: 'project', limit: 100, recall: true })
-        .filter((item) => !used.has(item.id))
+        .filter((item) => !used.has(item.id) && !item.review)
         .sort(
           (a, b) =>
             Number(b.status === 'pinned') - Number(a.status === 'pinned') ||

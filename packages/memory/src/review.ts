@@ -1,4 +1,7 @@
-import type { ReviewFlag } from '@mypi/shared';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathWords, surePath, type ReviewFlag } from '@mypi/shared';
 import type { Db, Row } from './db.js';
 import { cosine } from './embeddings.js';
 import type { VectorIndex } from './search.js';
@@ -84,6 +87,78 @@ export function flagForReview(
     conflict: chosen.filter(([, f]) => f.reason === 'conflict').length,
     stale: chosen.filter(([, f]) => f.reason === 'stale').length,
   };
+}
+/** Files git tracks in a repository, or null when the folder is gone or is not a repository. */
+function trackedFiles(root: string): string[] | null {
+  if (!existsSync(join(root, '.git'))) return null;
+  try {
+    return execFileSync('git', ['-C', root, 'ls-files', '-z'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 10_000,
+      maxBuffer: 64 * 1024 * 1024,
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+    })
+      .split('\0')
+      .filter(Boolean);
+  } catch {
+    return null;
+  }
+}
+/**
+ * Flag notes that name repository files that are gone (0.24), so recall stops repeating them.
+ * Only projects whose folder is here and is a git repository; a path counts as present when git
+ * tracks it (or a file under it, or one ending in it) or it is on disk. A flag clears once the
+ * files are back. Pinned notes, kept notes and teammates' held notes are left alone.
+ */
+export function flagMissingPaths(db: Db, now = Date.now(), max = 50) {
+  let missing = 0;
+  let cleared = 0;
+  const projects = db
+    .prepare('SELECT id, root FROM projects WHERE root IS NOT NULL AND merged_into IS NULL')
+    .all() as Row[];
+  const set = db.prepare('UPDATE items SET review = ? WHERE id = ?');
+  for (const project of projects) {
+    const root = String(project.root);
+    const files = trackedFiles(root);
+    if (!files) continue;
+    const exact = new Set(files);
+    const tops = new Set(files.map((f) => f.split('/')[0]!));
+    const present = (path: string) =>
+      exact.has(path) ||
+      files.some((f) => f.startsWith(`${path}/`) || f.endsWith(`/${path}`)) ||
+      existsSync(join(root, path));
+    const notes = db
+      .prepare(
+        `SELECT id, text, review FROM items WHERE project = ? AND status = 'active' AND held = 0 AND hidden = 0`,
+      )
+      .all(String(project.id)) as Row[];
+    for (const note of notes) {
+      const raw = note.review
+        ? (JSON.parse(String(note.review)) as Partial<ReviewFlag> & { kept?: number })
+        : null;
+      if (raw && !raw.reason && (raw.kept ?? 0) > now) continue;
+      // A path whose first folder is not in this repository is more likely ordinary words.
+      const paths = pathWords(String(note.text)).filter(
+        (p) => surePath(p) || tops.has(p.split('/')[0]!),
+      );
+      const gone = paths.filter((p) => !present(p));
+      if (gone.length) {
+        if (raw?.reason === 'missing' && JSON.stringify(raw.paths) === JSON.stringify(gone))
+          continue;
+        if (missing >= max) continue;
+        set.run(
+          JSON.stringify({ reason: 'missing', paths: gone, at: now } satisfies ReviewFlag),
+          Number(note.id),
+        );
+        missing++;
+      } else if (raw?.reason === 'missing') {
+        set.run(null, Number(note.id));
+        cleared++;
+      }
+    }
+  }
+  return { missing, cleared };
 }
 /** "Keep": clear the flag and don't flag the note again for 90 days. */
 export function keepReviewed(db: Db, id: number, now = Date.now()) {

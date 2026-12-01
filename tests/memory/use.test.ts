@@ -47,7 +47,9 @@ test('paths and commands a note names', () => {
   expect(surePath('and/or')).toBe(false);
   expect(surePath('tests/memory')).toBe(false);
   expect(surePath('src/app.ts')).toBe(true);
-  expect(surePath('packages/memory/src')).toBe(true);
+  expect(surePath('packages/memory/src')).toBe(false);
+  expect(surePath('Browse/Continuity/Processing')).toBe(false);
+  expect(surePath('notes/v0.4/v0.5')).toBe(false);
   expect(
     noteCommands('Run `pnpm test:docker` before a release; `pnpm` alone is not enough.'),
   ).toEqual(['pnpm test:docker']);

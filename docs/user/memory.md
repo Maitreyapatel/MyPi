@@ -91,10 +91,11 @@ different: it uses the model to merge duplicate notes and drop weak ones.)
 | Browse and edit everything      |                                   | `mypi ui` → Memories      |
 
 **Needs review** (in **All notes**): once a day MyPi flags notes that may need a look. A note is
-flagged when a newer, similar note may contradict it, or when it is a fact or decision nobody used
-for two months. A flag changes nothing. Choose **Still true** (not flagged again for 90 days),
-**Replace with #N** (the newer note takes over), or **Retire**. Pinned notes are never flagged, and
-at most 20 are flagged a day.
+flagged when a newer, similar note may contradict it, when it is a fact or decision nobody used
+for two months, or when it names files the repository no longer has. Choose **Still true** (not
+flagged again for 90 days), **Replace with #N** (the newer note takes over), or **Retire**. Until
+you do, a flagged note is recalled lower and never comes unasked at a session start. A note about
+missing files loses its flag once the files are back. Pinned notes are never flagged.
 
 Numbers like `2` refer to the last recall; `42` or `m:42` is a note id. Every change, automatic or
 not, is listed by `mypi memory journal` with a short id; `mypi memory undo ID` takes that one back.

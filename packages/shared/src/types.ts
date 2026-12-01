@@ -44,9 +44,12 @@ export interface MemoryItem {
   review?: ReviewFlag | null;
 }
 export interface ReviewFlag {
-  reason: 'conflict' | 'stale';
+  /** conflict: a newer similar note; stale: long unused; missing: files it names are gone (0.24). */
+  reason: 'conflict' | 'stale' | 'missing';
   /** The newer, similar note it may conflict with. */
   with?: number;
+  /** The repository paths the note names that no longer exist. */
+  paths?: string[];
   at: number;
 }
 /** local: not in a team project; pending: waiting for the publish delay; blocked: has a secret. */

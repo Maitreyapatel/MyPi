@@ -60,8 +60,9 @@ function Notes({ query }: { query: string | null }) {
       )}
       {review && (
         <p className="muted small">
-          Once a day MyPi flags notes that may conflict with a newer, similar note, and facts or
-          decisions nobody used for two months. Nothing changes until you choose.
+          Once a day MyPi flags notes that may conflict with a newer note, facts or decisions nobody
+          used for two months, and notes naming files that are gone. Until you choose, they are
+          recalled lower.
         </p>
       )}
       {items ? <NoteList items={items} reload={load} /> : <p className="muted">Loading…</p>}

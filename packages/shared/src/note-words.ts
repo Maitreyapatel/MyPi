@@ -19,9 +19,11 @@ export function pathWords(text: string): string[] {
   }
   return [...out];
 }
-/** A path with an extension or at least two folders: unlikely to be ordinary words like "and/or". */
-export const surePath = (path: string) =>
-  /\.[\w-]{1,10}$/.test(path.split('/').pop() ?? '') || path.split('/').length >= 3;
+/**
+ * A path ending in a file name with an extension ("src/app.ts"): unlikely to be ordinary words.
+ * Word lists like "Browse/Continuity/Processing" or "v0.4/v0.5" are not.
+ */
+export const surePath = (path: string) => /\.[a-z][\w-]{0,9}$/i.test(path.split('/').pop() ?? '');
 
 const STOP = new Set(['for', 'to', 'with', 'and', 'then', 'before', 'after', 'when', 'if', 'or']);
 /**

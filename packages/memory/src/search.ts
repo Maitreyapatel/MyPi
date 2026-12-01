@@ -208,6 +208,8 @@ export async function retrieveItems(db: Db, options: RetrieveOptions): Promise<S
       terms.length ? Math.min(1, c.matched / Math.min(3, terms.length)) : 0,
       Math.min(1, c.cos / 0.6),
     );
+    // A note flagged for a look comes lower (0.24): names gone files most, a possible conflict less.
+    const flagged = item.review?.reason === 'missing' ? 0.4 : item.review ? 0.85 : 1;
     const score =
       Math.min(1, rel) *
       (0.5 + 0.5 * coverage) *
@@ -215,6 +217,7 @@ export async function retrieveItems(db: Db, options: RetrieveOptions): Promise<S
       scope *
       useful *
       conf *
+      flagged *
       (pinned ? 1.3 : 1);
     if (score >= params.tau || options.all)
       scored.push({ item, score, rel, cos: c.cos, fts, matched: c.matched });
@@ -320,7 +323,7 @@ export function searchArchive(db: Db, query: string, limit = 8): ArchiveHit[] {
   }));
 }
 export const itemLine = (item: MemoryItem, now = Date.now()) =>
-  `[m:${item.id}] ${item.type} · ${ago(item.updated, now)}${item.project?.startsWith('handbook:') ? ' · team handbook' : ''}${item.author ? ` · from ${item.authorName ?? 'a teammate'}` : ''} — ${item.text}`;
+  `[m:${item.id}] ${item.type} · ${ago(item.updated, now)}${item.project?.startsWith('handbook:') ? ' · team handbook' : ''}${item.author ? ` · from ${item.authorName ?? 'a teammate'}` : ''} — ${item.text}${item.review?.reason === 'missing' ? ' (some files it names are gone)' : ''}`;
 /** One line for a session; `next` adds its planned next step (only the latest, recent one). */
 export const episodeLine = (episode: Episode, now = Date.now(), next = true) =>
   `[e:${episode.id}] earlier session · ${ago(episode.ended ?? episode.started, now)} — ${truncate(

@@ -2,6 +2,7 @@ import {
   callsToday,
   consolidateDeterministic,
   flagForReview,
+  flagMissingPaths,
   getMeta,
   setMeta,
   today,
@@ -136,8 +137,10 @@ export class Jobs {
       memory.embedder?.key,
     );
     const review = flagForReview(memory.db, memory.vectors, memory.embedder?.key);
+    // Notes that name files the repository no longer has (0.24).
+    const gone = flagMissingPaths(memory.db);
     log(
-      `daily: merged ${tidy.merged}, retired ${tidy.retired}, flagged ${review.conflict + review.stale} for review, backup ${path}`,
+      `daily: merged ${tidy.merged}, retired ${tidy.retired}, flagged ${review.conflict + review.stale + gone.missing} for review (${gone.missing} name missing files, ${gone.cleared} cleared), backup ${path}`,
     );
   }
 }
