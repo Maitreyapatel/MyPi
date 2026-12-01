@@ -123,9 +123,12 @@ describe('team sync', () => {
     expect(() =>
       bob.memory.items.update(copy.id, { text: 'Staging deploys from release' }, 'edit', 'user'),
     ).toThrow("Alice's note");
+    // The same automatic change again (a daily job runs every day) leaves no second suggestion.
+    bob.memory.items.update(copy.id, { status: 'retired' }, 'retire', 'extract: obsolete');
     await settle(bob, alice);
-    const comment = server.records().find((r) => r.kind === 'comment')!;
-    expect(comment.data).toMatchObject({
+    const comments = server.records().filter((r) => r.kind === 'comment');
+    expect(comments).toHaveLength(1);
+    expect(comments[0]!.data).toMatchObject({
       on: `note:${theirs.uid}`,
       suggestion: { status: 'retired' },
     });

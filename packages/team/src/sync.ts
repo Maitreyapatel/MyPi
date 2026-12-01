@@ -24,6 +24,9 @@ import { sweep } from './workspaces.js';
 import { forgetTopics, sendTopics, topicsFor } from './topics.js';
 import { liveChannel } from './live.js';
 import { shareCheck, sourceKind } from './guard.js';
+
+/** Suggestions this computer already left on teammates' notes (0.24), so none repeats. */
+const SUGGESTED = 'team.suggested';
 import {
   applyMe,
   inMe,
@@ -469,7 +472,12 @@ export class TeamSync {
         : patch.text
           ? `MyPi suggests: ${String(patch.text)}`
           : `MyPi suggests a change (${cause}).`;
+    // The same suggestion once per note, not again with every daily run.
+    const key = `${item.uid}|${text}`;
+    const sent = getMeta<string[]>(this.db, SUGGESTED) ?? [];
+    if (sent.includes(key)) return;
     this.comment(String(team.id), `note:${item.uid}`, text, { suggestion: { ...patch, cause } });
+    setMeta(this.db, SUGGESTED, [...sent, key].slice(-500));
   }
   /** Tell you when a teammate comments on your note or run. */
   /** @internal */
