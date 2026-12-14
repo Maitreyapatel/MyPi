@@ -214,7 +214,7 @@ export function SinceYesterday({
   const tiles: [number, string][] = [
     ...(since.attempts
       ? ([
-          [since.attempts.kept, since.attempts.kept === 1 ? 'try kept' : 'tries kept'],
+          [since.attempts.kept, 'kept'],
           [since.attempts.deadEnds, since.attempts.deadEnds === 1 ? 'dead end' : 'dead ends'],
         ] as [number, string][])
       : []),
