@@ -120,7 +120,8 @@ export function ResearchHome() {
                 </>
               ) : (
                 <span className="small muted">
-                  Investigation · {t.experiments}/{t.maxExperiments ?? '?'} done
+                  Investigation · {t.experiments}
+                  {t.maxExperiments ? ` of ${t.maxExperiments}` : ''} done
                   {t.agentsBusy ? ` · ${t.agentsBusy} agents working` : ''} · {ago(t.created)}
                 </span>
               )}

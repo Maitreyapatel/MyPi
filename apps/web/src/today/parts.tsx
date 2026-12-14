@@ -191,7 +191,8 @@ export function RunCard({ run }: { run: HomeRun }) {
       )}
       <Spark values={run.spark} />
       <p className="small muted">
-        {run.experiments}/{run.maxExperiments ?? '?'} experiments · {run.kept} kept
+        {run.experiments}
+        {run.maxExperiments ? ` of ${run.maxExperiments}` : ''} experiments · {run.kept} kept
       </p>
     </a>
   );
