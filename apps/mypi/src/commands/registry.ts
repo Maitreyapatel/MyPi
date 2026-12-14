@@ -72,6 +72,7 @@ const TABLE = `
     --calls N                   At most N model calls
     --replay                    Replay recent messages through recall as of when they were typed
     --days N                    With --replay: how many days back (default 14)
+    --until ISO                 With --replay: when the period ends (default now), so two runs match
     --judge                     With --replay: ask your model which notes helped (verdicts are saved)
     --max N                     With --judge: at most N messages (default 100)
     --hook-brief start|prompt   With --replay: when Claude Code and Codex get the brief

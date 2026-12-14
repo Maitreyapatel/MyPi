@@ -133,7 +133,8 @@ nothing in your memory.
 recall again, as of when you typed them. Notes learned later are left out. It reports, per agent,
 how many notes and tokens each message got. It also shows how many notes the agents cited or acted
 on, such as running a note's command or editing a file it names. Searches the agents ran themselves
-are counted apart, with how many of the notes they found were cited. With `--judge`, your model says
+are counted apart, with how many of the notes they found were cited. `--until 2026-12-13T23:00:00Z`
+fixes the end of the period, so two runs cover the same messages. With `--judge`, your model says
 which notes would have helped up to 100 of those messages (`--max N`). You get the share of notes
 shown that helped, and the share of helpful notes that were shown. Verdicts are saved in
 `eval/judged.jsonl`, so running it again after a change costs only the notes not judged yet.
