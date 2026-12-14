@@ -1,0 +1,433 @@
+// Every page of the local app (`mypi ui`) in a real browser, against a real background service in
+// a scratch HOME: each entry of PAGES at 1280 and at 390 pixels wide, with the system scheme light
+// and dark. Each must show its heading, log no error, and not scroll sideways.
+// A page loads once per width and the scheme changes on the open page, as it does at sunset.
+// MYPI_UI_SHOTS=DIR also saves every visit, the whole page, as DIR/<page>-<scheme>-<width>.png.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { PAGES, pageHash, type PageEntry, type PageIds } from '../../apps/web/src/routes.js';
+import { chromePath, openChrome, type Chrome, type Scheme } from '../helpers/chrome.js';
+import { mypi, piDir, PiRpc, ROOT, testEnv, type Env } from '../helpers/cli.js';
+import {
+  configureAgent,
+  fakeOpenAI,
+  messageText,
+  type FakeOpenAI,
+  type FakeRequest,
+} from '../helpers/fake-openai.js';
+import { gitRepo, tempDir } from '../helpers/tmp.js';
+import { login, uiLink } from '../helpers/web.js';
+
+const ready = !!chromePath() && existsSync(join(ROOT, 'apps', 'web', 'dist', 'index.html'));
+const SHOTS = process.env.MYPI_UI_SHOTS ? resolve(process.env.MYPI_UI_SHOTS) : null;
+const SIZES = [
+  { width: 1280, height: 800, mobile: false },
+  { width: 390, height: 844, mobile: true },
+];
+const SCHEMES: Scheme[] = ['light', 'dark'];
+/**
+ * What these pages get wrong today. A line skips one assertion for one page: `error` lets that
+ * one line through in its console, `sideways` lets it scroll sideways at those widths.
+ * The test also fails once that page is right again, so delete the line then: none outlives its
+ * problem.
+ */
+const TODAY: Record<string, { error?: string; sideways?: number[] }> = {
+  // TODO(0.27): no team in the scratch HOME, so the page says "That shared run is gone." The
+  // service answers that request with a 400, which Chrome logs. Seed a team with a shared run.
+  'team-run': { error: '/api/team/run' },
+  // TODO(0.27): on a phone the report's block of changed files (a `pre`) is wider than the page.
+  'run-report': { sideways: [390] },
+  // TODO(0.27): on a phone a long command or path in `code` does not wrap in these two guides.
+  // Four more guides are too wide there (research, assistant, other-agents, troubleshooting).
+  help: { sideways: [390] },
+  'help-anchor': { sideways: [390] },
+};
+const SPEC = `# Goal
+Lower the iteration count.
+
+# Metric
+command: node metric.js
+parse: json:score
+direction: minimize
+
+# Scope
+editable: params.json
+read-only: metric.js
+
+# Budget
+experiments: 2   experiment timeout: 60s   metric timeout: 30s
+`;
+const NOTES = [
+  'Run the tests with pnpm test before every commit',
+  'The metric script reads params.json',
+  'I like concise answers',
+];
+const ASKED = 'What do I know about this project?';
+const ANSWERED = 'Two notes: how to run its tests, and what the metric script reads.';
+
+let dir: Awaited<ReturnType<typeof tempDir>>;
+let env: Env;
+let repo: string;
+let llm: FakeOpenAI;
+let pi: PiRpc | undefined;
+let chrome: Chrome;
+let link: Awaited<ReturnType<typeof uiLink>>;
+let ids: PageIds;
+
+/** The scripted model: two experiments for the run, a chat answer, and a line for the session. */
+function reply(request: FakeRequest) {
+  const system = messageText(request.messages[0]?.content);
+  if (system.includes('automated experiment log'))
+    return {
+      text: JSON.stringify({
+        lessons: ['Halving iterations to 500 lowered the score.'],
+        next: ['Try 250.'],
+      }),
+    };
+  if (system.includes('long-term memory')) return { text: '{"ops":[],"episode":null}' };
+  if (system.includes("MyPi's assistant")) return { text: ANSWERED };
+  if (!request.tools?.some((tool) => tool.function.name === 'submit_experiment'))
+    return { text: 'It prints the iteration count in params.json as the score.' };
+  const all = request.messages.map((m) => messageText(m.content)).join('\n');
+  const value = Number(/Experiment (\d+) of/.exec(all)?.[1] ?? 0) === 1 ? 500 : 900;
+  if (!request.messages.some((m) => m.role === 'tool'))
+    return {
+      toolCalls: [
+        {
+          name: 'write',
+          arguments: { path: 'params.json', content: `{"iterations": ${value}}\n` },
+        },
+      ],
+    };
+  return {
+    toolCalls: [
+      {
+        name: 'submit_experiment',
+        arguments: { hypothesis: `Set iterations to ${value}`, summary: 'ok' },
+      },
+    ],
+  };
+}
+/** Ask until `done` says the answer is the one we wait for. */
+async function until<T>(what: string, ask: () => Promise<T>, done: (value: T) => boolean) {
+  for (let i = 0; i < 240; i++) {
+    const value = await ask();
+    if (done(value)) return value;
+    await sleep(250);
+  }
+  throw new Error(`Timed out waiting for ${what}.`);
+}
+/**
+ * Seed the scratch HOME: three notes, one finished run of two experiments, one Ask MyPi chat with
+ * an answer, one research setup chat, and one Pi session that stays open. Returns the ids the
+ * addresses need.
+ */
+async function seed(): Promise<PageIds> {
+  type Task = { id: string; state: string };
+  const { post } = await login(env, repo);
+  const [, , session] = await Promise.all([
+    mypi(env, repo, 'research', 'run', 'speed', '--worktree-only'),
+    // The first two are about the project, the third about the person: said outside the repo.
+    Promise.all(NOTES.map((text, i) => mypi(env, i < 2 ? repo : dir.path, 'remember', text))),
+    (async () => {
+      pi = new PiRpc(env, repo);
+      await pi.prompt('What does metric.js measure?');
+      const list = await until(
+        'the session to be listed',
+        async () => (await post('sessions/list')).body as { live: { id: string }[] },
+        (l) => l.live.length > 0,
+      );
+      return list.live[0]!.id;
+    })(),
+    (async () => {
+      const asked = (await post('chat/new', { scope: 'global' })).body.chat as { id: string };
+      await post('chat/send', { chat: asked.id, text: ASKED, page: { page: 'home' } });
+      await until(
+        'the chat to be answered',
+        async () => (await post('chat/get', { chat: asked.id })).body,
+        (c) =>
+          (c.chat as { state: string }).state === 'idle' &&
+          (c.messages as { role: string }[]).some((m) => m.role === 'assistant'),
+      );
+    })(),
+  ]);
+  // A setup chat needs a project MyPi knows: the notes above made this repository one.
+  const setup = await post('chat/new', { scope: 'setup', repo });
+  expect(setup.status, JSON.stringify(setup.body)).toBe(200);
+  const task = await until(
+    'the research run to finish',
+    async () => ((await post('research/list')).body.tasks as Task[])[0],
+    (t) => !!t && ['done', 'failed', 'stopped'].includes(t.state),
+  );
+  const snapshot = (await post('research/snapshot', { task: task!.id })).body as {
+    experiments: { n: number; status: string; agent: string }[];
+  };
+  expect(task!.state).toBe('done');
+  expect(snapshot.experiments.map((e) => e.status)).toEqual(['kept', 'discarded']);
+  type Note = { id: number; text: string; project: string | null; source: string };
+  // The three notes, and the lesson the finished run saved (so Home counts the same every time).
+  const notes = await until(
+    "the notes and the run's lesson to be saved",
+    async () => (await post('memory/list', { everywhere: true })).body as unknown as Note[],
+    (all) =>
+      NOTES.every((text) => all.some((n) => n.text === text)) &&
+      all.some((n) => n.source.startsWith('research:')),
+  );
+  const note = notes.find((n) => n.text === NOTES[0])!;
+  // The discarded experiment: its highlighted row can be told from a row that was kept.
+  const experiment = snapshot.experiments[1]!;
+  return {
+    project: note.project!,
+    note: note.id,
+    query: 'tests',
+    run: task!.id,
+    agent: experiment.agent,
+    experiment: experiment.n,
+    chat: (setup.body.chat as { id: string }).id,
+    session,
+    // No team here: the page says the run is gone (see TODAY).
+    teamRun: 'u1:t1',
+  };
+}
+
+const has = (selector: string) => `!!document.querySelector(${JSON.stringify(selector)})`;
+const h1 = (text: string) =>
+  `[...document.querySelectorAll('main h1')].some((h) => h.innerText.includes(${JSON.stringify(text)}))`;
+const says = (text: string) =>
+  `!!document.querySelector('main')?.innerText.includes(${JSON.stringify(text)})`;
+const both = (...all: string[]) => all.map((one) => `(${one})`).join(' && ');
+/**
+ * What tells that a page has rendered: its heading, or the part only that page has. An expression
+ * for the browser, by the entry's name in PAGES. Every entry needs one.
+ */
+function shows(name: string): string | undefined {
+  const tab = (label: string) =>
+    `document.querySelector("main nav.tabs a[aria-current='page']")?.innerText === ${JSON.stringify(label)}`;
+  const run = (part: string) => both(h1('speed'), part);
+  const guide = (doc: string) => has(`.help-nav a[aria-current='page'][href='#/help/${doc}']`);
+  const all: Record<string, string> = {
+    home: h1('Since you were away'),
+    memories: both(h1('toy'), has('main article.note')),
+    'memories-you': both(h1('About you'), has('main article.note')),
+    'memories-project': both(h1('toy'), has('main article.note')),
+    'memories-all': both(h1('All notes'), has('main article.note')),
+    'memories-note': has(`main #note-${ids.note}.kept`),
+    'memories-search': both(h1(`Notes about “${ids.query}”`), has('main article.note')),
+    history: both(h1('History'), tab('Changes'), has('main ul.changes > li')),
+    'history-recall': both(h1('History'), tab('Last recall'), has('main :is(.recalled, .empty)')),
+    'history-sessions': both(h1('History'), tab('Sessions'), has('main ul.episodes')),
+    research: both(h1('Research'), has('main a.run-card')),
+    inbox: h1('Inbox'),
+    'research-new': both(h1('New research'), has('main ol.steps')),
+    // A setup chat's page continues that chat in the Ask panel, at any width.
+    'research-setup': both(h1('New research'), has('aside.rail')),
+    run: run(has('main .overview')),
+    'run-board': run(has('main .board')),
+    'run-agents': run(has('main ul.finished')),
+    'run-agent': run(has('main aside.drawer')),
+    'run-experiments': run(has('main .table-wrap tbody tr')),
+    'run-experiment': run(has('main .table-wrap tr.discarded.kept')),
+    'run-items': run(says('The metric has not reported items or notes yet.')),
+    'run-playbook': run(both(has('main form.add-idea'), `!${has('main .board')}`)),
+    'run-report': run(has('main .split .markdown')),
+    sessions: both(h1('Sessions'), has('main ul.s-list')),
+    'session-new': both(h1('New session'), has('main section.new-session select option')),
+    session: both(h1('What does metric.js measure?'), has('main .s-item.s-assistant')),
+    team: h1('Team'),
+    'team-run': says('That shared run is gone.'),
+    settings: has('main section.settings h2'),
+    help: both(has('main .help article.paper h2'), guide('welcome')),
+    'help-guide': both(has('main .help article.paper table'), guide('commands')),
+    'help-anchor': both(has('main .help article.paper #projects-and-topics'), guide('memory')),
+  };
+  return all[name];
+}
+/** True once the page has not changed for a moment (its data is in), or after three seconds. */
+const QUIET = `new Promise((resolve) => {
+  const done = () => {
+    observer.disconnect();
+    clearTimeout(cap);
+    resolve(true);
+  };
+  let timer = setTimeout(done, 150);
+  const cap = setTimeout(done, 3000);
+  const observer = new MutationObserver(() => {
+    clearTimeout(timer);
+    timer = setTimeout(done, 150);
+  });
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+  });
+})`;
+const SETTLED = `document.fonts.status === 'loaded' &&
+  ![...document.querySelectorAll('main p.muted')].some((p) => p.innerText.trim() === 'Loading…')`;
+/** The next frame or two, so a changed scheme is on screen. */
+const PAINTED = `new Promise((resolve) => {
+  setTimeout(resolve, 100, true);
+  requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+})`;
+// `clientWidth`, not `innerWidth`: on a phone Chrome zooms a page that is too wide out to fit, and
+// `innerWidth` grows with it, so `scrollWidth <= innerWidth` holds there even when it scrolls.
+const MEASURED = `({
+  scrollWidth: document.documentElement.scrollWidth,
+  clientWidth: document.documentElement.clientWidth,
+  background: getComputedStyle(document.body).backgroundColor,
+})`;
+interface Measured {
+  scrollWidth: number;
+  clientWidth: number;
+  background: string;
+}
+/** Open an address afresh: a full load, with nothing kept from the page before. */
+async function open(hash: string) {
+  // The app remembers the Ask panel (open or closed, and its chat) in the browser. Forget it, so
+  // every visit starts as a first one: the panel open on a wide window, closed on a phone.
+  await chrome.evaluate(
+    '(() => { try { localStorage.clear(); sessionStorage.clear(); } catch {} })()',
+  );
+  // By way of an empty page: an address that differs only after `#` would not load again.
+  await chrome.goto('about:blank');
+  await chrome.goto(`${link.base}/${hash}`);
+}
+/** Wait for a page's heading or landmark, then for its data and fonts. */
+async function shown(name: string) {
+  await chrome.waitFor(shows(name)!);
+  await chrome.evaluate(QUIET);
+  await chrome.waitFor(SETTLED);
+}
+/**
+ * Whether the app follows the system's scheme: the open page's background differs between light
+ * and dark. False while the app has one dark look; the 0.27 tokens make it true.
+ */
+export async function themed(): Promise<boolean> {
+  const seen: string[] = [];
+  for (const scheme of SCHEMES) {
+    await chrome.setScheme(scheme);
+    seen.push((await chrome.evaluate<Measured>(MEASURED)).background);
+  }
+  return seen[0] !== seen[1];
+}
+/** One page at one size, in both schemes; returns what is wrong with it. */
+async function visit(entry: PageEntry, size: (typeof SIZES)[number], followsSystem: boolean) {
+  const problems: string[] = [];
+  const where = `${entry.name} at ${size.width}`;
+  const known = TODAY[entry.name] ?? {};
+  const [errorsBefore, consoleBefore] = [chrome.errors.length, chrome.console.length];
+  await open(pageHash(entry, ids));
+  await shown(entry.name);
+  const backgrounds: string[] = [];
+  for (const scheme of SCHEMES) {
+    await chrome.setScheme(scheme);
+    await chrome.evaluate(PAINTED);
+    const seen = await chrome.evaluate<Measured>(MEASURED);
+    backgrounds.push(seen.background);
+    const sideways = seen.scrollWidth > seen.clientWidth;
+    const knownSideways = known.sideways?.includes(size.width) ?? false;
+    if (sideways && !knownSideways)
+      problems.push(
+        `${where}, ${scheme}: scrolls sideways (${seen.scrollWidth} wide in ${seen.clientWidth})`,
+      );
+    if (!sideways && knownSideways)
+      problems.push(`${where}, ${scheme}: no longer scrolls sideways; delete its line in TODAY`);
+    if (SHOTS) {
+      // From the top: a page that scrolled to its own target would show the top bar out of place.
+      await chrome.evaluate(`scrollTo(0, 0), ${PAINTED}`);
+      await writeFile(
+        join(SHOTS, `${entry.name}-${scheme}-${size.width}.png`),
+        await chrome.screenshot(true),
+      );
+    }
+  }
+  // Uncaught errors and failed requests, and what the page itself logged as an error.
+  const errors = [
+    ...new Set([
+      ...chrome.errors.slice(errorsBefore),
+      ...chrome.console.slice(consoleBefore).filter((line) => /^(error|assert): /.test(line)),
+    ]),
+  ];
+  const unknown = errors.filter((line) => !known.error || !line.includes(known.error));
+  if (unknown.length) problems.push(`${where}: console errors: ${unknown.join(' | ')}`);
+  if (known.error && unknown.length === errors.length)
+    problems.push(`${where}: no longer logs ${known.error}; delete its line in TODAY`);
+  // Switches on with the 0.27 tokens: until then the app has one look, and `themed()` is false.
+  if (followsSystem && backgrounds[0] === backgrounds[1])
+    problems.push(`${where}: the same background (${backgrounds[0]}) in light and in dark`);
+  return problems;
+}
+
+beforeAll(async () => {
+  if (!ready) return;
+  dir = await tempDir('mypi-pages-');
+  env = testEnv(dir.path);
+  await mkdir(env.HOME, { recursive: true });
+  await mkdir(join(dir.path, 'run'), { recursive: true });
+  repo = await gitRepo(join(dir.path, 'toy'), {
+    'metric.js': "console.log(JSON.stringify({ score: require('./params.json').iterations }));\n",
+    'params.json': '{"iterations": 1000}\n',
+    '.mypi/research/speed.md': SPEC,
+  });
+  llm = await fakeOpenAI(reply);
+  await mypi(env, repo, 'setup');
+  await configureAgent(piDir(env), llm.url);
+  ids = await seed();
+  link = await uiLink(env, repo);
+  chrome = await openChrome({ ...SIZES[0]!, scheme: 'light' });
+  // Once: the link's ticket becomes a session cookie in this browser's profile.
+  await chrome.goto(link.url);
+  await shown('home');
+  expect(await chrome.evaluate<string>('location.href')).toBe(`${link.base}/`);
+  if (SHOTS) await mkdir(SHOTS, { recursive: true });
+}, 120_000);
+afterAll(async () => {
+  await chrome?.close();
+  await pi?.close();
+  if (env) await mypi(env, repo, 'daemon', 'stop').catch(() => {});
+  await llm?.close();
+  await dir?.cleanup();
+}, 60_000);
+
+describe.skipIf(!ready)('every page of the local app in a real browser', () => {
+  it('shows the Ask MyPi chat in its panel on a wide window', async () => {
+    await chrome.resize(SIZES[0]!);
+    await open('#/');
+    await shown('home');
+    const panel = await chrome.waitFor<string>(
+      `document.querySelector('aside.rail')?.innerText.includes(${JSON.stringify(ANSWERED)}) && document.querySelector('aside.rail').innerText`,
+    );
+    expect(panel).toContain(ASKED);
+  }, 60_000);
+
+  it('shows every page at 1280 and 390 wide, light and dark: heading, no error, no sideways scroll', async () => {
+    const missing = PAGES.filter((entry) => !shows(entry.name)).map((entry) => entry.name);
+    expect(missing, 'pages of PAGES with no line in shows()').toEqual([]);
+    const followsSystem = await themed();
+    const problems: string[] = [];
+    for (const size of SIZES) {
+      await chrome.resize(size);
+      for (const entry of PAGES) problems.push(...(await visit(entry, size, followsSystem)));
+    }
+    expect(problems).toEqual([]);
+  }, 180_000);
+
+  // Switches on with the 0.27 tokens: until the app has a light look, there is no choice to keep.
+  it('keeps a stored choice of theme over the system scheme after a reload', async ({ skip }) => {
+    await chrome.resize(SIZES[0]!);
+    await open('#/');
+    await shown('home');
+    skip(!(await themed()), 'One dark look today; the 0.27 tokens switch this on.');
+    const background = async () => (await chrome.evaluate<Measured>(MEASURED)).background;
+    await chrome.setScheme('dark');
+    const dark = await background();
+    await chrome.evaluate("localStorage.setItem('mypi.theme', 'dark'); window.stale = true;");
+    await chrome.setScheme('light');
+    await chrome.reload();
+    await chrome.waitFor(`!window.stale && ${shows('home')}`);
+    expect(await background()).toBe(dark);
+  }, 60_000);
+});
