@@ -118,6 +118,9 @@ test('the judge labels shown notes and candidates once; a second run reuses the 
   expect(again.calls).toBe(0);
   expect(again.precision).toBe(first.precision);
   expect(await readFile(cache, 'utf8')).toContain(`"note":${helpful}`);
+  // 0.27: the report and each saved verdict name the model that judged.
+  expect(first.model).toBe('fake/model');
+  expect(await readFile(cache, 'utf8')).toContain('"model":"fake/model"');
   // The judge's calls are counted under their own purpose.
   expect(memory.db.prepare("SELECT calls FROM budget WHERE purpose = 'eval'").get()).toEqual({
     calls: 1,
@@ -197,7 +200,7 @@ test('the recall log counts searches apart, so the cited share of unasked recall
       foundCited: 1,
     },
   ]);
-  // A fixed end leaves out what came later.
+  // A fixed end leaves out what came later (`memory eval --replay --until`).
   expect(loggedUse(memory, NOW - DAY, NOW + 1)).toEqual([
     { ...before[0], searches: 1, found: 3, foundCited: 2 },
   ]);

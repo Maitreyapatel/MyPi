@@ -211,8 +211,12 @@ interface Label {
   key: string;
   note: number;
   helpful: boolean;
+  /** The model that gave the verdict (0.27; older lines do not say). */
+  model?: string;
 }
 export interface JudgeReport {
+  /** The model asked in this run. Saved verdicts are reused whichever model gave them. */
+  model: string;
   /** Prompts with a verdict (cached or new). */
   judged: number;
   /** Model calls made in this run. */
@@ -300,7 +304,14 @@ export async function judge(
       const lines: string[] = [];
       for (const id of needed) {
         known.set(id, value.has(id));
-        lines.push(JSON.stringify({ key, note: id, helpful: value.has(id) } satisfies Label));
+        lines.push(
+          JSON.stringify({
+            key,
+            note: id,
+            helpful: value.has(id),
+            model: llm.label,
+          } satisfies Label),
+        );
       }
       labels.set(key, known);
       await appendFile(options.cache, `${lines.join('\n')}\n`, { mode: 0o600 });
@@ -313,6 +324,7 @@ export async function judge(
     for (const id of candidates) if (known.get(id)) helpfulMissed++;
   }
   return {
+    model: llm.label,
     judged: picked.size,
     calls,
     precision: shown ? helpfulShown / shown : 1,
