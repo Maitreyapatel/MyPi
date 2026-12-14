@@ -1,7 +1,14 @@
 // Today's data for the page: pure, with no host and no store. MyPi Cloud's dashboard can use it
 // too, to merge its own items with each computer's (`mergeNeeds`). Types only from @mypi/shared,
 // and the words by relative path, as in shell/model.ts.
-import type { HomeView, TodayAction, TodayFeed, TodayItem, TodayKind } from '@mypi/shared';
+import type {
+  GetStarted,
+  HomeView,
+  TodayAction,
+  TodayFeed,
+  TodayItem,
+  TodayKind,
+} from '@mypi/shared';
 import { sessionState } from '../../../../packages/shared/src/words.js';
 
 /** What the page calls each kind. */
@@ -56,6 +63,9 @@ export function projectsNeeding(feed: TodayFeed | null): {
     else if (item.project) names.add(item.project.name);
   return { scopes, names };
 }
+/** Whether to show Get started: some step is not done yet, and the person did not hide it. */
+export const startShown = (start: GetStarted | null | undefined): start is GetStarted =>
+  !!start && !start.dismissed && start.steps.some((step) => !step.done);
 /** "Since yesterday", or since the day of the last visit when that was longer ago. */
 export function sinceTitle(at: number, now = Date.now()): string {
   if (now - at <= 36 * 3_600_000) return 'Since yesterday';

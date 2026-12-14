@@ -2,7 +2,9 @@ import { expect, test } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Memory } from '@mypi/memory';
-import { getStarted } from '../../apps/mypi/src/daemon/home.js';
+import { TaskStore } from '@mypi/research';
+import { getStarted, todayFeed } from '../../apps/mypi/src/daemon/home.js';
+import { startShown } from '../../apps/web/src/today/feed.js';
 import { helpLink, slug } from '../../apps/web/src/util.js';
 import { tempDir } from '../helpers/tmp.js';
 
@@ -25,7 +27,7 @@ test('help links stay inside the app and anchors match GitHub headings', () => {
   expect(slug('Pi packages & settings')).toBe('pi-packages--settings');
 });
 
-test('Get started has the six steps, ticks them off from real data and can be hidden', async () => {
+test('Get started has the six steps, ticks them off from real data, can be hidden, and goes once a first run has finished', async () => {
   const dir = await tempDir('mypi-start-');
   try {
     const agent = join(dir.path, 'pi');
@@ -86,6 +88,29 @@ test('Get started has the six steps, ticks them off from real data and can be hi
     expect((await getStarted(d)).dismissed).toBe(false);
     memory.updateSettings({ getStarted: false } as never);
     expect((await getStarted(d)).dismissed).toBe(true);
+    // Today shows it while a step is left and it is not hidden.
+    expect(startShown(await getStarted(d))).toBe(false);
+    memory.updateSettings({ getStarted: true } as never);
+    expect(startShown(await getStarted(d))).toBe(true);
+    expect(startShown({ ...(await getStarted(d)), steps: [] })).toBe(false);
+    // Today's feed has it until a first run has finished; then never again.
+    expect((await todayFeed(d, 0)).start?.steps).toHaveLength(6);
+    const store = new TaskStore(memory.db);
+    store.create({
+      id: 't1',
+      name: 'speed',
+      project: null,
+      repo: dir.path,
+      specPath: 'speed.md',
+      specHash: 'h',
+      spec: {},
+      kind: 'optimize',
+      isolation: 'worktree',
+      direction: 'minimize',
+    });
+    expect((await todayFeed(d, 0)).start).not.toBeNull();
+    store.update('t1', { state: 'done', experiments: 2, ended: Date.now() });
+    expect((await todayFeed(d, 0)).start).toBeNull();
     memory.close();
   } finally {
     await dir.cleanup();

@@ -54,7 +54,7 @@ export interface ShellModel {
   /** Where every project is listed, when `projects` holds only some. */
   allProjects?: string;
   footer: ShellFooter;
-  /** What is going on: runs at work, a lost connection, learning that has no model. */
+  /** What is going on: runs and sessions at work, a lost connection, learning that has no model. */
   chips: {
     running?: number;
     reconnecting?: boolean;

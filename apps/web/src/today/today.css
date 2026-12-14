@@ -1,0 +1,297 @@
+/* Today: a box to start something, then what needs you, what is running and what happened since.
+   Its columns follow the room the page has (`@container page`), not the window. */
+.today {
+  display: grid;
+  gap: 1.75rem;
+  max-width: 58rem;
+}
+.today p {
+  margin: 0;
+}
+.today-head {
+  display: grid;
+  gap: 0.25rem;
+}
+.main .today-head h1 {
+  margin: 0.25rem 0 0;
+}
+.today-part {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+}
+.today-part > h2 {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  font-size: 1.15rem;
+}
+.today-part > h2 .count {
+  margin-left: 0;
+}
+/* A small label for a kind of thing (Question, Session, Improve…). */
+.today .tag {
+  justify-self: start;
+  padding: 0.05rem 0.5rem;
+  border-radius: 5px;
+  color: var(--ink-2);
+  background: var(--wash);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The start box */
+.today-start {
+  gap: 0.7rem;
+}
+.today-start > p {
+  color: var(--ink);
+  font-weight: 600;
+}
+.today-start-ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+/* The button goes under the field when the two do not fit side by side. */
+.today-start-ask input {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.today-start .row {
+  gap: 0.4rem;
+}
+.today-start .row a.button {
+  min-height: 2rem;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.85rem;
+}
+
+/* Needs you: a card each, with a line in the waiting colour down its left side. */
+.needs {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.need {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.75rem 1rem 0.8rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.need-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+  align-items: baseline;
+  color: var(--ink-dim);
+  font-size: 0.82rem;
+}
+.need-title {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.need-detail {
+  color: var(--ink-dim);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+.need .actions {
+  align-items: center;
+  margin-top: 0.3rem;
+}
+.need .actions a.button {
+  min-height: 1.85rem;
+  padding: 0.15rem 0.65rem;
+  font-size: 0.82rem;
+}
+/* Asked before it runs: the question on a line of its own, then the action and Cancel. */
+.need-ask > span {
+  flex-basis: 100%;
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
+/* Running now: a row each */
+.running {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.running-row {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) auto 6rem;
+  gap: 0.35rem 0.9rem;
+  align-items: center;
+  padding: 0.6rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+.running-row:hover {
+  background: var(--hover);
+}
+.running-main {
+  display: grid;
+  min-width: 0;
+}
+.running-main > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.running-main strong {
+  color: var(--ink);
+}
+@container page (max-width: 36rem) {
+  .running-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .running-row > .tag {
+    display: none;
+  }
+  .running-row > .progress {
+    grid-column: 1 / -1;
+  }
+  .running-row > span:empty {
+    display: none;
+  }
+}
+
+/* Since yesterday: the summary, the numbers, the runs that ended */
+.today-summary,
+.today-digest {
+  gap: 0.4rem;
+}
+.today-summary p:first-child {
+  color: var(--ink);
+  font-size: 1.02rem;
+}
+.today-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.today-tiles li {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.today-tiles strong {
+  color: var(--ink);
+  font-size: 1.4rem;
+  font-weight: 650;
+  line-height: 1.15;
+}
+.today-tiles span {
+  color: var(--ink-dim);
+  font-size: 0.84rem;
+}
+.run-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.8rem;
+}
+.run-card p {
+  margin: 0;
+}
+.metric-line .badge {
+  margin-left: 0.4rem;
+}
+.spark polyline {
+  fill: none;
+  stroke: var(--good);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.today-findings {
+  margin: 0;
+}
+
+/* Get started (also MyPi Cloud's) */
+.get-started-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.get-started h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.get-started ol {
+  list-style: none;
+  padding: 0;
+  margin: 0.4rem 0 0;
+}
+.get-started li {
+  display: flex;
+  gap: 0.7rem;
+  margin: 0.55rem 0;
+}
+.get-started .step-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: 0.8rem;
+}
+.get-started li.done .step-mark {
+  border-color: transparent;
+  color: var(--good);
+}
+.get-started .step-body {
+  display: grid;
+  flex: 1;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.get-started .step-body p {
+  margin: 0;
+}
+.get-started li.done {
+  color: var(--ink-dim);
+}
+.get-started li.done strong {
+  font-weight: normal;
+}
+.get-more {
+  margin: 0.8rem 0 0;
+}
+.get-more code {
+  white-space: nowrap;
+}
+
+/* What syncs: a card that asks, and the line at the end */
+.cloud-card p,
+.cloud-line p {
+  margin: 0;
+}
+.cloud-card code {
+  overflow-wrap: anywhere;
+}
+.cloud-line {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+.cloud-line ul.plain {
+  margin: 0;
+}

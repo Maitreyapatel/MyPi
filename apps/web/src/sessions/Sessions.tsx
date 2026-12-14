@@ -97,7 +97,7 @@ function AgentFilter({
     </div>
   );
 }
-/** Live sessions, kept up to date (used by Home too). */
+/** Live sessions, kept up to date. */
 export function useSessions() {
   const [list, setList] = useState<List | null>(null);
   const [error, setError] = useState('');

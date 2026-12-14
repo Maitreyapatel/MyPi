@@ -2,12 +2,16 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type {
   AgentView,
   DaemonEvent,
+  HomeView,
   QuestionView,
   ResearchSnapshot,
   TaskView,
+  TodayFeed,
 } from '@mypi/shared';
 import { api } from './api.js';
 import { host, remember } from './host.js';
+import { feedFromHome } from './today/feed.js';
+import { sessionState } from '../../../packages/shared/src/words.js';
 
 /** One app-wide store fed by a single EventSource (browsers allow few connections per host). */
 export interface State {
@@ -19,6 +23,8 @@ export interface State {
   inbox: QuestionView[];
   /** The Ask rail: open or closed, the chat it shows, and the chat to go back to after a handover. */
   rail: { open: boolean; chat: string | null; back: string | null };
+  /** Today's data: the page, and the count beside Today in the shell. Null until it loads. */
+  today: TodayFeed | null;
 }
 let state: State = {
   connected: false,
@@ -27,6 +33,7 @@ let state: State = {
   activity: {},
   inbox: [],
   rail: { open: false, chat: null, back: null },
+  today: null,
 };
 /** Read what this host's page remembered (the Ask rail), once the host is set. */
 export function initStore() {
@@ -114,6 +121,55 @@ export async function refreshSnapshot(id: string) {
     /* removed or offline */
   }
 }
+let today: { feed: TodayFeed | null; since: number } = { feed: null, since: 0 };
+/** Items acted on from Today: out of the list until the computer's own list leaves them out. */
+const acted = new Set<string>();
+const showToday = () => {
+  const feed = today.feed;
+  set({ today: feed && { ...feed, needs: feed.needs.filter((item) => !acted.has(item.id)) } });
+};
+/**
+ * Read Today again. `lastVisit` (the page sets it) is kept for the reads after. A computer
+ * without the `today` route (before 0.28) answers `home` instead. Throws when it cannot.
+ */
+export async function loadToday(lastVisit?: number) {
+  if (lastVisit !== undefined) today = { ...today, since: lastVisit };
+  const since = today.since ? { since: today.since } : {};
+  const feed = host().can('today')
+    ? await api<TodayFeed>('today', since)
+    : feedFromHome(await api<HomeView>('home', since));
+  // Done is done once the computer's list leaves the item out.
+  for (const id of acted) if (!feed.needs.some((item) => item.id === id)) acted.delete(id);
+  today = { ...today, feed };
+  showToday();
+}
+export const refreshToday = () => loadToday().catch(() => {});
+/** Take an item off Today at once while its action runs; `back` puts it back (it failed). */
+export function actOnToday(id: string, back = false) {
+  if (back) acted.delete(id);
+  else acted.add(id);
+  showToday();
+}
+/** The word each live session last had: Today is read again when one changes. */
+const sessionWords = new Map<string, string>();
+/** Whether an event changes what Today shows. */
+function touchesToday(event: DaemonEvent): boolean {
+  const type = event.type;
+  if (type === 'sessions.changed') {
+    const id = String(event.session);
+    const word = sessionState({ state: String(event.state) }).label;
+    const before = sessionWords.get(id);
+    sessionWords.set(id, word);
+    return before !== word;
+  }
+  if (type === 'sessions.ended') sessionWords.delete(String(event.session));
+  return (
+    /^research\.(done|kept|failed|state|removed|experiment|question)/.test(type) ||
+    /^(sessions|team)\./.test(type) ||
+    type === 'mypi.summary' ||
+    type === 'memory.changed'
+  );
+}
 /** Load a run's snapshot and keep it fresh while mounted. */
 export function useSnapshot(id: string): ResearchSnapshot | undefined {
   useEffect(() => {
@@ -128,6 +184,7 @@ function handle(event: DaemonEvent) {
   if (typeof event.seq === 'number') lastSeq = Math.max(lastSeq, event.seq);
   for (const listener of eventListeners) listener(event);
   const task = typeof event.task === 'string' ? event.task : undefined;
+  if (event.type === 'reset' || touchesToday(event)) debounce('today', 800, refreshToday);
   if (event.type === 'reset') {
     void refreshTasks();
     void refreshInbox();
@@ -153,6 +210,7 @@ export function connect() {
     if (connected) {
       void refreshTasks();
       void refreshInbox();
+      void refreshToday();
     }
   });
 }

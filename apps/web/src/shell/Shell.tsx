@@ -27,7 +27,7 @@ function Count({ n, needs }: { n: number | undefined; needs?: boolean }) {
       {n}
     </span>
   ) : (
-    <span className="shell-note" title="Runs at work">
+    <span className="shell-note" title="Runs and sessions at work">
       {n} running
     </span>
   );

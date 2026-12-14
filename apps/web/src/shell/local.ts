@@ -1,12 +1,13 @@
 // The shell's model for this app: the local page (`mypi ui`), and a computer's page in MyPi Cloud.
-// From the store (runs, questions, the connection, Ask MyPi), the status (learning with no model),
-// the memory map's projects, the page open now, and the frame the page around it passes in.
+// From the store (runs, Today, the connection, Ask MyPi), the status (learning with no model), the
+// memory map's projects, the page open now, and the frame the page around it passes in.
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { MemoryMap, MemoryStatus, PageTarget, ScopeView } from '@mypi/shared';
 import { runState, type StateWord } from '../../../../packages/shared/src/words.js';
 import { api } from '../api.js';
 import { href } from '../routes.js';
 import { onEvent, toggleRail, useStore, type State } from '../store.js';
+import { projectsNeeding, sessionsAtWork } from '../today/feed.js';
 import type { ShellCurrent, ShellFrame, ShellLink, ShellModel, ShellProject } from './model.js';
 
 let frame: ShellFrame = {};
@@ -55,7 +56,7 @@ export function currentOf(route: PageTarget): ShellCurrent {
   }
 }
 export interface LocalParts {
-  state: Pick<State, 'tasks' | 'inbox' | 'connected' | 'rail'>;
+  state: Pick<State, 'tasks' | 'inbox' | 'connected' | 'rail' | 'today'>;
   status: MemoryStatus | null;
   /** The memory map's projects, most recent first; null until it has loaded. */
   projects: Pick<ScopeView, 'scope' | 'name'>[] | null;
@@ -65,15 +66,18 @@ export interface LocalParts {
 /** The shell's model from what this app knows. Pure: the store's parts come in as they are. */
 export function localModel({ state, status, projects, route, frame }: LocalParts): ShellModel {
   const current = currentOf(route);
-  // A project's dot: a run that waits for the person wins over one at work.
+  // A project's dot: something on Today that needs the person there, or a run that waits for
+  // them, wins over a run at work.
   const work = new Map<string, StateWord>();
   for (const task of state.tasks) {
     const word = runState(task).label;
     if (!task.project || (word !== 'running' && word !== 'needs you')) continue;
     if (work.get(task.project) !== 'needs you') work.set(task.project, word);
   }
+  const needing = projectsNeeding(state.today);
   const all = (projects ?? []).map((p): ShellProject => {
-    const state = work.get(p.scope);
+    const state: StateWord | undefined =
+      needing.scopes.has(p.scope) || needing.names.has(p.name) ? 'needs you' : work.get(p.scope);
     return {
       name: p.name,
       href: href({ page: 'project', scope: p.scope }),
@@ -84,7 +88,10 @@ export function localModel({ state, status, projects, route, frame }: LocalParts
   const room = Math.max(0, MOST - all.filter(kept).length);
   const recent = new Set(all.filter((p) => !kept(p)).slice(0, room));
   const shown = all.filter((p) => kept(p) || recent.has(p));
-  const running = state.tasks.filter((t) => runState({ state: t.state }).label === 'running');
+  // Runs at work, and the live sessions at work or waiting (from Today).
+  const running =
+    state.tasks.filter((t) => runState({ state: t.state }).label === 'running').length +
+    sessionsAtWork(state.today);
   const page = route.page;
   const link = (label: string, at: string, on: boolean): ShellLink => ({
     label,
@@ -94,7 +101,8 @@ export function localModel({ state, status, projects, route, frame }: LocalParts
   return {
     brand: frame.brand ?? { href: '#/' },
     places: {
-      today: { href: '#/', needs: state.inbox.length },
+      // What Today lists; the open questions until it has loaded.
+      today: { href: '#/', needs: state.today ? state.today.needs.length : state.inbox.length },
       work: { runs: '#/research', sessions: '#/sessions' },
       knowledge: { href: '#/memories' },
       ...(frame.places ? { more: frame.places } : {}),
@@ -111,7 +119,7 @@ export function localModel({ state, status, projects, route, frame }: LocalParts
       ...(frame.footer?.account ? { account: frame.footer.account } : {}),
     },
     chips: {
-      ...(running.length ? { running: running.length } : {}),
+      ...(running ? { running } : {}),
       ...(!state.connected ? { reconnecting: true } : {}),
       ...(status?.extraction.enabled && !status.extraction.model
         ? { noModel: { href: '#/settings' } }
@@ -151,10 +159,11 @@ export function useLocalModel(route: PageTarget, status: MemoryStatus | null): S
   const inbox = useStore((s) => s.inbox);
   const connected = useStore((s) => s.connected);
   const rail = useStore((s) => s.rail);
+  const today = useStore((s) => s.today);
   const projects = useProjects();
   const frame = useFrame();
   return localModel({
-    state: { tasks, inbox, connected, rail },
+    state: { tasks, inbox, connected, rail, today },
     status,
     projects,
     route,

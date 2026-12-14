@@ -1,7 +1,15 @@
 // The shell's model on this computer (apps/web/src/shell/local.ts), from a store made up here: the
 // projects and their dots, the counts, the chips, the open page, and what a frame adds.
 import { expect, test } from 'vitest';
-import type { MemoryStatus, PageTarget, QuestionView, TaskView } from '@mypi/shared';
+import type {
+  MemoryStatus,
+  PageTarget,
+  QuestionView,
+  TaskView,
+  TodayFeed,
+  TodayItem,
+  TodayRunning,
+} from '@mypi/shared';
 import { localModel, type LocalParts } from '../../apps/web/src/shell/local.js';
 
 const task = (id: string, project: string | null, state: string, openQuestions = 0) =>
@@ -24,6 +32,8 @@ function parts(change: Partial<LocalParts> = {}): LocalParts {
       inbox: [{}, {}] as QuestionView[],
       connected: true,
       rail: { open: false, chat: null, back: null },
+      // Until Today has loaded, the open questions are what waits.
+      today: null,
     },
     status: learning('openai/gpt-5-mini'),
     projects: projects('api', 'web', 'docs', 'site'),
@@ -86,6 +96,50 @@ test('counts and chips: questions waiting, runs at work, the connection, learnin
   expect(worse.places.today.needs).toBe(0);
   expect(worse.chips).toEqual({ reconnecting: true, noModel: { href: '#/settings' } });
   expect(worse.asking).toBe(true);
+});
+
+test("once Today has loaded, its list is what waits; its sessions count as at work, and its items' projects need you", () => {
+  const need = (id: string, project?: TodayItem['project']): TodayItem => ({
+    id,
+    kind: 'held',
+    title: id,
+    at: 1,
+    href: '#/',
+    actions: [],
+    ...(project ? { project } : {}),
+  });
+  const session = (id: string, state: string, waiting?: TodayRunning['waiting']): TodayRunning => ({
+    id,
+    kind: 'session',
+    title: id,
+    state,
+    at: 1,
+    href: '#/',
+    ...(waiting ? { waiting } : {}),
+  });
+  const today = {
+    needs: [
+      need('held:n_1', { name: 'docs', scope: 'git:docs' }),
+      // A session's project comes by name only.
+      need('approval:s1', { name: 'site' }),
+      need('review:all'),
+    ],
+    running: [
+      session('session:s1', 'waiting', { kind: 'approval', title: 'Allow bash: ls?' }),
+      session('session:s2', 'thinking'),
+      session('session:s3', 'idle'),
+    ],
+  } as TodayFeed;
+  const model = localModel(parts({ state: { ...parts().state, today } }));
+  expect(model.places.today.needs).toBe(3);
+  // Four runs at work, and two sessions: one at work, one waiting (an idle one has done its turn).
+  expect(model.chips).toEqual({ running: 6 });
+  expect(model.projects).toEqual([
+    { name: 'api', href: '#/memories/git%3Aapi', state: 'running' },
+    { name: 'web', href: '#/memories/git%3Aweb', state: 'needs you' },
+    { name: 'docs', href: '#/memories/git%3Adocs', state: 'needs you' },
+    { name: 'site', href: '#/memories/git%3Asite', state: 'needs you' },
+  ]);
 });
 
 test('the places, and the foot with Team, Settings and Help, each open on its own page', () => {

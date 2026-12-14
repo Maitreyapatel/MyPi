@@ -3,9 +3,9 @@ import { createRoot } from 'react-dom/client';
 import type { MemoryStatus, PageTarget } from '@mypi/shared';
 import { api } from './api.js';
 import { host, setHost, type WebHost } from './host.js';
-import { HomePage } from './Home.js';
 import { HelpPage } from './Help.js';
 import { SettingsPage } from './Settings.js';
+import { TodayPage } from './today/Today.js';
 import { ResearchHome } from './research/List.js';
 import { Workspace } from './research/Workspace.js';
 import { InboxPage } from './research/Inbox.js';
@@ -28,7 +28,7 @@ import './theme/tokens.css';
 import './theme/base.css';
 import './theme/components.css';
 import './shell/shell.css';
-import './home.css';
+import './today/today.css';
 import './memories/memories.css';
 import './research/research.css';
 import './team/team.css';
@@ -53,7 +53,7 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
   if (docs && route.page === 'help') return <Elsewhere what="Guides" href={docs} />;
   switch (route.page) {
     case 'home':
-      return <HomePage />;
+      return <TodayPage />;
     case 'memories':
     case 'project':
     case 'all':
