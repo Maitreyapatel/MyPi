@@ -426,6 +426,15 @@ tr.kept td {
   margin: 0;
 }
 
+/* The kit (#/kit): room above each part and between its rows. */
+.kit > h2 {
+  margin: 2rem 0 0.6rem;
+  font-size: 1.1rem;
+}
+.kit > :is(.row, .cards, .paper, .progress) {
+  margin: 0 0 0.75rem;
+}
+
 /* Help: a numbered table of contents and the guide beside it. */
 .help {
   display: grid;

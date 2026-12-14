@@ -24,10 +24,12 @@ test('every page has one address that leads back to it', () => {
     { page: 'team-run', uid: 'u1:t1' },
     { page: 'settings' },
     { page: 'help', doc: 'memory', anchor: 'projects-and-topics' },
+    { page: 'kit' },
   ];
   for (const page of pages) expect(parse(href(page))).toEqual(page);
   expect(href({ page: 'project', scope: 'profile' })).toBe('#/memories/you');
   expect(href({ page: 'note', id: 40 })).toBe('#/memories/note/40');
+  expect(href({ page: 'kit' })).toBe('#/kit');
 });
 
 test('deep addresses parse; unknown ones go home', () => {
@@ -44,6 +46,9 @@ test('deep addresses parse; unknown ones go home', () => {
   expect(section({ page: 'note', id: 1 })).toBe('memories');
   expect(section({ page: 'setup', chat: 'c' })).toBe('research');
   expect(section({ page: 'team-run', uid: 'u' })).toBe('team');
+  // The kit belongs to no section of the top bar: no menu leads to it.
+  expect(parse('#/kit')).toEqual({ page: 'kit' });
+  expect(section({ page: 'kit' })).toBe('kit');
 });
 
 test('PAGES lists every kind of page, and each entry is the address of the page it names', () => {
@@ -100,6 +105,7 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
     sessions: true,
     'new-session': true,
     session: true,
+    kit: true,
   };
   expect([...new Set(PAGES.map((e) => e.page))].sort()).toEqual(Object.keys(kinds).sort());
 });

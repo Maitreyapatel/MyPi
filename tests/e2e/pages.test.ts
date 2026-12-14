@@ -237,6 +237,12 @@ function shows(name: string): string | undefined {
     help: both(has('main .help article.paper h2'), guide('welcome')),
     'help-guide': both(has('main .help article.paper table'), guide('commands')),
     'help-anchor': both(has('main .help article.paper #projects-and-topics'), guide('memory')),
+    // Its three charts are drawn, and the theme choice is there to try.
+    kit: both(
+      h1('Kit'),
+      `document.querySelectorAll('main .kit figure.viz svg').length === 3`,
+      has("main .kit [role='radiogroup'][aria-label='Theme']"),
+    ),
   };
   return all[name];
 }

@@ -28,7 +28,7 @@ export function parse(hash: string): PageTarget {
   if (a === 'sessions' && b) return { page: 'session', id: b };
   if (a === 'sessions') return { page: 'sessions' };
   if (a === 'help') return { page: 'help', ...(b ? { doc: b } : {}), ...(c ? { anchor: c } : {}) };
-  if (a === 'research' || a === 'team' || a === 'settings') return { page: a };
+  if (a === 'research' || a === 'team' || a === 'settings' || a === 'kit') return { page: a };
   return { page: 'home' };
 }
 /** The address of a page. */
@@ -128,6 +128,8 @@ export const PAGES: readonly PageEntry[] = [
   { name: 'help', page: 'help', hash: '#/help' },
   { name: 'help-guide', page: 'help', hash: '#/help/commands' },
   { name: 'help-anchor', page: 'help', hash: '#/help/memory/projects-and-topics' },
+  // The app's own pieces on one page. No menu leads here.
+  { name: 'kit', page: 'kit', hash: '#/kit' },
 ];
 /** An entry's address, with the data's own ids filled in. */
 export function pageHash(entry: PageEntry, ids: PageIds): string {
