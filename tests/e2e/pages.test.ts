@@ -1,7 +1,8 @@
 // Every page of the local app (`mypi ui`) in a real browser, against a real background service in
 // a scratch HOME: each entry of PAGES at 1280 and at 390 pixels wide, with the system scheme light
-// and dark. Each must show its heading, log no error, and not scroll sideways.
+// and dark. Each must show its heading, log no error, not scroll sideways, and follow the scheme.
 // A page loads once per width and the scheme changes on the open page, as it does at sunset.
+// A theme chosen in Settings must win over the system's scheme, at once and after a reload.
 // MYPI_UI_SHOTS=DIR also saves every visit, the whole page, as DIR/<page>-<scheme>-<width>.png.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
@@ -295,20 +296,8 @@ async function shown(name: string) {
   await chrome.evaluate(QUIET);
   await chrome.waitFor(SETTLED);
 }
-/**
- * Whether the app follows the system's scheme: the open page's background differs between light
- * and dark. False while the app has one dark look; the 0.27 tokens make it true.
- */
-export async function themed(): Promise<boolean> {
-  const seen: string[] = [];
-  for (const scheme of SCHEMES) {
-    await chrome.setScheme(scheme);
-    seen.push((await chrome.evaluate<Measured>(MEASURED)).background);
-  }
-  return seen[0] !== seen[1];
-}
 /** One page at one size, in both schemes; returns what is wrong with it. */
-async function visit(entry: PageEntry, size: (typeof SIZES)[number], followsSystem: boolean) {
+async function visit(entry: PageEntry, size: (typeof SIZES)[number]) {
   const problems: string[] = [];
   const where = `${entry.name} at ${size.width}`;
   const known = TODAY[entry.name] ?? {};
@@ -349,8 +338,8 @@ async function visit(entry: PageEntry, size: (typeof SIZES)[number], followsSyst
   if (unknown.length) problems.push(`${where}: console errors: ${unknown.join(' | ')}`);
   if (known.error && unknown.length === errors.length)
     problems.push(`${where}: no longer logs ${known.error}; delete its line in TODAY`);
-  // Switches on with the 0.27 tokens: until then the app has one look, and `themed()` is false.
-  if (followsSystem && backgrounds[0] === backgrounds[1])
+  // The page follows the system's scheme: its background differs between light and dark.
+  if (backgrounds[0] === backgrounds[1])
     problems.push(`${where}: the same background (${backgrounds[0]}) in light and in dark`);
   return problems;
 }
@@ -397,31 +386,76 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(panel).toContain(ASKED);
   }, 60_000);
 
-  it('shows every page at 1280 and 390 wide, light and dark: heading, no error, no sideways scroll', async () => {
+  it('shows every page at 1280 and 390 wide, light and dark: heading, no error, no sideways scroll, its own background in each scheme', async () => {
     const missing = PAGES.filter((entry) => !shows(entry.name)).map((entry) => entry.name);
     expect(missing, 'pages of PAGES with no line in shows()').toEqual([]);
-    const followsSystem = await themed();
     const problems: string[] = [];
     for (const size of SIZES) {
       await chrome.resize(size);
-      for (const entry of PAGES) problems.push(...(await visit(entry, size, followsSystem)));
+      for (const entry of PAGES) problems.push(...(await visit(entry, size)));
     }
     expect(problems).toEqual([]);
   }, 180_000);
 
-  // Switches on with the 0.27 tokens: until the app has a light look, there is no choice to keep.
-  it('keeps a stored choice of theme over the system scheme after a reload', async ({ skip }) => {
+  const background = async () => (await chrome.evaluate<Measured>(MEASURED)).background;
+  /** The page's background in each scheme, with no theme chosen. */
+  async function bySystem() {
+    const seen = {} as Record<Scheme, string>;
+    for (const scheme of SCHEMES) {
+      await chrome.setScheme(scheme);
+      seen[scheme] = await background();
+    }
+    expect(seen.light).not.toBe(seen.dark);
+    return seen;
+  }
+  it('keeps a stored choice of theme over the system scheme after a reload', async () => {
     await chrome.resize(SIZES[0]!);
     await open('#/');
     await shown('home');
-    skip(!(await themed()), 'One dark look today; the 0.27 tokens switch this on.');
-    const background = async () => (await chrome.evaluate<Measured>(MEASURED)).background;
-    await chrome.setScheme('dark');
-    const dark = await background();
-    await chrome.evaluate("localStorage.setItem('mypi.theme', 'dark'); window.stale = true;");
+    const system = await bySystem();
+    // Each choice against the other scheme: a stored "dark" under a light system, and the reverse.
+    for (const [choice, scheme] of [
+      ['dark', 'light'],
+      ['light', 'dark'],
+    ] as const) {
+      await chrome.evaluate(
+        `localStorage.setItem('mypi.theme', ${JSON.stringify(choice)}); window.stale = true;`,
+      );
+      await chrome.setScheme(scheme);
+      await chrome.reload();
+      await chrome.waitFor(`!window.stale && ${shows('home')}`);
+      expect(await background(), `${choice} chosen, the system is ${scheme}`).toBe(system[choice]);
+    }
+  }, 60_000);
+
+  it('changes the theme from Settings at once, and Auto follows the system again', async () => {
+    await chrome.resize(SIZES[0]!);
+    await open('#/settings');
+    await shown('settings');
+    const system = await bySystem();
     await chrome.setScheme('light');
-    await chrome.reload();
-    await chrome.waitFor(`!window.stale && ${shows('home')}`);
-    expect(await background()).toBe(dark);
+    const choice = (label: string) =>
+      `[...document.querySelectorAll("main [role='radiogroup'][aria-label='Theme'] [role='radio']")].find((b) => b.innerText === ${JSON.stringify(label)})`;
+    const state = () =>
+      chrome.evaluate<{ stored: string | null; checked: string[]; bars: string[] }>(`({
+        stored: localStorage.getItem('mypi.theme'),
+        checked: [...document.querySelectorAll("main [aria-label='Theme'] [aria-checked='true']")].map((b) => b.innerText),
+        bars: [...document.querySelectorAll("meta[name='theme-color']")].map((m) => m.content),
+      })`);
+    const auto = await state();
+    expect(auto).toMatchObject({ stored: null, checked: ['Auto'] });
+    await chrome.evaluate(`${choice('Dark')}.click()`);
+    await chrome.evaluate(PAINTED);
+    expect(await background()).toBe(system.dark);
+    // The browser's own bars take the page's colour, whichever scheme the system has.
+    expect(await state()).toEqual({
+      stored: 'dark',
+      checked: ['Dark'],
+      bars: [system.dark, system.dark],
+    });
+    await chrome.evaluate(`${choice('Auto')}.click()`);
+    await chrome.evaluate(PAINTED);
+    expect(await background()).toBe(system.light);
+    expect(await state()).toEqual(auto);
   }, 60_000);
 });
