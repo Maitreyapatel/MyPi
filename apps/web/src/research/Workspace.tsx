@@ -3,6 +3,7 @@ import type { Autonomy, ChatView, ResearchSnapshot, TaskView } from '@mypi/share
 import { api } from '../api.js';
 import { openChat, refreshSnapshot, useSnapshot, useStore } from '../store.js';
 import { ago, fmt, pct } from '../util.js';
+import { runState, WordBadge } from '../words.js';
 import { AgentsTab } from './Agents.js';
 import { ItemsTab } from './Items.js';
 import { ExperimentsTab } from './Experiments.js';
@@ -163,7 +164,8 @@ function Focus({ snap }: { snap: ResearchSnapshot }) {
     <section className="focus" aria-label="Where it is">
       <div className="row spread">
         <h2>
-          {task.focus?.headline ?? (live(task) ? 'Starting…' : (task.stopReason ?? task.state))}
+          {task.focus?.headline ??
+            (live(task) ? 'Starting…' : (task.stopReason ?? runState(task).label))}
         </h2>
         {task.focus && (
           <span className="muted small">
@@ -282,7 +284,7 @@ export function Workspace(props: {
             <a href="#/research">Research</a> / {task.repo.split('/').pop()} · {task.kind}
           </p>
           <h1>
-            {task.name} <span className={`badge state ${task.state}`}>{task.state}</span>
+            {task.name} <WordBadge word={runState(task)} />
           </h1>
           {task.goal && <p className="goal">{task.goal}</p>}
           <p className="muted small">

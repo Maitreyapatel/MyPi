@@ -140,15 +140,21 @@ input:is([type='checkbox'], [type='radio']) {
   font: 600 0.72rem / 1.4 var(--font-mono);
   white-space: nowrap;
 }
-.badge:is(.decision, .done, .confirmed, .pinned) {
+.badge:is(.decision, .done, .confirmed, .pinned, .good) {
   color: var(--good);
 }
 .badge:is(.lesson, .warn, .running, .baseline, .preparing, .created, .finishing, .paused),
 .badge:is(.not-confirmed, .incomplete) {
   color: var(--warn);
 }
-.badge:is(.failed, .worse) {
+.badge:is(.failed, .worse, .bad) {
   color: var(--bad);
+}
+/* "needs you": the warn colour as a fill, so it stands apart from "running". */
+.badge.needs {
+  border-color: var(--warn);
+  color: var(--accent-ink);
+  background: var(--warn);
 }
 .badge:is(.preference, .convention, .team, .via) {
   color: var(--link);

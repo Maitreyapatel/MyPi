@@ -403,6 +403,45 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(problems).toEqual([]);
   }, 180_000);
 
+  it('says a run state and an attempt result in the words people read', async () => {
+    await chrome.resize(SIZES[0]!);
+    const texts = (selector: string) =>
+      chrome.evaluate<string[]>(
+        `[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.innerText.trim())`,
+      );
+    const entry = (name: string) => PAGES.find((e) => e.name === name)!;
+    await open(pageHash(entry('run-experiments'), ids));
+    await shown('run-experiments');
+    // Newest first. The second attempt raised a score that should fall; the first was kept.
+    // Stored, they are still `discarded` and `kept`: the rows' classes say so.
+    const results = 'main .table-wrap tbody td:nth-child(3)';
+    expect(await texts(results)).toEqual(['worse', 'kept']);
+    expect(await texts('main .table-wrap tbody tr.discarded td:nth-child(3)')).toEqual(['worse']);
+    expect(await texts('main .ws-head h1 .badge')).toEqual(['done']);
+    // The filters are the four results; a state shows only while an attempt is in it.
+    const filters = 'main .filters button';
+    expect(await texts(filters)).toEqual(['all', 'kept', 'no real gain', 'worse', 'broke']);
+    const choose = (label: string) =>
+      chrome.evaluate(
+        `[...document.querySelectorAll(${JSON.stringify(filters)})].find((b) => b.innerText === ${JSON.stringify(label)}).click()`,
+      );
+    await choose('worse');
+    await chrome.waitFor(`document.querySelectorAll('main .table-wrap tbody tr').length === 1`);
+    expect(await texts(results)).toEqual(['worse']);
+    await choose('broke');
+    await chrome.waitFor(says('No experiments here yet.'));
+    // The agent that made each attempt ended with its attempt's result.
+    await open(pageHash(entry('run-agents'), ids));
+    await shown('run-agents');
+    expect((await texts('main ul.finished .badge')).sort()).toEqual(['kept', 'worse']);
+    // The run's card says its state the same way on Research and on Home.
+    for (const name of ['research', 'home']) {
+      await open(pageHash(entry(name), ids));
+      await shown(name);
+      expect(await texts('main a.run-card .row.spread > .badge'), name).toEqual(['done']);
+    }
+  }, 60_000);
+
   const background = async () => (await chrome.evaluate<Measured>(MEASURED)).background;
   /** The page's background in each scheme, with no theme chosen. */
   async function bySystem() {

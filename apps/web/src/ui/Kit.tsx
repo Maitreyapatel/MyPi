@@ -8,9 +8,17 @@ import { CopyButton, CopyLine } from './Copy.js';
 import { Logo } from './Logo.js';
 import { ThemeChoice } from './ThemeChoice.js';
 import { toast } from './Toast.js';
+import { attemptResult, RESULT_WORDS, runState, WordBadge } from '../words.js';
 
 const MODES = ['Ask', 'Auto', 'Full auto'];
 const TABS = ['Overview', 'Agents', 'Report'];
+/** Attempts of a run where lower is better, one for each result. */
+const ATTEMPTS = [
+  { n: 4, status: 'timeout', metric: null, delta: null, hypothesis: 'Parse the rows in parallel' },
+  { n: 3, status: 'kept', metric: 500, delta: -320, hypothesis: 'Read the file once' },
+  { n: 2, status: 'discarded', metric: 905, delta: 85, hypothesis: 'Cache the parsed rows' },
+  { n: 1, status: 'discarded', metric: 818, delta: -2, hypothesis: 'Skip the empty lines' },
+].map((attempt) => ({ ...attempt, word: attemptResult(attempt, 'minimize') }));
 const DIFF = ['@@ -1 +1 @@', '-{"iterations": 1000}', '+{"iterations": 500}'];
 /** Bars: one value per label, in the labels' order. */
 const each = (values: number[]): [number, number][] => values.map((v, i) => [i, v]);
@@ -72,6 +80,7 @@ export function KitPage() {
   const [mode, setMode] = useState('Ask');
   const [tab, setTab] = useState('Overview');
   const [pressed, setPressed] = useState(true);
+  const [filter, setFilter] = useState('all');
   return (
     <section className="kit">
       <div className="page-head">
@@ -158,6 +167,22 @@ export function KitPage() {
         <span className="badge verdict confirmed">confirmed</span>
         <span className="badge verdict not-confirmed">not confirmed</span>
         <span className="badge verdict worse">worse</span>
+      </p>
+      <p className="row">
+        <span className="muted small">A run or a session:</span>
+        <WordBadge word={runState({ state: 'running' })} />
+        <WordBadge word={runState({ state: 'running', openQuestions: 1 })} />
+        <WordBadge word={runState({ state: 'done' })} />
+        <WordBadge word={runState({ state: 'stopped', stopReason: 'stopped by you' })} />
+        <WordBadge word={runState({ state: 'failed', error: 'The metric printed no number.' })} />
+        <span className="muted small">(the last one failed)</span>
+      </p>
+      <p className="row">
+        <span className="muted small">An attempt:</span>
+        {RESULT_WORDS.map((label) => {
+          const attempt = ATTEMPTS.find((a) => a.word.label === label);
+          return attempt && <WordBadge key={label} word={attempt.word} />;
+        })}
       </p>
       <p className="row">
         <span className="chip">2 queued</span>
@@ -283,9 +308,12 @@ export function KitPage() {
 
       <h2>A table</h2>
       <div className="row filters">
-        <button aria-pressed={true}>all</button>
-        <button aria-pressed={false}>kept</button>
-        <span className="muted small">3 total</span>
+        {['all', ...RESULT_WORDS].map((f) => (
+          <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+            {f}
+          </button>
+        ))}
+        <span className="muted small">{ATTEMPTS.length} total</span>
       </div>
       <div className="table-wrap">
         <table>
@@ -294,31 +322,25 @@ export function KitPage() {
               <th>#</th>
               <th>Result</th>
               <th>score</th>
+              <th>Change</th>
               <th>Hypothesis</th>
             </tr>
           </thead>
           <tbody>
-            <tr className="kept">
-              <td>3</td>
-              <td>kept</td>
-              <td>500</td>
-              <td>
-                Read the file once, not once per row
-                <div className="muted small">A kept row is marked.</div>
-              </td>
-            </tr>
-            <tr>
-              <td>2</td>
-              <td>not kept</td>
-              <td>905</td>
-              <td>Cache the parsed rows</td>
-            </tr>
-            <tr>
-              <td>1</td>
-              <td>kept</td>
-              <td>820</td>
-              <td>Skip the empty lines</td>
-            </tr>
+            {ATTEMPTS.filter((a) => filter === 'all' || a.word.label === filter).map((a) => (
+              <tr key={a.n} className={a.status}>
+                <td>{a.n}</td>
+                <td>
+                  <WordBadge word={a.word} />
+                </td>
+                <td>{a.metric ?? '—'}</td>
+                <td>{a.delta === null ? '' : `${a.delta > 0 ? '+' : ''}${a.delta}`}</td>
+                <td>
+                  {a.hypothesis}
+                  {a.status === 'kept' && <div className="muted small">A kept row is marked.</div>}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>

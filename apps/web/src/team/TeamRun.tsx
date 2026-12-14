@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { Markdown } from '../markdown.js';
 import { onEvent } from '../store.js';
 import { ago, fmt } from '../util.js';
+import { runState } from '../words.js';
 
 interface Run {
   uid: string;
@@ -72,7 +73,7 @@ export function TeamRun({ uid }: { uid: string }) {
       </a>
       <h1>{run.name}</h1>
       <p className="muted small">
-        {run.by === 'You' || run.mine ? 'Your run' : `${run.by}'s run`} · {run.state}
+        {run.by === 'You' || run.mine ? 'Your run' : `${run.by}'s run`} · {runState(run).label}
         {run.finished ? ` · ${ago(run.finished)}` : ''}
         {run.branch ? ` · branch ${run.branch}` : ''}
       </p>

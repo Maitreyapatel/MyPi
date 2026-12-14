@@ -3,6 +3,7 @@ import type { AgentView, ResearchSnapshot, TranscriptEntry } from '@mypi/shared'
 import { api } from '../api.js';
 import { useStore } from '../store.js';
 import { ago } from '../util.js';
+import { attemptResult, runState, WordBadge, type Word } from '../words.js';
 import { act } from './Workspace.js';
 
 const label = (a: AgentView) =>
@@ -11,7 +12,7 @@ const label = (a: AgentView) =>
     : a.role === 'experiment'
       ? `Agent ${a.lane ?? '?'}`
       : `${a.role} ${a.lane ?? ''}`;
-function Transcript({ task, agent }: { task: string; agent: AgentView }) {
+function Transcript({ task, agent, ended }: { task: string; agent: AgentView; ended: Word }) {
   const [entries, setEntries] = useState<TranscriptEntry[]>([]);
   const [text, setText] = useState('');
   const [sent, setSent] = useState('');
@@ -60,7 +61,7 @@ function Transcript({ task, agent }: { task: string; agent: AgentView }) {
         <a href={`#/research/${task}/agents`}>Close</a>
       </div>
       <p className="muted small">
-        {isLive ? (liveRow?.activity ?? agent.activity ?? 'working') : `finished: ${agent.state}`}
+        {isLive ? (liveRow?.activity ?? agent.activity ?? 'working') : `finished: ${ended.label}`}
       </p>
       <div className="transcript">
         {entries.length === 0 && (
@@ -118,6 +119,16 @@ export function AgentsTab({ snap, selected }: { snap: ResearchSnapshot; selected
   const chosen = agents.find((a) => a.id === selected);
   const idea = (id: number | null) => snap.ideas.find((i) => i.id === id)?.title;
   const experiment = (n: number | null) => snap.experiments.find((e) => e.n === n);
+  // How an agent ended: its attempt's result, or (a lead, with no attempt) done or stopped.
+  const ended = (a: AgentView) => {
+    if (a.experiment === null) return runState(a);
+    const e = experiment(a.experiment);
+    // The agent's own last state until the page has the finished attempt.
+    return attemptResult(
+      e && e.status !== 'running' ? e : { status: a.state },
+      snap.task.direction,
+    );
+  };
   return (
     <div className={chosen ? 'with-drawer' : ''}>
       <div>
@@ -157,8 +168,7 @@ export function AgentsTab({ snap, selected }: { snap: ResearchSnapshot; selected
                 return (
                   <li key={a.id}>
                     <a href={`#/research/${snap.task.id}/agents/${a.id}`}>{label(a)}</a>{' '}
-                    {a.experiment ? `#${a.experiment}` : ''}{' '}
-                    <span className={`badge ${a.state}`}>{a.state}</span>{' '}
+                    {a.experiment ? `#${a.experiment}` : ''} <WordBadge word={ended(a)} />{' '}
                     <span className="muted">{e?.hypothesis ?? e?.note ?? ''}</span>{' '}
                     <span className="muted small">{ago(a.ended)}</span>
                   </li>
@@ -168,7 +178,7 @@ export function AgentsTab({ snap, selected }: { snap: ResearchSnapshot; selected
           </>
         )}
       </div>
-      {chosen && <Transcript task={snap.task.id} agent={chosen} />}
+      {chosen && <Transcript task={snap.task.id} agent={chosen} ended={ended(chosen)} />}
     </div>
   );
 }
