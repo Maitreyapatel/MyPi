@@ -87,7 +87,8 @@ function reply(request: FakeRequest) {
   if (!request.tools?.some((tool) => tool.function.name === 'submit_experiment'))
     return { text: 'It prints the iteration count in params.json as the score.' };
   const all = request.messages.map((m) => messageText(m.content)).join('\n');
-  const value = Number(/Experiment (\d+) of/.exec(all)?.[1] ?? 0) === 1 ? 500 : 900;
+  const first = Number(/Experiment (\d+) of/.exec(all)?.[1] ?? 0) === 1;
+  const value = first ? 500 : 900;
   if (!request.messages.some((m) => m.role === 'tool'))
     return {
       toolCalls: [
@@ -101,7 +102,12 @@ function reply(request: FakeRequest) {
     toolCalls: [
       {
         name: 'submit_experiment',
-        arguments: { hypothesis: `Set iterations to ${value}`, summary: 'ok' },
+        // The first agent says what it expects (0.27); the second says nothing, as before.
+        arguments: {
+          hypothesis: `Set iterations to ${value}`,
+          summary: 'ok',
+          ...(first ? { cause: 'Too many iterations', expected: 480 } : {}),
+        },
       },
     ],
   };
@@ -403,13 +409,13 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(problems).toEqual([]);
   }, 180_000);
 
+  const texts = (selector: string) =>
+    chrome.evaluate<string[]>(
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.innerText.trim())`,
+    );
+  const entry = (name: string) => PAGES.find((e) => e.name === name)!;
   it('says a run state and an attempt result in the words people read', async () => {
     await chrome.resize(SIZES[0]!);
-    const texts = (selector: string) =>
-      chrome.evaluate<string[]>(
-        `[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.innerText.trim())`,
-      );
-    const entry = (name: string) => PAGES.find((e) => e.name === name)!;
     await open(pageHash(entry('run-experiments'), ids));
     await shown('run-experiments');
     // Newest first. The second attempt raised a score that should fall; the first was kept.
@@ -440,6 +446,40 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       await shown(name);
       expect(await texts('main a.run-card .row.spread > .badge'), name).toEqual(['done']);
     }
+  }, 60_000);
+
+  it('shows what an agent expected beside what MyPi measured, and an attempt that said nothing', async () => {
+    await chrome.resize(SIZES[0]!);
+    await open(pageHash(entry('run-experiments'), ids));
+    await shown('run-experiments');
+    const column = (n: number) => texts(`main .table-wrap tbody td:nth-child(${n})`);
+    expect(await texts('main .table-wrap thead th')).toEqual([
+      '#',
+      'Agent',
+      'Result',
+      'score',
+      'Expected',
+      'Change',
+      'Hypothesis',
+      'When',
+      '',
+    ]);
+    // Newest first. The second agent said nothing; the first expected 480 and MyPi measured 500.
+    expect(await column(4)).toEqual(['900', '500']);
+    expect(await column(5)).toEqual(['', '480']);
+    expect(await column(6)).toEqual(['+400', '-500']);
+    const [dropped, kept] = await column(7);
+    // The kept attempt: its cause, then its gain against the gain it needed, from the decision.
+    expect(kept!.split('\n')).toEqual([
+      'Set iterations to 500',
+      'Cause: Too many iterations',
+      'gain +500, needed 0',
+    ]);
+    // The dropped one says the same in the note the keep rule wrote.
+    expect(dropped!.split('\n')).toEqual([
+      'Set iterations to 900',
+      '900 vs 500 (1 run): −400, needed 0 (±0, 4 df)',
+    ]);
   }, 60_000);
 
   const background = async () => (await chrome.evaluate<Measured>(MEASURED)).background;

@@ -81,9 +81,12 @@ export async function writeCodexRollout(
   id: string,
   lines: Record<string, unknown>[],
 ) {
-  const dir = join(root, '2026', '11', '15');
+  // Codex keeps rollouts in a folder per day, and MyPi skips folders older than it reads: write
+  // today's, so the test does not start failing a month after it was written.
+  const [y, m, d] = new Date().toISOString().slice(0, 10).split('-') as [string, string, string];
+  const dir = join(root, y, m, d);
   await mkdir(dir, { recursive: true });
-  const file = join(dir, `rollout-2026-11-15T10-00-00-${id}.jsonl`);
+  const file = join(dir, `rollout-${y}-${m}-${d}T10-00-00-${id}.jsonl`);
   const body = lines.map((l) => JSON.stringify({ timestamp: at(++n), ordinal: ++ordinal, ...l }));
   await writeFile(file, `${body.join('\n')}\n`);
   return file;

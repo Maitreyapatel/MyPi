@@ -1,11 +1,12 @@
 import { mkdir, readFile, appendFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { contentWords, sha256 } from '@mypi/shared';
+import { AGENTS, contentWords, OTHER_AGENTS, sha256 } from '@mypi/shared';
 import { countBudget, type Row } from './db.js';
 import { completeJson, type Llm } from './llm.js';
 import type { Memory } from './memory.js';
 import { prompt as promptFile } from './prompt-files.js';
 import { retrieveItems } from './search.js';
+import { SEARCH_ROW } from './sessions.js';
 
 /**
  * Replay real prompts (0.24): every message a person typed in recent sessions, run through recall
@@ -35,10 +36,18 @@ export interface ReplayResult extends ReplayCase {
 /** What each agent was shown and used in the same days, from the recall log. */
 export interface LoggedUse {
   agent: string;
+  /** Recalls MyPi made unasked, the notes they showed, and how many were cited or acted on. */
   recalls: number;
   shown: number;
   cited: number;
   applied: number;
+  /**
+   * Searches the agent ran itself (0.27), the notes they found, and how many of those it cited.
+   * Counted apart: the cited share of what MyPi showed unasked keeps its meaning.
+   */
+  searches: number;
+  found: number;
+  foundCited: number;
 }
 const DAY = 86_400_000;
 const PROMPT_CHARS = 4000;
@@ -116,27 +125,56 @@ export async function replay(
   return results;
 }
 
-/** What the recall log says each agent was shown, cited and (from 0.24) applied since `since`. */
-export function loggedUse(memory: Memory, since: number): LoggedUse[] {
-  const columns = new Set(
-    (memory.db.prepare('PRAGMA table_info(recalls)').all() as Row[]).map((r) => String(r.name)),
-  );
-  const applied = columns.has('applied') ? 'r.applied' : "'[]'";
+/**
+ * What the recall log says each agent was shown, cited and (from 0.24) applied from `since` to
+ * `until`. A session whose transcript was never read still names its agent in its id (`claude:`,
+ * `codex:`). Searches the agents ran (0.27) are counted apart from what MyPi showed unasked.
+ */
+export function loggedUse(
+  memory: Memory,
+  since: number,
+  until = Number.MAX_SAFE_INTEGER,
+): LoggedUse[] {
+  const byPrefix = OTHER_AGENTS.map(
+    (agent) => `WHEN r.session LIKE '${AGENTS[agent].prefix}%' THEN '${agent}'`,
+  ).join(' ');
   const rows = memory.db
     .prepare(
-      `SELECT coalesce(s.agent, 'unknown') AS agent, count(*) AS recalls,
-         sum(json_array_length(r.refs)) AS shown, sum(json_array_length(r.cited)) AS cited,
-         sum(json_array_length(${applied})) AS applied
-       FROM recalls r LEFT JOIN sessions s ON s.id = r.session WHERE r.at >= ? GROUP BY 1 ORDER BY 2 DESC`,
+      `SELECT coalesce(s.agent, CASE ${byPrefix} ELSE 'unknown' END) AS agent, ${SEARCH_ROW} AS search,
+         count(*) AS recalls, sum(json_array_length(r.refs)) AS shown,
+         sum(json_array_length(r.cited)) AS cited, sum(json_array_length(r.applied)) AS applied
+       FROM recalls r LEFT JOIN sessions s ON s.id = r.session WHERE r.at >= ? AND r.at <= ?
+       GROUP BY 1, 2`,
     )
-    .all(since) as Row[];
-  return rows.map((r) => ({
-    agent: String(r.agent),
-    recalls: Number(r.recalls),
-    shown: Number(r.shown ?? 0),
-    cited: Number(r.cited ?? 0),
-    applied: Number(r.applied ?? 0),
-  }));
+    .all(since, until) as Row[];
+  const byAgent = new Map<string, LoggedUse>();
+  for (const r of rows) {
+    const agent = String(r.agent);
+    const use = byAgent.get(agent) ?? {
+      agent,
+      recalls: 0,
+      shown: 0,
+      cited: 0,
+      applied: 0,
+      searches: 0,
+      found: 0,
+      foundCited: 0,
+    };
+    byAgent.set(agent, use);
+    if (Number(r.search)) {
+      use.searches = Number(r.recalls);
+      use.found = Number(r.shown ?? 0);
+      use.foundCited = Number(r.cited ?? 0);
+    } else {
+      use.recalls = Number(r.recalls);
+      use.shown = Number(r.shown ?? 0);
+      use.cited = Number(r.cited ?? 0);
+      use.applied = Number(r.applied ?? 0);
+    }
+  }
+  return [...byAgent.values()].sort(
+    (a, b) => b.recalls + b.searches - (a.recalls + a.searches) || a.agent.localeCompare(b.agent),
+  );
 }
 
 export interface AgentReport {
@@ -173,8 +211,12 @@ interface Label {
   key: string;
   note: number;
   helpful: boolean;
+  /** The model that gave the verdict (0.27; older lines do not say). */
+  model?: string;
 }
 export interface JudgeReport {
+  /** The model asked in this run. Saved verdicts are reused whichever model gave them. */
+  model: string;
   /** Prompts with a verdict (cached or new). */
   judged: number;
   /** Model calls made in this run. */
@@ -262,7 +304,14 @@ export async function judge(
       const lines: string[] = [];
       for (const id of needed) {
         known.set(id, value.has(id));
-        lines.push(JSON.stringify({ key, note: id, helpful: value.has(id) } satisfies Label));
+        lines.push(
+          JSON.stringify({
+            key,
+            note: id,
+            helpful: value.has(id),
+            model: llm.label,
+          } satisfies Label),
+        );
       }
       labels.set(key, known);
       await appendFile(options.cache, `${lines.join('\n')}\n`, { mode: 0o600 });
@@ -275,6 +324,7 @@ export async function judge(
     for (const id of candidates) if (known.get(id)) helpfulMissed++;
   }
   return {
+    model: llm.label,
     judged: picked.size,
     calls,
     precision: shown ? helpfulShown / shown : 1,

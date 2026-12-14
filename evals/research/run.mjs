@@ -11,7 +11,8 @@
 // Every run uses a scratch HOME, MyPi folders and a copy of the repository; only the Pi folder
 // (the model login) is shared. setup-trap makes no model calls: it must fail before any agent
 // starts, with both problems named. puzzle runs agents on three planted bugs; afterwards its
-// result is scored on hidden cases the agents never saw.
+// result is scored on hidden cases the agents never saw. Its results also say how many attempts
+// named the metric value they expected before MyPi measured (0.27).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -95,6 +96,15 @@ async function until(env, repo, name, done, limitMs) {
   return s;
 }
 const finished = (t) => ['done', 'failed', 'stopped'].includes(t.state);
+/** "5 of 6 counted attempts (83%)": the attempts that said the metric value they expected. */
+function saidExpected(experiments) {
+  const counted = experiments.filter(
+    (e) => !['running', 'cancelled', 'withdrawn'].includes(e.status),
+  );
+  const said = counted.filter((e) => typeof e.expected === 'number').length;
+  const share = counted.length ? ` (${Math.round((100 * said) / counted.length)}%)` : '';
+  return `${said} of ${counted.length} counted attempts${share}`;
+}
 
 async function setupTrap() {
   const { dir, repo, git } = repoFrom('setup-trap');
@@ -166,6 +176,7 @@ async function puzzle() {
     error: t.error ?? null,
     experiments: t.experiments,
     kept: t.kept,
+    expected: saidExpected(final?.experiments ?? []),
     visible: `${t.baseline} → ${t.best} of 30`,
     hidden: `${base} → ${best} of 30`,
     verdict: t.confirmation?.verdict ?? null,

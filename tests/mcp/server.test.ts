@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { McpClient } from '@earendil-works/pi-mcp';
 import { createInMemoryTransportPair } from '@earendil-works/pi-mcp/testing';
-import { McpServer, ToolError, type Tool } from '@mypi/mcp';
+import { McpServer, memoryTools, ROUTES, ToolError, type Call, type Tool } from '@mypi/mcp';
 
 /** Wire our server to Pi's real MCP client through an in-memory pair. */
 async function connect(tools: Tool[], roots?: string[]) {
@@ -124,4 +124,52 @@ test('a cancelled call stops and gets no answer', async () => {
   await new Promise((r) => setTimeout(r, 10));
   expect(aborted).toBe(true);
   expect(lines).toEqual([]);
+});
+
+test('memory_search and memory_brief name their agent and send their session as a hint', async () => {
+  const calls: [string, Record<string, unknown>][] = [];
+  const call = (async (route: string, body: Record<string, unknown>) => {
+    calls.push([route, body]);
+    return route === '/recall' ? { text: 'the brief' } : { items: [], archive: [] };
+  }) as Call;
+  const { client } = await connect(memoryTools('codex', call, 'codex:mcp-7'));
+  await client.callTool('memory_search', { query: 'deploy' });
+  await client.callTool('memory_brief', {});
+  // 0.27: the daemon knows the real session from the hooks; an older one ignores both fields.
+  expect(calls).toEqual([
+    [
+      '/memory/search',
+      { query: 'deploy', cwd: '/start', archive: false, agent: 'codex', session: 'codex:mcp-7' },
+    ],
+    [
+      '/recall',
+      {
+        agent: 'codex',
+        session: 'codex:mcp-7',
+        cwd: '/start',
+        prompt: '',
+        first: true,
+        fullBrief: true,
+        exclude: [],
+      },
+    ],
+  ]);
+  // No new route for it: the server may call what it could before.
+  expect([...ROUTES].sort()).toEqual([
+    '/memory/edit',
+    '/memory/episodes',
+    '/memory/forget',
+    '/memory/save',
+    '/memory/search',
+    '/memory/undo',
+    '/recall',
+    '/research/answer',
+    '/research/get',
+    '/research/list',
+    '/research/note',
+    '/research/questions',
+    '/research/report',
+    '/research/start',
+  ]);
+  await client.close();
 });

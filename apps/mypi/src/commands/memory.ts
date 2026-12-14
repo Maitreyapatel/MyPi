@@ -182,18 +182,27 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 async function replayEval(context: ResolvedContext, flags: Flags, memory: Memory) {
   const days = Number(flag(flags, 'days') ?? 14);
   if (!Number.isFinite(days) || days <= 0) throw new UserError('--days takes a number of days.');
-  const since = replaySince(days);
-  const cases = replayCases(memory, since);
+  // A fixed end (0.27) makes two runs cover the same messages, so they can be compared.
+  const end = flag(flags, 'until');
+  const until = end ? Date.parse(end) : Date.now();
+  if (!Number.isFinite(until))
+    throw new UserError('--until takes a time, like 2026-12-13T23:00:00Z.');
+  const period = end
+    ? `the ${days} days before ${new Date(until).toISOString()}`
+    : `the last ${days} days`;
+  const since = replaySince(days, until);
+  const cases = replayCases(memory, since, until);
   if (!cases.length)
     throw new UserError(
-      `No messages from the last ${days} days to replay.`,
+      `No messages from ${period} to replay.`,
       'Work in a session first, or try a larger --days.',
     );
   const asked = flag(flags, 'hook-brief');
   const hookBrief = asked === 'start' || asked === 'prompt' ? asked : HOOK_BRIEF;
   const results = await replay(memory, cases, { hookBrief });
   const agents = summarize(results);
-  const logged = loggedUse(memory, since);
+  const logged = loggedUse(memory, since, until);
+  const searched = logged.filter((l) => l.searches);
   let judged = null;
   if (flags.values.has('judge')) {
     const llm = await contextLlm(context.dirs.agent);
@@ -207,17 +216,34 @@ async function replayEval(context: ResolvedContext, flags: Flags, memory: Memory
       max,
     });
   }
-  emit(flags, { days, hookBrief, cases: cases.length, agents, logged, judged }, () => [
-    `Replayed ${cases.length} messages from the last ${days} days.`,
+  const report = {
+    days,
+    until: new Date(until).toISOString(),
+    hookBrief,
+    cases: cases.length,
+    agents,
+    logged,
+    judged,
+  };
+  emit(flags, report, () => [
+    `Replayed ${cases.length} messages from ${period}.`,
     `Claude Code and Codex get the brief ${hookBrief === 'prompt' ? 'with the first message' : 'at session start'}.`,
     ...agents.map(
       (a) =>
         `  ${a.agent.padEnd(12)} ${String(a.prompts).padStart(4)} messages · notes on ${pct(a.withNotes)} · ${a.notesPerPrompt.toFixed(1)} notes and ${a.tokensPerPrompt.toFixed(0)} tokens each · ${pct(a.flaggedShare)} flagged`,
     ),
     'What the recall log says for the same days:',
-    ...logged.map(
+    ...logged
+      .filter((l) => l.recalls)
+      .map(
+        (l) =>
+          `  ${l.agent.padEnd(12)} shown ${l.shown} · cited ${l.cited} (${pct(l.shown ? l.cited / l.shown : 0)}) · applied ${l.applied} (${pct(l.shown ? l.applied / l.shown : 0)})`,
+      ),
+    // Searches are counted apart (0.27): "shown" stays what MyPi showed unasked.
+    ...(searched.length ? ['Searches the agents ran themselves, counted apart:'] : []),
+    ...searched.map(
       (l) =>
-        `  ${l.agent.padEnd(12)} shown ${l.shown} · cited ${l.cited} (${pct(l.shown ? l.cited / l.shown : 0)}) · applied ${l.applied} (${pct(l.shown ? l.applied / l.shown : 0)})`,
+        `  ${l.agent.padEnd(12)} searches ${l.searches} · found ${l.found} · cited ${l.foundCited} (${pct(l.found ? l.foundCited / l.found : 0)})`,
     ),
     ...(judged
       ? [

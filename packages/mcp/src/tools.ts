@@ -100,6 +100,9 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
             query: str(args.query, 'query', 500),
             cwd: ctx.cwd(),
             archive: args.include_transcripts === true,
+            // 0.27: the notes found are logged for this session, so a citation has a row to credit.
+            agent,
+            session,
           },
           { signal: ctx.signal },
         );
@@ -121,7 +124,15 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
       async run(_args, ctx) {
         const recall = await call<RecallResponse>(
           '/recall',
-          { session, cwd: ctx.cwd(), prompt: '', first: true, fullBrief: true, exclude: [] },
+          {
+            agent,
+            session,
+            cwd: ctx.cwd(),
+            prompt: '',
+            first: true,
+            fullBrief: true,
+            exclude: [],
+          },
           { signal: ctx.signal },
         );
         return recall.text || 'MyPi has no notes for this project yet.';
@@ -415,7 +426,11 @@ function researchTools(agent: OtherAgent, call: Call): Tool[] {
     },
   ];
 }
-/** Which session recalls through this server count under, for citations and "already shown". */
+/**
+ * Which session this server believes it serves. Sent with the agent as a hint (0.27): the
+ * background service knows the real session from the hooks, and counts recalls and searches there.
+ * Codex gives no id, and Claude Code's goes stale after /clear.
+ */
 export const mcpSession = (agent: OtherAgent, env: NodeJS.ProcessEnv = process.env) =>
   agent === 'claude-code' && env.CLAUDE_CODE_SESSION_ID
     ? agentSessionId(agent, env.CLAUDE_CODE_SESSION_ID)

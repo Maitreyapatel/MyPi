@@ -84,8 +84,9 @@ The spec's sections decide the kind.
    copied in once, so tests run without installing again. Folders behind those links are readable;
    credential folders inside them (`docker-config`, `.docker`, `.ssh`, `.aws`, `.npmrc`, …) stay
    hidden.
-2. The agent edits and calls `submit_experiment`. MyPi checks that only editable files changed and
-   read-only files are untouched.
+2. The agent edits and calls `submit_experiment`. With it, the agent says what it thinks holds the
+   metric back and the metric value it expects, before MyPi measures anything. MyPi checks that
+   only editable files changed and read-only files are untouched.
 3. MyPi runs the metric. A change gets a few runs up front (at most a minute's worth), then:
    - if it clearly does not beat the best, it is dropped after that one measurement;
    - if it looks promising (at least half of the gain it needs), it is measured again, up to
@@ -182,8 +183,9 @@ leaderboard) and in the report.
 - **Board:** the ideas as columns (up next, working, worked, did not work). Move an idea to queue it,
   do it first, lower its priority, pause or drop it, or add your own.
 - **Agents:** live cards; open one to read its transcript, tell it something, or stop it.
-- **Experiments**, **Report**, and controls for mode, number of agents, lead on/off, pause, resume
-  and stop.
+- **Experiments:** every attempt with its result, the metric value its agent expected and the value
+  MyPi measured. A kept attempt also shows its gain and the gain it needed.
+- **Report**, and controls for mode, number of agents, lead on/off, pause, resume and stop.
 - **Items:** when the metric reports per-item results (see the spec), each item's baseline, best and
   range, with the items that never changed folded away, plus the metric's notes.
 

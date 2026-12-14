@@ -6,6 +6,7 @@ import type {
   ConfirmationView,
   NoiseView,
   ReviewItem,
+  ExperimentDecision,
   ExperimentStatus,
   ExperimentView,
   Focus,
@@ -157,6 +158,9 @@ export function toExperiment(row: Row): ExperimentView {
     started: Number(row.started),
     durationMs: num(row.duration_ms),
     note: (row.note as string | null) ?? null,
+    cause: (row.cause as string | null) ?? null,
+    expected: num(row.expected),
+    decision: json<ExperimentDecision | null>(row.decision, null),
   };
 }
 const COLUMNS: Record<string, string> = {
@@ -373,7 +377,8 @@ export class TaskStore {
     this.db
       .prepare(
         `UPDATE experiments SET status = ?, hypothesis = ?, summary = ?, metric = ?, runs = ?, delta = ?, commit_sha = ?,
-         patch_path = ?, log_path = ?, tokens_in = ?, tokens_out = ?, cost = ?, duration_ms = ?, note = ? WHERE task = ? AND n = ?`,
+         patch_path = ?, log_path = ?, tokens_in = ?, tokens_out = ?, cost = ?, duration_ms = ?, note = ?,
+         cause = ?, expected = ?, decision = ? WHERE task = ? AND n = ?`,
       )
       .run(
         patch.status ?? 'crashed',
@@ -390,6 +395,9 @@ export class TaskStore {
         patch.cost ?? null,
         patch.durationMs ?? null,
         patch.note ?? null,
+        patch.cause ?? null,
+        patch.expected ?? null,
+        patch.decision ? JSON.stringify(patch.decision) : null,
         task,
         n,
       );

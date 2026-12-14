@@ -1,9 +1,20 @@
 import { useState } from 'react';
-import type { ResearchSnapshot } from '@mypi/shared';
+import type { ExperimentView, ResearchSnapshot } from '@mypi/shared';
 import { api } from '../api.js';
 import { ago, fmt } from '../util.js';
 import { attemptResult, RESULT_WORDS, STATE_WORDS, WordBadge } from '../words.js';
 
+const signed = (value: number) => `${value > 0 ? '+' : ''}${fmt(value)}`;
+/**
+ * "gain +2, needed +1.4" for an attempt the keep rule would keep, from its stored decision (0.27).
+ * A dropped attempt's note already says so, and an attempt from before 0.27 has no decision.
+ */
+function gained(e: ExperimentView): string | null {
+  const decision = e.decision;
+  if (decision?.step !== 'keep' || typeof decision.gain !== 'number') return null;
+  const needed = typeof decision.bar === 'number' ? `, needed ${signed(decision.bar)}` : '';
+  return `gain ${signed(decision.gain)}${needed}`;
+}
 export function ExperimentsTab({
   snap,
   item,
@@ -47,6 +58,7 @@ export function ExperimentsTab({
               <th>Agent</th>
               <th>Result</th>
               <th>{task.metricName ?? 'metric'}</th>
+              <th title="What the agent expected before MyPi measured">Expected</th>
               <th>Change</th>
               <th>Hypothesis</th>
               <th>When</th>
@@ -68,11 +80,17 @@ export function ExperimentsTab({
                   <WordBadge word={word} />
                 </td>
                 <td>{fmt(e.metric)}</td>
-                <td>{e.delta === null ? '' : `${e.delta > 0 ? '+' : ''}${fmt(e.delta)}`}</td>
+                <td className="muted">{typeof e.expected === 'number' ? fmt(e.expected) : ''}</td>
+                <td>{e.delta === null ? '' : signed(e.delta)}</td>
                 <td title={e.summary ?? ''}>
                   {idea(e.idea) && <span className="badge">{idea(e.idea)}</span>}{' '}
                   {e.hypothesis ?? ''}
-                  {e.note && <div className="muted small">{e.note}</div>}
+                  {e.cause && <div className="muted small">Cause: {e.cause}</div>}
+                  {(gained(e) || e.note) && (
+                    <div className="muted small">
+                      {[gained(e), e.note].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
                 </td>
                 <td className="muted small">{ago(e.started)}</td>
                 <td>

@@ -101,6 +101,39 @@ describe('a memory made by MyPi 0.23.0 (the release before 0.24)', () => {
   });
 });
 
+describe('a memory made by MyPi 0.26.0 (the release before 0.27)', () => {
+  it('opens with every note and its research run; earlier attempts hold no cause, expected value or decision', () => {
+    const copy = join(dir.path, 'mypi-0.26.0.sqlite');
+    copyFileSync(
+      fileURLToPath(new URL('../fixtures/vault/mypi-0.26.0.sqlite', import.meta.url)),
+      copy,
+    );
+    // The fixture is as 0.26.0 left it (tests/fixtures/vault/make-fixture.mjs).
+    const before = raw(copy);
+    expect(one(before, 'PRAGMA user_version')).toBe(18);
+    expect(meta(before, 'schema_by')).toEqual({ release: 'MyPi 0.26.0', schema: 18 });
+    before.close();
+    const db = openDb(copy, { backups, release: 'MyPi test' });
+    expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
+    expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
+    expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
+    // Migration 19: three columns, empty on the attempts that were there.
+    const attempts = 'SELECT n, status, metric, delta, cause, expected, decision FROM experiments';
+    const old = { cause: null, expected: null, decision: null };
+    expect(db.prepare(`${attempts} ORDER BY n`).all()).toEqual([
+      { n: 1, status: 'kept', metric: 500, delta: -500, ...old },
+      { n: 2, status: 'discarded', metric: 900, delta: 400, ...old },
+    ]);
+    expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    // An additive step: 0.26.0 (schema 18) can still use this memory. It was copied first.
+    expect(meta(db, 'compat')).toBe(SCHEMA_COMPAT);
+    expect(SCHEMA_COMPAT).toBeLessThanOrEqual(18);
+    db.close();
+    expect(readdirSync(backups)).toEqual([expect.stringMatching(/^mypi-before-v18-.*\.sqlite$/)]);
+  });
+});
+
 describe('a memory made by MyPi 0.15.1', () => {
   it('opens with every note, a clean check, and records compat and who wrote it', () => {
     const db = openDb(vault, { backups, release: 'MyPi test' });

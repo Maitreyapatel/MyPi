@@ -11,8 +11,24 @@
   - The page, `mypi research status` and alerts say them the same way. Some alert titles changed,
     such as "needs you" for a question.
   - `--json`, `results.tsv` and the report keep the stored words, such as `discarded`.
+- **Each attempt says what it expected before MyPi measured it.** The Experiments tab shows that
+  value beside the measured one, and a kept attempt shows its gain and the gain it needed.
+  - The agent also says what it thinks holds the metric back. MyPi stores both with its keep
+    decision, and `mypi research status NAME --json` has them.
+  - Nothing reads them back to agents yet, and what gets kept is decided as before.
+- **Searches by Claude Code and Codex now count.** A note an agent found with `memory_search` and
+  then cited is credited to that search. History shows it as "found by a search the agent ran".
+  - Tool calls from Codex are counted under its real session, and so are Claude Code's after
+    `/clear`. Before, they went to a made-up session that no transcript matched.
+  - `mypi memory eval --replay` counts searches apart from the notes MyPi showed unasked, and
+    names the agent of a session it never read. `--until` fixes the end of the period.
+  - Which notes recall brings, and their order, did not change.
 - For developers: `pnpm check` now runs a colour check, and a browser check opens every page
   (`tests/e2e/pages.test.ts`).
+- For developers: the memory eval tools are in `evals/memory/`
+  ([how to run them](evals/memory/README.md)). They replay real messages, judge the notes and
+  audit use from a copy of a memory, and each result names its commit, end time and model.
+- Migration 19 (additive): `experiments.cause`, `experiments.expected` and `experiments.decision`.
 
 ## 0.26.0
 

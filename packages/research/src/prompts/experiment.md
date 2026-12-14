@@ -17,8 +17,9 @@ How to work:
   data, or anything marked read-only. Attempts to do so are rejected.
 - Keep the code working and readable. Don't add debug prints to the measured path.
 - When your change is ready, call `submit_experiment` exactly once with a one-sentence hypothesis and
-  a short summary, then stop. If you could not find a good change, submit your best attempt anyway
-  and say what you learned.
+  a short summary, then stop. Also say what you think holds the metric back (`cause`) and the metric
+  value you expect MyPi to measure (`expected`). If you could not find a good change, submit your
+  best attempt anyway and say what you learned.
 - Only if the experiment cannot go anywhere useful (the idea is already covered, or something
   outside your scope blocks it), call `withdraw_experiment` with the reason instead. It does not
   count toward the budget, but the run allows only a few.

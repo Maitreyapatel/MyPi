@@ -35,6 +35,7 @@ export function whyText(w: RecallWhy | undefined): string {
     'last session': 'brief: the last session here',
     'earlier session': 'an earlier session that matched',
     handoff: 'brief: work a teammate handed you',
+    search: 'found by a search the agent ran',
   };
   return [
     how[w.via],
@@ -125,7 +126,11 @@ export function History({ tab = 'changes' }: { tab?: string | undefined }) {
         (recall ? (
           <>
             <p className="muted">
-              {ago(recall.at)}, MyPi gave the agent {recall.refs.length} item
+              {ago(recall.at)},{' '}
+              {recall.why?.[0]?.via === 'search'
+                ? 'the agent searched and found'
+                : 'MyPi gave the agent'}{' '}
+              {recall.refs.length} item
               {recall.refs.length === 1 ? '' : 's'}; it cited {recall.cited.length}
               {recall.applied?.length ? ` and acted on ${recall.applied.length}` : ''}.
             </p>

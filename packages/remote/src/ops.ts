@@ -21,7 +21,10 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'home/summary': 'change', // writes the summary and may send it as an alert
   'memory/list': 'read',
   'memory/get': 'read',
-  'memory/search': 'read',
+  // A search logged under an agent's session (0.27) writes a recall row. Only that agent's own
+  // MCP server asks for it, on this computer; a page's search stays a read.
+  'memory/search': (args) =>
+    args.session === undefined && args.agent === undefined ? 'read' : 'never',
   'memory/edit': 'change',
   'memory/forget': 'change',
   'memory/pin': 'change',

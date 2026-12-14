@@ -2,12 +2,14 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { contextDirs, ipc, mypiPaths, pickContext, type MemoryItem } from '@mypi/shared';
 import { MYPI, mypi, testEnv, type Env } from '../helpers/cli.js';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
 let env: Env;
 let repo: string;
+let socket: string;
 beforeAll(async () => {
   dir = await tempDir('mypi-hook-');
   env = testEnv(dir.path);
@@ -15,6 +17,8 @@ beforeAll(async () => {
   await mypi(env, repo, 'setup');
   await mypi(env, repo, 'remember', 'Deploy this service with make ship');
   await mypi(env, repo, 'remember', 'Run the tests with pnpm vitest run');
+  const paths = mypiPaths(env);
+  socket = contextDirs(paths, pickContext(paths)!.id, env).socket;
 }, 60_000);
 afterAll(async () => {
   await mypi(env, repo, 'daemon', 'stop').catch(() => {});
@@ -114,6 +118,69 @@ test('Codex: the first prompt of a session gets the brief in the same output sha
   expect(first?.additionalContext).toContain('pnpm vitest run');
   const end = await hook('codex', event('SessionEnd', { session_id: 'thread-9', reason: 'exit' }));
   expect(end).toEqual({ code: 0, out: '' });
+});
+
+// 0.27: what the MCP server sends for a tool call, straight to the daemon. `session` is only a
+// hint: the daemon counts the call under the session its hooks know.
+const toolSearch = async (hint: string, cwd = repo, agent: string | null = 'claude-code') => {
+  const found = await ipc<{ items: MemoryItem[] }>(socket, '/memory/search', {
+    query: 'deploy this service',
+    cwd,
+    session: hint,
+    ...(agent ? { agent } : {}),
+  });
+  const logged = await ipc<{ session: string; why: { via: string }[] }>(
+    socket,
+    '/memory/last-recall',
+    {},
+  );
+  return { found: found.items.map((i) => i.text), ...logged };
+};
+const spoke = (route: string, session: string, cwd = repo) =>
+  ipc(socket, route, { agent: 'claude-code', session, cwd, source: 'startup' });
+
+test('a search does not mark the session briefed, and hides no note from the brief', async () => {
+  await spoke('/agent/start', 'sess-search');
+  const search = await toolSearch('claude:sess-search');
+  expect(search.found).toContain('Deploy this service with make ship');
+  expect(search.session).toBe('claude:sess-search');
+  expect(search.why.map((w) => w.via)).toEqual(search.found.map(() => 'search'));
+  // The first message is short: only a session that was not briefed gets anything for it.
+  const first = contextOf(
+    (
+      await hook(
+        'claude-code',
+        event('UserPromptSubmit', { session_id: 'sess-search', prompt: 'ship it' }),
+      )
+    ).out,
+  );
+  expect(first?.additionalContext).toContain('What MyPi remembers');
+  expect(first?.additionalContext).toContain('make ship');
+});
+
+test('a tool call counts under its own session while that is live, else the live one in the project', async () => {
+  await spoke('/agent/start', 'sess-a');
+  await spoke('/agent/start', 'sess-b');
+  // Two live sessions in one folder: each call stays with the id it came with.
+  expect((await toolSearch('claude:sess-a')).session).toBe('claude:sess-a');
+  expect((await toolSearch('claude:sess-b')).session).toBe('claude:sess-b');
+  // After /clear the old session has ended, but its MCP server still sends the old id.
+  await spoke('/agent/end', 'sess-b');
+  expect((await toolSearch('claude:sess-b')).session).toBe('claude:sess-a');
+  // An id no hook spoke for goes to the session that spoke last here, too.
+  await spoke('/agent/stop', 'sess-search');
+  expect((await toolSearch('claude:mcp-1')).session).toBe('claude:sess-search');
+  // A session that speaks again is live again.
+  await spoke('/agent/start', 'sess-b');
+  expect((await toolSearch('claude:sess-b')).session).toBe('claude:sess-b');
+  // A caller that names no agent is taken at its word, as before 0.27.
+  expect((await toolSearch('anything', repo, null)).session).toBe('anything');
+  // In another project nothing is live: the call keeps the id it came with.
+  const other = await gitRepo(join(dir.path, 'other'), { 'b.txt': 'b' });
+  await mypi(env, other, 'remember', 'Deploy this service with make other');
+  const elsewhere = await toolSearch('claude:mcp-2', other);
+  expect(elsewhere.found).toEqual(['Deploy this service with make other']);
+  expect(elsewhere.session).toBe('claude:mcp-2');
 });
 
 test('the hook never gets in the way: bad input, unknown events or agents, and no daemon', async () => {

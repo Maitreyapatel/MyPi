@@ -168,7 +168,9 @@ export interface RecallWhy {
     | 'last session'
     | 'earlier session'
     /** Work a teammate handed you in this project (0.26). */
-    | 'handoff';
+    | 'handoff'
+    /** The agent searched for it (0.27): logged so a citation has a row to credit, never shown unasked. */
+    | 'search';
   /** Words of the message found in it, of how many. */
   matched?: number;
   terms?: number;

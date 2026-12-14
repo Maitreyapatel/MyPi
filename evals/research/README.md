@@ -17,6 +17,9 @@ Each run uses a scratch HOME, scratch MyPi folders and a copy of the repository.
 (`--agent-dir`, default `~/.pi/agent`) is shared, for the model login. Results are written to
 `results.md` in the work folder.
 
+The puzzle's results also say how many counted attempts named the metric value they expected
+(`expected`, 0.27), for example "5 of 6 counted attempts (83%)". It is printed, not checked.
+
 With `--with claude-code` or `--with codex` (0.23), Claude Code or Codex does the experiments.
 Its own folder (`~/.claude` or `~/.codex`) is shared instead, for its sign-in; HOME stays a
 scratch one. Claude Code then keeps its own small settings file in `~/.claude/.claude.json` while

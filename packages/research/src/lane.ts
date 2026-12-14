@@ -26,7 +26,7 @@ import type { MeasureKind, MeasureWhere } from './measurements.js';
 import { runIsolated, type SandboxConfig } from './sandbox.js';
 import { globMatcher, type Spec } from './spec.js';
 import type { Lane, TaskStore } from './store.js';
-import { experimentTools } from './tools.js';
+import { experimentTools, type Submission } from './tools.js';
 import { incumbentOf, integrate, measureCandidate } from './integrate.js';
 import type { Noise } from './policy.js';
 import { pastExperimentsTool } from './history.js';
@@ -193,7 +193,7 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
           .memorySearch(`${spec.goal} ${idea?.title ?? ''} ${spec.ideas}`.slice(0, 500))
           .catch(() => '')
       : '';
-    let submission: { hypothesis: string; summary: string; nextIdeas: string[] } | null = null;
+    let submission: Submission | null = null;
     let withdrawal: string | null = null;
     let lastWrite = 0;
     const log: string[] = [];
@@ -248,10 +248,13 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
     outcome.softLimits = agent.softLimits;
     result.logPath = join(ctx.dir, `exp-${n}.log`);
     await writeFile(result.logPath, log.join('\n'), { mode: 0o600 });
-    const sub = submission as { hypothesis: string; summary: string; nextIdeas: string[] } | null;
+    const sub = submission as Submission | null;
     Object.assign(result, {
       hypothesis: sub?.hypothesis ?? null,
       summary: sub?.summary ?? null,
+      // Said before MyPi measured; stored for the person, not shown to other agents.
+      cause: sub?.cause ?? null,
+      expected: sub?.expected ?? null,
       tokensIn: agent.usage.input,
       tokensOut: agent.usage.output,
       cost: agent.usage.cost,
@@ -296,6 +299,7 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
         m,
         verdict,
         note: recheckNote,
+        decision,
       } = await measureCandidate(ctx, sandbox, { experiment: n }, () => incumbentOf(ctx, base));
       await writeFile(join(ctx.dir, `exp-${n}.metric.log`), m.output, { mode: 0o600 });
       // What changed task by task (names only for the owner unless the spec shares them).
@@ -316,7 +320,7 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
         await discard('cancelled', m.error);
       } else if (!m.ok) await discard(m.timedOut ? 'timeout' : 'crashed', m.error);
       else {
-        Object.assign(result, { metric: m.mean, runs: m.runs, delta: verdict.delta });
+        Object.assign(result, { metric: m.mean, runs: m.runs, delta: verdict.delta, decision });
         const check = verdict.keep && spec.check ? await runCheck(ctx, sandbox) : null;
         const review =
           verdict.keep && !check && ctx.critic
@@ -333,6 +337,8 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
         } else {
           board.activity(agentId, 'merging into the best result', 'merging');
           const merged = await integrate(ctx, lane, n, base, sub.hypothesis, m, sandbox);
+          // Measured again on top of a newer best: that decision settled it.
+          if (merged.decision) result.decision = merged.decision;
           if (merged.ok) {
             Object.assign(result, {
               status: 'kept',

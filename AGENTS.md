@@ -3,7 +3,8 @@
 MyPi is a Pi extension, a command-line tool and a small local service: **Pi that remembers how you
 work and runs experiments while you sleep.** Read [README.md](README.md),
 [CONTRIBUTING.md](CONTRIBUTING.md) and the [architecture](docs/dev/architecture.md) before you
-change code.
+change code. [ADR 0007](docs/adr/0007-one-loop.md) says what MyPi is for, what stays fixed and what
+it will not build.
 
 ## Product rules
 
@@ -61,13 +62,17 @@ change code.
   - A step that rebuilds a table turns foreign keys off before its transaction and runs
     `foreign_key_check` inside it.
   - No migrations in patch releases of an older line. Each release commits a memory made by the
-    release before it under `tests/fixtures/vault/`.
+    release before it under `tests/fixtures/vault/` (`make-fixture.mjs` there makes one).
 
 - **One settings table:** `packages/shared/src/settings.ts`. `mypi settings`, validation and the
   docs all read it.
 - **The background service's routes are a contract between releases.** A Pi session, a hook or a
   research run of one release talks to the service of another while an upgrade hands over. Add
   routes and fields; remove one only two minor versions after nothing calls it.
+- **A search is logged as a recall, never as shown unasked.** `memory_search` from Claude Code or
+  Codex writes one `recalls` row marked `via: 'search'`, which can take a citation. Logging it
+  changes nothing ranking reads (`items.injected`, `use_count`). It is never a brief, and reports
+  count it apart.
 - **One command registry:** `apps/mypi/src/commands/registry.ts`. Help, typo suggestions and
   `docs/user/commands.md` come from it. Run `pnpm docs:commands` after you change it.
 - **One tokens file for colours:** `apps/web/src/theme/tokens.css`. Each colour is named for its

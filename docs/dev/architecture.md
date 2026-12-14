@@ -111,6 +111,12 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
   `hook` and `mcp-server` before loading the CLI (a hook takes about 86 ms). The hook asks
   `/agent/prompt` for notes not yet shown in that session. The MCP server reaches only the routes in
   `packages/mcp/src/tools.ts`.
+- **Tool calls count under the session the hooks named.** The MCP server cannot know its session:
+  Codex gives it no id, and Claude Code's goes stale after `/clear`. It sends its agent and the id
+  it has as a hint. The daemon (`apps/mypi/src/daemon/agents.ts`) keeps the id while a hook has
+  spoken for it and it has not ended; otherwise it takes that agent's session that spoke last in the
+  project. A search is logged as a `recalls` row marked `via: 'search'`, so a citation has a row to
+  credit. That row never changes `items.injected`, a brief, or what counts as shown unasked.
 - **Recall through the `context` event.**
   - `before_agent_start` asks the daemon for a block. The first `context` call binds it to the
     newest user message (by timestamp) and stores a display-only `mypi.recall` custom entry.
@@ -162,7 +168,7 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
 | `vectors`              | Embeddings                               |
 | `journal`              | Every change to a note, for undo         |
 | `sessions`             | Agent, index and learning offsets        |
-| `recalls`              | What was recalled and cited              |
+| `recalls`              | What was recalled, searched for and used |
 | `budget`               | Model calls per day                      |
 | `meta`                 | Settings and import state                |
 | `topics`, `curation`   | Topics per project and their summaries   |

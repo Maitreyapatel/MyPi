@@ -156,6 +156,33 @@ export interface ExperimentView {
   started: number;
   durationMs: number | null;
   note: string | null;
+  /** What the agent thought held the metric back, said when it submitted (0.27). */
+  cause?: string | null;
+  /** The metric value the agent expected, said before MyPi measured (0.27). */
+  expected?: number | null;
+  /**
+   * What the keep rule decided, for an attempt that was measured (0.27). It is the rule's own
+   * word: an attempt it would keep can still end discarded (its check broke, or it did not apply
+   * on a newer best). An attempt measured again on a newer best holds that second decision.
+   */
+  decision?: ExperimentDecision | null;
+}
+/**
+ * What the keep rule decided about a measured attempt, as stored with it (0.27). A number that is
+ * not finite is stored as null: `bar` when no gain could have been kept.
+ */
+export interface ExperimentDecision {
+  step: 'keep' | 'discard';
+  /** The gain in the good direction: positive when the attempt measured better. */
+  gain: number;
+  /** The smallest gain that would have been kept with these runs. */
+  bar: number | null;
+  /** The attempt's mean minus the mean of the version it was compared with. */
+  delta: number | null;
+  /** How many runs of the attempt the decision used. */
+  runs: number;
+  /** How many runs of the version it was compared with. */
+  baseRuns: number;
 }
 export type AgentRole = 'lead' | 'experiment' | 'explore' | 'build' | 'critic';
 export interface AgentView {

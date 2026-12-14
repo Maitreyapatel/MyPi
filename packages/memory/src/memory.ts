@@ -3,6 +3,7 @@ import {
   AGENTS,
   agentHomes,
   commandName,
+  estimateTokens,
   OTHER_AGENTS,
   type OtherAgent,
   type ItemKind,
@@ -29,7 +30,15 @@ import {
   upsertProject,
   type ProjectIdentity,
 } from './projects.js';
-import { retrieveItems, retrievalParams, searchArchive, toEpisode, VectorIndex } from './search.js';
+import {
+  itemLine,
+  retrieveItems,
+  retrievalParams,
+  searchArchive,
+  toEpisode,
+  VectorIndex,
+  type Scored,
+} from './search.js';
 import {
   indexSessions,
   markExtracted,
@@ -37,6 +46,7 @@ import {
   sessionWindow,
   type SourceRoot,
 } from './sessions.js';
+import { queryTerms } from './terms.js';
 
 export interface MemoryOptions {
   /** Directory holding mypi.sqlite (the personal vault directory). */
@@ -163,7 +173,14 @@ export class Memory {
   }
   async search(
     query: string,
-    options: { cwd?: string; project?: string; archive?: boolean; limit?: number } = {},
+    options: {
+      cwd?: string;
+      project?: string;
+      archive?: boolean;
+      limit?: number;
+      /** The agent session that asked (0.27): the notes found are logged for it. */
+      session?: string;
+    } = {},
   ) {
     const project = options.project ?? (options.cwd ? this.project(options.cwd).id : null);
     const scored = await retrieveItems(this.db, {
@@ -176,12 +193,41 @@ export class Memory {
       loose: true,
       params: { ...retrievalParams(this.db), tau: 0.05, cosGate: 0.2 },
     });
+    const found = scored.slice(0, options.limit ?? 10);
     const items = labelItems(
       this.db,
-      scored.slice(0, options.limit ?? 10).map((s) => s.item),
+      found.map((s) => s.item),
     );
     const archive = options.archive ? searchArchive(this.db, query, options.limit ?? 6) : [];
+    if (options.session && found.length) this.logSearch(options.session, query, found);
     return { items, archive };
+  }
+  /**
+   * One `recalls` row for a search an agent ran (0.27), so a later citation of a note it found has
+   * a row to credit. Only the log: `items.injected` feeds ranking and stays as it was, and the row
+   * never counts as a brief or as notes MyPi showed unasked.
+   */
+  private logSearch(session: string, query: string, found: Scored[]) {
+    const now = Date.now();
+    const terms = queryTerms(query).length;
+    const why: RecallWhy[] = found.map((s) => ({
+      ref: `m:${s.item.id}`,
+      via: 'search',
+      matched: s.matched,
+      terms,
+      ...(s.cos > 0 ? { similarity: Math.round(s.cos * 100) / 100 } : {}),
+      score: Math.round(s.score * 100) / 100,
+      ageDays: Math.max(0, Math.round(((now - s.item.updated) / 86_400_000) * 10) / 10),
+    }));
+    this.db
+      .prepare('INSERT INTO recalls(session, at, refs, tokens, why) VALUES (?, ?, ?, ?, ?)')
+      .run(
+        session,
+        now,
+        JSON.stringify(why.map((w) => w.ref)),
+        found.reduce((n, s) => n + estimateTokens(itemLine(s.item, now)) + 2, 0),
+        JSON.stringify(why),
+      );
   }
   lastRecall(session?: string) {
     const row = (

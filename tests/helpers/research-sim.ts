@@ -154,8 +154,16 @@ async function runsSoFar(state: string): Promise<number> {
     n += (await readdir(join(state, dir)).catch(() => [])).length;
   return n;
 }
-/** Scripted agents: experiment n switches on the n-th change of a seeded order, then submits. */
-function simAgent(order: Effect[], state: string, runBudget?: number) {
+/**
+ * Scripted agents: experiment n switches on the n-th change of a seeded order, then submits. Every
+ * other one also says the score it expects (the change alone, without noise), as a real agent may.
+ */
+function simAgent(
+  order: Effect[],
+  state: string,
+  runBudget: number | undefined,
+  alone: (effect: Effect) => number,
+) {
   return async (o: AgentOptions): Promise<AgentResult> => {
     const n = Number(/Experiment (\d+) of/.exec(o.prompt)![1]);
     const effect = order[(n - 1) % order.length]!;
@@ -165,7 +173,12 @@ function simAgent(order: Effect[], state: string, runBudget?: number) {
     const submit = o.tools.find((t) => t.name === 'submit_experiment')!;
     await submit.execute(
       'call',
-      { hypothesis: effect.id, summary: '', next_ideas: [] },
+      {
+        hypothesis: effect.id,
+        summary: '',
+        next_ideas: [],
+        ...(n % 2 ? { expected: alone(effect) } : {}),
+      },
       undefined,
       undefined,
       undefined as never,
@@ -230,7 +243,9 @@ export async function runScenario(s: Scenario, seed: number): Promise<SimResult>
       protect: [],
       tickMs: 10,
       retry: { retryMs: 5, waits: [5, 5] },
-      agent: simAgent(shuffled(s.effects, seed), state, s.runBudget),
+      agent: simAgent(shuffled(s.effects, seed), state, s.runBudget, (effect) =>
+        truth(s.model, s.effects, [effect.id]),
+      ),
       ...(s.assumeRunMs ? { assumeRunMs: s.assumeRunMs } : {}),
     });
     const wallMs = Date.now() - started;

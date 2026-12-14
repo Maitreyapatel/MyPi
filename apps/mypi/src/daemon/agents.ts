@@ -16,7 +16,7 @@ import {
   type OtherAgent,
   type RecallResponse,
 } from '@mypi/shared';
-import { previewHistory, type Row } from '@mypi/memory';
+import { cachedProjectIdentity, previewHistory, SEARCH_ROW, type Row } from '@mypi/memory';
 import { connection } from '../agents/config.js';
 import { applySteps, planConnect } from '../agents/connect.js';
 import { optStr, str } from './body.js';
@@ -28,6 +28,14 @@ interface Served {
   briefed: boolean;
 }
 const MAX_SESSIONS = 200;
+/** A session a hook spoke for (0.27): tool calls from its agent are counted under it. */
+interface Heard {
+  agent: OtherAgent;
+  cwd: string;
+  /** The project of that folder, as git or the path names it. */
+  project: string;
+  ended: boolean;
+}
 /** Notes for another agent's prompt: marked, so its transcript can drop them, and framed as data. */
 export function frameRecall(recall: RecallResponse, agent: OtherAgent): string {
   if (!recall.lines.length) return '';
@@ -57,9 +65,10 @@ export function agentRoutes(d: DaemonContext) {
   const state = (session: string): Served => {
     let known = served.get(session);
     if (!known) {
-      // After a daemon restart, what this session saw is still in the recalls table.
+      // After a daemon restart, what this session saw is still in the recalls table. A search the
+      // agent ran (0.27) is not something MyPi showed: it is no brief and hides no note.
       const rows = memory.db
-        .prepare('SELECT refs FROM recalls WHERE session = ?')
+        .prepare(`SELECT refs FROM recalls WHERE session = ? AND NOT ${SEARCH_ROW}`)
         .all(session) as Row[];
       known = {
         refs: new Set(rows.flatMap((r) => JSON.parse(String(r.refs)) as string[])),
@@ -70,14 +79,35 @@ export function agentRoutes(d: DaemonContext) {
     }
     return known;
   };
-  const read = (b: Record<string, unknown>) => {
+  /**
+   * The sessions the hooks spoke for, in the order they last spoke. The MCP server cannot know its
+   * session: Codex gives it no id, and Claude Code's goes stale after /clear.
+   */
+  const heard = new Map<string, Heard>();
+  const read = (b: Record<string, unknown>, ended = false) => {
     if (!isOtherAgent(b.agent))
       throw new UserError('Say which agent: claude-code or codex.', undefined, 'BAD_REQUEST');
-    return {
-      agent: b.agent,
-      session: agentSessionId(b.agent, str(b, 'session', 200)),
-      cwd: str(b, 'cwd', 4000),
-    };
+    const session = agentSessionId(b.agent, str(b, 'session', 200));
+    const cwd = str(b, 'cwd', 4000);
+    const before = heard.get(session);
+    const project = before?.cwd === cwd ? before.project : cachedProjectIdentity(cwd).id;
+    heard.delete(session);
+    heard.set(session, { agent: b.agent, cwd, project, ended });
+    if (heard.size > MAX_SESSIONS) heard.delete(heard.keys().next().value!);
+    return { agent: b.agent, session, cwd };
+  };
+  /**
+   * The session a tool call belongs to. The caller's own id wins while a hook has spoken for it
+   * and it has not ended. Else the agent's session that spoke last in that project. Else its id.
+   */
+  d.resolveSession = (agent, cwd, hint) => {
+    const own = hint === undefined ? undefined : heard.get(hint);
+    if ((own && !own.ended) || cwd === undefined) return hint;
+    const project = cachedProjectIdentity(cwd).id;
+    let latest: string | undefined;
+    for (const [session, s] of heard)
+      if (s.agent === agent && !s.ended && s.project === project) latest = session;
+    return latest ?? hint;
   };
   const recall = async (
     agent: OtherAgent,
@@ -207,7 +237,7 @@ export function agentRoutes(d: DaemonContext) {
   for (const route of ['/agent/compact', '/agent/end'])
     routes.set(route, (b) => {
       if (route === '/agent/end') live('end', b);
-      const { session } = read(b);
+      const { session } = read(b, route === '/agent/end');
       void jobs.queue('index', () => memory.index());
       jobs.extractSoon(session);
       return { ok: true };

@@ -43,7 +43,13 @@ const SCRIPT: Record<number, Reply[]> = {
       toolCalls: [
         {
           name: 'submit_experiment',
-          arguments: { hypothesis: 'Halve the iterations', summary: 'Set iterations to 500.' },
+          // 0.27: what holds the metric back, and the value the agent expects (both optional).
+          arguments: {
+            hypothesis: 'Halve the iterations',
+            cause: 'It runs twice the iterations it needs',
+            expected: 480,
+            summary: 'Set iterations to 500.',
+          },
         },
       ],
     },
@@ -69,7 +75,7 @@ const SCRIPT: Record<number, Reply[]> = {
       toolCalls: [
         {
           name: 'submit_experiment',
-          arguments: { hypothesis: 'Edit the metric', summary: 'Should be rejected.' },
+          arguments: { hypothesis: 'Edit the metric', expected: 1, summary: 'Should be rejected.' },
         },
       ],
     },
@@ -179,6 +185,24 @@ test('one agent: keeps improvements, reverts the rest, rejects tampering, and re
       lane: 1,
     });
     expect(experiments[1]!.patchPath && existsSync(experiments[1]!.patchPath)).toBeTruthy();
+    // What the agent said when it submitted, beside what MyPi measured and decided (0.27).
+    expect(experiments[0]).toMatchObject({
+      cause: 'It runs twice the iterations it needs',
+      expected: 480,
+      decision: { step: 'keep', gain: 500, bar: 0, delta: -500, runs: 1 },
+    });
+    // The second agent said neither, as an agent from before 0.27: measured and decided all the same.
+    expect(experiments[1]).toMatchObject({
+      cause: null,
+      expected: null,
+      decision: { step: 'discard', gain: -300, bar: 0, delta: 300, runs: 1, baseRuns: 1 },
+    });
+    // Rejected, timed out, never submitted: nothing was measured to the end, so no decision.
+    expect(experiments[2]).toMatchObject({ cause: null, expected: 1, decision: null });
+    expect(experiments.slice(3).map((e) => [e.expected, e.decision])).toEqual([
+      [null, null],
+      [null, null],
+    ]);
     // The result lives on the branch; lane worktrees are removed when the run ends.
     expect(git(repo, 'rev-list', '--count', `${final.baseCommit}..${final.branch}`)).toBe('1');
     expect(git(repo, 'show', `${final.branch}:params.json`)).toContain('500');

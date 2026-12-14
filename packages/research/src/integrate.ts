@@ -1,4 +1,4 @@
-import { truncate, type ExperimentStatus } from '@mypi/shared';
+import { truncate, type ExperimentDecision, type ExperimentStatus } from '@mypi/shared';
 import { commitAll, commitOnto, diff, moveRef, resetTo } from './git.js';
 import type { RunContext } from './lane.js';
 import { measure, type Measurement } from './metric.js';
@@ -37,9 +37,20 @@ export function decisionLine(ctx: RunContext, runs: number[], base: number[], d:
   const counted = `${base.length} run${base.length === 1 ? '' : 's'}`;
   return `${runs.map((v) => fmt(v)).join(', ')} vs ${fmt(mean(base))} (${counted}): ${signed(d.gain)}${bar}`;
 }
+const finite = (value: number) => (Number.isFinite(value) ? value : null);
+/** A final decision as it is stored with its attempt (numbers that are not finite become null). */
+const stored = (d: Decision, runs: number[], base: number[]): ExperimentDecision => ({
+  step: d.step === 'keep' ? 'keep' : 'discard',
+  gain: finite(d.gain) ?? 0,
+  bar: finite(d.bar),
+  delta: finite(d.delta),
+  runs: runs.length,
+  baseRuns: base.length,
+});
 /**
  * Measure a candidate, then ask the keep rule after each measurement: keep, discard, or measure
- * once more (a keep on one lucky run of a noisy metric is the most common false win).
+ * once more (a keep on one lucky run of a noisy metric is the most common false win). `decision`
+ * is the rule's last word, to store with the attempt; null when a measurement failed.
  */
 export async function measureCandidate(
   ctx: RunContext,
@@ -47,7 +58,12 @@ export async function measureCandidate(
   where: MeasureWhere,
   /** The best version's runs, looked up at each decision (firming may add runs meanwhile). */
   incumbent: () => number[],
-): Promise<{ m: Measurement; verdict: { keep: boolean; delta: number }; note: string | null }> {
+): Promise<{
+  m: Measurement;
+  verdict: { keep: boolean; delta: number };
+  note: string | null;
+  decision: ExperimentDecision | null;
+}> {
   const options = (kind: 'experiment' | 'recheck') => ({
     ...ctx.retry,
     ...(ctx.record ? { onRun: ctx.record(kind, where) } : {}),
@@ -55,7 +71,7 @@ export async function measureCandidate(
   const m = await ctx.measureSlot(() =>
     measure(ctx.spec, sandbox, ctx.signal, options('experiment')),
   );
-  if (!m.ok) return { m, verdict: { keep: false, delta: 0 }, note: null };
+  if (!m.ok) return { m, verdict: { keep: false, delta: 0 }, note: null, decision: null };
   let runs = m.runs;
   let passed = Boolean(m.passed);
   let output = m.output;
@@ -74,6 +90,7 @@ export async function measureCandidate(
         },
         verdict: { keep: false, delta: 0 },
         note: null,
+        decision: null,
       };
     runs = [...runs, ...again.runs];
     extra.push(...again.runs);
@@ -89,7 +106,8 @@ export async function measureCandidate(
   }
   const keep = decision.step === 'keep';
   const measured: Measurement = extra.length ? { ...m, runs, mean: mean(runs), passed, output } : m;
-  const why = decisionLine(ctx, runs, incumbent(), decision);
+  const base = incumbent();
+  const why = decisionLine(ctx, runs, base, decision);
   return {
     m: measured,
     verdict: { keep, delta: decision.delta },
@@ -98,6 +116,7 @@ export async function measureCandidate(
       : extra.length
         ? `looked better (${fmt(m.mean)}) but measured ${extra.map((v) => fmt(v)).join(', ')} on ${extra.length === 1 ? 'a second run' : 'more runs'}: ${why}`
         : why,
+    decision: stored(decision, runs, base),
   };
 }
 interface Merge {
@@ -110,6 +129,8 @@ interface Merge {
   previous?: number | null;
   status?: ExperimentStatus;
   note: string | null;
+  /** The decision of the measurement on top of a newer best, when there was one. */
+  decision?: ExperimentDecision | undefined;
 }
 /**
  * Put a winning change on the result branch. If another lane moved the branch meanwhile, the
@@ -133,6 +154,7 @@ export function integrate(
     let value = m.mean!;
     let passed = m.passed;
     let commit: string | null;
+    let decision: ExperimentDecision | undefined;
     if (parent === base) commit = await commitAll(lane.path, message);
     else {
       const newer = ctx.store
@@ -146,11 +168,12 @@ export function integrate(
       commit = await commitOnto(lane.path, parent, patch, onTop);
       if (!commit) return { ok: false, note: `did not apply on top of ${label}` };
       await resetTo(lane.path, commit);
-      const { m: again, verdict } = await measureCandidate(
-        ctx,
-        sandbox,
-        { commit, experiment: n },
-        () => incumbentOf(ctx, parent),
+      const {
+        m: again,
+        verdict,
+        decision: decided,
+      } = await measureCandidate(ctx, sandbox, { commit, experiment: n }, () =>
+        incumbentOf(ctx, parent),
       );
       if (!again.ok)
         return {
@@ -158,18 +181,21 @@ export function integrate(
           status: again.unavailable ? 'cancelled' : again.timedOut ? 'timeout' : 'crashed',
           note: `failed on top of ${label}: ${again.error}`,
         };
+      // From here the attempt is judged by this measurement, so its decision is the one stored.
+      decision = decided ?? undefined;
       if (!verdict.keep)
         return {
           ok: false,
           metric: again.mean!,
           note: `helped alone (${fmt(m.mean)}) but not on top of ${label} (${fmt(again.mean)})`,
+          decision,
         };
       runs = again.runs;
       value = again.mean!;
       passed = again.passed;
     }
     if (!(await moveRef(lane.path, ctx.branch, commit, parent)))
-      return { ok: false, note: 'the result branch changed outside MyPi' };
+      return { ok: false, note: 'the result branch changed outside MyPi', decision };
     ctx.store.update(ctx.id, {
       best: value,
       bestRuns: runs,
@@ -189,6 +215,7 @@ export function integrate(
       previous,
       delta: previous === null ? 0 : value - previous,
       note: null,
+      decision,
     };
   });
 }
