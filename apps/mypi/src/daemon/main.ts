@@ -36,12 +36,14 @@ import {
   ipc,
   ITEM_KINDS,
   ITEM_TYPES,
+  isOtherAgent,
   isPrivateFolder,
   UserError,
   writeJsonAtomic,
   type FeedProvider,
   type ItemKind,
   type ItemType,
+  type OtherAgent,
   validatePatch,
 } from '@mypi/shared';
 import type { ResolvedContext } from '../context.js';
@@ -89,6 +91,15 @@ export interface DaemonContext {
   upgrades: Map<string, Upgrade>;
   /** Feed topics besides `events` (0.18: `session`), for the local page and paired browsers. */
   topics: Map<string, FeedProvider>;
+  /**
+   * The session a tool call from Claude Code or Codex belongs to (0.27). Set by the agent routes,
+   * which hear of sessions from the hooks; `hint` is the id the caller sent, if any.
+   */
+  resolveSession?: (
+    agent: OtherAgent,
+    cwd: string | undefined,
+    hint: string | undefined,
+  ) => string | undefined;
 }
 /** Extra route groups (research, web UI) register themselves here. */
 export type DaemonPlugin = (daemon: DaemonContext) => void | Promise<void>;
@@ -130,9 +141,15 @@ function memoryRoutes(d: DaemonContext) {
     jobs.extractSoon(str(b, 'session'));
     return { ok: true };
   });
+  /**
+   * The session a call counts under. One from Claude Code or Codex names its agent (0.27), and the
+   * hooks know its session better than the caller does. Any other caller is taken at its word.
+   */
+  const sessionOf = (b: Record<string, unknown>, hint: string | undefined) =>
+    isOtherAgent(b.agent) ? (d.resolveSession?.(b.agent, optStr(b, 'cwd'), hint) ?? hint) : hint;
   routes.set('/recall', (b) =>
     memory.recall({
-      session: str(b, 'session'),
+      session: sessionOf(b, str(b, 'session'))!,
       cwd: str(b, 'cwd'),
       prompt: typeof b.prompt === 'string' ? b.prompt : '',
       ...(typeof b.recent === 'string' ? { recent: b.recent } : {}),
@@ -144,14 +161,17 @@ function memoryRoutes(d: DaemonContext) {
   routes.set('/memory/used', (b) => ({
     used: memory.used(str(b, 'session'), strList(b, 'cited')),
   }));
-  routes.set('/memory/search', (b) =>
-    memory.search(str(b, 'query'), {
+  routes.set('/memory/search', (b) => {
+    // With a session (0.27) the notes found are logged for it; without one, nothing is.
+    const session = sessionOf(b, optStr(b, 'session', 200));
+    return memory.search(str(b, 'query'), {
       ...(optStr(b, 'cwd') ? { cwd: optStr(b, 'cwd')! } : {}),
       ...(optStr(b, 'scope', 200) ? { project: optStr(b, 'scope', 200)! } : {}),
       archive: bool(b, 'archive'),
       limit: Number(b.limit ?? 10),
-    }),
-  );
+      ...(session ? { session } : {}),
+    });
+  });
   routes.set('/memory/save', (b) => {
     const batch = newBatch('save');
     const item = memory.remember(str(b, 'text', 600), {
