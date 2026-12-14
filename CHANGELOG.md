@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.28.0
 
 - **One layout everywhere.** A rail on the left leads to Today, Work and Knowledge, your projects,
   Team, Settings and Help. On a phone, a bar along the bottom does.
@@ -10,6 +10,11 @@
   a session. Or describe it, and Ask MyPi drafts it.
 - **Alerts open Today.** Tap a phone alert and Today opens, on your computer's page in MyPi Cloud
   when remote use is on.
+- For developers: one shell (`apps/web/src/shell/`, ADR 0008) takes a model as props, and the
+  cloud passes a frame to `mountMyPi`. `WebHost.embedded` is gone.
+  - New background-service route `today` (read). `team/view {needs:true}` answers from local data.
+  - Page layouts follow the room they have (`@container page`); breakpoints are 1100 and 760 px.
+- Fixed: a run with no set budget says "9 experiments", not "9/?".
 
 ## 0.27.0
 
