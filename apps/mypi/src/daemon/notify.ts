@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { runState, UserError, type DaemonEvent, type StateWord } from '@mypi/shared';
 import type { DaemonContext } from './main.js';
 
@@ -20,6 +21,20 @@ export interface Message {
   body: string;
   detail: string;
   priority: 'default' | 'high';
+  /** Where the alert opens on a phone (ntfy's Click): Today, where the item waits (0.28). */
+  url?: string;
+}
+/**
+ * Where an alert opens: Today on this computer's page in MyPi Cloud while remote use is on, so
+ * any browser the person paired opens it. Else the local page, which opens only on this computer.
+ */
+export function todayAddress(
+  remote: { mode?: string; server?: string | null; link?: string | null } | null | undefined,
+  port: number | null | undefined,
+): string | undefined {
+  if (remote?.server && remote.link && remote.mode && remote.mode !== 'off')
+    return `${remote.server.replace(/\/+$/, '')}/app/computer/${encodeURIComponent(remote.link)}#/`;
+  return port ? `http://127.0.0.1:${port}/` : undefined;
 }
 /** A remote action, in words. */
 function remoteWhat(op: string, name: string) {
@@ -191,6 +206,7 @@ async function ntfy(settings: NotifySettings, message: Message) {
       Title: message.title,
       Priority: message.priority === 'high' ? '4' : '3',
       Tags: 'robot',
+      ...(message.url ? { Click: message.url } : {}),
       ...(settings.ntfyToken ? { Authorization: `Bearer ${settings.ntfyToken}` } : {}),
     },
     body:
@@ -203,6 +219,23 @@ async function ntfy(settings: NotifySettings, message: Message) {
 export function notifier(d: DaemonContext) {
   const settings = () => d.memory.settings() as unknown as NotifySettings;
   const recent = new Map<string, number>();
+  /** Where an alert opens now: remote use as it is, else the local page's port. */
+  const address = async () => {
+    const remote = (await Promise.resolve(d.routes.get('/remote/status')?.({})).catch(
+      () => null,
+    )) as Parameters<typeof todayAddress>[0];
+    let port = Number((d.memory.settings() as { uiPort?: number }).uiPort) || null;
+    try {
+      // The port the page listens on, or last listened on.
+      const web = JSON.parse(readFileSync(join(d.context.dirs.state, 'web.json'), 'utf8')) as {
+        port?: number;
+      };
+      port = Number(web.port) || port;
+    } catch {
+      /* the page never opened here */
+    }
+    return todayAddress(remote, port);
+  };
   /** What was sent, and (for a test) what to check when an alert did not show. */
   const send = async (message: Message, force = false, notes: string[] = []) => {
     const s = settings();
@@ -230,7 +263,8 @@ export function notifier(d: DaemonContext) {
     }
     if (s.ntfyTopic) {
       try {
-        await ntfy(s, message);
+        const url = message.url ?? (await address().catch(() => undefined));
+        await ntfy(s, url ? { ...message, url } : message);
         sent.push('phone');
       } catch (error) {
         d.log(`ntfy: ${String(error)}`);

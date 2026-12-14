@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { createServer, request } from 'node:http';
 import { readFileSync } from 'node:fs';
 import type { MemoryMap } from '@mypi/shared';
+import { todayAddress } from '../../apps/mypi/src/daemon/notify.js';
 import { cloudFix, cloudLine, type CloudStatus } from '../../apps/web/src/sync.js';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
 import { mypi, testEnv, type Env } from '../helpers/cli.js';
@@ -295,12 +296,12 @@ test('launch from the browser, replay missed events, steer, and send a test noti
   expect((await sse(`${base}/api/events`, {})).length).toBeLessThan(200); // no cookie: refused
 
   // Test notification through a local stand-in for ntfy.
-  const pushes: { title: string; body: string }[] = [];
+  const pushes: { title: string; body: string; click: string | undefined }[] = [];
   const ntfy = createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {
-      pushes.push({ title: String(req.headers.title), body });
+      pushes.push({ title: String(req.headers.title), body, click: req.headers.click as string });
       res.end('{}');
     });
   });
@@ -313,6 +314,16 @@ test('launch from the browser, replay missed events, steer, and send a test noti
   ntfy.close();
   expect(sent.body).toMatchObject({ sent: ['phone'] });
   expect(pushes[0]).toMatchObject({ title: 'MyPi test' });
+  // A tap opens Today (0.28): here the local page, since remote use is off. With remote use on,
+  // the computer's page in MyPi Cloud, which every browser the person paired can open.
+  expect(pushes[0]!.click).toBe(`${base}/`);
+  expect(todayAddress({ mode: 'view', server: 'https://cloud.example/', link: 'l 1' }, 4000)).toBe(
+    'https://cloud.example/app/computer/l%201#/',
+  );
+  expect(todayAddress({ mode: 'off', server: 'https://cloud.example', link: 'l1' }, 4000)).toBe(
+    'http://127.0.0.1:4000/',
+  );
+  expect(todayAddress(null, null)).toBeUndefined();
 }, 60_000);
 
 test('0.20: the page reads what syncs, answers link questions and keeps notes here', async () => {
