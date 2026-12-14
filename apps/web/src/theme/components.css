@@ -173,6 +173,7 @@ input:is([type='checkbox'], [type='radio']) {
 }
 .chip::before {
   content: '';
+  flex: none;
   width: 0.45rem;
   height: 0.45rem;
   border-radius: 50%;
@@ -457,16 +458,19 @@ tr.kept td {
   counter-reset: doc;
 }
 .help-nav a {
+  display: flex;
   padding: 0.3rem 0.4rem;
   border-radius: 6px;
   color: var(--ink-2);
   text-decoration: none;
   counter-increment: doc;
 }
+/* A long title wraps beside its number, not under it. */
 .help-nav a::before {
   content: counter(doc);
-  display: inline-block;
+  flex: none;
   width: 1.6rem;
+  padding-top: 0.2em;
   color: var(--ink-dim);
   font: 500 0.78rem / 1 var(--font-mono);
 }
