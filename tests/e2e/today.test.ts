@@ -97,7 +97,7 @@ describe('on this computer', () => {
       kind: 'question',
       project: { name: 'api', scope: project },
       title: 'The dev set has near-duplicate queries. Drop them from the metric?',
-      detail: 'recall · if you do not answer: Keep them',
+      detail: 'Asked in recall by the lead · if you do not answer: Keep them',
       href: '#/research/t1',
       actions: [
         {

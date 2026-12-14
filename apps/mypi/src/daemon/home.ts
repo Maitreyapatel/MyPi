@@ -270,6 +270,7 @@ interface Handed {
   created: number;
   dismissed: boolean;
 }
+const ASKER: Record<string, string> = { worker: 'an agent', lead: 'the lead', system: 'MyPi' };
 const REVIEW: Record<string, [string, string]> = {
   conflict: ['may conflict with a newer note', 'may conflict with a newer note'],
   missing: ['names files that are gone', 'name files that are gone'],
@@ -301,7 +302,7 @@ async function todayNeeds(
         answer(`Use default: ${q.defaultAnswer}`, { useDefault: true }, q.defaultAnswer),
       );
     const detail = [
-      q.taskName ?? 'research',
+      `Asked in ${q.taskName ?? 'a run'} by ${ASKER[q.askedBy] ?? 'an agent'}`,
       q.blocking ? 'new work waits for this' : '',
       q.deadline && q.defaultAnswer ? `if you do not answer: ${q.defaultAnswer}` : '',
     ];
