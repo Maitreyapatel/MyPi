@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **A calmer look, light and dark.** The page follows your system, or choose Light or Dark in
+  Settings. The chalk dust, handwriting and paper are gone.
+- **On a phone, long code wraps.** A block of code scrolls in its own box, so the page no longer
+  scrolls sideways.
+- **Runs and attempts read in plain words.** A run is running, needs you, done or stopped. An
+  attempt is kept, no real gain, worse or broke.
+  - The page, `mypi research status` and alerts say them the same way. Some alert titles changed,
+    such as "needs you" for a question.
+  - `--json`, `results.tsv` and the report keep the stored words, such as `discarded`.
+- For developers: `pnpm check` now runs a colour check, and a browser check opens every page
+  (`tests/e2e/pages.test.ts`).
+
 ## 0.26.0
 
 - **Recall brings fewer, better notes.** On real messages, 48% of the notes it shows now help, up
