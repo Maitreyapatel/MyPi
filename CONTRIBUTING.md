@@ -87,6 +87,9 @@ See [ADR 0001](docs/adr/0001-open-client-closed-platform.md).
 A change to search or learning needs a before and after: the synthetic eval in
 `tests/memory/recall.test.ts`, and `mypi memory eval` on your own notes.
 
+For a before and after on real messages, use the tools in [`evals/memory`](evals/memory/README.md).
+They work on a copy of a memory with a fixed end time, so two runs can be compared.
+
 ## A new Pi version
 
 Pi may change the format of its session files, and MyPi reads them by byte position. Before a

@@ -21,10 +21,13 @@
   - Tool calls from Codex are counted under its real session, and so are Claude Code's after
     `/clear`. Before, they went to a made-up session that no transcript matched.
   - `mypi memory eval --replay` counts searches apart from the notes MyPi showed unasked, and
-    names the agent of a session it never read.
+    names the agent of a session it never read. `--until` fixes the end of the period.
   - Which notes recall brings, and their order, did not change.
 - For developers: `pnpm check` now runs a colour check, and a browser check opens every page
   (`tests/e2e/pages.test.ts`).
+- For developers: the memory eval tools are in `evals/memory/`
+  ([how to run them](evals/memory/README.md)). They replay real messages, judge the notes and
+  audit use from a copy of a memory, and each result names its commit, end time and model.
 - Migration 19 (additive): `experiments.cause`, `experiments.expected` and `experiments.decision`.
 
 ## 0.26.0
