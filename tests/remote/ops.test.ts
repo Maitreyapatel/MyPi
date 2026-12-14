@@ -44,6 +44,17 @@ describe('the operation list', () => {
     expect(classOf('research/plan', { op: 'status' })).toBe('change');
     expect(classOf('memory/unknown', {})).toBeNull();
   });
+
+  it('a search stays a read: a browser cannot have one logged under a session', () => {
+    expect(offeredOps('view')).toContain('memory/search');
+    expect(refusal('memory/search', { query: 'deploy' }, 'view', roots)).toBeNull();
+    // 0.27: with a session or an agent the search writes a recall row, as an agent's own does.
+    for (const extra of [{ session: 'claude:abc' }, { agent: 'codex' }])
+      for (const mode of ['view', 'full'] as const)
+        expect(refusal('memory/search', { query: 'deploy', ...extra }, mode, roots)).toBe(
+          'Only the person at this computer can do that.',
+        );
+  });
 });
 
 describe('refusals', () => {
