@@ -150,6 +150,11 @@ test('a run that failed in setup restarts with the edited spec when resumed', as
   expect(detail.task.state).toBe('failed');
   expect(detail.task.error).toContain("Setup failed in the run's copy");
   expect(detail.experiments).toHaveLength(0);
+  // For people a failed run reads "stopped", and the list says why. `--json` keeps `failed`.
+  expect(await mypi(env, repo, 'research', 'status')).toMatch(
+    /early\s+stopped\s+0\/1 experiments, 0 kept · .* · error: Setup failed in the run's copy/,
+  );
+  expect(await mypi(env, repo, 'status')).toMatch(/early\s+stopped\s+0 experiments, 0 kept/);
   // The owner removes the setup step and resumes: the run starts over on the edited spec.
   await writeFile(path, spec(''));
   await mypi(env, repo, 'research', 'resume', 'early');
