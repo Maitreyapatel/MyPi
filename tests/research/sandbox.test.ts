@@ -150,6 +150,44 @@ test.skipIf(!bwrapAvailable())(
   },
 );
 
+// A toolchain folder reached through a link (`.tooling/node -> node-v24…`, nvm's `current`, fnm's
+// aliases): the real folder is mounted, so PATH must name it, not the link the sandbox lacks.
+test.skipIf(!bwrapAvailable())(
+  'an absolute path folder behind a link is on PATH in the sandbox',
+  async () => {
+    const dir = await tempDir();
+    const oldHome = process.env.HOME;
+    try {
+      const home = join(dir.path, 'home');
+      const worktree = join(home, 'project');
+      const versioned = join(dir.path, 'tools', 'hello-v2');
+      await mkdir(join(versioned, 'bin'), { recursive: true });
+      await writeFile(join(versioned, 'bin', 'hello'), '#!/bin/sh\necho hello-v2\n', {
+        mode: 0o755,
+      });
+      await symlink('hello-v2', join(dir.path, 'tools', 'hello'));
+      await mkdir(worktree, { recursive: true });
+      process.env.HOME = home;
+      const config: SandboxConfig = {
+        isolation: 'bwrap',
+        worktree,
+        readOnly: [],
+        data: [],
+        path: [join(dir.path, 'tools', 'hello', 'bin')],
+        network: false,
+        cache: join(dir.path, 'cache'),
+        protect: [],
+      };
+      const out = await runIsolated(config, 'hello 2>&1; echo exit=$?');
+      expect(out.stdout).toContain('hello-v2');
+      expect(out.stdout).toContain('exit=0');
+    } finally {
+      process.env.HOME = oldHome;
+      await dir.cleanup();
+    }
+  },
+);
+
 const resolv = existsSync('/etc/resolv.conf') ? realpathSync('/etc/resolv.conf') : '/etc/none';
 test.skipIf(resolv.startsWith('/etc/'))('names resolve when the network is on', async () => {
   const dir = await tempDir();

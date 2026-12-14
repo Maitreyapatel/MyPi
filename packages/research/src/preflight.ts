@@ -1,4 +1,4 @@
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
@@ -43,6 +43,8 @@ export function classifyFailure(
   step: Problem['step'],
   result: { code?: number | null; output: string; timedOut?: boolean; error?: string | null },
   spec: Spec,
+  /** The repository or a copy of it, to name the command that builds a missing build output. */
+  repo?: string,
 ): Problem {
   const out = result.output;
   const base = { step, tail: tail(out) };
@@ -98,11 +100,14 @@ export function classifyFailure(
       `\`${program}\` in the run's sandbox could not run the script; it may be older than the one in your shell.`,
       `List the folder of the right \`${program}\` under \`path:\` in # Scope (the sandbox hides your home folder).`,
     );
-  if (file)
+  // Relative to the copy it ran in (a run's lane, or the setup chat's check copy).
+  const shown = file && repo && file.startsWith(`${repo}/`) ? file.slice(repo.length + 1) : file;
+  if (shown)
     return problem(
       'missing-file',
-      `\`${inRepo(file)}\` is missing in the run's copy of the repository.`,
-      `Commit it, or keep it in \`.mypi/research/${spec.name}/\` (copied into every copy). Files git ignores are not copied.`,
+      `\`${inRepo(shown)}\` is missing in the run's copy of the repository.`,
+      buildFix(inRepo(shown), spec, repo) ??
+        `Commit it, or keep it in \`.mypi/research/${spec.name}/\` (copied into every copy). Files git ignores are not copied.`,
     );
   if (
     !spec.scope.network &&
@@ -139,6 +144,45 @@ export function classifyFailure(
     `The ${what[step]} exited with code ${code ?? '?'}.`,
     'The last lines it printed are below; fix the cause, then try again.',
   );
+}
+/** Folders that usually hold build output: git ignores them, so run copies start without them. */
+const BUILT = /(?:^|\/)(?:dist|build|out|target|\.next|\.nuxt|\.svelte-kit|_build)\//;
+const readJson = (file: string): { scripts?: Record<string, unknown> } | null => {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as { scripts?: Record<string, unknown> };
+  } catch {
+    return null;
+  }
+};
+/** The command that builds this repository, read from its own files, or null. */
+export function buildCommand(repo: string, file = ''): string | null {
+  const has = (name: string) => existsSync(join(repo, name));
+  if (readJson(join(repo, 'package.json'))?.scripts?.build) {
+    if (has('pnpm-lock.yaml')) return 'pnpm build';
+    if (has('yarn.lock')) return 'yarn build';
+    if (has('bun.lock') || has('bun.lockb')) return 'bun run build';
+    return 'npm run build';
+  }
+  if (has('Cargo.toml'))
+    return /(?:^|\/)target\/debug\//.test(file) ? 'cargo build' : 'cargo build --release';
+  try {
+    if (/^build:/m.test(readFileSync(join(repo, 'Makefile'), 'utf8'))) return 'make build';
+  } catch {
+    // no Makefile
+  }
+  return null;
+}
+/** What to do about a missing file that looks like a build output, or null for any other file. */
+function buildFix(file: string, spec: Spec, repo?: string): string | null {
+  if (!BUILT.test(file) || file.startsWith('.mypi/')) return null;
+  const command = repo ? buildCommand(repo, file) : null;
+  if (spec.setup)
+    return command
+      ? `It looks like a build output that setup did not make. Add the build to the setup command, for example \`&& ${command}\`.`
+      : 'It looks like a build output that setup did not make. Add the build to the setup command.';
+  return command
+    ? `It looks like a build output. Add \`command: ${command}\` under # Setup to build it in each copy.`
+    : 'It looks like a build output. Add a setup command under # Setup that builds it in each copy.';
 }
 function parseLabel(spec: Spec): string {
   const p = spec.metric.parse;
@@ -224,9 +268,10 @@ export async function staticChecks(
     const ignored = await git(repo, 'check-ignore', '-q', '--', path)
       .then(() => true)
       .catch(() => false);
+    const built = ignored && !spec.setup ? buildFix(path, spec, repo) : null;
     add(
       ignored && spec.setup ? 'low' : 'medium',
-      `\`${path}\` is ${ignored ? 'ignored by git' : 'not committed'}, so the run's copies won't have it${ignored ? unlessSetup : ''}. Commit it, or keep it in \`.mypi/research/${spec.name}/\`.`,
+      `\`${path}\` is ${ignored ? 'ignored by git' : 'not committed'}, so the run's copies won't have it${ignored ? unlessSetup : ''}. ${built ?? `Commit it, or keep it in \`.mypi/research/${spec.name}/\`.`}`,
     );
   }
   for (const entry of spec.scope.path)
@@ -333,6 +378,7 @@ export async function checkCopy(options: {
               timedOut: error.result.timedOut,
             },
             spec,
+            path,
           ),
         );
         return { ok: false, problems, notes, value, line: 'Checked: setup failed.' };
@@ -354,7 +400,12 @@ export async function checkCopy(options: {
       said.push(`metric still running after ${minutes(cap)} (checked when the run starts)`);
     else
       problems.push(
-        classifyFailure('metric', { output: m.output, timedOut: m.timedOut, error: m.error }, spec),
+        classifyFailure(
+          'metric',
+          { output: m.output, timedOut: m.timedOut, error: m.error },
+          spec,
+          path,
+        ),
       );
     if (spec.check && !problems.length) {
       const check = await runIsolated(sandbox, spec.check, { timeout: cap, signal });
@@ -371,6 +422,7 @@ export async function checkCopy(options: {
               timedOut: check.timedOut,
             },
             spec,
+            path,
           ),
         );
     }

@@ -47,7 +47,8 @@ checks for these before anything is spent:
 - **Files the commands need.** A file named in the setup, metric or check command that is not
   committed, is ignored by git, or sits in your home folder (which the sandbox hides) is named
   with what to do. Run copies hold your committed files, `node_modules` folders, top-level links
-  and `.mypi/research/<name>/`, nothing else.
+  and `.mypi/research/<name>/`, nothing else. A missing build output (in `dist/`, `build/` or
+  `target/`) comes with the build command to add under `# Setup`, such as `pnpm build`.
 - **A real copy.** The run makes a copy the way agents get one, runs setup there, the check once on
   the unchanged code, and then the baseline. If one fails, the run stops at once and says why in
   plain words, with what to change and the last lines the command printed. For example: "The setup
