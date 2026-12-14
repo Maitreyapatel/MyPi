@@ -401,7 +401,7 @@ What should work when the run is done, in a sentence or two.
 
 # Acceptance
 command: npm test                  # passes when the work is done
-parse: exit-code                   # or regex:<pattern with one group>, for a score that rises
+parse: exit-code                   # or regex:<pattern>, for a score that rises
 
 # Scope
 editable: src/**

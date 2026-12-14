@@ -30,12 +30,16 @@ interface Parsed {
   } | null;
 }
 type Kind = 'optimize' | 'build' | 'explore';
-/** The kinds of run, as Today's start box names them, and the heading of the step that says what. */
-const KINDS: [Kind, string, string][] = [
-  ['optimize', 'Improve a number', 'What to improve'],
-  ['build', 'Build to a check', 'What to build'],
-  ['explore', 'Investigate a question', 'What to find out'],
+/**
+ * The kinds of run, as Today's start box names them: the heading of the step that says what, and
+ * the name a new spec of that kind starts with.
+ */
+const KINDS: [Kind, string, string, string][] = [
+  ['optimize', 'Improve a number', 'What to improve', 'improve'],
+  ['build', 'Build to a check', 'What to build', 'build'],
+  ['explore', 'Investigate a question', 'What to find out', 'question'],
 ];
+const named = (kind: Kind) => KINDS.find(([id]) => id === kind)![3];
 const MODES: [Autonomy, string, string][] = [
   ['ask', 'Ask', 'Agents wait for you before risky steps.'],
   ['auto', 'Auto', 'Agents keep going; unanswered questions are decided after a deadline.'],
@@ -150,7 +154,7 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
       const first = own ? undefined : result.specs.find((s) => !s.error);
       setChoice(first ? first.name : own ? 'new' : 'chat');
       setText(first ? first.text : (own ?? result.template));
-      setName(first ? first.name : 'improve');
+      setName(first ? first.name : chosen && own ? named(chosen) : 'improve');
       if (first) setAgents(Math.max(first.agents, 1));
     } catch (e) {
       setError((e as Error).message);
@@ -168,13 +172,14 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
     setChoice(value);
     const spec = specs.find((s) => s.name === value);
     setText(spec ? spec.text : (templates[kind] ?? template));
-    setName(spec ? spec.name : 'improve');
+    setName(spec ? spec.name : templates[kind] ? named(kind) : 'improve');
     setOverwrite(false);
   };
   /** Another kind: its template replaces the text, unless the person has written in it. */
   const chooseKind = (next: Kind) => {
     setKind(next);
     if (Object.values(templates).includes(text)) setText(templates[next] ?? text);
+    if (KINDS.some((k) => k[3] === name)) setName(named(next));
   };
   const start = async () => {
     if (!repo) return;
