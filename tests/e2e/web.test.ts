@@ -7,6 +7,7 @@ import type { MemoryMap } from '@mypi/shared';
 import { cloudFix, cloudLine, type CloudStatus } from '../../apps/web/src/sync.js';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
 import { mypi, testEnv, type Env } from '../helpers/cli.js';
+import { http, login } from '../helpers/web.js';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
 let env: Env;
@@ -22,34 +23,6 @@ afterAll(async () => {
   await mypi(env, dir.path, 'daemon', 'stop').catch(() => {});
   await dir.cleanup();
 });
-/** Raw HTTP so we can set Host/Origin headers that fetch() would not allow. */
-function http(
-  url: string,
-  options: { method?: string; headers?: Record<string, string>; body?: unknown } = {},
-) {
-  return new Promise<{
-    status: number;
-    headers: Record<string, string | string[] | undefined>;
-    body: string;
-  }>((resolve, reject) => {
-    const req = request(
-      url,
-      {
-        method: options.method ?? 'GET',
-        headers: { 'content-type': 'application/json', ...options.headers },
-      },
-      (res) => {
-        let data = '';
-        res.on('data', (c) => (data += c));
-        res.on('end', () =>
-          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: data }),
-        );
-      },
-    );
-    req.on('error', reject);
-    req.end(options.body === undefined ? undefined : JSON.stringify(options.body));
-  });
-}
 test('web UI: one-time ticket, cookie session, CSRF, host check, CSP, socket-only routes stay private', async () => {
   const output = await mypi(env, dir.path, 'ui', '--print');
   const url = /http:\/\/127\.0\.0\.1:\d+\/#ticket=[\w-]+/.exec(output)![0];
@@ -186,27 +159,6 @@ test('web UI: one-time ticket, cookie session, CSRF, host check, CSP, socket-onl
   expect((JSON.parse(again.body) as { csrf: string }).csrf).toBe(csrf);
 }, 60_000);
 
-/** Open a session and return a POST helper bound to it. */
-async function login() {
-  const output = await mypi(env, dir.path, 'ui', '--print');
-  const url = /http:\/\/127\.0\.0\.1:\d+\/#ticket=[\w-]+/.exec(output)![0];
-  const base = url.split('/#')[0]!;
-  const session = await http(`${base}/session`, {
-    method: 'POST',
-    body: { ticket: url.split('ticket=')[1]! },
-  });
-  const cookie = String(session.headers['set-cookie']).split(';')[0]!;
-  const { csrf } = JSON.parse(session.body) as { csrf: string };
-  const post = async (route: string, body: unknown = {}) => {
-    const res = await http(`${base}/api/${route}`, {
-      method: 'POST',
-      headers: { cookie, 'x-mypi-csrf': csrf },
-      body,
-    });
-    return { status: res.status, body: JSON.parse(res.body || 'null') as Record<string, unknown> };
-  };
-  return { base, cookie, post };
-}
 /** Read server-sent events for a moment and return the raw text. */
 function sse(url: string, headers: Record<string, string>, ms = 800) {
   return new Promise<string>((resolve, reject) => {
@@ -223,7 +175,7 @@ function sse(url: string, headers: Record<string, string>, ms = 800) {
   });
 }
 test('launch from the browser, replay missed events, steer, and send a test notification', async () => {
-  const { base, cookie, post } = await login();
+  const { base, cookie, post } = await login(env, dir.path);
   const repo = await gitRepo(join(env.HOME, 'code', 'toy'), {
     'metric.js': "console.log(JSON.stringify({ score: require('./params.json').n }));\n",
     'params.json': '{"n": 10}\n',
@@ -345,7 +297,7 @@ test('launch from the browser, replay missed events, steer, and send a test noti
 }, 60_000);
 
 test('0.20: the page reads what syncs, answers link questions and keeps notes here', async () => {
-  const { post } = await login();
+  const { post } = await login(env, dir.path);
   // Home's cloud line, signed out: everything stays here, and the command to sign in.
   const cloud = await post('cloud/status');
   expect(cloud.status).toBe(200);
