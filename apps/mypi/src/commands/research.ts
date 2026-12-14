@@ -8,7 +8,10 @@ import {
   AGENT_LABEL,
   isOtherAgent,
   ago,
+  attemptResult,
   ipcStream,
+  runState,
+  truncate,
   UserError,
   type DaemonEvent,
   type ExperimentView,
@@ -28,7 +31,12 @@ const pct = (t: TaskView) =>
   t.baseline !== null && t.best !== null && t.baseline !== 0
     ? ` (${(((t.best - t.baseline) / Math.abs(t.baseline)) * 100).toFixed(1)}%)`
     : '';
-export function taskLine(t: TaskView) {
+/**
+ * One line for a run, its state in the words people read (running, needs you, done, stopped).
+ * A run that failed reads "stopped" too, so with `why` its error follows.
+ */
+export function taskLine(t: TaskView, why = false) {
+  const state = runState(t);
   const progress =
     t.kind === 'optimize'
       ? `${t.experiments}/${t.maxExperiments ?? '?'} experiments, ${t.kept} kept`
@@ -41,24 +49,30 @@ export function taskLine(t: TaskView) {
   const questions = t.openQuestions
     ? ` · ${t.openQuestions} question${t.openQuestions > 1 ? 's' : ''}`
     : '';
-  return `${t.name.padEnd(20)} ${t.state.padEnd(9)} ${progress}${metric}${agents}${questions} · ${ago(t.created)}`;
+  const error =
+    why && t.state === 'failed' && state.reason
+      ? ` · error: ${truncate(state.reason.replace(/\s+/g, ' '), 80)}`
+      : '';
+  return `${t.name.padEnd(20)} ${state.label.padEnd(9)} ${progress}${metric}${agents}${questions} · ${ago(t.created)}${error}`;
 }
+/** One mark per word of an attempt's result (or its state, while it has none). */
 const ICON: Record<string, string> = {
   kept: '✅',
-  discarded: '↩️ ',
-  crashed: '💥',
-  timeout: '⏱️ ',
-  rejected: '🚫',
-  cancelled: '⏸️ ',
-  withdrawn: '🏳️ ',
+  'no real gain': '↩️ ',
+  worse: '👎',
+  broke: '💥',
   running: '… ',
+  'needs you': '✋',
+  stopped: '⏸️ ',
 };
-function experimentRow(e: ExperimentView) {
+/** One line for an attempt: kept, no real gain, worse or broke, for a run in `direction`. */
+export function experimentRow(e: ExperimentView, direction: TaskView['direction']) {
+  const result = attemptResult(e, direction).label;
   const metric =
     e.metric !== null
       ? `${fmt(e.metric)}${e.delta !== null ? ` (${e.delta > 0 ? '+' : ''}${fmt(e.delta)})` : ''}`
       : '';
-  return `  ${ICON[e.status] ?? ''} #${String(e.n).padEnd(3)} a${e.lane} ${e.status.padEnd(9)} ${metric.padEnd(20)} ${(e.hypothesis ?? e.note ?? '').slice(0, 90)}`;
+  return `  ${ICON[result] ?? ''} #${String(e.n).padEnd(3)} a${e.lane} ${result.padEnd(12)} ${metric.padEnd(20)} ${(e.hypothesis ?? e.note ?? '').slice(0, 90)}`;
 }
 async function follow(socket: string, taskId: string) {
   const controller = new AbortController();
@@ -187,7 +201,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
         const { tasks } = await call<{ tasks: TaskView[] }>(context, '/research/list');
         return emit(flags, tasks, () =>
           tasks.length
-            ? tasks.map(taskLine)
+            ? tasks.map((t) => taskLine(t, true))
             : `No research yet. Start with \`${COMMAND} research setup\` in a repo.`,
         );
       }
@@ -222,7 +236,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
             ? [`  … ${detail.experiments.length - 12} earlier experiments (--all shows them)`]
             : []),
           ...(flags.values.has('all') ? detail.experiments : detail.experiments.slice(-12)).map(
-            experimentRow,
+            (e) => experimentRow(e, detail.task.direction),
           ),
           ...(detail.task.reportPath ? [`  Report: ${detail.task.reportPath}`] : []),
         ]);

@@ -167,6 +167,7 @@ describe('session alerts', () => {
       settings,
     );
     expect(done).toMatchObject({
+      title: 'MyPi · session done',
       body: 'Your session in api finished its turn.',
       priority: 'default',
     });
@@ -175,7 +176,17 @@ describe('session alerts', () => {
       settings,
     );
     expect(waiting).toMatchObject({
+      title: 'MyPi · a session needs you',
       body: 'A session asks before running something.',
+      priority: 'high',
+    });
+    const failed = messageFor(
+      { type: 'sessions.alert', at: 1, kind: 'failed', project: 'api' } as never,
+      settings,
+    );
+    expect(failed).toMatchObject({
+      title: 'MyPi · session stopped',
+      body: 'Your session in api stopped with an error.',
       priority: 'high',
     });
   });

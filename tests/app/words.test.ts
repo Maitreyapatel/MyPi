@@ -2,7 +2,9 @@
 import { expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ExperimentView, HomeRun, SessionView, TaskView } from '@mypi/shared';
+import type { DaemonEvent, ExperimentView, HomeRun, SessionView, TaskView } from '@mypi/shared';
+import { experimentRow, taskLine } from '../../apps/mypi/src/commands/research.js';
+import { messageFor } from '../../apps/mypi/src/daemon/notify.js';
 import {
   attemptResult,
   RESULT_WORDS,
@@ -181,4 +183,105 @@ test('the views of this release fit as they are, and every word is one of the ei
 test('the file imports nothing, so a page that copies it needs nothing else', () => {
   const source = readFileSync(join(ROOT, 'packages', 'shared', 'src', 'words.ts'), 'utf8');
   expect(source).not.toMatch(/^\s*import\b|\brequire\(|^\s*export\s.*\bfrom\b/m);
+});
+
+test('the terminal says a run and its attempts in the same words', () => {
+  const task = {
+    name: 'speed',
+    kind: 'optimize',
+    state: 'done',
+    direction: 'minimize',
+    metricName: 'score',
+    baseline: 1000,
+    best: 500,
+    experiments: 2,
+    maxExperiments: 15,
+    kept: 1,
+    agentsBusy: 0,
+    openQuestions: 0,
+    error: null,
+    stopReason: null,
+    created: Date.now(),
+  } as TaskView;
+  const rest = '2/15 experiments, 1 kept · score 1000 → 500 (-50.0%)';
+  expect(taskLine(task)).toBe(`${'speed'.padEnd(20)} done      ${rest} · just now`);
+  expect(taskLine({ ...task, state: 'baseline' })).toContain(' running   2/15');
+  expect(taskLine({ ...task, state: 'paused' })).toContain(' stopped   2/15');
+  expect(taskLine({ ...task, state: 'paused', openQuestions: 1 })).toBe(
+    `${'speed'.padEnd(20)} needs you ${rest} · 1 question · just now`,
+  );
+  // A run that failed reads "stopped" too; the list tells it apart by its error, on one line.
+  const failed = { ...task, state: 'failed', error: 'The metric\n  printed no number.' } as const;
+  expect(taskLine(failed)).toBe(`${'speed'.padEnd(20)} stopped   ${rest} · just now`);
+  expect(taskLine(failed, true)).toBe(`${taskLine(failed)} · error: The metric printed no number.`);
+  expect(taskLine({ ...task, state: 'stopped', stopReason: 'stopped by you' }, true)).toBe(
+    `${'speed'.padEnd(20)} stopped   ${rest} · just now`,
+  );
+
+  const row = (attempt: Partial<ExperimentView>, direction: TaskView['direction'] = 'minimize') =>
+    experimentRow(
+      {
+        n: 2,
+        lane: 1,
+        metric: 900,
+        delta: 400,
+        hypothesis: 'Try 900',
+        ...attempt,
+      } as ExperimentView,
+      direction,
+    );
+  expect(row({ status: 'discarded', note: null })).toMatch(
+    /^ {2}👎 #2 {3}a1 worse {8}900 \(\+400\) {11}Try 900$/,
+  );
+  // The same row in a run where higher is better helped, but too little to keep.
+  expect(row({ status: 'discarded', note: null }, 'maximize')).toMatch(/ a1 no real gain 900 /);
+  expect(row({ status: 'kept', metric: 500, delta: -500 })).toMatch(
+    /^ {2}✅ #2 {3}a1 kept {9}500 /,
+  );
+  for (const status of ['crashed', 'timeout', 'rejected'])
+    expect(row({ status, metric: null, delta: null } as Partial<ExperimentView>)).toMatch(
+      /^ {2}💥 #2 {3}a1 broke {28} Try 900$/,
+    );
+  expect(row({ status: 'discarded', note: 'held for your review: edits the test' })).toMatch(
+    / a1 needs you {4}900 /,
+  );
+  expect(row({ status: 'cancelled', metric: null, delta: null })).toMatch(/ a1 stopped {6}/);
+  expect(row({ status: 'running', metric: null, delta: null })).toMatch(
+    /^ {2}… {2}#2 {3}a1 running /,
+  );
+  // No raw status reaches a person.
+  for (const status of ['discarded', 'crashed', 'timeout', 'rejected', 'cancelled', 'withdrawn'])
+    expect(row({ status, note: null } as Partial<ExperimentView>)).not.toContain(status);
+});
+
+test('alerts say the same words in their titles', () => {
+  const alert = (event: { type: string; [key: string]: unknown }) =>
+    messageFor({ at: 1, name: 'speed', ...event } satisfies DaemonEvent, {});
+  expect(alert({ type: 'research.question', notify: true, text: 'Use the cache?' })).toEqual({
+    title: 'MyPi · speed needs you',
+    body: 'speed: a question is waiting for you.',
+    detail: 'Use the cache?',
+    priority: 'high',
+  });
+  const done = { type: 'research.done', baseline: 1000, best: 500, kept: 1, experiments: 2 };
+  expect(alert({ ...done, state: 'done' })).toMatchObject({
+    title: 'MyPi · speed done',
+    body: 'speed: 1000 → 500, 1 kept of 2.',
+  });
+  expect(alert({ ...done, state: 'stopped' })?.title).toBe('MyPi · speed stopped');
+  // An older run's event names no state.
+  expect(alert(done)?.title).toBe('MyPi · speed done');
+  expect(alert({ type: 'research.failed', error: 'no model' })).toEqual({
+    title: 'MyPi · speed stopped',
+    body: 'speed stopped with an error.',
+    detail: 'no model',
+    priority: 'high',
+  });
+  // The run pauses and asks what to do, so it needs you.
+  expect(alert({ type: 'research.supervisor', kind: 'environment', notes: '#3 crashed' })).toEqual({
+    title: 'MyPi · speed needs you',
+    body: 'speed: the environment looks broken, so the run paused.',
+    detail: '#3 crashed',
+    priority: 'high',
+  });
 });

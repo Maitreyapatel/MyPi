@@ -109,6 +109,12 @@ test('mypi research run: background worker finishes, reports, and saves lessons 
   expect(detail?.task.reportPath && existsSync(detail.task.reportPath)).toBeTruthy();
   const human = await mypi(env, repo, 'research', 'status');
   expect(human).toMatch(/speed\s+done\s+2\/2 experiments, 1 kept · score 1000 → 500 \(-50.0%\)/);
+  // For people, the attempts read in the shared words: the second raised a score that should
+  // fall, so it is "worse". `--json` above keeps the stored `discarded`.
+  const rows = await mypi(env, repo, 'research', 'status', 'speed');
+  expect(rows).toMatch(/#1\s+a1 kept\s+500 \(-500\)\s+Set iterations to 500/);
+  expect(rows).toMatch(/#2\s+a1 worse\s+900 \(\+400\)\s+Set iterations to 900/);
+  expect(rows).not.toContain('discarded');
   const lessons = await mypi(env, repo, 'recall', 'iterations score');
   expect(lessons).toContain('Halving iterations to 500 lowered the score.');
 }, 120_000);
