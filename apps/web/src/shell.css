@@ -8,15 +8,15 @@
   align-items: center;
   height: var(--top-h);
   padding: 0 1.25rem;
-  border-bottom: 1px solid var(--board-line);
-  background: linear-gradient(rgb(20 26 23 / 0.94), rgb(20 26 23 / 0.82));
+  border-bottom: 1px solid var(--line);
+  background: var(--bar);
   backdrop-filter: blur(8px);
 }
 .brand {
   display: inline-flex;
   gap: 0.55rem;
   align-items: center;
-  color: var(--chalk);
+  color: var(--ink);
   font: 750 1.2rem / 1 var(--font-sans);
   letter-spacing: -0.03em;
   text-decoration: none;
@@ -35,11 +35,11 @@
   align-items: center;
   padding: 0.45rem 0.75rem;
   border-radius: 8px;
-  color: var(--chalk-2);
+  color: var(--ink-2);
   text-decoration: none;
 }
 .top nav a:is(:hover, [aria-current='page']) {
-  color: var(--chalk);
+  color: var(--ink);
   background: var(--hover);
 }
 .top-right {
@@ -49,14 +49,14 @@
   margin-left: auto;
 }
 .top-right kbd {
-  border-color: rgb(23 32 10 / 0.35);
-  color: var(--lime-ink);
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+  color: var(--accent-ink);
   font-size: 0.72rem;
 }
 /* Inside MyPi Cloud: the cloud's sidebar has the pages; this bar keeps only what is live. */
 .top.top-embedded {
   justify-content: flex-end;
-  background: var(--board);
+  background: var(--surface);
   backdrop-filter: none;
 }
 .top .menu {
@@ -86,8 +86,8 @@
   width: var(--rail-w);
   height: calc(100vh - var(--top-h));
   padding: 0.9rem 1rem;
-  border-left: 1px dashed var(--board-line-strong);
-  background: rgb(26 34 30 / 0.97);
+  border-left: 1px solid var(--line);
+  background: var(--surface-2);
 }
 .rail-head {
   display: flex;
@@ -103,8 +103,7 @@
     position: fixed;
     right: 0;
     z-index: 85;
-    background: var(--board-2);
-    box-shadow: -30px 0 60px -30px rgb(0 0 0 / 0.8);
+    box-shadow: -30px 0 60px -30px var(--scrim);
   }
 }
 @media (max-width: 760px) {
@@ -116,8 +115,8 @@
     display: none;
     flex-direction: column;
     padding: 0.5rem;
-    border-bottom: 1px solid var(--board-line);
-    background: var(--board-2);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-2);
   }
   .top nav.open,
   .top .menu {

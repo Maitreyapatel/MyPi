@@ -18,9 +18,11 @@ import { SessionPage } from './sessions/Session.js';
 import { SessionsPage } from './sessions/Sessions.js';
 import { Rail } from './chat/Rail.js';
 import { TopBar } from './shell/TopBar.js';
+import { KitPage } from './ui/Kit.js';
 import { ToastHost } from './ui/Toast.js';
 import { currentPage } from './routes.js';
 import { connect, initStore, openChat, useStore } from './store.js';
+import { watchTheme } from './theme/theme.js';
 import './theme/tokens.css';
 import './theme/base.css';
 import './theme/components.css';
@@ -81,6 +83,8 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
       return <SessionPage key={route.id} id={route.id} />;
     case 'help':
       return <HelpPage page={route.doc ?? null} anchor={route.anchor ?? null} />;
+    case 'kit':
+      return <KitPage />;
   }
 }
 function App() {
@@ -132,6 +136,7 @@ function App() {
 export function mountMyPi(root: HTMLElement, pageHost: WebHost) {
   setHost(pageHost);
   initStore();
+  watchTheme();
   createRoot(root).render(
     <StrictMode>
       <App />

@@ -1,4 +1,6 @@
-/* The Blackboard design (from the MyPi website): fonts, colours, sizes. Dark only. */
+/* Fonts, colours and sizes. Each colour is named for the job it does and holds two values:
+   light-dark(light, dark). The system's setting picks one, unless the person chose a theme
+   (theme.ts), which /assets/theme.v1.js puts on <html> as data-theme before the first paint. */
 @font-face {
   font-family: 'Bricolage Grotesque';
   src: url('./fonts/bricolage-grotesque-latin-opsz.woff2') format('woff2');
@@ -11,78 +13,73 @@
   font-weight: 100 800;
   font-display: swap;
 }
-@font-face {
-  font-family: 'Kalam';
-  src: url('./fonts/kalam-latin-400.woff2') format('woff2');
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Theorem Serif';
-  src: url('./fonts/theorem-serif-italic.woff2') format('woff2');
-  font-weight: 400 600;
-  font-style: italic;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Theorem Serif';
-  src: url('./fonts/theorem-serif-bold.woff2') format('woff2');
-  font-weight: 700;
-  font-display: swap;
-}
 :root {
-  color-scheme: dark;
-  /* The board */
-  --board: #141a17;
-  --board-2: #1a221e;
-  --board-3: #212a25;
-  --board-line: rgb(237 239 232 / 0.13);
-  --board-line-strong: rgb(237 239 232 / 0.24);
-  --hover: rgb(237 239 232 / 0.07);
-  /* Chalk: headings, body, labels, borders only */
-  --chalk: #edefe8;
-  --chalk-2: #cdd2ca;
-  --chalk-dim: #a9b0a8;
-  --chalk-faint: rgb(237 239 232 / 0.42);
-  /* Meaning: lime kept/primary, yellow running/waiting, coral failed, sky links and team */
-  --lime: #c9f25c;
-  --lime-ink: #17200a;
-  --lime-soft: rgb(201 242 92 / 0.14);
-  --yellow: #f4d35e;
-  --yellow-soft: rgb(244 211 94 / 0.12);
-  --coral: #ff7a6b;
-  --coral-soft: rgb(255 122 107 / 0.12);
-  --sky: #8cc8ff;
-  /* Paper (reading) */
-  --card: #fbfaf5;
-  --card-ink: #1d2320;
-  --card-text: #2c3430;
-  --card-muted: #535c56;
-  --card-rule: #d94a4f;
-  --card-line: #e3e6e0;
-  --card-link: #1d5fa6;
-  /* Chart series: deeper steps of the chalk hues (validated for colour-blind readers on the board) */
-  --s-1: #77a32f;
-  --s-2: #4493d0;
-  --s-3: #c65b93;
-  --s-4: #b58e18;
-  --s-5: #189e8c;
-  --s-6: #ca7322;
-  --s-7: #8d73d1;
-  --s-8: #d56054;
+  color-scheme: light dark;
+  /* Surfaces: the page, a raised panel, an inset in either, a field to type in, and the well
+     under a block of code */
+  --surface: light-dark(#f6f7f3, #141a17);
+  --surface-2: light-dark(#ffffff, #1a221e);
+  --surface-3: light-dark(#eceee8, #212a25);
+  --field: light-dark(#ffffff, #212a25);
+  --well: light-dark(#eef0ea, #0d110f);
+  --line: light-dark(rgb(23 28 25 / 0.12), rgb(237 239 232 / 0.13));
+  --line-strong: light-dark(rgb(23 28 25 / 0.26), rgb(237 239 232 / 0.24));
+  /* Washes over any surface: under the pointer, and under inline code or the chosen tab */
+  --hover: light-dark(rgb(23 28 25 / 0.05), rgb(237 239 232 / 0.07));
+  --wash: light-dark(rgb(23 28 25 / 0.07), rgb(237 239 232 / 0.09));
+  /* Ink: headings, body, labels, and the outline of a button under the pointer */
+  --ink: light-dark(#171c19, #edefe8);
+  --ink-2: light-dark(#2c3430, #cdd2ca);
+  --ink-dim: light-dark(#535c56, #a9b0a8);
+  --ink-faint: light-dark(rgb(23 28 25 / 0.55), rgb(237 239 232 / 0.42));
+  /* The one accent: a fill that carries --accent-ink (the main button, a chosen control) */
+  --accent: light-dark(#2f6b00, #c9f25c);
+  --accent-ink: light-dark(#ffffff, #17200a);
+  --accent-hover: light-dark(#275a00, #d8f985);
+  --focus: light-dark(#1d5fa6, #c9f25c);
+  /* Meaning, as text or a line: good is kept or done, warn is running or waiting, bad failed.
+     -soft is a fill behind it, -line a border around it. The light fills are tints of their own:
+     the dark text colour thinned out would look grey. */
+  --good: light-dark(#2f6b00, #c9f25c);
+  --good-soft: light-dark(rgb(111 190 20 / 0.16), rgb(201 242 92 / 0.14));
+  --good-line: light-dark(rgb(47 107 0 / 0.45), rgb(201 242 92 / 0.55));
+  --warn: light-dark(#7a5200, #f4d35e);
+  --warn-soft: light-dark(rgb(230 170 0 / 0.16), rgb(244 211 94 / 0.12));
+  --warn-line: light-dark(rgb(122 82 0 / 0.45), rgb(244 211 94 / 0.55));
+  --bad: light-dark(#b3261e, #ff7a6b);
+  --bad-soft: light-dark(rgb(220 60 40 / 0.1), rgb(255 122 107 / 0.12));
+  --bad-line: light-dark(rgb(179 38 30 / 0.45), rgb(255 122 107 / 0.55));
+  --link: light-dark(#1d5fa6, #8cc8ff);
+  --link-soft: light-dark(rgb(29 95 166 / 0.08), rgb(140 200 255 / 0.1));
+  /* The top bar over the page, the dimming beside a panel that covers it, and a raised shadow */
+  --bar: light-dark(rgb(246 247 243 / 0.92), rgb(20 26 23 / 0.92));
+  --scrim: light-dark(rgb(23 28 25 / 0.35), rgb(0 0 0 / 0.55));
+  --shadow: 0 16px 40px -20px light-dark(rgb(23 28 25 / 0.28), rgb(0 0 0 / 0.85));
+  /* The π mark: the same in both themes */
+  --brand: #c9f25c;
+  --brand-ink: #17200a;
+  /* Chart series, light and dark: each set is checked for colour-blind readers on its surfaces */
+  --s-1: light-dark(#5f8f1f, #77a32f);
+  --s-2: light-dark(#2f7fc0, #4493d0);
+  --s-3: light-dark(#b8487f, #c65b93);
+  --s-4: light-dark(#a37d0c, #b58e18);
+  --s-5: light-dark(#0f8a7a, #189e8c);
+  --s-6: light-dark(#b8631a, #ca7322);
+  --s-7: light-dark(#7a5fc4, #8d73d1);
+  --s-8: light-dark(#c44e43, #d56054);
   /* Type */
   --font-sans:
     'Bricolage Grotesque', ui-sans-serif, system-ui, 'Segoe UI Symbol', 'DejaVu Sans', sans-serif;
-  --font-serif: 'Theorem Serif', 'Latin Modern Roman', Georgia, serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace;
-  --font-hand: 'Kalam', 'Segoe Print', cursive;
   /* Layout */
   --top-h: 64px;
   --rail-w: 400px;
   --radius: 10px;
-  --hand-radius: 14px 11px 15px 10px / 10px 14px 11px 15px;
-  --shadow: 0 20px 50px -24px rgb(0 0 0 / 0.85);
-  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --dust: url('./textures/dust.png');
-  --grain: url('./textures/grain.png');
+}
+/* A theme the person chose wins over the system's. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }

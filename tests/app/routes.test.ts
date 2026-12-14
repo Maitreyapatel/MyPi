@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { PageTarget } from '@mypi/shared';
-import { href, parse, section } from '../../apps/web/src/routes.js';
+import { href, PAGES, pageHash, parse, section, type PageIds } from '../../apps/web/src/routes.js';
 
 test('every page has one address that leads back to it', () => {
   const pages: PageTarget[] = [
@@ -24,10 +24,12 @@ test('every page has one address that leads back to it', () => {
     { page: 'team-run', uid: 'u1:t1' },
     { page: 'settings' },
     { page: 'help', doc: 'memory', anchor: 'projects-and-topics' },
+    { page: 'kit' },
   ];
   for (const page of pages) expect(parse(href(page))).toEqual(page);
   expect(href({ page: 'project', scope: 'profile' })).toBe('#/memories/you');
   expect(href({ page: 'note', id: 40 })).toBe('#/memories/note/40');
+  expect(href({ page: 'kit' })).toBe('#/kit');
 });
 
 test('deep addresses parse; unknown ones go home', () => {
@@ -44,4 +46,66 @@ test('deep addresses parse; unknown ones go home', () => {
   expect(section({ page: 'note', id: 1 })).toBe('memories');
   expect(section({ page: 'setup', chat: 'c' })).toBe('research');
   expect(section({ page: 'team-run', uid: 'u' })).toBe('team');
+  // The kit belongs to no section of the top bar: no menu leads to it.
+  expect(parse('#/kit')).toEqual({ page: 'kit' });
+  expect(section({ page: 'kit' })).toBe('kit');
+});
+
+test('PAGES lists every kind of page, and each entry is the address of the page it names', () => {
+  const ids: PageIds = {
+    project: 'git:26e8e86382e0920d',
+    note: 40,
+    query: 'release / deploy',
+    run: 't1',
+    agent: 't1-2',
+    experiment: 7,
+    chat: 'c_1',
+    session: 's 1',
+    teamRun: 'u1:t1',
+  };
+  for (const entry of PAGES) {
+    // Every `:name` is one of the ids, so nothing is left to fill in.
+    for (const [, key] of entry.hash.matchAll(/:(\w+)/g)) expect(Object.keys(ids)).toContain(key);
+    const hash = pageHash(entry, ids);
+    expect(hash, entry.name).not.toContain(':');
+    const target = parse(hash);
+    expect(target.page, entry.name).toBe(entry.page);
+    // The address is the page's own, not one that only happens to parse.
+    expect(href(target), entry.name).toBe(hash);
+  }
+  expect(pageHash(PAGES.find((e) => e.name === 'run-experiment')!, ids)).toBe(
+    '#/research/t1/experiments/7',
+  );
+  expect(parse(pageHash(PAGES.find((e) => e.name === 'memories-project')!, ids))).toEqual({
+    page: 'project',
+    scope: ids.project,
+  });
+  // Names are file names (the screenshots), and no two entries share a name or an address.
+  for (const entry of PAGES) expect(entry.name).toMatch(/^[a-z][a-z-]*$/);
+  expect(new Set(PAGES.map((e) => e.name)).size).toBe(PAGES.length);
+  expect(new Set(PAGES.map((e) => e.hash)).size).toBe(PAGES.length);
+  // A page added to PageTarget does not compile here until it is listed, and then needs an entry.
+  const kinds: Record<PageTarget['page'], true> = {
+    home: true,
+    memories: true,
+    all: true,
+    project: true,
+    note: true,
+    search: true,
+    history: true,
+    research: true,
+    inbox: true,
+    new: true,
+    setup: true,
+    run: true,
+    team: true,
+    'team-run': true,
+    settings: true,
+    help: true,
+    sessions: true,
+    'new-session': true,
+    session: true,
+    kit: true,
+  };
+  expect([...new Set(PAGES.map((e) => e.page))].sort()).toEqual(Object.keys(kinds).sort());
 });

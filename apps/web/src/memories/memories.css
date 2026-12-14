@@ -1,4 +1,4 @@
-/* Memories: a list of projects on the left, the chosen project on paper and slates. */
+/* Memories: a list of projects on the left, the chosen project beside it. */
 .memories {
   display: grid;
   grid-template-columns: 15rem minmax(0, 1fr);
@@ -26,11 +26,11 @@
   align-items: center;
   padding: 0.35rem 0.5rem;
   border-radius: 8px;
-  color: var(--chalk-2);
+  color: var(--ink-2);
   text-decoration: none;
 }
 .mem-list nav a:is(:hover, [aria-current='page']) {
-  color: var(--chalk);
+  color: var(--ink);
   background: var(--hover);
 }
 .mem-list nav a[aria-current='page'] {
@@ -46,7 +46,7 @@
   width: 100%;
   margin: 0.5rem 0;
   border: 0;
-  border-top: 1px dashed var(--board-line-strong);
+  border-top: 1px solid var(--line);
 }
 .mem-main {
   display: grid;
@@ -55,7 +55,7 @@
 }
 .paper.summary {
   margin: 0 0 1rem;
-  padding-left: 3.6rem;
+  padding-left: 2.8rem;
 }
 .paper.summary li {
   margin: 0.3rem 0;
@@ -78,7 +78,7 @@
 }
 @media (max-width: 60rem) {
   .memories {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .mem-list {
     position: static;

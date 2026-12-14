@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { onEvent } from '../store.js';
 import { andList } from '../sync.js';
 import { ago, fmt } from '../util.js';
+import { runState } from '../words.js';
 
 interface Member {
   id: string;
@@ -474,7 +475,7 @@ export function TeamPage() {
               <li key={c.uid} className="card">
                 <strong>{c.card.name}</strong>
                 <span className="small muted">
-                  {c.by} · {c.card.state} · {c.card.experiments} experiments
+                  {c.by} · {runState(c.card).label} · {c.card.experiments} experiments
                   {c.card.metric
                     ? ` · ${c.card.metric} ${fmt(c.card.baseline)} → ${fmt(c.card.best)}`
                     : ''}
@@ -550,7 +551,7 @@ export function TeamPage() {
                 <a className="card" href={`#/team/run/${encodeURIComponent(r.uid)}`}>
                   <strong>{r.name}</strong>
                   <span className="small muted">
-                    {r.by} · {r.state}
+                    {r.by} · {runState(r).label}
                     {r.metric ? ` · ${r.metric} ${fmt(r.baseline)} → ${fmt(r.best)}` : ''}
                     {r.verdict ? ` · ${r.verdict}` : ''}
                   </span>

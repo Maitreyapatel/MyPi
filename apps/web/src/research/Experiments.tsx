@@ -2,18 +2,8 @@ import { useState } from 'react';
 import type { ResearchSnapshot } from '@mypi/shared';
 import { api } from '../api.js';
 import { ago, fmt } from '../util.js';
+import { attemptResult, RESULT_WORDS, STATE_WORDS, WordBadge } from '../words.js';
 
-const ICON: Record<string, string> = {
-  kept: '✅',
-  discarded: '↩️',
-  crashed: '💥',
-  timeout: '⏱️',
-  rejected: '🚫',
-  cancelled: '⏸️',
-  withdrawn: '🏳️',
-  running: '⏳',
-};
-const FILTERS = ['all', 'kept', 'failed', 'running'] as const;
 export function ExperimentsTab({
   snap,
   item,
@@ -21,21 +11,17 @@ export function ExperimentsTab({
   snap: ResearchSnapshot;
   item?: string | undefined;
 }) {
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]>('all');
+  const [filter, setFilter] = useState('all');
   const [diff, setDiff] = useState<{ n: number; text: string } | null>(null);
   const { task } = snap;
-  const rows = snap.experiments
-    .filter((e) =>
-      filter === 'all'
-        ? true
-        : filter === 'kept'
-          ? e.status === 'kept'
-          : filter === 'running'
-            ? e.status === 'running'
-            : !['kept', 'running'].includes(e.status),
-    )
-    .slice()
-    .reverse();
+  const all = snap.experiments.map((e) => ({ e, word: attemptResult(e, task.direction) }));
+  // Every result, then the states an attempt is in now (running, needs you, stopped).
+  const filters = [
+    'all',
+    ...RESULT_WORDS,
+    ...STATE_WORDS.filter((w) => w === filter || all.some((row) => row.word.label === w)),
+  ];
+  const rows = all.filter((row) => filter === 'all' || row.word.label === filter).reverse();
   const idea = (id: number | null) => snap.ideas.find((i) => i.id === id)?.title;
   const show = async (n: number) =>
     setDiff({
@@ -46,7 +32,7 @@ export function ExperimentsTab({
   return (
     <div>
       <div className="row filters">
-        {FILTERS.map((f) => (
+        {filters.map((f) => (
           <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
             {f}
           </button>
@@ -68,7 +54,7 @@ export function ExperimentsTab({
             </tr>
           </thead>
           <tbody>
-            {rows.map((e) => (
+            {rows.map(({ e, word }) => (
               <tr
                 key={e.n}
                 className={String(e.n) === item ? `${e.status} kept` : e.status}
@@ -79,7 +65,7 @@ export function ExperimentsTab({
                   <a href={`#/research/${task.id}/agents/${e.agent ?? ''}`}>{e.lane}</a>
                 </td>
                 <td>
-                  {ICON[e.status]} {e.status}
+                  <WordBadge word={word} />
                 </td>
                 <td>{fmt(e.metric)}</td>
                 <td>{e.delta === null ? '' : `${e.delta > 0 ? '+' : ''}${fmt(e.delta)}`}</td>

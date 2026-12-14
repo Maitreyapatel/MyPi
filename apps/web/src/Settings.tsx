@@ -6,6 +6,7 @@ import { host } from './host.js';
 import { ResearchSettings } from './research/ResearchSettings.js';
 import { AgentUses, OtherAgents } from './OtherAgents.js';
 import { AtComputer } from './ui/AtComputer.js';
+import { ThemeChoice } from './ui/ThemeChoice.js';
 
 interface Settings {
   extraction: boolean;
@@ -37,6 +38,16 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
   };
   return (
     <section className="settings">
+      <h2>Appearance</h2>
+      <div className="setting">
+        <span>
+          <strong>Theme</strong>
+          <span className="muted small">
+            Auto follows your system. Your choice is kept in this browser.
+          </span>
+        </span>
+        <ThemeChoice />
+      </div>
       <h2>Agents</h2>
       <p className="muted small">
         Pi is MyPi&apos;s own agent. Use MyPi inside Claude Code and Codex too: its tools, your

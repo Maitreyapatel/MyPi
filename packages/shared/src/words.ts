@@ -1,0 +1,152 @@
+// The words people read for a run's state and an attempt's result, said the same way in the
+// browser, the terminal and alerts. Stored values, `--json`, results.tsv, reports and everything an
+// agent reads keep the raw words: this file only names them for people.
+//
+// Pure, with no imports: MyPi Cloud compiles a copy of this file beside the page's source. Inputs
+// are typed by their shape, and every field but the first is optional. A row from an older computer
+// (no stored decision) still reads, and a state this file does not know keeps its own word.
+
+/** What a run or a session is doing, as a person reads it. */
+export type StateWord = 'running' | 'needs you' | 'done' | 'stopped';
+/** How an attempt ended, as a person reads it. */
+export type ResultWord = 'kept' | 'no real gain' | 'worse' | 'broke';
+export const STATE_WORDS: readonly StateWord[] = ['running', 'needs you', 'done', 'stopped'];
+export const RESULT_WORDS: readonly ResultWord[] = ['kept', 'no real gain', 'worse', 'broke'];
+/**
+ * How a word is coloured: good (kept, done), warn (running, needs you), bad (worse, broke, a run
+ * that failed), muted (the rest).
+ */
+export type Tone = 'good' | 'warn' | 'bad' | 'muted';
+/** A word to show, and its colour. */
+export interface Word {
+  label: string;
+  tone: Tone;
+}
+const TONE: Record<StateWord | ResultWord, Tone> = {
+  running: 'warn',
+  'needs you': 'warn',
+  done: 'good',
+  stopped: 'muted',
+  kept: 'good',
+  'no real gain': 'muted',
+  worse: 'bad',
+  broke: 'bad',
+};
+const known = (label: StateWord | ResultWord, tone: Tone = TONE[label]): Word => ({ label, tone });
+/** An input from a newer release: its own word, in no colour. */
+const unknown = (raw: string): Word => ({ label: raw, tone: 'muted' });
+
+/** A research run, as far as its state needs (a `TaskView`, a `HomeRun`, a team's card). */
+export interface RunLike {
+  state: string;
+  openQuestions?: number | null;
+  error?: string | null;
+  stopReason?: string | null;
+}
+const RUN: Record<string, StateWord> = {
+  created: 'running',
+  preparing: 'running',
+  baseline: 'running',
+  running: 'running',
+  finishing: 'running',
+  paused: 'stopped',
+  done: 'done',
+  failed: 'stopped',
+  stopped: 'stopped',
+};
+/**
+ * A run's state. A question that waits wins over every state: the run needs you. A run that failed
+ * reads "stopped" in the bad colour. `reason` is a failed run's error, or why a stopped run stopped.
+ */
+export function runState(run: RunLike): Word & { reason: string | null } {
+  const reason =
+    run.state === 'failed'
+      ? (run.error ?? run.stopReason ?? null)
+      : run.state === 'stopped'
+        ? (run.stopReason ?? null)
+        : null;
+  if ((run.openQuestions ?? 0) > 0) return { ...known('needs you'), reason };
+  const label = RUN[run.state];
+  if (!label) return { ...unknown(run.state), reason };
+  return { ...known(label, run.state === 'failed' ? 'bad' : TONE[label]), reason };
+}
+
+/** A coding session, as far as its state needs (a `SessionView`). */
+export interface SessionLike {
+  state: string;
+  /** What it waits for, when it waits for the person. */
+  waiting?: unknown;
+}
+const SESSION: Record<string, StateWord> = {
+  starting: 'running',
+  thinking: 'running',
+  tool: 'running',
+  compacting: 'running',
+  waiting: 'needs you',
+  idle: 'done',
+  ended: 'stopped',
+  failed: 'stopped',
+};
+/** A session's state. One that is open and idle has done what was asked: "done". */
+export function sessionState(session: SessionLike): Word {
+  if (session.waiting) return known('needs you');
+  const label = SESSION[session.state];
+  if (!label) return unknown(session.state);
+  return known(label, session.state === 'failed' ? 'bad' : TONE[label]);
+}
+
+/** One attempt, as far as its result needs (an `ExperimentView`). */
+export interface AttemptLike {
+  status: string;
+  note?: string | null;
+  /** The measured value minus the best one before it; its good side depends on the direction. */
+  delta?: number | null;
+  /** What the keep rule decided, where it is stored (0.27); `gain` is positive when better. */
+  decision?: { gain?: number | null } | null;
+}
+/** A discarded attempt's note that says the change did nothing here, whatever it measured. */
+const NO_GAIN = ['no changes', 'did not apply on top of', 'helped alone'];
+const finite = (value: number | null | undefined): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+/**
+ * An attempt's result: kept, no real gain, worse or broke. Three statuses are states, not results:
+ * one still running, one stopped before it was measured, and a win held for the person's review.
+ *
+ * A discarded attempt is told apart by its note, then by its gain: worse when the stored gain is
+ * negative. Without a stored decision, worse when `delta` is on the wrong side of `direction`
+ * (`minimize` or `maximize`, the run's); with neither, no real gain.
+ */
+export function attemptResult(attempt: AttemptLike, direction?: string | null): Word {
+  switch (attempt.status) {
+    case 'kept':
+      return known('kept');
+    case 'crashed':
+    case 'timeout':
+    case 'rejected':
+      return known('broke');
+    case 'cancelled':
+    case 'withdrawn':
+      return known('stopped');
+    case 'running':
+      return known('running');
+    case 'discarded':
+      break;
+    default:
+      return unknown(attempt.status);
+  }
+  const note = attempt.note ?? '';
+  if (note.startsWith('broke the check')) return known('broke');
+  if (note.startsWith('held for your review')) return known('needs you');
+  if (NO_GAIN.some((start) => note.startsWith(start))) return known('no real gain');
+  const stored = attempt.decision?.gain;
+  const gain = finite(stored)
+    ? stored
+    : !finite(attempt.delta)
+      ? 0
+      : direction === 'minimize'
+        ? -attempt.delta
+        : direction === 'maximize'
+          ? attempt.delta
+          : 0;
+  return known(gain < 0 ? 'worse' : 'no real gain');
+}

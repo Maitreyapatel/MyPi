@@ -1,6 +1,6 @@
 /* Shared pieces. Class names stay as before so pages keep working. */
 
-/* Buttons: ghost by default, lime for the one main action. */
+/* Buttons: a quiet outline by default, the accent for the one main action. */
 :is(button, a.button) {
   display: inline-flex;
   align-items: center;
@@ -8,53 +8,58 @@
   gap: 0.45rem;
   min-height: 2.25rem;
   padding: 0.35rem 0.9rem;
-  border: 1.5px solid var(--chalk-faint);
-  border-radius: var(--hand-radius);
-  color: var(--chalk);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--ink);
   background: transparent;
   font: 600 0.92rem / 1.1 var(--font-sans);
   text-decoration: none;
   cursor: pointer;
-  transition: transform 0.18s var(--ease-out);
 }
 :is(input, select, textarea) {
   font: inherit;
   color: inherit;
 }
-:is(button, a.button):hover {
-  border-color: var(--chalk);
-  color: var(--chalk);
+:is(button:not(:disabled), a.button):hover {
+  border-color: var(--ink-faint);
+  color: var(--ink);
+  background: var(--hover);
 }
 button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 :is(button, a.button).primary {
-  border-color: var(--lime);
-  color: var(--lime-ink);
-  background: var(--lime);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent);
 }
 :is(button:not(:disabled), a.button).primary:hover {
-  color: var(--lime-ink);
-  background: #d8f985;
-  transform: translateY(-1px) rotate(-0.4deg);
+  color: var(--accent-ink);
+  background: var(--accent-hover);
 }
 button.danger {
-  border-color: rgb(255 122 107 / 0.6);
-  color: var(--coral);
+  border-color: var(--bad-line);
+  color: var(--bad);
+}
+button.danger:not(:disabled):hover {
+  border-color: var(--bad);
+  color: var(--bad);
+  background: var(--bad-soft);
 }
 button.link {
   min-height: 0;
   padding: 0;
   border: 0;
-  color: var(--sky);
+  color: var(--link);
   font-weight: 500;
+}
+button.link:hover {
+  background: none;
 }
 :is(button, a).icon-btn {
   width: 2.25rem;
   padding: 0;
-  border: 1px solid var(--board-line-strong);
-  border-radius: var(--radius);
 }
 .icon-btn svg {
   width: 1.15rem;
@@ -68,19 +73,39 @@ button.link {
 :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
   min-height: 2.25rem;
   padding: 0.35rem 0.7rem;
-  border: 1px solid var(--board-line-strong);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  color: var(--chalk);
-  background: var(--board-3);
+  color: var(--ink);
+  background: var(--field);
+}
+::placeholder {
+  color: var(--ink-dim);
+  opacity: 1;
 }
 textarea {
   width: 100%;
 }
 input:is([type='checkbox'], [type='radio']) {
-  accent-color: var(--lime);
+  accent-color: var(--accent);
 }
 
-/* Tabs look like the website's nav. */
+/* One choice of a few, side by side (a run's autonomy, the theme). */
+.segmented {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+.segmented button {
+  border: 0;
+  border-radius: 0;
+}
+.segmented button[aria-checked='true'] {
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+
+/* Tabs: quiet links, the chosen one on a wash. */
 .tabs {
   display: flex;
   flex-wrap: wrap;
@@ -93,49 +118,55 @@ input:is([type='checkbox'], [type='radio']) {
   text-decoration: none;
   border: 0;
   border-radius: 8px;
-  color: var(--chalk-2);
+  color: var(--ink-2);
   font-weight: 500;
 }
 .tabs :is(button, a):hover {
   background: var(--hover);
 }
 .tabs :is([aria-selected='true'], [aria-current='page']) {
-  color: var(--chalk);
-  background: rgb(237 239 232 / 0.1);
+  color: var(--ink);
+  background: var(--wash);
   font-weight: 650;
 }
 
-/* Small labels: outline tags in the website's meaning colours. */
+/* Small labels: outline tags in the meaning colours. */
 .badge {
   display: inline-block;
   padding: 0.08rem 0.55rem;
   border: 1.5px solid currentColor;
   border-radius: 999px;
-  color: var(--chalk-dim);
+  color: var(--ink-dim);
   font: 600 0.72rem / 1.4 var(--font-mono);
   white-space: nowrap;
 }
-.badge:is(.decision, .done, .confirmed, .pinned) {
-  color: var(--lime);
+.badge:is(.decision, .done, .confirmed, .pinned, .good) {
+  color: var(--good);
 }
 .badge:is(.lesson, .warn, .running, .baseline, .preparing, .created, .finishing, .paused),
 .badge:is(.not-confirmed, .incomplete) {
-  color: var(--yellow);
+  color: var(--warn);
 }
-.badge:is(.failed, .worse) {
-  color: var(--coral);
+.badge:is(.failed, .worse, .bad) {
+  color: var(--bad);
+}
+/* "needs you": the warn colour as a fill, so it stands apart from "running". */
+.badge.needs {
+  border-color: var(--warn);
+  color: var(--accent-ink);
+  background: var(--warn);
 }
 .badge:is(.preference, .convention, .team, .via) {
-  color: var(--sky);
+  color: var(--link);
 }
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
   padding: 0.3rem 0.75rem;
-  border: 1px solid var(--board-line-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 999px;
-  color: var(--chalk-2);
+  color: var(--ink-2);
   font: 500 0.8rem / 1.2 var(--font-mono);
   text-decoration: none;
   white-space: nowrap;
@@ -145,50 +176,46 @@ input:is([type='checkbox'], [type='radio']) {
   width: 0.45rem;
   height: 0.45rem;
   border-radius: 50%;
-  background: var(--lime);
-  box-shadow: 0 0 0 3px var(--lime-soft);
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--good-soft);
 }
 .chip.warn::before {
-  background: var(--yellow);
-  box-shadow: 0 0 0 3px var(--yellow-soft);
+  background: var(--warn);
+  box-shadow: 0 0 0 3px var(--warn-soft);
 }
 /* Words that need the person (a session waiting for them). */
 .warn-text {
-  color: var(--yellow);
+  color: var(--warn);
 }
 .count {
   margin-left: auto;
   padding: 0 0.45rem;
   border-radius: 999px;
-  background: var(--board-3);
+  background: var(--surface-3);
   font: 600 0.72rem / 1.6 var(--font-mono);
 }
 .count.warn {
-  color: var(--lime-ink);
-  background: var(--yellow);
+  color: var(--accent-ink);
+  background: var(--warn);
 }
 .cite {
   padding: 0 0.3rem;
   border-radius: 5px;
-  color: var(--sky);
-  background: rgb(140 200 255 / 0.1);
+  color: var(--link);
+  background: var(--link-soft);
   font: 500 0.75rem / 1.5 var(--font-mono);
   text-decoration: none;
 }
 
-/* Section heads: a serif-italic number and a mono label, as on the website. */
+/* Section heads: a number and a label, in small mono capitals. */
 .eyebrow {
   display: inline-flex;
   align-items: baseline;
   gap: 0.6rem;
-  color: var(--chalk-dim);
+  color: var(--ink-dim);
   font: 500 0.78rem / 1.4 var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
-}
-.eyebrow .no {
-  color: var(--lime);
-  font: italic 500 1.25rem / 1 var(--font-serif);
 }
 .page-head {
   display: grid;
@@ -196,11 +223,11 @@ input:is([type='checkbox'], [type='radio']) {
   margin: 0.5rem 0 1.5rem;
 }
 
-/* Surfaces: slates on the board, paper for reading. */
+/* Surfaces: a raised panel for a thing, and a roomier one for reading. */
 :is(.card, .note, .episodes li, .changes > li, .setting) {
-  border: 1px solid var(--board-line);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--board-2);
+  background: var(--surface-2);
 }
 .card {
   display: flex;
@@ -211,7 +238,7 @@ input:is([type='checkbox'], [type='radio']) {
   text-decoration: none;
 }
 a.card:hover {
-  border-color: var(--board-line-strong);
+  border-color: var(--line-strong);
 }
 .card > button.link {
   align-self: flex-start;
@@ -223,35 +250,13 @@ a.card:hover {
   list-style: none;
 }
 .paper {
-  padding: 1.6rem 1.8rem 1.6rem 3.2rem;
-  border-radius: 4px;
-  color: var(--card-text);
-  background:
-    linear-gradient(90deg, transparent 2.1rem, rgb(217 74 79 / 0.55) 0) 0 0 / 2.2rem 100% no-repeat,
-    var(--card);
-  box-shadow: 0 30px 70px -34px rgb(0 0 0 / 0.9);
-}
-.paper :is(h1, h2, h3, b, strong) {
-  color: var(--card-ink);
-}
-.paper :is(a, .cite) {
-  color: var(--card-link);
-}
-.paper code {
-  color: var(--card-ink);
-  background: #edf0f3;
-}
-.paper :is(th, td) {
-  border-color: var(--card-line);
-}
-.paper :is(.muted, thead th) {
-  color: var(--card-muted);
-}
-.paper :focus-visible {
-  outline-color: var(--card-link);
+  padding: 1.6rem 1.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
 }
 
-/* Notes: like the website's kept rail. */
+/* Notes */
 :is(ul.notes, ul.episodes, ul.changes, ul.tasks) {
   margin: 0;
   padding: 0;
@@ -262,23 +267,23 @@ a.card:hover {
   padding: 0.8rem 0.95rem;
 }
 .note.pinned {
-  border-color: rgb(201 242 92 / 0.55);
+  border-color: var(--good-line);
 }
 .note:is(.retired, .superseded) {
   opacity: 0.6;
 }
 /* :is() above takes its most specific argument's weight, so match it here. */
 :is(.note, .card, div).kept {
-  border: 1.5px solid var(--lime);
-  border-radius: var(--hand-radius);
-  background: var(--lime-soft);
+  border: 1.5px solid var(--good);
+  border-radius: var(--radius);
+  background: var(--good-soft);
 }
 .note-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
   align-items: center;
-  color: var(--chalk-dim);
+  color: var(--ink-dim);
   font: 500 0.78rem / 1.4 var(--font-mono);
 }
 .note-meta .id {
@@ -286,12 +291,14 @@ a.card:hover {
 }
 .note-text {
   margin: 0.4rem 0;
-  color: var(--chalk);
+  color: var(--ink);
 }
 .quote {
   margin: 0 0 0.4rem;
-  color: var(--chalk-dim);
-  font: italic 500 1rem / 1.45 var(--font-serif);
+  padding-left: 0.7rem;
+  border-left: 2px solid var(--line-strong);
+  color: var(--ink-dim);
+  font-size: 0.92rem;
 }
 .actions {
   display: flex;
@@ -309,25 +316,25 @@ a.card:hover {
   gap: 0.8rem;
   align-items: center;
   padding: 0.6rem 1rem;
-  border: 1.5px solid var(--lime);
-  border-radius: var(--hand-radius);
-  color: var(--chalk);
-  background: var(--board-3);
+  border: 1.5px solid var(--good);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--surface-3);
   box-shadow: var(--shadow);
   font: 500 0.88rem / 1.4 var(--font-mono);
   transform: translateX(-50%);
 }
 .notice {
   padding: 0.6rem 0.85rem;
-  border-left: 3px solid var(--sky);
-  background: var(--board-2);
+  border-left: 3px solid var(--link);
+  background: var(--surface-2);
 }
 .notice.warn {
-  border-left-color: var(--yellow);
+  border-left-color: var(--warn);
 }
 .notice.error {
-  border-left-color: var(--coral);
-  color: var(--coral);
+  border-left-color: var(--bad);
+  color: var(--bad);
 }
 
 /* Lists and tables */
@@ -343,12 +350,12 @@ a.card:hover {
   height: 6px;
   overflow: hidden;
   border-radius: 3px;
-  background: var(--board-3);
+  background: var(--surface-3);
 }
 .progress span {
   display: block;
   height: 100%;
-  background: var(--lime);
+  background: var(--accent);
 }
 .table-wrap {
   overflow-x: auto;
@@ -360,22 +367,22 @@ table {
 }
 :is(th, td) {
   padding: 0.45rem 0.55rem;
-  border-bottom: 1px solid var(--board-line);
+  border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
 }
 thead th {
-  color: var(--chalk-dim);
+  color: var(--ink-dim);
   font: 600 0.75rem / 1.3 var(--font-mono);
 }
 tr.kept td {
-  background: var(--lime-soft);
+  background: var(--good-soft);
 }
 .diff .add {
-  color: var(--lime);
+  color: var(--good);
 }
 .diff .del {
-  color: var(--coral);
+  color: var(--bad);
 }
 .markdown :is(h2, h3) {
   margin: 1.4rem 0 0.6rem;
@@ -384,8 +391,11 @@ tr.kept td {
 
 /* Settings */
 .settings h2 {
-  margin-top: 2rem;
+  margin: 2rem 0 0.6rem;
   font-size: 1.1rem;
+}
+.settings h2:first-child {
+  margin-top: 0.5rem;
 }
 .setting {
   display: flex;
@@ -400,6 +410,10 @@ tr.kept td {
   flex: 1;
   flex-direction: column;
 }
+.setting > .segmented {
+  flex: none;
+  align-self: center;
+}
 .setting.agent {
   flex-wrap: wrap;
 }
@@ -410,7 +424,7 @@ tr.kept td {
 }
 .about {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 0.35rem 1rem;
   font: 0.86rem var(--font-mono);
 }
@@ -418,7 +432,16 @@ tr.kept td {
   margin: 0;
 }
 
-/* Help: a numbered table of contents and a sheet of paper. */
+/* The kit (#/kit): room above each part and between its rows. */
+.kit > h2 {
+  margin: 2rem 0 0.6rem;
+  font-size: 1.1rem;
+}
+.kit > :is(.row, .cards, .paper, .progress) {
+  margin: 0 0 0.75rem;
+}
+
+/* Help: a numbered table of contents and the guide beside it. */
 .help {
   display: grid;
   grid-template-columns: 13rem minmax(0, 1fr);
@@ -436,7 +459,7 @@ tr.kept td {
 .help-nav a {
   padding: 0.3rem 0.4rem;
   border-radius: 6px;
-  color: var(--chalk-2);
+  color: var(--ink-2);
   text-decoration: none;
   counter-increment: doc;
 }
@@ -444,11 +467,11 @@ tr.kept td {
   content: counter(doc);
   display: inline-block;
   width: 1.6rem;
-  color: var(--chalk-dim);
-  font: italic 500 0.95rem / 1 var(--font-serif);
+  color: var(--ink-dim);
+  font: 500 0.78rem / 1 var(--font-mono);
 }
 .help-nav a[aria-current='page'] {
-  color: var(--chalk);
+  color: var(--ink);
   font-weight: 650;
 }
 .help article {
@@ -456,7 +479,7 @@ tr.kept td {
 }
 @media (max-width: 50rem) {
   .help {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .help-nav {
     position: static;
@@ -465,5 +488,8 @@ tr.kept td {
   .setting {
     flex-direction: column;
     align-items: stretch;
+  }
+  .setting > .segmented {
+    align-self: flex-start;
   }
 }

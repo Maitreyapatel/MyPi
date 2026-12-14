@@ -12,7 +12,7 @@ silicon ([what differs](docs/user/install.md#macos)); it is developed on Linux.
 ```sh
 pnpm install
 pnpm repo:setup          # once per clone: installs the git hooks
-pnpm check               # build, types, lint, format, tests, docs links, style
+pnpm check               # build, types, lint, format, tests, docs links, style, colours
 bin/mypi-dev doctor      # run the CLI from the sources, no build needed
 ```
 

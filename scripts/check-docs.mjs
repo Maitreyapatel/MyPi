@@ -55,7 +55,10 @@ for (const file of await walk(process.cwd())) {
   for (const link of links) {
     if (/^(https?:|mailto:|data:|tel:)/.test(link)) continue;
     const [path, fragment] = link.replace(/^<|>$/g, '').replace(/:\d+$/, '').split('#');
-    const target = path ? resolve(dirname(file), decodeURIComponent(path)) : file;
+    // A page's link from the root of its site (/assets/…) is a file of the `public` folder beside
+    // the page: the build copies that folder to the root.
+    const base = html && path.startsWith('/') ? resolve(dirname(file), 'public') : dirname(file);
+    const target = path ? resolve(base, decodeURIComponent(path).replace(/^\/+/, '')) : file;
     try {
       await access(target);
       if (fragment && /\.(md|html)$/.test(target)) {

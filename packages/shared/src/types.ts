@@ -219,9 +219,23 @@ export interface DaemonEvent {
 
 /** v0.7: chats with the assistant (global), a run's lead (run) or a new run's setup (setup). */
 export type ChatScope = 'global' | 'run' | 'setup';
-/** A page of the browser UI (the route table as data); the assistant can open one. */
+/**
+ * A page of the browser UI (the route table as data); the assistant can open one. `kit` shows the
+ * app's own buttons, badges and charts (0.27); no menu leads to it.
+ */
 export type PageTarget =
-  | { page: 'home' | 'memories' | 'all' | 'research' | 'inbox' | 'new' | 'team' | 'settings' }
+  | {
+      page:
+        | 'home'
+        | 'memories'
+        | 'all'
+        | 'research'
+        | 'inbox'
+        | 'new'
+        | 'team'
+        | 'settings'
+        | 'kit';
+    }
   | { page: 'project'; scope: string; topic?: number }
   | { page: 'note'; id: number }
   | { page: 'search'; query: string }

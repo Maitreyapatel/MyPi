@@ -340,7 +340,8 @@ function Sideways({
                   <rect x={left} y={y} width={W - left} height={20} className="hit" />
                   <path
                     d={`M${left},${y + 2}H${Math.max(left + 1, end - 4)}Q${end},${y + 2} ${end},${y + 6}V${y + 14}Q${end},${y + 18} ${Math.max(left + 1, end - 4)},${y + 18}H${left}Z`}
-                    className={`bar s-${si + 1}`}
+                    className="bar"
+                    style={{ color: `var(--s-${(si % 8) + 1})` }}
                   />
                   <text x={end + 6} y={y + 14} className="tick">
                     {fmt(p[1])}

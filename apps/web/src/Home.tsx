@@ -8,6 +8,7 @@ import { CopyButton, CopyLine } from './ui/Copy.js';
 import { toast } from './ui/Toast.js';
 import { useSessions } from './sessions/Sessions.js';
 import { ago, fmt, pct } from './util.js';
+import { runState, sessionState, WordBadge } from './words.js';
 
 const lastVisit = () => Number(remember.get<number>('lastHome')) || Date.now() - 86_400_000;
 /** Best value after each experiment: a small line, lower or higher is better per the run. */
@@ -30,7 +31,7 @@ function RunCard({ run }: { run: HomeRun }) {
     <a className="card run-card" href={`#/research/${run.id}`}>
       <div className="row spread">
         <strong>{run.name}</strong>
-        <span className={`badge state ${run.state}`}>{run.state}</span>
+        <WordBadge word={runState(run)} />
       </div>
       {run.kind === 'optimize' ? (
         <p className="metric-line">
@@ -139,15 +140,18 @@ function SessionsNow() {
         </a>
       </h2>
       <ul className="plain">
-        {list.live.slice(0, 5).map((s) => (
-          <li key={s.id}>
-            <a href={`#/sessions/${encodeURIComponent(s.id)}`}>{s.title}</a>{' '}
-            <span className={s.waiting ? 'warn-text small' : 'muted small'}>
-              {s.project?.name ? `${s.project.name} · ` : ''}
-              {s.waiting ? 'needs you' : s.state === 'idle' ? 'idle' : 'working'}
-            </span>
-          </li>
-        ))}
+        {list.live.slice(0, 5).map((s) => {
+          const state = sessionState(s);
+          return (
+            <li key={s.id}>
+              <a href={`#/sessions/${encodeURIComponent(s.id)}`}>{s.title}</a>{' '}
+              <span className={state.label === 'needs you' ? 'warn-text small' : 'muted small'}>
+                {s.project?.name ? `${s.project.name} · ` : ''}
+                {state.label}
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

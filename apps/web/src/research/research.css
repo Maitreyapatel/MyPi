@@ -1,9 +1,11 @@
-/* Research: the workspace, its tabs and New research. Surfaces are slates on the board. */
-:is(.meters div, .focus, .question, .drawer, .idea, .new-research .steps > li, .rigor) {
+/* Research: the workspace, its tabs and New research. */
+/* :where(), so it weighs nothing: a question's colours and the bar beside "where it is", set
+   further down, then win. Under :is() they never showed. */
+:where(.meters div, .focus, .question, .drawer, .idea, .new-research .steps > li, .rigor) {
   padding: 0.6rem 0.9rem;
-  border: 1px solid var(--board-line);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--board-2);
+  background: var(--surface-2);
 }
 .ws-head {
   display: flex;
@@ -27,23 +29,10 @@
   gap: 0.4rem;
   align-items: center;
 }
-.segmented {
-  display: inline-flex;
-  overflow: hidden;
-  border: 1px solid var(--board-line-strong);
-  border-radius: var(--radius);
-}
-.segmented button {
-  border: 0;
-  border-radius: 0;
-}
-.segmented button[aria-checked='true'] {
-  color: var(--lime-ink);
-  background: var(--lime);
-}
-button[aria-pressed='true'] {
-  border-color: var(--lime);
-  background: var(--lime-soft);
+button[aria-pressed='true'],
+button[aria-pressed='true']:hover {
+  border-color: var(--good);
+  background: var(--good-soft);
 }
 .meters {
   display: flex;
@@ -52,17 +41,17 @@ button[aria-pressed='true'] {
   margin: 1rem 0;
 }
 .meters dt {
-  color: var(--chalk-dim);
+  color: var(--ink-dim);
   font: 500 0.72rem / 1.4 var(--font-mono);
 }
 .meters dd {
   margin: 0;
-  color: var(--chalk);
+  color: var(--ink);
   font-weight: 650;
 }
 .focus {
   margin-bottom: 0.75rem;
-  border-left: 4px solid var(--lime);
+  border-left: 4px solid var(--good);
 }
 .focus h2 {
   font-size: 1.1rem;
@@ -72,12 +61,12 @@ button[aria-pressed='true'] {
 }
 .question {
   margin: 0.75rem 0;
-  border-color: rgb(244 211 94 / 0.6);
-  background: var(--yellow-soft);
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
 }
 .question-text {
   margin: 0.25rem 0 0.6rem;
-  color: var(--chalk);
+  color: var(--ink);
   font-weight: 600;
 }
 :is(.working, .timeline, .agent-grid, .ideas, .new-research .steps, .board ul) {
@@ -91,16 +80,16 @@ button[aria-pressed='true'] {
 }
 .timeline li {
   padding: 0.25rem 0;
-  border-bottom: 1px dashed var(--board-line);
+  border-bottom: 1px solid var(--line);
 }
 .timeline .research-kept {
-  color: var(--lime);
+  color: var(--good);
 }
 .timeline :is(.research-failed, .research-error) {
-  color: var(--coral);
+  color: var(--bad);
 }
 .timeline :is(.research-note, .research-question) {
-  color: var(--yellow);
+  color: var(--warn);
 }
 .steer {
   display: grid;
@@ -118,7 +107,7 @@ button[aria-pressed='true'] {
   gap: 0.75rem;
 }
 :is(.agent-card.selected, .idea.positive, .idea-card.positive) {
-  border-color: var(--lime);
+  border-color: var(--good);
 }
 :is(.activity, .spec-editor) {
   font: 0.82rem / 1.5 var(--font-mono);
@@ -127,7 +116,7 @@ button[aria-pressed='true'] {
   overflow: hidden;
   padding: 0.2rem 0.4rem;
   border-radius: 4px;
-  background: var(--board-3);
+  background: var(--surface-3);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -151,10 +140,10 @@ button[aria-pressed='true'] {
 .entry {
   margin: 0.35rem 0;
   padding: 0.15rem 0.6rem;
-  border-left: 3px solid var(--board-line);
+  border-left: 3px solid var(--line);
 }
 .entry .who {
-  color: var(--chalk-dim);
+  color: var(--ink-dim);
   font: 500 0.72rem / 1.4 var(--font-mono);
   text-transform: uppercase;
 }
@@ -165,16 +154,16 @@ button[aria-pressed='true'] {
   word-break: break-word;
 }
 .entry.assistant {
-  border-left-color: var(--lime);
+  border-left-color: var(--good);
 }
 .entry.user {
-  border-left-color: var(--yellow);
+  border-left-color: var(--warn);
 }
 .entry.error {
-  border-left-color: var(--coral);
+  border-left-color: var(--bad);
 }
 .diff .hunk {
-  color: var(--chalk-dim);
+  color: var(--ink-dim);
 }
 .idea {
   margin-bottom: 0.4rem;
@@ -220,7 +209,7 @@ button[aria-pressed='true'] {
   min-height: 6rem;
   padding: 0.5rem;
   border-radius: var(--radius);
-  background: var(--board-3);
+  background: var(--surface-3);
 }
 .board h3 {
   margin: 0.2rem 0.3rem 0.5rem;
@@ -245,6 +234,7 @@ button[aria-pressed='true'] {
   .board,
   .split,
   .with-drawer {
-    grid-template-columns: 1fr;
+    /* Not a bare 1fr: a wide block of code would widen the column instead of scrolling in it. */
+    grid-template-columns: minmax(0, 1fr);
   }
 }

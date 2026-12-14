@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { UserError, type DaemonEvent } from '@mypi/shared';
+import { runState, UserError, type DaemonEvent, type StateWord } from '@mypi/shared';
 import type { DaemonContext } from './main.js';
 
 export interface NotifySettings {
@@ -41,12 +41,15 @@ function remoteWhat(op: string, name: string) {
   };
   return `${what[op] ?? op}${name ? ` (${name})` : ''}.`;
 }
+// A title says a run's or a session's state in the words the page uses (words.ts).
+const NEEDS_YOU: StateWord = 'needs you';
+const STOPPED: StateWord = 'stopped';
 /** Which events reach the owner's desktop and phone, and how they read. */
 export function messageFor(event: DaemonEvent, settings: NotifySettings): Message | null {
   const name = String(event.name ?? 'research');
   if (event.type === 'research.question' && event.notify)
     return {
-      title: `MyPi · ${name} has a question`,
+      title: `MyPi · ${name} ${NEEDS_YOU}`,
       body: `${name}: a question is waiting for you.`,
       detail: String(event.text ?? ''),
       priority: 'high',
@@ -55,14 +58,14 @@ export function messageFor(event: DaemonEvent, settings: NotifySettings): Messag
     return { title: 'MyPi · team', body: String(event.message), detail: '', priority: 'default' };
   if (event.type === 'research.done')
     return {
-      title: `MyPi · ${name} ${String(event.state ?? 'finished')}`,
+      title: `MyPi · ${name} ${runState({ state: String(event.state ?? 'done') }).label}`,
       body: `${name}: ${String(event.baseline)} → ${String(event.best)}, ${String(event.kept)} kept of ${String(event.experiments)}.`,
       detail: '',
       priority: 'default',
     };
   if (event.type === 'research.failed')
     return {
-      title: `MyPi · ${name} failed`,
+      title: `MyPi · ${name} ${STOPPED}`,
       body: `${name} stopped with an error.`,
       detail: String(event.error ?? ''),
       priority: 'high',
@@ -83,7 +86,8 @@ export function messageFor(event: DaemonEvent, settings: NotifySettings): Messag
     };
   if (event.type === 'research.supervisor' && event.kind === 'environment')
     return {
-      title: `MyPi · ${name} paused`,
+      // The run pauses and asks: resume once the environment is fixed, or stop.
+      title: `MyPi · ${name} ${NEEDS_YOU}`,
       body: `${name}: the environment looks broken, so the run paused.`,
       detail: String(event.notes ?? ''),
       priority: 'high',
@@ -100,8 +104,9 @@ export function messageFor(event: DaemonEvent, settings: NotifySettings): Messag
   if (event.type === 'sessions.alert') {
     const where = event.project ? `Your session in ${String(event.project)}` : 'A session';
     const kind = String(event.kind);
+    const state: StateWord = kind === 'done' ? 'done' : kind === 'failed' ? STOPPED : NEEDS_YOU;
     return {
-      title: `MyPi · ${kind === 'done' ? 'session finished' : kind === 'failed' ? 'session stopped' : 'a session needs you'}`,
+      title: `MyPi · ${state === NEEDS_YOU ? `a session ${state}` : `session ${state}`}`,
       body:
         kind === 'done'
           ? `${where} finished its turn.`

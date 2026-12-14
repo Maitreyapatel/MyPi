@@ -28,7 +28,7 @@ export function parse(hash: string): PageTarget {
   if (a === 'sessions' && b) return { page: 'session', id: b };
   if (a === 'sessions') return { page: 'sessions' };
   if (a === 'help') return { page: 'help', ...(b ? { doc: b } : {}), ...(c ? { anchor: c } : {}) };
-  if (a === 'research' || a === 'team' || a === 'settings') return { page: a };
+  if (a === 'research' || a === 'team' || a === 'settings' || a === 'kit') return { page: a };
   return { page: 'home' };
 }
 /** The address of a page. */
@@ -65,6 +65,75 @@ export function href(t: PageTarget): string {
     default:
       return `#/${t.page}`;
   }
+}
+/** What only the data knows in an address: `PAGES` writes each as `:run`, `:note` and so on. */
+export interface PageIds {
+  /** A project's scope, as Memories lists it. */
+  project: string;
+  note: number;
+  /** Words to search the notes for. */
+  query: string;
+  /** A research run, one of its agents, and the number of one of its experiments. */
+  run: string;
+  agent: string;
+  experiment: number;
+  /** A chat that is setting up research. */
+  chat: string;
+  session: string;
+  /** A run shared with the team. */
+  teamRun: string;
+}
+export interface PageEntry {
+  /** A short name of its own, fit for a file name. */
+  name: string;
+  /** The page its address leads to. */
+  page: PageTarget['page'];
+  /** Its address, with `:name` where the data decides (see `PageIds`). */
+  hash: string;
+}
+/**
+ * Every page the app can show, once each: the tabs and sub-pages too. The browser check
+ * (`tests/e2e/pages.test.ts`) opens them all, so a new page belongs here.
+ */
+export const PAGES: readonly PageEntry[] = [
+  { name: 'home', page: 'home', hash: '#/' },
+  { name: 'memories', page: 'memories', hash: '#/memories' },
+  { name: 'memories-you', page: 'project', hash: '#/memories/you' },
+  { name: 'memories-project', page: 'project', hash: '#/memories/:project' },
+  { name: 'memories-all', page: 'all', hash: '#/memories/all' },
+  { name: 'memories-note', page: 'note', hash: '#/memories/note/:note' },
+  { name: 'memories-search', page: 'search', hash: '#/memories/search/:query' },
+  { name: 'history', page: 'history', hash: '#/memories/history' },
+  { name: 'history-recall', page: 'history', hash: '#/memories/history/recall' },
+  { name: 'history-sessions', page: 'history', hash: '#/memories/history/sessions' },
+  { name: 'research', page: 'research', hash: '#/research' },
+  { name: 'inbox', page: 'inbox', hash: '#/research/inbox' },
+  { name: 'research-new', page: 'new', hash: '#/research/new' },
+  { name: 'research-setup', page: 'setup', hash: '#/research/new/:chat' },
+  { name: 'run', page: 'run', hash: '#/research/:run' },
+  { name: 'run-board', page: 'run', hash: '#/research/:run/board' },
+  { name: 'run-agents', page: 'run', hash: '#/research/:run/agents' },
+  { name: 'run-agent', page: 'run', hash: '#/research/:run/agents/:agent' },
+  { name: 'run-experiments', page: 'run', hash: '#/research/:run/experiments' },
+  { name: 'run-experiment', page: 'run', hash: '#/research/:run/experiments/:experiment' },
+  { name: 'run-items', page: 'run', hash: '#/research/:run/items' },
+  { name: 'run-playbook', page: 'run', hash: '#/research/:run/playbook' },
+  { name: 'run-report', page: 'run', hash: '#/research/:run/report' },
+  { name: 'sessions', page: 'sessions', hash: '#/sessions' },
+  { name: 'session-new', page: 'new-session', hash: '#/sessions/new' },
+  { name: 'session', page: 'session', hash: '#/sessions/:session' },
+  { name: 'team', page: 'team', hash: '#/team' },
+  { name: 'team-run', page: 'team-run', hash: '#/team/run/:teamRun' },
+  { name: 'settings', page: 'settings', hash: '#/settings' },
+  { name: 'help', page: 'help', hash: '#/help' },
+  { name: 'help-guide', page: 'help', hash: '#/help/commands' },
+  { name: 'help-anchor', page: 'help', hash: '#/help/memory/projects-and-topics' },
+  // The app's own pieces on one page. No menu leads here.
+  { name: 'kit', page: 'kit', hash: '#/kit' },
+];
+/** An entry's address, with the data's own ids filled in. */
+export function pageHash(entry: PageEntry, ids: PageIds): string {
+  return entry.hash.replace(/:(\w+)/g, (_, key: keyof PageIds) => enc(String(ids[key])));
 }
 /** The page in the address bar. */
 export function currentPage(): PageTarget {

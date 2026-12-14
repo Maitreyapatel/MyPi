@@ -10,6 +10,7 @@ import {
   ipc,
   parseSettingArg,
   piAgentDir,
+  runState,
   SETTINGS,
   validatePatch,
   type HomeView,
@@ -52,6 +53,7 @@ interface ResearchSummary {
   tasks: {
     name: string;
     state: string;
+    openQuestions?: number;
     experiments: number;
     kept: number;
     best: number | null;
@@ -100,7 +102,7 @@ export async function status(contexts: Contexts, args: string[]) {
       lines.push('', 'Research:');
       for (const t of research.tasks.slice(0, 8))
         lines.push(
-          `  ${t.name.padEnd(24)} ${t.state.padEnd(9)} ${t.experiments} experiments, ${t.kept} kept${t.best !== null ? `, best ${t.best} (baseline ${t.baseline})` : ''}`,
+          `  ${t.name.padEnd(24)} ${runState(t).label.padEnd(9)} ${t.experiments} experiments, ${t.kept} kept${t.best !== null ? `, best ${t.best} (baseline ${t.baseline})` : ''}`,
         );
     }
     return lines;

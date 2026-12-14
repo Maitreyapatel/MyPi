@@ -16,6 +16,7 @@ export * from './remote.js';
 export * from './cloud.js';
 export * from './projects.js';
 export * from './quickstart.js';
+export * from './words.js';
 export * from './jsonl.js';
 export * from './agents.js';
 export * from './note-words.js';

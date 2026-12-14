@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { href } from '../routes.js';
 import { useStore } from '../store.js';
 import { ago, fmt, pct } from '../util.js';
+import { runState, WordBadge } from '../words.js';
 
 export const ACTIVE = ['created', 'preparing', 'baseline', 'running', 'finishing'];
 export const live = (t: TaskView) => ACTIVE.includes(t.state);
@@ -100,9 +101,12 @@ export function ResearchHome() {
             <a className="card run-card" href={`#/research/${t.id}`}>
               <span className="row spread">
                 <strong>{t.name}</strong>
-                <span className={`badge state ${t.state}`}>{t.state}</span>
+                <WordBadge word={runState(t)} />
               </span>
               {t.goal && <span className="muted small clamp">{t.goal}</span>}
+              {t.state === 'failed' && t.error && (
+                <span className="notice error small clamp">{t.error}</span>
+              )}
               {t.focus && live(t) && <span className="small">{t.focus.headline}</span>}
               {t.kind !== 'explore' ? (
                 <>

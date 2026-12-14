@@ -6,6 +6,7 @@ import { href } from '../routes.js';
 import { onEvent } from '../store.js';
 import { toast, undoable } from '../ui/Toast.js';
 import { ago, fmt } from '../util.js';
+import { runState, WordBadge } from '../words.js';
 import { NoteRow } from './NoteRow.js';
 
 /** Merge, rename or keep two projects apart; the toast offers Undo. */
@@ -181,7 +182,7 @@ export function ProjectView(props: {
           {hub.research.map((r) => (
             <p key={r.id}>
               <a href={href({ page: 'run', run: r.id })}>{r.name}</a>{' '}
-              <span className={`badge state ${r.state}`}>{r.state}</span>{' '}
+              <WordBadge word={runState(r)} />{' '}
               {r.metricName && r.best !== null && (
                 <span className="muted small">
                   {r.metricName} {fmt(r.baseline)} → {fmt(r.best)}

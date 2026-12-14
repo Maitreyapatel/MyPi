@@ -192,6 +192,22 @@ The same from a terminal: `mypi research steer NAME "note"` (add `--agent 2` for
 `mypi research resume NAME`, `mypi research stop NAME`, `mypi research log NAME`. In Pi:
 `/research steer NAME note`, `/research mode NAME auto`, `/research agents NAME 4`.
 
+### What the words mean
+
+A run is **running**, **needs you** (a question waits for you), **done** or **stopped**. A run that
+failed reads stopped too, with its error. Each experiment ends with one result:
+
+| Result       | What happened                                                                   |
+| ------------ | ------------------------------------------------------------------------------- |
+| kept         | It beat the best by enough. It is on the result branch.                         |
+| no real gain | It was not better by enough to keep, or it changed nothing.                     |
+| worse        | It measured worse than the best.                                                |
+| broke        | It crashed, ran out of time, changed files it may not, or failed the `# Check`. |
+
+An experiment that was cancelled or withdrawn reads stopped. A win held for your review needs you.
+The page, `mypi research status` and alerts use these words. `--json`, `results.tsv` and the report
+keep the stored ones, such as `discarded` and `crashed`.
+
 ## Questions and autonomy
 
 Agents and the lead can ask you questions; each comes with a default.
