@@ -64,7 +64,7 @@ export function experimentPrompt(
     extra.lessons ? `# Notes from memory\n${extra.lessons}` : '',
     extra.answers ?? '',
     spec.ideas ? `# Ideas from the owner\n${spec.ideas}` : '',
-    `Experiment ${n} of ${task.maxExperiments ?? spec.budget.experiments}. Make one new, focused change and call submit_experiment.`,
+    `Experiment ${n} of ${task.maxExperiments ?? spec.budget.experiments}. Make one new, focused change and call submit_experiment. Say what holds ${spec.metric.name} back (cause) and the value you expect (expected).`,
   ]
     .filter(Boolean)
     .join('\n\n');
