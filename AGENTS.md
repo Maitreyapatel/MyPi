@@ -61,7 +61,7 @@ change code.
   - A step that rebuilds a table turns foreign keys off before its transaction and runs
     `foreign_key_check` inside it.
   - No migrations in patch releases of an older line. Each release commits a memory made by the
-    release before it under `tests/fixtures/vault/`.
+    release before it under `tests/fixtures/vault/` (`make-fixture.mjs` there makes one).
 
 - **One settings table:** `packages/shared/src/settings.ts`. `mypi settings`, validation and the
   docs all read it.
