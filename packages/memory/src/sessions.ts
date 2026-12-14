@@ -65,19 +65,28 @@ export function recordCitations(db: Db, session: string, cited: string[]): numbe
       id,
     );
   // Credit the recall that showed the note (0.24), not just the session's latest one. A note the
-  // agent found by searching still counts as used, but belongs to no recall.
+  // agent found by searching is credited to that search's row (0.27), when the search was logged.
   for (const id of ids) {
     const row = servedBy(db, session, id);
     if (row) addRef(db, row, 'cited', `m:${id}`);
   }
   return ids.length;
 }
-/** The latest recall in this session that showed the note. */
+/**
+ * SQL: this `recalls` row logs a search the agent ran itself (0.27), not notes MyPi showed unasked.
+ * A search row can take a citation. It never counts as shown unasked, as a brief or as acted on.
+ */
+export const SEARCH_ROW = `coalesce(json_extract(why, '$[0].via'), '') = 'search'`;
+/**
+ * The latest recall in this session that showed the note. A recall MyPi made unasked comes before
+ * a search, so logging searches never moves a credit away from the row that had it.
+ */
 const servedBy = (db: Db, session: string, id: number) =>
   db
     .prepare(
       `SELECT id, cited, applied, at FROM recalls WHERE session = ?
-       AND EXISTS (SELECT 1 FROM json_each(refs) WHERE value = ?) ORDER BY id DESC LIMIT 1`,
+       AND EXISTS (SELECT 1 FROM json_each(refs) WHERE value = ?)
+       ORDER BY ${SEARCH_ROW}, id DESC LIMIT 1`,
     )
     .get(session, `m:${id}`) as Row | undefined;
 function addRef(db: Db, row: Row, column: 'cited' | 'applied', ref: string) {
@@ -91,11 +100,14 @@ function addRef(db: Db, row: Row, column: 'cited' | 'applied', ref: string) {
 /**
  * Notes the agent acted on (0.24): a later shell command runs a command the note names, or an edit
  * touches a file it names. Agents other than Pi rarely cite, so this is how recall learns what
- * helped them. Each note counts once per session.
+ * helped them. Each note counts once per session. Only notes MyPi showed unasked: acting on a note
+ * adds to its use count, which ranking reads, and a search (0.27) must not change ranking.
  */
 export function recordApplied(db: Db, session: string, tools: { at: number; text: string }[]) {
   const recalls = db
-    .prepare('SELECT id, at, refs, applied FROM recalls WHERE session = ? ORDER BY id')
+    .prepare(
+      `SELECT id, at, refs, applied FROM recalls WHERE session = ? AND NOT ${SEARCH_ROW} ORDER BY id`,
+    )
     .all(session) as Row[];
   if (!recalls.length || !tools.length) return 0;
   const done = new Set(recalls.flatMap((r) => JSON.parse(String(r.applied ?? '[]')) as string[]));

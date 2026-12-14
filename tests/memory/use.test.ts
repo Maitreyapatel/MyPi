@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Memory, type Row } from '@mypi/memory';
+import { Memory, retrieveItems, type Row } from '@mypi/memory';
 import { editedPath, noteCommands, pathWords, ranCommand, surePath } from '@mypi/shared';
 import { tempDir } from '../helpers/tmp.js';
 import { claude, writeClaudeSession } from '../helpers/sessions.js';
@@ -120,4 +120,132 @@ test('running a note’s command or editing its file counts once; a note shown l
   expect(uses(file.id)).toBe(1);
   expect(uses(unrelated.id)).toBe(0);
   expect(uses(tooLate.id)).toBe(0);
+});
+
+// 0.27: a search an agent ran is logged as a recall row, so a citation of what it found has a row
+// to credit. It is only a log: nothing ranking reads may change.
+const counters = () =>
+  memory.db.prepare('SELECT id, injected, use_count, last_used FROM items ORDER BY id').all();
+const searches = () =>
+  (memory.db.prepare('SELECT * FROM recalls ORDER BY id').all() as Row[]).filter((r) =>
+    String(r.why ?? '').includes('"via":"search"'),
+  );
+
+test('a searched note cited in a transcript credits the search row; injected is unchanged', async () => {
+  const cwd = join(dir.path, 'repo');
+  const ship = memory.remember('Deploy the upload service with `make ship`.', {
+    cwd,
+    kind: 'project',
+    type: 'command',
+  });
+  memory.remember('Uploads retry three times.', { cwd, kind: 'project', type: 'fact' });
+  const before = counters();
+  const found = await memory.search('how do we deploy the upload service', {
+    cwd,
+    session: 'claude:c3',
+  });
+  expect(found.items.map((i) => i.id)).toContain(ship.id);
+  const [logged, ...more] = searches();
+  expect(more).toEqual([]);
+  expect(logged).toMatchObject({
+    session: 'claude:c3',
+    refs: JSON.stringify(found.items.map((i) => `m:${i.id}`)),
+    cited: '[]',
+    applied: '[]',
+  });
+  const why = JSON.parse(String(logged!.why)) as { ref: string; via: string }[];
+  expect(why.map((w) => w.ref)).toEqual(found.items.map((i) => `m:${i.id}`));
+  expect(why.every((w) => w.via === 'search')).toBe(true);
+  // The search wrote the log and nothing else: no note was "recalled", used or touched.
+  expect(counters()).toEqual(before);
+
+  // The transcript helper writes its lines in the past: the search came before them.
+  memory.db.prepare('UPDATE recalls SET at = ? WHERE id = ?').run(BEFORE, Number(logged!.id));
+  await writeClaudeSession(root, 'c3', cwd, [
+    claude.user('deploy the upload service'),
+    claude.assistant([
+      claude.text(`It ships with make ship [m:${ship.id}].`),
+      claude.tool('Bash', { command: 'make ship' }),
+    ]),
+  ]);
+  await memory.index();
+  expect(JSON.parse(String(row(Number(logged!.id)).cited))).toEqual([`m:${ship.id}`]);
+  // The citation counts as a use, as it did before 0.27 with no row to credit.
+  expect(uses(ship.id)).toBe(1);
+  expect(memory.items.get(ship.id)!.injected).toBe(0);
+  // Acting on a note the agent searched for is not counted: that would add to its use count.
+  expect(JSON.parse(String(row(Number(logged!.id)).applied))).toEqual([]);
+});
+
+test('a search with no session, or one that finds nothing, logs nothing', async () => {
+  const cwd = join(dir.path, 'repo');
+  memory.remember('Deploy the upload service with `make ship`.', { cwd, kind: 'project' });
+  expect((await memory.search('deploy the upload service', { cwd })).items).toHaveLength(1);
+  expect(
+    (await memory.search('zebra quartz xylophone', { cwd, session: 'claude:c4' })).items,
+  ).toEqual([]);
+  expect(memory.db.prepare('SELECT count(*) AS n FROM recalls').get()).toEqual({ n: 0 });
+});
+
+test('a note MyPi showed unasked keeps its credit when a search finds it too', async () => {
+  const cwd = join(dir.path, 'repo');
+  const ship = memory.remember('Deploy the upload service with `make ship`.', {
+    cwd,
+    kind: 'project',
+    type: 'command',
+  });
+  const shown = recallRow('claude:c5', [`m:${ship.id}`]);
+  await memory.search('deploy the upload service', { cwd, session: 'claude:c5' });
+  memory.db.prepare('UPDATE recalls SET at = ? WHERE id > ?').run(BEFORE, shown);
+  await writeClaudeSession(root, 'c5', cwd, [
+    claude.user('deploy the upload service'),
+    claude.assistant([
+      claude.text(`It ships with make ship [m:${ship.id}].`),
+      claude.tool('Bash', { command: 'make ship' }),
+    ]),
+  ]);
+  await memory.index();
+  // As before 0.27: the recall that showed it has the citation and the use.
+  expect(JSON.parse(String(row(shown).cited))).toEqual([`m:${ship.id}`]);
+  expect(JSON.parse(String(row(shown).applied))).toEqual([`m:${ship.id}`]);
+  expect(searches().map((r) => [r.cited, r.applied])).toEqual([['[]', '[]']]);
+  expect(uses(ship.id)).toBe(2);
+});
+
+test('logged searches change no ranking: the same question gets the same notes and scores', async () => {
+  const cwd = join(dir.path, 'repo');
+  for (const text of [
+    'Deploy the upload service with `make ship`.',
+    'The upload service retries three times before it gives up.',
+    'Run the upload tests with `pnpm vitest run tests/upload`.',
+    'Logs of the upload service go to /var/log/upload.',
+  ])
+    memory.remember(text, { cwd, kind: 'project', type: 'fact' });
+  const project = memory.project(cwd).id;
+  const now = Date.now() + 60_000;
+  const ranked = async () =>
+    (
+      await retrieveItems(memory.db, {
+        project,
+        query: 'how do we deploy and test the upload service',
+        now,
+        all: true,
+      })
+    ).map((s) => [s.item.id, s.score]);
+  const recalled = async () =>
+    (
+      await memory.recall(
+        { session: 'claude:c6', cwd, prompt: 'how do we deploy the upload service', first: true },
+        { now, dryRun: true },
+      )
+    ).lines.map((l) => l.text);
+  const before = { ranked: await ranked(), recalled: await recalled(), counters: counters() };
+  for (const query of ['deploy the upload service', 'upload tests', 'upload service logs'])
+    expect(
+      (await memory.search(query, { cwd, session: 'claude:c6' })).items.length,
+    ).toBeGreaterThan(0);
+  expect(searches()).toHaveLength(3);
+  expect({ ranked: await ranked(), recalled: await recalled(), counters: counters() }).toEqual(
+    before,
+  );
 });
