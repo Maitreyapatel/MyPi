@@ -11,8 +11,14 @@
   - The page, `mypi research status` and alerts say them the same way. Some alert titles changed,
     such as "needs you" for a question.
   - `--json`, `results.tsv` and the report keep the stored words, such as `discarded`.
+- **Each attempt says what it expected before MyPi measured it.** The Experiments tab shows that
+  value beside the measured one, and a kept attempt shows its gain and the gain it needed.
+  - The agent also says what it thinks holds the metric back. MyPi stores both with its keep
+    decision, and `mypi research status NAME --json` has them.
+  - Nothing reads them back to agents yet, and what gets kept is decided as before.
 - For developers: `pnpm check` now runs a colour check, and a browser check opens every page
   (`tests/e2e/pages.test.ts`).
+- Migration 19 (additive): `experiments.cause`, `experiments.expected` and `experiments.decision`.
 
 ## 0.26.0
 
