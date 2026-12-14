@@ -310,7 +310,7 @@ a.card:hover {
 /* Feedback */
 .toast {
   position: fixed;
-  bottom: 1.25rem;
+  bottom: calc(var(--tabs-h) + 1.25rem);
   left: 50%;
   z-index: 95;
   display: flex;
@@ -445,13 +445,13 @@ tr.kept td {
 /* Help: a numbered table of contents and the guide beside it. */
 .help {
   display: grid;
-  grid-template-columns: 13rem minmax(0, 1fr);
+  grid-template-columns: clamp(10rem, 26%, 13rem) minmax(0, 1fr);
   gap: 2rem;
   max-width: 70rem;
 }
 .help-nav {
   position: sticky;
-  top: calc(var(--top-h) + 1rem);
+  top: 1rem;
   display: flex;
   flex-direction: column;
   align-self: start;
@@ -481,7 +481,7 @@ tr.kept td {
 .help article {
   min-width: 0;
 }
-@media (max-width: 50rem) {
+@container page (max-width: 36rem) {
   .help {
     grid-template-columns: minmax(0, 1fr);
   }

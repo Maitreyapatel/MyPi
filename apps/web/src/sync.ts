@@ -1,4 +1,4 @@
-// What syncs where (0.20): the cloud line on Home, and where one of your notes is kept. Plain
+// What syncs where (0.20): the cloud line on Today, and where one of your notes is kept. Plain
 // functions without React, so tests check the wording and the choices without a browser.
 import type { MemoryItem } from '@mypi/shared';
 import { ago } from './util.js';
@@ -31,7 +31,7 @@ export interface CloudStatus {
 }
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** One line for Home: where your notes go, and when they last went. */
+/** One line for Today: where your notes go, and when they last went. */
 export function cloudLine(s: CloudStatus): string {
   if (!s.server) return 'Not signed in: everything stays on this computer.';
   const where = s.name ?? s.server;

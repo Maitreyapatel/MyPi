@@ -49,7 +49,7 @@ Alerts    notifyDigest       alert-progress          bool    -        true      
 Alerts    notifySummary      alert-summary           bool    -        true             Alert with the daily summary
 Alerts    notifyTeam         alert-team              bool    -        true             Alert when a teammate comments on your run or note
 Browser   uiPort             ui-port                 int     0-65535  0                Port for mypi ui (0: keep the last one)
-Browser   getStarted         get-started             bool    -        true             Show the Get started steps on Home
+Browser   getStarted         get-started             bool    -        true             Show the Get started steps on Today
 `;
 const value = (raw: string): unknown =>
   raw === '-'

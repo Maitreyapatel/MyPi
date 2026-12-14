@@ -127,7 +127,7 @@ button[aria-pressed='true']:hover {
 }
 .drawer {
   position: sticky;
-  top: calc(var(--top-h) + 1rem);
+  top: 1rem;
   display: flex;
   flex-direction: column;
   max-height: 80vh;
@@ -230,11 +230,18 @@ button[aria-pressed='true']:hover {
 .leaderboard {
   padding-left: 1.4rem;
 }
-@media (max-width: 60rem) {
-  .board,
+@container page (max-width: 48rem) {
   .split,
   .with-drawer {
     /* Not a bare 1fr: a wide block of code would widen the column instead of scrolling in it. */
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container page (max-width: 30rem) {
+  .board {
     grid-template-columns: minmax(0, 1fr);
   }
 }

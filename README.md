@@ -56,7 +56,7 @@ mypi
 3. Watch the status line: `🧠 3 recalled · 1 saved`. A `Recalled 3: …` line under your message
    shows which notes were used.
 4. Type `/memory` to see what was recalled, and to fix or forget a note.
-5. Run `mypi ui` for the dashboard: Home, Memories, Research, Ask MyPi (`Ctrl K`) and Help.
+5. Run `mypi ui` for the dashboard: Today, Memories, Research, Ask MyPi (`Ctrl K`) and Help.
 
 The [Get started guide](docs/user/get-started.md) walks through all of it, including a first
 research run.

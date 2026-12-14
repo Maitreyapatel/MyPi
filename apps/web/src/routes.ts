@@ -1,8 +1,15 @@
-import type { PageTarget } from '@mypi/shared';
+import type { PageTarget, ResearchKind } from '@mypi/shared';
 
 const enc = encodeURIComponent;
+const KINDS: readonly string[] = ['optimize', 'build', 'explore'] satisfies ResearchKind[];
 /** The page a hash shows. */
 export function parse(hash: string): PageTarget {
+  // The new-run form takes the kind to start with after `?` (its next segment is a setup chat).
+  const asked = /^#?\/?research\/new\?(.*)$/.exec(hash);
+  if (asked) {
+    const kind = new URLSearchParams(asked[1]).get('kind') ?? '';
+    return { page: 'new', ...(KINDS.includes(kind) ? { kind: kind as ResearchKind } : {}) };
+  }
   let parts: string[];
   try {
     parts = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
@@ -13,7 +20,7 @@ export function parse(hash: string): PageTarget {
   const topic = c && /^\d+$/.test(c) ? { topic: Number(c) } : {};
   if (a === 'memories') {
     if (!b) return { page: 'memories' };
-    if (b === 'all') return { page: 'all' };
+    if (b === 'all') return { page: 'all', ...(c === 'review' ? { review: true } : {}) };
     if (b === 'note' && c) return { page: 'note', id: Number(c) };
     if (b === 'search') return { page: 'search', query: c ?? '' };
     if (b === 'history') return { page: 'history', ...(c ? { tab: c } : {}) };
@@ -37,7 +44,7 @@ export function href(t: PageTarget): string {
     case 'home':
       return '#/';
     case 'all':
-      return '#/memories/all';
+      return `#/memories/all${t.review ? '/review' : ''}`;
     case 'project':
       return `#/memories/${t.scope === 'profile' ? 'you' : enc(t.scope)}${t.topic ? `/${t.topic}` : ''}`;
     case 'note':
@@ -49,7 +56,7 @@ export function href(t: PageTarget): string {
     case 'inbox':
       return '#/research/inbox';
     case 'new':
-      return '#/research/new';
+      return `#/research/new${t.kind ? `?kind=${t.kind}` : ''}`;
     case 'setup':
       return `#/research/new/${enc(t.chat)}`;
     case 'run':
@@ -138,12 +145,4 @@ export function pageHash(entry: PageEntry, ids: PageIds): string {
 /** The page in the address bar. */
 export function currentPage(): PageTarget {
   return parse(location.hash);
-}
-/** Which top-bar section a page belongs to. */
-export function section(t: PageTarget): string {
-  if (['memories', 'all', 'project', 'note', 'search', 'history'].includes(t.page))
-    return 'memories';
-  if (['research', 'inbox', 'new', 'setup', 'run'].includes(t.page)) return 'research';
-  if (['sessions', 'new-session', 'session'].includes(t.page)) return 'sessions';
-  return t.page === 'team-run' ? 'team' : t.page;
 }

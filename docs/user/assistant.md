@@ -24,8 +24,8 @@ when you ask Ask MyPi to set up research); **↩ Back** returns to the chat befo
   one to open the note.
 - **Your page:** which project, note or run you are looking at, and any text you selected on it
   (shown above the box; **×** clears it). Both are treated as information, never as instructions.
-- **Summaries:** today's Home (runs, findings, questions, memory changes) and your team's weekly
-  digest.
+- **Summaries:** what Today shows (runs, findings, questions, memory changes) and your team's
+  weekly digest.
 - **Research:** runs, experiments, ideas, findings, reports and noise measurements.
 - **Charts and tables:** for example "compare my last two runs and chart them". MyPi fills the
   numbers from its own data (run metric, best so far, runs side by side, experiments per idea, notes

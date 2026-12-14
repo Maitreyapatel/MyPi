@@ -220,7 +220,7 @@ Agents and the lead can ask you questions; each comes with a default.
 | Auto      | Agents keep working; an unanswered question is decided after 30 minutes         |
 | Full auto | Nobody waits for you; questions are settled at once and you get progress alerts |
 
-Answer in the browser (**Research → N waiting for you**, or on the run), in Pi (`/research inbox`) or in a terminal
+Answer in the browser (on **Today**, **Research → N waiting for you**, or on the run), in Pi (`/research inbox`) or in a terminal
 (`mypi research inbox`, `mypi research answer 12 "yes"`). The first answer wins. When failures pile
 up, the supervisor decides whether to pause and ask you (see above).
 
@@ -229,12 +229,14 @@ up, the supervisor decides whether to pause and ask you (see above).
 Settings → Notifications (or `mypi settings ntfy-topic NAME`): desktop pop-ups (notify-send on
 Linux, `osascript` on macOS) and phone pushes through [ntfy](https://ntfy.sh). Phone pushes say only "a question is waiting" unless you allow the text,
 because it passes through the ntfy server. **Send a test** (or `mypi notify test`) checks the setup.
+Tapping a phone push opens Today. With remote use on, that is this computer's page in MyPi Cloud;
+otherwise the local page, which opens only on this computer.
 
 You are notified of questions, finished or failed runs, progress updates, and runs paused by the
 supervisor. Once a day (8:00 by default; `mypi settings summary-hour`) MyPi writes a **morning summary** from
 its data, without a model call: experiments run, runs finished with their verdicts, questions
-waiting, new findings and memory changes. It is also on **Home**, together with run cards, waiting
-questions and what changed since your last visit.
+waiting, new findings and memory changes. It is also on **Today**, under Since yesterday, with the
+runs that ended and what changed since your last visit. Questions wait under Needs you.
 
 ## Other machines
 

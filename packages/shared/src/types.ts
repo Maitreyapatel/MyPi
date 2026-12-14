@@ -226,18 +226,10 @@ export type ChatScope = 'global' | 'run' | 'setup';
  * app's own buttons, badges and charts (0.27); no menu leads to it.
  */
 export type PageTarget =
-  | {
-      page:
-        | 'home'
-        | 'memories'
-        | 'all'
-        | 'research'
-        | 'inbox'
-        | 'new'
-        | 'team'
-        | 'settings'
-        | 'kit';
-    }
+  | { page: 'home' | 'memories' | 'research' | 'inbox' | 'team' | 'settings' | 'kit' }
+  // 0.28: only the notes flagged for a look; a new run of one kind (Today's start box).
+  | { page: 'all'; review?: boolean }
+  | { page: 'new'; kind?: ResearchKind }
   | { page: 'project'; scope: string; topic?: number }
   | { page: 'note'; id: number }
   | { page: 'search'; query: string }
@@ -351,7 +343,7 @@ export interface HomeRun {
   /** Best value after each experiment, for a sparkline. */
   spark: number[];
 }
-/** The Get started steps on Home (they tick off on their own). */
+/** The Get started steps on Today (they tick off on their own). */
 export interface GetStarted {
   dismissed: boolean;
   /** Since 0.17.4: the six steps of quickstart(), with commands to copy (older: no commands). */
@@ -375,4 +367,102 @@ export interface HomeView {
   memory: { added: number; changed: number; forgot: number; topics: number };
   since: number;
   start?: GetStarted;
+}
+
+// Today (0.28, ADR 0008): what needs the person, what is running, and what happened since they
+// left. A computer answers the `today` route; MyPi Cloud answers `GET today` with its own items.
+// The cloud's page merges both and shows an item once, by its `id`.
+
+/** The kinds of thing that need the person. */
+export type TodayKind =
+  | 'question'
+  | 'approval'
+  | 'handoff'
+  | 'held'
+  | 'conflict'
+  | 'comment'
+  | 'failed'
+  | 'review';
+/** A project as Today names it, and its scope on the computer that sent it, when known. */
+export interface TodayProject {
+  name: string;
+  scope?: string;
+}
+/**
+ * One thing to do from Today: a route the computer already has, and its body. A page offers it
+ * only where its host allows the route, so a browser that may only watch gets Open alone.
+ */
+export interface TodayAction {
+  label: string;
+  route: string;
+  body: Record<string, unknown>;
+  /**
+   * Asked before it runs. Set on every action that changes data: an answer, an OK, a choice.
+   * Dismissing only hides the item here, so it asks nothing.
+   */
+  confirm?: string;
+  /** Said once it is done. */
+  done?: string;
+}
+/**
+ * One thing that needs the person. `id` is the same from every source: `<kind>:<uid>` for a team
+ * record (held, conflict, comment, handoff), else an id of the computer's own (`question:<id>`,
+ * `approval:<session>`, `failed:<task>`, `review:all`).
+ */
+export interface TodayItem {
+  id: string;
+  kind: TodayKind;
+  project?: TodayProject;
+  /** What to decide or know, in a line. */
+  title: string;
+  detail?: string;
+  /** When it arrived or last changed. */
+  at: number;
+  /** The page that has it: Open. */
+  href: string;
+  actions: TodayAction[];
+}
+/** A run at work or a live session. The page says its state in the words of `words.ts`. */
+export interface TodayRunning {
+  /** `run:<task>` or `session:<id>`. */
+  id: string;
+  kind: 'run' | 'session';
+  title: string;
+  project?: TodayProject;
+  /** The stored state (`running`, `paused`, `thinking`, `waiting`, …). */
+  state: string;
+  /** When it started (a run) or last did something (a session). */
+  at: number;
+  href: string;
+  /** A research run's numbers. */
+  run?: HomeRun;
+  /** A session: the tool it runs now, and what it waits for. */
+  tool?: string;
+  waiting?: { kind: string; title: string };
+}
+/** What happened since the person left. */
+export interface TodaySince {
+  /** Since when: the last visit, or a day ago when the last visit was later. */
+  at: number;
+  /** The morning summary. */
+  summary: { text: string; at: number } | null;
+  /** Runs that ended since then. A run that failed is under `needs` instead. */
+  runs: HomeRun[];
+  /**
+   * Attempts measured since then: kept ones, and dead ends (no real gain, worse, broke). Missing
+   * where nobody counted them (a computer before 0.28).
+   */
+  attempts?: { kept: number; deadEnds: number };
+  findings: { task: string; name: string; text: string; created: number }[];
+  memory: { added: number; changed: number; forgot: number; topics: number };
+}
+/** The Today page's data: the `today` route of a computer, or MyPi Cloud's `GET today`. */
+export interface TodayFeed {
+  needs: TodayItem[];
+  running: TodayRunning[];
+  since: TodaySince;
+  /** Get started, until a first run has finished; null after that. */
+  start: GetStarted | null;
+  /** MyPi Cloud: the person's computers that did not answer, by name. */
+  offline?: string[];
 }

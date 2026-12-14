@@ -32,6 +32,8 @@ const TONE: Record<StateWord | ResultWord, Tone> = {
   worse: 'bad',
   broke: 'bad',
 };
+/** A word's own colour. A run that failed reads "stopped" in the bad colour: `runState` says so. */
+export const toneOf = (word: StateWord | ResultWord): Tone => TONE[word];
 const known = (label: StateWord | ResultWord, tone: Tone = TONE[label]): Word => ({ label, tone });
 /** An input from a newer release: its own word, in no colour. */
 const unknown = (raw: string): Word => ({ label: raw, tone: 'muted' });

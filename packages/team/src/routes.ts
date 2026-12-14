@@ -14,6 +14,7 @@ import {
   dismiss,
   experts,
   resolveConflict,
+  teamNeeds,
   teamView,
   useSuggestion,
   weeklyDigest,
@@ -376,10 +377,12 @@ export async function teamPlugin(host: TeamHost) {
     if (typeof b[key] !== 'string' || !b[key]) throw new UserError(`Missing "${key}".`);
     return b[key];
   };
-  routes.set('/team/view', async () => ({
-    ...(await teamView(sync, memory)),
-    runs: research.runs().slice(0, 20),
-  }));
+  // `needs: true` (0.28, Today): only what needs you, from what is here, without asking the server.
+  routes.set('/team/view', async (b) =>
+    b.needs === true
+      ? { status: sync.status(), needs: sync.link ? teamNeeds(sync, memory) : null }
+      : { ...(await teamView(sync, memory)), runs: research.runs().slice(0, 20) },
+  );
   routes.set('/team/invite', (b) =>
     api().post(`projects/${text(b, 'project')}/invites`, {
       role: b.owner === true ? 'owner' : 'member',

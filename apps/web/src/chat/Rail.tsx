@@ -73,7 +73,7 @@ export function Rail({ page }: { page: PageTarget }) {
         toggleRail();
       } else if (e.key === 'Escape' && innerWidth < 1100) setRail({ open: false });
     };
-    // Home's quick-ask box starts a new conversation with its text.
+    // Today's start box (Ask MyPi to draft it) starts a new conversation with its text.
     const onAsk = (e: Event) =>
       void askNew((e as CustomEvent<string>).detail, here.current).catch((x: Error) =>
         setError(x.message),

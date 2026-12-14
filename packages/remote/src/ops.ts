@@ -19,6 +19,7 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   status: 'read',
   home: 'read',
   'home/summary': 'change', // writes the summary and may send it as an alert
+  today: 'read',
   'memory/list': 'read',
   'memory/get': 'read',
   // A search logged under an agent's session (0.27) writes a recall row. Only that agent's own
@@ -259,8 +260,9 @@ export function maskResult(op: string, value: unknown): unknown {
     return settings;
   }
   if (EDITABLE.has(op)) return value;
-  // A coding session's text: the stronger mask (tool output can hold any file's contents).
-  if (op.startsWith('sessions/')) return maskLive(value);
+  // A coding session's text: the stronger mask (tool output can hold any file's contents). Today
+  // carries what sessions wait for, so it gets the same.
+  if (op.startsWith('sessions/') || op === 'today') return maskLive(value);
   return maskStrings(value);
 }
 /** Trim a reply that would not fit the relay (long diffs, transcripts), saying so. */

@@ -71,9 +71,13 @@
   --font-sans:
     'Bricolage Grotesque', ui-sans-serif, system-ui, 'Segoe UI Symbol', 'DejaVu Sans', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace;
-  /* Layout */
+  /* Layout: the shell's rail on the left and Ask MyPi on the right; the bar along the bottom of a
+     phone (none on a wider screen: shell.css sets it); a bar across the top of a page that has one
+     (MyPi Cloud's public guides) */
+  --side-w: 14rem;
+  --rail-w: clamp(320px, 28vw, 400px);
+  --tabs-h: 0px;
   --top-h: 64px;
-  --rail-w: 400px;
   --radius: 10px;
 }
 /* A theme the person chose wins over the system's. */

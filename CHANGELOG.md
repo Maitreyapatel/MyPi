@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **One layout everywhere.** A rail on the left leads to Today, Work and Knowledge, your projects,
+  Team, Settings and Help. On a phone, a bar along the bottom does.
+- **Today replaces Home.** It shows what needs you, what is running and what happened since you
+  left. Answer a question or OK a teammate's note right there.
+- **A box to start something.** Improve a number, build to a check, investigate a question or open
+  a session. Or describe it, and Ask MyPi drafts it.
+- **Alerts open Today.** Tap a phone alert and Today opens, on your computer's page in MyPi Cloud
+  when remote use is on.
+
 ## 0.27.0
 
 - **A calmer look, light and dark.** The page follows your system, or choose Light or Dark in

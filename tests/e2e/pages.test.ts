@@ -1,6 +1,7 @@
 // Every page of the local app (`mypi ui`) in a real browser, against a real background service in
 // a scratch HOME: each entry of PAGES at 1280 and at 390 pixels wide, with the system scheme light
-// and dark. Each must show its heading, log no error, not scroll sideways, and follow the scheme.
+// and dark. Each must show its heading inside the shell (the rail on the left, or on a phone the bar
+// along the bottom), log no error, not scroll sideways, and follow the scheme.
 // A page loads once per width and the scheme changes on the open page, as it does at sunset.
 // A theme chosen in Settings must win over the system's scheme, at once and after a reload.
 // MYPI_UI_SHOTS=DIR also saves every visit, the whole page, as DIR/<page>-<scheme>-<width>.png.
@@ -9,6 +10,8 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { flagMissingPaths, openDb } from '@mypi/memory';
+import { Inbox } from '@mypi/research';
 import { PAGES, pageHash, type PageEntry, type PageIds } from '../../apps/web/src/routes.js';
 import { chromePath, openChrome, type Chrome, type Scheme } from '../helpers/chrome.js';
 import { mypi, piDir, PiRpc, ROOT, testEnv, type Env } from '../helpers/cli.js';
@@ -60,6 +63,10 @@ const NOTES = [
   'The metric script reads params.json',
   'I like concise answers',
 ];
+/** A note that names a file the repository does not have: the daily job flags it for a look. */
+const GONE = 'The old settings lived in conf/settings.yaml';
+/** What the finished run's lead asked, still open: Today lists it under Needs you. */
+const QUESTION = 'Try 250 iterations next?';
 const ASKED = 'What do I know about this project?';
 const ANSWERED = 'Two notes: how to run its tests, and what the metric script reads.';
 
@@ -71,6 +78,8 @@ let pi: PiRpc | undefined;
 let chrome: Chrome;
 let link: Awaited<ReturnType<typeof uiLink>>;
 let ids: PageIds;
+/** Whether Today's question was answered yet (a test below does it). */
+let answered = false;
 
 /** The scripted model: two experiments for the run, a chat answer, and a line for the session. */
 function reply(request: FakeRequest) {
@@ -123,8 +132,8 @@ async function until<T>(what: string, ask: () => Promise<T>, done: (value: T) =>
 }
 /**
  * Seed the scratch HOME: three notes, one finished run of two experiments, one Ask MyPi chat with
- * an answer, one research setup chat, and one Pi session that stays open. Returns the ids the
- * addresses need.
+ * an answer, one research setup chat, and one Pi session that stays open. For Today, a question
+ * the run asked and a note flagged for a look. Returns the ids the addresses need.
  */
 async function seed(): Promise<PageIds> {
   type Task = { id: string; state: string };
@@ -132,7 +141,10 @@ async function seed(): Promise<PageIds> {
   const [, , session] = await Promise.all([
     mypi(env, repo, 'research', 'run', 'speed', '--worktree-only'),
     // The first two are about the project, the third about the person: said outside the repo.
-    Promise.all(NOTES.map((text, i) => mypi(env, i < 2 ? repo : dir.path, 'remember', text))),
+    Promise.all([
+      ...NOTES.map((text, i) => mypi(env, i < 2 ? repo : dir.path, 'remember', text)),
+      mypi(env, repo, 'remember', GONE),
+    ]),
     (async () => {
       pi = new PiRpc(env, repo);
       await pi.prompt('What does metric.js measure?');
@@ -178,6 +190,25 @@ async function seed(): Promise<PageIds> {
       all.some((n) => n.source.startsWith('research:')),
   );
   const note = notes.find((n) => n.text === NOTES[0])!;
+  // Today's Needs you: the question, and the note flagged as the daily job does.
+  const db = openDb(join(env.HOME, 'MyPi', 'Personal', 'mypi.sqlite'));
+  try {
+    new Inbox(db).ask({
+      task: task!.id,
+      askedBy: 'lead',
+      text: QUESTION,
+      options: ['Yes', 'Not now'],
+      defaultAnswer: 'Not now',
+    });
+    // The service's own daily job may have flagged it already.
+    flagMissingPaths(db);
+    const flagged = db.prepare('SELECT review FROM items WHERE text = ?').get(GONE) as {
+      review: string | null;
+    };
+    expect(JSON.parse(flagged.review ?? '{}')).toMatchObject({ reason: 'missing' });
+  } finally {
+    db.close();
+  }
   // The discarded experiment: its highlighted row can be told from a row that was kept.
   const experiment = snapshot.experiments[1]!;
   return {
@@ -210,7 +241,14 @@ function shows(name: string): string | undefined {
   const run = (part: string) => both(h1('speed'), part);
   const guide = (doc: string) => has(`.help-nav a[aria-current='page'][href='#/help/${doc}']`);
   const all: Record<string, string> = {
-    home: h1('Since you were away'),
+    // Today: its start box, and under Needs you the notes to review and (until it is answered
+    // below) the question.
+    home: both(
+      h1('Today'),
+      has('main form.today-start'),
+      `[...document.querySelectorAll('main ul.needs > li')].map((li) => li.innerText).join('|').includes(${JSON.stringify(answered ? '1 note needs a look' : QUESTION)})`,
+      says('1 note needs a look'),
+    ),
     memories: both(h1('toy'), has('main article.note')),
     'memories-you': both(h1('About you'), has('main article.note')),
     'memories-project': both(h1('toy'), has('main article.note')),
@@ -291,6 +329,23 @@ interface Measured {
   clientWidth: number;
   background: string;
 }
+// The shell's places: which of its two lists of them shows (the rail's, or the phone's bar), and
+// whether the bar sits along the bottom of the window.
+const SHELL = `(() => {
+  const shows = (el) => !!el && el.getClientRects().length > 0;
+  const places = [...document.querySelectorAll('nav[aria-label="Places"]')].filter(shows);
+  const tabs = document.querySelector('nav.shell-tabs');
+  return {
+    places: places.map((nav) => nav.className),
+    rail: shows(document.querySelector('.shell-side .shell-dir')),
+    atBottom: shows(tabs) && Math.round(tabs.getBoundingClientRect().bottom) === innerHeight,
+  };
+})()`;
+interface Shell {
+  places: string[];
+  rail: boolean;
+  atBottom: boolean;
+}
 /** Open an address afresh: a full load, with nothing kept from the page before. */
 async function open(hash: string) {
   // The app remembers the Ask panel (open or closed, and its chat) in the browser. Forget it, so
@@ -316,6 +371,14 @@ async function visit(entry: PageEntry, size: (typeof SIZES)[number]) {
   const [errorsBefore, consoleBefore] = [chrome.errors.length, chrome.console.length];
   await open(pageHash(entry, ids));
   await shown(entry.name);
+  // The shell: on a wide window the rail with the places and the projects; on a phone no rail, and
+  // the places in a bar along the bottom.
+  const shell = await chrome.evaluate<Shell>(SHELL);
+  const expected = size.mobile
+    ? { places: ['shell-tabs'], rail: false, atBottom: true }
+    : { places: ['shell-places'], rail: true, atBottom: false };
+  if (JSON.stringify(shell) !== JSON.stringify(expected))
+    problems.push(`${where}: the shell shows ${JSON.stringify(shell)}`);
   const backgrounds: string[] = [];
   for (const scheme of SCHEMES) {
     await chrome.setScheme(scheme);
@@ -388,6 +451,10 @@ afterAll(async () => {
 }, 60_000);
 
 describe.skipIf(!ready)('every page of the local app in a real browser', () => {
+  const texts = (selector: string) =>
+    chrome.evaluate<string[]>(
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.innerText.trim())`,
+    );
   it('shows the Ask MyPi chat in its panel on a wide window', async () => {
     await chrome.resize(SIZES[0]!);
     await open('#/');
@@ -398,7 +465,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(panel).toContain(ASKED);
   }, 60_000);
 
-  it('shows every page at 1280 and 390 wide, light and dark: heading, no error, no sideways scroll, its own background in each scheme', async () => {
+  it('shows every page at 1280 and 390 wide, light and dark: heading, shell, no error, no sideways scroll, its own background in each scheme', async () => {
     const missing = PAGES.filter((entry) => !shows(entry.name)).map((entry) => entry.name);
     expect(missing, 'pages of PAGES with no line in shows()').toEqual([]);
     const problems: string[] = [];
@@ -409,11 +476,68 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(problems).toEqual([]);
   }, 180_000);
 
-  const texts = (selector: string) =>
-    chrome.evaluate<string[]>(
-      `[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.innerText.trim())`,
-    );
+  // Answered here, so the run reads done again in the checks after this one.
+  it('Today: a question is answered from its card, asked first; it leaves at once and the count drops', async () => {
+    await chrome.resize(SIZES[1]!);
+    await open('#/');
+    await shown('home');
+    const count = () => texts("nav.shell-tabs a[aria-current='page'] .count");
+    expect(await count()).toEqual(['2']);
+    const card = `[...document.querySelectorAll('main ul.needs > li')].find((li) => li.innerText.includes(${JSON.stringify(QUESTION)}))`;
+    // Its kind, project and age; what it asks and the run's name; its answers, and Open.
+    const lines = (await chrome.evaluate<string>(`${card}.innerText`)).split('\n').filter(Boolean);
+    expect(lines[2]).toMatch(/ago|just now/);
+    expect(lines.filter((_, i) => i !== 2)).toEqual([
+      'Question',
+      'toy',
+      QUESTION,
+      'Asked in speed by the lead',
+      'Yes',
+      'Not now',
+      'Open',
+    ]);
+    const click = (label: string) =>
+      chrome.evaluate(
+        `[...${card}.querySelectorAll('button')].find((b) => b.innerText === ${JSON.stringify(label)}).click()`,
+      );
+    await click('Yes');
+    // Asked first: nothing is answered until the person says so.
+    await chrome.waitFor(`${card}.innerText.includes('Answer “Yes”? The agents act on it.')`);
+    if (SHOTS) await writeFile(join(SHOTS, 'today-ask-390.png'), await chrome.screenshot(false));
+    await click('Yes');
+    await chrome.waitFor(`!${card}`);
+    answered = true;
+    await chrome.waitFor(`document.querySelector('.toast')?.innerText.includes('Answered.')`);
+    expect(await count()).toEqual(['1']);
+  }, 60_000);
+
   const entry = (name: string) => PAGES.find((e) => e.name === name)!;
+  it('on a phone, More opens Work, the projects and the foot of the rail, and a link there closes it', async () => {
+    await chrome.resize(SIZES[1]!);
+    await open('#/');
+    await shown('home');
+    // Today with what still waits there: the note to review.
+    expect(await texts('nav.shell-tabs > *')).toEqual(['Today\n1', 'Work', 'Knowledge', 'More']);
+    expect(await texts("nav.shell-tabs [aria-current='page']")).toEqual(['Today\n1']);
+    await chrome.evaluate(`document.querySelector('nav.shell-tabs button').click()`);
+    await chrome.waitFor(`!!document.querySelector('dialog.shell-sheet')?.open`);
+    const sheet = 'dialog.shell-sheet a';
+    expect(await texts(sheet)).toEqual(['Runs', 'Sessions', 'toy', 'Team', 'Settings', 'Help']);
+    if (SHOTS)
+      for (const scheme of SCHEMES) {
+        await chrome.setScheme(scheme);
+        await chrome.evaluate(PAINTED);
+        await writeFile(join(SHOTS, `more-${scheme}-390.png`), await chrome.screenshot(false));
+      }
+    await chrome.evaluate(
+      `[...document.querySelectorAll(${JSON.stringify(sheet)})].find((a) => a.innerText === 'Settings').click()`,
+    );
+    await shown('settings');
+    expect(await chrome.evaluate<boolean>(has('dialog.shell-sheet'))).toBe(false);
+    // Settings is at the foot of the rail, so More is the open tab now.
+    expect(await texts('nav.shell-tabs button.on')).toEqual(['More']);
+  }, 60_000);
+
   it('says a run state and an attempt result in the words people read', async () => {
     await chrome.resize(SIZES[0]!);
     await open(pageHash(entry('run-experiments'), ids));
