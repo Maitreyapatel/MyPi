@@ -41,6 +41,8 @@ export const EXPOSED_ROUTES = [
   'status',
   'home',
   'home/summary',
+  // 0.28: Today (what needs you, what runs, what happened).
+  'today',
   ...[
     'list',
     'get',

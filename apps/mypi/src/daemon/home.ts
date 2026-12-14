@@ -1,17 +1,26 @@
-import { getMeta, setMeta } from '@mypi/memory';
-import { counted, TaskStore, type TaskRecord } from '@mypi/research';
+import { getMeta, projectLabelMap, resolveProject, setMeta } from '@mypi/memory';
+import { counted, Inbox, TaskStore, type TaskRecord } from '@mypi/research';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ACTIVE_STATES,
   commandName,
   CLOUD_URL,
   cloudUrl,
+  errorMessage,
   quickstart,
   type GetStarted,
+  type MemoryItem,
   type ProgressResponse,
   type HomeRun,
   type HomeView,
   type QuickStepId,
+  type SessionView,
+  type TodayAction,
+  type TodayFeed,
+  type TodayItem,
+  type TodayProject,
+  type TodayRunning,
 } from '@mypi/shared';
 import type { DaemonContext } from './main.js';
 
@@ -209,12 +218,372 @@ export async function getStarted(d: DaemonContext): Promise<GetStarted> {
     ],
   };
 }
+const DAY = 86_400_000;
+/** Today's "since": the last visit, or a day ago when that was later; never more than 30 days. */
+export function todaySince(lastVisit: number, now = Date.now()): number {
+  if (!Number.isFinite(lastVisit) || lastVisit <= 0) return now - DAY;
+  return Math.max(now - 30 * DAY, Math.min(lastVisit, now - DAY));
+}
+/** Another part of the service, asked here directly: null when it is missing (no team) or fails. */
+async function ask<T>(d: DaemonContext, route: string, body: Record<string, unknown> = {}) {
+  const handler = d.routes.get(route);
+  if (!handler) return null;
+  try {
+    return (await handler(body)) as T;
+  } catch (error) {
+    d.log?.(`today: ${route}: ${errorMessage(error)}`);
+    return null;
+  }
+}
+/** What `team/view {needs: true}` answers (packages/team, teamNeeds). */
+interface TeamComment {
+  uid: string;
+  on: string;
+  text: string;
+  suggestion: Record<string, unknown> | null;
+  by: string;
+  at: number;
+  note?: MemoryItem;
+}
+interface TeamNeeds {
+  held: MemoryItem[];
+  conflicts: {
+    uid: string;
+    field: string;
+    current?: string;
+    other?: string;
+    by: string;
+    note?: MemoryItem;
+  }[];
+  suggestions: TeamComment[];
+  comments: TeamComment[];
+}
+/** What `team/handoffs` answers. */
+interface Handed {
+  uid: string;
+  projectName: string;
+  fromName: string;
+  goal: string | null;
+  done: string;
+  nextStep: string | null;
+  toYou: boolean;
+  created: number;
+  dismissed: boolean;
+}
+const REVIEW: Record<string, [string, string]> = {
+  conflict: ['may conflict with a newer note', 'may conflict with a newer note'],
+  missing: ['names files that are gone', 'name files that are gone'],
+  stale: ['unused for two months', 'unused for two months'],
+};
+/** The kinds that need the person on this computer (`TodayItem`), newest first. */
+async function todayNeeds(
+  d: DaemonContext,
+  since: number,
+  tasks: TaskRecord[],
+  project: (id: string | null | undefined) => TodayProject | undefined,
+  sessions: SessionView[],
+): Promise<TodayItem[]> {
+  const { db } = d.memory;
+  const needs: TodayItem[] = [];
+  const named = new Map(tasks.map((t) => [t.id, t]));
+  // Research questions, with their options and default as answers.
+  for (const q of new Inbox(db).list({ status: 'open', limit: 50 })) {
+    const answer = (label: string, body: Record<string, unknown>, said: string): TodayAction => ({
+      label,
+      route: 'research/answer',
+      body: { question: q.id, via: 'web', ...body },
+      confirm: `Answer “${said}”? The agents act on it.`,
+      done: 'Answered.',
+    });
+    const actions = q.options.map((option) => answer(option, { answer: option }, option));
+    if (q.defaultAnswer && !q.options.includes(q.defaultAnswer))
+      actions.push(
+        answer(`Use default: ${q.defaultAnswer}`, { useDefault: true }, q.defaultAnswer),
+      );
+    const detail = [
+      q.taskName ?? 'research',
+      q.blocking ? 'new work waits for this' : '',
+      q.deadline && q.defaultAnswer ? `if you do not answer: ${q.defaultAnswer}` : '',
+    ];
+    const run = project(named.get(q.task)?.project);
+    needs.push({
+      id: `question:${q.id}`,
+      kind: 'question',
+      ...(run && { project: run }),
+      title: q.text,
+      detail: detail.filter(Boolean).join(' · '),
+      at: q.created,
+      href: `#/research/${encodeURIComponent(q.task)}`,
+      actions,
+    });
+  }
+  // Sessions waiting for the person. An approval is answered in its session, never from here.
+  for (const s of sessions.filter((x) => x.waiting))
+    needs.push({
+      id: `approval:${s.id}`,
+      kind: 'approval',
+      ...(s.project && { project: { name: s.project.name } }),
+      title: s.waiting!.title || 'A session waits for you.',
+      detail: s.waiting!.kind === 'terminal' ? `${s.title} · answer it in its terminal` : s.title,
+      at: s.activity,
+      href: `#/sessions/${encodeURIComponent(s.id)}`,
+      actions: [],
+    });
+  // Runs that failed since the last visit: open the run to see why and resume it.
+  for (const t of tasks.filter((x) => x.state === 'failed' && (x.ended ?? x.created) >= since)) {
+    const where = project(t.project);
+    needs.push({
+      id: `failed:${t.id}`,
+      kind: 'failed',
+      ...(where && { project: where }),
+      title: t.name,
+      detail: t.error ?? t.stopReason ?? 'It stopped with an error.',
+      at: t.ended ?? t.created,
+      href: `#/research/${encodeURIComponent(t.id)}`,
+      actions: [],
+    });
+  }
+  // Notes flagged for a look: one item for all of them.
+  const flagged = d.memory.items.list({ review: true, limit: 1000 });
+  if (flagged.length) {
+    const why = new Map<string, number>();
+    for (const n of flagged) why.set(n.review!.reason, (why.get(n.review!.reason) ?? 0) + 1);
+    const n = flagged.length;
+    needs.push({
+      id: 'review:all',
+      kind: 'review',
+      title: `${n} note${n === 1 ? ' needs' : 's need'} a look`,
+      detail: [...why]
+        .sort(([a], [b]) => Object.keys(REVIEW).indexOf(a) - Object.keys(REVIEW).indexOf(b))
+        .map(([reason, count]) => `${count} ${REVIEW[reason]?.[count === 1 ? 0 : 1] ?? reason}`)
+        .join(' · '),
+      at: Math.max(...flagged.map((f) => f.review!.at || f.updated)),
+      href: '#/memories/all/review',
+      actions: [],
+    });
+  }
+  needs.push(...(await teamItems(d, project)));
+  return needs.sort((a, b) => b.at - a.at);
+}
+/** Hand-offs, teammates' notes held for an OK, conflicts and comments: only when in a team. */
+async function teamItems(
+  d: DaemonContext,
+  project: (id: string | null | undefined) => TodayProject | undefined,
+): Promise<TodayItem[]> {
+  const view = await ask<{ needs: TeamNeeds | null }>(d, '/team/view', { needs: true });
+  if (!view?.needs) return [];
+  const { held, conflicts, suggestions, comments } = view.needs;
+  const of = (note: MemoryItem | undefined) => (note?.project ? project(note.project) : undefined);
+  const items: TodayItem[] = [];
+  const add = (item: Omit<TodayItem, 'project'>, where: TodayProject | undefined) =>
+    items.push({ ...item, ...(where && { project: where }) });
+  for (const n of held)
+    add(
+      {
+        id: `held:${n.uid || `m${n.id}`}`,
+        kind: 'held',
+        title: n.text,
+        detail: `From ${n.authorName ?? 'a teammate'}, learned from research or the web. It waits for a teammate's OK.`,
+        at: n.updated,
+        href: `#/memories/note/${n.id}`,
+        actions: [
+          {
+            label: 'OK it',
+            route: 'memory/ok',
+            body: { id: n.id },
+            confirm: 'Recall this note for everyone in the team?',
+            done: 'Recalled for everyone now.',
+          },
+          {
+            label: 'Wrong',
+            route: 'memory/wrong',
+            body: { id: n.id },
+            confirm: 'Mark this note wrong for the whole team?',
+            done: 'Marked wrong for the team.',
+          },
+        ],
+      },
+      of(n),
+    );
+  for (const c of conflicts) {
+    const choose = (label: string, choice: string, confirm: string): TodayAction => ({
+      label,
+      route: 'team/conflict',
+      body: { uid: c.uid, choice },
+      confirm,
+      done: 'Done.',
+    });
+    add(
+      {
+        id: `conflict:${c.uid}`,
+        kind: 'conflict',
+        title: c.current ?? 'A note changed in two places at once.',
+        detail: `${c.by} changed it at the same time${c.other ? `: ${c.other}` : '.'}`,
+        at: c.note?.updated ?? 0,
+        href: '#/team',
+        actions: [
+          choose('Keep yours', 'keep', 'Keep your version, and drop theirs?'),
+          choose('Use theirs', 'other', 'Use their version instead of yours?'),
+          ...(c.field === 'text'
+            ? [choose('Keep both', 'both', 'Keep both, theirs as a note of its own?')]
+            : []),
+        ],
+      },
+      of(c.note),
+    );
+  }
+  const dismiss: (uid: string) => TodayAction = (uid) => ({
+    label: 'Dismiss',
+    route: 'team/dismiss',
+    body: { uid },
+    done: 'Dismissed.',
+  });
+  for (const c of [...suggestions, ...comments]) {
+    const actions: TodayAction[] = [];
+    if (c.suggestion)
+      actions.push({
+        label: 'Apply',
+        route: 'team/suggestion',
+        body: { uid: c.uid, apply: true },
+        confirm: 'Change your note as suggested?',
+        done: 'Applied.',
+      });
+    else if (c.on.startsWith('run:'))
+      actions.push({
+        label: 'Use as direction',
+        route: 'team/direction',
+        body: { uid: c.uid },
+        confirm: 'Send this to the run as a direction for its agents?',
+        done: 'Sent to the run as a direction.',
+      });
+    add(
+      {
+        id: `comment:${c.uid}`,
+        kind: 'comment',
+        title: c.text,
+        detail: c.note
+          ? `${c.by} ${c.suggestion ? 'suggests a change to' : 'on'} your note: ${c.note.text}`
+          : `${c.by} on your research run`,
+        at: c.at,
+        href: c.note ? `#/memories/note/${c.note.id}` : '#/team',
+        actions: [...actions, dismiss(c.uid)],
+      },
+      of(c.note),
+    );
+  }
+  for (const h of (await ask<Handed[]>(d, '/team/handoffs')) ?? []) {
+    if (h.dismissed) continue;
+    add(
+      {
+        id: `handoff:${h.uid}`,
+        kind: 'handoff',
+        title: h.goal ?? h.done,
+        detail: `From ${h.fromName}${h.toYou ? '' : ' to the team'}${h.nextStep ? `. Next: ${h.nextStep}` : ''}`,
+        at: h.created,
+        href: '#/team',
+        actions: [
+          {
+            label: 'Dismiss',
+            route: 'team/handoff/dismiss',
+            body: { uid: h.uid },
+            done: 'Dismissed.',
+          },
+        ],
+      },
+      { name: h.projectName },
+    );
+  }
+  return items;
+}
+/**
+ * Today on this computer: what needs the person, what is running, and what happened since
+ * `lastVisit` (see `todaySince`). From data only: no model calls, and nothing from the server.
+ */
+export async function todayFeed(d: DaemonContext, lastVisit: number): Promise<TodayFeed> {
+  const { db } = d.memory;
+  const since = todaySince(lastVisit);
+  const store = new TaskStore(db);
+  const tasks = store.list(40);
+  const labels = projectLabelMap(db);
+  const project = (id: string | null | undefined): TodayProject | undefined => {
+    if (!id) return undefined;
+    const name = labels.get(resolveProject(db, id));
+    return name ? { name, scope: id } : undefined;
+  };
+  const live =
+    (await ask<{ live: SessionView[] }>(d, '/sessions/list'))?.live.filter((s) => s.live) ?? [];
+  const working = new Set<string>([...ACTIVE_STATES, 'paused']);
+  const running: TodayRunning[] = [
+    ...tasks
+      .filter((t) => working.has(t.state))
+      .map((t): TodayRunning => {
+        const where = project(t.project);
+        return {
+          id: `run:${t.id}`,
+          kind: 'run',
+          title: t.name,
+          ...(where && { project: where }),
+          state: t.state,
+          at: t.started ?? t.created,
+          href: `#/research/${encodeURIComponent(t.id)}`,
+          run: homeRun(store, t),
+        };
+      })
+      .sort((a, b) => b.at - a.at),
+    ...live.slice(0, 8).map(
+      (s): TodayRunning => ({
+        id: `session:${s.id}`,
+        kind: 'session',
+        title: s.title,
+        ...(s.project && { project: { name: s.project.name } }),
+        state: s.state,
+        at: s.activity,
+        href: `#/sessions/${encodeURIComponent(s.id)}`,
+        ...(s.tool && { tool: s.tool }),
+        ...(s.waiting && { waiting: s.waiting }),
+      }),
+    ),
+  ];
+  const view = homeView(d, since);
+  const attempts = { kept: 0, deadEnds: 0 };
+  for (const r of db
+    .prepare(
+      `SELECT status, count(*) AS n FROM experiments
+       WHERE started >= ? AND status NOT IN ('running', 'cancelled', 'withdrawn') GROUP BY status`,
+    )
+    .all(since) as Row[])
+    attempts[r.status === 'kept' ? 'kept' : 'deadEnds'] += Number(r.n);
+  // Get started stays until a first run has finished.
+  const finished = db
+    .prepare(
+      `SELECT 1 FROM tasks WHERE ended IS NOT NULL AND state IN ('done', 'stopped') AND experiments > 0 LIMIT 1`,
+    )
+    .get();
+  return {
+    needs: await todayNeeds(d, since, tasks, project, live),
+    running,
+    since: {
+      at: since,
+      summary: view.summary,
+      runs: tasks
+        .filter((t) => (t.state === 'done' || t.state === 'stopped') && (t.ended ?? 0) >= since)
+        .slice(0, 8)
+        .map((t) => homeRun(store, t)),
+      attempts,
+      findings: view.findings,
+      memory: view.memory,
+    },
+    start: finished ? null : await getStarted(d),
+  };
+}
 export function homePlugin(d: DaemonContext) {
   const { memory, routes, events } = d;
   routes.set('/home', async (b) => ({
     ...homeView(d, Number(b.since) > 0 ? Number(b.since) : Date.now() - 86_400_000),
     start: await getStarted(d),
   }));
+  // 0.28: Today. `home` stays for pages of older releases.
+  routes.set('/today', (b) => todayFeed(d, Number(b.since)));
   /** Once a day after the configured hour (default 8), write and announce the summary. */
   const summarize = (now = Date.now()) => {
     const hour = (memory.settings() as { summaryHour?: number }).summaryHour ?? 8;

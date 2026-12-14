@@ -1,0 +1,108 @@
+// Today's data for the page: pure, with no host and no store. MyPi Cloud's dashboard can use it
+// too, to merge its own items with each computer's (`mergeNeeds`). Types only from @mypi/shared,
+// and the words by relative path, as in shell/model.ts.
+import type { HomeView, TodayAction, TodayFeed, TodayItem, TodayKind } from '@mypi/shared';
+import { sessionState } from '../../../../packages/shared/src/words.js';
+
+/** What the page calls each kind. */
+export const KIND_LABEL: Record<TodayKind, string> = {
+  question: 'Question',
+  approval: 'Session waits',
+  handoff: 'Hand-off',
+  held: "Teammate's note",
+  conflict: 'Conflict',
+  comment: 'Comment',
+  failed: 'Run stopped',
+  review: 'To review',
+};
+/**
+ * The actions a page may offer: those its host allows. A browser that may only watch gets none,
+ * and the item offers Open alone.
+ */
+export const actionsFor = (item: TodayItem, can: (route: string) => boolean): TodayAction[] =>
+  item.actions.filter((action) => can(action.route));
+/** Agents wait on questions and sessions: those come first, then the newest. */
+const waits = (kind: TodayKind) => kind === 'question' || kind === 'approval';
+export const orderNeeds = (items: TodayItem[]): TodayItem[] =>
+  [...items].sort((a, b) => Number(waits(b.kind)) - Number(waits(a.kind)) || b.at - a.at);
+/**
+ * Several sources' items as one list (MyPi Cloud: its own and each computer's). An id already
+ * seen is left out, so a team record that two computers hold shows once.
+ */
+export function mergeNeeds(...lists: TodayItem[][]): TodayItem[] {
+  const seen = new Set<string>();
+  const merged: TodayItem[] = [];
+  for (const item of lists.flat()) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    merged.push(item);
+  }
+  return orderNeeds(merged);
+}
+/** Sessions at work or waiting, for the count beside Work. */
+export const sessionsAtWork = (feed: TodayFeed | null) =>
+  (feed?.running ?? []).filter(
+    (r) => r.kind === 'session' && sessionState(r).label !== 'done' && r.state !== 'ended',
+  ).length;
+/** The projects something needs the person in: by scope, and by name when no scope came. */
+export function projectsNeeding(feed: TodayFeed | null): {
+  scopes: Set<string>;
+  names: Set<string>;
+} {
+  const scopes = new Set<string>();
+  const names = new Set<string>();
+  for (const item of feed?.needs ?? [])
+    if (item.project?.scope) scopes.add(item.project.scope);
+    else if (item.project) names.add(item.project.name);
+  return { scopes, names };
+}
+/** "Since yesterday", or since the day of the last visit when that was longer ago. */
+export function sinceTitle(at: number, now = Date.now()): string {
+  if (now - at <= 36 * 3_600_000) return 'Since yesterday';
+  const day = new Date(at).toLocaleDateString(undefined, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+  return `Since ${day}`;
+}
+const WORKING = new Set(['created', 'preparing', 'baseline', 'running', 'finishing', 'paused']);
+/**
+ * Today from a computer that has no `today` route yet (0.27 and before), out of its `home`. Its
+ * questions open their run, and there is no count of attempts.
+ */
+export function feedFromHome(view: HomeView): TodayFeed {
+  const ended = view.runs.filter((r) => r.state === 'done' || r.state === 'stopped');
+  return {
+    needs: view.questions.map(
+      (q): TodayItem => ({
+        id: `question:${q.id}`,
+        kind: 'question',
+        title: q.text,
+        detail: q.name,
+        at: view.since,
+        href: `#/research/${encodeURIComponent(q.task)}`,
+        actions: [],
+      }),
+    ),
+    running: view.runs
+      .filter((r) => WORKING.has(r.state))
+      .map((r) => ({
+        id: `run:${r.id}`,
+        kind: 'run' as const,
+        title: r.name,
+        state: r.state,
+        at: view.since,
+        href: `#/research/${encodeURIComponent(r.id)}`,
+        run: r,
+      })),
+    since: {
+      at: view.since,
+      summary: view.summary,
+      runs: ended,
+      findings: view.findings,
+      memory: view.memory,
+    },
+    start: view.start && !ended.some((r) => r.state === 'done') ? view.start : null,
+  };
+}
