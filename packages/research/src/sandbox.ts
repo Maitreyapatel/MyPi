@@ -210,8 +210,12 @@ export function runIsolated(
     });
   const home = process.env.HOME ?? homedir();
   const env = sandboxEnv(home);
+  // An absolute folder is mounted at its real path (bwrapArgs), so PATH names that, not a link to it.
   if (config.path?.length)
-    env.PATH = [...config.path.map((p) => resolve(real(config.worktree), p)), env.PATH].join(':');
+    env.PATH = [
+      ...config.path.map((p) => (p.startsWith('/') ? real(p) : resolve(real(config.worktree), p))),
+      env.PATH,
+    ].join(':');
   if (config.isolation === 'bwrap')
     return run(BWRAP, [...bwrapArgs(config, home), '--', '/bin/bash', '-c', command], {
       ...options,

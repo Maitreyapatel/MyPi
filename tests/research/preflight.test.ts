@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  buildCommand,
   checkCopy,
   classifyFailure,
   Measurements,
@@ -13,6 +14,7 @@ import {
   type Spec,
 } from '@mypi/research';
 import { fakeAgent, setup, spec as specText } from '../helpers/research.js';
+import { gitRepo, tempDir } from '../helpers/tmp.js';
 
 // 0.21: runs that start. Each test reproduces a way a real run died before its first experiment.
 const commit = (repo: string, message: string) =>
@@ -194,6 +196,76 @@ Error: Cannot find module '/home/someone/.local/share/mypi/contexts/abc/v5/workt
     spec,
   );
   expect(old).toMatchObject({ cause: 'old-tool', message: expect.stringContaining('`node`') });
+});
+
+// The tbench run of 2026-11-20: its check needed a workspace package's build output, which git
+// ignores. "Commit it" was the wrong advice; building it in setup is the fix.
+test("a missing build output asks for a setup step that builds it, with the repository's own command", async () => {
+  const dir = await tempDir();
+  try {
+    const repo = await gitRepo(join(dir.path, 'repo'), {
+      'package.json': JSON.stringify({ scripts: { build: 'tsc -b' } }),
+      'pnpm-lock.yaml': "lockfileVersion: '9.0'\n",
+      '.gitignore': 'dist/\n',
+    });
+    const spec = parseSpec(specText('experiments: 1'), join(repo, '.mypi/research/speed.md'));
+    const output = `Error: Failed to load extension "/home/someone/.local/share/mypi/contexts/abc/v5/worktrees/971a6dbb-0000/l1/packages/extension/src/index.ts": Failed to load extension: Cannot find module '/home/someone/.local/share/mypi/contexts/abc/v5/worktrees/971a6dbb-0000/l1/packages/extension/node_modules/@mypi/shared/dist/index.js'`;
+    const p = classifyFailure('check', { output, code: 1 }, spec, repo);
+    expect(p.cause).toBe('missing-file');
+    expect(p.message).toBe(
+      "`packages/extension/node_modules/@mypi/shared/dist/index.js` is missing in the run's copy of the repository.",
+    );
+    expect(p.fix).toContain('build output');
+    expect(p.fix).toContain('`command: pnpm build` under # Setup');
+    expect(p.fix).not.toContain('Commit it');
+    // With a setup step that did not build it: add the build to it.
+    expect(
+      classifyFailure('check', { output, code: 1 }, { ...spec, setup: 'true' }, repo).fix,
+    ).toContain('`&& pnpm build`');
+    // The setup chat's check copy is not a lane: the path still reads from the repository's root.
+    const inCopy = `Error: Cannot find module '${repo}/packages/a/dist/index.js'`;
+    expect(classifyFailure('check', { output: inCopy, code: 1 }, spec, repo).message).toBe(
+      "`packages/a/dist/index.js` is missing in the run's copy of the repository.",
+    );
+    // Without the repository, or without a build script: still a setup step, in general words.
+    expect(classifyFailure('check', { output, code: 1 }, spec).fix).toContain(
+      'a setup command under # Setup that builds it',
+    );
+    // A missing source file is not a build output: committing it is still the advice.
+    const source = `Error: Cannot find module '/x/worktrees/abc/l1/src/verify.js'`;
+    expect(classifyFailure('check', { output: source, code: 1 }, spec, repo).fix).toContain(
+      'Commit it',
+    );
+    // Other build tools, read from the repository's own files.
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ scripts: { test: 'x' } }));
+    expect(buildCommand(repo)).toBeNull();
+    writeFileSync(join(repo, 'Makefile'), 'all:\n\ttrue\nbuild:\n\ttrue\n');
+    expect(buildCommand(repo)).toBe('make build');
+    writeFileSync(join(repo, 'Cargo.toml'), '[package]\nname = "x"\n');
+    expect(buildCommand(repo, 'target/debug/x')).toBe('cargo build');
+    expect(buildCommand(repo, 'target/release/x')).toBe('cargo build --release');
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ scripts: { build: 'vite build' } }));
+    rmSync(join(repo, 'pnpm-lock.yaml'));
+    expect(buildCommand(repo)).toBe('npm run build');
+    writeFileSync(join(repo, 'yarn.lock'), '');
+    expect(buildCommand(repo)).toBe('yarn build');
+
+    // Before anything runs: an ignored build output a command names gets the same advice.
+    execFileSync('git', ['add', '-A'], { cwd: repo });
+    commit(repo, 'init');
+    mkdirSync(join(repo, 'dist'));
+    writeFileSync(join(repo, 'dist/cli.js'), 'console.log(1)\n');
+    const named = parseSpec(
+      specText('experiments: 1').replace('command: node metric.js', 'command: node dist/cli.js'),
+      join(repo, '.mypi/research/speed.md'),
+    );
+    const items = (await staticChecks(repo, named)).filter((i) => i.text.includes('dist/'));
+    expect(items.map((i) => i.text)).toEqual([
+      "`dist/cli.js` is ignored by git, so the run's copies won't have it. It looks like a build output. Add `command: yarn build` under # Setup to build it in each copy.",
+    ]);
+  } finally {
+    await dir.cleanup();
+  }
 });
 
 test('a check that fails on the unchanged code stops the run before the baseline', async () => {

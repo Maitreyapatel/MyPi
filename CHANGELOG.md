@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A run missing a build output says how to build it.** A file under `dist/`, `build/` or
+  `target/` now gets the repository's own build command to add under # Setup, not "commit it".
+- Fixed: a `path:` folder reached through a link, such as `.tooling/node/bin`, is found inside the
+  sandbox. Before, commands quietly ran an older program from elsewhere on PATH.
+
 ## 0.23.0
 
 - **Claude Code and Codex run MyPi's work too,** wherever you pick them; Pi stays the default.

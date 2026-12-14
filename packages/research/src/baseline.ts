@@ -82,6 +82,7 @@ export async function runBaseline(
       'metric',
       { output: m.output, timedOut: m.timedOut, error: m.error },
       spec,
+      lanePath,
     );
     return { error: `${lead}: ${m.error}. ${p.message} ${p.fix} See ${log}.`, printed: p.tail };
   };
