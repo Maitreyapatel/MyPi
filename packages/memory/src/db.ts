@@ -280,6 +280,15 @@ const RECALL_USE = [
   `ALTER TABLE recalls ADD COLUMN applied TEXT NOT NULL DEFAULT '[]'`,
   `CREATE INDEX recalls_session ON recalls(session, id)`,
 ];
+/**
+ * 0.27: what an attempt's agent said before MyPi measured it (what holds the metric back, and the
+ * metric value it expects), and what the keep rule then decided. Null on attempts from before.
+ */
+const ATTEMPT_RECORD = [
+  `ALTER TABLE experiments ADD COLUMN cause TEXT`,
+  `ALTER TABLE experiments ADD COLUMN expected REAL`,
+  `ALTER TABLE experiments ADD COLUMN decision TEXT`,
+];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -299,6 +308,7 @@ const MIGRATIONS: string[][] = [
   TEAM_TOPICS,
   ANY_AGENT,
   RECALL_USE,
+  ATTEMPT_RECORD,
 ];
 
 /** The schema this code reads and writes: one step per entry of MIGRATIONS. */
