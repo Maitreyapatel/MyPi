@@ -11,9 +11,9 @@ set -eu
 command_name=mypi
 # MyPi's own Node. Change the three lines together (scripts/release.mjs and CI read them);
 # https://nodejs.org/dist/vVERSION/SHASUMS256.txt has the checksums.
-node_version=24.22.3
-node_sha256_linux_x64=061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2
-node_sha256_darwin_arm64=1d64136c8a43d648d1b3bad10797a4c995b1ca032d2bde8799de43b37f058fe5
+node_version=24.24.0
+node_sha256_linux_x64=dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937
+node_sha256_darwin_arm64=b44dda7ea8b483f634fc68905757ce3f75f20a52467d748a12dfc364eb605960
 archive=""
 for arg in "$@"; do
   case "$arg" in

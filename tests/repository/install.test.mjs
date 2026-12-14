@@ -402,15 +402,15 @@ test('with shasum, a damaged download is still refused', () => {
 
 // MyPi's own Node (0.19): which Node a release runs on, and the official build when none suits.
 /** A stand-in Node answering install.sh's question: version, platform, and its real path. */
-function fakeNode(path, { version = '24.22.3', kind, real } = {}) {
+function fakeNode(path, { version = '24.24.0', kind, real } = {}) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `#!/bin/sh\necho "${version} ${kind} ${real ?? '$0'}"\n`);
   chmodSync(path, 0o755);
   return path;
 }
-/** A local stand-in for nodejs.org with one fake build of Node 24.22.3 for `platform`. */
+/** A local stand-in for nodejs.org with one fake build of Node 24.24.0 for `platform`. */
 async function nodeDist(dir, platform) {
-  const name = `node-v24.22.3-${platform}`;
+  const name = `node-v24.24.0-${platform}`;
   const stage = join(dir, 'dist-stage');
   fakeNode(join(stage, name, 'bin', 'node'), { kind: platform });
   writeFileSync(join(stage, name, 'bin', 'npm'), '#!/bin/sh\n');
@@ -422,7 +422,7 @@ async function nodeDist(dir, platform) {
   let hits = 0;
   const server = createServer((req, res) => {
     hits += 1;
-    if (req.url === `/v24.22.3/${basename(file)}`) res.end(readFileSync(file));
+    if (req.url === `/v24.24.0/${basename(file)}`) res.end(readFileSync(file));
     else res.writeHead(404).end();
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -458,11 +458,11 @@ test('with no Node that suits, MyPi installs its own, checked and marked, and ru
     const result = await choose(f, dist.env);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /No Node here suits MyPi:\n.*Node 16\.20\.2/);
-    assert.match(result.stdout, /Installing Node 24\.22\.3 for MyPi from nodejs\.org/);
+    assert.match(result.stdout, /Installing Node 24\.24\.0 for MyPi from nodejs\.org/);
     const runtime = join(f.opt, 'runtime');
     assert.match(
       readFileSync(join(runtime, '.mypi-runtime'), 'utf8'),
-      /^node 24\.22\.3 [0-9a-f]{64}\n$/,
+      /^node 24\.24\.0 [0-9a-f]{64}\n$/,
     );
     assert.ok(!existsSync(`${runtime}.new`));
     // By its full path, and last on PATH: your own node stays first in sessions.
@@ -493,7 +493,7 @@ test("MyPi's own Node is brought up to the pinned one, also when mypi upgrade na
     // `mypi upgrade` passes the Node it runs on.
     const result = await choose(f, { ...dist.env, MYPI_NODE: old });
     assert.equal(result.status, 0, result.stderr);
-    assert.match(readFileSync(join(runtime, '.mypi-runtime'), 'utf8'), /^node 24\.22\.3 /);
+    assert.match(readFileSync(join(runtime, '.mypi-runtime'), 'utf8'), /^node 24\.24\.0 /);
     assert.equal(dist.hits(), 1);
     assert.match(readFileSync(join(f.dir, 'xattr-ran'), 'utf8'), /quarantine .*runtime\.new/);
   } finally {
@@ -527,7 +527,7 @@ test('a Node someone put in the runtime folder by hand is used as it is, never r
 test('a Node built for another machine (Rosetta) or of another major is skipped; MYPI_NODE may be any 24.22+', async () => {
   const f = fixture({ platform: 'darwin-arm64', pretend: mac });
   try {
-    fakeNode(join(f.dir, 'machine', 'node'), { version: '24.22.3', kind: 'darwin-x64' });
+    fakeNode(join(f.dir, 'machine', 'node'), { version: '24.24.0', kind: 'darwin-x64' });
     const nvm = fakeNode(join(f.home, '.nvm', 'versions', 'node', 'v24.22.1', 'bin', 'node'), {
       version: '24.22.1',
       kind: 'darwin-arm64',
@@ -559,7 +559,7 @@ test("Homebrew's Node runs from its opt folder, which brew upgrade keeps", async
   const f = fixture({ platform: 'darwin-arm64', pretend: mac });
   try {
     const brew = join(f.dir, 'brew');
-    const cellar = join(brew, 'Cellar', 'node@24', '24.22.3');
+    const cellar = join(brew, 'Cellar', 'node@24', '24.24.0');
     fakeNode(join(cellar, 'bin', 'node'), {
       kind: 'darwin-arm64',
       real: join(cellar, 'bin', 'node'),

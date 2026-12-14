@@ -13,16 +13,16 @@
   - MyPi sees which notes helped in every agent: running a note's command or editing a file it
     names counts, not only citing it. History shows it.
 - **A folder that moves keeps its notes,** for example after a disk is mounted somewhere else.
-- **Two projects that both sync can be merged,** on servers that offer it (MyPi Cloud from 0.26):
-  the server merges them and your other computers follow. Memories asks first.
+- **Two projects that both sync can be merged.** The server merges them and your other computers
+  follow, on servers that offer it (MyPi Cloud from 0.26). Memories asks first.
 - **Hand work to a teammate.** `mypi team handoff [--to NAME]` sends a previewed copy of your
   latest session (goal, what was done, next step). It comes with their first message in that
   project and shows on the Team page. Summaries themselves stay private
   ([ADR 0006](docs/adr/0006-handoffs.md)).
 - **Teammates can steer your research run when you let them.** Their suggestions marked as a
   direction reach the run's agents, and they are told when one was used. Off by default.
-- **`mypi memory eval --replay`** replays your recent messages through recall (`--judge` asks
-  your model which notes helped), and **`--learning`** shows what learning would add.
+- **`mypi memory eval --replay` replays your recent messages through recall.** `--judge` asks
+  your model which notes helped, and `--learning` shows what learning would add.
 - **A run missing a build output says how to build it.** A file under `dist/`, `build/` or
   `target/` now gets the repository's own build command to add under # Setup, not "commit it".
 - Fixed: Merge on Memories no longer fails for two projects that both sync; on an older server
