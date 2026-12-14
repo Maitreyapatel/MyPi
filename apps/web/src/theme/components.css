@@ -310,7 +310,7 @@ a.card:hover {
 /* Feedback */
 .toast {
   position: fixed;
-  bottom: 1.25rem;
+  bottom: calc(var(--tabs-h) + 1.25rem);
   left: 50%;
   z-index: 95;
   display: flex;
@@ -451,7 +451,7 @@ tr.kept td {
 }
 .help-nav {
   position: sticky;
-  top: calc(var(--top-h) + 1rem);
+  top: 1rem;
   display: flex;
   flex-direction: column;
   align-self: start;

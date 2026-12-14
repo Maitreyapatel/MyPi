@@ -139,11 +139,3 @@ export function pageHash(entry: PageEntry, ids: PageIds): string {
 export function currentPage(): PageTarget {
   return parse(location.hash);
 }
-/** Which top-bar section a page belongs to. */
-export function section(t: PageTarget): string {
-  if (['memories', 'all', 'project', 'note', 'search', 'history'].includes(t.page))
-    return 'memories';
-  if (['research', 'inbox', 'new', 'setup', 'run'].includes(t.page)) return 'research';
-  if (['sessions', 'new-session', 'session'].includes(t.page)) return 'sessions';
-  return t.page === 'team-run' ? 'team' : t.page;
-}

@@ -1,6 +1,7 @@
 // Every page of the local app (`mypi ui`) in a real browser, against a real background service in
 // a scratch HOME: each entry of PAGES at 1280 and at 390 pixels wide, with the system scheme light
-// and dark. Each must show its heading, log no error, not scroll sideways, and follow the scheme.
+// and dark. Each must show its heading inside the shell (the rail on the left, or on a phone the bar
+// along the bottom), log no error, not scroll sideways, and follow the scheme.
 // A page loads once per width and the scheme changes on the open page, as it does at sunset.
 // A theme chosen in Settings must win over the system's scheme, at once and after a reload.
 // MYPI_UI_SHOTS=DIR also saves every visit, the whole page, as DIR/<page>-<scheme>-<width>.png.
@@ -291,6 +292,23 @@ interface Measured {
   clientWidth: number;
   background: string;
 }
+// The shell's places: which of its two lists of them shows (the rail's, or the phone's bar), and
+// whether the bar sits along the bottom of the window.
+const SHELL = `(() => {
+  const shows = (el) => !!el && el.getClientRects().length > 0;
+  const places = [...document.querySelectorAll('nav[aria-label="Places"]')].filter(shows);
+  const tabs = document.querySelector('nav.shell-tabs');
+  return {
+    places: places.map((nav) => nav.className),
+    rail: shows(document.querySelector('.shell-side .shell-dir')),
+    atBottom: shows(tabs) && Math.round(tabs.getBoundingClientRect().bottom) === innerHeight,
+  };
+})()`;
+interface Shell {
+  places: string[];
+  rail: boolean;
+  atBottom: boolean;
+}
 /** Open an address afresh: a full load, with nothing kept from the page before. */
 async function open(hash: string) {
   // The app remembers the Ask panel (open or closed, and its chat) in the browser. Forget it, so
@@ -316,6 +334,14 @@ async function visit(entry: PageEntry, size: (typeof SIZES)[number]) {
   const [errorsBefore, consoleBefore] = [chrome.errors.length, chrome.console.length];
   await open(pageHash(entry, ids));
   await shown(entry.name);
+  // The shell: on a wide window the rail with the places and the projects; on a phone no rail, and
+  // the places in a bar along the bottom.
+  const shell = await chrome.evaluate<Shell>(SHELL);
+  const expected = size.mobile
+    ? { places: ['shell-tabs'], rail: false, atBottom: true }
+    : { places: ['shell-places'], rail: true, atBottom: false };
+  if (JSON.stringify(shell) !== JSON.stringify(expected))
+    problems.push(`${where}: the shell shows ${JSON.stringify(shell)}`);
   const backgrounds: string[] = [];
   for (const scheme of SCHEMES) {
     await chrome.setScheme(scheme);
@@ -388,6 +414,10 @@ afterAll(async () => {
 }, 60_000);
 
 describe.skipIf(!ready)('every page of the local app in a real browser', () => {
+  const texts = (selector: string) =>
+    chrome.evaluate<string[]>(
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.innerText.trim())`,
+    );
   it('shows the Ask MyPi chat in its panel on a wide window', async () => {
     await chrome.resize(SIZES[0]!);
     await open('#/');
@@ -398,7 +428,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(panel).toContain(ASKED);
   }, 60_000);
 
-  it('shows every page at 1280 and 390 wide, light and dark: heading, no error, no sideways scroll, its own background in each scheme', async () => {
+  it('shows every page at 1280 and 390 wide, light and dark: heading, shell, no error, no sideways scroll, its own background in each scheme', async () => {
     const missing = PAGES.filter((entry) => !shows(entry.name)).map((entry) => entry.name);
     expect(missing, 'pages of PAGES with no line in shows()').toEqual([]);
     const problems: string[] = [];
@@ -409,11 +439,32 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(problems).toEqual([]);
   }, 180_000);
 
-  const texts = (selector: string) =>
-    chrome.evaluate<string[]>(
-      `[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.innerText.trim())`,
-    );
   const entry = (name: string) => PAGES.find((e) => e.name === name)!;
+  it('on a phone, More opens Work, the projects and the foot of the rail, and a link there closes it', async () => {
+    await chrome.resize(SIZES[1]!);
+    await open('#/');
+    await shown('home');
+    expect(await texts('nav.shell-tabs > *')).toEqual(['Today', 'Work', 'Knowledge', 'More']);
+    expect(await texts("nav.shell-tabs [aria-current='page']")).toEqual(['Today']);
+    await chrome.evaluate(`document.querySelector('nav.shell-tabs button').click()`);
+    await chrome.waitFor(`!!document.querySelector('dialog.shell-sheet')?.open`);
+    const sheet = 'dialog.shell-sheet a';
+    expect(await texts(sheet)).toEqual(['Runs', 'Sessions', 'toy', 'Team', 'Settings', 'Help']);
+    if (SHOTS)
+      for (const scheme of SCHEMES) {
+        await chrome.setScheme(scheme);
+        await chrome.evaluate(PAINTED);
+        await writeFile(join(SHOTS, `more-${scheme}-390.png`), await chrome.screenshot(false));
+      }
+    await chrome.evaluate(
+      `[...document.querySelectorAll(${JSON.stringify(sheet)})].find((a) => a.innerText === 'Settings').click()`,
+    );
+    await shown('settings');
+    expect(await chrome.evaluate<boolean>(has('dialog.shell-sheet'))).toBe(false);
+    // Settings is at the foot of the rail, so More is the open tab now.
+    expect(await texts('nav.shell-tabs button.on')).toEqual(['More']);
+  }, 60_000);
+
   it('says a run state and an attempt result in the words people read', async () => {
     await chrome.resize(SIZES[0]!);
     await open(pageHash(entry('run-experiments'), ids));

@@ -1,0 +1,363 @@
+/* The shell (Shell.tsx): a rail on the left, the page, and Ask MyPi on the right. Two widths change
+   it. Below 1100px Ask MyPi covers the page instead of sitting beside it. From 760px down (a phone)
+   the rail becomes a slim bar on top, and the places move to a bar along the bottom. */
+.app-shell {
+  display: flex;
+  align-items: flex-start;
+  min-height: 100vh;
+}
+
+/* The rail on the left */
+.shell-side {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 0.2rem;
+  width: var(--side-w);
+  height: 100vh;
+  height: 100dvh;
+  padding: 1rem 0.75rem 0.75rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+.shell-brand {
+  display: inline-flex;
+  gap: 0.55rem;
+  align-items: center;
+  align-self: flex-start;
+  padding: 0.2rem 0.5rem 0.85rem;
+  color: var(--ink);
+  font: 750 1.15rem / 1 var(--font-sans);
+  letter-spacing: -0.03em;
+  text-decoration: none;
+}
+.shell-brand:hover {
+  color: var(--ink);
+}
+.shell-brand svg {
+  width: 28px;
+  height: 28px;
+}
+.shell-side button.shell-ask {
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 0.9rem;
+}
+/* Open: a quiet wash, not the green of a chosen filter (the panel beside the page says it). */
+.shell-side button.shell-ask[aria-pressed='true'] {
+  border-color: var(--line-strong);
+  background: var(--wash);
+}
+.shell-ask kbd {
+  color: var(--ink-dim);
+  font-size: 0.72rem;
+}
+.app-shell :is(.shell-side, .shell-sheet) ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A link in the rail or the sheet: a row, the open one raised. */
+:is(.shell-places, .shell-dir, .shell-sheet) a {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+  min-height: 2.15rem;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+:is(.shell-places, .shell-dir, .shell-sheet) a:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+:is(.shell-places, .shell-dir, .shell-sheet) a[aria-current='page'] {
+  border-color: var(--line);
+  color: var(--ink);
+  background: var(--surface-2);
+  font-weight: 600;
+}
+/* The place that holds the open page (Work over its runs, Knowledge over a project). */
+.shell-places a.within {
+  color: var(--ink);
+  font-weight: 600;
+}
+.shell-places > ul > li > a {
+  font-size: 1.02rem;
+}
+.shell-places ul ul a {
+  min-height: 1.95rem;
+  padding-left: 1.6rem;
+  font-size: 0.92rem;
+}
+.shell-note {
+  margin-left: auto;
+  color: var(--ink-dim);
+  font: 500 0.72rem / 1.2 var(--font-mono);
+}
+.shell-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.6rem 0.25rem 0;
+}
+.shell-status .chip {
+  padding: 0.2rem 0.6rem;
+  font-size: 0.74rem;
+}
+/* Projects, then the foot; the foot sits at the bottom of the rail. */
+.shell-side > .shell-dir {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.shell-label {
+  margin: 1.4rem 0.6rem 0.35rem;
+  color: var(--ink-dim);
+  font: 600 0.7rem / 1.2 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.shell-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.shell-places, .shell-dir, .shell-sheet) a.shell-all {
+  min-height: 1.8rem;
+  color: var(--ink-dim);
+  font-size: 0.85rem;
+}
+.shell-foot {
+  margin-top: auto;
+  padding-top: 1rem;
+}
+.shell-foot > ul {
+  margin-top: 0.4rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+.shell-foot a {
+  font-size: 0.92rem;
+}
+/* A dot in its state's colour: a project at work, or a computer online. */
+.shell-dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+.shell-dot.good,
+.shell-dot.on {
+  background: var(--good);
+}
+.shell-dot.warn {
+  background: var(--warn);
+}
+.shell-dot.bad {
+  background: var(--bad);
+}
+.shell-dot.muted {
+  background: var(--ink-faint);
+}
+.shell-dot.needs {
+  box-shadow: 0 0 0 3px var(--warn-soft);
+}
+.shell-dot.off {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ink-faint);
+}
+
+/* The page */
+.main {
+  flex: 1;
+  min-width: 0;
+  max-width: 78rem;
+  margin: 0 auto;
+  padding: 1.75rem 2rem 5rem;
+}
+.main h1 {
+  margin: 0.25rem 0 1rem;
+}
+
+/* Ask MyPi, in the slot on the right */
+.rail {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: var(--rail-w);
+  height: 100vh;
+  height: 100dvh;
+  padding: 0.9rem 1rem;
+  border-left: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+/* The bar along the bottom of a phone, and the sheet More opens */
+.shell-tabs {
+  display: none;
+}
+.shell-sheet {
+  width: 100%;
+  max-width: 100%;
+  max-height: 85dvh;
+  margin: auto 0 0;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 16px 16px 0 0;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  box-shadow: var(--shadow);
+}
+.shell-sheet:focus {
+  outline: none;
+}
+.shell-sheet::backdrop {
+  background: var(--scrim);
+}
+.shell-sheet-body {
+  padding: 0.75rem 1rem 1.5rem;
+}
+.shell-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+.shell-sheet-head h2 {
+  font-size: 1.1rem;
+}
+.shell-sheet .shell-label:first-child {
+  margin-top: 1rem;
+}
+
+@media (max-width: 1100px) {
+  .rail {
+    position: fixed;
+    right: 0;
+    z-index: 85;
+    box-shadow: -30px 0 60px -30px var(--scrim);
+  }
+}
+@media (max-width: 760px) {
+  :root {
+    --tabs-h: 3.6rem;
+  }
+  .app-shell {
+    display: block;
+  }
+  .shell-side {
+    position: static;
+    flex-flow: row wrap;
+    gap: 0.5rem 0.75rem;
+    align-items: center;
+    width: auto;
+    height: auto;
+    padding: 0.6rem 1rem;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .shell-side > :is(.shell-places, .shell-dir) {
+    display: none;
+  }
+  .shell-brand {
+    align-self: center;
+    padding: 0;
+  }
+  .shell-side button.shell-ask {
+    width: auto;
+    margin: 0 0 0 auto;
+  }
+  .shell-ask kbd {
+    display: none;
+  }
+  .shell-status {
+    flex-basis: 100%;
+    order: 1;
+    margin: 0;
+  }
+  .main {
+    padding: 1rem 1rem calc(var(--tabs-h) + 2rem);
+  }
+  .rail {
+    width: 100%;
+  }
+  .shell-tabs {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 70;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    height: var(--tabs-h);
+    border-top: 1px solid var(--line);
+    background: var(--bar);
+    backdrop-filter: blur(8px);
+  }
+  .shell-tabs :is(a, button) {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+    padding: 0.3rem 0 0.35rem;
+    border: 0;
+    border-radius: 0;
+    color: var(--ink-dim);
+    background: none;
+    font: 600 0.74rem / 1 var(--font-sans);
+    text-decoration: none;
+  }
+  .shell-tabs :is(a, button):hover {
+    color: var(--ink);
+    background: var(--hover);
+  }
+  .shell-tabs :is(a[aria-current='page'], button.on) {
+    color: var(--ink);
+  }
+  /* The open place: a short line along the top of its tab. */
+  .shell-tabs :is(a[aria-current='page'], button.on)::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 30%;
+    right: 30%;
+    height: 2px;
+    border-radius: 0 0 2px 2px;
+    background: var(--accent);
+  }
+  .shell-tabs svg {
+    width: 1.35rem;
+    height: 1.35rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .shell-tabs button svg {
+    stroke-width: 3;
+  }
+  .shell-tabs .count {
+    position: absolute;
+    top: 0.25rem;
+    left: calc(50% + 0.4rem);
+    margin: 0;
+  }
+}

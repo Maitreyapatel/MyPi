@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { PageTarget } from '@mypi/shared';
-import { href, PAGES, pageHash, parse, section, type PageIds } from '../../apps/web/src/routes.js';
+import { href, PAGES, pageHash, parse, type PageIds } from '../../apps/web/src/routes.js';
+import { currentOf } from '../../apps/web/src/shell/local.js';
 
 test('every page has one address that leads back to it', () => {
   const pages: PageTarget[] = [
@@ -43,12 +44,32 @@ test('deep addresses parse; unknown ones go home', () => {
   });
   for (const hash of ['', '#', '#/', '#/nowhere', '#/projects', '#note-45', '#/%E0%A4%A'])
     expect(parse(hash)).toEqual({ page: 'home' });
-  expect(section({ page: 'note', id: 1 })).toBe('memories');
-  expect(section({ page: 'setup', chat: 'c' })).toBe('research');
-  expect(section({ page: 'team-run', uid: 'u' })).toBe('team');
-  // The kit belongs to no section of the top bar: no menu leads to it.
   expect(parse('#/kit')).toEqual({ page: 'kit' });
-  expect(section({ page: 'kit' })).toBe('kit');
+});
+
+test("each page belongs to one of the shell's places, or to the foot of its rail", () => {
+  expect(currentOf({ page: 'home' })).toEqual({ place: 'today' });
+  expect(currentOf({ page: 'note', id: 1 })).toEqual({ place: 'knowledge' });
+  // A project's page opens that project in the rail, at any of its topics.
+  expect(currentOf({ page: 'project', scope: 'git:abc', topic: 3 })).toEqual({
+    place: 'knowledge',
+    project: '#/memories/git%3Aabc',
+  });
+  expect(currentOf({ page: 'setup', chat: 'c' })).toEqual({ place: 'work', work: 'runs' });
+  expect(currentOf({ page: 'run', run: 't1', tab: 'board' })).toEqual({
+    place: 'work',
+    work: 'runs',
+  });
+  expect(currentOf({ page: 'session', id: 's1' })).toEqual({ place: 'work', work: 'sessions' });
+  // Team, Settings and Help are at the foot, and their links say so themselves. The kit belongs
+  // to no place: no menu leads to it.
+  for (const page of [
+    { page: 'team-run', uid: 'u' },
+    { page: 'settings' },
+    { page: 'help' },
+    { page: 'kit' },
+  ] satisfies PageTarget[])
+    expect(currentOf(page), page.page).toEqual({});
 });
 
 test('PAGES lists every kind of page, and each entry is the address of the page it names', () => {

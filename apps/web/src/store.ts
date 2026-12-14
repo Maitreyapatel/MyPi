@@ -33,9 +33,9 @@ export function initStore() {
   const saved = remember.get<State['rail']>('rail');
   state = {
     ...state,
-    // Inside MyPi Cloud the sidebar already takes room, so the rail starts closed there.
+    // Beside the page where there is room for it; below 1100px it would cover the page.
     rail: {
-      open: saved?.open ?? (innerWidth >= 1100 && !host().embedded),
+      open: saved?.open ?? innerWidth >= 1100,
       chat: saved?.chat ?? null,
       back: null,
     },

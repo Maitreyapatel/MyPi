@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { GetStarted, HomeRun, HomeView } from '@mypi/shared';
 import { api } from './api.js';
 import { host, remember } from './host.js';
+import { pageFrame } from './shell/local.js';
 import { onEvent } from './store.js';
 import { cloudFix, cloudLine, type CloudStatus } from './sync.js';
 import { CopyButton, CopyLine } from './ui/Copy.js';
@@ -315,8 +316,6 @@ export function HomePage() {
   if (!view)
     return error ? <p className="notice error">{error}</p> : <p className="muted">Loading…</p>;
   const m = view.memory;
-  // Inside MyPi Cloud the bar above has Ask MyPi, and the cloud's Home has the team's news.
-  const embedded = !!host().embedded;
   return (
     <section className="home">
       {view.start && !view.start.dismissed && view.start.steps.some((s) => !s.done) && (
@@ -359,8 +358,8 @@ export function HomePage() {
           </ul>
         </section>
       )}
-      {/* In MyPi Cloud the team's news is on the cloud's own Home. */}
-      {!embedded && <TeamDigest />}
+      {/* Where the page around MyPi keeps teams (MyPi Cloud), the team's news is there too. */}
+      {!pageFrame().team && <TeamDigest />}
       <h1>Since you were away</h1>
       <p className="muted small">
         Changes after{' '}
@@ -389,27 +388,25 @@ export function HomePage() {
           Write it now
         </button>
       </div>
-      {!embedded && (
-        <form
-          className="quick-ask"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!ask.trim()) return;
-            dispatchEvent(new CustomEvent('mypi:ask', { detail: ask.trim() }));
-            setAsk('');
-          }}
-        >
-          <input
-            type="text"
-            value={ask}
-            placeholder="Ask MyPi about your notes or research…"
-            onChange={(e) => setAsk(e.target.value)}
-          />
-          <button className="primary" disabled={!ask.trim()}>
-            Ask
-          </button>
-        </form>
-      )}
+      <form
+        className="quick-ask"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!ask.trim()) return;
+          dispatchEvent(new CustomEvent('mypi:ask', { detail: ask.trim() }));
+          setAsk('');
+        }}
+      >
+        <input
+          type="text"
+          value={ask}
+          placeholder="Ask MyPi about your notes or research…"
+          onChange={(e) => setAsk(e.target.value)}
+        />
+        <button className="primary" disabled={!ask.trim()}>
+          Ask
+        </button>
+      </form>
       <SessionsNow />
       <h2>Research</h2>
       {view.runs.length ? (

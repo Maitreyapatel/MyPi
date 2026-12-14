@@ -127,7 +127,7 @@ button[aria-pressed='true']:hover {
 }
 .drawer {
   position: sticky;
-  top: calc(var(--top-h) + 1rem);
+  top: 1rem;
   display: flex;
   flex-direction: column;
   max-height: 80vh;

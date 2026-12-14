@@ -1,0 +1,144 @@
+// The shell's model on this computer (apps/web/src/shell/local.ts), from a store made up here: the
+// projects and their dots, the counts, the chips, the open page, and what a frame adds.
+import { expect, test } from 'vitest';
+import type { MemoryStatus, PageTarget, QuestionView, TaskView } from '@mypi/shared';
+import { localModel, type LocalParts } from '../../apps/web/src/shell/local.js';
+
+const task = (id: string, project: string | null, state: string, openQuestions = 0) =>
+  ({ id, project, state, openQuestions, error: null, stopReason: null }) as TaskView;
+const projects = (...names: string[]) => names.map((name) => ({ scope: `git:${name}`, name }));
+const learning = (model: string | null) =>
+  ({ extraction: { enabled: true, model } }) as unknown as MemoryStatus;
+function parts(change: Partial<LocalParts> = {}): LocalParts {
+  return {
+    state: {
+      tasks: [
+        task('t1', 'git:api', 'running'),
+        // A run that waits for an answer: its project needs the person, though another runs too.
+        task('t2', 'git:web', 'baseline'),
+        task('t3', 'git:web', 'running', 1),
+        task('t4', 'git:docs', 'done'),
+        task('t5', null, 'preparing'),
+      ],
+      // Two open questions: only their number counts here.
+      inbox: [{}, {}] as QuestionView[],
+      connected: true,
+      rail: { open: false, chat: null, back: null },
+    },
+    status: learning('openai/gpt-5-mini'),
+    projects: projects('api', 'web', 'docs', 'site'),
+    route: { page: 'home' },
+    frame: {},
+    ...change,
+  };
+}
+
+test('projects come from the memory map, with a dot where a run is at work or waits', () => {
+  const model = localModel(parts());
+  expect(model.projects).toEqual([
+    { name: 'api', href: '#/memories/git%3Aapi', state: 'running' },
+    { name: 'web', href: '#/memories/git%3Aweb', state: 'needs you' },
+    { name: 'docs', href: '#/memories/git%3Adocs' },
+    { name: 'site', href: '#/memories/git%3Asite' },
+  ]);
+  expect(model.allProjects).toBeUndefined();
+  // Before the map has loaded there are none, and nothing breaks.
+  expect(localModel(parts({ projects: null })).projects).toEqual([]);
+});
+
+test('the rail lists eight projects, never leaving out one at work or the one open', () => {
+  const names = Array.from({ length: 12 }, (_, i) => `p${i}`);
+  const state = { ...parts().state, tasks: [task('t1', 'git:p10', 'running')] };
+  const model = localModel(
+    parts({
+      state,
+      projects: projects(...names),
+      route: { page: 'project', scope: 'git:p11' },
+    }),
+  );
+  expect(model.projects.map((p) => p.name)).toEqual([
+    ...['p0', 'p1', 'p2', 'p3', 'p4', 'p5'],
+    ...['p10', 'p11'],
+  ]);
+  expect(model.allProjects).toBe('#/memories');
+  expect(model.current).toEqual({ place: 'knowledge', project: '#/memories/git%3Ap11' });
+});
+
+test('counts and chips: questions waiting, runs at work, the connection, learning', () => {
+  const model = localModel(parts());
+  expect(model.places.today).toEqual({ href: '#/', needs: 2 });
+  // Four runs at work: one waits for an answer, and one has no project.
+  expect(model.chips).toEqual({ running: 4 });
+  expect(model.asking).toBe(false);
+  expect(model.onAsk).toBeTypeOf('function');
+  const worse = localModel(
+    parts({
+      state: {
+        ...parts().state,
+        tasks: [],
+        inbox: [],
+        connected: false,
+        rail: { open: true, chat: null, back: null },
+      },
+      status: learning(null),
+    }),
+  );
+  expect(worse.places.today.needs).toBe(0);
+  expect(worse.chips).toEqual({ reconnecting: true, noModel: { href: '#/settings' } });
+  expect(worse.asking).toBe(true);
+});
+
+test('the places, and the foot with Team, Settings and Help, each open on its own page', () => {
+  const model = localModel(parts());
+  expect(model.brand).toEqual({ href: '#/' });
+  expect(model.places).toEqual({
+    today: { href: '#/', needs: 2 },
+    work: { runs: '#/research', sessions: '#/sessions' },
+    knowledge: { href: '#/memories' },
+  });
+  expect(model.current).toEqual({ place: 'today' });
+  const open = (route: PageTarget) =>
+    Object.entries(localModel(parts({ route })).footer)
+      .filter(([, link]) => (link as { current?: boolean }).current)
+      .map(([key]) => key);
+  expect(open({ page: 'home' })).toEqual([]);
+  expect(open({ page: 'team-run', uid: 'u1:t1' })).toEqual(['team']);
+  expect(open({ page: 'settings' })).toEqual(['settings']);
+  expect(open({ page: 'help', doc: 'memory' })).toEqual(['docs']);
+  expect(localModel(parts()).footer).toEqual({
+    team: { label: 'Team', href: '#/team' },
+    settings: { label: 'Settings', href: '#/settings' },
+    docs: { label: 'Help', href: '#/help' },
+  });
+});
+
+test('a frame adds the page around it: its brand, places, computers and account, and where it keeps teams and guides', () => {
+  const laptop = { label: 'laptop', href: '/app/computer/l1#/', online: true, current: true };
+  const model = localModel(
+    parts({
+      route: { page: 'team' },
+      frame: {
+        brand: { label: 'MyPi Cloud', href: '/app#/' },
+        places: [{ label: 'Projects', href: '/app#/projects' }],
+        footer: {
+          computers: [laptop, { label: 'desk', href: '/app/computer/d1#/', online: false }],
+          other: [{ label: 'Operator', href: '/app#/operator' }],
+          account: { label: 'Account', href: '/app#/account' },
+        },
+        team: '/app#/teams',
+        docs: '/docs',
+      },
+    }),
+  );
+  expect(model.brand).toEqual({ label: 'MyPi Cloud', href: '/app#/' });
+  expect(model.places.more).toEqual([{ label: 'Projects', href: '/app#/projects' }]);
+  expect(model.footer).toEqual({
+    computers: [laptop, { label: 'desk', href: '/app/computer/d1#/', online: false }],
+    // Teams and guides open in the page around: not this page's, so never the open one.
+    team: { label: 'Team', href: '/app#/teams' },
+    settings: { label: 'Settings', href: '#/settings' },
+    docs: { label: 'Help', href: '/docs' },
+    other: [{ label: 'Operator', href: '/app#/operator' }],
+    account: { label: 'Account', href: '/app#/account' },
+  });
+});

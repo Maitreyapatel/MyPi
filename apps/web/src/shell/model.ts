@@ -1,0 +1,85 @@
+// What the shell draws (Shell.tsx), as data. Each app builds one: the local page from its store
+// (local.ts), MyPi Cloud from its own. Types only, and the words by relative path, so MyPi Cloud's
+// copy of this folder needs nothing else.
+import type { StateWord } from '../../../../packages/shared/src/words.js';
+
+/** A link: its words, where it leads, and whether it is the page open now. */
+export interface ShellLink {
+  label: string;
+  href: string;
+  current?: boolean;
+}
+/** A project in the rail. Its dot has the colour of its state; without one nothing is going on. */
+export interface ShellProject {
+  name: string;
+  href: string;
+  state?: StateWord;
+}
+/** One of the person's computers, with a dot that says whether it is online. */
+export interface ShellComputer extends ShellLink {
+  online: boolean;
+}
+/** The foot of the rail, in this order. Each entry shows only when it is given. */
+export interface ShellFooter {
+  computers?: ShellComputer[];
+  team?: ShellLink;
+  settings?: ShellLink;
+  docs?: ShellLink;
+  /** Anything else the app has, such as the server's operator page. */
+  other?: ShellLink[];
+  account?: ShellLink;
+}
+/** Which place is open, and which project. The foot's links say it with their own `current`. */
+export interface ShellCurrent {
+  place?: 'today' | 'work' | 'knowledge';
+  /** Inside Work: its runs or its sessions. */
+  work?: 'runs' | 'sessions';
+  /** The open project, by its `href`. */
+  project?: string;
+}
+export interface ShellModel {
+  /** The π mark and the name beside it ("MyPi" when left out), and where they lead. */
+  brand: { href: string; label?: string };
+  places: {
+    /** Today, and how many things wait for the person there. */
+    today: { href: string; needs?: number };
+    /** Work leads to its runs; its sessions are a link of their own when given. */
+    work: { runs: string; sessions?: string };
+    knowledge: { href: string };
+    /** The app's own places after these three. */
+    more?: ShellLink[];
+  };
+  /** The projects to list, most recent first. */
+  projects: ShellProject[];
+  /** Where every project is listed, when `projects` holds only some. */
+  allProjects?: string;
+  footer: ShellFooter;
+  /** What is going on: runs at work, a lost connection, learning that has no model. */
+  chips: {
+    running?: number;
+    reconnecting?: boolean;
+    /** Where to choose a model for learning. */
+    noModel?: { href: string };
+  };
+  current: ShellCurrent;
+  /** Opens or closes Ask MyPi. Without it there is no Ask button: no computer can answer there. */
+  onAsk?: () => void;
+  /** Ask MyPi is open. */
+  asking?: boolean;
+}
+/**
+ * What the page around MyPi adds to its shell: `mountMyPi(root, host, { frame })`. MyPi Cloud
+ * passes its places, its computers and the account, and where it keeps teams and guides.
+ */
+export interface ShellFrame {
+  /** The brand's name and link (MyPi Cloud: its dashboard). */
+  brand?: { label?: string; href: string };
+  /** The host's own places, after Today, Work and Knowledge. */
+  places?: ShellLink[];
+  /** The host's entries at the foot of the rail. */
+  footer?: Pick<ShellFooter, 'computers' | 'other' | 'account'>;
+  /** Where the host keeps teams. The rail links there, and `#/team` points there too. */
+  team?: string;
+  /** Where the host keeps the guides. The rail's Help links there, and `#/help` points there. */
+  docs?: string;
+}
