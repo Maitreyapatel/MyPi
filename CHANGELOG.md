@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.27.0
 
 - **A calmer look, light and dark.** The page follows your system, or choose Light or Dark in
   Settings. The chalk dust, handwriting and paper are gone.
@@ -25,10 +25,13 @@
   - Which notes recall brings, and their order, did not change.
 - For developers: `pnpm check` now runs a colour check, and a browser check opens every page
   (`tests/e2e/pages.test.ts`).
-- For developers: the memory eval tools are in `evals/memory/`
-  ([how to run them](evals/memory/README.md)). They replay real messages, judge the notes and
-  audit use from a copy of a memory, and each result names its commit, end time and model.
+- For developers: the memory eval tools are in `evals/memory/`. They replay real messages, judge
+  the notes and audit use from a copy of a memory ([how to run them](evals/memory/README.md)).
+  Each result names its commit, end time and model.
 - Migration 19 (additive): `experiments.cause`, `experiments.expected` and `experiments.decision`.
+- Fixed: a paired browser that may only watch can no longer have a search logged under a session.
+  - Tests that write Codex transcripts use today's folder; a fixed date would have failed from
+    2026-12-17.
 
 ## 0.26.0
 
