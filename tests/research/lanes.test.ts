@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runCoordinator, type AgentResult } from '@mypi/research';
+import { attemptResult } from '@mypi/shared';
 import { empty, fakeAgent, setup } from '../helpers/research.js';
 import { git } from '../helpers/tmp.js';
 
@@ -53,6 +54,13 @@ test('parallel agents: rebase onto the newer best, drop conflicts and changes th
     expect(experiments[1]!.metric).toBe(100); // re-measured on top of #1
     expect(experiments[2]!.note).toContain('did not apply on top of #2');
     expect(experiments[4]!.note).toContain('helped alone');
+    // The stored decision (0.27) is the one that settled each attempt. #3 never reached a second
+    // measurement, so the keep on its own base stands; #5 was dropped by its measurement on top
+    // of #4, and still reads "no real gain": it helped alone.
+    expect(experiments[1]!.decision).toMatchObject({ step: 'keep', gain: 50, baseRuns: 1 });
+    expect(experiments[2]!.decision).toMatchObject({ step: 'keep', gain: 40 });
+    expect(experiments[4]!.decision).toMatchObject({ step: 'discard', gain: -970, delta: 970 });
+    expect(attemptResult(experiments[4]!, 'minimize').label).toBe('no real gain');
     expect(final).toMatchObject({ state: 'done', baseline: 200, best: 70, kept: 3 });
     // The branch only ever moved forward through kept commits.
     expect(git(repo, 'rev-list', '--count', `${final.baseCommit}..${final.branch}`)).toBe('3');

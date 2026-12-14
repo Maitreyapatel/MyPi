@@ -35,20 +35,27 @@ read-only: metric.js
 # Budget
 experiments: 5   experiment timeout: 60s   metric timeout: 2s   plateau: 10
 `;
-const submit = (hypothesis: string, summary: string) => ({
+const submit = (hypothesis: string, summary: string, said: Record<string, unknown> = {}) => ({
   tool: 'submit_experiment',
-  args: { hypothesis, summary },
+  args: { hypothesis, summary, ...said },
 });
 const SCRIPT: FakeScript = {
   1: [
     { tool: 'read', args: { path: 'params.json' } },
     { tool: 'write', args: { path: 'params.json', content: '{"iterations": 500}\n' } },
-    submit('Halve the iterations', 'Set iterations to 500.'),
+    // 0.27: with what holds the metric back and the value it expects, through the bridge.
+    submit('Halve the iterations', 'Set iterations to 500.', {
+      cause: 'It runs twice the iterations it needs',
+      expected: 480,
+    }),
     // Sent after the submit: refused, so it cannot change what gets measured.
     { tool: 'write', args: { path: 'params.json', content: '{"iterations": 1}\n' } },
   ],
   2: [
     { tool: 'write', args: { path: 'params.json', content: '{"iterations": 800}\n' } },
+    // A value that is not a number is refused by the bridge, and nothing is submitted yet.
+    submit('Try 800', 'Worse on purpose.', { expected: 'about 800' }),
+    // Without either, as an agent from before 0.27 calls it.
     submit('Try 800', 'Worse on purpose.'),
   ],
   3: [
@@ -144,11 +151,37 @@ describe.each([
       'crashed',
     ]);
     expect(final).toMatchObject({ state: 'done', baseline: 1000, best: 500, kept: 1 });
+    // What the agent said when it submitted, beside what MyPi measured and decided (0.27).
+    const [kept, worse, rejected] = store.experiments(task.id);
+    expect(kept).toMatchObject({
+      metric: 500,
+      cause: 'It runs twice the iterations it needs',
+      expected: 480,
+      decision: { step: 'keep', gain: 500, bar: 0, delta: -500, runs: 1 },
+    });
+    expect(worse).toMatchObject({
+      hypothesis: 'Try 800',
+      metric: 800,
+      cause: null,
+      expected: null,
+      decision: { step: 'discard', gain: -300, bar: 0, delta: 300, runs: 1, baseRuns: 1 },
+    });
+    expect(rejected).toMatchObject({ cause: null, expected: null, decision: null });
     expect(git(repo, 'show', `${final.branch}:params.json`)).toContain('500');
     expect(git(repo, 'show', `${final.branch}:metric.js`)).toBe(METRIC.trim());
     expect(final.tokensIn).toBeGreaterThan(0);
     // The write after the submit was refused.
     const tools = calls(log).filter((c) => c.tool);
+    expect(tools.filter((c) => c.tool === 'submit_experiment').map((c) => c.isError)).toEqual([
+      false,
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(tools.find((c) => c.tool === 'submit_experiment' && c.isError)!.text).toMatch(
+      /^Invalid arguments for submit_experiment: .* at \/expected\.$/,
+    );
     expect(tools.find((c) => c.tool === 'write' && c.text?.includes('submitted'))).toMatchObject({
       isError: true,
       text: 'This work was submitted. Stop now.',

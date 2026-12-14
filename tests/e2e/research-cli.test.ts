@@ -58,7 +58,12 @@ function reply(request: FakeRequest) {
     toolCalls: [
       {
         name: 'submit_experiment',
-        arguments: { hypothesis: `Set iterations to ${value}`, summary: 'ok' },
+        // The first agent says what it expects (0.27); the second calls it as before.
+        arguments: {
+          hypothesis: `Set iterations to ${value}`,
+          summary: 'ok',
+          ...(n === 1 ? { cause: 'Too many iterations', expected: 480 } : {}),
+        },
       },
     ],
   };
@@ -95,7 +100,13 @@ test('mypi research run: background worker finishes, reports, and saves lessons 
       reportPath: string | null;
       error: string | null;
     };
-    experiments: { status: string }[];
+    experiments: {
+      status: string;
+      metric: number;
+      cause?: string | null;
+      expected?: number | null;
+      decision?: { step: string; gain: number; bar: number | null } | null;
+    }[];
   };
   let detail: Detail | undefined;
   for (let i = 0; i < 120; i++) {
@@ -106,6 +117,19 @@ test('mypi research run: background worker finishes, reports, and saves lessons 
   expect(detail?.task.error ?? null).toBeNull();
   expect(detail?.task).toMatchObject({ state: 'done', baseline: 1000, best: 500, kept: 1 });
   expect(detail?.experiments.map((e) => e.status)).toEqual(['kept', 'discarded']);
+  // `--json` carries what the agent said before the measurement, and the decision after it.
+  expect(detail?.experiments[0]).toMatchObject({
+    metric: 500,
+    cause: 'Too many iterations',
+    expected: 480,
+    decision: { step: 'keep', gain: 500, bar: 0 },
+  });
+  expect(detail?.experiments[1]).toMatchObject({
+    metric: 900,
+    cause: null,
+    expected: null,
+    decision: { step: 'discard', gain: -400, bar: 0 },
+  });
   expect(detail?.task.reportPath && existsSync(detail.task.reportPath)).toBeTruthy();
   const human = await mypi(env, repo, 'research', 'status');
   expect(human).toMatch(/speed\s+done\s+2\/2 experiments, 1 kept · score 1000 → 500 \(-50.0%\)/);

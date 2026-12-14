@@ -42,6 +42,9 @@ export interface Step {
   until?: () => boolean;
   files?: Record<string, string>;
   submit?: string;
+  /** What the agent says holds the metric back, and the metric value it expects (both optional). */
+  cause?: string;
+  expected?: number;
   /** Tools to call (e.g. ask_owner) before editing; their text results go to `seen`. */
   calls?: { tool: string; args: Record<string, unknown> }[];
   nextIdeas?: string[];
@@ -107,7 +110,13 @@ export function fakeAgent(steps: Record<number, Step>, prompts: Map<number, stri
       const submit = o.tools.find((t) => t.name === 'submit_experiment')!;
       await submit.execute(
         'call',
-        { hypothesis: step.submit, summary: steered.join(' | '), next_ideas: step.nextIdeas ?? [] },
+        {
+          hypothesis: step.submit,
+          summary: steered.join(' | '),
+          next_ideas: step.nextIdeas ?? [],
+          ...(step.cause === undefined ? {} : { cause: step.cause }),
+          ...(step.expected === undefined ? {} : { expected: step.expected }),
+        },
         undefined,
         undefined,
         undefined as never,
@@ -116,10 +125,15 @@ export function fakeAgent(steps: Record<number, Step>, prompts: Map<number, stri
     return empty();
   };
 }
-export async function setup(budget: string, autonomy: Autonomy = 'auto', ideaText = '') {
+export async function setup(
+  budget: string,
+  autonomy: Autonomy = 'auto',
+  ideaText = '',
+  metric = METRIC,
+) {
   const dir = await tempDir('mypi-lanes-');
   const repo = await gitRepo(join(dir.path, 'toy'), {
-    'metric.js': METRIC,
+    'metric.js': metric,
     'a.json': '{"x": 100}\n',
     'b.json': '{"y": 100}\n',
   });

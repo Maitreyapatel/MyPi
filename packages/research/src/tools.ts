@@ -26,10 +26,20 @@ export function confine(root: string, path: string): string {
     throw new UserError(`${path} is outside the experiment worktree.`);
   return resolved;
 }
+/** What an agent hands in with `submit_experiment`, before MyPi measures the change. */
+export interface Submission {
+  hypothesis: string;
+  summary: string;
+  nextIdeas: string[];
+  /** What the agent thinks holds the metric back; null when it did not say (0.27). */
+  cause: string | null;
+  /** The metric value the agent expects MyPi to measure; null when it gave no number (0.27). */
+  expected: number | null;
+}
 export interface ExperimentToolsOptions {
   sandbox: SandboxConfig;
   readOnly: string[];
-  onSubmit: (submission: { hypothesis: string; summary: string; nextIdeas: string[] }) => void;
+  onSubmit: (submission: Submission) => void;
   /** The agent closes the experiment on purpose (no change worth measuring). */
   onWithdraw?: (reason: string) => void;
   memorySearch?: ((query: string) => Promise<string>) | undefined;
@@ -98,6 +108,16 @@ export function experimentTools(options: ExperimentToolsOptions): ToolDefinition
       hypothesis: Type.String({
         description: 'What you changed and why it should help (one sentence).',
       }),
+      // Optional: Claude Code and Codex reach this tool through a bridge that checks each call
+      // against this schema, and a call without them must still be measured.
+      cause: Type.Optional(
+        Type.String({ description: 'What you think holds the metric back (a few words).' }),
+      ),
+      expected: Type.Optional(
+        Type.Number({
+          description: 'The metric value you expect MyPi to measure for this change.',
+        }),
+      ),
       summary: Type.String({
         description: 'Short summary of the change and anything you learned.',
       }),
@@ -113,6 +133,11 @@ export function experimentTools(options: ExperimentToolsOptions): ToolDefinition
         hypothesis: params.hypothesis.slice(0, 500),
         summary: params.summary.slice(0, 2000),
         nextIdeas: (params.next_ideas ?? []).slice(0, 3).map((idea) => idea.slice(0, 200)),
+        cause: (typeof params.cause === 'string' && params.cause.trim().slice(0, 300)) || null,
+        expected:
+          typeof params.expected === 'number' && Number.isFinite(params.expected)
+            ? params.expected
+            : null,
       });
       return {
         content: [{ type: 'text', text: 'Submitted. Stop now; MyPi will measure it.' }],
