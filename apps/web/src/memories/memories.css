@@ -1,7 +1,7 @@
 /* Memories: a list of projects on the left, the chosen project beside it. */
 .memories {
   display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
+  grid-template-columns: clamp(11rem, 30%, 15rem) minmax(0, 1fr);
   gap: 2rem;
   align-items: start;
 }
@@ -76,7 +76,7 @@
   padding: 0.1rem 0.4rem;
   font-size: 0.82rem;
 }
-@media (max-width: 60rem) {
+@container page (max-width: 34rem) {
   .memories {
     grid-template-columns: minmax(0, 1fr);
   }
