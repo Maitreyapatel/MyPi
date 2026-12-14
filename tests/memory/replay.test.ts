@@ -130,6 +130,75 @@ test('the recall log per agent: shown and cited', () => {
     .prepare('INSERT INTO recalls(session, at, refs, tokens, cited) VALUES (?, ?, ?, ?, ?)')
     .run('cc-2', NOW, JSON.stringify(['m:1', 'm:2']), 50, JSON.stringify(['m:2']));
   expect(loggedUse(memory, NOW - DAY)).toEqual([
-    { agent: 'claude-code', recalls: 1, shown: 2, cited: 1, applied: 0 },
+    {
+      agent: 'claude-code',
+      recalls: 1,
+      shown: 2,
+      cited: 1,
+      applied: 0,
+      searches: 0,
+      found: 0,
+      foundCited: 0,
+    },
+  ]);
+});
+
+// 0.27: use is counted under the right agent, and searches apart from what MyPi showed unasked.
+const logged = (session: string, at: number, refs: string[], cited: string[], search = false) =>
+  memory.db
+    .prepare(
+      'INSERT INTO recalls(session, at, refs, tokens, cited, why) VALUES (?, ?, ?, 50, ?, ?)',
+    )
+    .run(
+      session,
+      at,
+      JSON.stringify(refs),
+      JSON.stringify(cited),
+      JSON.stringify(refs.map((ref) => ({ ref, via: search ? 'search' : 'match' }))),
+    );
+
+test('the recall log names the agent from the session id when its transcript was never read', () => {
+  session('pi-3', 'pi', [[NOW, 'anything']]);
+  logged('pi-3', NOW, ['m:1'], []);
+  // No row in `sessions` for these three: learning from that agent was off, or the file is gone.
+  logged('claude:never-read', NOW, ['m:1', 'm:2'], ['m:1']);
+  logged('codex:mcp-4242', NOW, ['m:3'], []);
+  logged('a-bare-id', NOW, ['m:4'], []);
+  const use = loggedUse(memory, NOW - DAY);
+  expect(use.map((u) => [u.agent, u.recalls, u.shown, u.cited])).toEqual([
+    ['claude-code', 1, 2, 1],
+    ['codex', 1, 1, 0],
+    ['pi', 1, 1, 0],
+    // Only an id that names no agent stays unknown.
+    ['unknown', 1, 1, 0],
+  ]);
+});
+
+test('the recall log counts searches apart, so the cited share of unasked recalls keeps its meaning', () => {
+  session('cc-3', 'claude-code', [[NOW, 'anything']]);
+  logged('cc-3', NOW, ['m:1', 'm:2', 'm:3', 'm:4'], ['m:1']);
+  const before = loggedUse(memory, NOW - DAY);
+  expect(before[0]).toMatchObject({ recalls: 1, shown: 4, cited: 1, searches: 0 });
+  // Two searches in the same session find six notes; the agent cites two of them.
+  logged('cc-3', NOW + 1, ['m:5', 'm:6', 'm:7'], ['m:5', 'm:6'], true);
+  logged('cc-3', NOW + 2, ['m:8', 'm:9', 'm:1'], [], true);
+  // Codex only searched.
+  logged('codex:thread-1', NOW + 3, ['m:2'], ['m:2'], true);
+  expect(loggedUse(memory, NOW - DAY)).toEqual([
+    { ...before[0], searches: 2, found: 6, foundCited: 2 },
+    {
+      agent: 'codex',
+      recalls: 0,
+      shown: 0,
+      cited: 0,
+      applied: 0,
+      searches: 1,
+      found: 1,
+      foundCited: 1,
+    },
+  ]);
+  // A fixed end leaves out what came later.
+  expect(loggedUse(memory, NOW - DAY, NOW + 1)).toEqual([
+    { ...before[0], searches: 1, found: 3, foundCited: 2 },
   ]);
 });

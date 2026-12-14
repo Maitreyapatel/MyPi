@@ -194,6 +194,7 @@ async function replayEval(context: ResolvedContext, flags: Flags, memory: Memory
   const results = await replay(memory, cases, { hookBrief });
   const agents = summarize(results);
   const logged = loggedUse(memory, since);
+  const searched = logged.filter((l) => l.searches);
   let judged = null;
   if (flags.values.has('judge')) {
     const llm = await contextLlm(context.dirs.agent);
@@ -215,9 +216,17 @@ async function replayEval(context: ResolvedContext, flags: Flags, memory: Memory
         `  ${a.agent.padEnd(12)} ${String(a.prompts).padStart(4)} messages · notes on ${pct(a.withNotes)} · ${a.notesPerPrompt.toFixed(1)} notes and ${a.tokensPerPrompt.toFixed(0)} tokens each · ${pct(a.flaggedShare)} flagged`,
     ),
     'What the recall log says for the same days:',
-    ...logged.map(
+    ...logged
+      .filter((l) => l.recalls)
+      .map(
+        (l) =>
+          `  ${l.agent.padEnd(12)} shown ${l.shown} · cited ${l.cited} (${pct(l.shown ? l.cited / l.shown : 0)}) · applied ${l.applied} (${pct(l.shown ? l.applied / l.shown : 0)})`,
+      ),
+    // Searches are counted apart (0.27): "shown" stays what MyPi showed unasked.
+    ...(searched.length ? ['Searches the agents ran themselves, counted apart:'] : []),
+    ...searched.map(
       (l) =>
-        `  ${l.agent.padEnd(12)} shown ${l.shown} · cited ${l.cited} (${pct(l.shown ? l.cited / l.shown : 0)}) · applied ${l.applied} (${pct(l.shown ? l.applied / l.shown : 0)})`,
+        `  ${l.agent.padEnd(12)} searches ${l.searches} · found ${l.found} · cited ${l.foundCited} (${pct(l.found ? l.foundCited / l.found : 0)})`,
     ),
     ...(judged
       ? [
