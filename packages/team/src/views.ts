@@ -27,10 +27,11 @@ const name = (memory: Memory, id: string) =>
       ?.name ?? 'A teammate',
   );
 
-/** Everything the Team page shows: what needs you, projects with members, recent activity. */
-export async function teamView(sync: TeamSync, memory: Memory) {
-  const status = sync.status();
-  if (!sync.link) return { status, needs: null, projects: [] };
+/**
+ * What needs you in your teams, from what is here (no call to the server): teammates' notes held
+ * for an OK, conflicts, and comments and suggestions on your notes and runs.
+ */
+export function teamNeeds(sync: TeamSync, memory: Memory) {
   const me = sync.me;
   const skip = dismissed(memory);
   const held = (
@@ -96,6 +97,19 @@ export async function teamView(sync: TeamSync, memory: Memory) {
         ? byUid(memory, String(c.data.on).slice(5))
         : undefined,
     }));
+  return {
+    held,
+    conflicts,
+    suggestions: comments.filter((c) => c.suggestion),
+    comments: comments.filter((c) => !c.suggestion),
+  };
+}
+/** Everything the Team page shows: what needs you, projects with members, recent activity. */
+export async function teamView(sync: TeamSync, memory: Memory) {
+  const status = sync.status();
+  if (!sync.link) return { status, needs: null, projects: [] };
+  const me = sync.me;
+  const skip = dismissed(memory);
   // Repositories in your private workspace are yours alone: no members, invites or activity to ask
   // the server for. They are listed apart, from what is already here. Your own `me:` project and
   // the teams' handbooks are not repositories.
@@ -155,13 +169,7 @@ export async function teamView(sync: TeamSync, memory: Memory) {
   return {
     status,
     live,
-    needs: {
-      held,
-      conflicts,
-      suggestions: comments.filter((c) => c.suggestion),
-      comments: comments.filter((c) => !c.suggestion),
-      teamWide: teamWide(memory, all, handbooks, skip),
-    },
+    needs: { ...teamNeeds(sync, memory), teamWide: teamWide(memory, all, handbooks, skip) },
     projects,
     private: privateOnes,
     handbooks,
