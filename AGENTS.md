@@ -4,7 +4,8 @@ MyPi is a Pi extension, a command-line tool and a small local service: **Pi that
 work and runs experiments while you sleep.** Read [README.md](README.md),
 [CONTRIBUTING.md](CONTRIBUTING.md) and the [architecture](docs/dev/architecture.md) before you
 change code. [ADR 0007](docs/adr/0007-one-loop.md) says what MyPi is for, what stays fixed and what
-it will not build.
+it will not build. [ADR 0008](docs/adr/0008-one-shell.md) says how the local page and MyPi Cloud
+share one shell.
 
 ## Product rules
 
