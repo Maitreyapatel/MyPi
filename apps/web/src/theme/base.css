@@ -69,6 +69,8 @@ code {
   border-radius: 6px;
   color: var(--ink);
   background: var(--wash);
+  /* A long path or command wraps where it must, and never widens the page. */
+  overflow-wrap: break-word;
 }
 pre {
   margin: 0.6rem 0;

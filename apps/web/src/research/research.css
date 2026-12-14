@@ -245,6 +245,7 @@ button[aria-pressed='true'] {
   .board,
   .split,
   .with-drawer {
-    grid-template-columns: 1fr;
+    /* Not a bare 1fr: a wide block of code would widen the column instead of scrolling in it. */
+    grid-template-columns: minmax(0, 1fr);
   }
 }

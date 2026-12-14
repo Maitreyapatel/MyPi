@@ -38,12 +38,6 @@ const TODAY: Record<string, { error?: string; sideways?: number[] }> = {
   // TODO(0.27): no team in the scratch HOME, so the page says "That shared run is gone." The
   // service answers that request with a 400, which Chrome logs. Seed a team with a shared run.
   'team-run': { error: '/api/team/run' },
-  // TODO(0.27): on a phone the report's block of changed files (a `pre`) is wider than the page.
-  'run-report': { sideways: [390] },
-  // TODO(0.27): on a phone a long command or path in `code` does not wrap in these two guides.
-  // Four more guides are too wide there (research, assistant, other-agents, troubleshooting).
-  help: { sideways: [390] },
-  'help-anchor': { sideways: [390] },
 };
 const SPEC = `# Goal
 Lower the iteration count.
