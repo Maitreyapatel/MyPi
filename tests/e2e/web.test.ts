@@ -34,17 +34,22 @@ test('web UI: one-time ticket, cookie session, CSRF, host check, CSP, socket-onl
   expect(index.body).toContain('<div id="root">');
   expect(String(index.headers['content-security-policy'])).toContain("default-src 'self'");
   expect(String(index.headers['content-security-policy'])).not.toContain('unsafe-inline');
-  // The Blackboard look: the π icon, and fonts and textures as same-origin files (no data: fonts).
+  // The π icon and the two fonts are same-origin files (no data: fonts).
   const icon = await http(`${base}${/rel="icon" href="([^"]+)"/.exec(index.body)![1]}`);
   expect([icon.status, icon.headers['content-type']]).toEqual([200, 'image/svg+xml']);
   const css = await http(`${base}${/href="(\/assets\/[^"]+\.css)"/.exec(index.body)![1]}`);
   expect(css.body).not.toContain('data:font');
-  const font = await http(
-    `${base}${/url\((\/assets\/bricolage[^)]+\.woff2)\)/.exec(css.body)![1]}`,
-  );
-  expect([font.status, font.headers['content-type']]).toEqual([200, 'font/woff2']);
-  const dust = await http(`${base}${/url\((\/assets\/dust[^)]+\.png)\)/.exec(css.body)![1]}`);
-  expect([dust.status, dust.headers['content-type']]).toEqual([200, 'image/png']);
+  const fonts = [...css.body.matchAll(/url\((\/assets\/[^)]+\.woff2)\)/g)].map((m) => m[1]!);
+  expect(fonts.map((file) => file.replace(/-[\w-]{8}\.woff2$/, ''))).toEqual([
+    '/assets/bricolage-grotesque-latin-opsz',
+    '/assets/jetbrains-mono-latin-wght',
+  ]);
+  for (const file of fonts) {
+    const font = await http(`${base}${file}`);
+    expect([font.status, font.headers['content-type']]).toEqual([200, 'font/woff2']);
+  }
+  // No handwriting, serif or texture is left in the look.
+  expect(css.body).not.toMatch(/Kalam|Theorem|\.png/);
 
   expect((await http(`${base}/api/status`, { method: 'POST', body: {} })).status).toBe(401);
   expect(

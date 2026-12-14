@@ -1,4 +1,4 @@
-/* Research: the workspace, its tabs and New research. Surfaces are slates on the board. */
+/* Research: the workspace, its tabs and New research. */
 :is(.meters div, .focus, .question, .drawer, .idea, .new-research .steps > li, .rigor) {
   padding: 0.6rem 0.9rem;
   border: 1px solid var(--line);

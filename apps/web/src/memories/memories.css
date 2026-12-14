@@ -1,4 +1,4 @@
-/* Memories: a list of projects on the left, the chosen project on paper and slates. */
+/* Memories: a list of projects on the left, the chosen project beside it. */
 .memories {
   display: grid;
   grid-template-columns: 15rem minmax(0, 1fr);
@@ -55,7 +55,7 @@
 }
 .paper.summary {
   margin: 0 0 1rem;
-  padding-left: 3.6rem;
+  padding-left: 2.8rem;
 }
 .paper.summary li {
   margin: 0.3rem 0;

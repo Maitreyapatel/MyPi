@@ -11,25 +11,6 @@
   font-weight: 100 800;
   font-display: swap;
 }
-@font-face {
-  font-family: 'Kalam';
-  src: url('./fonts/kalam-latin-400.woff2') format('woff2');
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Theorem Serif';
-  src: url('./fonts/theorem-serif-italic.woff2') format('woff2');
-  font-weight: 400 600;
-  font-style: italic;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Theorem Serif';
-  src: url('./fonts/theorem-serif-bold.woff2') format('woff2');
-  font-weight: 700;
-  font-display: swap;
-}
 :root {
   color-scheme: dark;
   /* Surfaces: the page, a raised panel, a control or inset, and the well under code */
@@ -66,14 +47,6 @@
   /* The π mark: the same in every theme */
   --brand: #c9f25c;
   --brand-ink: #17200a;
-  /* Paper (reading) */
-  --card: #fbfaf5;
-  --card-ink: #1d2320;
-  --card-text: #2c3430;
-  --card-muted: #535c56;
-  --card-rule: #d94a4f;
-  --card-line: #e3e6e0;
-  --card-link: #1d5fa6;
   /* Chart series (validated for colour-blind readers on the dark surfaces) */
   --s-1: #77a32f;
   --s-2: #4493d0;
@@ -86,16 +59,10 @@
   /* Type */
   --font-sans:
     'Bricolage Grotesque', ui-sans-serif, system-ui, 'Segoe UI Symbol', 'DejaVu Sans', sans-serif;
-  --font-serif: 'Theorem Serif', 'Latin Modern Roman', Georgia, serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace;
-  --font-hand: 'Kalam', 'Segoe Print', cursive;
   /* Layout */
   --top-h: 64px;
   --rail-w: 400px;
   --radius: 10px;
-  --hand-radius: 14px 11px 15px 10px / 10px 14px 11px 15px;
   --shadow: 0 20px 50px -24px rgb(0 0 0 / 0.85);
-  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --dust: url('./textures/dust.png');
-  --grain: url('./textures/grain.png');
 }

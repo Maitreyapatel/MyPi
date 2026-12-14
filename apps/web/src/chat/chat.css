@@ -21,7 +21,7 @@
 .bubble.user {
   margin-left: 12%;
   padding: 0.5rem 0.8rem;
-  border-radius: var(--hand-radius);
+  border-radius: var(--radius);
   background: var(--surface-3);
   white-space: pre-wrap;
 }
@@ -59,7 +59,7 @@
   margin: 0.4rem 0;
   padding: 0.55rem 0.7rem;
   border: 1.5px solid var(--good-line);
-  border-radius: var(--hand-radius);
+  border-radius: var(--radius);
 }
 .proposal-row span {
   flex: 1;

@@ -6,7 +6,7 @@ import { host } from '../host.js';
 import { toggleRail, useStore } from '../store.js';
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-/** The π mark from the website. */
+/** The π mark. */
 export function Logo() {
   return (
     <svg viewBox="0 0 64 64" aria-hidden="true">
@@ -19,7 +19,7 @@ export function Logo() {
     </svg>
   );
 }
-/** The bar across the top, as on the website: pages, what is running, settings, Ask MyPi. */
+/** The bar across the top: pages, what is running, settings, Ask MyPi. */
 export function TopBar({ route, status }: { route: PageTarget; status: MemoryStatus | null }) {
   const connected = useStore((s) => s.connected);
   const questions = useStore((s) => s.inbox.length);
