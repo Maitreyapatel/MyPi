@@ -70,6 +70,9 @@ change code.
   routes and fields; remove one only two minor versions after nothing calls it.
 - **One command registry:** `apps/mypi/src/commands/registry.ts`. Help, typo suggestions and
   `docs/user/commands.md` come from it. Run `pnpm docs:commands` after you change it.
+- **One tokens file for colours:** `apps/web/src/theme/tokens.css`. Each colour is named for its
+  job and holds a light and a dark value. `pnpm check:colours` fails on a colour typed anywhere
+  else, and on a `var(--x)` that file does not define.
 - **Plain language in the code too:** `pnpm check:style` checks string length and a list of banned
   words (bounded, custody, fenced, receipt, inert, authoritative, admission, "does not imply",
   "not proof", "no … claim").
@@ -79,7 +82,7 @@ change code.
 ```sh
 pnpm install
 pnpm repo:setup      # once per clone: git hooks
-pnpm check           # build, types, lint, format, tests, docs links, style
+pnpm check           # build, types, lint, format, tests, docs links, style, colours
 pnpm format          # fix formatting
 pnpm docs:commands   # regenerate docs/user/commands.md
 ```
