@@ -1,7 +1,18 @@
 import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { citedRefs, localProjectId, readJsonl, redact, truncate, type Agent } from '@mypi/shared';
+import {
+  citedRefs,
+  editedPath,
+  localProjectId,
+  noteCommands,
+  pathWords,
+  ranCommand,
+  readJsonl,
+  redact,
+  truncate,
+  type Agent,
+} from '@mypi/shared';
 import { transaction, type Db, type Row } from './db.js';
 import { addEpisode, parseCompactionSummary } from './episodes.js';
 import { cachedProjectIdentity, normalizeRemote, upsertProject } from './projects.js';
@@ -53,19 +64,69 @@ export function recordCitations(db: Db, session: string, cited: string[]): numbe
       now,
       id,
     );
-  const last = db
-    .prepare('SELECT id, cited FROM recalls WHERE session = ? ORDER BY id DESC LIMIT 1')
-    .get(session) as Row | undefined;
-  if (last) {
-    const merged = [
-      ...new Set([...(JSON.parse(String(last.cited)) as string[]), ...ids.map((id) => `m:${id}`)]),
-    ];
-    db.prepare('UPDATE recalls SET cited = ? WHERE id = ?').run(
-      JSON.stringify(merged),
-      last.id as number,
-    );
+  // Credit the recall that showed the note (0.24), not just the session's latest one. A note the
+  // agent found by searching still counts as used, but belongs to no recall.
+  for (const id of ids) {
+    const row = servedBy(db, session, id);
+    if (row) addRef(db, row, 'cited', `m:${id}`);
   }
   return ids.length;
+}
+/** The latest recall in this session that showed the note. */
+const servedBy = (db: Db, session: string, id: number) =>
+  db
+    .prepare(
+      `SELECT id, cited, applied, at FROM recalls WHERE session = ?
+       AND EXISTS (SELECT 1 FROM json_each(refs) WHERE value = ?) ORDER BY id DESC LIMIT 1`,
+    )
+    .get(session, `m:${id}`) as Row | undefined;
+function addRef(db: Db, row: Row, column: 'cited' | 'applied', ref: string) {
+  const list = JSON.parse(String(row[column] ?? '[]')) as string[];
+  if (list.includes(ref)) return;
+  db.prepare(`UPDATE recalls SET ${column} = ? WHERE id = ?`).run(
+    JSON.stringify([...list, ref]),
+    row.id as number,
+  );
+}
+/**
+ * Notes the agent acted on (0.24): a later shell command runs a command the note names, or an edit
+ * touches a file it names. Agents other than Pi rarely cite, so this is how recall learns what
+ * helped them. Each note counts once per session.
+ */
+export function recordApplied(db: Db, session: string, tools: { at: number; text: string }[]) {
+  const recalls = db
+    .prepare('SELECT id, at, refs, applied FROM recalls WHERE session = ? ORDER BY id')
+    .all(session) as Row[];
+  if (!recalls.length || !tools.length) return 0;
+  const done = new Set(recalls.flatMap((r) => JSON.parse(String(r.applied ?? '[]')) as string[]));
+  const firstShown = new Map<number, number>();
+  for (const r of recalls)
+    for (const ref of JSON.parse(String(r.refs)) as string[])
+      if (ref.startsWith('m:') && !firstShown.has(Number(ref.slice(2))))
+        firstShown.set(Number(ref.slice(2)), Number(r.at));
+  let applied = 0;
+  for (const [id, shownAt] of firstShown) {
+    if (done.has(`m:${id}`)) continue;
+    const item = db.prepare('SELECT text, type FROM items WHERE id = ?').get(id) as Row | undefined;
+    if (!item) continue;
+    const commands = noteCommands(String(item.text), String(item.type));
+    const paths = pathWords(String(item.text));
+    if (!commands.length && !paths.length) continue;
+    const hit = tools.find((t) => {
+      if (t.at < shownAt) return false;
+      if (t.text.startsWith('$ ')) return ranCommand(t.text.slice(2), commands);
+      const edit = /^\(edit (.+)\)$/.exec(t.text)?.[1];
+      return !!edit && editedPath(edit, paths);
+    });
+    if (!hit) continue;
+    const row = servedBy(db, session, id);
+    if (row) addRef(db, row, 'applied', `m:${id}`);
+    db.prepare(
+      'UPDATE items SET use_count = use_count + 1, last_used = max(coalesce(last_used, 0), ?) WHERE id = ?',
+    ).run(hit.at, id);
+    applied++;
+  }
+  return applied;
 }
 /**
  * Index session files incrementally: what people and agents said goes into the archive, compaction
@@ -109,6 +170,7 @@ function indexLines(
   let paused = Boolean(known?.paused) || Boolean(known?.forgotten);
   let lastActivity = Number(known?.last_activity ?? 0);
   const cited: string[] = [];
+  const tools: { at: number; text: string }[] = [];
   const ensure = (cwd?: string, remote?: string, at = Date.now(), skip = false) => {
     if (!session || (exists && (project || !(cwd || remote)))) return;
     project = project ?? projectFor(db, cwd, remote);
@@ -144,6 +206,7 @@ function indexLines(
           result.episodes++;
         continue;
       }
+      if (!paused && entry.kind === 'tool') tools.push({ at: entry.at, text: entry.text });
       if (paused || (entry.kind !== 'user' && entry.kind !== 'assistant')) continue;
       // Pi reports citations itself when a reply ends; other agents' are read from their transcript.
       if (entry.kind === 'assistant' && source.agent !== 'pi') cited.push(...citedRefs(entry.text));
@@ -162,6 +225,7 @@ function indexLines(
     session,
   );
   if (cited.length) recordCitations(db, session, cited);
+  if (tools.length) recordApplied(db, session, tools);
   if (!result.sessions.includes(session)) result.sessions.push(session);
 }
 export interface Delta {
@@ -214,6 +278,8 @@ export async function sessionWindow(
   db: Db,
   sessionId: string,
   maxChars = 80_000,
+  /** Read from here instead of where learning stopped (`memory eval --learning`). */
+  start?: number,
 ): Promise<Delta | undefined> {
   const row = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) as Row | undefined;
   if (!row || row.paused || row.forgotten) return undefined;
@@ -225,7 +291,7 @@ export async function sessionWindow(
     markExtracted(db, sessionId, null, indexed);
     return undefined;
   }
-  const from = await extractedOffset(db, row, source);
+  const from = start ?? (await extractedOffset(db, row, source));
   if (from >= indexed) return undefined;
   const read = await readJsonl(String(row.file), from, Math.min(PASS_BYTES, indexed - from));
   const lines: string[] = [];

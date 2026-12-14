@@ -1,11 +1,42 @@
 # Changelog
 
-## Unreleased
+## 0.26.0
 
+- **Recall brings fewer, better notes.** On real messages, 48% of the notes it shows now help, up
+  from 38%, and nearly every helpful note still comes.
+  - The brief waits for your first message, in Claude Code and Codex too. Notes about you come
+    unasked only when pinned; the others come when they match what you asked.
+  - Notes about files that are gone are flagged. They are recalled lower, never come unasked, and
+    show in Needs review with the missing files.
+  - Learning keeps fewer, more lasting notes. No progress, versions or branch names; at most 3 new
+    notes per part of a session and 8 per session.
+  - MyPi sees which notes helped in every agent: running a note's command or editing a file it
+    names counts, not only citing it. History shows it.
+- **A folder that moves keeps its notes,** for example after a disk is mounted somewhere else.
+- **Two projects that both sync can be merged.** The server merges them and your other computers
+  follow, on servers that offer it (MyPi Cloud from 0.26). Memories asks first.
+- **Hand work to a teammate.** `mypi team handoff [--to NAME]` sends a previewed copy of your
+  latest session (goal, what was done, next step). It comes with their first message in that
+  project and shows on the Team page. Summaries themselves stay private
+  ([ADR 0006](docs/adr/0006-handoffs.md)).
+- **Teammates can steer your research run when you let them.** Their suggestions marked as a
+  direction reach the run's agents, and they are told when one was used. Off by default.
+- **`mypi memory eval --replay` replays your recent messages through recall.** `--judge` asks
+  your model which notes helped, and `--learning` shows what learning would add.
 - **A run missing a build output says how to build it.** A file under `dist/`, `build/` or
   `target/` now gets the repository's own build command to add under # Setup, not "commit it".
-- Fixed: a `path:` folder reached through a link, such as `.tooling/node/bin`, is found inside the
-  sandbox. Before, commands quietly ran an older program from elsewhere on PATH.
+- Fixed: Merge on Memories no longer fails for two projects that both sync; on an older server
+  it says why it's off.
+  - A `path:` folder reached through a link, such as `.tooling/node/bin`, is found inside the
+    sandbox. Before, commands quietly ran an older program from elsewhere on PATH.
+  - A teammate no longer gets the same "MyPi suggests a change" comment every day.
+- Protocol: features `merge` and `handoff`, and kind `handoff`; no new API number.
+  - `merge`: `POST /v1/projects/:id/merge`, `me?merged=1`, `mergedInto`. A push to a merged
+    project is refused as `moved`.
+- Migration 18 (additive): `recalls.applied` and an index on recalls by session.
+- MyPi's own Node is 24.24.0.
+- This release holds the work planned as 0.24, 0.25 and 0.26. Those two earlier numbers were
+  never released.
 
 ## 0.23.0
 

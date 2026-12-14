@@ -21,6 +21,8 @@ import {
   retrieveItems,
   retrievalParams,
   handbookFor,
+  handoffFor,
+  handoffLine,
 } from './search.js';
 import { queryTerms } from './terms.js';
 
@@ -90,14 +92,21 @@ export async function recall(
   const fresh = (e: Episode) => now - (e.ended ?? e.started ?? 0) <= windowMs;
   // "Next:" only for the project's latest session, and only while it is recent.
   const showNext = (e: Episode) => e.id === latest?.id && fresh(e);
+  // The most used facts and lessons say little about a new task: only pinned notes and a few
+  // standing preferences and conventions come unasked; the rest must match the message.
+  const relevant = settings.relevantBrief !== false && !request.fullBrief;
   if (request.first) {
+    // Notes about you too (0.24): with a message to match, only pinned ones come unasked; the
+    // others come when they match it, like any note. A brief without a message keeps them all.
     const profile = items
       .list({ kind: 'profile', limit: 50, recall: true })
-      .filter((item) => !used.has(item.id));
+      .filter((item) => !used.has(item.id))
+      .filter((item) => !relevant || terms.length < 3 || item.status === 'pinned');
     for (const item of fitTokens(profile, line, 250)) add(item, { via: 'about you' });
+    // Notes flagged for a look never come unasked (0.24); they can still match a message.
     const project = items
       .list({ project: identity.id, kind: 'project', limit: 200, recall: true })
-      .filter((item) => !used.has(item.id))
+      .filter((item) => !used.has(item.id) && !item.review)
       .sort(
         (a, b) =>
           Number(b.status === 'pinned') - Number(a.status === 'pinned') ||
@@ -105,9 +114,6 @@ export async function recall(
           (b.votes ?? 0) - (a.votes ?? 0) ||
           b.updated - a.updated,
       );
-    // The most used facts and lessons say little about a new task: only pinned notes and a few
-    // standing preferences and conventions come unasked; the rest must match the message.
-    const relevant = settings.relevantBrief !== false && !request.fullBrief;
     const brief = !relevant
       ? project.slice(0, 5)
       : [
@@ -123,7 +129,7 @@ export async function recall(
     if (handbook) {
       const team = items
         .list({ project: handbook, kind: 'project', limit: 100, recall: true })
-        .filter((item) => !used.has(item.id))
+        .filter((item) => !used.has(item.id) && !item.review)
         .sort(
           (a, b) =>
             Number(b.status === 'pinned') - Number(a.status === 'pinned') ||
@@ -158,6 +164,16 @@ export async function recall(
         text: episodeLine(last, now, !relevant || showNext(last)),
       });
     }
+  }
+  // Work a teammate handed you here (0.26), with the first message, until you dismiss it.
+  const handed = request.first ? handoffFor(db, identity.id, now) : undefined;
+  if (handed) {
+    why.push({ ref: `h:${handed.uid}`, via: 'handoff', ageDays: age(handed.created) });
+    lines.push({
+      ref: `h:${handed.uid}`,
+      label: `hand-off · ${handed.fromName}`,
+      text: handoffLine(handed, now),
+    });
   }
   const query = `${request.prompt.slice(0, 1000)}\n${(request.recent ?? '').slice(0, 300)}`;
   // An empty message (a session start) has nothing to match: similarity alone would guess.

@@ -1,7 +1,8 @@
 import { getMeta, setMeta, type Memory } from '@mypi/memory';
 import { UserError, type DaemonEvent, type MemoryItem, type TeamProjectInfo } from '@mypi/shared';
 import { TeamError } from './api.js';
-import { cloudRoutes, moveToTeam, upgradeNotice } from './cloud.js';
+import { cloudRoutes, mergeIntoProject, moveToTeam, upgradeNotice } from './cloud.js';
+import { dismissHandoff, draftHandoff, handoffs, sendHandoff } from './handoff.js';
 import { progressRoute } from './progress.js';
 import { shareCheck } from './guard.js';
 import { TeamSync } from './sync.js';
@@ -166,6 +167,26 @@ export async function teamPlugin(host: TeamHost) {
       groups,
     };
   });
+  /**
+   * Merge two projects that both sync (0.25; the Memories page): the server merges them, then every
+   * computer of yours does. Not undoable, so the page asks first.
+   */
+  routes.set('/team/merge', async (b) => {
+    const team = (local: unknown) =>
+      memory.db.prepare('SELECT id FROM team_projects WHERE project = ?').get(String(local)) as
+        | { id: string }
+        | undefined;
+    const from = team(b.from);
+    const into = team(b.into);
+    if (!from || !into) throw new UserError('Both projects must sync to merge them this way.');
+    await mergeIntoProject(sync, from.id, into.id).catch((error: unknown) => {
+      throw error instanceof TeamError && [404, 409].includes(error.status)
+        ? new UserError(error.message)
+        : error;
+    });
+    host.emit('memory.changed', { op: 'project' });
+    return { text: 'Merged them, here and on your server.' };
+  });
   /** Make this repository a team project (or join it if you are a member) and share earlier notes. */
   routes.set('/team/share', async (b) => {
     const { identity, notes, groups } = preview(cwd(b));
@@ -261,6 +282,25 @@ export async function teamPlugin(host: TeamHost) {
       );
     return { workspace, project: book.project };
   };
+  // Hand-offs (0.26, ADR 0006): a previewed copy of a session summary for teammates.
+  const draftFor = (b: Record<string, unknown>) =>
+    draftHandoff(sync, memory.project(cwd(b)).id, {
+      ...(typeof b.session === 'string' && b.session ? { session: b.session } : {}),
+      ...(typeof b.to === 'string' && b.to ? { to: b.to } : {}),
+    });
+  routes.set('/team/handoff/preview', async (b) => draftFor(b));
+  routes.set('/team/handoff', async (b) => {
+    const draft = draftFor(b);
+    const uid = await sendHandoff(sync, draft);
+    host.emit('team.changed', {});
+    return { uid, draft };
+  });
+  routes.set('/team/handoffs', () => handoffs(sync));
+  routes.set('/team/handoff/dismiss', (b) => {
+    dismissHandoff(sync, String(b.uid ?? ''));
+    host.emit('team.changed', {});
+    return { ok: true };
+  });
   routes.set('/team/handbook', (b) => {
     const { workspace, project } = handbookOf(b);
     return {

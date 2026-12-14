@@ -143,7 +143,9 @@ export function NoteRow({
           <span className="badge warn">
             {item.review.reason === 'conflict'
               ? `may conflict with #${item.review.with}`
-              : 'unused for two months'}
+              : item.review.reason === 'missing'
+                ? `names files that are gone: ${(item.review.paths ?? []).join(', ')}`
+                : 'unused for two months'}
           </span>
         )}
         <a className="id" href={href({ page: 'note', id: item.id })}>

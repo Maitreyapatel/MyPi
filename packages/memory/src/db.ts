@@ -272,6 +272,14 @@ const TEAM_TOPICS = [
  * for that run; null means the research-model setting, as before.
  */
 const ANY_AGENT = [`ALTER TABLE tasks ADD COLUMN model TEXT`];
+/**
+ * 0.24: which recalled notes an agent acted on (ran the command a note names, edited a file it
+ * names), for agents that rarely cite; and recalls by session, which citations and hooks look up.
+ */
+const RECALL_USE = [
+  `ALTER TABLE recalls ADD COLUMN applied TEXT NOT NULL DEFAULT '[]'`,
+  `CREATE INDEX recalls_session ON recalls(session, id)`,
+];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -290,6 +298,7 @@ const MIGRATIONS: string[][] = [
   SYNC_EVERYWHERE,
   TEAM_TOPICS,
   ANY_AGENT,
+  RECALL_USE,
 ];
 
 /** The schema this code reads and writes: one step per entry of MIGRATIONS. */

@@ -70,6 +70,13 @@ const TABLE = `
     --build                     Create the test set first
     --full                      Also run each prompt through the whole recall (brief, notes, sessions)
     --calls N                   At most N model calls
+    --replay                    Replay recent messages through recall as of when they were typed
+    --days N                    With --replay: how many days back (default 14)
+    --judge                     With --replay: ask your model which notes helped (verdicts are saved)
+    --max N                     With --judge: at most N messages (default 100)
+    --hook-brief start|prompt   With --replay: when Claude Code and Codex get the brief
+    --learning                  Learn again from recent sessions and show what would be added (saves nothing)
+    --sessions N                With --learning: how many recent sessions (default 10)
   memory install-search         Download the local search model (about 90 MB; better matching)
 - memory settings               The same as settings
 # Research
@@ -160,6 +167,11 @@ const TABLE = `
   team members                  Who is in this repository's team project
   team handbook                 Your team's handbook: notes recalled in every project the team shares
     --team NAME                 Another of your teams
+  team handoff                  Hand your latest session here to teammates: goal, what was done, next step
+    --to NAME                   One teammate (default: everyone in the project)
+    --session ID                Another session than the latest
+    --yes                       Do not ask
+  team handoffs                 Work teammates handed to you in the last 30 days
   team runs                     Research results your teammates shared
   team experts "WORDS"          Who on the team knows about something (from their notes and runs)
   team remove EMAIL             Remove someone from this repository's team project (owners)

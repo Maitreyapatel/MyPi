@@ -290,11 +290,19 @@ describe('a Claude Code session in a terminal', () => {
       () => liveOf(copy.session),
       (s) => s?.state === 'idle',
     );
-    const args = readFileSync(log, 'utf8')
-      .trim()
-      .split('\n')
-      .map((l) => JSON.parse(l) as { args: string[] })
-      .at(-1)!.args;
+    // The session can read idle before the program has started and written its line, and other
+    // programs write to this log too. Wait for the copy's own start.
+    const started = await until(
+      async () =>
+        readFileSync(log, 'utf8')
+          .trim()
+          .split('\n')
+          .map((l) => JSON.parse(l) as { args?: string[] })
+          .filter((entry) => entry.args?.includes('--fork-session'))
+          .at(-1) ?? null,
+      (entry) => entry !== null,
+    );
+    const args = started!.args;
     expect(args).toEqual(
       expect.arrayContaining(['--resume', own, '--fork-session', '--session-id']),
     );

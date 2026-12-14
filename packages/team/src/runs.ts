@@ -2,8 +2,10 @@ import type { Row } from '@mypi/memory';
 import {
   findSecret,
   forTeam,
+  getMeta,
   LIMITS,
   redact,
+  setMeta,
   UserError,
   type DaemonEvent,
   type ResearchSnapshot,
@@ -28,6 +30,11 @@ const ENDED = new Set(['done', 'stopped', 'failed']);
 const RESULT_EVENTS = new Set(['research.done', 'research.failed', 'research.state']);
 const round = (v: number | null) => (v == null ? null : Number(v.toPrecision(6)));
 const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []);
+/** Your runs whose teammates may steer them (0.26), and the comments each used as directions. */
+const STEER = 'team.steer';
+const USED = 'team.steer.used';
+/** Your comments a teammate's run used as a direction, already told about. */
+const TOLD = 'team.steer.told';
 
 /** Research in team projects: live cards while a run works, a summary when it ends, comments. */
 export function teamResearch(host: TeamHost, sync: TeamSync) {
@@ -79,9 +86,14 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     }));
 
   /** A run's card: what a teammate sees while it works (and the base of its result). */
+  const steering = (task: string) => (getMeta<string[]>(memory.db, STEER) ?? []).includes(task);
+  const usedBy = (task: string) => getMeta<Record<string, string[]>>(memory.db, USED)?.[task] ?? [];
   const cardOf = (snap: ResearchSnapshot) => {
     const task = snap.task;
     return {
+      // Teammates may turn a comment into a direction (0.26); the comments used so far.
+      steer: steering(task.id),
+      used: usedBy(task.id),
       name: task.name,
       goal: scrub(task.goal, 300),
       state: task.state,
@@ -107,7 +119,7 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     const report = await call<{ text: string | null }>('/research/report', { task: task.id }).catch(
       () => null,
     );
-    const { focus: _focus, recent: _recent, ...summary } = cardOf(snap);
+    const { focus: _focus, recent: _recent, steer: _steer, used: _used, ...summary } = cardOf(snap);
     const result = {
       ...summary,
       verdict: task.confirmation?.verdict ?? null,
@@ -195,6 +207,62 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     await publish(snap, String(team.id));
   });
 
+  /** Send one run's live card now (after its steering changed). */
+  const sendCard = async (task: string) => {
+    const snap = await call<ResearchSnapshot>('/research/snapshot', { task }).catch(() => null);
+    const team = snap?.task.project ? sync.teamOf(snap.task.project) : null;
+    if (!snap || !team || !ACTIVE.has(snap.task.state) || !sharing() || !sync.api) return;
+    const uid = `${sync.me}:${task}`;
+    const shown = cardOf(snap);
+    sent.set(uid, Date.now());
+    cards.set(uid, { project: String(team.id), card: shown, at: Date.now() });
+    await sync.api.request('PUT', 'live', { project: team.id, uid, card: shown }).catch(() => {});
+  };
+  /** Let teammates steer one of your runs, or stop it (0.26). Off unless you turn it on. */
+  routes.set('/team/steer', async (b) => {
+    const task = String(b.task ?? '');
+    const on = b.on === true;
+    const list = (getMeta<string[]>(memory.db, STEER) ?? []).filter((t) => t !== task);
+    setMeta(memory.db, STEER, on ? [...list, task] : list);
+    await sendCard(task);
+    host.emit('team.changed', {});
+    return { steer: on };
+  });
+  host.on(async (event: DaemonEvent) => {
+    // A teammate suggested a direction for one of your runs, and you let them steer it.
+    if (event.type === 'team.comment' && event.direction === true) {
+      const on = String(event.on ?? '');
+      if (!on.startsWith(`run:${sync.me}:`)) return;
+      const task = on.slice(`run:${sync.me}:`.length);
+      if (!steering(task) || usedBy(task).includes(String(event.uid))) return;
+      const snap = await call<ResearchSnapshot>('/research/snapshot', { task }).catch(() => null);
+      if (!snap || !ACTIVE.has(snap.task.state)) return;
+      const by = memory.db
+        .prepare('SELECT name FROM team_users WHERE id = ?')
+        .get(String(event.author)) as Row | undefined;
+      await call('/research/note', {
+        task,
+        text: `From ${String(by?.name ?? 'a teammate')} (a teammate's suggestion): ${String(event.text ?? '')}`,
+      });
+      const used = getMeta<Record<string, string[]>>(memory.db, USED) ?? {};
+      setMeta(memory.db, USED, { ...used, [task]: [...(used[task] ?? []), String(event.uid)] });
+      await sendCard(task);
+      return;
+    }
+    // A teammate's run used your suggestion: say so once.
+    if (event.type === 'team.live' && event.card && typeof event.card === 'object') {
+      const card = event.card as { name?: string; used?: unknown };
+      const told = new Set(getMeta<string[]>(memory.db, TOLD) ?? []);
+      const mine = (Array.isArray(card.used) ? card.used : [])
+        .map(String)
+        .filter((uid) => !told.has(uid) && sync.record('comment', uid)?.author === sync.me);
+      if (!mine.length) return;
+      setMeta(memory.db, TOLD, [...told, ...mine].slice(-500));
+      const message = `Your suggestion is now a direction for the research run ${String(card.name ?? '')}.`;
+      host.emit('notify', { message });
+      host.emit('team.comment', { message });
+    }
+  });
   routes.set('/team/runs', () => runs());
   routes.set('/team/run', (b) => {
     const run = runs().find((r) => r.uid === b.uid);
@@ -211,7 +279,9 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       (kind === 'run' && sync.projects().some((p) => p.id === b.team) ? b.team : null);
     if (!team || !text) throw new UserError('Write a comment on a shared note or run.');
     if (findSecret(text)) throw new UserError('That comment seems to contain a secret.');
-    return { uid: sync.comment(String(team), on, text.slice(0, LIMITS.comment)) };
+    // On a running research run: a suggestion its owner may let reach the run's agents (0.26).
+    const extra = kind === 'run' && b.direction === true ? { direction: true } : {};
+    return { uid: sync.comment(String(team), on, text.slice(0, LIMITS.comment), extra) };
   });
   /** The run's owner turns a teammate's comment into a note for the run's agents. */
   routes.set('/team/direction', async (b) => {

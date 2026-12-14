@@ -60,8 +60,9 @@ function Notes({ query }: { query: string | null }) {
       )}
       {review && (
         <p className="muted small">
-          Once a day MyPi flags notes that may conflict with a newer, similar note, and facts or
-          decisions nobody used for two months. Nothing changes until you choose.
+          Once a day MyPi flags notes that may conflict with a newer note, facts or decisions nobody
+          used for two months, and notes naming files that are gone. Until you choose, they are
+          recalled lower.
         </p>
       )}
       {items ? <NoteList items={items} reload={load} /> : <p className="muted">Loading…</p>}
@@ -88,30 +89,70 @@ function NotePage({ id, map }: { id: number; map: MemoryMap }) {
 }
 function Suggestions({ map }: { map: MemoryMap }) {
   const name = (scope: string) => map.projects.find((p) => p.scope === scope)?.name ?? scope;
+  // Merging two projects that sync can't be undone (0.25): the first click asks.
+  const [asking, setAsking] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const mergeSynced = (from: string, into: string) =>
+    api<{ text: string }>('team/merge', { from, into }).then(
+      () => setAsking(null),
+      (e: Error) => setProblem(e.message),
+    );
   return (
     <>
-      {map.suggestions.map((s) => (
-        <div key={`${s.from}|${s.into}`} className="notice warn row spread">
-          <span>
-            <strong>{name(s.from)}</strong> and <strong>{name(s.into)}</strong> look like one
-            project: {s.why.toLowerCase()}
-          </span>
-          <span className="row">
-            <button
-              className="primary small"
-              onClick={() => void changeProject({ action: 'merge', ...s })}
-            >
-              Merge into {name(s.into)}
-            </button>
-            <button
-              className="small"
-              onClick={() => void changeProject({ action: 'separate', ...s })}
-            >
-              Keep separate
-            </button>
-          </span>
-        </div>
-      ))}
+      {map.suggestions.map((s) => {
+        const key = `${s.from}|${s.into}`;
+        return (
+          <div key={key} className="notice warn row spread">
+            <span>
+              <strong>{name(s.from)}</strong> and <strong>{name(s.into)}</strong> look like one
+              project: {s.why.toLowerCase()}
+              {s.blocked ? ` ${s.blocked}` : ''}
+              {asking === key
+                ? ' Both sync, so they merge on your server too. That can’t be undone.'
+                : ''}
+              {asking === key && problem ? ` ${problem}` : ''}
+            </span>
+            <span className="row">
+              {asking === key ? (
+                <>
+                  <button
+                    className="primary small"
+                    onClick={() => void mergeSynced(s.from, s.into)}
+                  >
+                    Merge them
+                  </button>
+                  <button className="small" onClick={() => setAsking(null)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    className="primary small"
+                    disabled={!!s.blocked}
+                    title={s.blocked}
+                    onClick={() =>
+                      s.synced
+                        ? (setProblem(null), setAsking(key))
+                        : void changeProject({ action: 'merge', from: s.from, into: s.into })
+                    }
+                  >
+                    Merge into {name(s.into)}
+                  </button>
+                  <button
+                    className="small"
+                    onClick={() =>
+                      void changeProject({ action: 'separate', from: s.from, into: s.into })
+                    }
+                  >
+                    Keep separate
+                  </button>
+                </>
+              )}
+            </span>
+          </div>
+        );
+      })}
     </>
   );
 }

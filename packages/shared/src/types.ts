@@ -44,9 +44,12 @@ export interface MemoryItem {
   review?: ReviewFlag | null;
 }
 export interface ReviewFlag {
-  reason: 'conflict' | 'stale';
+  /** conflict: a newer similar note; stale: long unused; missing: files it names are gone (0.24). */
+  reason: 'conflict' | 'stale' | 'missing';
   /** The newer, similar note it may conflict with. */
   with?: number;
+  /** The repository paths the note names that no longer exist. */
+  paths?: string[];
   at: number;
 }
 /** local: not in a team project; pending: waiting for the publish delay; blocked: has a secret. */
@@ -92,6 +95,10 @@ export interface ProjectSuggestion {
   from: string;
   into: string;
   why: string;
+  /** Why they can't be merged here yet (0.24): both sync with a server. */
+  blocked?: string;
+  /** Both sync, and the server merges them too (0.25): it can't be undone. */
+  synced?: boolean;
 }
 export interface ProjectHub extends ScopeView {
   groups: { topic: TopicView | null; notes: MemoryItem[] }[];
@@ -159,7 +166,9 @@ export interface RecallWhy {
     | 'handbook'
     | 'match'
     | 'last session'
-    | 'earlier session';
+    | 'earlier session'
+    /** Work a teammate handed you in this project (0.26). */
+    | 'handoff';
   /** Words of the message found in it, of how many. */
   matched?: number;
   terms?: number;

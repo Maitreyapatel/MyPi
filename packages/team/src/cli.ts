@@ -347,6 +347,58 @@ export async function teamCli(sub: string, cli: Cli) {
         'Invite people from the dashboard, under the team.',
       ]);
     }
+    case 'handoff': {
+      // 0.26 (ADR 0006): one previewed copy of this folder's latest session, for teammates.
+      const args = {
+        cwd: process.cwd(),
+        ...(cli.flag('to') ? { to: cli.flag('to') } : {}),
+        ...(cli.flag('session') ? { session: cli.flag('session') } : {}),
+      };
+      const draft = await cli.call<{
+        projectName: string;
+        goal: string | null;
+        done: string;
+        nextStep: string | null;
+        openThreads: string[];
+        toName: string | null;
+        warnings: string[];
+      }>('/team/handoff/preview', args);
+      cli.out(`Hand-off to ${draft.toName ?? 'everyone'} in ${draft.projectName}:`);
+      if (draft.goal) cli.out(`  Goal: ${draft.goal}`);
+      cli.out(`  Done: ${draft.done}`);
+      if (draft.nextStep) cli.out(`  Next: ${draft.nextStep}`);
+      for (const t of draft.openThreads) cli.out(`  Open: ${t}`);
+      for (const w of draft.warnings) cli.out(w);
+      if (!(await cli.confirm('Send it?', flags.values.has('yes'))))
+        return cli.out('Nothing sent. Run it again with --yes to send without asking.');
+      await cli.call('/team/handoff', args);
+      return cli.out(
+        `Sent. ${draft.toName ?? 'Your teammates'} will see it with their next message in ${draft.projectName}.`,
+      );
+    }
+    case 'handoffs': {
+      const list = await cli.call<
+        {
+          uid: string;
+          projectName: string;
+          fromName: string;
+          goal: string | null;
+          done: string;
+          nextStep: string | null;
+          created: number;
+          toYou: boolean;
+          dismissed: boolean;
+        }[]
+      >('/team/handoffs', {});
+      return cli.emit(flags, list, () =>
+        list.length
+          ? list.map(
+              (h) =>
+                `  ${h.fromName} → ${h.toYou ? 'you' : 'the team'} · ${h.projectName}${h.dismissed ? ' (dismissed)' : ''}: ${h.nextStep ?? h.goal ?? h.done.slice(0, 80)}`,
+            )
+          : 'No hand-offs from teammates in the last 30 days.',
+      );
+    }
     case 'handbook': {
       const team =
         typeof flags.values.get('team') === 'string' ? flags.values.get('team') : undefined;

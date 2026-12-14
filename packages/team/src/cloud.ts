@@ -419,57 +419,86 @@ export async function cloudCli(sub: string, cli: Cli) {
  * when nothing changed since: another computer's note gets the same check before it goes.
  */
 export async function moveToTeam(sync: TeamSync, project: string, team: string) {
-  const row = sync.db.prepare('SELECT * FROM team_projects WHERE id = ?').get(project) as
-    | Record<string, unknown>
-    | undefined;
   for (let attempt = 0; ; attempt++) {
     await sync.pull().catch(() => {});
-    if (row && sync.features.has('me')) {
-      const notes = sync.items
-        .list({ project: String(row.project), kind: 'project', limit: 10_000 })
-        .filter((n) => !n.author && n.privateTo !== 'me');
-      for (const note of notes) {
-        const decision = shareCheck(
-          { ...note, share: note.share === 'private' ? 'private' : 'pending' },
-          'team',
-          sync.names(),
-        );
-        if (!decision.keep) continue;
-        sync.db.prepare("UPDATE items SET private_to = 'me' WHERE id = ?").run(note.id);
-        await sync
-          .send({
-            kind: 'note',
-            uid: String(note.uid),
-            project,
-            deleted: true,
-            patch: { kept: true },
-          })
-          .catch(() => {});
-      }
-    }
-    const seen = Number(
-      (
-        sync.db
-          .prepare(
-            `SELECT max(coalesce((SELECT cursor FROM team_projects WHERE id = ?), 0),
-               coalesce((SELECT max(seq) FROM team_records WHERE team = ?), 0)) AS n`,
-          )
-          .get(project, project) as { n: number }
-      ).n,
-    );
+    await keepPersonalFirst(sync, project);
     try {
       const info = await sync.api!.post<TeamProjectInfo>(`projects/${project}/move`, {
         team,
-        ...(sync.features.has('keys') ? { seen } : {}),
+        ...(sync.features.has('keys') ? { seen: seenOf(sync, project) } : {}),
       });
       sync.addProject(info);
       await sync.sync().catch(() => {});
       return info;
     } catch (error) {
-      const again =
-        attempt < 3 && error instanceof Error && /changed on another computer/.test(error.message);
-      if (!again) throw error;
+      if (!retry(error, attempt)) throw error;
     }
   }
 }
+/**
+ * Merge a project of your private workspace into another of your projects (0.25), for example
+ * two copies of one folder after it moved. The server moves every note; this computer and your
+ * others then merge their copies. Into a team's project, notes that look personal leave first.
+ */
+export async function mergeIntoProject(sync: TeamSync, from: string, into: string) {
+  if (!sync.features.has('merge'))
+    throw new UserError(
+      "Your server can't merge projects that sync yet.",
+      'Ask whoever runs it to update it.',
+    );
+  const target = sync.db.prepare('SELECT personal FROM team_projects WHERE id = ?').get(into) as
+    | { personal: number }
+    | undefined;
+  for (let attempt = 0; ; attempt++) {
+    await sync.pull().catch(() => {});
+    if (target && !target.personal) await keepPersonalFirst(sync, from);
+    try {
+      const info = await sync.api!.post<TeamProjectInfo>(`projects/${from}/merge`, {
+        into,
+        seen: seenOf(sync, from),
+      });
+      await sync.refresh();
+      await sync.sync().catch(() => {});
+      return info;
+    } catch (error) {
+      if (!retry(error, attempt)) throw error;
+    }
+  }
+}
+/** Before a project's notes reach a team: notes that look personal stay on your own computers. */
+async function keepPersonalFirst(sync: TeamSync, project: string) {
+  const row = sync.db.prepare('SELECT * FROM team_projects WHERE id = ?').get(project) as
+    | Record<string, unknown>
+    | undefined;
+  if (!row || !sync.features.has('me')) return;
+  const notes = sync.items
+    .list({ project: String(row.project), kind: 'project', limit: 10_000 })
+    .filter((n) => !n.author && n.privateTo !== 'me');
+  for (const note of notes) {
+    const decision = shareCheck(
+      { ...note, share: note.share === 'private' ? 'private' : 'pending' },
+      'team',
+      sync.names(),
+    );
+    if (!decision.keep) continue;
+    sync.db.prepare("UPDATE items SET private_to = 'me' WHERE id = ?").run(note.id);
+    await sync
+      .send({ kind: 'note', uid: String(note.uid), project, deleted: true, patch: { kept: true } })
+      .catch(() => {});
+  }
+}
+/** The newest change of a project this computer has seen, so the server can say it changed since. */
+const seenOf = (sync: TeamSync, project: string) =>
+  Number(
+    (
+      sync.db
+        .prepare(
+          `SELECT max(coalesce((SELECT cursor FROM team_projects WHERE id = ?), 0),
+             coalesce((SELECT max(seq) FROM team_records WHERE team = ?), 0)) AS n`,
+        )
+        .get(project, project) as { n: number }
+    ).n,
+  );
+const retry = (error: unknown, attempt: number) =>
+  attempt < 3 && error instanceof Error && /changed on another computer/.test(error.message);
 export { meRow };

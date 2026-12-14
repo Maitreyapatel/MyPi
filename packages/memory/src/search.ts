@@ -113,6 +113,57 @@ export function handbookFor(db: Db, project: string | null | undefined): string 
     .get(project) as Row | undefined;
   return row ? String(row.project) : null;
 }
+/** Work a teammate handed you in a project (0.26), as recall shows it. */
+export interface HandedWork {
+  uid: string;
+  fromName: string;
+  goal: string | null;
+  done: string;
+  nextStep: string | null;
+  created: number;
+}
+/**
+ * The newest hand-off to you (or to the whole project) in this project from the last 14 days that
+ * you did not dismiss. Read from the sync state in this memory, so it works while signed out too.
+ */
+export function handoffFor(
+  db: Db,
+  project: string | null | undefined,
+  now = Date.now(),
+): HandedWork | undefined {
+  const me = getMeta<string>(db, 'team.me');
+  if (!project || !me) return undefined;
+  const dismissed = new Set(getMeta<string[]>(db, 'team.handoffs.dismissed') ?? []);
+  const rows = db
+    .prepare(
+      `SELECT r.uid, r.data, r.created, u.name FROM team_records r
+       JOIN team_projects t ON t.id = r.team LEFT JOIN team_users u ON u.id = r.author
+       WHERE r.kind = 'handoff' AND r.deleted = 0 AND t.project = ? AND r.author != ? AND r.created > ?
+       ORDER BY r.created DESC`,
+    )
+    .all(project, me, now - 14 * 86_400_000) as Row[];
+  for (const row of rows) {
+    const data = JSON.parse(String(row.data)) as Record<string, unknown>;
+    if ((data.to != null && data.to !== me) || dismissed.has(String(row.uid))) continue;
+    return {
+      uid: String(row.uid),
+      fromName: String(row.name ?? 'a teammate'),
+      goal: (data.goal as string | null) ?? null,
+      done: String(data.done ?? ''),
+      nextStep: (data.nextStep as string | null) ?? null,
+      created: Number(row.created),
+    };
+  }
+  return undefined;
+}
+/** One line for a hand-off: who, when, the goal and the next step. */
+export const handoffLine = (h: HandedWork, now = Date.now()) =>
+  `[h:${h.uid}] hand-off from ${h.fromName} · ${ago(h.created, now)} — ${truncate(
+    [h.goal && `Goal: ${h.goal}.`, h.nextStep ? `Next: ${h.nextStep}` : h.done]
+      .filter(Boolean)
+      .join(' '),
+    400,
+  )}`;
 /** Hybrid retrieval: BM25 + cosine fused by reciprocal rank, then recency/usefulness/confidence. */
 export async function retrieveItems(db: Db, options: RetrieveOptions): Promise<Scored[]> {
   const params = options.params ?? retrievalParams(db);
@@ -208,6 +259,8 @@ export async function retrieveItems(db: Db, options: RetrieveOptions): Promise<S
       terms.length ? Math.min(1, c.matched / Math.min(3, terms.length)) : 0,
       Math.min(1, c.cos / 0.6),
     );
+    // A note flagged for a look comes lower (0.24): names gone files most, a possible conflict less.
+    const flagged = item.review?.reason === 'missing' ? 0.4 : item.review ? 0.85 : 1;
     const score =
       Math.min(1, rel) *
       (0.5 + 0.5 * coverage) *
@@ -215,6 +268,7 @@ export async function retrieveItems(db: Db, options: RetrieveOptions): Promise<S
       scope *
       useful *
       conf *
+      flagged *
       (pinned ? 1.3 : 1);
     if (score >= params.tau || options.all)
       scored.push({ item, score, rel, cos: c.cos, fts, matched: c.matched });
@@ -320,7 +374,7 @@ export function searchArchive(db: Db, query: string, limit = 8): ArchiveHit[] {
   }));
 }
 export const itemLine = (item: MemoryItem, now = Date.now()) =>
-  `[m:${item.id}] ${item.type} · ${ago(item.updated, now)}${item.project?.startsWith('handbook:') ? ' · team handbook' : ''}${item.author ? ` · from ${item.authorName ?? 'a teammate'}` : ''} — ${item.text}`;
+  `[m:${item.id}] ${item.type} · ${ago(item.updated, now)}${item.project?.startsWith('handbook:') ? ' · team handbook' : ''}${item.author ? ` · from ${item.authorName ?? 'a teammate'}` : ''} — ${item.text}${item.review?.reason === 'missing' ? ' (some files it names are gone)' : ''}`;
 /** One line for a session; `next` adds its planned next step (only the latest, recent one). */
 export const episodeLine = (episode: Episode, now = Date.now(), next = true) =>
   `[e:${episode.id}] earlier session · ${ago(episode.ended ?? episode.started, now)} — ${truncate(

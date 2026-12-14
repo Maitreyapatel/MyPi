@@ -1,8 +1,15 @@
 import { findSecret } from './secrets.js';
 
 /** What syncs between a person's computers and between teammates. */
-export type RecordKind = 'note' | 'vote' | 'run' | 'comment' | 'summary';
-export const RECORD_KINDS: readonly RecordKind[] = ['note', 'vote', 'run', 'comment', 'summary'];
+export type RecordKind = 'note' | 'vote' | 'run' | 'comment' | 'summary' | 'handoff';
+export const RECORD_KINDS: readonly RecordKind[] = [
+  'note',
+  'vote',
+  'run',
+  'comment',
+  'summary',
+  'handoff',
+];
 /** The kinds a client older than API 3 knows: it never receives the others. */
 export const LEGACY_KINDS: readonly RecordKind[] = ['note', 'vote', 'run', 'comment'];
 export const ITEM_TYPES = [
@@ -29,6 +36,8 @@ export const LIMITS = {
   liveCard: 16_000,
   /** A session summary, in JSON characters (its text, decisions and open threads). */
   summary: 12_000,
+  /** A hand-off to teammates (0.26), in JSON characters. */
+  handoff: 12_000,
   /** Topic assignments in one `PUT /v1/topics/:project` (0.22). */
   topicsPerCall: 500,
   /** A topic's name. */
@@ -129,8 +138,22 @@ export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p
 /**
  * `run-agent` (0.23): run records may say which agent did the experiments. A server without it
  * refuses a record with that field, so clients send it only where it is offered.
+ * `merge` (0.25): `POST /v1/projects/:id/merge {into, seen}` merges a project of your private
+ * workspace into another of your projects, records and all; `me?merged=1` lists merged projects
+ * with `mergedInto`, so your other computers follow. A push to a merged project is refused
+ * (`moved`).
+ * `handoff` (0.26): records of kind `handoff` in a team's project (ADR 0006). Clients from 0.20
+ * store and ignore kinds they do not know, so only the sending side needs the feature.
  */
-export const SYNC_FEATURES = ['keys', 'me', 'handbook', 'topics', 'run-agent'] as const;
+export const SYNC_FEATURES = [
+  'keys',
+  'me',
+  'handbook',
+  'topics',
+  'run-agent',
+  'merge',
+  'handoff',
+] as const;
 export const OP_ID = /^[\w-]{8,64}$/;
 type Check = (value: unknown) => boolean;
 const text =
@@ -214,6 +237,17 @@ export const FIELDS: Record<RecordKind, Record<string, Check>> = {
     source: oneOf('compaction', 'extract', 'research', 'import'),
     scope: (v) => v === '' || (typeof v === 'string' && keyKind(v) !== null),
     scopeName: textOrNull(200),
+  },
+  /**
+   * 0.26: work handed to teammates, in a team's project only. A copy its author made and previewed
+   * (ADR 0006), never a session summary itself. `to`: one person's id, or null for the project.
+   */
+  handoff: {
+    goal: textOrNull(600),
+    done: text(4000),
+    nextStep: textOrNull(600),
+    openThreads: list(20, text(600)),
+    to: (v) => v === null || (typeof v === 'string' && /^[\w-]{1,64}$/.test(v)),
   },
 };
 function strings(value: unknown, out: string[] = []): string[] {

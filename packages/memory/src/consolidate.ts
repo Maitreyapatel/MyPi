@@ -34,6 +34,8 @@ export function consolidateDeterministic(
           const b = active[j]!;
           if (gone.has(b.id) || a.kind !== b.kind || a.project !== b.project || a.type !== b.type)
             continue;
+          // Teammates' notes are theirs to tidy: MyPi would only leave them a suggestion, daily.
+          if (a.author || b.author) continue;
           const va = vecs.get(a.id);
           const vb = vecs.get(b.id);
           if (!va || !vb || cosine(va, vb) < 0.92) continue;

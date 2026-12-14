@@ -82,6 +82,9 @@ interface View {
       best: number | null;
       baseline: number | null;
       experiments: number;
+      /** Teammates may suggest directions (0.26), and the comments used so far. */
+      steer?: boolean;
+      used?: string[];
     };
   }[];
   runs: RunRow[];
@@ -211,6 +214,18 @@ function HandbookCard({ book, onChange }: { book: Handbook; onChange: () => void
     </li>
   );
 }
+interface Handed {
+  uid: string;
+  projectName: string;
+  fromName: string;
+  goal: string | null;
+  done: string;
+  nextStep: string | null;
+  openThreads: string[];
+  toYou: boolean;
+  created: number;
+  dismissed: boolean;
+}
 export function TeamPage() {
   const [view, setView] = useState<View | null>(null);
   const [links, setLinks] = useState<Record<string, string>>({});
@@ -218,7 +233,12 @@ export function TeamPage() {
   const [experts, setExperts] = useState<
     { name: string; notes: number; runs: number; examples: string[] }[] | null
   >(null);
-  const load = useCallback(() => void api<View>('team/view').then(setView, () => {}), []);
+  // Work teammates handed to you (0.26).
+  const [handed, setHanded] = useState<Handed[]>([]);
+  const load = useCallback(() => {
+    void api<View>('team/view').then(setView, () => {});
+    void api<Handed[]>('team/handoffs').then(setHanded, () => {});
+  }, []);
   useEffect(() => {
     load();
     return onEvent((e) => {
@@ -412,6 +432,40 @@ export function TeamPage() {
           </ul>
         </>
       )}
+      {handed.some((h) => !h.dismissed) && (
+        <>
+          <h2>Handed to you</h2>
+          <ul className="cards">
+            {handed
+              .filter((h) => !h.dismissed)
+              .map((h) => (
+                <li key={h.uid} className="card">
+                  <span className="small muted">
+                    {h.fromName} → {h.toYou ? 'you' : 'the team'} · {h.projectName} ·{' '}
+                    {ago(h.created)}
+                  </span>
+                  {h.goal && <p>Goal: {h.goal}</p>}
+                  <p>{h.done}</p>
+                  {h.nextStep && <p>Next: {h.nextStep}</p>}
+                  {h.openThreads.length > 0 && (
+                    <p className="small muted">Open: {h.openThreads.join(' · ')}</p>
+                  )}
+                  <div className="row actions">
+                    <button
+                      className="small"
+                      onClick={() => void run('team/handoff/dismiss', { uid: h.uid }, 'Dismissed.')}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </li>
+              ))}
+          </ul>
+          <p className="muted small">
+            It also comes with your first message in that project, until you dismiss it.
+          </p>
+        </>
+      )}
       {view.live.length > 0 && (
         <>
           <h2>Running now</h2>
@@ -425,18 +479,40 @@ export function TeamPage() {
                     ? ` · ${c.card.metric} ${fmt(c.card.baseline)} → ${fmt(c.card.best)}`
                     : ''}
                 </span>
+                {c.by === 'You' && (
+                  <label className="small">
+                    <input
+                      type="checkbox"
+                      checked={!!c.card.steer}
+                      onChange={(e) =>
+                        void run(
+                          'team/steer',
+                          { task: c.uid.slice(c.uid.indexOf(':') + 1), on: e.target.checked },
+                          e.target.checked
+                            ? 'Teammates can now suggest directions for this run.'
+                            : 'Only you direct this run again.',
+                        )
+                      }
+                    />{' '}
+                    Let teammates suggest directions (they reach the run's agents)
+                  </label>
+                )}
                 {c.by !== 'You' && (
                   <form
                     className="row"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      const input = e.currentTarget.elements.namedItem('text') as HTMLInputElement;
+                      const form = e.currentTarget;
+                      const input = form.elements.namedItem('text') as HTMLInputElement;
+                      const direction = (
+                        form.elements.namedItem('direction') as HTMLInputElement | null
+                      )?.checked;
                       const text = input.value;
                       input.value = '';
                       void run(
                         'team/comment',
-                        { on: `run:${c.uid}`, team: c.project, text },
-                        `Sent to ${c.by}.`,
+                        { on: `run:${c.uid}`, team: c.project, text, direction: !!direction },
+                        direction ? `Sent to ${c.by}'s run as a direction.` : `Sent to ${c.by}.`,
                       );
                     }}
                   >
@@ -446,8 +522,19 @@ export function TeamPage() {
                       placeholder="Suggest something to try"
                       aria-label="Comment"
                     />
+                    {c.card.steer && (
+                      <label className="small">
+                        <input type="checkbox" name="direction" /> as a direction
+                      </label>
+                    )}
                     <button>Comment</button>
                   </form>
+                )}
+                {(c.card.used?.length ?? 0) > 0 && (
+                  <span className="small muted">
+                    {c.card.used!.length} teammate suggestion{c.card.used!.length === 1 ? '' : 's'}{' '}
+                    used as directions
+                  </span>
                 )}
               </li>
             ))}

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import {
+  getMeta,
   isTemporary,
   projectSuggestions,
   UserError,
@@ -93,10 +94,11 @@ function scopeView(db: Db, scope: string, labels: Map<string, string>): ScopeVie
  */
 export function memoryMap(db: Db, vault?: string): MemoryMap {
   const labels = projectLabelMap(db);
-  const team = new Set(
-    (db.prepare('SELECT project FROM team_projects WHERE personal = 0').all() as Row[]).map((r) =>
+  const synced = new Map(
+    (db.prepare('SELECT project, personal FROM team_projects').all() as Row[]).map((r) => [
       String(r.project),
-    ),
+      !Number(r.personal),
+    ]),
   );
   const rows = db
     .prepare(
@@ -123,10 +125,15 @@ export function memoryMap(db: Db, vault?: string): MemoryMap {
         notes: view.notes,
         lastSeen: Number(r.last_seen),
         missing: view.missing,
-        team: team.has(view.scope),
+        team: synced.get(view.scope) === true,
+        synced: synced.has(view.scope),
       });
   }
-  map.suggestions = projectSuggestions(candidates, separatedPairs(db), homedir());
+  // A server that merges projects (0.25) turns a blocked pair into one merged there too.
+  const canMerge = (getMeta<string[]>(db, 'team.features') ?? []).includes('merge');
+  map.suggestions = projectSuggestions(candidates, separatedPairs(db), homedir()).map((s) =>
+    s.blocked && canMerge ? { from: s.from, into: s.into, why: s.why, synced: true } : s,
+  );
   return map;
 }
 /** One project (or the profile): summary, notes grouped by topic, sessions, research and findings. */

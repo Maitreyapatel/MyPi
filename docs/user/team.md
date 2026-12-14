@@ -113,6 +113,23 @@ Notes learned from a research run or a web page wait for a teammate's OK before 
 Anyone can mark a note wrong or bring it back. Only its author edits the text. MyPi itself never
 changes a teammate's note: when it thinks one is out of date, it leaves a suggestion for the author.
 
+## Handing work to a teammate
+
+When you stop and someone else goes on, hand them your latest session in the project:
+
+```sh
+mypi team handoff --to Bob      # or leave out --to for everyone in the project
+```
+
+MyPi shows what goes (the goal, what was done, the next step and open threads) and asks first.
+Home folders read as `~`, a summary with a key or token is not sent, and a line that may be about
+you gets a warning. Bob is notified, sees it on the Team page under **Handed to you**, and it comes
+with his first message in that project for two weeks, until he dismisses it.
+`mypi team handoffs` lists what was handed to you.
+
+Your session summaries themselves still never reach the team. A hand-off is a copy you make each
+time, and only from your terminal: agents and paired browsers cannot send one.
+
 ## Team handbook
 
 Some notes are about the team, not one repository: "We squash-merge", "Releases go out on
@@ -155,6 +172,13 @@ Runs in a team project share a live card while they work and a summary when they
 starts with what teammates' runs in the same project found, failures first, so agents skip known
 dead ends. `mypi team runs` lists results. Keep one run to yourself with
 `mypi research run NAME --private`, or turn summaries off with `mypi settings team-share-runs off`.
+
+**Let teammates steer a run.** On the Team page, under **Running now**, tick **Let teammates
+suggest directions** on your own run. Teammates then see **as a direction** next to the comment box
+on its card. Such a suggestion reaches the run's agents at once, marked as a teammate's
+suggestion, and its author is told when it was used. It is off unless you turn it on, and the
+run's sandbox and limits stay the same. Without it, a comment waits for you to choose **Use as
+direction**.
 
 ## Leaving and removal
 

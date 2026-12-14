@@ -8,6 +8,7 @@ import {
   AGENTS,
   OTHER_AGENTS,
   contentWords,
+  HOOK_BRIEF,
   isOtherAgent,
   RECALL_CLOSE,
   RECALL_OPEN,
@@ -114,6 +115,8 @@ export function agentRoutes(d: DaemonContext) {
     void jobs.queue('index', () => memory.index());
     // Working in a folder is what makes its project join your private workspace (0.20).
     memory.workIn(cwd);
+    // From 0.24 the brief waits for the first message, so it can match what was asked (as in Pi).
+    if (HOOK_BRIEF === 'prompt') return { context: '' };
     return recall(agent, session, cwd, '', true);
   });
   routes.set('/agent/prompt', (b) => {

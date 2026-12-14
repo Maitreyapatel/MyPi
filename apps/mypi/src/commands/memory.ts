@@ -16,9 +16,16 @@ import {
   evaluate,
   evaluateRecall,
   installEmbeddingModel,
+  judge,
   loadGolden,
   LocalEmbedder,
+  loggedUse,
   Memory,
+  replay,
+  replayCases,
+  replayLearning,
+  replaySince,
+  summarize,
   type GoldenCase,
   type RecallCase,
   retrieveItems,
@@ -29,6 +36,7 @@ import {
   ago,
   copyDatabase,
   estimateTokens,
+  HOOK_BRIEF,
   ipc,
   UserError,
   type JournalEntry,
@@ -169,6 +177,88 @@ async function fullRecallEval(memory: Memory, cases: GoldenCase[]) {
       if ((await ask(prompt, project, false)).lines.length) offTopic++;
   return { report, offTopic, offTopicCases: projects.length * OFF_TOPIC.length };
 }
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+/** Replay the messages of recent sessions through recall as of when they were typed (changes nothing). */
+async function replayEval(context: ResolvedContext, flags: Flags, memory: Memory) {
+  const days = Number(flag(flags, 'days') ?? 14);
+  if (!Number.isFinite(days) || days <= 0) throw new UserError('--days takes a number of days.');
+  const since = replaySince(days);
+  const cases = replayCases(memory, since);
+  if (!cases.length)
+    throw new UserError(
+      `No messages from the last ${days} days to replay.`,
+      'Work in a session first, or try a larger --days.',
+    );
+  const asked = flag(flags, 'hook-brief');
+  const hookBrief = asked === 'start' || asked === 'prompt' ? asked : HOOK_BRIEF;
+  const results = await replay(memory, cases, { hookBrief });
+  const agents = summarize(results);
+  const logged = loggedUse(memory, since);
+  let judged = null;
+  if (flags.values.has('judge')) {
+    const llm = await contextLlm(context.dirs.agent);
+    if (!llm) throw new UserError('Judging needs a model login.', 'Run mypi, then /login.');
+    const max = Number(flag(flags, 'max') ?? 100);
+    out(
+      `Asking ${llm.label} which notes help, for up to ${max} messages (saved verdicts are reused)…`,
+    );
+    judged = await judge(memory, results, llm, {
+      cache: join(context.vault, 'eval', 'judged.jsonl'),
+      max,
+    });
+  }
+  emit(flags, { days, hookBrief, cases: cases.length, agents, logged, judged }, () => [
+    `Replayed ${cases.length} messages from the last ${days} days.`,
+    `Claude Code and Codex get the brief ${hookBrief === 'prompt' ? 'with the first message' : 'at session start'}.`,
+    ...agents.map(
+      (a) =>
+        `  ${a.agent.padEnd(12)} ${String(a.prompts).padStart(4)} messages · notes on ${pct(a.withNotes)} · ${a.notesPerPrompt.toFixed(1)} notes and ${a.tokensPerPrompt.toFixed(0)} tokens each · ${pct(a.flaggedShare)} flagged`,
+    ),
+    'What the recall log says for the same days:',
+    ...logged.map(
+      (l) =>
+        `  ${l.agent.padEnd(12)} shown ${l.shown} · cited ${l.cited} (${pct(l.shown ? l.cited / l.shown : 0)}) · applied ${l.applied} (${pct(l.shown ? l.applied / l.shown : 0)})`,
+    ),
+    ...(judged
+      ? [
+          `Judged ${judged.judged} messages (${judged.calls} new model calls).`,
+          `  ${pct(judged.precision)} of the notes shown helped; recall showed ${pct(judged.coverage)} of the notes that would have helped.`,
+        ]
+      : []),
+  ]);
+}
+/** Learning on recent sessions again, written nowhere: how many notes it would add, and which. */
+async function learningEval(context: ResolvedContext, flags: Flags, memory: Memory) {
+  const count = Number(flag(flags, 'sessions') ?? 10);
+  if (!Number.isInteger(count) || count <= 0) throw new UserError('--sessions takes a number.');
+  const sessions = (
+    memory.db
+      .prepare(
+        `SELECT id FROM sessions WHERE paused = 0 AND forgotten = 0 AND project IS NOT NULL
+         AND EXISTS (SELECT 1 FROM archive a WHERE a.session = sessions.id AND a.role = 'user')
+         ORDER BY last_activity DESC LIMIT ?`,
+      )
+      .all(count) as { id: string }[]
+  ).map((r) => r.id);
+  const override = (memory.settings() as { model?: string }).model ?? null;
+  const llm = await contextLlm(context.dirs.agent, override);
+  if (!llm) throw new UserError('Learning needs a model login.', 'Run mypi, then /login.');
+  out(
+    `Learning again from ${sessions.length} recent sessions with ${llm.label} (nothing is saved)…`,
+  );
+  const report = await replayLearning(
+    { db: memory.db, items: memory.items, llm, embedder: memory.embedder, vectors: memory.vectors },
+    sessions,
+  );
+  emit(flags, report, () => [
+    `${report.windows} windows from ${report.sessions} sessions (${report.calls} model calls):`,
+    `  would add ${report.added.length} notes (${(report.added.length / Math.max(1, report.sessions)).toFixed(1)} per session), update ${report.updates}, retire ${report.retires}`,
+    `  left out: ${report.duplicates} already known, ${report.ungrounded} not in the transcript, ${report.overLimit} over the limit`,
+    ...report.added.map(
+      (a) => `  + ${a.type}${a.kind === 'profile' ? ' (about you)' : ''}: ${a.text}`,
+    ),
+  ]);
+}
 async function runEval(context: ResolvedContext, flags: Flags) {
   const golden = join(context.vault, 'eval', 'golden.jsonl');
   const models = join(context.paths.data, 'models');
@@ -187,6 +277,8 @@ async function runEval(context: ResolvedContext, flags: Flags) {
     release: `MyPi ${VERSION}`,
   });
   try {
+    if (flags.values.has('replay')) return await replayEval(context, flags, memory);
+    if (flags.values.has('learning')) return await learningEval(context, flags, memory);
     if (flags.values.has('build') || !existsSync(golden)) {
       const llm = await contextLlm(context.dirs.agent);
       if (!llm)
@@ -243,6 +335,9 @@ export async function memoryCommand(contexts: Contexts, args: string[]) {
     'build',
     'full',
     'here',
+    'replay',
+    'judge',
+    'learning',
   ]);
   if (sub === 'help' || sub === '--help') return out(helpText('memory'));
   requireKnown('memory', sub);

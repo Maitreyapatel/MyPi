@@ -77,6 +77,30 @@ describe('a memory made by MyPi 0.19.1 (the release before 0.20)', () => {
   });
 });
 
+describe('a memory made by MyPi 0.23.0 (the release before 0.24)', () => {
+  it('opens with every note; earlier recalls get an empty applied list and a session index', () => {
+    const copy = join(dir.path, 'mypi-0.23.0.sqlite');
+    copyFileSync(
+      fileURLToPath(new URL('../fixtures/vault/mypi-0.23.0.sqlite', import.meta.url)),
+      copy,
+    );
+    const db = openDb(copy, { backups, release: 'MyPi test' });
+    expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
+    expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
+    expect(one(db, "SELECT applied FROM recalls WHERE session = 'pi:s1'")).toBe('[]');
+    expect(
+      one(
+        db,
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'recalls_session'",
+      ),
+    ).toBe(1);
+    expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
+    // An additive step: the release before can still use this memory.
+    expect(meta(db, 'compat')).toBe(SCHEMA_COMPAT);
+    db.close();
+  });
+});
+
 describe('a memory made by MyPi 0.15.1', () => {
   it('opens with every note, a clean check, and records compat and who wrote it', () => {
     const db = openDb(vault, { backups, release: 'MyPi test' });
