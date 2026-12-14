@@ -1,4 +1,4 @@
-/* The Blackboard design (from the MyPi website): fonts, colours, sizes. Dark only. */
+/* Fonts, colours and sizes. Each colour is named for the job it does. Dark only. */
 @font-face {
   font-family: 'Bricolage Grotesque';
   src: url('./fonts/bricolage-grotesque-latin-opsz.woff2') format('woff2');
@@ -32,27 +32,40 @@
 }
 :root {
   color-scheme: dark;
-  /* The board */
-  --board: #141a17;
-  --board-2: #1a221e;
-  --board-3: #212a25;
-  --board-line: rgb(237 239 232 / 0.13);
-  --board-line-strong: rgb(237 239 232 / 0.24);
+  /* Surfaces: the page, a raised panel, a control or inset, and the well under code */
+  --surface: #141a17;
+  --surface-2: #1a221e;
+  --surface-3: #212a25;
+  --well: #0d110f;
+  --line: rgb(237 239 232 / 0.13);
+  --line-strong: rgb(237 239 232 / 0.24);
   --hover: rgb(237 239 232 / 0.07);
-  /* Chalk: headings, body, labels, borders only */
-  --chalk: #edefe8;
-  --chalk-2: #cdd2ca;
-  --chalk-dim: #a9b0a8;
-  --chalk-faint: rgb(237 239 232 / 0.42);
-  /* Meaning: lime kept/primary, yellow running/waiting, coral failed, sky links and team */
-  --lime: #c9f25c;
-  --lime-ink: #17200a;
-  --lime-soft: rgb(201 242 92 / 0.14);
-  --yellow: #f4d35e;
-  --yellow-soft: rgb(244 211 94 / 0.12);
-  --coral: #ff7a6b;
-  --coral-soft: rgb(255 122 107 / 0.12);
-  --sky: #8cc8ff;
+  --wash: rgb(237 239 232 / 0.08);
+  /* Ink: headings, body, labels, and the faintest outline */
+  --ink: #edefe8;
+  --ink-2: #cdd2ca;
+  --ink-dim: #a9b0a8;
+  --ink-faint: rgb(237 239 232 / 0.42);
+  /* The one accent: a fill that carries --accent-ink (the main button, a chosen control) */
+  --accent: #c9f25c;
+  --accent-ink: #17200a;
+  --accent-hover: #d8f985;
+  --focus: #c9f25c;
+  /* Meaning, as text or a line: good kept or done, warn running or waiting, bad failed */
+  --good: #c9f25c;
+  --good-soft: rgb(201 242 92 / 0.14);
+  --good-line: rgb(201 242 92 / 0.55);
+  --warn: #f4d35e;
+  --warn-soft: rgb(244 211 94 / 0.12);
+  --warn-line: rgb(244 211 94 / 0.6);
+  --bad: #ff7a6b;
+  --bad-soft: rgb(255 122 107 / 0.12);
+  --bad-line: rgb(255 122 107 / 0.6);
+  --link: #8cc8ff;
+  --link-soft: rgb(140 200 255 / 0.1);
+  /* The π mark: the same in every theme */
+  --brand: #c9f25c;
+  --brand-ink: #17200a;
   /* Paper (reading) */
   --card: #fbfaf5;
   --card-ink: #1d2320;
@@ -61,7 +74,7 @@
   --card-rule: #d94a4f;
   --card-line: #e3e6e0;
   --card-link: #1d5fa6;
-  /* Chart series: deeper steps of the chalk hues (validated for colour-blind readers on the board) */
+  /* Chart series (validated for colour-blind readers on the dark surfaces) */
   --s-1: #77a32f;
   --s-2: #4493d0;
   --s-3: #c65b93;

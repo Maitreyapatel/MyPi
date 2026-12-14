@@ -7,12 +7,13 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
-  color: var(--chalk-2);
+  color: var(--ink-2);
   font: 400 1rem / 1.55 var(--font-sans);
   font-optical-sizing: auto;
   background:
     radial-gradient(1100px 520px at 18% 4%, rgb(237 239 232 / 0.045), transparent 62%),
-    radial-gradient(900px 600px at 86% 38%, rgb(237 239 232 / 0.03), transparent 60%), var(--board);
+    radial-gradient(900px 600px at 86% 38%, rgb(237 239 232 / 0.03), transparent 60%),
+    var(--surface);
 }
 /* Chalk dust over everything; never in the way. */
 body::after {
@@ -27,7 +28,7 @@ body::after {
 }
 :is(h1, h2, h3, h4) {
   margin: 0;
-  color: var(--chalk);
+  color: var(--ink);
   font-weight: 700;
   line-height: 1.12;
   letter-spacing: -0.02em;
@@ -52,12 +53,12 @@ h3 {
   mask-size: 256px;
 }
 a {
-  color: var(--sky);
+  color: var(--link);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
 }
 a:hover {
-  color: var(--chalk);
+  color: var(--ink);
 }
 :is(code, kbd, pre, samp) {
   font-family: var(--font-mono);
@@ -66,18 +67,18 @@ a:hover {
 code {
   padding: 0.08em 0.36em;
   border-radius: 6px;
-  color: var(--chalk);
-  background: rgb(237 239 232 / 0.08);
+  color: var(--ink);
+  background: var(--wash);
 }
 pre {
   margin: 0.6rem 0;
   padding: 0.9rem 1rem;
   overflow-x: auto;
   white-space: pre;
-  border: 1px solid var(--board-line);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  color: var(--chalk-2);
-  background: #0d110f;
+  color: var(--ink-2);
+  background: var(--well);
   line-height: 1.6;
 }
 pre code {
@@ -131,22 +132,22 @@ pre code {
 }
 kbd {
   padding: 0.05em 0.42em;
-  border: 1px solid var(--board-line-strong);
+  border: 1px solid var(--line-strong);
   border-bottom-width: 2px;
   border-radius: 6px;
-  color: var(--chalk);
+  color: var(--ink);
 }
 ::selection {
-  color: var(--lime-ink);
-  background: var(--lime);
+  color: var(--accent-ink);
+  background: var(--accent);
 }
 :focus-visible {
-  outline: 3px solid var(--lime);
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
   border-radius: 4px;
 }
 .muted {
-  color: var(--chalk-dim);
+  color: var(--ink-dim);
 }
 .small {
   font-size: 0.86rem;
@@ -155,7 +156,7 @@ kbd {
   font-size: 0.78rem;
 }
 .good {
-  color: var(--lime);
+  color: var(--good);
 }
 .strike {
   text-decoration: line-through;
@@ -191,12 +192,12 @@ ul.plain {
 }
 ul.plain li {
   padding: 0.4rem 0;
-  border-bottom: 1px dashed var(--board-line);
+  border-bottom: 1px dashed var(--line);
 }
 .empty {
   padding: 3rem 1rem;
   text-align: center;
-  color: var(--chalk-dim);
+  color: var(--ink-dim);
   font-family: var(--font-hand);
   font-size: 1.15rem;
 }

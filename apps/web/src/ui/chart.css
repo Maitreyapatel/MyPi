@@ -13,7 +13,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.2rem 0.8rem;
-  color: var(--chalk-dim);
+  color: var(--ink-dim);
   flex: 1;
 }
 .viz-head .link {
@@ -36,8 +36,8 @@
   border-radius: 50%;
 }
 .viz .key.band {
-  background: var(--board-3);
-  border: 1px dashed var(--chalk-dim);
+  background: var(--surface-3);
+  border: 1px dashed var(--ink-dim);
 }
 .viz-plot {
   position: relative;
@@ -49,28 +49,28 @@
   display: block;
 }
 .viz .grid {
-  stroke: var(--board-line);
+  stroke: var(--line);
   stroke-width: 1;
 }
 .viz .axis {
-  stroke: var(--chalk-dim);
+  stroke: var(--ink-dim);
   stroke-width: 1;
 }
 .viz .tick {
-  fill: var(--chalk-dim);
+  fill: var(--ink-dim);
   font: 11px var(--font-mono);
 }
 .viz .tick.label {
-  fill: var(--chalk);
+  fill: var(--ink);
   font-size: 12px;
 }
 .viz .band {
-  fill: var(--board-3);
-  stroke: var(--board-line);
+  fill: var(--surface-3);
+  stroke: var(--line);
   stroke-dasharray: 4 3;
 }
 .viz .crosshair {
-  stroke: var(--chalk-dim);
+  stroke: var(--ink-dim);
   stroke-dasharray: 3 3;
 }
 .viz .hit {
@@ -88,20 +88,20 @@
 }
 .viz .dot {
   fill: currentColor;
-  stroke: var(--board-2);
+  stroke: var(--surface-2);
   stroke-width: 2;
 }
 .viz .bar {
   fill: currentColor;
-  stroke: var(--board-2);
+  stroke: var(--surface-2);
   stroke-width: 1;
 }
 .viz-tip {
   position: absolute;
   transform: translate(-50%, calc(-100% - 10px));
-  background: var(--board-3);
-  color: var(--chalk);
-  border: 1px solid var(--board-line-strong);
+  background: var(--surface-3);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
   border-radius: 8px;
   padding: 0.3rem 0.55rem;
   pointer-events: none;
@@ -121,6 +121,6 @@
 .viz-table th,
 .viz-table td {
   padding: 0.2rem 0.6rem;
-  border-bottom: 1px solid var(--board-line);
+  border-bottom: 1px solid var(--line);
   text-align: left;
 }

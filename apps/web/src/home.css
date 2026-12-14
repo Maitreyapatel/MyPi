@@ -26,7 +26,7 @@
 }
 .spark polyline {
   fill: none;
-  stroke: var(--lime);
+  stroke: var(--good);
   stroke-width: 2;
   stroke-linejoin: round;
 }
@@ -56,13 +56,13 @@
   place-items: center;
   width: 1.5rem;
   height: 1.5rem;
-  border: 1px solid var(--board-line-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 50%;
   font-size: 0.8rem;
 }
 .get-started li.done .step-mark {
   border-color: transparent;
-  color: var(--lime);
+  color: var(--good);
 }
 .get-started .step-body {
   display: grid;
@@ -74,7 +74,7 @@
   margin: 0;
 }
 .get-started li.done {
-  color: var(--chalk-dim);
+  color: var(--ink-dim);
 }
 .get-started li.done strong {
   font-weight: normal;
