@@ -44,7 +44,7 @@
 | `packages/team`      | Team client: sign-in, token storage, the sharing guard, sync (outbox, push, pull, apply), team research, views, `mypi team`                                                                  |
 | `packages/protocol`  | The contract with sync servers: wire types, limits, the field table, the secret scanner, version constants, the merge rules, the scenario table                                              |
 | `apps/mypi`          | CLI (one command table), Pi pass-through, launcher, daemon (routes, jobs, watchdog, notifier, home, web server)                                                                              |
-| `apps/web`           | React UI: shell (a rail on the left, a bar along the bottom of a phone), Ask rail, Home, Memories, research workspace, Inbox, Team, Settings, Help (bundled user docs)                       |
+| `apps/web`           | React UI: shell (a rail on the left, a bar along the bottom of a phone), Ask rail, Today, Memories, research workspace, Inbox, Team, Settings, Help (bundled user docs)                      |
 
 There is no server in this repository. Sync servers (MyPi Cloud, the team edition) are separate
 products that follow `packages/protocol`. See [ADR 0001](../adr/0001-open-client-closed-platform.md).

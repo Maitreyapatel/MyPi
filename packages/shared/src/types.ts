@@ -343,7 +343,7 @@ export interface HomeRun {
   /** Best value after each experiment, for a sparkline. */
   spark: number[];
 }
-/** The Get started steps on Home (they tick off on their own). */
+/** The Get started steps on Today (they tick off on their own). */
 export interface GetStarted {
   dismissed: boolean;
   /** Since 0.17.4: the six steps of quickstart(), with commands to copy (older: no commands). */

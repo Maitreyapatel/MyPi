@@ -163,7 +163,7 @@ team owners can remove anyone's.
 - **Shared projects:** members, invite links, **Start here** (the conventions, commands and decisions the
   team relies on, pinned and voted first) and recent activity.
 
-Home shows a weekly digest (Monday by default: `mypi settings team-digest-day 5` for Friday, 0 for
+Today shows a weekly digest (Monday by default: `mypi settings team-digest-day 5` for Friday, 0 for
 off). Comments on your work arrive as alerts (`mypi settings alert-team off` to stop).
 
 ## Research with a team

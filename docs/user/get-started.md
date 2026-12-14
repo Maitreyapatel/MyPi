@@ -10,7 +10,8 @@ do the rest when you want them. New to MyPi? [Welcome](welcome.md) explains what
 5. [Connect Claude Code or Codex](#5-connect-claude-code-or-codex)
 6. [Try a research run](#6-try-a-research-run)
 
-The browser view (`mypi ui`) shows the same six steps on its Home page and ticks them off as you go.
+The browser view (`mypi ui`) shows the same six steps on Today and ticks them off as you go, until
+your first run has finished.
 `mypi status` says which one is next.
 
 ## 1. Install
@@ -112,8 +113,9 @@ is real. More: [research](research.md).
 
 ## More
 
-- **The browser view:** `mypi ui` opens Home, Memories, Research, Ask MyPi (`Ctrl K`) and these
-  guides. See [assistant](assistant.md).
+- **The browser view:** `mypi ui` opens Today, Memories, Research, Ask MyPi (`Ctrl K`) and these
+  guides. Today lists what needs you, what is running and what happened since you left. See
+  [assistant](assistant.md).
 - **Alerts on your phone:** install the free [ntfy](https://ntfy.sh) app, then
   `mypi settings ntfy-topic your-topic` and `mypi notify test`. A short summary comes daily at 8:00.
 - **Search by meaning:** `mypi memory install-search` downloads a small local model (about 90 MB).
