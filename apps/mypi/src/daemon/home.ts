@@ -273,7 +273,7 @@ interface Handed {
 const ASKER: Record<string, string> = { worker: 'an agent', lead: 'the lead', system: 'MyPi' };
 const REVIEW: Record<string, [string, string]> = {
   conflict: ['may conflict with a newer note', 'may conflict with a newer note'],
-  missing: ['names files that are gone', 'name files that are gone'],
+  missing: ['with files that are gone', 'with files that are gone'],
   stale: ['unused for two months', 'unused for two months'],
 };
 /** The kinds that need the person on this computer (`TodayItem`), newest first. */

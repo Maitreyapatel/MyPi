@@ -191,7 +191,7 @@ describe('on this computer', () => {
         id: 'review:all',
         kind: 'review',
         title: '3 notes need a look',
-        detail: '1 names files that are gone · 2 unused for two months',
+        detail: '1 with files that are gone · 2 unused for two months',
         href: '#/memories/all/review',
         actions: [],
       },
