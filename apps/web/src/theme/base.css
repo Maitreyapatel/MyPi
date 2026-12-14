@@ -173,7 +173,7 @@ ul.plain {
 }
 ul.plain li {
   padding: 0.4rem 0;
-  border-bottom: 1px dashed var(--line);
+  border-bottom: 1px solid var(--line);
 }
 .empty {
   padding: 3rem 1rem;

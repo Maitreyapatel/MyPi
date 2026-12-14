@@ -73,7 +73,7 @@
   gap: 0.5rem;
   align-items: flex-end;
   padding-top: 0.5rem;
-  border-top: 1px dashed var(--line);
+  border-top: 1px solid var(--line);
 }
 .composer textarea {
   flex: 1;

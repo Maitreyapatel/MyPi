@@ -86,7 +86,7 @@
   width: var(--rail-w);
   height: calc(100vh - var(--top-h));
   padding: 0.9rem 1rem;
-  border-left: 1px dashed var(--line-strong);
+  border-left: 1px solid var(--line);
   background: var(--surface-2);
 }
 .rail-head {

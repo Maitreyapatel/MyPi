@@ -27,7 +27,7 @@
   /* Washes over any surface: under the pointer, and under inline code or the chosen tab */
   --hover: light-dark(rgb(23 28 25 / 0.05), rgb(237 239 232 / 0.07));
   --wash: light-dark(rgb(23 28 25 / 0.07), rgb(237 239 232 / 0.09));
-  /* Ink: headings, body, labels, and the outline of a quiet button */
+  /* Ink: headings, body, labels, and the outline of a button under the pointer */
   --ink: light-dark(#171c19, #edefe8);
   --ink-2: light-dark(#2c3430, #cdd2ca);
   --ink-dim: light-dark(#535c56, #a9b0a8);

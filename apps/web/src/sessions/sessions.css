@@ -1,4 +1,7 @@
 /* Sessions: the list, one session's transcript with its composer (phone first). */
+.sessions h2 {
+  margin: 1.4rem 0 0.5rem;
+}
 .s-list {
   display: grid;
   gap: 0.4rem;

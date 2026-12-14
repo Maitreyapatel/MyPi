@@ -29,7 +29,8 @@
   gap: 0.4rem;
   align-items: center;
 }
-button[aria-pressed='true'] {
+button[aria-pressed='true'],
+button[aria-pressed='true']:hover {
   border-color: var(--good);
   background: var(--good-soft);
 }
@@ -79,7 +80,7 @@ button[aria-pressed='true'] {
 }
 .timeline li {
   padding: 0.25rem 0;
-  border-bottom: 1px dashed var(--line);
+  border-bottom: 1px solid var(--line);
 }
 .timeline .research-kept {
   color: var(--good);

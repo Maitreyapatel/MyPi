@@ -30,6 +30,11 @@
   stroke-width: 2;
   stroke-linejoin: round;
 }
+/* Each part of Home has room above its heading. */
+.home > h2,
+.home > section:not(.card) > h2 {
+  margin: 1.8rem 0 0.6rem;
+}
 .home h2 a {
   font-weight: normal;
   margin-left: 0.5rem;
