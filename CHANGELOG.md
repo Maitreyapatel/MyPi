@@ -16,6 +16,13 @@
   - The agent also says what it thinks holds the metric back. MyPi stores both with its keep
     decision, and `mypi research status NAME --json` has them.
   - Nothing reads them back to agents yet, and what gets kept is decided as before.
+- **Searches by Claude Code and Codex now count.** A note an agent found with `memory_search` and
+  then cited is credited to that search. History shows it as "found by a search the agent ran".
+  - Tool calls from Codex are counted under its real session, and so are Claude Code's after
+    `/clear`. Before, they went to a made-up session that no transcript matched.
+  - `mypi memory eval --replay` counts searches apart from the notes MyPi showed unasked, and
+    names the agent of a session it never read.
+  - Which notes recall brings, and their order, did not change.
 - For developers: `pnpm check` now runs a colour check, and a browser check opens every page
   (`tests/e2e/pages.test.ts`).
 - Migration 19 (additive): `experiments.cause`, `experiments.expected` and `experiments.decision`.

@@ -53,6 +53,10 @@ You always see what was used: the status line counts recalled notes, and a colla
 5 words · similarity 0.41 · 12 days old", or "brief: pinned". Recalled text is
 added to the request only, so it does not pile up in your session.
 
+When Claude Code or Codex searches your notes itself, History shows that too: "found by a search
+the agent ran". A note it then cites counts as used. A search never changes which notes MyPi brings
+unasked.
+
 ## Projects and topics
 
 `mypi ui` → **Memories** lists **About you** (notes true everywhere), then each project by last
@@ -128,7 +132,8 @@ nothing in your memory.
 `mypi memory eval --replay` runs the messages you typed in the last 14 days (`--days N`) through
 recall again, as of when you typed them. Notes learned later are left out. It reports, per agent,
 how many notes and tokens each message got. It also shows how many notes the agents cited or acted
-on, such as running a note's command or editing a file it names. With `--judge`, your model says
+on, such as running a note's command or editing a file it names. Searches the agents ran themselves
+are counted apart, with how many of the notes they found were cited. With `--judge`, your model says
 which notes would have helped up to 100 of those messages (`--max N`). You get the share of notes
 shown that helped, and the share of helpful notes that were shown. Verdicts are saved in
 `eval/judged.jsonl`, so running it again after a change costs only the notes not judged yet.

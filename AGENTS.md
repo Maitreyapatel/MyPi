@@ -68,6 +68,10 @@ change code.
 - **The background service's routes are a contract between releases.** A Pi session, a hook or a
   research run of one release talks to the service of another while an upgrade hands over. Add
   routes and fields; remove one only two minor versions after nothing calls it.
+- **A search is logged as a recall, never as shown unasked.** `memory_search` from Claude Code or
+  Codex writes one `recalls` row marked `via: 'search'`, which can take a citation. Logging it
+  changes nothing ranking reads (`items.injected`, `use_count`). It is never a brief, and reports
+  count it apart.
 - **One command registry:** `apps/mypi/src/commands/registry.ts`. Help, typo suggestions and
   `docs/user/commands.md` come from it. Run `pnpm docs:commands` after you change it.
 - **One tokens file for colours:** `apps/web/src/theme/tokens.css`. Each colour is named for its
