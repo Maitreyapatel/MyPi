@@ -29,6 +29,13 @@ interface Parsed {
     budget: { experiments: number; hours: number; agents: number };
   } | null;
 }
+type Kind = 'optimize' | 'build' | 'explore';
+/** The kinds of run, as Today's start box names them, and the heading of the step that says what. */
+const KINDS: [Kind, string, string][] = [
+  ['optimize', 'Improve a number', 'What to improve'],
+  ['build', 'Build to a check', 'What to build'],
+  ['explore', 'Investigate a question', 'What to find out'],
+];
 const MODES: [Autonomy, string, string][] = [
   ['ask', 'Ask', 'Agents wait for you before risky steps.'],
   ['auto', 'Auto', 'Agents keep going; unanswered questions are decided after a deadline.'],
@@ -74,8 +81,12 @@ function TalkItThrough({ repo, chat }: { repo: string; chat: string | null }) {
     </form>
   );
 }
-export function NewResearch({ chat }: { chat: string | null }) {
+/** The form for a new run. `kind` (from Today) starts a new spec of that kind. */
+export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind: Kind | null }) {
   const [repos, setRepos] = useState<Repo[]>([]);
+  const [kind, setKind] = useState<Kind>(chosen ?? 'optimize');
+  // One template for each kind (0.28); a computer before that has the first only.
+  const [templates, setTemplates] = useState<Partial<Record<Kind, string>>>({});
   const [path, setPath] = useState('');
   const [repo, setRepo] = useState<string | null>(null);
   const [specs, setSpecs] = useState<SpecFile[]>([]);
@@ -124,18 +135,21 @@ export function NewResearch({ chat }: { chat: string | null }) {
   const useRepo = async (root: string) => {
     setError('');
     try {
-      const result = await api<{ repo: string; specs: SpecFile[]; template: string }>(
-        'research/specs',
-        {
-          repo: root,
-        },
-      );
+      const result = await api<{
+        repo: string;
+        specs: SpecFile[];
+        template: string;
+        templates?: Record<Kind, string>;
+      }>('research/specs', { repo: root });
       setRepo(result.repo);
       setSpecs(result.specs);
       setTemplate(result.template);
-      const first = result.specs.find((s) => !s.error);
-      setChoice(first ? first.name : 'chat');
-      setText(first ? first.text : result.template);
+      setTemplates(result.templates ?? {});
+      // A kind chosen on Today starts a new spec of that kind; else the first spec there is.
+      const own = chosen ? result.templates?.[chosen] : undefined;
+      const first = own ? undefined : result.specs.find((s) => !s.error);
+      setChoice(first ? first.name : own ? 'new' : 'chat');
+      setText(first ? first.text : (own ?? result.template));
       setName(first ? first.name : 'improve');
       if (first) setAgents(Math.max(first.agents, 1));
     } catch (e) {
@@ -153,9 +167,14 @@ export function NewResearch({ chat }: { chat: string | null }) {
   const pick = (value: string) => {
     setChoice(value);
     const spec = specs.find((s) => s.name === value);
-    setText(spec ? spec.text : template);
+    setText(spec ? spec.text : (templates[kind] ?? template));
     setName(spec ? spec.name : 'improve');
     setOverwrite(false);
+  };
+  /** Another kind: its template replaces the text, unless the person has written in it. */
+  const chooseKind = (next: Kind) => {
+    setKind(next);
+    if (Object.values(templates).includes(text)) setText(templates[next] ?? text);
   };
   const start = async () => {
     if (!repo) return;
@@ -221,7 +240,7 @@ export function NewResearch({ chat }: { chat: string | null }) {
         </li>
         {repo && (
           <li>
-            <h2>What to improve</h2>
+            <h2>{KINDS.find(([id]) => id === kind)![2]}</h2>
             <div className="row">
               {specs.map((s) => (
                 <button
@@ -242,6 +261,21 @@ export function NewResearch({ chat }: { chat: string | null }) {
               </button>
             </div>
             {choice === 'chat' && <TalkItThrough key={repo} repo={repo} chat={chat} />}
+            {choice === 'new' && templates[kind] && (
+              <div className="row" role="group" aria-label="Kind of run">
+                <span className="small muted">Start from</span>
+                {KINDS.map(([id, label]) => (
+                  <button
+                    key={id}
+                    className="small"
+                    aria-pressed={kind === id}
+                    onClick={() => chooseKind(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
             {choice !== 'chat' && (
               <>
                 <label className="field">

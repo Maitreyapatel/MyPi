@@ -226,18 +226,10 @@ export type ChatScope = 'global' | 'run' | 'setup';
  * app's own buttons, badges and charts (0.27); no menu leads to it.
  */
 export type PageTarget =
-  | {
-      page:
-        | 'home'
-        | 'memories'
-        | 'all'
-        | 'research'
-        | 'inbox'
-        | 'new'
-        | 'team'
-        | 'settings'
-        | 'kit';
-    }
+  | { page: 'home' | 'memories' | 'research' | 'inbox' | 'team' | 'settings' | 'kit' }
+  // 0.28: only the notes flagged for a look; a new run of one kind (Today's start box).
+  | { page: 'all'; review?: boolean }
+  | { page: 'new'; kind?: ResearchKind }
   | { page: 'project'; scope: string; topic?: number }
   | { page: 'note'; id: number }
   | { page: 'search'; query: string }

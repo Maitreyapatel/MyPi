@@ -393,6 +393,43 @@ agents: 1   max agents: 4   metric slots: 1
 Hints for the agent: what to try, what not to touch.
 `;
 
+/** A spec to start from for each kind of run: improve a number, build to a check, investigate. */
+export const SPEC_TEMPLATES: Record<SpecKind, string> = {
+  optimize: SPEC_TEMPLATE,
+  build: `# Goal
+What should work when the run is done, in a sentence or two.
+
+# Acceptance
+command: npm test                  # passes when the work is done
+parse: exit-code                   # or regex:<pattern with one group>, for a score that rises
+
+# Scope
+editable: src/**
+read-only: test/**
+network: on
+
+# Budget
+experiments: 20   hours: 8   experiment timeout: 20m   metric timeout: 10m   plateau: 10
+agents: 1   max agents: 4   metric slots: 1
+
+# Ideas
+Hints for the agent: where to start, what not to touch.
+`,
+  explore: `# Goal
+The question you want answered, in a sentence or two.
+
+# Questions
+- What to find out first
+- What else would help you decide
+
+# Scope
+network: on
+
+# Budget
+experiments: 6   hours: 2   agents: 1
+`,
+};
+
 const FINISH = {
   pi: `5. Write the spec to \`.mypi/research/NAME.md\` (helper files under \`.mypi/research/NAME/\`).
    Show it with the baseline value and ask whether to start. When the owner says yes, call the

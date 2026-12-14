@@ -15,6 +15,7 @@ import {
   parseSpec,
   repoRoot,
   SPEC_TEMPLATE,
+  SPEC_TEMPLATES,
   TaskStore,
   type TaskRecord,
 } from '@mypi/research';
@@ -286,7 +287,13 @@ export function controlRoutes({
   }));
   routes.set('/research/specs', async (b) => {
     const repo = await allowedRepo(str(b, 'repo', 4096));
-    return { repo, specs: await specsIn(repo), template: SPEC_TEMPLATE };
+    // `templates` (0.28): one for each kind, for a new run of the kind chosen on Today.
+    return {
+      repo,
+      specs: await specsIn(repo),
+      template: SPEC_TEMPLATE,
+      templates: SPEC_TEMPLATES,
+    };
   });
   routes.set('/research/parse-spec', (b) => {
     try {

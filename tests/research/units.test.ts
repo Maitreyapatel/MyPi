@@ -9,6 +9,7 @@ import {
   parseMetric,
   parseSpec,
   SPEC_TEMPLATE,
+  SPEC_TEMPLATES,
 } from '@mypi/research';
 import { tempDir } from '../helpers/tmp.js';
 
@@ -63,6 +64,9 @@ describe('spec', () => {
     });
     expect(spec.ideas).toBe('Try caching.');
     expect(() => parseSpec(SPEC_TEMPLATE)).not.toThrow();
+    // Each kind's template (the new-run form's start) parses as that kind.
+    for (const [kind, text] of Object.entries(SPEC_TEMPLATES))
+      expect(parseSpec(text).kind, kind).toBe(kind);
   });
   test('agents learn the check command, the sandbox and the PATH folders', () => {
     const spec = parseSpec(

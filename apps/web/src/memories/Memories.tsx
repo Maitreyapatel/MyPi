@@ -18,11 +18,14 @@ function NoteList({ items, reload }: { items: MemoryItem[]; reload: () => void }
     </>
   );
 }
-/** Search everything (ranked, also by meaning), or list all notes with retired ones on request. */
-function Notes({ query }: { query: string | null }) {
+/**
+ * Search everything (ranked, also by meaning), or list all notes with retired ones on request.
+ * `review` starts with only the notes flagged for a look (Today's link).
+ */
+function Notes({ query, review: flagged = false }: { query: string | null; review?: boolean }) {
   const [items, setItems] = useState<MemoryItem[] | null>(null);
   const [retired, setRetired] = useState(false);
-  const [review, setReview] = useState(false);
+  const [review, setReview] = useState(flagged);
   const load = useCallback(() => {
     const request =
       query === null
@@ -233,7 +236,9 @@ export function MemoriesPage({ route }: { route: PageTarget }) {
         )}
         {route.page === 'note' && <NotePage key={route.id} id={route.id} map={map} />}
         {route.page === 'search' && <Notes key={route.query} query={route.query} />}
-        {route.page === 'all' && <Notes query={null} />}
+        {route.page === 'all' && (
+          <Notes key={route.review ? 'review' : 'all'} query={null} review={!!route.review} />
+        )}
         {route.page === 'history' && <History tab={route.tab} />}
       </div>
     </div>

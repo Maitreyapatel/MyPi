@@ -66,8 +66,9 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
     case 'inbox':
       return <InboxPage />;
     case 'new':
+      return <NewResearch key={`new:${route.kind ?? ''}`} chat={null} kind={route.kind ?? null} />;
     case 'setup':
-      return <NewResearch key={route.page} chat={route.page === 'setup' ? route.chat : null} />;
+      return <NewResearch key="setup" chat={route.chat} kind={null} />;
     case 'run':
       return <Workspace key={route.run} id={route.run} tab={route.tab} item={route.item} />;
     case 'team':

@@ -8,6 +8,7 @@ test('every page has one address that leads back to it', () => {
     { page: 'home' },
     { page: 'memories' },
     { page: 'all' },
+    { page: 'all', review: true },
     { page: 'project', scope: 'git:26e8e86382e0920d' },
     { page: 'project', scope: 'profile' },
     { page: 'project', scope: 'path:1f44', topic: 12 },
@@ -18,6 +19,8 @@ test('every page has one address that leads back to it', () => {
     { page: 'research' },
     { page: 'inbox' },
     { page: 'new' },
+    { page: 'new', kind: 'build' },
+    { page: 'new', kind: 'explore' },
     { page: 'setup', chat: 'c_1' },
     { page: 'run', run: 't1' },
     { page: 'run', run: 't1', tab: 'experiments', item: '7' },
@@ -45,6 +48,13 @@ test('deep addresses parse; unknown ones go home', () => {
   for (const hash of ['', '#', '#/', '#/nowhere', '#/projects', '#note-45', '#/%E0%A4%A'])
     expect(parse(hash)).toEqual({ page: 'home' });
   expect(parse('#/kit')).toEqual({ page: 'kit' });
+  // Today's start box opens the new-run form with a kind; a kind it does not know is left out.
+  expect(href({ page: 'new', kind: 'optimize' })).toBe('#/research/new?kind=optimize');
+  expect(parse('#/research/new?kind=build&x=1')).toEqual({ page: 'new', kind: 'build' });
+  expect(parse('#/research/new?kind=watch')).toEqual({ page: 'new' });
+  expect(parse('#/research/new')).toEqual({ page: 'new' });
+  expect(parse('#/research/new/c_1')).toEqual({ page: 'setup', chat: 'c_1' });
+  expect(href({ page: 'all', review: true })).toBe('#/memories/all/review');
 });
 
 test("each page belongs to one of the shell's places, or to the foot of its rail", () => {
