@@ -73,6 +73,9 @@ change code.
 - **One tokens file for colours:** `apps/web/src/theme/tokens.css`. Each colour is named for its
   job and holds a light and a dark value. `pnpm check:colours` fails on a colour typed anywhere
   else, and on a `var(--x)` that file does not define.
+- **One vocabulary for run states and attempt results:** `packages/shared/src/words.ts`. People
+  read its words (running, needs you, done, stopped; kept, no real gain, worse, broke) on the page,
+  in the terminal and in alerts. Stored values, `--json`, reports and what agents read stay raw.
 - **Plain language in the code too:** `pnpm check:style` checks string length and a list of banned
   words (bounded, custody, fenced, receipt, inert, authoritative, admission, "does not imply",
   "not proof", "no … claim").
