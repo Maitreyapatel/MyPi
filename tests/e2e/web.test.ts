@@ -50,6 +50,20 @@ test('web UI: one-time ticket, cookie session, CSRF, host check, CSP, socket-onl
   }
   // No handwriting, serif or texture is left in the look.
   expect(css.body).not.toMatch(/Kalam|Theorem|\.png/);
+  // A chosen theme is applied by a script file of the page's own (the policy allows no inline
+  // script), named in the page before the stylesheet so the first paint is already right.
+  const script = /<script src="(\/assets\/theme\.v\d+\.js)"><\/script>/.exec(index.body)!;
+  expect(script.index).toBeLessThan(index.body.indexOf('rel="stylesheet"'));
+  const theme = await http(`${base}${script[1]}`);
+  expect([theme.status, theme.headers['content-type']]).toEqual([
+    200,
+    'text/javascript; charset=utf-8',
+  ]);
+  expect(theme.body).toContain("localStorage.getItem('mypi.theme')");
+  // Both themes are in the one stylesheet: the system's scheme picks, a chosen theme wins.
+  expect(css.body).toContain('prefers-color-scheme:dark');
+  expect(css.body).toMatch(/:root\[data-theme=["']?dark["']?\]\{[^}]*color-scheme:dark/);
+  expect(css.body).toMatch(/:root\[data-theme=["']?light["']?\]\{[^}]*color-scheme:light/);
 
   expect((await http(`${base}/api/status`, { method: 'POST', body: {} })).status).toBe(401);
   expect(

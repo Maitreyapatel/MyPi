@@ -53,6 +53,9 @@ mypi settings summary-hour default  # back to the default
 The browser's **Settings** page has the same switches. Every setting, with what it does and its
 default, is listed under [every setting](commands.md#every-setting).
 
+That page also has the theme: **Auto** follows your system, or choose **Light** or **Dark**. Each
+browser keeps its own choice.
+
 ## More than one memory
 
 Most people need one memory. To keep a separate one (say, for a client):

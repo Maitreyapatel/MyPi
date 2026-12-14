@@ -69,13 +69,29 @@ button.link {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   color: var(--ink);
-  background: var(--surface-3);
+  background: var(--field);
 }
 textarea {
   width: 100%;
 }
 input:is([type='checkbox'], [type='radio']) {
   accent-color: var(--accent);
+}
+
+/* One choice of a few, side by side (a run's autonomy, the theme). */
+.segmented {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+.segmented button {
+  border: 0;
+  border-radius: 0;
+}
+.segmented button[aria-checked='true'] {
+  color: var(--accent-ink);
+  background: var(--accent);
 }
 
 /* Tabs: quiet links, the chosen one on a wash. */
@@ -99,7 +115,7 @@ input:is([type='checkbox'], [type='radio']) {
 }
 .tabs :is([aria-selected='true'], [aria-current='page']) {
   color: var(--ink);
-  background: rgb(237 239 232 / 0.1);
+  background: var(--wash);
   font-weight: 650;
 }
 
@@ -374,6 +390,10 @@ tr.kept td {
   flex: 1;
   flex-direction: column;
 }
+.setting > .segmented {
+  flex: none;
+  align-self: center;
+}
 .setting.agent {
   flex-wrap: wrap;
 }
@@ -439,5 +459,8 @@ tr.kept td {
   .setting {
     flex-direction: column;
     align-items: stretch;
+  }
+  .setting > .segmented {
+    align-self: flex-start;
   }
 }

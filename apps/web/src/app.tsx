@@ -21,6 +21,7 @@ import { TopBar } from './shell/TopBar.js';
 import { ToastHost } from './ui/Toast.js';
 import { currentPage } from './routes.js';
 import { connect, initStore, openChat, useStore } from './store.js';
+import { watchTheme } from './theme/theme.js';
 import './theme/tokens.css';
 import './theme/base.css';
 import './theme/components.css';
@@ -132,6 +133,7 @@ function App() {
 export function mountMyPi(root: HTMLElement, pageHost: WebHost) {
   setHost(pageHost);
   initStore();
+  watchTheme();
   createRoot(root).render(
     <StrictMode>
       <App />

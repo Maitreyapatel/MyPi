@@ -113,7 +113,7 @@
   white-space: nowrap;
 }
 .s-tool.error {
-  border-color: rgb(255 122 107 / 0.5);
+  border-color: var(--bad-line);
 }
 .tool-args,
 .tool-output {
