@@ -11,6 +11,7 @@ import {
   runState,
   sessionState,
   STATE_WORDS,
+  toneOf,
   type Tone,
 } from '../../packages/shared/src/words.js';
 import { ROOT } from '../helpers/cli.js';
@@ -178,6 +179,9 @@ test('the views of this release fit as they are, and every word is one of the ei
   expect(words).toEqual(['running', 'done', 'done', 'no real gain']);
   expect(STATE_WORDS).toEqual(['running', 'needs you', 'done', 'stopped']);
   expect(RESULT_WORDS).toEqual(['kept', 'no real gain', 'worse', 'broke']);
+  // A word alone has its colour too (the dot beside a project in the shell).
+  expect(STATE_WORDS.map(toneOf)).toEqual(['warn', 'warn', 'good', 'muted']);
+  expect(RESULT_WORDS.map(toneOf)).toEqual(['good', 'muted', 'bad', 'bad']);
 });
 
 test('the file imports nothing, so a page that copies it needs nothing else', () => {
