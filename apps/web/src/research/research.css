@@ -1,5 +1,7 @@
 /* Research: the workspace, its tabs and New research. */
-:is(.meters div, .focus, .question, .drawer, .idea, .new-research .steps > li, .rigor) {
+/* :where(), so it weighs nothing: a question's colours and the bar beside "where it is", set
+   further down, then win. Under :is() they never showed. */
+:where(.meters div, .focus, .question, .drawer, .idea, .new-research .steps > li, .rigor) {
   padding: 0.6rem 0.9rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
