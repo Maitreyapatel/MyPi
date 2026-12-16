@@ -32,7 +32,13 @@ test('every page has one address that leads back to it', () => {
     { page: 'new', kind: 'explore' },
     { page: 'setup', chat: 'c_1' },
     { page: 'run', run: 't1' },
-    { page: 'run', run: 't1', tab: 'experiments', item: '7' },
+    { page: 'run', run: 't1', tab: 'attempts' },
+    { page: 'run', run: 't1', tab: 'attempts', item: '7' },
+    { page: 'run', run: 't1', tab: 'attempts', item: 'next' },
+    { page: 'run', run: 't1', tab: 'attempts', item: 'items' },
+    { page: 'run', run: 't1', tab: 'overview', item: 'playbook' },
+    { page: 'run', run: 't1', tab: 'agents', item: 't1-2' },
+    { page: 'run', run: 't1', tab: 'report' },
     { page: 'team' },
     { page: 'team-run', uid: 'u1:t1' },
     { page: 'settings' },
@@ -87,8 +93,13 @@ test('an address or a page name from before 0.29 leads to where it moved', () =>
     '#/memories/you',
     '#/memories/all',
     '#/memories/note/4',
-    '#/research/t1/board',
+    '#/research/t1',
+    '#/research/t1/attempts/7',
+    '#/research/t1/agents/t1-2',
+    '#/research/t1/report',
     '#/research/new?kind=build',
+    // A chat that sets a run up is no run: its id is never read as a tab.
+    '#/research/new/board',
     '#/sessions/new',
     '#/sessions/s1',
     '#/work?kind=runs',
@@ -105,6 +116,42 @@ test('an address or a page name from before 0.29 leads to where it moved', () =>
   expect(old('inbox')).toBe('#/');
   expect(old('project', { scope: 'git:abc' })).toBe('#/p/git%3Aabc/knowledge');
   expect(old('project', { scope: 'git:abc', topic: 3 })).toBe('#/p/git%3Aabc/knowledge/3');
+});
+
+test("a run's seven tabs are four: an old tab's address opens where its content is now", () => {
+  // Board, Experiments and Items are in Attempts; the playbook is a section of Overview.
+  const moved: [string, string, PageTarget][] = [
+    ['board', 'attempts/next', { page: 'run', run: 't1', tab: 'attempts', item: 'next' }],
+    ['plan', 'attempts/next', { page: 'run', run: 't1', tab: 'attempts', item: 'next' }],
+    ['experiments', 'attempts', { page: 'run', run: 't1', tab: 'attempts' }],
+    ['experiments/7', 'attempts/7', { page: 'run', run: 't1', tab: 'attempts', item: '7' }],
+    ['items', 'attempts/items', { page: 'run', run: 't1', tab: 'attempts', item: 'items' }],
+    ['items/case-3', 'attempts/items', { page: 'run', run: 't1', tab: 'attempts', item: 'items' }],
+    [
+      'playbook',
+      'overview/playbook',
+      { page: 'run', run: 't1', tab: 'overview', item: 'playbook' },
+    ],
+  ];
+  for (const [was, now, target] of moved) {
+    expect(parse(`#/research/t1/${was}`), was).toEqual(target);
+    // The address bar gets the new address.
+    expect(movedTo(`#/research/t1/${was}`), was).toBe(`#/research/t1/${now}`);
+  }
+  // A link made with an old tab's name leads to the new address: the assistant's open tool still
+  // says `experiments`, and so does a chat from before 0.29.
+  expect(href({ page: 'run', run: 't1', tab: 'experiments', item: '3' })).toBe(
+    '#/research/t1/attempts/3',
+  );
+  expect(href({ page: 'run', run: 't1', tab: 'board' })).toBe('#/research/t1/attempts/next');
+  expect(href({ page: 'run', run: 't1', tab: 'playbook' })).toBe('#/research/t1/overview/playbook');
+  // A tab named like something every object has is only a tab the page does not know.
+  expect(parse('#/research/t1/constructor')).toEqual({
+    page: 'run',
+    run: 't1',
+    tab: 'constructor',
+  });
+  expect(movedTo('#/research/t1/constructor')).toBeNull();
 });
 
 test('deep addresses parse; unknown ones go home', () => {
@@ -172,7 +219,7 @@ test("each page belongs to one of the shell's places, or to the foot of its rail
     work: 'sessions',
   });
   expect(currentOf({ page: 'setup', chat: 'c' })).toEqual({ place: 'work', work: 'runs' });
-  expect(currentOf({ page: 'run', run: 't1', tab: 'board' })).toEqual({
+  expect(currentOf({ page: 'run', run: 't1', tab: 'attempts' })).toEqual({
     place: 'work',
     work: 'runs',
   });
@@ -211,8 +258,8 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
     // The address is the page's own, not one that only happens to parse.
     expect(href(target), entry.name).toBe(hash);
   }
-  expect(pageHash(PAGES.find((e) => e.name === 'run-experiment')!, ids)).toBe(
-    '#/research/t1/experiments/7',
+  expect(pageHash(PAGES.find((e) => e.name === 'run-attempt')!, ids)).toBe(
+    '#/research/t1/attempts/7',
   );
   expect(parse(pageHash(PAGES.find((e) => e.name === 'project-knowledge')!, ids))).toEqual({
     page: 'project-page',

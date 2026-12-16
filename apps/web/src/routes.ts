@@ -40,6 +40,28 @@ function workQuery(filter: WorkFilter & { project?: string }): string {
   const text = query.toString();
   return text ? `?${text}` : '';
 }
+/**
+ * A run's tabs until 0.29, and where each one's content is now. Board, Experiments and Items are in
+ * Attempts, and the playbook is a section of Overview. `item` names the part of the tab to open at.
+ */
+const RUN_TAB_WAS = new Map<string, { tab: string; item?: string }>([
+  ['board', { tab: 'attempts', item: 'next' }],
+  ['plan', { tab: 'attempts', item: 'next' }],
+  ['experiments', { tab: 'attempts' }],
+  ['items', { tab: 'attempts', item: 'items' }],
+  ['playbook', { tab: 'overview', item: 'playbook' }],
+]);
+/**
+ * A run's tab and item as its page has them now. An address or a link from before 0.29 (and the
+ * assistant of an older computer) may still name a tab that folded into another.
+ */
+function runPlace(tab?: string, item?: string): { tab?: string; item?: string } {
+  const now = tab ? RUN_TAB_WAS.get(tab) : undefined;
+  if (!now) return { ...(tab && { tab }), ...(item && { item }) };
+  // An attempt keeps its number (`experiments/7`). The other old tabs took no item.
+  const at = now.item ?? (tab === 'experiments' ? item : undefined);
+  return { tab: now.tab, ...(at && { item: at }) };
+}
 /** The page a hash shows. An address of 0.28 that moved shows the page it moved to. */
 export function parse(hash: string): PageTarget {
   const [path = '', search = ''] = hash.replace(/^#\/?/, '').split('?', 2);
@@ -90,8 +112,7 @@ export function parse(hash: string): PageTarget {
     const kind = query.get('kind') ?? '';
     return { page: 'new', ...(KINDS.includes(kind) ? { kind: kind as ResearchKind } : {}) };
   }
-  if (a === 'research' && b)
-    return { page: 'run', run: b, ...(c ? { tab: c } : {}), ...(d ? { item: d } : {}) };
+  if (a === 'research' && b) return { page: 'run', run: b, ...runPlace(c, d) };
   if (a === 'team' && b === 'run' && c) return { page: 'team-run', uid: c };
   if (a === 'sessions' && b === 'new') return { page: 'new-session' };
   if (a === 'sessions' && b) return { page: 'session', id: b };
@@ -149,8 +170,10 @@ export function href(t: PageTarget): string {
       return `#/research/new${t.kind ? `?kind=${t.kind}` : ''}`;
     case 'setup':
       return `#/research/new/${enc(t.chat)}`;
-    case 'run':
-      return `#/research/${enc(t.run)}${t.tab ? `/${t.tab}` : ''}${t.item ? `/${enc(t.item)}` : ''}`;
+    case 'run': {
+      const { tab, item } = runPlace(t.tab, t.item);
+      return `#/research/${enc(t.run)}${tab ? `/${enc(tab)}` : ''}${item ? `/${enc(item)}` : ''}`;
+    }
     case 'team-run':
       return `#/team/run/${enc(t.uid)}`;
     case 'help':
@@ -172,8 +195,12 @@ const place = (hash: string) => hash.replace(/^#\/?/, '').split(/[/?]/)[0] ?? ''
  */
 export function movedTo(hash: string): string | null {
   if (!WAS.has(place(hash))) return null;
-  const to = href(parse(hash));
-  return place(to) === place(hash) ? null : to;
+  const target = parse(hash);
+  const to = href(target);
+  if (place(to) !== place(hash)) return to;
+  // A run's page stayed, and four of its tabs moved into the others.
+  const tab = hash.replace(/^#\/?/, '').split(/[/?]/)[2] ?? '';
+  return target.page === 'run' && RUN_TAB_WAS.has(tab) ? to : null;
 }
 /** Show a page in place of the one open: its address replaces this one, with no step for Back. */
 export function replacePage(t: PageTarget) {
@@ -187,7 +214,7 @@ export interface PageIds {
   note: number;
   /** Words to search the notes for. */
   query: string;
-  /** A research run, one of its agents, and the number of one of its experiments. */
+  /** A research run, one of its agents, and the number of one of its attempts. */
   run: string;
   agent: string;
   experiment: number;
@@ -230,13 +257,13 @@ export const PAGES: readonly PageEntry[] = [
   { name: 'research-new', page: 'new', hash: '#/research/new' },
   { name: 'research-setup', page: 'setup', hash: '#/research/new/:chat' },
   { name: 'run', page: 'run', hash: '#/research/:run' },
-  { name: 'run-board', page: 'run', hash: '#/research/:run/board' },
+  { name: 'run-playbook', page: 'run', hash: '#/research/:run/overview/playbook' },
+  { name: 'run-attempts', page: 'run', hash: '#/research/:run/attempts' },
+  { name: 'run-attempt', page: 'run', hash: '#/research/:run/attempts/:experiment' },
+  { name: 'run-next', page: 'run', hash: '#/research/:run/attempts/next' },
+  { name: 'run-items', page: 'run', hash: '#/research/:run/attempts/items' },
   { name: 'run-agents', page: 'run', hash: '#/research/:run/agents' },
   { name: 'run-agent', page: 'run', hash: '#/research/:run/agents/:agent' },
-  { name: 'run-experiments', page: 'run', hash: '#/research/:run/experiments' },
-  { name: 'run-experiment', page: 'run', hash: '#/research/:run/experiments/:experiment' },
-  { name: 'run-items', page: 'run', hash: '#/research/:run/items' },
-  { name: 'run-playbook', page: 'run', hash: '#/research/:run/playbook' },
   { name: 'run-report', page: 'run', hash: '#/research/:run/report' },
   { name: 'session-new', page: 'new-session', hash: '#/sessions/new' },
   { name: 'session', page: 'session', hash: '#/sessions/:session' },
