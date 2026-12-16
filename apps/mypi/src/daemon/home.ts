@@ -276,6 +276,15 @@ const REVIEW: Record<string, [string, string]> = {
   missing: ['with files that are gone', 'with files that are gone'],
   stale: ['unused for two months', 'unused for two months'],
 };
+/**
+ * A session's project: by its id where the session says it (0.29), so a project's page finds its
+ * sessions; else by its folder's name.
+ */
+const sessionProject = (
+  s: SessionView,
+  project: (id: string | null | undefined) => TodayProject | undefined,
+): TodayProject | undefined =>
+  project(s.scope) ?? (s.project ? { name: s.project.name } : undefined);
 /** The kinds that need the person on this computer (`TodayItem`), newest first. */
 async function todayNeeds(
   d: DaemonContext,
@@ -319,17 +328,19 @@ async function todayNeeds(
     });
   }
   // Sessions waiting for the person. An approval is answered in its session, never from here.
-  for (const s of sessions.filter((x) => x.waiting))
+  for (const s of sessions.filter((x) => x.waiting)) {
+    const where = sessionProject(s, project);
     needs.push({
       id: `approval:${s.id}`,
       kind: 'approval',
-      ...(s.project && { project: { name: s.project.name } }),
+      ...(where && { project: where }),
       title: s.waiting!.title || 'A session waits for you.',
       detail: s.waiting!.kind === 'terminal' ? `${s.title} · answer it in its terminal` : s.title,
       at: s.activity,
       href: `#/sessions/${encodeURIComponent(s.id)}`,
       actions: [],
     });
+  }
   // Runs that failed since the last visit: open the run to see why and resume it.
   for (const t of tasks.filter((x) => x.state === 'failed' && (x.ended ?? x.created) >= since)) {
     const where = project(t.project);
@@ -531,19 +542,20 @@ export async function todayFeed(d: DaemonContext, lastVisit: number): Promise<To
         };
       })
       .sort((a, b) => b.at - a.at),
-    ...live.slice(0, 8).map(
-      (s): TodayRunning => ({
+    ...live.slice(0, 8).map((s): TodayRunning => {
+      const where = sessionProject(s, project);
+      return {
         id: `session:${s.id}`,
         kind: 'session',
         title: s.title,
-        ...(s.project && { project: { name: s.project.name } }),
+        ...(where && { project: where }),
         state: s.state,
         at: s.activity,
         href: `#/sessions/${encodeURIComponent(s.id)}`,
         ...(s.tool && { tool: s.tool }),
         ...(s.waiting && { waiting: s.waiting }),
-      }),
-    ),
+      };
+    }),
   ];
   const view = homeView(d, since);
   const attempts = { kept: 0, deadEnds: 0 };

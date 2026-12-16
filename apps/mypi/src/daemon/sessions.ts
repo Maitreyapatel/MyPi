@@ -2,6 +2,7 @@
 // local page and paired browsers. Live ones come from their channels (live.ts); recent ones from
 // the memory's own index of session files. Nothing here keeps a session's text.
 import { agentModel, agentModels, detect, detectAll } from '@mypi/harness';
+import { resolveProject } from '@mypi/memory';
 import {
   agentHomes,
   agentOf,
@@ -260,6 +261,30 @@ export function sessionsPlugin(d: DaemonContext) {
       .get(cwd, cwd) as Row | undefined;
     return row ? { name: String(row.name), root: (row.root as string | null) ?? null } : null;
   };
+  /**
+   * The project a session belongs to, as its page names it (0.29): the one MyPi's index gave the
+   * session (`indexed`; looked up when left out), else its folder's. Merged projects are followed.
+   */
+  const scopeOf = (id: string, cwd: string | null, indexed?: unknown): { scope?: string } => {
+    const stored =
+      indexed === undefined
+        ? (db.prepare('SELECT project FROM sessions WHERE id = ?').get(id) as Row | undefined)
+            ?.project
+        : indexed;
+    const folder = () =>
+      cwd
+        ? (
+            db
+              .prepare(
+                `SELECT id FROM projects WHERE root IS NOT NULL AND (? = root OR ? LIKE root || '/%')
+                 ORDER BY length(root) DESC, merged_into IS NOT NULL, last_seen DESC LIMIT 1`,
+              )
+              .get(cwd, cwd) as Row | undefined
+          )?.id
+        : null;
+    const project = typeof stored === 'string' && stored ? stored : folder();
+    return typeof project === 'string' ? { scope: resolveProject(db, project) } : {};
+  };
   /** A session's title: the first thing the person said in it, else a placeholder. */
   const titleOf = (id: string) => {
     const row = db
@@ -280,6 +305,7 @@ export function sessionsPlugin(d: DaemonContext) {
     id: s.id,
     title: titleOf(s.id),
     project: projectOf(s.cwd),
+    ...scopeOf(s.id, s.cwd),
     cwd: s.cwd,
     live: true,
     state: s.state,
@@ -320,6 +346,7 @@ export function sessionsPlugin(d: DaemonContext) {
       id: String(row.id),
       title: titleOf(String(row.id)),
       project: projectOf(cwd),
+      ...scopeOf(String(row.id), cwd, row.project),
       cwd,
       live: false,
       state: 'ended',
@@ -354,6 +381,7 @@ export function sessionsPlugin(d: DaemonContext) {
       id,
       title: titleOf(id),
       project: projectOf(cwd),
+      ...scopeOf(id, cwd, row.project),
       cwd,
       live: false,
       state: 'ended',
@@ -414,6 +442,7 @@ export function sessionsPlugin(d: DaemonContext) {
             : first
           : title,
       project: projectOf(m.cwd ?? null),
+      ...scopeOf(id, m.cwd ?? null),
       cwd: m.cwd ?? null,
       live: true,
       state: 'starting',
@@ -438,7 +467,7 @@ export function sessionsPlugin(d: DaemonContext) {
     if (starting(id)) return startingView(id);
     const row = db
       .prepare(
-        `SELECT id, agent, cwd, started, last_activity FROM sessions WHERE id = ? AND forgotten = 0`,
+        `SELECT id, agent, cwd, project, started, last_activity FROM sessions WHERE id = ? AND forgotten = 0`,
       )
       .get(id) as Row | undefined;
     if (row) return recentView(row);
@@ -941,6 +970,11 @@ export function sessionsPlugin(d: DaemonContext) {
     const ids = new Set([...live.map((s) => s.id), ...early.map((s) => s.id)]);
     // One agent's sessions (0.23), so many of one agent never push the others off the list.
     const only = b.agent === 'pi' || isOtherAgent(b.agent) ? String(b.agent) : null;
+    // One project's sessions (0.29), with those of the projects merged into it. An id from
+    // before a merge asks for the project it moved into.
+    const project =
+      typeof b.project === 'string' && b.project ? resolveProject(db, b.project) : null;
+    const inProject = (s: SessionView) => !project || s.scope === project;
     // A Codex session run from a browser is listed under MyPi's id, not under Codex's own.
     const all = meta.all();
     const aliases = new Set(
@@ -950,32 +984,46 @@ export function sessionsPlugin(d: DaemonContext) {
     );
     const indexed = db
       .prepare(
-        `SELECT id, agent, cwd, file, started, last_activity FROM sessions
+        `WITH RECURSIVE same(id) AS (
+           SELECT ? UNION SELECT p.id FROM projects p JOIN same s ON p.merged_into = s.id
+         )
+         SELECT id, agent, cwd, file, project, started, last_activity FROM sessions
          WHERE forgotten = 0 AND (? IS NULL OR agent = ?)
+           AND (? IS NULL OR project IN (SELECT id FROM same)
+             -- One the index gave no project: kept when its folder is inside this project's.
+             OR (project IS NULL AND EXISTS (
+               SELECT 1 FROM projects p WHERE p.id IN (SELECT id FROM same) AND p.root IS NOT NULL
+                 AND (sessions.cwd = p.root OR sessions.cwd LIKE p.root || '/%'))))
          ORDER BY coalesce(last_activity, started) DESC LIMIT ?`,
       )
-      .all(only, only, RECENT * 2 + ids.size) as Row[];
+      .all(project, only, only, project, RECENT * 2 + ids.size) as Row[];
     const known = new Set(indexed.map((row) => String(row.id)));
     const fromMeta = Object.keys(all)
       .filter((id) => all[id]!.agent && all[id]!.file && !known.has(id) && !ids.has(id))
       .filter((id) => !only || all[id]!.agent === only)
       .map(metaRow);
-    const recent = [...indexed, ...fromMeta]
+    const ended = [...indexed, ...fromMeta]
       .sort(
         (a, b) =>
           Number(b.last_activity ?? b.started ?? 0) - Number(a.last_activity ?? a.started ?? 0),
       )
       .filter((row) => !ids.has(String(row.id)) && !aliases.has(String(row.id)))
       // Another agent's transcript that is gone (deleted, or its folder moved) is not listed.
-      .filter((row) => row.agent === 'pi' || (typeof row.file === 'string' && existsSync(row.file)))
-      .slice(0, RECENT);
+      .filter(
+        (row) => row.agent === 'pi' || (typeof row.file === 'string' && existsSync(row.file)),
+      );
+    // A session MyPi's index does not have yet is known by its folder alone: checked by its view.
+    const recent = project
+      ? ended.map(recentView).filter(inProject).slice(0, RECENT)
+      : ended.slice(0, RECENT).map(recentView);
     return {
       v: SESSIONS_VERSION,
       // Waiting for the person first, then by last activity.
       live: [...live.map(liveView), ...early]
         .filter((s) => !only || (s.agent ?? 'pi') === only)
+        .filter(inProject)
         .sort((a, b) => Number(!!b.waiting) - Number(!!a.waiting) || b.activity - a.activity),
-      recent: recent.map(recentView),
+      recent,
       limits: SESSION_LIMITS,
       // What paired browsers may do here (only ever changed at this computer).
       remote: await remoteNow(),

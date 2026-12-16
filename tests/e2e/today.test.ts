@@ -119,11 +119,12 @@ describe('on this computer', () => {
   });
 
   it('a session waiting for an approval offers Open only: it is answered in its session', async () => {
-    const session = (id: string, waiting?: SessionView['waiting']) =>
+    const session = (id: string, waiting?: SessionView['waiting'], scope?: string) =>
       ({
         id,
         title: 'Refactor config loading',
         project: { name: 'api', root: dir.path },
+        ...(scope ? { scope } : {}),
         live: true,
         state: waiting ? 'waiting' : 'tool',
         tool: 'bash: npm test',
@@ -134,10 +135,12 @@ describe('on this computer', () => {
       live: [
         session('pi:s1', { kind: 'approval', title: 'Allow bash: rm -rf build?' }),
         session('pi:s2'),
+        // From 0.29 a session names its project by id: its page finds the session by it.
+        session('pi:s3', { kind: 'approval', title: 'Allow bash: make?' }, project),
       ],
     }));
     const today = await feed();
-    expect(today.needs).toEqual([
+    expect(byId(today, 'approval:pi:s1')).toEqual(
       expect.objectContaining({
         id: 'approval:pi:s1',
         kind: 'approval',
@@ -147,11 +150,14 @@ describe('on this computer', () => {
         href: '#/sessions/pi%3As1',
         actions: [],
       }),
-    ]);
-    // Both are running now, the waiting one too.
-    expect(today.running.map((r) => [r.id, r.state])).toEqual([
-      ['session:pi:s1', 'waiting'],
-      ['session:pi:s2', 'tool'],
+    );
+    expect(today.needs.map((item) => item.id).sort()).toEqual(['approval:pi:s1', 'approval:pi:s3']);
+    expect(byId(today, 'approval:pi:s3')!.project).toEqual({ name: 'api', scope: project });
+    // All are running now, the waiting ones too.
+    expect(today.running.map((r) => [r.id, r.state, r.project])).toEqual([
+      ['session:pi:s1', 'waiting', { name: 'api' }],
+      ['session:pi:s2', 'tool', { name: 'api' }],
+      ['session:pi:s3', 'waiting', { name: 'api', scope: project }],
     ]);
   });
 
