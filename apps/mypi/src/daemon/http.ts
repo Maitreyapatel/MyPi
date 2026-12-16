@@ -98,6 +98,8 @@ export const EXPOSED_ROUTES = [
     'repos',
     'specs',
     'parse-spec',
+    // 0.29: the new-run form checks a spec in a copy of the repository before it starts.
+    'check',
     'launch',
     'plan',
     'hosts/list',

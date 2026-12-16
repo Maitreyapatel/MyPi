@@ -46,6 +46,17 @@ interface Control {
   autonomy: (body: Record<string, unknown>) => Autonomy | undefined;
   spawn: (task: TaskRecord) => void;
 }
+/** The name a page gives a spec: its file is `.mypi/research/NAME.md` in the repository. */
+export function specName(b: Record<string, unknown>): string {
+  const name = str(b, 'name', 40);
+  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name))
+    throw new UserError(
+      'Use a short name: lowercase letters, digits and dashes.',
+      undefined,
+      'BAD_REQUEST',
+    );
+  return name;
+}
 /** Owner controls from the browser and CLI: questions, plan edits, launching runs. */
 export function controlRoutes({
   d,
@@ -316,13 +327,7 @@ export function controlRoutes({
   });
   routes.set('/research/launch', async (b) => {
     const repo = await allowedRepo(str(b, 'repo', 4096));
-    const name = str(b, 'name', 40);
-    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name))
-      throw new UserError(
-        'Use a short name: lowercase letters, digits and dashes.',
-        undefined,
-        'BAD_REQUEST',
-      );
+    const name = specName(b);
     const path = join(repo, '.mypi', 'research', `${name}.md`);
     const given = optStr(b, 'text', 50_000);
     // Files a draft proposed (e.g. a metric script) live next to the spec.
