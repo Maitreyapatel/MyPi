@@ -335,6 +335,8 @@ export interface ResearchSnapshot {
   items?: ItemRow[];
   /** Recent notes from the metric (v0.13). */
   metricNotes?: { at: number; experiment: number | null; text: string }[];
+  /** The most the run may spend, in dollars, when its spec sets a cost limit (0.29). */
+  maxCost?: number;
   /** Shared model-provider pacing: how many agents may run, and any wait. */
   pace: { limit: number; cooldownUntil: number };
   seq: number;
