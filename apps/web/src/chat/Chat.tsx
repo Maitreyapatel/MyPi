@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ActionView, ChatMessage, OpenSpec, PageContext, ShowSpec } from '@mypi/shared';
 import { api } from '../api.js';
+import { host } from '../host.js';
 import { Markdown } from '../markdown.js';
 import { href } from '../routes.js';
 import { Chart, DataTable } from '../ui/Chart.js';
@@ -91,21 +92,28 @@ function group(messages: ChatMessage[]) {
   for (const m of messages) turns.set(m.turn, [...(turns.get(m.turn) ?? []), m]);
   return [...turns.entries()];
 }
-/** A conversation with the assistant: messages, charts, changes with Undo, proposals with Apply. */
+/**
+ * A conversation with the assistant: messages, charts, changes with Undo, proposals with Apply.
+ * With no `id` yet, `start` makes the chat when the first message is sent (a run's chat with its
+ * lead begins that way). A browser that may only read gets no box to write in.
+ */
 export function Chat({
   id,
+  start,
   page,
   placeholder = 'Ask about your notes or research…',
   empty,
   onOpen,
 }: {
-  id: string;
+  id: string | null;
+  start?: (() => Promise<string>) | undefined;
   page?: PageContext;
   placeholder?: string;
   empty?: ReactNode;
   onOpen?: (open: OpenSpec, turn: number) => void;
 }) {
   const { detail, live, error, setError } = useChat(id, onOpen);
+  const writes = host().can('chat/send') && Boolean(id ?? start);
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
   useEffect(
@@ -120,7 +128,8 @@ export function Chat({
     setText('');
     setError('');
     try {
-      await api('chat/send', { chat: id, text: message, page });
+      const chat = id ?? (await start?.());
+      if (chat) await api('chat/send', { chat, text: message, page });
     } catch (e) {
       setText(message);
       setError((e as Error).message);
@@ -130,8 +139,7 @@ export function Chat({
   return (
     <div className="chat">
       <div className="chat-log" aria-live="polite">
-        {detail &&
-          !detail.messages.length &&
+        {(id ? detail && !detail.messages.length : true) &&
           !live &&
           (empty ?? <p className="muted">Ask anything about what MyPi knows.</p>)}
         {group(detail?.messages ?? []).map(([turn, messages]) => {
@@ -164,9 +172,7 @@ export function Chat({
                   </p>
                 ),
               )}
-              {done.map((a) => (
-                <ActionRow key={a.id} chat={id} a={a} onError={setError} />
-              ))}
+              {id && done.map((a) => <ActionRow key={a.id} chat={id} a={a} onError={setError} />)}
               {undoable > 1 && (
                 <button
                   className="link small"
@@ -209,38 +215,42 @@ export function Chat({
         <div ref={end} />
       </div>
       {error && <p className="notice error small">{error}</p>}
-      <form
-        className="composer"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void send();
-        }}
-      >
-        <textarea
-          rows={2}
-          value={text}
-          placeholder={placeholder}
-          aria-label="Message"
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              void send();
-            }
+      {writes ? (
+        <form
+          className="composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
           }}
-        />
-        <div className="composer-buttons">
-          {working && (
-            <button type="button" onClick={() => void api('chat/stop', { chat: id })}>
-              Stop
+        >
+          <textarea
+            rows={2}
+            value={text}
+            placeholder={placeholder}
+            aria-label="Message"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+          />
+          <div className="composer-buttons">
+            {working && (
+              <button type="button" onClick={() => void api('chat/stop', { chat: id })}>
+                Stop
+              </button>
+            )}
+            <button className="primary" disabled={!text.trim()}>
+              {working ? 'Queue' : 'Send'}
             </button>
-          )}
-          <button className="primary" disabled={!text.trim()}>
-            {working ? 'Queue' : 'Send'}
-          </button>
-        </div>
-      </form>
-      {detail && (
+          </div>
+        </form>
+      ) : (
+        <p className="muted small composer-off">This browser can read here. It cannot send.</p>
+      )}
+      {detail && writes && (
         <p className="muted tiny">
           {detail.chat.tokensIn + detail.chat.tokensOut > 0 &&
             `${Math.round((detail.chat.tokensIn + detail.chat.tokensOut) / 1000)}k tokens · `}
