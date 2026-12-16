@@ -29,8 +29,9 @@
 .today-part > h2 .count {
   margin-left: 0;
 }
-/* A small label for a kind of thing (Question, Session, Improve…). */
-.today .tag {
+/* A small label for a kind of thing (Question, Session, Improve…): on Today, in the Work list,
+   and on a project's Overview. */
+:is(.today, .work-rows, .project-overview) .tag {
   justify-self: start;
   padding: 0.05rem 0.5rem;
   border-radius: 5px;

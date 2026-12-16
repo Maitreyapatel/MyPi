@@ -2,17 +2,18 @@
 // happened since you left. They take everything as props (no host, no store, no routes), so MyPi
 // Cloud can draw them around its own merged list.
 import { useState, type ReactNode } from 'react';
-import type {
-  HomeRun,
-  ResearchKind,
-  TodayAction,
-  TodayItem,
-  TodayRunning,
-  TodaySince,
-} from '@mypi/shared';
+import type { HomeRun, TodayAction, TodayItem, TodayRunning, TodaySince } from '@mypi/shared';
 import { ago, fmt, pct } from '../util.js';
 import { runState, sessionState, WordBadge } from '../words.js';
-import { actionsFor, KIND_LABEL, orderNeeds, sinceTitle } from './feed.js';
+import {
+  actionsFor,
+  KIND_LABEL,
+  orderNeeds,
+  RUN_KIND,
+  runProgress,
+  sessionProgress,
+  sinceTitle,
+} from './feed.js';
 
 /** Do an item's action. Resolves once done; the page says how it went. */
 export type Act = (item: TodayItem, action: TodayAction) => Promise<void>;
@@ -101,25 +102,19 @@ export function NeedsYou({
     </section>
   );
 }
-const KIND: Record<ResearchKind, string> = {
-  optimize: 'Improve',
-  build: 'Build',
-  explore: 'Investigate',
-};
 /** How far a run got, in a few words; a session's tool, or what it waits for. */
-function progress(r: TodayRunning): string {
-  if (!r.run) return r.waiting?.title || r.tool || `active ${ago(r.at)}`;
-  const run = r.run;
-  const done = `${run.experiments}${run.maxExperiments ? ` of ${run.maxExperiments}` : ''}`;
-  if (run.kind === 'explore') return `${done} rounds`;
-  if (run.kind === 'build') return `${done} tries · ${run.kept} kept`;
-  const gain = pct(run.baseline, run.best);
-  return `${done} tries · best ${fmt(run.best)}${gain ? ` (${gain})` : ''}`;
-}
+const progress = (r: TodayRunning) => (r.run ? runProgress(r.run) : sessionProgress(r));
 const share = (run: HomeRun) =>
   run.maxExperiments ? Math.min(100, Math.round((run.experiments / run.maxExperiments) * 100)) : 0;
 /** Running now: runs at work and live sessions, each in the words of words.ts. */
-export function RunningNow({ running }: { running: TodayRunning[] }) {
+export function RunningNow({
+  running,
+  empty = 'Nothing is running. Start something above.',
+}: {
+  running: TodayRunning[];
+  /** What to say when nothing runs: a page with no start box above says it its own way. */
+  empty?: string;
+}) {
   return (
     <section className="today-part" aria-labelledby="today-running">
       <h2 id="today-running">Running now</h2>
@@ -128,7 +123,7 @@ export function RunningNow({ running }: { running: TodayRunning[] }) {
           {running.map((r) => (
             <li key={r.id}>
               <a className="running-row" href={r.href}>
-                <span className="tag">{r.run ? KIND[r.run.kind] : 'Session'}</span>
+                <span className="tag">{r.run ? RUN_KIND[r.run.kind] : 'Session'}</span>
                 <span className="running-main">
                   <strong>{r.title}</strong>
                   <span className="small muted">
@@ -148,7 +143,7 @@ export function RunningNow({ running }: { running: TodayRunning[] }) {
           ))}
         </ul>
       ) : (
-        <p className="muted">Nothing is running. Start something above.</p>
+        <p className="muted">{empty}</p>
       )}
     </section>
   );
