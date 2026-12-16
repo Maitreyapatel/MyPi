@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { flagMissingPaths, openDb } from '@mypi/memory';
 import { Inbox, TaskStore } from '@mypi/research';
+import type { ResearchSnapshot } from '@mypi/shared';
 import { PAGES, pageHash, type PageEntry, type PageIds } from '../../apps/web/src/routes.js';
 import { chromePath, openChrome, type Chrome, type Scheme } from '../helpers/chrome.js';
 import { mypi, piDir, PiRpc, ROOT, testEnv, type Env } from '../helpers/cli.js';
@@ -50,6 +51,8 @@ Lower the iteration count.
 command: node metric.js
 parse: json:score
 direction: minimize
+items: json:items
+notes: json:notes
 
 # Scope
 editable: params.json
@@ -58,6 +61,18 @@ read-only: metric.js
 # Budget
 experiments: 2   experiment timeout: 60s   metric timeout: 30s
 `;
+/**
+ * The metric reports the score, its parts and a note. `loop` moves with the score and `startup`
+ * never does. The score is neither their sum nor their mean, so they do not change its noise.
+ */
+const METRIC = `const n = require('./params.json').iterations;
+console.log(JSON.stringify({ score: n, items: { loop: n, startup: 12 }, notes: n + ' iterations' }));
+`;
+/** An idea added from the run's Attempts tab, and why. */
+const IDEA = 'Try 250 iterations';
+const IDEA_WHY = 'Half again';
+/** What the person tells the run's agents from the Ask panel beside it. */
+const DIRECTION = 'Keep params.json one line long';
 const NOTES = [
   'Run the tests with pnpm test before every commit',
   'The metric script reads params.json',
@@ -88,6 +103,8 @@ let llm: FakeOpenAI;
 let pi: PiRpc | undefined;
 let chrome: Chrome;
 let link: Awaited<ReturnType<typeof uiLink>>;
+/** Ask the computer directly, beside the browser: what a page did is checked against it. */
+let post: Awaited<ReturnType<typeof login>>['post'];
 let ids: PageIds;
 /** Whether Today's question was answered yet (a test below does it). */
 let answered = false;
@@ -149,7 +166,7 @@ async function until<T>(what: string, ask: () => Promise<T>, done: (value: T) =>
  */
 async function seed(): Promise<PageIds> {
   type Task = { id: string; name: string; state: string; projectName?: string; agent?: string };
-  const { post } = await login(env, repo);
+  ({ post } = await login(env, repo));
   const [, , session] = await Promise.all([
     mypi(env, repo, 'research', 'run', 'speed', '--worktree-only'),
     // The first two are about the project, the third about the person: said outside the repo.
@@ -341,18 +358,40 @@ function shows(name: string): string | undefined {
     history: both(h1('History'), tab('Changes'), has('main ul.changes > li')),
     'history-recall': both(h1('History'), tab('Last recall'), has('main :is(.recalled, .empty)')),
     'history-sessions': both(h1('History'), tab('Sessions'), has('main ul.episodes')),
-    'research-new': both(h1('New research'), has('main ol.steps')),
+    // One form: the three kinds of run as cards, then its steps. The first is the repository.
+    'research-new': both(
+      h1('New research'),
+      `document.querySelectorAll("main [role='radiogroup'][aria-label='Kind of run'] [role='radio']").length === 3`,
+      has('main ol.steps'),
+    ),
     // A setup chat's page continues that chat in the Ask panel, at any width.
     'research-setup': both(h1('New research'), has('aside.rail')),
-    run: run(has('main .overview')),
-    'run-board': run(has('main .board')),
-    'run-agents': run(has('main ul.finished')),
+    // A run's page: its four figures above its four tabs. Overview is the first, and ends with
+    // the playbook, which has an address of its own.
+    run: run(
+      both(
+        tab('Overview'),
+        `document.querySelectorAll('main dl.stat-tiles > div').length === 4`,
+        has('main .overview svg'),
+        has('main .overview table.latest'),
+      ),
+    ),
+    'run-playbook': run(both(tab('Overview'), has('main .overview #run-playbook form'))),
+    // Attempts: what was measured, then what is still to try, then the results item by item.
+    'run-attempts': run(both(tab('Attempts'), has("main .attempts tr[id^='attempt-']"))),
+    'run-attempt': run(has(`main .attempts tr#attempt-${ids.experiment}.discarded.at`)),
+    'run-next': run(
+      both(
+        tab('Attempts'),
+        has('main .attempts tbody.ideas tr.group'),
+        `!${has("main .attempts tr[id^='attempt-']")}`,
+        has('main .attempts form.add-idea'),
+      ),
+    ),
+    'run-items': run(both(tab('Attempts'), has('main .attempts #run-items table'))),
+    'run-agents': run(both(tab('Agents'), has('main ul.finished'))),
     'run-agent': run(has('main aside.drawer')),
-    'run-experiments': run(has('main .table-wrap tbody tr')),
-    'run-experiment': run(has('main .table-wrap tr.discarded.kept')),
-    'run-items': run(says('The metric has not reported items or notes yet.')),
-    'run-playbook': run(both(has('main form.add-idea'), `!${has('main .board')}`)),
-    'run-report': run(has('main .split .markdown')),
+    'run-report': run(both(tab('Report'), has('main .split .markdown'))),
     'session-new': both(h1('New session'), has('main section.new-session select option')),
     session: both(h1(PI_SESSION), has('main .s-item.s-assistant')),
     team: h1('Team'),
@@ -506,7 +545,7 @@ beforeAll(async () => {
   await mkdir(env.HOME, { recursive: true });
   await mkdir(join(dir.path, 'run'), { recursive: true });
   repo = await gitRepo(join(dir.path, 'toy'), {
-    'metric.js': "console.log(JSON.stringify({ score: require('./params.json').iterations }));\n",
+    'metric.js': METRIC,
     'params.json': '{"iterations": 1000}\n',
     '.mypi/research/speed.md': SPEC,
   });
@@ -639,28 +678,210 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(await texts('nav.shell-tabs button.on')).toEqual(['More']);
   }, 60_000);
 
+  /** Type into a field of the page as a person does, so the page hears it. */
+  const type = (selector: string, value: string) =>
+    chrome.evaluate(`(() => {
+      const field = document.querySelector(${JSON.stringify(selector)});
+      const kind = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+      Object.getOwnPropertyDescriptor(kind.prototype, 'value').set.call(field, ${JSON.stringify(value)});
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+  /** The button with this label, inside `within`. */
+  const button = (label: string, within = 'main') =>
+    `[...document.querySelectorAll(${JSON.stringify(`${within} button`)})].find((b) => b.innerText.trim() === ${JSON.stringify(label)})`;
+  const press = (label: string, within?: string) =>
+    chrome.evaluate(`${button(label, within)}.click()`);
+  /** Close the Ask panel when it is open. */
+  const closePanel = () =>
+    chrome.evaluate(`document.querySelector("aside.rail button[title='Close']")?.click()`);
+  /** Whether a part of the page is in the window, where an address opened at it. */
+  const inView = (selector: string) =>
+    `(() => {
+      const box = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
+      return !!box && box.top >= 0 && box.top < innerHeight;
+    })()`;
+  /** A measured attempt of the Attempts tab: a row with its number in its id. */
+  const ATTEMPT = "main .attempts tr[id^='attempt-']";
+  /** The run's page, and its notes and ideas as the computer has them. */
+  const runAt = (part = '') => `#/research/${ids.run}${part}`;
+  const runNow = async () =>
+    (await post('research/snapshot', { task: ids.run })).body as unknown as ResearchSnapshot;
+
+  it("a run's page has four tabs, and the address of one of its old seven opens where that is now", async () => {
+    await chrome.resize(SIZES[0]!);
+    await open(runAt());
+    await shown('run');
+    expect(await texts('main nav.tabs a')).toEqual(['Overview', 'Attempts', 'Agents', 'Report']);
+    // The run in four figures, above the tabs: its start, the best it kept, its attempts.
+    expect(await texts('main dl.stat-tiles dt')).toEqual([
+      'Started at',
+      'Best kept',
+      'Attempts',
+      'Budget',
+    ]);
+    expect((await texts('main dl.stat-tiles dd:not(.detail)')).slice(0, 3)).toEqual([
+      '1000',
+      '500',
+      '2',
+    ]);
+    expect((await texts('main dl.stat-tiles dd.detail')).slice(1, 3)).toEqual([
+      '-50.0% · measured 1 time',
+      'of 2 · 1 kept',
+    ]);
+    // Overview: under the chart, how sure the result is, the latest attempts, and the playbook,
+    // which was a tab of its own. (What the run learned is listed when it wrote findings down.)
+    expect(await texts('main .overview h3')).toEqual([
+      'How sure',
+      'Latest attempts',
+      'Playbook',
+      'Timeline',
+    ]);
+    expect(
+      await chrome.evaluate<boolean>(`!!${button('Check again', 'main .overview .rigor')}`),
+    ).toBe(true);
+    // The latest attempts, newest first; each leads to its row in Attempts.
+    expect(await texts('main .overview table.latest tbody td:last-child')).toEqual([
+      'worse',
+      'kept',
+    ]);
+    expect(
+      await chrome.evaluate<string[]>(
+        `[...document.querySelectorAll('main .overview table.latest tbody a')].map((a) => a.getAttribute('href'))`,
+      ),
+    ).toEqual([runAt('/attempts/2'), runAt('/attempts/1')]);
+    // Each old address opens its content's new place, and the address bar says where that is.
+    for (const [old, now, name] of [
+      ['/board', '/attempts/next', 'run-next'],
+      ['/plan', '/attempts/next', 'run-next'],
+      ['/experiments', '/attempts', 'run-attempts'],
+      [`/experiments/${ids.experiment}`, `/attempts/${ids.experiment}`, 'run-attempt'],
+      ['/items', '/attempts/items', 'run-items'],
+      ['/playbook', '/overview/playbook', 'run-playbook'],
+    ] as const) {
+      await open(runAt(old));
+      await shown(name);
+      expect(await chrome.evaluate<string>('location.hash'), old).toBe(runAt(now));
+    }
+    // The playbook is at the foot of Overview: its address opens there, with the way to add to it.
+    await chrome.waitFor(inView('main #run-playbook'));
+    expect(
+      await chrome.evaluate<boolean>(has("main #run-playbook input[aria-label='Playbook entry']")),
+    ).toBe(true);
+    // A link on a page to an old address (one in a chat from before) does the same.
+    await chrome.evaluate(`void (location.hash = ${JSON.stringify(runAt('/board'))})`);
+    await chrome.waitFor(
+      `location.hash === ${JSON.stringify(runAt('/attempts/next'))} && ${shows('run-next')}`,
+    );
+    // A tab the page never had opens Overview.
+    await open(runAt('/nope'));
+    await shown('run');
+  }, 90_000);
+
+  it('Ask MyPi opens beside a run on a wide window, to ask its lead or tell its agents; on a phone it stays closed', async () => {
+    await chrome.resize(SIZES[0]!);
+    await open(runAt());
+    await shown('run');
+    const voices = "aside.rail [role='radiogroup'][aria-label='Talk to this run'] [role='radio']";
+    await chrome.waitFor(has(voices));
+    expect(await texts(voices)).toEqual(['Ask the lead', 'Tell the agents']);
+    expect(await texts(`${voices}[aria-checked='true']`)).toEqual(['Ask the lead']);
+    // The conversation is the run's own. The page's button to open the panel is not needed now.
+    const conversation = `document.querySelector("aside.rail select[aria-label='Conversation']").selectedOptions[0].innerText`;
+    expect(await chrome.evaluate<string>(conversation)).toBe('This run');
+    expect(await chrome.evaluate<boolean>(`!!${button('Talk to this run')}`)).toBe(false);
+    // Asking the lead is a chat: it is made with the first message, not by looking at the run.
+    expect(await chrome.evaluate<boolean>(has('aside.rail form.composer textarea'))).toBe(true);
+    const leadChats = async () =>
+      ((await post('chat/list')).body.chats as { scope: string }[]).filter((c) => c.scope === 'run')
+        .length;
+    expect(await leadChats()).toBe(0);
+    if (SHOTS)
+      for (const scheme of SCHEMES) {
+        await chrome.setScheme(scheme);
+        await chrome.evaluate(PAINTED);
+        await writeFile(join(SHOTS, `run-ask-${scheme}-1280.png`), await chrome.screenshot(false));
+      }
+    // Tell the agents: a direction every agent of the run reads, with whether running agents hear
+    // it now. The run page had its own box for this until 0.29.
+    await press('Tell the agents', 'aside.rail');
+    const direction = "aside.rail textarea[aria-label='Direction for the agents']";
+    await chrome.waitFor(has(direction));
+    expect(await texts(`${voices}[aria-checked='true']`)).toEqual(['Tell the agents']);
+    expect(
+      await chrome.evaluate<[string, boolean]>(
+        `(() => { const label = document.querySelector('aside.rail .tell-now label'); return [label.innerText.trim(), label.querySelector('input').checked]; })()`,
+      ),
+    ).toEqual(['Also tell running agents now', true]);
+    expect(await chrome.evaluate<boolean>(`${button('Send', 'aside.rail')}.disabled`)).toBe(true);
+    await type(direction, DIRECTION);
+    await press('Send', 'aside.rail');
+    await chrome.waitFor(
+      `[...document.querySelectorAll('aside.rail .chat-log .bubble.user')].some((p) => p.innerText === ${JSON.stringify(DIRECTION)})`,
+    );
+    // It is a note to the whole run, from its owner; no chat was made, so no model was asked.
+    expect((await runNow()).notes.filter((n) => n.text === DIRECTION)).toMatchObject([
+      { author: 'owner', target: 'task' },
+    ]);
+    expect(await leadChats()).toBe(0);
+    expect(
+      await chrome.evaluate<string>(`document.querySelector(${JSON.stringify(direction)}).value`),
+    ).toBe('');
+    if (SHOTS)
+      for (const scheme of SCHEMES) {
+        await chrome.setScheme(scheme);
+        await chrome.evaluate(PAINTED);
+        await writeFile(join(SHOTS, `run-tell-${scheme}-1280.png`), await chrome.screenshot(false));
+      }
+    // Another conversation can be chosen there, and the run is one step back.
+    await chrome.evaluate(
+      `document.querySelector("aside.rail button[title='New conversation']").click()`,
+    );
+    await chrome.waitFor(`!${has(voices)} && !!${button('Talk to this run', 'aside.rail')}`);
+    await press('Talk to this run', 'aside.rail');
+    await chrome.waitFor(has(voices));
+    expect(await chrome.evaluate<string>(conversation)).toBe('This run');
+    // Closed, the page's header opens it again.
+    await chrome.evaluate(`document.querySelector("aside.rail button[title='Close']").click()`);
+    await chrome.waitFor(`!${has('aside.rail')} && !!${button('Talk to this run')}`);
+    await press('Talk to this run');
+    await chrome.waitFor(has(voices));
+    expect(await texts(`${voices}[aria-checked='true']`)).toEqual(['Ask the lead']);
+    // On a phone the panel stays closed, and the page offers it.
+    await chrome.resize(SIZES[1]!);
+    await open(runAt());
+    await shown('run');
+    expect(await chrome.evaluate<boolean>(has('aside.rail'))).toBe(false);
+    expect(await chrome.evaluate<boolean>(`!!${button('Talk to this run')}`)).toBe(true);
+    await press('Talk to this run');
+    await chrome.waitFor(has(voices));
+    if (SHOTS)
+      for (const scheme of SCHEMES) {
+        await chrome.setScheme(scheme);
+        await chrome.evaluate(PAINTED);
+        await writeFile(join(SHOTS, `run-ask-${scheme}-390.png`), await chrome.screenshot(false));
+      }
+  }, 90_000);
+
   it('says a run state and an attempt result in the words people read', async () => {
     await chrome.resize(SIZES[0]!);
-    await open(pageHash(entry('run-experiments'), ids));
-    await shown('run-experiments');
+    await open(pageHash(entry('run-attempts'), ids));
+    await shown('run-attempts');
     // Newest first. The second attempt raised a score that should fall; the first was kept.
     // Stored, they are still `discarded` and `kept`: the rows' classes say so.
-    const results = 'main .table-wrap tbody td:nth-child(3)';
+    const results = `${ATTEMPT} td:nth-child(3)`;
     expect(await texts(results)).toEqual(['worse', 'kept']);
-    expect(await texts('main .table-wrap tbody tr.discarded td:nth-child(3)')).toEqual(['worse']);
+    expect(await texts(`${ATTEMPT}.discarded td:nth-child(3)`)).toEqual(['worse']);
     expect(await texts('main .ws-head h1 .badge')).toEqual(['done']);
-    // The filters are the four results; a state shows only while an attempt is in it.
+    // The filters are the four results; a state shows only while an attempt is in it. This run
+    // has no plan (no idea, no lead), so nothing is "up next".
     const filters = 'main .filters button';
     expect(await texts(filters)).toEqual(['all', 'kept', 'no real gain', 'worse', 'broke']);
-    const choose = (label: string) =>
-      chrome.evaluate(
-        `[...document.querySelectorAll(${JSON.stringify(filters)})].find((b) => b.innerText === ${JSON.stringify(label)}).click()`,
-      );
+    const choose = (label: string) => press(label, 'main .filters');
     await choose('worse');
-    await chrome.waitFor(`document.querySelectorAll('main .table-wrap tbody tr').length === 1`);
+    await chrome.waitFor(`document.querySelectorAll(${JSON.stringify(ATTEMPT)}).length === 1`);
     expect(await texts(results)).toEqual(['worse']);
     await choose('broke');
-    await chrome.waitFor(says('No experiments here yet.'));
+    await chrome.waitFor(says('No attempts here yet.'));
     // The agent that made each attempt ended with its attempt's result.
     await open(pageHash(entry('run-agents'), ids));
     await shown('run-agents');
@@ -849,10 +1070,10 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
 
   it('shows what an agent expected beside what MyPi measured, and an attempt that said nothing', async () => {
     await chrome.resize(SIZES[0]!);
-    await open(pageHash(entry('run-experiments'), ids));
-    await shown('run-experiments');
-    const column = (n: number) => texts(`main .table-wrap tbody td:nth-child(${n})`);
-    expect(await texts('main .table-wrap thead th')).toEqual([
+    await open(pageHash(entry('run-attempts'), ids));
+    await shown('run-attempts');
+    const column = (n: number) => texts(`${ATTEMPT} td:nth-child(${n})`);
+    expect(await texts('main .attempts > .table-wrap thead th')).toEqual([
       '#',
       'Agent',
       'Result',
@@ -869,17 +1090,342 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(await column(6)).toEqual(['+400', '-500']);
     const [dropped, kept] = await column(7);
     // The kept attempt: its cause, then its gain against the gain it needed, from the decision.
+    // The metric reports its parts, so the keep rule's note says which part moved.
     expect(kept!.split('\n')).toEqual([
       'Set iterations to 500',
       'Cause: Too many iterations',
-      'gain +500, needed 0',
+      'gain +500, needed 0 · per task: +500 on task #1 (no earlier version reached it)',
     ]);
     // The dropped one says the same in the note the keep rule wrote.
     expect(dropped!.split('\n')).toEqual([
       'Set iterations to 900',
-      '900 vs 500 (1 run): −400, needed 0 (±0, 4 df)',
+      '900 vs 500 (1 run): −400, needed 0 (±0, 4 df); per task: −400 on task #1',
     ]);
+    // Beside the Ask panel the table still fits the page: the Diff of a row needs no scrolling.
+    expect(await chrome.evaluate<boolean>(has('aside.rail'))).toBe(true);
+    expect(
+      await chrome.evaluate<number[]>(
+        `(() => { const wrap = document.querySelector('main .attempts > .table-wrap'); return [wrap.scrollWidth, wrap.clientWidth]; })()`,
+      ),
+    ).toSatisfy(([scroll, client]: number[]) => scroll! <= client!);
   }, 60_000);
+
+  it('Attempts shows the results item by item when the metric reports them, the diff of an attempt and the agent that made it', async () => {
+    await chrome.resize(SIZES[0]!);
+    await open(runAt('/attempts/items'));
+    await shown('run-items');
+    // The section follows the table, and the address opens at it. It was the Items tab.
+    const section = 'main .attempts #run-items';
+    await chrome.waitFor(inView(section));
+    expect(await texts(`${section} h3`)).toEqual(['Notes from the metric', 'Per item']);
+    // What the metric wrote with its latest measurements, newest first: one line for each.
+    const notes = await texts(`${section} ul li`);
+    expect(notes.length).toBeGreaterThan(1);
+    expect(notes.every((line) => /(ago|just now) (1000|900|500) iterations$/.test(line))).toBe(
+      true,
+    );
+    // One item moved with the score; the other gave 12 every time, so it is put away.
+    const items = () =>
+      chrome.evaluate<string[][]>(
+        `[...document.querySelectorAll(${JSON.stringify(`${section} tbody tr`)})].map((tr) => [...tr.cells].slice(0, 4).map((td) => td.innerText.trim()))`,
+      );
+    expect(await texts(`${section} thead th`)).toEqual([
+      'Item',
+      'Baseline',
+      'Best',
+      'Range',
+      'Runs',
+    ]);
+    expect(await items()).toEqual([['loop', '1000', '500', '500–1000']]);
+    expect(
+      await chrome.evaluate<boolean>(says('1 of 2 items gave the same result in every run')),
+    ).toBe(true);
+    await press('Show them', section);
+    await chrome.waitFor(
+      `document.querySelectorAll(${JSON.stringify(`${section} tbody tr`)}).length === 2`,
+    );
+    expect(await items()).toEqual([
+      ['loop', '1000', '500', '500–1000'],
+      ['startup', '12', '12', '12–12'],
+    ]);
+    await press('Hide them', section);
+    await chrome.waitFor(
+      `document.querySelectorAll(${JSON.stringify(`${section} tbody tr`)}).length === 1`,
+    );
+    // The diff of an attempt opens under the table, and closes.
+    await chrome.evaluate(`${button('Diff', 'main .attempts tr#attempt-1')}.click()`);
+    await chrome.waitFor(has('main .attempts .diff pre .add'));
+    expect(await texts('main .attempts .diff strong')).toEqual(['Attempt 1']);
+    expect(await texts('main .attempts .diff pre .del')).toContain('-{"iterations": 1000}');
+    expect(await texts('main .attempts .diff pre .add')).toContain('+{"iterations": 500}');
+    await press('Close', 'main .attempts .diff');
+    await chrome.waitFor(`!${has('main .attempts .diff')}`);
+    // Each attempt names its agent, and the name opens that agent's transcript.
+    const agent = `main .attempts tr#attempt-${ids.experiment} td:nth-child(2) a`;
+    expect(
+      await chrome.evaluate<string>(
+        `document.querySelector(${JSON.stringify(agent)}).getAttribute('href')`,
+      ),
+    ).toBe(runAt(`/agents/${ids.agent}`));
+    await chrome.evaluate(`document.querySelector(${JSON.stringify(agent)}).click()`);
+    await shown('run-agent');
+  }, 60_000);
+
+  // It changes the run's plan, so it comes after the checks that read the run as it finished.
+  it('Attempts lists what is up next after what was measured: an idea is added there and moved from its row', async () => {
+    await chrome.resize(SIZES[0]!);
+    await open(runAt('/attempts/next'));
+    await shown('run-next');
+    const groups = () => texts('main .attempts tbody.ideas tr.group th');
+    const plan = async () => (await runNow()).ideas.map((i) => [i.title, i.status, i.priority]);
+    // Nothing is planned yet. The group is there all the same, with the place for a new idea.
+    expect(await groups()).toEqual(['Up next 0']);
+    expect(await chrome.evaluate<boolean>(says('No idea waits to be tried.'))).toBe(true);
+    expect(await plan()).toEqual([]);
+    expect(await chrome.evaluate<boolean>(`${button('Add idea')}.disabled`)).toBe(true);
+    // Add idea: what to try, and why. It was on the Board.
+    await type("main form.add-idea input[aria-label='New idea']", IDEA);
+    await type("main form.add-idea input[aria-label='Why or how']", IDEA_WHY);
+    await press('Add idea');
+    const row = 'main .attempts tbody.ideas tr.idea-row';
+    const line = (text: string) =>
+      `[...document.querySelectorAll(${JSON.stringify(row)})].some((tr) => tr.innerText.includes(${JSON.stringify(text)}))`;
+    await chrome.waitFor(line(IDEA));
+    // Its row: the idea, why, and where it stands. An idea of yours is queued, first in line.
+    expect(await groups()).toEqual(['Up next 1']);
+    expect((await texts(`${row} .idea-text`))[0]!.split('\n')).toEqual([
+      IDEA,
+      IDEA_WHY,
+      'queued · p1 · 0 tried · 0 kept · owner',
+    ]);
+    expect(await plan()).toEqual([[IDEA, 'queued', 1]]);
+    expect(
+      await chrome.evaluate<string>(`document.querySelector("main form.add-idea input").value`),
+    ).toBe('');
+    // Move: the five choices an idea's card had, in its row.
+    const menu = "main .attempts select[aria-label='Move idea']";
+    expect(await texts(`${menu} option`)).toEqual([
+      'Move…',
+      'Queue it',
+      'Do it first',
+      'Lower priority',
+      'Pause',
+      'Drop',
+    ]);
+    const move = (to: string) =>
+      chrome.evaluate(`(() => {
+        const select = document.querySelector(${JSON.stringify(menu)});
+        select.value = ${JSON.stringify(to)};
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+    await move('later');
+    await chrome.waitFor(line('queued · p3 · '));
+    expect(await plan()).toEqual([[IDEA, 'queued', 3]]);
+    await move('pause');
+    await chrome.waitFor(line('paused · p3 · '));
+    expect(await plan()).toEqual([[IDEA, 'paused', 3]]);
+    await move('first');
+    await chrome.waitFor(line('queued · p1 · '));
+    expect(await plan()).toEqual([[IDEA, 'queued', 1]]);
+    if (SHOTS) await writeFile(join(SHOTS, 'run-up-next-1280.png'), await chrome.screenshot(true));
+    // The whole table: the measured attempts, newest first, then what is up next. The run plans
+    // now, so "up next" is one of the filters, with an address of its own.
+    await press('all', 'main .filters');
+    await chrome.waitFor(
+      `location.hash === ${JSON.stringify(runAt('/attempts'))} && document.querySelectorAll(${JSON.stringify(ATTEMPT)}).length === 2`,
+    );
+    expect(await texts('main .filters button')).toEqual([
+      'all',
+      'kept',
+      'no real gain',
+      'worse',
+      'broke',
+      'up next',
+    ]);
+    expect(
+      await chrome.evaluate<string[]>(
+        `[...document.querySelectorAll('main .attempts > .table-wrap tbody tr')].map((tr) => tr.id || tr.className)`,
+      ),
+    ).toEqual(['attempt-2', 'attempt-1', 'group', 'idea-row queued']);
+    if (SHOTS) await writeFile(join(SHOTS, 'run-table-1280.png'), await chrome.screenshot(true));
+    // A result's filter shows measured attempts only.
+    await press('kept', 'main .filters');
+    await chrome.waitFor(
+      `!${has('main .attempts tbody.ideas')} && document.querySelectorAll(${JSON.stringify(ATTEMPT)}).length === 1`,
+    );
+    expect(await chrome.evaluate<boolean>(has('main .attempts form.add-idea'))).toBe(false);
+    await press('up next', 'main .filters');
+    await chrome.waitFor(
+      `location.hash === ${JSON.stringify(runAt('/attempts/next'))} && ${shows('run-next')}`,
+    );
+    // Dropped, it leaves "Up next" for the ideas that were tried or dropped: one step away.
+    await move('drop');
+    await chrome.waitFor(says('1 idea was tried or dropped.'));
+    expect(await groups()).toEqual(['Up next 0']);
+    expect(await plan()).toEqual([[IDEA, 'abandoned', 1]]);
+    await press('Show them', 'main .attempts > p.tried');
+    await chrome.waitFor(line(IDEA));
+    expect(await groups()).toEqual(['Up next 0', 'Did not work 1']);
+    // From there it can be queued again: every idea keeps the menu.
+    await move('queue');
+    await chrome.waitFor(`!${says('tried or dropped')} && ${line('queued · p1 · ')}`);
+    expect(await groups()).toEqual(['Up next 1']);
+    expect(await plan()).toEqual([[IDEA, 'queued', 1]]);
+  }, 60_000);
+
+  it('New research is one form: the kind of run, the repository, the spec, then the setup check before Start', async () => {
+    await chrome.resize(SIZES[0]!);
+    await open('#/research/new');
+    await shown('research-new');
+    const kinds = "main [role='radiogroup'][aria-label='Kind of run'] [role='radio']";
+    const kind = () => texts(`${kinds}[aria-checked='true'] strong`);
+    expect(await texts(`${kinds} strong`)).toEqual([
+      'Improve a number',
+      'Build to a check',
+      'Investigate a question',
+    ]);
+    expect(await kind()).toEqual(['Improve a number']);
+    // One step until the repository is chosen.
+    const steps = () => texts('main ol.steps > li > h2');
+    expect(await steps()).toEqual(['Repository']);
+    const useToy = () =>
+      chrome.evaluate(
+        `document.querySelector(${JSON.stringify(`main ol.steps button[title="${repo}"]`)}).click()`,
+      );
+    await chrome.waitFor(has(`main ol.steps button[title="${repo}"]`));
+    await useToy();
+    const paths = "main [role='group'][aria-label='How to write the spec'] button";
+    await chrome.waitFor(has(paths));
+    // The three ways to a spec, in this order. The repository has a spec, so it is picked.
+    expect(await texts(paths)).toEqual(['Talk it through', 'Pick a spec', 'Write a spec']);
+    expect(await texts(`${paths}[aria-pressed='true']`)).toEqual(['Pick a spec']);
+    expect(await steps()).toEqual([
+      'Repository',
+      'What to improve',
+      'How it runs',
+      'Check, then start',
+    ]);
+    const spec = "main textarea[aria-label='The spec']";
+    expect(
+      await chrome.evaluate<string>(`document.querySelector(${JSON.stringify(spec)}).value`),
+    ).toBe(SPEC);
+    // Start waits for the check. The check waits until the spec reads.
+    const disabled = (label: string) => `${button(label)}?.disabled`;
+    await chrome.waitFor(`${disabled('Check setup')} === false`);
+    expect(await chrome.evaluate<boolean>(disabled('Start research'))).toBe(true);
+    await press('Check setup');
+    await chrome.waitFor(says('The setup works.'), 60_000);
+    expect(await chrome.evaluate<boolean>(disabled('Start research'))).toBe(false);
+    expect(await chrome.evaluate<boolean>(says('Start anyway'))).toBe(false);
+    if (SHOTS)
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        // On a phone the Ask panel covers the page: put it away, as a phone has it.
+        if (size.mobile) await closePanel();
+        for (const scheme of SCHEMES) {
+          await chrome.setScheme(scheme);
+          await chrome.evaluate(PAINTED);
+          await writeFile(
+            join(SHOTS, `new-checked-${scheme}-${size.width}.png`),
+            await chrome.screenshot(true),
+          );
+        }
+      }
+    await chrome.resize(SIZES[0]!);
+    // A setup that fails. The spec changed, so the check of the old one no longer counts.
+    await type(spec, `${SPEC}\n# Setup\ncommand: echo no-such-tool >&2; exit 3\n`);
+    await chrome.waitFor(`${disabled('Start research')} === true && !!${button('Check setup')}`);
+    await chrome.waitFor(`${disabled('Check setup')} === false`);
+    await press('Check setup');
+    await chrome.waitFor(says('The setup does not work yet.'), 60_000);
+    // The problem in its parts: what failed, what to change, and what the command printed.
+    const problem = 'main ul.check-problems > li';
+    expect(await texts(`${problem} > strong`)).toHaveLength(1);
+    expect((await texts(`${problem} > strong`))[0]).toMatch(/setup command/i);
+    expect((await texts(`${problem} > span`))[0]).not.toBe('');
+    expect(
+      await chrome.evaluate<string>(
+        `document.querySelector(${JSON.stringify(`${problem} details pre`)}).textContent`,
+      ),
+    ).toContain('no-such-tool');
+    // Start stays off until the person says to start anyway.
+    expect(await chrome.evaluate<boolean>(disabled('Start research'))).toBe(true);
+    if (SHOTS)
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        // On a phone the Ask panel covers the page: put it away, as a phone has it.
+        if (size.mobile) await closePanel();
+        for (const scheme of SCHEMES) {
+          await chrome.setScheme(scheme);
+          await chrome.evaluate(PAINTED);
+          await writeFile(
+            join(SHOTS, `new-failed-${scheme}-${size.width}.png`),
+            await chrome.screenshot(true),
+          );
+        }
+      }
+    await chrome.resize(SIZES[0]!);
+    const anyway = `[...document.querySelectorAll('main ol.steps label')].find((l) => l.innerText.trim() === 'Start anyway').querySelector('input')`;
+    await chrome.evaluate(`${anyway}.click()`);
+    await chrome.waitFor(`${disabled('Start research')} === false`);
+    await chrome.evaluate(`${anyway}.click()`);
+    await chrome.waitFor(`${disabled('Start research')} === true`);
+    // A check can take minutes, so the person may leave the page. The result is said where they
+    // are, and waits in the form with the spec as it was.
+    const slow = `${SPEC}\n# Setup\ncommand: sleep 2\n`;
+    await type(spec, slow);
+    await chrome.waitFor(`${disabled('Check setup')} === false`);
+    await press('Check setup');
+    await chrome.waitFor(says('You can leave this page'));
+    expect(await chrome.evaluate<boolean>(disabled('Checking…'))).toBe(true);
+    await chrome.evaluate(`void (location.hash = '#/')`);
+    await shown('home');
+    const toast = `document.querySelector('.toast')`;
+    await chrome.waitFor(
+      `${toast}?.innerText.includes('The setup check of speed passed.')`,
+      60_000,
+    );
+    await chrome.evaluate(`${toast}.querySelector('button').click()`);
+    await chrome.waitFor(`location.hash === '#/research/new' && ${says('The setup works.')}`);
+    expect(
+      await chrome.evaluate<string>(`document.querySelector(${JSON.stringify(spec)}).value`),
+    ).toBe(slow);
+    expect(await texts(`${paths}[aria-pressed='true']`)).toEqual(['Write a spec']);
+    await chrome.waitFor(`${disabled('Start research')} === false`);
+    // Nothing was started, and nothing was written to the repository.
+    expect(await readFile(join(repo, '.mypi', 'research', 'speed.md'), 'utf8')).toBe(SPEC);
+    expect(((await post('research/list')).body.tasks as unknown[]).length).toBe(2);
+
+    // The kind chosen in Today's start box is the card that is on, and the first way offered is to
+    // talk it through. "Write a spec" starts from that kind's template.
+    await open('#/research/new?kind=build');
+    await shown('research-new');
+    expect(await kind()).toEqual(['Build to a check']);
+    await chrome.waitFor(has(`main ol.steps button[title="${repo}"]`));
+    await useToy();
+    await chrome.waitFor(has(paths));
+    expect(await texts(`${paths}[aria-pressed='true']`)).toEqual(['Talk it through']);
+    expect(await steps()).toEqual(['Repository', 'What to build']);
+    expect(await chrome.evaluate<boolean>(has("main input[aria-label='Your goal']"))).toBe(true);
+    await press('Write a spec');
+    await chrome.waitFor(has(spec));
+    expect(
+      await chrome.evaluate<string>(`document.querySelector(${JSON.stringify(spec)}).value`),
+    ).toContain('# Acceptance');
+    expect(await kind()).toEqual(['Build to a check']);
+    // Another card is a new spec of that kind, while nothing was written yet.
+    await chrome.evaluate(`document.querySelectorAll(${JSON.stringify(kinds)})[2].click()`);
+    await chrome.waitFor(
+      `document.querySelector(${JSON.stringify(spec)}).value.includes('# Question')`,
+    );
+    expect(await kind()).toEqual(['Investigate a question']);
+    expect(await steps()).toEqual([
+      'Repository',
+      'What to find out',
+      'How it runs',
+      'Check, then start',
+    ]);
+  }, 180_000);
 
   const background = async () => (await chrome.evaluate<Measured>(MEASURED)).background;
   /** The page's background in each scheme, with no theme chosen. */
