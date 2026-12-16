@@ -17,6 +17,31 @@
   - In a team, switch from Mine to Team to see teammates' running runs and shared results.
   - It replaces the Research list, the Sessions list and the Inbox. Today lists the open
     questions. Old links to those pages open Work or Today.
+- **A run's page has four tabs.** Overview, Attempts, Agents and Report. Four figures sit above
+  them: where the run started, the best it kept, its attempts and its budget.
+  - Overview has the chart, how sure the result is, the latest attempts, what the run learned and
+    the playbook.
+  - Attempts is one table: what was measured, then the ideas that are up next. Add an idea there,
+    or move one from its row. Results item by item follow when the metric reports them.
+  - Board, Items and Playbook are no longer tabs. An old link to one opens where its content is
+    now.
+- **Talk to a run beside it.** On a wide window Ask MyPi opens next to a run. Choose "Ask the
+  lead" for an answer, or "Tell the agents" to give every agent a direction.
+  - "Tell the agents" asks no model, and can tell running agents at once. It replaces the box on
+    the run's page.
+  - Close the panel and it stays closed. "Talk to this run" on the page opens it again.
+- **A setup check before a run starts.** The new-run form runs the spec's setup and metric once in
+  a copy of the repository, and shows each problem with its fix.
+  - Start waits for the check to pass, or for "Start anyway". The check can take minutes, so you
+    can leave the page: MyPi says when it is done.
+  - The form starts with the three kinds of run. Talk it through, pick a spec the repository has,
+    or write one.
+- For developers: a run's addresses are `#/research/<run>` (Overview), `/overview/playbook`,
+  `/attempts[/<n>|/next|/items]`, `/agents[/<agent>]` and `/report`. `href` still takes the tab
+  names `board`, `plan`, `experiments`, `items` and `playbook` from older chats.
+  - `research/check` is open to the page and to a paired browser in full mode (class `run`). It
+    takes an optional `text`, the spec as typed, and saves nothing. Its reply adds `details`.
+  - `research/snapshot` adds `maxCost` when the spec sets a cost limit.
 - For developers: new pages `#/p`, `#/p/<project>[/work|/knowledge|/settings]` and `#/work`
   (`PageTarget` kinds `projects`, `project-page` and `work`). The kinds `research`, `inbox` and
   `sessions` are gone; `href` still takes their names from older chats.
