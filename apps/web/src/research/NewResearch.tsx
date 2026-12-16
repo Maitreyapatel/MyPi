@@ -1,9 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Autonomy, TaskView } from '@mypi/shared';
 import { api, ApiError } from '../api.js';
 import { href } from '../routes.js';
 import { host as host_ } from '../host.js';
 import { refreshTasks } from '../store.js';
+import { toast } from '../ui/Toast.js';
+import {
+  beginCheck,
+  checkOf,
+  endCheck,
+  mayStart,
+  type CheckReply,
+  type SetupCheck,
+} from './check.js';
 
 interface Repo {
   root: string;
@@ -30,23 +39,92 @@ interface Parsed {
   } | null;
 }
 type Kind = 'optimize' | 'build' | 'explore';
+/** How the spec comes to be: talked through with an agent, one the repository has, or written here. */
+type Path = 'chat' | 'pick' | 'new';
 /**
- * The kinds of run, as Today's start box names them: the heading of the step that says what, and
- * the name a new spec of that kind starts with.
+ * The kinds of run, as Today's start box names them: what each does, the heading of the step that
+ * says what, and the name a new spec of that kind starts with.
  */
-const KINDS: [Kind, string, string, string][] = [
-  ['optimize', 'Improve a number', 'What to improve', 'improve'],
-  ['build', 'Build to a check', 'What to build', 'build'],
-  ['explore', 'Investigate a question', 'What to find out', 'question'],
+const KINDS: { id: Kind; label: string; about: string; step: string; name: string }[] = [
+  {
+    id: 'optimize',
+    label: 'Improve a number',
+    about: 'Agents try changes and MyPi measures each one. It keeps what beats the noise.',
+    step: 'What to improve',
+    name: 'improve',
+  },
+  {
+    id: 'build',
+    label: 'Build to a check',
+    about: 'Agents change the code until a command you choose passes.',
+    step: 'What to build',
+    name: 'build',
+  },
+  {
+    id: 'explore',
+    label: 'Investigate a question',
+    about: 'Agents look into a question and write down what they find, with sources.',
+    step: 'What to find out',
+    name: 'question',
+  },
 ];
-const named = (kind: Kind) => KINDS.find(([id]) => id === kind)![3];
+const kindOf = (kind: Kind) => KINDS.find((k) => k.id === kind)!;
 const MODES: [Autonomy, string, string][] = [
   ['ask', 'Ask', 'Agents wait for you before risky steps.'],
   ['auto', 'Auto', 'Agents keep going; unanswered questions are decided after a deadline.'],
   ['full', 'Full auto', 'Never waits for you.'],
 ];
+
+/**
+ * The latest setup check. It lives outside the form, since a check can take minutes: the person
+ * may leave the page while it runs, and finds its result when they come back.
+ */
+let latest: SetupCheck | null = null;
+const watchers = new Set<() => void>();
+const setLatest = (next: SetupCheck | null) => {
+  latest = next;
+  for (const watcher of watchers) watcher();
+};
+const useLatestCheck = () =>
+  useSyncExternalStore(
+    (watcher) => (watchers.add(watcher), () => void watchers.delete(watcher)),
+    () => latest,
+  );
+/** Check a spec in a copy of the repository, as it is typed: nothing is saved to the repository. */
+function runCheck(repo: string, name: string, text: string) {
+  const mine = beginCheck(repo, name, text, Date.now());
+  setLatest(mine);
+  const end = (next: SetupCheck) => {
+    // Another check took its place meanwhile.
+    if (latest !== mine) return;
+    setLatest(next);
+    // Nobody is at the form: say it where they are.
+    if (!watchers.size)
+      toast(
+        next.state === 'passed'
+          ? `The setup check of ${name} passed.`
+          : `The setup check of ${name} found a problem.`,
+        { label: 'Open', run: () => (location.hash = href({ page: 'new' })) },
+      );
+  };
+  api<CheckReply>('research/check', { cwd: repo, name, text }).then(
+    (reply) => end(endCheck(mine, reply)),
+    (e: ApiError) =>
+      end({ ...mine, state: 'error', error: `${e.message}${e.fix ? ` ${e.fix}` : ''}` }),
+  );
+}
+
 /** Talk it through: an agent looks at the repo with you in the rail and ends with a Start card. */
-function TalkItThrough({ repo, chat }: { repo: string; chat: string | null }) {
+function TalkItThrough({
+  repo,
+  chat,
+  kind,
+}: {
+  repo: string;
+  chat: string | null;
+  /** The kind the person chose, to tell the agent; null when they chose none. */
+  kind: string | null;
+}) {
   const [goal, setGoal] = useState('');
   const [error, setError] = useState('');
   if (chat)
@@ -56,6 +134,8 @@ function TalkItThrough({ repo, chat }: { repo: string; chat: string | null }) {
         press Start there.
       </p>
     );
+  if (!host_().can('chat/new') || !host_().can('chat/send'))
+    return <p className="muted small">This browser can only look: it cannot talk a run through.</p>;
   return (
     <form
       className="row"
@@ -65,7 +145,8 @@ function TalkItThrough({ repo, chat }: { repo: string; chat: string | null }) {
         setError('');
         api<{ chat: { id: string } }>('chat/new', { scope: 'setup', repo })
           .then(async ({ chat: created }) => {
-            await api('chat/send', { chat: created.id, text: goal });
+            const text = kind ? `${goal}\n\nKind of run: ${kind}.` : goal;
+            await api('chat/send', { chat: created.id, text });
             location.hash = href({ page: 'setup', chat: created.id });
           })
           .catch((err: Error) => setError(err.message));
@@ -74,6 +155,7 @@ function TalkItThrough({ repo, chat }: { repo: string; chat: string | null }) {
       <input
         type="text"
         className="grow"
+        aria-label="Your goal"
         placeholder="Your goal in a sentence, e.g. “make the test suite faster”"
         value={goal}
         onChange={(e) => setGoal(e.target.value)}
@@ -85,19 +167,76 @@ function TalkItThrough({ repo, chat }: { repo: string; chat: string | null }) {
     </form>
   );
 }
-/** The form for a new run. `kind` (from Today) starts a new spec of that kind. */
+/** What the setup check found, under the form's last step. */
+function CheckResult({ check }: { check: SetupCheck }) {
+  return (
+    <div className="check-result" role="status">
+      {check.state === 'running' && (
+        <p className="notice small">
+          Checking since {new Date(check.started).toLocaleTimeString()}. You can leave this page:
+          the result waits here.
+        </p>
+      )}
+      {check.state === 'passed' && (
+        <p className="notice passed small">
+          <strong>The setup works.</strong> {check.line}
+        </p>
+      )}
+      {check.state === 'error' && (
+        <p className="notice error small">The check could not run. {check.error}</p>
+      )}
+      {check.state === 'failed' && (
+        <>
+          <p className="notice error small">
+            <strong>The setup does not work yet.</strong>{' '}
+            {check.problems.length ? 'Fix this, then check again.' : check.line}
+          </p>
+          <ul className="check-problems">
+            {check.problems.map((problem, i) => (
+              <li key={i}>
+                <strong>{problem.message}</strong>
+                {problem.fix && <span>{problem.fix}</span>}
+                {problem.tail && (
+                  <details>
+                    <summary className="small">What it printed</summary>
+                    <pre className="small">{problem.tail}</pre>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {check.notes.map((note, i) => (
+        <p key={i} className={`notice small ${note.severity === 'high' ? 'error' : ''}`}>
+          {note.text}
+        </p>
+      ))}
+    </div>
+  );
+}
+/**
+ * The form for a new run: its kind, its repository, its spec, how it runs, then the setup check
+ * and Start. `kind` (from Today) is the kind to begin with; `chat` is a setup chat's own page.
+ */
 export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind: Kind | null }) {
   const [repos, setRepos] = useState<Repo[]>([]);
   const [kind, setKind] = useState<Kind>(chosen ?? 'optimize');
+  // Whether the person chose the kind (on Today, or here), or it is only the first of the three.
+  const [asked, setAsked] = useState(chosen !== null);
+  const [hint, setHint] = useState('');
   // One template for each kind (0.28); a computer before that has the first only.
   const [templates, setTemplates] = useState<Partial<Record<Kind, string>>>({});
-  const [path, setPath] = useState('');
+  const [folder, setFolder] = useState('');
   const [repo, setRepo] = useState<string | null>(null);
   const [specs, setSpecs] = useState<SpecFile[]>([]);
   const [template, setTemplate] = useState('');
-  const [choice, setChoice] = useState<string>('new');
+  const [path, setPath] = useState<Path>('chat');
+  const [picked, setPicked] = useState('');
   const [name, setName] = useState('improve');
   const [text, setText] = useState('');
+  // What the person wrote under "Write a spec", kept while they look at another path.
+  const written = useRef<{ name: string; text: string } | null>(null);
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const [mode, setMode] = useState<Autonomy>('auto');
   const [agents, setAgents] = useState(2);
@@ -109,9 +248,13 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
   const [hosts, setHosts] = useState<{ id: string; target: string }[]>([]);
   const [sandbox, setSandbox] = useState(true);
   const [error, setError] = useState('');
+  // Why a folder cannot be used: said beside the folder, whatever else the form shows.
+  const [refused, setRefused] = useState('');
   const [busy, setBusy] = useState(false);
   const [overwrite, setOverwrite] = useState(false);
+  const [anyway, setAnyway] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const stored = useLatestCheck();
   useEffect(() => {
     api<{ repos: Repo[] }>('research/repos').then(
       (r) => setRepos(r.repos),
@@ -132,12 +275,16 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
     // A setup chat's page: show its repo and keep talking in the rail.
     if (chat)
       api<{ chat: { ref: string | null } }>('chat/get', { chat }).then(
-        (d) => d.chat.ref && void useRepo(d.chat.ref).then(() => setChoice('chat')),
-        (e: Error) => setError(e.message),
+        (d) => d.chat.ref && void useRepo(d.chat.ref),
+        (e: Error) => setRefused(e.message),
       );
+    // Back at a check that was left to run: the spec it checks, as it was.
+    else if (!chosen && latest) void useRepo(latest.repo, latest);
   }, []);
-  const useRepo = async (root: string) => {
+  /** Choose the repository. `left` is a check the person left: its spec comes back as it was. */
+  const useRepo = async (root: string, left?: SetupCheck) => {
     setError('');
+    setRefused('');
     try {
       const result = await api<{
         repo: string;
@@ -149,15 +296,20 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
       setSpecs(result.specs);
       setTemplate(result.template);
       setTemplates(result.templates ?? {});
-      // A kind chosen on Today starts a new spec of that kind; else the first spec there is.
-      const own = chosen ? result.templates?.[chosen] : undefined;
-      const first = own ? undefined : result.specs.find((s) => !s.error);
-      setChoice(first ? first.name : own ? 'new' : 'chat');
-      setText(first ? first.text : (own ?? result.template));
-      setName(first ? first.name : chosen && own ? named(chosen) : 'improve');
-      if (first) setAgents(Math.max(first.agents, 1));
+      written.current = null;
+      const saved = left
+        ? result.specs.find((s) => s.name === left.name && s.text === left.text)
+        : // A kind chosen on Today is a new run: talk it through. Else the first spec there is.
+          chosen || chat
+          ? undefined
+          : result.specs.find((s) => !s.error);
+      setPath(saved ? 'pick' : left ? 'new' : 'chat');
+      setPicked(saved?.name ?? '');
+      setText(left?.text ?? saved?.text ?? '');
+      setName(left?.name ?? saved?.name ?? kindOf(kind).name);
+      if (saved) setAgents(Math.max(saved.agents, 1));
     } catch (e) {
-      setError((e as Error).message);
+      setRefused((e as Error).message);
     }
   };
   useEffect(() => {
@@ -168,18 +320,56 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
     }, 350);
     return () => clearTimeout(timer.current);
   }, [text, name]);
-  const pick = (value: string) => {
-    setChoice(value);
-    const spec = specs.find((s) => s.name === value);
-    setText(spec ? spec.text : (templates[kind] ?? template));
-    setName(spec ? spec.name : templates[kind] ? named(kind) : 'improve');
+  // The cards follow the spec in the editor: a saved spec is of the kind it says.
+  useEffect(() => {
+    const said = parsed?.summary?.kind;
+    if (said && path !== 'chat') setKind(said);
+  }, [parsed]);
+  /** A new spec starts from the template of its kind; a computer before 0.28 has one template. */
+  const blank = (of: Kind) => ({
+    text: templates[of] ?? template,
+    name: templates[of] ? kindOf(of).name : 'improve',
+  });
+  /** The spec in the editor is a template as it came: nothing of the person's is in it. */
+  const untouched = !text || text === template || Object.values(templates).includes(text);
+  const edit = (spec: { name: string; text: string }) => {
+    setText(spec.text);
+    setName(spec.name);
     setOverwrite(false);
   };
-  /** Another kind: its template replaces the text, unless the person has written in it. */
+  const pickSpec = (spec: SpecFile) => {
+    setPicked(spec.name);
+    edit(spec);
+    setAgents(Math.max(spec.agents, 1));
+  };
+  const choosePath = (next: Path) => {
+    if (next === path) return;
+    setHint('');
+    if (path === 'new' && !untouched) written.current = { name, text };
+    setPath(next);
+    if (next === 'new') edit(written.current ?? blank(kind));
+    if (next === 'pick') {
+      const spec = specs.find((s) => s.name === picked) ?? specs.find((s) => !s.error) ?? specs[0];
+      if (spec) pickSpec(spec);
+    }
+  };
+  /** Another kind: a new spec of that kind, unless the person has written one already. */
   const chooseKind = (next: Kind) => {
+    setHint('');
+    if (path === 'new' && !untouched)
+      return setHint('The spec below stays as you wrote it. Clear it to start from another kind.');
+    if (path !== 'chat' && repo && !templates[next] && next !== 'optimize')
+      return setHint('This computer has no template for that kind yet. Talk it through instead.');
     setKind(next);
-    if (Object.values(templates).includes(text)) setText(templates[next] ?? text);
-    if (KINDS.some((k) => k[3] === name)) setName(named(next));
+    setAsked(true);
+    if (path === 'chat') return;
+    // A saved spec is of its own kind: another kind is a new spec.
+    const fresh = blank(next);
+    edit({
+      text: fresh.text,
+      name: path === 'pick' || KINDS.some((k) => k.name === name) ? fresh.name : name,
+    });
+    setPath('new');
   };
   const start = async () => {
     if (!repo) return;
@@ -198,7 +388,8 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
         ...(doer ? { model: doer } : {}),
       });
       void refreshTasks();
-      location.hash = `#/research/${result.task.id}`;
+      setLatest(null);
+      location.hash = href({ page: 'run', run: result.task.id });
     } catch (e) {
       const err = e as ApiError;
       setError(`${err.message}${err.fix ? ` ${err.fix}` : ''}`);
@@ -206,9 +397,33 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
       setBusy(false);
     }
   };
+  // A browser that may only look can neither check nor start; an older computer has no check.
+  const starts = host_().can('research/launch');
+  const checks = starts && host_().can('research/check');
+  const check = checkOf(stored, repo, name, text);
+  const reads = parsed?.ok === true;
   return (
     <section className="new-research">
       <h1>New research</h1>
+      <div className="kind-cards" role="radiogroup" aria-label="Kind of run">
+        {KINDS.map((k) => (
+          <button
+            key={k.id}
+            role="radio"
+            aria-checked={kind === k.id}
+            className="kind-card"
+            onClick={() => chooseKind(k.id)}
+          >
+            <strong>{k.label}</strong>
+            <span className="small muted">{k.about}</span>
+          </button>
+        ))}
+      </div>
+      {hint && (
+        <p className="muted small" role="status">
+          {hint}
+        </p>
+      )}
       <ol className="steps">
         <li>
           <h2>Repository</h2>
@@ -229,59 +444,71 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
             className="row"
             onSubmit={(e) => {
               e.preventDefault();
-              if (path.trim()) void useRepo(path.trim());
+              if (folder.trim()) void useRepo(folder.trim());
             }}
           >
             <input
               type="text"
               className="grow"
+              aria-label="A folder with a git repository"
               placeholder="/path/to/a/git/repo"
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
+              value={folder}
+              onChange={(e) => setFolder(e.target.value)}
             />
             <button>Use this folder</button>
           </form>
           {repo && <p className="muted small">Using {repo}</p>}
+          {refused && <p className="notice error small">{refused}</p>}
         </li>
         {repo && (
           <li>
-            <h2>{KINDS.find(([id]) => id === kind)![2]}</h2>
-            <div className="row">
-              {specs.map((s) => (
-                <button
-                  key={s.name}
-                  aria-pressed={choice === s.name}
-                  onClick={() => pick(s.name)}
-                  title={s.goal || s.error || ''}
-                >
-                  {s.name}
-                  {s.error ? ' ⚠' : ''}
-                </button>
-              ))}
-              <button aria-pressed={choice === 'chat'} onClick={() => setChoice('chat')}>
+            <h2>{kindOf(kind).step}</h2>
+            <div className="row" role="group" aria-label="How to write the spec">
+              <button aria-pressed={path === 'chat'} onClick={() => choosePath('chat')}>
                 Talk it through
               </button>
-              <button aria-pressed={choice === 'new'} onClick={() => pick('new')}>
+              {specs.length > 0 && (
+                <button aria-pressed={path === 'pick'} onClick={() => choosePath('pick')}>
+                  Pick a spec
+                </button>
+              )}
+              <button aria-pressed={path === 'new'} onClick={() => choosePath('new')}>
                 Write a spec
               </button>
             </div>
-            {choice === 'chat' && <TalkItThrough key={repo} repo={repo} chat={chat} />}
-            {choice === 'new' && templates[kind] && (
-              <div className="row" role="group" aria-label="Kind of run">
-                <span className="small muted">Start from</span>
-                {KINDS.map(([id, label]) => (
+            {path === 'chat' && (
+              <>
+                {!chat && (
+                  <p className="muted small">
+                    Say what you want. An agent looks at the repository with you and writes the
+                    spec.
+                  </p>
+                )}
+                <TalkItThrough
+                  key={repo}
+                  repo={repo}
+                  chat={chat}
+                  kind={asked ? kindOf(kind).label : null}
+                />
+              </>
+            )}
+            {path === 'pick' && (
+              <div className="row" role="group" aria-label="Specs in this repository">
+                {specs.map((s) => (
                   <button
-                    key={id}
+                    key={s.name}
                     className="small"
-                    aria-pressed={kind === id}
-                    onClick={() => chooseKind(id)}
+                    aria-pressed={picked === s.name}
+                    onClick={() => pickSpec(s)}
+                    title={s.goal || s.error || ''}
                   >
-                    {label}
+                    {s.name}
+                    {s.error ? ' ⚠' : ''}
                   </button>
                 ))}
               </div>
             )}
-            {choice !== 'chat' && (
+            {path !== 'chat' && (
               <>
                 <label className="field">
                   <span className="small muted">
@@ -297,6 +524,7 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
                   className="spec-editor"
                   rows={18}
                   spellCheck={false}
+                  aria-label="The spec"
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                 />
@@ -321,7 +549,7 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
             )}
           </li>
         )}
-        {repo && choice !== 'chat' && (
+        {repo && path !== 'chat' && (
           <li>
             <h2>How it runs</h2>
             <div className="segmented" role="radiogroup" aria-label="Autonomy">
@@ -389,6 +617,21 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
               Use a lead agent: it plans directions, reads results and coordinates the agents (a few
               extra model calls per hour)
             </label>
+          </li>
+        )}
+        {repo && path !== 'chat' && (
+          <li>
+            <h2>{checks ? 'Check, then start' : 'Start'}</h2>
+            {!starts && (
+              <p className="muted small">This browser can only look: it cannot start a run.</p>
+            )}
+            {checks && (
+              <p className="muted small">
+                MyPi runs the setup and the metric once in a copy of the repository, as the run
+                will. This can take a few minutes.
+              </p>
+            )}
+            {checks && check && <CheckResult check={check} />}
             {error.includes('already exists') && (
               <label className="small">
                 <input
@@ -399,15 +642,39 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
                 Replace the existing file
               </label>
             )}
-            <div className="row">
-              <button
-                className="primary"
-                disabled={busy || !parsed?.ok}
-                onClick={() => void start()}
-              >
-                {busy ? 'Starting…' : 'Start research'}
-              </button>
-            </div>
+            {starts && (
+              <div className="row">
+                {checks && (
+                  <button
+                    disabled={!reads || check?.state === 'running'}
+                    onClick={() => repo && runCheck(repo, name, text)}
+                  >
+                    {check?.state === 'running'
+                      ? 'Checking…'
+                      : check
+                        ? 'Check again'
+                        : 'Check setup'}
+                  </button>
+                )}
+                <button
+                  className="primary"
+                  disabled={busy || !mayStart({ reads, checks, check, anyway })}
+                  onClick={() => void start()}
+                >
+                  {busy ? 'Starting…' : 'Start research'}
+                </button>
+                {checks && check?.state !== 'passed' && (
+                  <label className="small">
+                    <input
+                      type="checkbox"
+                      checked={anyway}
+                      onChange={(e) => setAnyway(e.target.checked)}
+                    />{' '}
+                    Start anyway
+                  </label>
+                )}
+              </div>
+            )}
             {error && <p className="notice error small">{error}</p>}
           </li>
         )}
