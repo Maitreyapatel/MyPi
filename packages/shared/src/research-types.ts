@@ -1,4 +1,6 @@
-/** Research runs: tasks, experiments, agents, ideas and what the browser shows of them. */
+// Research runs: tasks, experiments, agents, ideas and what the browser shows of them.
+import type { SessionAgent } from '@mypi/protocol';
+
 export type TaskState =
   | 'created'
   | 'preparing'
@@ -134,6 +136,13 @@ export interface TaskView {
   private?: boolean;
   /** The model chosen for this run (`claude-code/opus`); null: the research-model setting (0.23). */
   model?: string | null;
+  /** Its project by the name its page has (0.29). Only `research/list` fills it. */
+  projectName?: string;
+  /**
+   * The coding agent that does its work (0.29): from the model its agents ran on, else the one
+   * chosen for it or the research-model setting. Only `research/list` fills it.
+   */
+  agent?: SessionAgent;
 }
 export interface ExperimentView {
   task: string;

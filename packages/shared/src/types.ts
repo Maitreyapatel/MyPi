@@ -114,6 +114,11 @@ export interface ProjectHub extends ScopeView {
     created: number;
   }[];
   findings: { task: string; text: string; sources: string[] }[];
+  /**
+   * Where it syncs (0.29): its id on the server, and whether that is your private workspace
+   * (`personal`) or a team's (`workspace` is the team). Absent when it stays on this computer.
+   */
+  sync?: { id: string; personal: boolean; workspace: string | null };
 }
 export interface Episode {
   id: number;

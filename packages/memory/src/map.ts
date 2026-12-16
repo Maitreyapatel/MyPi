@@ -208,12 +208,28 @@ export function projectHub(db: Db, requested: string): ProjectHub {
         sources: json<string[]>(r.sources, []),
       }))
     : [];
+  // Where it syncs (0.29): the project's page links to its page on the server.
+  const synced =
+    scope === 'profile'
+      ? undefined
+      : (db
+          .prepare('SELECT id, personal, workspace FROM team_projects WHERE project = ?')
+          .get(scope) as Row | undefined);
   return {
     ...view,
     groups: groups.map((g) => ({ topic: g.topic ?? null, notes: g.notes })),
     episodes,
     research,
     findings,
+    ...(synced
+      ? {
+          sync: {
+            id: String(synced.id),
+            personal: !!Number(synced.personal),
+            workspace: (synced.workspace as string | null) ?? null,
+          },
+        }
+      : {}),
   };
 }
 /** The owner renames or rewrites a topic; it is then locked against automatic renames. */

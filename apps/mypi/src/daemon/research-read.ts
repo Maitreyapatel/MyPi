@@ -16,7 +16,14 @@ import {
   type TaskRecord,
   type TaskStore,
 } from '@mypi/research';
-import { UserError, type ResearchSnapshot, type TaskView } from '@mypi/shared';
+import { getMeta, projectLabelMap, resolveProject } from '@mypi/memory';
+import {
+  isOtherAgent,
+  UserError,
+  type ResearchSnapshot,
+  type SessionAgent,
+  type TaskView,
+} from '@mypi/shared';
 import { optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
 
@@ -45,6 +52,11 @@ export const view = (task: TaskRecord): TaskView => {
   } = task;
   return rest;
 };
+/** Who runs a model's agents: Claude Code or Codex for `claude-code/…` and `codex/…`, else Pi. */
+const agentOf = (model: string | null | undefined): SessionAgent => {
+  const who = model?.split('/')[0];
+  return isOtherAgent(who) ? who : 'pi';
+};
 /** Routes that only read research runs: lists, snapshots, transcripts, reports, diffs. */
 export function readRoutes(deps: {
   routes: DaemonContext['routes'];
@@ -57,9 +69,26 @@ export function readRoutes(deps: {
   artifacts: string;
 }) {
   const { routes, db, store, board, inbox, ideas, require, artifacts } = deps;
-  routes.set('/research/list', () => ({
-    tasks: store.list(60).map(view),
-  }));
+  // 0.29, for the Work list: each run with its project's name and the agent that does its work.
+  routes.set('/research/list', () => {
+    const labels = projectLabelMap(db);
+    const setting = getMeta<{ researchModel?: string }>(db, 'settings')?.researchModel;
+    const ran = db.prepare(
+      `SELECT model FROM agents WHERE task = ? AND model IS NOT NULL AND role != 'lead'
+       ORDER BY started DESC LIMIT 1`,
+    );
+    return {
+      tasks: store.list(60).map((task): TaskView => {
+        const name = task.project ? labels.get(resolveProject(db, task.project)) : undefined;
+        const model = (ran.get(task.id) as { model?: string } | undefined)?.model;
+        return {
+          ...view(task),
+          ...(name ? { projectName: name } : {}),
+          agent: agentOf(model ?? task.model ?? setting),
+        };
+      }),
+    };
+  });
   routes.set('/research/get', (b) => {
     const task = require(str(b, 'task'));
     return {
