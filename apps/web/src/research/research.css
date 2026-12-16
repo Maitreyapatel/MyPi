@@ -1,7 +1,7 @@
 /* Research: the workspace, its tabs and New research. */
 /* :where(), so it weighs nothing: a question's colours and the bar beside "where it is", set
    further down, then win. Under :is() they never showed. */
-:where(.meters div, .focus, .question, .drawer, .idea, .new-research .steps > li, .rigor) {
+:where(.stat-tiles > div, .focus, .question, .drawer, .new-research .steps > li, .rigor) {
   padding: 0.6rem 0.9rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -16,8 +16,13 @@
 }
 .ws-head h1 {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.6rem;
   align-items: center;
+}
+/* The state beside the name keeps its own spacing: the heading's is tight. */
+.ws-head h1 .badge {
+  letter-spacing: 0;
 }
 .goal {
   max-width: 48rem;
@@ -34,29 +39,60 @@ button[aria-pressed='true']:hover {
   border-color: var(--good);
   background: var(--good-soft);
 }
-.meters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+/* A run's figures: where it started, the best it kept, what it tried, what it spent. */
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.6rem;
   margin: 1rem 0;
 }
-.meters dt {
-  color: var(--ink-dim);
-  font: 500 0.72rem / 1.4 var(--font-mono);
+.stat-tiles > div {
+  min-width: 0;
 }
-.meters dd {
+.stat-tiles dt {
+  color: var(--ink-dim);
+  font-size: 0.84rem;
+}
+.stat-tiles dd {
   margin: 0;
   color: var(--ink);
+  font-size: 1.4rem;
   font-weight: 650;
+  line-height: 1.25;
+}
+.stat-tiles dd.detail {
+  color: var(--ink-dim);
+  font-size: 0.84rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+/* Overview: one column of parts, each with room around it. */
+.overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+.overview h3 {
+  margin-bottom: 0.4rem;
+}
+.overview h3 .count {
+  margin-left: 0.3rem;
+  vertical-align: 0.1em;
+}
+.overview h4 {
+  margin: 0.9rem 0 0.1rem;
+  color: var(--ink-dim);
+  font-size: 0.86rem;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 .focus {
-  margin-bottom: 0.75rem;
   border-left: 4px solid var(--good);
 }
 .focus h2 {
   font-size: 1.1rem;
 }
-:is(.idea, .rigor, .focus) p {
+:is(.rigor, .focus) p {
   margin: 0.3rem 0;
 }
 .question {
@@ -69,7 +105,7 @@ button[aria-pressed='true']:hover {
   color: var(--ink);
   font-weight: 600;
 }
-:is(.working, .timeline, .agent-grid, .ideas, .new-research .steps, .board ul) {
+:is(.working, .timeline, .agent-grid, .new-research .steps) {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -106,7 +142,7 @@ button[aria-pressed='true']:hover {
   grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
   gap: 0.75rem;
 }
-:is(.agent-card.selected, .idea.positive, .idea-card.positive) {
+.agent-card.selected {
   border-color: var(--good);
 }
 :is(.activity, .spec-editor) {
@@ -165,14 +201,63 @@ button[aria-pressed='true']:hover {
 .diff .hunk {
   color: var(--ink-dim);
 }
-.idea {
-  margin-bottom: 0.4rem;
+/* Attempts: one table. Its measured rows, then the ideas still to try in groups of their own. */
+.attempts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
 }
-.idea:is(.negative, .abandoned) {
-  opacity: 0.65;
+.attempts .filters {
+  margin-bottom: 0;
+}
+/* A hypothesis keeps room to read in: with less, the table scrolls sideways. */
+:is(.attempts, .overview) td.hypothesis {
+  min-width: 9rem;
+}
+/* The attempt the address names. */
+.attempts tr.at td {
+  background: var(--link-soft);
+}
+.attempts tr.at td:first-child {
+  box-shadow: inset 3px 0 var(--link);
+}
+.attempts tr.group th {
+  padding-top: 1.2rem;
+  color: var(--ink);
+  font: 650 0.95rem / 1.3 var(--font-sans);
+}
+.attempts tr.group .count {
+  margin-left: 0.3rem;
+}
+/* An idea reads across the page, not across the table: it stays in view when a wide table scrolls. */
+.attempts .idea {
+  position: sticky;
+  left: 0.55rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  align-items: start;
+  max-width: calc(100cqi - 1.1rem);
+}
+.attempts .idea-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.attempts .idea-text strong {
+  color: var(--ink);
+}
+.attempts .idea-row:is(.negative, .abandoned) strong {
+  color: var(--ink-dim);
+  font-weight: 500;
+}
+.attempts .idea select {
+  width: auto;
+}
+.per-item h3 {
+  margin: 0.75rem 0 0.4rem;
 }
 .add-idea {
-  margin-top: 1rem;
+  margin-top: 0.25rem;
 }
 .add-idea input {
   flex: 1;
@@ -197,51 +282,26 @@ button[aria-pressed='true']:hover {
   gap: 0.6rem;
   align-items: center;
 }
-.rigor {
-  margin-bottom: 1rem;
-}
-.board {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-.board .column {
-  min-height: 6rem;
-  padding: 0.5rem;
-  border-radius: var(--radius);
-  background: var(--surface-3);
-}
-.board h3 {
-  margin: 0.2rem 0.3rem 0.5rem;
-  font-size: 0.95rem;
-}
-.board ul {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-.idea-card strong {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: 0.92rem;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-}
-.leaderboard {
-  padding-left: 1.4rem;
-}
 @container page (max-width: 48rem) {
   .split,
   .with-drawer {
     /* Not a bare 1fr: a wide block of code would widen the column instead of scrolling in it. */
     grid-template-columns: minmax(0, 1fr);
   }
-  .board {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Beside the Ask panel the page is narrow: tighter cells, so the attempts fit without scrolling. */
+  :is(.attempts, .overview) :is(th, td) {
+    padding-inline: 0.35rem;
   }
 }
 @container page (max-width: 30rem) {
-  .board {
-    grid-template-columns: minmax(0, 1fr);
+  /* On a phone the latest attempts say what was tried and how it went; Attempts has the rest. */
+  .overview .latest :is(th, td):nth-child(3) {
+    display: none;
+  }
+  .overview td.hypothesis {
+    min-width: 7rem;
+  }
+  .workspace > .tabs a {
+    padding-inline: 0.6rem;
   }
 }

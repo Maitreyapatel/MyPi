@@ -1,18 +1,18 @@
 import { useState } from 'react';
-import type { Autonomy, ChatView, ResearchSnapshot, TaskView } from '@mypi/shared';
+import type { Autonomy, ResearchSnapshot, TaskView } from '@mypi/shared';
 import { api } from '../api.js';
+import { host } from '../host.js';
 import { href } from '../routes.js';
-import { openChat, refreshSnapshot, useSnapshot, useStore } from '../store.js';
-import { ago, fmt, pct } from '../util.js';
+import { refreshSnapshot, setRail, useSnapshot, useStore } from '../store.js';
+import { RUN_KIND } from '../today/feed.js';
+import { ago } from '../util.js';
 import { runState, WordBadge } from '../words.js';
 import { AgentsTab } from './Agents.js';
-import { ItemsTab } from './Items.js';
-import { ExperimentsTab } from './Experiments.js';
+import { AttemptsTab } from './Attempts.js';
 import { QuestionCard } from './QuestionCard.js';
 import { OverviewTab } from './Overview.js';
-import { BoardTab } from './Board.js';
-import { PlaybookTab } from './Playbook.js';
 import { ReportTab } from './Report.js';
+import { isLive, runTiles, runVoices } from './run.js';
 /** `claude-code/opus` → `Claude Code · opus` (0.23); a Pi model as it is. */
 const modelName = (ref: string) => {
   const [who, ...rest] = ref.split('/');
@@ -30,16 +30,6 @@ const MODES: { id: Autonomy; label: string; help: string }[] = [
   },
   { id: 'full', label: 'Full auto', help: 'Never waits for you. You get progress notifications.' },
 ];
-/** The states of a run that is still at work. */
-const ACTIVE = ['created', 'preparing', 'baseline', 'running', 'finishing'];
-const live = (t: TaskView) => ACTIVE.includes(t.state);
-const hours = (ms: number) => (ms / 3_600_000).toFixed(ms < 36_000_000 ? 1 : 0);
-const tokens = (n: number) =>
-  n > 1_000_000
-    ? `${(n / 1_000_000).toFixed(1)}M`
-    : n > 1000
-      ? `${Math.round(n / 1000)}k`
-      : String(n);
 
 export async function act(route: string, body: Record<string, unknown>, task: string) {
   const result = await api(route, body);
@@ -51,7 +41,7 @@ function Controls({ task, pace }: { task: TaskView; pace: ResearchSnapshot['pace
   const [error, setError] = useState('');
   const run = (route: string, body: Record<string, unknown> = {}) =>
     act(route, { task: task.id, ...body }, task.id).catch((e: Error) => setError(e.message));
-  const running = live(task);
+  const running = isLive(task);
   return (
     <div className="controls">
       <div className="segmented" role="radiogroup" aria-label="Autonomy">
@@ -126,166 +116,59 @@ function Controls({ task, pace }: { task: TaskView; pace: ResearchSnapshot['pace
     </div>
   );
 }
-function Meters({ task, findings }: { task: TaskView; findings: number }) {
-  const items: [string, string][] = [];
-  if (task.kind === 'explore') {
-    items.push(['findings', String(findings)]);
-    items.push(['investigations', `${task.experiments}/${task.maxExperiments ?? '?'}`]);
-  } else {
-    items.push([
-      task.metricName ?? 'metric',
-      `${fmt(task.baseline)} → ${fmt(task.best)} ${pct(task.baseline, task.best)}`,
-    ]);
-    items.push([
-      'experiments',
-      `${task.experiments}/${task.maxExperiments ?? '?'} · ${task.kept} kept`,
-    ]);
-  }
-  items.push(['working', `${task.agentsBusy} of ${task.agentsTarget} agents`]);
-  if (task.maxHours) items.push(['active time', `${hours(task.activeMs)}/${task.maxHours} h`]);
-  items.push(['tokens', tokens(task.tokensIn + task.tokensOut)]);
+/** The run in four figures: where it started, the best it kept, what it tried, what it spent. */
+function Tiles({ snap }: { snap: ResearchSnapshot }) {
   return (
-    <dl className="meters">
-      {items.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
+    <dl className="stat-tiles">
+      {runTiles(snap).map((tile) => (
+        <div key={tile.label}>
+          <dt>{tile.label}</dt>
+          <dd>{tile.value}</dd>
+          <dd className="detail">{tile.detail}</dd>
         </div>
       ))}
     </dl>
   );
 }
-function Focus({ snap }: { snap: ResearchSnapshot }) {
-  const activity = useStore((s) => s.activity);
-  const { task } = snap;
-  const working = snap.agents
-    .filter((a) => a.ended === null)
-    .map((a) => ({ ...a, ...(activity[a.id] ?? {}) }))
-    .filter((a) => a.ended === null);
-  const idea = (id: number | null) => snap.ideas.find((i) => i.id === id)?.title;
-  return (
-    <section className="focus" aria-label="Where it is">
-      <div className="row spread">
-        <h2>
-          {task.focus?.headline ??
-            (live(task) ? 'Starting…' : (task.stopReason ?? runState(task).label))}
-        </h2>
-        {task.focus && (
-          <span className="muted small">
-            {task.focus.by === 'lead' ? 'lead' : 'auto'} · {ago(task.focus.at)}
-          </span>
-        )}
-      </div>
-      {task.focus?.narrative && <p>{task.focus.narrative}</p>}
-      {!!task.focus?.next.length && (
-        <p className="small">
-          <strong>Next:</strong> {task.focus.next.join(' · ')}
-        </p>
-      )}
-      {working.length > 0 && (
-        <ul className="working">
-          {working.map((a) => (
-            <li key={a.id}>
-              <a href={`#/research/${task.id}/agents/${a.id}`}>
-                <strong>{a.role === 'lead' ? 'Lead' : `Agent ${a.lane ?? '?'}`}</strong>
-              </a>{' '}
-              {a.experiment ? <span className="muted">#{a.experiment}</span> : null}{' '}
-              {idea(a.idea) && <span className="muted">“{idea(a.idea)}”</span>} ·{' '}
-              <span>{a.activity ?? 'starting'}</span>{' '}
-              <span className="muted small">({ago(a.started).replace(' ago', '')})</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {task.error && <p className="notice error">{task.error}</p>}
-      {snap.pace.cooldownUntil > Date.now() && (
-        <p className="notice">
-          The model provider asked us to slow down. New agents start after{' '}
-          {new Date(snap.pace.cooldownUntil).toLocaleTimeString()}.
-        </p>
-      )}
-    </section>
-  );
-}
-function Steer({ task }: { task: TaskView }) {
-  const [text, setText] = useState('');
-  const [now, setNow] = useState(true);
-  const [sent, setSent] = useState('');
-  const send = async () => {
-    if (!text.trim()) return;
-    await act('research/note', { task: task.id, text, now }, task.id);
-    setText('');
-    setSent(
-      now ? 'Sent. Running agents see it after their current step.' : 'Saved for the next agents.',
-    );
-    setTimeout(() => setSent(''), 4000);
-  };
-  return (
-    <form
-      className="steer"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void send();
-      }}
-    >
-      <textarea
-        rows={2}
-        placeholder="Tell the team… e.g. “Focus on memory use, not speed” or “Don't touch the tokenizer”"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void send();
-        }}
-      />
-      <div className="row spread">
-        <label className="small">
-          <input type="checkbox" checked={now} onChange={(e) => setNow(e.target.checked)} /> Also
-          tell running agents now
-        </label>
-        <span className="row">
-          {sent && <span className="muted small">{sent}</span>}
-          <button className="primary" disabled={!text.trim()}>
-            Send direction
-          </button>
-        </span>
-      </div>
-    </form>
-  );
-}
 const TABS = [
   ['overview', 'Overview'],
-  ['board', 'Board'],
+  ['attempts', 'Attempts'],
   ['agents', 'Agents'],
-  ['experiments', 'Experiments'],
-  ['items', 'Items'],
-  ['playbook', 'Playbook'],
   ['report', 'Report'],
 ] as const;
-/** Open the run's lead chat in the rail (one chat per run). */
-const talkToLead = (task: string) =>
-  api<{ chat: ChatView }>('chat/lead', { task }).then(({ chat }) => openChat(chat.id, true));
+/**
+ * A run's page: what it is, its four figures, the questions that wait for the person, then its
+ * four tabs. `item` is a part of the tab: an attempt, an agent, or a section to open at.
+ */
 export function Workspace(props: {
   id: string;
   tab?: string | undefined;
   item?: string | undefined;
 }) {
-  const { id, tab = 'overview', item } = props;
+  const { id, item } = props;
   const snap = useSnapshot(id);
+  // The run's project by the name its page has: the list of runs knows it, the run itself not.
+  const listed = useStore((s) => s.tasks.find((t) => t.id === id));
+  const railOpen = useStore((s) => s.rail.open);
   if (!snap) return <p className="muted">Loading…</p>;
   const { task } = snap;
+  // A tab the page does not have opens Overview.
+  const tab = TABS.find(([key]) => key === props.tab)?.[0] ?? 'overview';
   const open = snap.questions.filter((q) => q.status === 'open');
-  const visible = TABS.filter(
-    ([key]) =>
-      (key !== 'board' || snap.ideas.length || task.lead) &&
-      (key !== 'items' || snap.items?.length || snap.metricNotes?.length),
-  );
+  const project = listed?.projectName ?? task.repo.split('/').filter(Boolean).pop();
+  // A browser that may only watch has nothing to say to a run.
+  const voices = runVoices((route) => host().can(route));
   return (
     <section className="workspace">
       <header className="ws-head">
         <div>
           <p className="muted small">
-            <a href={href({ page: 'work', kind: 'runs' })}>Runs</a> / {task.repo.split('/').pop()} ·{' '}
-            {task.kind}
+            {task.project ? (
+              <a href={href({ page: 'project-page', scope: task.project })}>{project}</a>
+            ) : (
+              project
+            )}{' '}
+            / <a href={href({ page: 'work', kind: 'runs' })}>Runs</a> · {RUN_KIND[task.kind]}
           </p>
           <h1>
             {task.name} <WordBadge word={runState(task)} />
@@ -302,32 +185,34 @@ export function Workspace(props: {
           </p>
         </div>
         <div className="row">
-          <button onClick={() => void talkToLead(task.id)}>Talk to the lead</button>
+          {/* Ask MyPi beside the page is where a run is talked to; closed, this opens it. */}
+          {!railOpen && (voices.lead || voices.agents) && (
+            <button onClick={() => setRail({ open: true })}>Talk to this run</button>
+          )}
           <Controls task={task} pace={snap.pace} />
         </div>
       </header>
-      <Meters task={task} findings={snap.findings.filter((f) => f.status === 'active').length} />
-      <Focus snap={snap} />
+      <Tiles snap={snap} />
       {open.map((q) => (
         <QuestionCard key={q.id} question={q} />
       ))}
-      <Steer task={task} />
-      <div className="tabs" role="tablist">
-        {visible.map(([key, label]) => (
-          <a key={key} role="tab" aria-selected={tab === key} href={`#/research/${task.id}/${key}`}>
+      <nav className="tabs" aria-label="Run pages">
+        {TABS.map(([key, label]) => (
+          <a
+            key={key}
+            aria-current={tab === key ? 'page' : undefined}
+            href={href({ page: 'run', run: task.id, ...(key !== 'overview' && { tab: key }) })}
+          >
             {label}
             {key === 'agents' && task.agentsBusy ? (
               <span className="count">{task.agentsBusy}</span>
             ) : null}
           </a>
         ))}
-      </div>
-      {tab === 'overview' && <OverviewTab snap={snap} />}
-      {(tab === 'board' || tab === 'plan') && <BoardTab snap={snap} />}
-      {tab === 'playbook' && <PlaybookTab snap={snap} />}
+      </nav>
+      {tab === 'overview' && <OverviewTab snap={snap} item={item} />}
+      {tab === 'attempts' && <AttemptsTab snap={snap} item={item} />}
       {tab === 'agents' && <AgentsTab snap={snap} selected={item ?? null} />}
-      {tab === 'experiments' && <ExperimentsTab snap={snap} item={item} />}
-      {tab === 'items' && <ItemsTab snap={snap} />}
       {tab === 'report' && <ReportTab snap={snap} />}
     </section>
   );

@@ -287,22 +287,30 @@ export function KitPage() {
         </button>
       </div>
 
-      <h2>Progress and meters</h2>
+      <h2>Progress and figures</h2>
       <span className="progress" aria-hidden>
         <span style={{ width: '40%' }} />
       </span>
-      <dl className="meters">
+      <dl className="stat-tiles">
         <div>
-          <dt>score</dt>
-          <dd>1000 → 500 -50.0%</dd>
+          <dt>Started at</dt>
+          <dd>1000</dd>
+          <dd className="detail">score · noise ±4 over 5 runs</dd>
         </div>
         <div>
-          <dt>experiments</dt>
-          <dd>6/15 · 3 kept</dd>
+          <dt>Best kept</dt>
+          <dd>500</dd>
+          <dd className="detail">-50.0% · measured 3 times</dd>
         </div>
         <div>
-          <dt>working</dt>
-          <dd>2 of 3 agents</dd>
+          <dt>Attempts</dt>
+          <dd>6</dd>
+          <dd className="detail">of 15 · 3 kept · 1 running</dd>
+        </div>
+        <div>
+          <dt>Budget</dt>
+          <dd>2 h 10 min</dd>
+          <dd className="detail">of 6 h · $3.40 of $10</dd>
         </div>
       </dl>
 
