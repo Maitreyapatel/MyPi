@@ -278,7 +278,7 @@ export function SessionPage({ id }: { id: string }) {
     return (
       <section>
         <p className="notice error">{s.error}</p>
-        <a href="#/sessions">All sessions</a>
+        <a href="#/work?kind=sessions">All sessions</a>
       </section>
     );
   const view = s.view;
@@ -314,7 +314,7 @@ export function SessionPage({ id }: { id: string }) {
   return (
     <section className="session">
       <p className="muted small">
-        <a href="#/sessions">Sessions</a>
+        <a href="#/work?kind=sessions">Sessions</a>
       </p>
       <header className="s-head">
         <h1>{view.title}</h1>

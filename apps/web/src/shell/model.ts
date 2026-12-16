@@ -29,10 +29,13 @@ export interface ShellFooter {
   other?: ShellLink[];
   account?: ShellLink;
 }
-/** Which place is open, and which project. The foot's links say it with their own `current`. */
+/**
+ * Which place is open, and which project. A project's own page is in no place: its line in the
+ * rail says it. The foot's links say it with their own `current`.
+ */
 export interface ShellCurrent {
   place?: 'today' | 'work' | 'knowledge';
-  /** Inside Work: its runs or its sessions. */
+  /** Inside Work: its runs or its sessions. Neither on the list of both. */
   work?: 'runs' | 'sessions';
   /** The open project, by its `href`. */
   project?: string;
@@ -43,8 +46,11 @@ export interface ShellModel {
   places: {
     /** Today, and how many things wait for the person there. */
     today: { href: string; needs?: number };
-    /** Work leads to its runs; its sessions are a link of their own when given. */
-    work: { runs: string; sessions?: string };
+    /**
+     * Work: the one list of runs and sessions (`href`; its runs where an app has no such list),
+     * and under it the list with only the runs, and with only the sessions when given.
+     */
+    work: { href?: string; runs: string; sessions?: string };
     knowledge: { href: string };
     /** The app's own places after these three. */
     more?: ShellLink[];

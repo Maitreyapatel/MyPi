@@ -7,11 +7,11 @@
 // MYPI_UI_SHOTS=DIR also saves every visit, the whole page, as DIR/<page>-<scheme>-<width>.png.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { flagMissingPaths, openDb } from '@mypi/memory';
-import { Inbox } from '@mypi/research';
+import { Inbox, TaskStore } from '@mypi/research';
 import { PAGES, pageHash, type PageEntry, type PageIds } from '../../apps/web/src/routes.js';
 import { chromePath, openChrome, type Chrome, type Scheme } from '../helpers/chrome.js';
 import { mypi, piDir, PiRpc, ROOT, testEnv, type Env } from '../helpers/cli.js';
@@ -69,10 +69,21 @@ const GONE = 'The old settings lived in conf/settings.yaml';
 const QUESTION = 'Try 250 iterations next?';
 const ASKED = 'What do I know about this project?';
 const ANSWERED = 'Two notes: how to run its tests, and what the metric script reads.';
+/** A second project, so Work and the list of projects have two: a note makes it one. */
+const SITE_NOTE = 'The site is built with make html';
+/** Its run, stopped days ago: of another kind than the first project's, and in another state. */
+const SITE_RUN = 'slow builds';
+/** Its session: a recorded Claude Code transcript, as tests/sessions/agents.test.ts reads one. */
+const CLAUDE = join(ROOT, 'tests', 'fixtures', 'agents', 'claude-code-2.1.327');
+const CLAUDE_ID = '11111111-2222-4333-8444-555555555557';
+const PI_SESSION = 'What does metric.js measure?';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
 let env: Env;
 let repo: string;
+/** The second project's folder, and its id once the seed knows it. */
+let site: string;
+let siteProject: string;
 let llm: FakeOpenAI;
 let pi: PiRpc | undefined;
 let chrome: Chrome;
@@ -133,10 +144,11 @@ async function until<T>(what: string, ask: () => Promise<T>, done: (value: T) =>
 /**
  * Seed the scratch HOME: three notes, one finished run of two experiments, one Ask MyPi chat with
  * an answer, one research setup chat, and one Pi session that stays open. For Today, a question
- * the run asked and a note flagged for a look. Returns the ids the addresses need.
+ * the run asked and a note flagged for a look. For Work and the projects, a second project with a
+ * note, a run stopped days ago and a Claude Code session. Returns the ids the addresses need.
  */
 async function seed(): Promise<PageIds> {
-  type Task = { id: string; state: string };
+  type Task = { id: string; name: string; state: string; projectName?: string; agent?: string };
   const { post } = await login(env, repo);
   const [, , session] = await Promise.all([
     mypi(env, repo, 'research', 'run', 'speed', '--worktree-only'),
@@ -144,10 +156,11 @@ async function seed(): Promise<PageIds> {
     Promise.all([
       ...NOTES.map((text, i) => mypi(env, i < 2 ? repo : dir.path, 'remember', text)),
       mypi(env, repo, 'remember', GONE),
+      mypi(env, site, 'remember', SITE_NOTE),
     ]),
     (async () => {
       pi = new PiRpc(env, repo);
-      await pi.prompt('What does metric.js measure?');
+      await pi.prompt(PI_SESSION);
       const list = await until(
         'the session to be listed',
         async () => (await post('sessions/list')).body as { live: { id: string }[] },
@@ -175,6 +188,8 @@ async function seed(): Promise<PageIds> {
     async () => ((await post('research/list')).body.tasks as Task[])[0],
     (t) => !!t && ['done', 'failed', 'stopped'].includes(t.state),
   );
+  // The list names the run's project as its page does, and the agent that did its work (0.29).
+  expect(task).toMatchObject({ name: 'speed', projectName: 'toy', agent: 'pi' });
   const snapshot = (await post('research/snapshot', { task: task!.id })).body as {
     experiments: { n: number; status: string; agent: string }[];
   };
@@ -190,9 +205,40 @@ async function seed(): Promise<PageIds> {
       all.some((n) => n.source.startsWith('research:')),
   );
   const note = notes.find((n) => n.text === NOTES[0])!;
+  siteProject = (
+    await until(
+      "the second project's note to be saved",
+      async () => (await post('memory/list', { everywhere: true })).body as unknown as Note[],
+      (all) => all.some((n) => n.text === SITE_NOTE && n.project),
+    )
+  ).find((n) => n.text === SITE_NOTE)!.project!;
+  expect(siteProject).not.toBe(note.project);
+  // Its session: Claude Code's own transcript, read from that agent's folder.
+  await until(
+    'the Claude Code session to be listed',
+    async () => (await post('sessions/list')).body.recent as { agent?: string; scope?: string }[],
+    (recent) => recent.some((s) => s.agent === 'claude-code' && s.scope === siteProject),
+  );
   // Today's Needs you: the question, and the note flagged as the daily job does.
   const db = openDb(join(env.HOME, 'MyPi', 'Personal', 'mypi.sqlite'));
   try {
+    // The second project's run: it looked into a question, and was stopped three days ago.
+    const days = (n: number) => Date.now() - n * 86_400_000;
+    new TaskStore(db).create({
+      id: 'site-run-1',
+      name: SITE_RUN,
+      project: siteProject,
+      repo: site,
+      specPath: join(site, '.mypi', 'research', 'slow-builds.md'),
+      specHash: 'seeded',
+      spec: { question: 'Why did the build get slower?' },
+      kind: 'explore',
+      isolation: 'worktree',
+      direction: null,
+    });
+    db.prepare(
+      `UPDATE tasks SET state = 'stopped', stop_reason = 'Stopped by you', created = ?, started = ?, ended = ? WHERE id = 'site-run-1'`,
+    ).run(days(4), days(4), days(3));
     new Inbox(db).ask({
       task: task!.id,
       askedBy: 'lead',
@@ -231,6 +277,11 @@ const h1 = (text: string) =>
 const says = (text: string) =>
   `!!document.querySelector('main')?.innerText.includes(${JSON.stringify(text)})`;
 const both = (...all: string[]) => all.map((one) => `(${one})`).join(' && ');
+/** The Work list has this many rows, and the kind filter is set to this. */
+const workRows = (n: number) =>
+  `document.querySelectorAll('main ul.work-rows a.work-row').length === ${n}`;
+const kindIs = (kind: string) =>
+  `document.querySelector("main .work-filters select[aria-label='Kind']")?.value === ${JSON.stringify(kind)}`;
 /**
  * What tells that a page has rendered: its heading, or the part only that page has. An expression
  * for the browser, by the entry's name in PAGES. Every entry needs one.
@@ -249,17 +300,47 @@ function shows(name: string): string | undefined {
       `[...document.querySelectorAll('main ul.needs > li')].map((li) => li.innerText).join('|').includes(${JSON.stringify(answered ? '1 note needs a look' : QUESTION)})`,
       says('1 note needs a look'),
     ),
-    memories: both(h1('toy'), has('main article.note')),
+    // Every project, each with its counts: the first one's notes and its run.
+    projects: both(
+      h1('Projects'),
+      `[...document.querySelectorAll('main ul.project-rows a.project-row')].map((a) => a.querySelector('strong').innerText.trim()).sort().join() === 'site,toy'`,
+      says(' · 1 run'),
+    ),
+    // A project's page: its name, how it syncs, and its four tabs. Overview has the session
+    // that is open, its run and (until it is answered below) the question the run asked.
+    project: both(
+      h1('toy'),
+      tab('Overview'),
+      says('On this computer only'),
+      `document.querySelectorAll('main .project-overview ul.running a.running-row').length === 1`,
+      `document.querySelectorAll('main .project-overview ul.work-rows a.work-row').length === 1`,
+      answered ? 'true' : says(QUESTION),
+    ),
+    'project-work': both(
+      h1('toy'),
+      tab('Work'),
+      `document.querySelectorAll('main ul.work-rows.in-project a.work-row').length === 2`,
+      says('Being set up'),
+    ),
+    'project-knowledge': both(h1('toy'), tab('Knowledge'), has('main article.note')),
+    'project-settings': both(
+      h1('toy'),
+      tab('Settings'),
+      has('main .project-settings #project-name'),
+    ),
+    // Work: both projects' runs and sessions in one list, under the run being set up.
+    work: both(h1('Work'), says('Being set up'), workRows(4)),
+    'work-runs': both(h1('Work'), kindIs('runs'), workRows(2)),
+    'work-sessions': both(h1('Work'), kindIs('sessions'), workRows(2)),
+    // Knowledge opens on the notes about you; a project's notes are on its own page.
+    memories: both(h1('About you'), has('main article.note')),
     'memories-you': both(h1('About you'), has('main article.note')),
-    'memories-project': both(h1('toy'), has('main article.note')),
     'memories-all': both(h1('All notes'), has('main article.note')),
     'memories-note': has(`main #note-${ids.note}.kept`),
     'memories-search': both(h1(`Notes about “${ids.query}”`), has('main article.note')),
     history: both(h1('History'), tab('Changes'), has('main ul.changes > li')),
     'history-recall': both(h1('History'), tab('Last recall'), has('main :is(.recalled, .empty)')),
     'history-sessions': both(h1('History'), tab('Sessions'), has('main ul.episodes')),
-    research: both(h1('Research'), has('main a.run-card')),
-    inbox: h1('Inbox'),
     'research-new': both(h1('New research'), has('main ol.steps')),
     // A setup chat's page continues that chat in the Ask panel, at any width.
     'research-setup': both(h1('New research'), has('aside.rail')),
@@ -272,9 +353,8 @@ function shows(name: string): string | undefined {
     'run-items': run(says('The metric has not reported items or notes yet.')),
     'run-playbook': run(both(has('main form.add-idea'), `!${has('main .board')}`)),
     'run-report': run(has('main .split .markdown')),
-    sessions: both(h1('Sessions'), has('main ul.s-list')),
     'session-new': both(h1('New session'), has('main section.new-session select option')),
-    session: both(h1('What does metric.js measure?'), has('main .s-item.s-assistant')),
+    session: both(h1(PI_SESSION), has('main .s-item.s-assistant')),
     team: h1('Team'),
     'team-run': says('That shared run is gone.'),
     settings: has('main section.settings h2'),
@@ -430,9 +510,21 @@ beforeAll(async () => {
     'params.json': '{"iterations": 1000}\n',
     '.mypi/research/speed.md': SPEC,
   });
+  site = await gitRepo(join(dir.path, 'site'), { 'README.md': '# site\n' });
   llm = await fakeOpenAI(reply);
   await mypi(env, repo, 'setup');
   await configureAgent(piDir(env), llm.url);
+  // Claude Code worked in the second project: its sessions are listed, by its own transcript.
+  await mypi(env, repo, 'settings', 'learn-from-claude-code', 'on');
+  const transcripts = join(env.HOME, '.claude', 'projects', site.replaceAll('/', '-'));
+  await mkdir(transcripts, { recursive: true });
+  await writeFile(
+    join(transcripts, `${CLAUDE_ID}.jsonl`),
+    (await readFile(join(CLAUDE, 'transcript-approvals.jsonl'), 'utf8')).replaceAll(
+      '/work/repo',
+      site,
+    ),
+  );
   ids = await seed();
   link = await uiLink(env, repo);
   chrome = await openChrome({ ...SIZES[0]!, scheme: 'light' });
@@ -522,7 +614,16 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     await chrome.evaluate(`document.querySelector('nav.shell-tabs button').click()`);
     await chrome.waitFor(`!!document.querySelector('dialog.shell-sheet')?.open`);
     const sheet = 'dialog.shell-sheet a';
-    expect(await texts(sheet)).toEqual(['Runs', 'Sessions', 'toy', 'Team', 'Settings', 'Help']);
+    // Work's two lists, the projects (most recent first), then the foot of the rail.
+    const links = await texts(sheet);
+    expect(links.slice(0, 2)).toEqual(['Runs', 'Sessions']);
+    expect(links.slice(2, -3).sort()).toEqual(['site', 'toy']);
+    expect(links.slice(-3)).toEqual(['Team', 'Settings', 'Help']);
+    expect(
+      await chrome.evaluate<string[]>(
+        `[...document.querySelectorAll(${JSON.stringify(sheet)})].slice(0, 2).map((a) => a.getAttribute('href'))`,
+      ),
+    ).toEqual(['#/work?kind=runs', '#/work?kind=sessions']);
     if (SHOTS)
       for (const scheme of SCHEMES) {
         await chrome.setScheme(scheme);
@@ -564,12 +665,186 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     await open(pageHash(entry('run-agents'), ids));
     await shown('run-agents');
     expect((await texts('main ul.finished .badge')).sort()).toEqual(['kept', 'worse']);
-    // The run's card says its state the same way on Research and on Home.
-    for (const name of ['research', 'home']) {
-      await open(pageHash(entry(name), ids));
-      await shown(name);
-      expect(await texts('main a.run-card .row.spread > .badge'), name).toEqual(['done']);
+    // The run says its state the same way on Today's card and in the Work list.
+    await open(pageHash(entry('home'), ids));
+    await shown('home');
+    expect(await texts('main a.run-card .row.spread > .badge')).toEqual(['done']);
+    await open(pageHash(entry('work-runs'), ids));
+    await shown('work-runs');
+    expect(
+      await chrome.evaluate<string[]>(
+        `[...document.querySelectorAll('main a.work-row')].filter((a) => a.querySelector('strong').innerText === 'speed').map((a) => a.querySelector('.badge').innerText)`,
+      ),
+    ).toEqual(['done']);
+  }, 60_000);
+
+  /** Each row of the Work list: its title, kind, project, agent and state. */
+  const work = () =>
+    chrome.evaluate<string[][]>(
+      `[...document.querySelectorAll('main ul.work-rows a.work-row')].map((a) => ['strong', '.tag', '.work-project', '.work-agent', '.badge'].map((part) => a.querySelector(part)?.innerText.trim() ?? ''))`,
+    );
+  const byTitle = (rows: string[][]) => [...rows].sort((a, b) => a[0]!.localeCompare(b[0]!));
+  /** Set one of the list's filters, as choosing from its menu does. */
+  const choose = (filter: string, value: string) =>
+    chrome.evaluate(`(() => {
+      const select = document.querySelector("main .work-filters select[aria-label='${filter}']");
+      select.value = ${JSON.stringify(value)};
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+  /** The address the filters made, once the list shows that many rows. */
+  const filtered = async (hash: string, rows: number) => {
+    await chrome.waitFor(`location.hash === ${JSON.stringify(hash)} && ${workRows(rows)}`);
+    return work();
+  };
+  const CLAUDE_ROW = [expect.stringContaining('touch first.txt'), 'Session', 'site', 'Claude Code'];
+  it('Work lists the runs and sessions of both projects; each filter narrows it and is in the address', async () => {
+    await chrome.resize(SIZES[0]!);
+    await open('#/work');
+    await shown('work');
+    // Kind, project, agent and state of each. The run that asked was answered above.
+    const all = await work();
+    expect(byTitle(all)).toEqual([
+      [...CLAUDE_ROW, 'stopped'],
+      [SITE_RUN, 'Investigate', 'site', 'Pi', 'stopped'],
+      ['speed', 'Improve', 'toy', 'Pi', 'done'],
+      [PI_SESSION, 'Session', 'toy', 'Pi', 'done'],
+    ]);
+    // Newest activity first: the run stopped days ago comes after the one that just finished.
+    const titles = all.map((row) => row[0]);
+    expect(titles.indexOf('speed')).toBeLessThan(titles.indexOf(SITE_RUN));
+    // The setup chat of the first project is above the list; nobody is in a team here.
+    expect(await texts('main .work-setup li strong')).toEqual(['New research']);
+    expect(await chrome.evaluate<boolean>(has("main .work-filters [role='radiogroup']"))).toBe(
+      false,
+    );
+    // Work is the open place in the rail; with a kind, Runs or Sessions under it is.
+    const open_ = () => texts(".shell-places a[aria-current='page']");
+    expect((await open_()).map((text) => text.split('\n')[0])).toEqual(['Work']);
+
+    await choose('Kind', 'runs');
+    expect(byTitle(await filtered('#/work?kind=runs', 2)).map((row) => row[0])).toEqual([
+      SITE_RUN,
+      'speed',
+    ]);
+    expect(await open_()).toEqual(['Runs']);
+    await choose('Kind', 'explore');
+    expect((await filtered('#/work?kind=explore', 1)).map((row) => row[1])).toEqual([
+      'Investigate',
+    ]);
+    await choose('Kind', 'sessions');
+    expect((await filtered('#/work?kind=sessions', 2)).map((row) => row[1])).toEqual([
+      'Session',
+      'Session',
+    ]);
+    expect(await open_()).toEqual(['Sessions']);
+    await choose('Agent', 'claude-code');
+    expect(await filtered('#/work?kind=sessions&agent=claude-code', 1)).toEqual([
+      [...CLAUDE_ROW, 'stopped'],
+    ]);
+    // Nothing matches: the page says so, and offers the way back.
+    await choose('State', 'running');
+    await chrome.waitFor(
+      `location.hash === '#/work?kind=sessions&agent=claude-code&state=running' && ${says('Nothing matches these filters.')}`,
+    );
+    await chrome.evaluate(
+      `[...document.querySelectorAll('main .work button.link')].find((b) => b.innerText === 'Clear filters').click()`,
+    );
+    expect(await filtered('#/work', 4)).toHaveLength(4);
+
+    await choose('State', 'stopped');
+    expect(byTitle(await filtered('#/work?state=stopped', 2)).map((row) => row[0])).toEqual([
+      CLAUDE_ROW[0],
+      SITE_RUN,
+    ]);
+    await choose('State', 'done');
+    expect(byTitle(await filtered('#/work?state=done', 2)).map((row) => row[0])).toEqual([
+      'speed',
+      PI_SESSION,
+    ]);
+    await choose('Project', siteProject);
+    const inSite = `#/work?state=done&project=${encodeURIComponent(siteProject)}`;
+    await chrome.waitFor(
+      `location.hash === ${JSON.stringify(inSite)} && ${says('Nothing matches these filters.')}`,
+    );
+    await choose('State', '');
+    expect(
+      (await filtered(`#/work?project=${encodeURIComponent(siteProject)}`, 2)).map((row) => row[2]),
+    ).toEqual(['site', 'site']);
+
+    // The filters are the address: opened afresh, the list is the same.
+    await open('#/work?kind=explore&state=stopped');
+    await chrome.waitFor(both(h1('Work'), kindIs('explore'), workRows(1)));
+    expect((await work())[0]!.slice(0, 2)).toEqual([SITE_RUN, 'Investigate']);
+    if (SHOTS) {
+      await writeFile(join(SHOTS, 'work-filtered-1280.png'), await chrome.screenshot());
+      // On a wider window the list has a column for each part of a row.
+      await chrome.resize({ width: 1680, height: 900, mobile: false });
+      await open('#/work');
+      await shown('work');
+      await writeFile(join(SHOTS, 'work-light-1680.png'), await chrome.screenshot());
+      await chrome.resize(SIZES[0]!);
     }
+
+    // A project's Work tab is the same list with the project fixed: no project to choose.
+    await open(`#/p/${encodeURIComponent(siteProject)}/work`);
+    await chrome.waitFor(both(h1('site'), workRows(2)));
+    expect(byTitle(await work()).map((row) => [row[0], row[2]])).toEqual([
+      [CLAUDE_ROW[0], ''],
+      [SITE_RUN, ''],
+    ]);
+    expect(
+      await chrome.evaluate<boolean>(has("main .work-filters select[aria-label='Project']")),
+    ).toBe(false);
+    await choose('Kind', 'sessions');
+    const tab = `#/p/${encodeURIComponent(siteProject)}/work?kind=sessions`;
+    expect((await filtered(tab, 1)).map((row) => row[1])).toEqual(['Session']);
+    // The project is the open one in the rail, and no place is.
+    expect(await texts(".shell-projects a[aria-current='page']")).toEqual(['site']);
+    expect(await open_()).toEqual([]);
+    // Its Overview: nothing runs there; its run, and the session that ended, each in a row.
+    await open(`#/p/${encodeURIComponent(siteProject)}`);
+    await chrome.waitFor(both(h1('site'), workRows(2)));
+    expect(await texts('main .project-overview h2')).toEqual([
+      'Running now',
+      'Runs',
+      'Last sessions',
+    ]);
+    expect(await chrome.evaluate<boolean>(says('Nothing is running in this project.'))).toBe(true);
+    expect((await work()).map((row) => [row[0], row[1], row[4]])).toEqual([
+      [SITE_RUN, 'Investigate', 'stopped'],
+      [CLAUDE_ROW[0], 'Session', 'stopped'],
+    ]);
+    if (SHOTS) await writeFile(join(SHOTS, 'project-site-1280.png'), await chrome.screenshot());
+  }, 90_000);
+
+  it('an address from before 0.29 opens where its page moved, and the address bar says so', async () => {
+    await chrome.resize(SIZES[0]!);
+    const scope = encodeURIComponent(ids.project);
+    for (const [from, to, name] of [
+      ['#/research', '#/work?kind=runs', 'work-runs'],
+      ['#/sessions', '#/work?kind=sessions', 'work-sessions'],
+      ['#/research/inbox', '#/', 'home'],
+      [`#/memories/${scope}`, `#/p/${scope}/knowledge`, 'project-knowledge'],
+    ] as const) {
+      await open(from);
+      await shown(name);
+      expect(await chrome.evaluate<string>('location.hash'), from).toBe(to);
+    }
+    // A link on the page to an old address (one in a chat from before) does the same.
+    await chrome.evaluate(`void (location.hash = '#/sessions')`);
+    await chrome.waitFor(`location.hash === '#/work?kind=sessions' && ${shows('work-sessions')}`);
+    // The pages that did not move keep their addresses.
+    await open('#/memories');
+    await shown('memories');
+    expect(await chrome.evaluate<string>('location.hash')).toBe('#/memories');
+    // Knowledge lists each project's notes, and leads to them on the project's page.
+    expect(
+      await chrome.evaluate<string[]>(
+        `[...document.querySelectorAll("main .mem-list nav a[href^='#/p']")].map((a) => a.getAttribute('href')).sort()`,
+      ),
+    ).toEqual(
+      ['#/p', `#/p/${scope}/knowledge`, `#/p/${encodeURIComponent(siteProject)}/knowledge`].sort(),
+    );
   }, 60_000);
 
   it('shows what an agent expected beside what MyPi measured, and an attempt that said nothing', async () => {

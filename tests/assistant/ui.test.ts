@@ -126,6 +126,16 @@ test('the page and a selection reach the model as data and stay out of the trans
       String(f.db.prepare('SELECT session_path AS p FROM chats').get()!.p),
     );
     expect(messages.find((m) => m.role === 'user')!.text).toBe('explain this');
+    // A project's own page (0.29) says which project it is, and which tab.
+    await f.service.send(chat.id, 'and here?', {
+      page: 'project-page',
+      scope: 'git:a',
+      tab: 'work',
+    });
+    await f.done(2);
+    expect(messageText(f.llm.requests.at(-1)!.messages.at(-1)!.content)).toContain(
+      'The owner is looking at the project api · one (scope git:a) › work.',
+    );
   } finally {
     await f.cleanup();
   }

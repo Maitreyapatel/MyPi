@@ -1,44 +1,5 @@
-/* Sessions: the list, one session's transcript with its composer (phone first). */
-.sessions h2 {
-  margin: 1.4rem 0 0.5rem;
-}
-.s-list {
-  display: grid;
-  gap: 0.4rem;
-  margin: 0 0 1.2rem;
-  padding: 0;
-  list-style: none;
-}
-.s-row a {
-  position: relative;
-  display: grid;
-  gap: 0.15rem;
-  padding: 0.55rem 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  color: inherit;
-  text-decoration: none;
-}
-.s-row a:hover {
-  border-color: var(--line-strong);
-}
-.s-row-title {
-  padding-right: 6.5rem;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* Which agent runs it (0.23): Pi, Claude Code or Codex. */
-.s-agent {
-  position: absolute;
-  top: 0.55rem;
-  right: 0.8rem;
-}
-.s-filter {
-  margin: 0 0 0.6rem;
-}
+/* Sessions: one session's transcript with its composer (phone first), and the form for a new one.
+   The list of sessions is Work's (work/work.css). */
 .s-agents {
   display: grid;
   gap: 0.35rem;

@@ -5,7 +5,7 @@ import { href } from '../routes.js';
 import { onEvent } from '../store.js';
 import { History } from './History.js';
 import { NoteRow } from './NoteRow.js';
-import { changeProject, ProjectView } from './ProjectView.js';
+import { ProjectView } from './ProjectView.js';
 
 /** Notes in a list, grouped by project when they come from several. */
 function NoteList({ items, reload }: { items: MemoryItem[]; reload: () => void }) {
@@ -72,8 +72,8 @@ function Notes({ query, review: flagged = false }: { query: string | null; revie
     </section>
   );
 }
-/** A link to one note opens its project with the note highlighted. */
-function NotePage({ id, map }: { id: number; map: MemoryMap }) {
+/** A link to one note opens the notes it is among, with the note highlighted. */
+function NotePage({ id }: { id: number }) {
   const [item, setItem] = useState<MemoryItem | null | undefined>(undefined);
   useEffect(
     () => void api<MemoryItem>('memory/get', { id }).then(setItem, () => setItem(null)),
@@ -88,81 +88,14 @@ function NotePage({ id, map }: { id: number; map: MemoryMap }) {
     );
   if (item.status !== 'active' && item.status !== 'pinned')
     return <NoteList items={[item]} reload={() => setItem(undefined)} />;
-  return <ProjectView scope={item.project ?? 'profile'} highlight={id} map={map} />;
+  return <ProjectView scope={item.project ?? 'profile'} highlight={id} />;
 }
-function Suggestions({ map }: { map: MemoryMap }) {
-  const name = (scope: string) => map.projects.find((p) => p.scope === scope)?.name ?? scope;
-  // Merging two projects that sync can't be undone (0.25): the first click asks.
-  const [asking, setAsking] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const mergeSynced = (from: string, into: string) =>
-    api<{ text: string }>('team/merge', { from, into }).then(
-      () => setAsking(null),
-      (e: Error) => setProblem(e.message),
-    );
-  return (
-    <>
-      {map.suggestions.map((s) => {
-        const key = `${s.from}|${s.into}`;
-        return (
-          <div key={key} className="notice warn row spread">
-            <span>
-              <strong>{name(s.from)}</strong> and <strong>{name(s.into)}</strong> look like one
-              project: {s.why.toLowerCase()}
-              {s.blocked ? ` ${s.blocked}` : ''}
-              {asking === key
-                ? ' Both sync, so they merge on your server too. That can’t be undone.'
-                : ''}
-              {asking === key && problem ? ` ${problem}` : ''}
-            </span>
-            <span className="row">
-              {asking === key ? (
-                <>
-                  <button
-                    className="primary small"
-                    onClick={() => void mergeSynced(s.from, s.into)}
-                  >
-                    Merge them
-                  </button>
-                  <button className="small" onClick={() => setAsking(null)}>
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    className="primary small"
-                    disabled={!!s.blocked}
-                    title={s.blocked}
-                    onClick={() =>
-                      s.synced
-                        ? (setProblem(null), setAsking(key))
-                        : void changeProject({ action: 'merge', from: s.from, into: s.into })
-                    }
-                  >
-                    Merge into {name(s.into)}
-                  </button>
-                  <button
-                    className="small"
-                    onClick={() =>
-                      void changeProject({ action: 'separate', from: s.from, into: s.into })
-                    }
-                  >
-                    Keep separate
-                  </button>
-                </>
-              )}
-            </span>
-          </div>
-        );
-      })}
-    </>
-  );
-}
-/** Memories: everything MyPi knows, by project. */
+/**
+ * Knowledge: the notes about you, every note, search and history. A project's notes are the
+ * Knowledge tab of its own page (0.29); the list here leads to them.
+ */
 export function MemoriesPage({ route }: { route: PageTarget }) {
   const [map, setMap] = useState<MemoryMap | null>(null);
-  const [hidden, setHidden] = useState(false);
   const [query, setQuery] = useState(route.page === 'search' ? route.query : '');
   const load = useCallback(() => void api<MemoryMap>('memory/map').then(setMap, () => {}), []);
   useEffect(() => {
@@ -170,18 +103,9 @@ export function MemoriesPage({ route }: { route: PageTarget }) {
     return onEvent((e) => e.type.startsWith('memory.') && load());
   }, [load]);
   if (!map) return <p className="muted">Loading…</p>;
-  const scope =
-    route.page === 'project'
-      ? route.scope
-      : route.page === 'memories'
-        ? (map.projects[0]?.scope ?? 'profile')
-        : null;
-  const link = (p: ScopeView) => (
-    <a
-      key={p.scope}
-      href={href({ page: 'project', scope: p.scope })}
-      aria-current={scope === p.scope ? 'page' : undefined}
-    >
+  const about = route.page === 'memories' || route.page === 'project';
+  const project = (p: ScopeView) => (
+    <a key={p.scope} href={href({ page: 'project-page', scope: p.scope, tab: 'knowledge' })}>
       <span className="grow">{p.name}</span>
       <span className="count">{p.notes}</span>
     </a>
@@ -203,16 +127,14 @@ export function MemoriesPage({ route }: { route: PageTarget }) {
             aria-label="Search all notes"
           />
         </form>
-        <nav aria-label="Projects">
-          {link(map.profile)}
-          {map.projects.map(link)}
-          {map.hidden.length > 0 && (
-            <button className="link small" onClick={() => setHidden(!hidden)}>
-              {hidden ? 'Hide' : 'Show'} {map.hidden.length} hidden (temporary, or runs only)
-            </button>
-          )}
-          {hidden && map.hidden.map(link)}
-          <hr />
+        <nav aria-label="Knowledge">
+          <a
+            href={href({ page: 'project', scope: 'profile' })}
+            aria-current={about ? 'page' : undefined}
+          >
+            <span className="grow">{map.profile.name}</span>
+            <span className="count">{map.profile.notes}</span>
+          </a>
           <a href={href({ page: 'all' })} aria-current={route.page === 'all' ? 'page' : undefined}>
             All notes
           </a>
@@ -222,19 +144,27 @@ export function MemoriesPage({ route }: { route: PageTarget }) {
           >
             History
           </a>
+          {map.projects.length > 0 && (
+            <>
+              <hr />
+              <h2 className="mem-label">Notes by project</h2>
+              {map.projects.map(project)}
+              <a className="small" href={href({ page: 'projects' })}>
+                All projects
+              </a>
+            </>
+          )}
         </nav>
       </aside>
       <div className="mem-main">
-        {(route.page === 'memories' || route.page === 'project') && <Suggestions map={map} />}
-        {scope && (
+        {about && (
           <ProjectView
-            key={scope}
-            scope={scope}
+            key="profile"
+            scope="profile"
             topic={route.page === 'project' ? route.topic : undefined}
-            map={map}
           />
         )}
-        {route.page === 'note' && <NotePage key={route.id} id={route.id} map={map} />}
+        {route.page === 'note' && <NotePage key={route.id} id={route.id} />}
         {route.page === 'search' && <Notes key={route.query} query={route.query} />}
         {route.page === 'all' && (
           <Notes key={route.review ? 'review' : 'all'} query={null} review={!!route.review} />

@@ -14,6 +14,8 @@ export interface CloudStatus {
   private: boolean;
   /** Every project you work in syncs on its own (the `cloudSyncAll` setting). */
   all: boolean;
+  /** Your workspaces on the server: a private one where it has them, and your teams. */
+  workspaces?: { id: string; name: string; personal: boolean }[];
   projects: {
     id: string;
     name: string;
@@ -63,6 +65,55 @@ export function cloudFix(s: CloudStatus): string | null {
   return null;
 }
 
+/** How one project syncs, in the words its page uses, and where its page on the server is. */
+export interface ProjectSync {
+  kind: 'team' | 'private' | 'here';
+  /** A few words for under the project's name. */
+  line: string;
+  /** A sentence or two for its settings. */
+  text: string;
+  /** Its page on the server, when it syncs and the server is known. */
+  cloud?: string;
+}
+/**
+ * How a project syncs: with a team, to your private workspace, or not at all. `sync` is what
+ * `memory/project` says of it; the names come from `cloud/status`.
+ */
+export function projectSync(
+  project: { scope: string; sync?: { id: string; personal: boolean; workspace: string | null } },
+  cloud: CloudStatus | null,
+): ProjectSync {
+  const { sync } = project;
+  if (!sync) {
+    const why = cloud?.cantSync?.find((p) => p.id === project.scope)?.why;
+    return {
+      kind: 'here',
+      line: 'On this computer only',
+      text: !cloud?.server
+        ? 'It stays on this computer. You are not signed in to a server.'
+        : why
+          ? `It stays on this computer. It does not sync: ${why}.`
+          : 'It stays on this computer.',
+    };
+  }
+  const server = cloud?.server?.replace(/\/+$/, '');
+  const page = server ? { cloud: `${server}/app#/p/${encodeURIComponent(sync.id)}` } : {};
+  const where = cloud?.name ?? 'your server';
+  if (sync.personal)
+    return {
+      kind: 'private',
+      line: 'Private workspace',
+      text: `It syncs to your private workspace on ${where}. Only your own computers see it.`,
+      ...page,
+    };
+  const team = cloud?.workspaces?.find((w) => w.id === sync.workspace)?.name ?? cloud?.name;
+  return {
+    kind: 'team',
+    line: team ? `Shared with ${team}` : 'Shared with your team',
+    text: `It is shared with ${team ?? 'your team'}. Teammates see its notes and shared results.`,
+    ...page,
+  };
+}
 /** Which projects sync from here, which of them are a team's, and whether you are signed in. */
 export interface NotePlace {
   /** Local project ids of every project that syncs (your private workspace and teams). */

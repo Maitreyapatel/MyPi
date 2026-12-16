@@ -36,6 +36,7 @@ function Count({ n, needs }: { n: number | undefined; needs?: boolean }) {
 function Places({ model }: { model: ShellModel }) {
   const { places, current, chips } = model;
   const knowledge = current.place === 'knowledge';
+  const work = places.work.href ?? places.work.runs;
   return (
     <nav className="shell-places" aria-label="Places">
       <ul>
@@ -47,7 +48,7 @@ function Places({ model }: { model: ShellModel }) {
         </li>
         <li>
           <a
-            href={places.work.runs}
+            href={work}
             className={current.place === 'work' ? 'within' : undefined}
             aria-current={page(current.place === 'work' && !current.work)}
           >
@@ -123,7 +124,7 @@ function Directory({ model }: { model: ShellModel }) {
   );
   return (
     <>
-      {projects.length > 0 && (
+      {(projects.length > 0 || model.allProjects) && (
         <section className="shell-projects" aria-label="Projects">
           <h2 className="shell-label">Projects</h2>
           <ul>
@@ -204,7 +205,7 @@ function Tabs({ model, more, onMore }: { model: ShellModel; more: boolean; onMor
         Today
         <Count n={places.today.needs} needs />
       </a>
-      <a href={places.work.runs} aria-current={page(current.place === 'work')}>
+      <a href={places.work.href ?? places.work.runs} aria-current={page(current.place === 'work')}>
         <Icon d={ICONS.work} />
         Work
         {!!chips.running && <span className="sr-only">, {chips.running} running</span>}

@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { MemoryMap, ProjectHub, TopicView } from '@mypi/shared';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import type { ProjectHub, TopicView } from '@mypi/shared';
 import { api } from '../api.js';
 import { Inline } from '../markdown.js';
 import { href } from '../routes.js';
 import { onEvent } from '../store.js';
 import { toast, undoable } from '../ui/Toast.js';
-import { ago, fmt } from '../util.js';
-import { runState, WordBadge } from '../words.js';
+import { ago } from '../util.js';
 import { NoteRow } from './NoteRow.js';
 
 /** Merge, rename or keep two projects apart; the toast offers Undo. */
@@ -45,10 +44,18 @@ function TopicHeader({ topic, onSaved }: { topic: TopicView; onSaved: () => void
     </h2>
   );
 }
-function Header({ hub, map, reload }: { hub: ProjectHub; map: MemoryMap; reload: () => void }) {
-  const [name, setName] = useState<string | null>(null);
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+/** How many notes and topics there are, when they were last put in order, and "Organize now". */
+function Organize({
+  hub,
+  reload,
+  lead,
+}: {
+  hub: ProjectHub;
+  reload: () => void;
+  lead?: ReactNode;
+}) {
   const [busy, setBusy] = useState(false);
-  const project = hub.scope !== 'profile';
   const organize = async () => {
     setBusy(true);
     toast('Organizing…');
@@ -68,105 +75,40 @@ function Header({ hub, map, reload }: { hub: ProjectHub; map: MemoryMap; reload:
     }
   };
   return (
-    <header className="page-head">
-      {name === null ? (
-        <h1>{hub.name}</h1>
-      ) : (
-        <form
-          className="row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void changeProject({ action: 'rename', scope: hub.scope, name }).then(() =>
-              setName(null),
-            );
-          }}
-        >
-          <input
-            type="text"
-            className="grow"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <button className="primary">Rename</button>
-          <button type="button" onClick={() => setName(null)}>
-            Cancel
-          </button>
-        </form>
-      )}
-      <p className="note-meta">
-        {hub.remote ?? hub.root ?? 'Notes about you, in every project'}
-        {hub.missing && <span className="badge warn">folder not found</span>}
-        <span>
-          · {hub.notes} notes · {hub.topics.length} topics ·{' '}
-          {hub.curatedAt ? `organized ${ago(hub.curatedAt)}` : 'not organized yet'}
-        </span>
-      </p>
-      <div className="actions">
-        <button disabled={busy} onClick={() => void organize()}>
-          Organize now
-        </button>
-        {project && <button onClick={() => setName(hub.name)}>Rename</button>}
-        {project && (
-          <select
-            aria-label="Merge into another project"
-            value=""
-            onChange={(e) =>
-              e.target.value &&
-              void changeProject({ action: 'merge', from: hub.scope, into: e.target.value }).then(
-                () => (location.hash = href({ page: 'project', scope: e.target.value })),
-              )
-            }
-          >
-            <option value="">Merge into…</option>
-            {map.projects
-              .filter((p) => p.scope !== hub.scope)
-              .map((p) => (
-                <option key={p.scope} value={p.scope}>
-                  {p.name}
-                </option>
-              ))}
-          </select>
-        )}
-      </div>
-    </header>
+    <p className="note-meta notes-line">
+      <span>
+        {lead}
+        {lead ? ' · ' : ''}
+        {plural(hub.notes, 'note')} · {plural(hub.topics.length, 'topic')} ·{' '}
+        {hub.curatedAt ? `organized ${ago(hub.curatedAt)}` : 'not organized yet'}
+      </span>
+      <button className="small" disabled={busy} onClick={() => void organize()}>
+        Organize now
+      </button>
+    </p>
   );
 }
-/** One project (or notes about you): summary, research, topics with their notes, sessions. */
-export function ProjectView(props: {
-  scope: string;
+/**
+ * The notes of one project, or the notes about you: the summary, then each topic with its notes.
+ * A project's page shows them as its Knowledge tab; Knowledge shows the ones about you.
+ */
+export function ProjectNotes(props: {
+  hub: ProjectHub;
   topic?: number | undefined;
   highlight?: number | undefined;
-  map: MemoryMap;
+  reload: () => void;
+  /** Said before the counts: whose notes these are, where the page does not say it. */
+  lead?: ReactNode;
 }) {
-  const { scope, topic, highlight, map } = props;
-  const [hub, setHub] = useState<ProjectHub | null>(null);
-  const [error, setError] = useState('');
-  const load = useCallback(
-    () =>
-      api<ProjectHub>('memory/project', { scope }).then(
-        (h) => {
-          setHub(h);
-          // An old project id (merged since) shows the project its notes moved into.
-          if (h.scope !== scope)
-            history.replaceState(null, '', href({ page: 'project', scope: h.scope }));
-        },
-        (e: Error) => setError(e.message),
-      ),
-    [scope],
-  );
+  const { hub, topic, highlight, reload, lead } = props;
   useEffect(() => {
-    void load();
-    return onEvent((e) => e.type.startsWith('memory.') && void load());
-  }, [load]);
-  useEffect(() => {
-    if (hub && highlight)
+    if (highlight)
       document.getElementById(`note-${highlight}`)?.scrollIntoView({ block: 'center' });
   }, [hub, highlight]);
-  if (!hub) return <p className="muted">{error || 'Loading…'}</p>;
   const groups = topic ? hub.groups.filter((g) => g.topic?.id === topic) : hub.groups;
   return (
-    <section>
-      <Header hub={hub} map={map} reload={() => void load()} />
+    <div className="project-notes">
+      <Organize hub={hub} reload={reload} lead={lead} />
       {!topic && hub.summary.length > 0 && (
         <ul className="paper summary">
           {hub.summary.map((b, i) => (
@@ -176,26 +118,10 @@ export function ProjectView(props: {
           ))}
         </ul>
       )}
-      {!topic && hub.research.length > 0 && (
-        <div className="card">
-          <h3>Research</h3>
-          {hub.research.map((r) => (
-            <p key={r.id}>
-              <a href={href({ page: 'run', run: r.id })}>{r.name}</a>{' '}
-              <WordBadge word={runState(r)} />{' '}
-              {r.metricName && r.best !== null && (
-                <span className="muted small">
-                  {r.metricName} {fmt(r.baseline)} → {fmt(r.best)}
-                </span>
-              )}
-            </p>
-          ))}
-          {hub.findings.slice(0, 6).map((f, i) => (
-            <p key={i} className="small">
-              {f.text}
-            </p>
-          ))}
-        </div>
+      {hub.notes === 0 && (
+        <p className="empty">
+          No notes yet. MyPi keeps what it learns from your sessions and runs here.
+        </p>
       )}
       {groups.map((g, n) => (
         <section key={g.topic?.id ?? 'unsorted'} className="topic">
@@ -203,7 +129,7 @@ export function ProjectView(props: {
             <span className="no">{n + 1}.</span>
           </span>
           {g.topic ? (
-            <TopicHeader topic={g.topic} onSaved={() => void load()} />
+            <TopicHeader topic={g.topic} onSaved={reload} />
           ) : (
             <h2 className="topic-name">
               Unsorted <span className="count">{g.notes.length}</span>
@@ -220,25 +146,76 @@ export function ProjectView(props: {
               item={item}
               topics={hub.topics}
               highlight={item.id === highlight}
-              onChange={() => void load()}
+              onChange={reload}
             />
           ))}
         </section>
       ))}
-      {!topic && hub.episodes.length > 0 && (
-        <section>
-          <h2 className="topic-name">Recent sessions</h2>
-          <ul className="plain">
-            {hub.episodes.map((e) => (
-              <li key={e.id}>
-                <strong>{e.goal ?? 'Session'}</strong>{' '}
-                <span className="muted small">{ago(e.ended ?? e.started)}</span>
-                {e.nextStep && <div className="small muted">Next: {e.nextStep}</div>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+    </div>
+  );
+}
+/**
+ * A project (or the notes about you) as `memory/project` has it, read again when notes change;
+ * with `runs`, also when a run changes its state (a project's page lists its runs).
+ */
+export function useHub(scope: string, runs = false) {
+  const [hub, setHub] = useState<ProjectHub | null>(null);
+  const [error, setError] = useState('');
+  const load = useCallback(
+    () =>
+      api<ProjectHub>('memory/project', { scope }).then(
+        (h) => {
+          setHub(h);
+          setError('');
+        },
+        (e: Error) => setError(e.message),
+      ),
+    [scope],
+  );
+  useEffect(() => {
+    void load();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = onEvent((e) => {
+      if (!e.type.startsWith('memory.') && !(runs && e.type === 'research.state')) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void load(), 150);
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [load, runs]);
+  return { hub, error, reload: () => void load() };
+}
+/**
+ * The notes about you, or a project's notes around one of them (a link to a note opens here with
+ * the note marked). A project's own page has its notes as the Knowledge tab.
+ */
+export function ProjectView(props: {
+  scope: string;
+  topic?: number | undefined;
+  highlight?: number | undefined;
+}) {
+  const { scope, topic, highlight } = props;
+  const { hub, error, reload } = useHub(scope);
+  if (!hub) return <p className="muted">{error || 'Loading…'}</p>;
+  const project = hub.scope !== 'profile';
+  return (
+    <section>
+      <h1>{hub.name}</h1>
+      <ProjectNotes
+        hub={hub}
+        topic={topic}
+        highlight={highlight}
+        reload={reload}
+        lead={
+          project ? (
+            <a href={href({ page: 'project-page', scope: hub.scope })}>Open this project</a>
+          ) : (
+            'Notes about you, in every project'
+          )
+        }
+      />
     </section>
   );
 }
