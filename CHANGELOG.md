@@ -5,6 +5,8 @@
 - **A run starts from what was tried in its project.** Its agents and lead read "What was tried
   here": the dead ends of earlier runs first, then the changes they kept, each with what was
   expected and measured.
+- **A run does not repeat a dead end its spec suggests.** It shows that idea in Up next as paused,
+  with why, and Queue it still runs it.
 - **Removing a run keeps what it tried.** `mypi research remove` deletes the run, and its measured
   attempts stay with the project.
 - **A run's notes say what was measured.** An Improve or Build run saves its kept changes and dead
@@ -31,9 +33,9 @@
   the latest dead end and the latest change that was kept.
 - **A shared result too large for the server now goes, cut to fit.** Its oldest attempts that were
   not kept go first, then the end of its report; before, the server refused it.
-- For developers: memory schema 20 adds the table `tried`, one row per measured attempt, and the
-  counters `items.cited` and `items.applied`, filled from the recall log. The step is additive;
-  `SCHEMA_COMPAT` stays 14. See [ADR 0009](docs/adr/0009-findings.md).
+- For developers: memory schema 20 adds the table `tried`, one row per measured attempt with the
+  idea it was assigned, and the counters `items.cited` and `items.applied`, filled from the recall
+  log. The step is additive; `SCHEMA_COMPAT` stays 14. See [ADR 0009](docs/adr/0009-findings.md).
   - A new read route `research/tried {project?, task?}` returns a project's findings, for the page
     and paired browsers. `research/remove` adds `tried`, how many of the run's attempts stay.
   - "What was tried here" takes 1,200 of an agent's 3,000 characters and 800 of the lead's 2,000;
