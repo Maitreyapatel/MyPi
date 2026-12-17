@@ -143,20 +143,16 @@ export function projectHub(db: Db, requested: string): ProjectHub {
   if (scope !== 'profile' && !db.prepare('SELECT 1 FROM projects WHERE id = ?').get(scope))
     throw new UserError(`No project ${scope}.`, undefined, 'NOT_FOUND');
   const view = scopeView(db, scope, projectLabelMap(db));
+  // A teammate's note names its author (the Knowledge tab filters by whose a note is, 0.30).
+  const select = `SELECT i.*, u.name AS author_name FROM items i
+    LEFT JOIN team_users u ON u.id = i.author WHERE i.${statusIn}`;
+  const order = `ORDER BY i.status = 'pinned' DESC, i.updated DESC`;
   const items = labelItems(
     db,
     (
       (scope === 'profile'
-        ? db
-            .prepare(
-              `SELECT * FROM items WHERE ${statusIn} AND kind = 'profile' ORDER BY status = 'pinned' DESC, updated DESC`,
-            )
-            .all()
-        : db
-            .prepare(
-              `SELECT * FROM items WHERE ${statusIn} AND project = ? ORDER BY status = 'pinned' DESC, updated DESC`,
-            )
-            .all(scope)) as Row[]
+        ? db.prepare(`${select} AND i.kind = 'profile' ${order}`).all()
+        : db.prepare(`${select} AND i.project = ? ${order}`).all(scope)) as Row[]
     ).map(toItem),
   );
   const groups = view.topics.map((topic) => ({
