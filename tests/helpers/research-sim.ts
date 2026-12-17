@@ -3,13 +3,16 @@ import { join } from 'node:path';
 import { openDb } from '@mypi/memory';
 import {
   Board,
+  groupTried,
   Measurements,
   parseSpec,
   runCoordinator,
   TaskStore,
+  triedRows,
   type AgentOptions,
   type AgentResult,
 } from '@mypi/research';
+import type { ExperimentView } from '@mypi/shared';
 import { empty } from './research.js';
 import { git, gitRepo, tempDir } from './tmp.js';
 
@@ -186,7 +189,7 @@ function simAgent(
     return { ...empty(), usage: { input: 1000, output: 200, cost: 0.1 } };
   };
 }
-const specText = (s: Scenario, items: boolean) => `# Goal
+const specText = (s: Scenario, items: boolean, experiments?: number) => `# Goal
 Improve the simulated score.
 
 # Metric
@@ -199,9 +202,30 @@ editable: effects/**
 read-only: sim-metric.cjs, sim.json
 
 # Budget
-experiments: ${s.runBudget ? s.effects.length * 3 : s.effects.length}   agents: ${s.agents ?? 1}   metric slots: ${s.slots ?? 1}   hours: ${s.hours ?? 4}   plateau: 100
+experiments: ${experiments ?? (s.runBudget ? s.effects.length * 3 : s.effects.length)}   agents: ${s.agents ?? 1}   metric slots: ${s.slots ?? 1}   hours: ${s.hours ?? 4}   plateau: 100
 `;
 
+/** The coordinator as the bench runs it: short ticks and retries, a stand-in model. */
+const coordinate = (
+  task: string,
+  dir: string,
+  db: { store: TaskStore; board: Board },
+  agent: (o: AgentOptions) => Promise<AgentResult>,
+  s: Scenario,
+) =>
+  runCoordinator(task, {
+    store: db.store,
+    board: db.board,
+    artifacts: join(dir, 'research'),
+    worktrees: join(dir, 'worktrees'),
+    agentDir: join(dir, 'agent'),
+    model: { provider: 'fixture', model: 'fixture', reasoning: 'off' },
+    protect: [],
+    tickMs: 10,
+    retry: { retryMs: 5, waits: [5, 5] },
+    agent,
+    ...(s.assumeRunMs ? { assumeRunMs: s.assumeRunMs } : {}),
+  });
 /** One run of a scenario with one seed, scored against the truth. */
 export async function runScenario(s: Scenario, seed: number): Promise<SimResult> {
   const dir = await tempDir('mypi-bench-');
@@ -233,21 +257,15 @@ export async function runScenario(s: Scenario, seed: number): Promise<SimResult>
       autonomy: 'full',
     });
     const started = Date.now();
-    const final = await runCoordinator(task.id, {
-      store,
-      board,
-      artifacts: join(dir.path, 'research'),
-      worktrees: join(dir.path, 'worktrees'),
-      agentDir: join(dir.path, 'agent'),
-      model: { provider: 'fixture', model: 'fixture', reasoning: 'off' },
-      protect: [],
-      tickMs: 10,
-      retry: { retryMs: 5, waits: [5, 5] },
-      agent: simAgent(shuffled(s.effects, seed), state, s.runBudget, (effect) =>
+    const final = await coordinate(
+      task.id,
+      dir.path,
+      { store, board },
+      simAgent(shuffled(s.effects, seed), state, s.runBudget, (effect) =>
         truth(s.model, s.effects, [effect.id]),
       ),
-      ...(s.assumeRunMs ? { assumeRunMs: s.assumeRunMs } : {}),
-    });
+      s,
+    );
     const wallMs = Date.now() - started;
     const experiments = store.experiments(task.id);
     const kind = (id: string | null) => s.effects.find((e) => e.id === id)?.kind;
@@ -283,6 +301,172 @@ export async function runScenario(s: Scenario, seed: number): Promise<SimResult>
   } finally {
     await dir.cleanup();
   }
+}
+
+/**
+ * What a prompt's "What was tried here" names (tried.ts): the change of each dead end and of each
+ * kept change. A line is `- <change> — <numbers>`, or `- <cause>: <change> — …` with a cause.
+ */
+export function namedInPrompt(prompt: string) {
+  const start = prompt.indexOf('# What was tried here');
+  const block = start < 0 ? '' : prompt.slice(start).split('\n# ')[0]!;
+  const keptAt = block.indexOf('\nKept in earlier runs');
+  const changes = (text: string) =>
+    new Set(
+      text
+        .split('\n')
+        .filter((l) => l.startsWith('- '))
+        .map((l) => l.slice(2).split(' — ')[0]!.split(': ').at(-1)!.trim()),
+    );
+  return {
+    block: start >= 0,
+    dead: changes(keptAt < 0 ? block : block.slice(0, keptAt)),
+    kept: changes(keptAt < 0 ? '' : block.slice(keptAt)),
+  };
+}
+/**
+ * A scripted agent that reads its prompt: changes "What was tried here" names as kept come first,
+ * then its own order without the dead ends it names. Otherwise it is `simAgent`.
+ */
+function readingAgent(order: Effect[], alone: (effect: Effect) => number) {
+  return async (o: AgentOptions): Promise<AgentResult> => {
+    const { dead, kept } = namedInPrompt(o.prompt);
+    const plan = [
+      ...order.filter((e) => kept.has(e.id)),
+      ...order.filter((e) => !kept.has(e.id) && !dead.has(e.id)),
+    ];
+    const pick = plan.length ? plan : order;
+    return simAgent(pick, '', undefined, alone)(o);
+  };
+}
+export interface SecondRun {
+  /** Its first prompt had "What was tried here". */
+  sawBlock: boolean;
+  /** Attempts until its best is as good as the first run's (true values); null: never. */
+  toBest: number | null;
+  /** Attempts at a change the first run recorded as a dead end. */
+  deadEndsRetried: number;
+  tried: string[];
+}
+export interface RepeatResult {
+  seed: number;
+  first: { tried: string[]; kept: string[]; deadEnds: string[]; best: number };
+  withBlock: SecondRun;
+  without: SecondRun;
+}
+/** The planted task the `repeat` scenario runs twice in one project (ADR 0009, F11). */
+export const REPEAT: Scenario = {
+  name: 'repeat',
+  direction: 'maximize',
+  model: { kind: 'normal', base: 10, sd: 0.12 },
+  effects: [
+    { id: 'win-small', kind: 'win', shift: 0.5 },
+    { id: 'win-mid', kind: 'win', shift: 1 },
+    { id: 'win-big', kind: 'win', shift: 2 },
+    { id: 'harm', kind: 'harm', shift: -1 },
+    ...Array.from({ length: 8 }, (_, i) => ({
+      id: `null${i + 1}`,
+      kind: 'null' as const,
+      shift: 0,
+    })),
+  ],
+};
+/**
+ * Two runs of one planted task in one project and one memory. The first runs as the other
+ * scenarios do, over half the changes; its measured attempts go into the record when they finish.
+ * Then a second run whose agent reads its prompt, once in the project (the block in its prompt)
+ * and once outside it (no block), each with the same order of its own.
+ */
+export async function runRepeat(seed: number, s: Scenario = REPEAT): Promise<RepeatResult> {
+  const dir = await tempDir('mypi-bench-repeat-');
+  try {
+    const state = join(dir.path, 'state');
+    await mkdir(state, { recursive: true });
+    const repo = await gitRepo(join(dir.path, 'sim'), {
+      'sim-metric.cjs': METRIC,
+      'sim.json': JSON.stringify({ seed, state, model: s.model, effects: s.effects }),
+      'effects/.keep': '',
+    });
+    const db = openDb(join(dir.path, 'mypi.sqlite'));
+    const runs = { store: new TaskStore(db), board: new Board(db) };
+    const alone = (effect: Effect) => truth(s.model, s.effects, [effect.id]);
+    const sign = s.direction === 'minimize' ? -1 : 1;
+    const start = (id: string, project: string | null, experiments: number) =>
+      runs.store.create({
+        id,
+        name: id.split('-')[0]!,
+        project,
+        repo,
+        specPath: '.mypi/research/sim.md',
+        specHash: 'h',
+        spec: parseSpec(specText(s, false, experiments), join(repo, '.mypi/research/sim.md')),
+        kind: 'optimize',
+        isolation: 'worktree',
+        direction: s.direction,
+        autonomy: 'full',
+      });
+    const effectsAt = (commit: string) =>
+      git(repo, 'ls-tree', '-r', '--name-only', commit, 'effects')
+        .split('\n')
+        .filter((f) => f.endsWith('.on'))
+        .map((f) => f.slice('effects/'.length, -'.on'.length));
+    const project = 'bench-project';
+    // The first run: half the changes, in its own order, without reading its prompt.
+    const first = start(`first-${seed}`, project, s.effects.length / 2);
+    const done = await coordinate(
+      first.id,
+      dir.path,
+      runs,
+      simAgent(shuffled(s.effects, seed), state, undefined, alone),
+      s,
+    );
+    const best = truth(s.model, s.effects, effectsAt(done.bestCommit!));
+    // Its dead ends, as the real record and grouping say.
+    const findings = groupTried(triedRows(db, project).filter((r) => r.task === first.id));
+    const deadEnds = findings.filter((f) => f.deadEnd).map((f) => f.rows[0]!.change);
+    const second = async (id: string, inProject: boolean): Promise<SecondRun> => {
+      const prompts: string[] = [];
+      const reader = readingAgent(shuffled(s.effects, seed + 1000), alone);
+      const task = start(id, inProject ? project : null, s.effects.length);
+      const agent = (o: AgentOptions) => {
+        prompts.push(o.prompt);
+        return reader(o);
+      };
+      await coordinate(task.id, dir.path, runs, agent, s);
+      const attempts = runs.store.experiments(task.id);
+      return {
+        sawBlock: namedInPrompt(prompts[0] ?? '').block,
+        toBest: reach(attempts, (on) => sign * (truth(s.model, s.effects, on) - best) >= -1e-9),
+        deadEndsRetried: attempts.filter((e) => deadEnds.includes(e.hypothesis ?? '')).length,
+        tried: attempts.map((e) => `#${e.n} ${e.hypothesis}: ${e.status}`),
+      };
+    };
+    const result: RepeatResult = {
+      seed,
+      first: {
+        tried: runs.store.experiments(first.id).map((e) => `#${e.n} ${e.hypothesis}: ${e.status}`),
+        kept: findings.filter((f) => f.kept).map((f) => f.cause),
+        deadEnds,
+        best,
+      },
+      withBlock: await second(`second-${seed}`, true),
+      without: await second(`alone-${seed}`, false),
+    };
+    db.close();
+    return result;
+  } finally {
+    await dir.cleanup();
+  }
+}
+/** The first attempt after which the kept changes so far are good enough (0: before any). */
+function reach(attempts: ExperimentView[], good: (on: string[]) => boolean): number | null {
+  const on: string[] = [];
+  if (good(on)) return 0;
+  for (const e of attempts) {
+    if (e.status === 'kept' && e.hypothesis) on.push(e.hypothesis);
+    if (good(on)) return e.n;
+  }
+  return null;
 }
 
 const nulls = (n: number, extra: Partial<Effect> = {}): Effect[] =>
@@ -373,7 +557,7 @@ export const SCENARIOS = {
 export const benchSeeds = (): number[] =>
   Array.from({ length: Number(process.env.MYPI_BENCH_SEEDS ?? 2) }, (_, i) => i + 1);
 /** With MYPI_BENCH_OUT set, save the results for the bench table. */
-export async function saveBench(name: string, results: SimResult[]) {
+export async function saveBench(name: string, results: SimResult[] | RepeatResult[]) {
   const out = process.env.MYPI_BENCH_OUT;
   if (!out) return;
   await mkdir(out, { recursive: true });

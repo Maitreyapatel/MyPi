@@ -35,6 +35,26 @@ for (const file of readdirSync(out).filter((f) => f.endsWith('.json') && f !== '
     summary.policy = data;
     continue;
   }
+  // A second run in the same project, with and without "What was tried here" (0.30).
+  if (name === 'repeat') {
+    const arm = (key) => {
+      const reached = data.filter((r) => r[key].toBest !== null);
+      return {
+        runs: data.length,
+        sawBlock: data.filter((r) => r[key].sawBlock).length,
+        reached: reached.length,
+        toBest: mean(reached.map((r) => r[key].toBest)),
+        deadEndsRetried: mean(data.map((r) => r[key].deadEndsRetried)),
+        retriedAny: data.filter((r) => r[key].deadEndsRetried > 0).length,
+      };
+    };
+    summary.repeat = {
+      firstDeadEnds: mean(data.map((r) => r.first.deadEnds.length)),
+      withBlock: arm('withBlock'),
+      without: arm('without'),
+    };
+    continue;
+  }
   const s = {
     runs: data.length,
     winsKept: mean(data.map((r) => r.wins / r.winsPlanted)),
@@ -82,6 +102,19 @@ if (summary.policy) {
   for (const c of summary.policy)
     console.log(
       `  ${c.model.padEnd(6)} ${c.calibration} baseline runs, ${c.effect ? `${c.effect} sd win` : 'no effect'}: ${pct(c.kept)} kept, ${c.runsPerChange.toFixed(2)} runs`,
+    );
+}
+if (summary.repeat) {
+  const { firstDeadEnds, withBlock, without } = summary.repeat;
+  console.log(
+    `\nA second run in the same project (repeat): the first left ${f2(firstDeadEnds)} dead ends a run\n`,
+  );
+  for (const [label, a] of [
+    ['with "What was tried here"', withBlock],
+    ['without it', without],
+  ])
+    console.log(
+      `  ${label.padEnd(27)} ${f2(a.toBest)} attempts to the first run's best (${a.reached}/${a.runs} got there), ${f2(a.deadEndsRetried)} dead ends tried again (in ${a.retriedAny} runs)`,
     );
 }
 writeFileSync(join(out, 'summary.json'), JSON.stringify(summary, null, 2));
