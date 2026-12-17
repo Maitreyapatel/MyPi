@@ -55,6 +55,8 @@ export interface CloudStatus {
     remote: string;
     personal: boolean;
     workspace: string | null;
+    /** The project's id on this computer (0.29; older computers leave it out). */
+    scope?: string;
   }[];
   /** The project you are in, when the call names a folder. */
   here?: {
@@ -158,12 +160,13 @@ export function cloudRoutes(
       private: hasPrivate(sync),
       all: syncAll(),
       workspaces: sync.workspaces,
-      projects: sync.projects().map(({ id, name, remote, personal, workspace }) => ({
+      projects: sync.projects().map(({ id, name, remote, personal, workspace, project }) => ({
         id,
         name,
         remote,
         personal,
         workspace,
+        scope: project,
       })),
       me: { on: meOn(sync), available: sync.features.has('me') && hasPrivate(sync) },
       cantSync: sync.link ? every.cantSync() : [],
