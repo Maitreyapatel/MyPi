@@ -530,8 +530,8 @@ function firstTick(db: import('node:sqlite').DatabaseSync, id: string, ideaText:
     spec: parseSpec(spec('experiments: 9', ideaText), '/repo/.mypi/research/speed.md'),
     emit: (type: string, data: Record<string, unknown> = {}) => events.push({ type, ...data }),
   } as unknown as RunContext;
-  const first = planner.next(run, new Map()).idea;
-  return { planner, run, ideas, events, first };
+  const next = (busy: Parameters<typeof planner.next>[1]) => planner.next(run, busy)?.idea ?? null;
+  return { next, ideas, events, first: next(new Map()) };
 }
 const SPEC_IDEAS = [
   '- Cache price lookups',
@@ -565,7 +565,7 @@ test("a run's first tick pauses its spec's ideas that are dead ends, says why, a
     // The run's own attempts are left out: they are in its prompt already.
     create('run-2', 'speed-2');
     attempt('run-2', { status: 'discarded', hypothesis: 'Use a faster parser', metric: 130 });
-    const { planner, run, ideas, events, first: assigned } = firstTick(db, 'run-2', SPEC_IDEAS);
+    const { next, ideas, events, first: assigned } = firstTick(db, 'run-2', SPEC_IDEAS);
     const plan = () => ideas.list('run-2').map((i) => [i.title, i.status, i.summary]);
     expect(plan()).toEqual([
       ['Cache price lookups', 'paused', 'A dead end in run "speed": measured 120 against 100.'],
@@ -587,15 +587,15 @@ test("a run's first tick pauses its spec's ideas that are dead ends, says why, a
       expect.objectContaining({ type: 'research.plan', status: 'paused' }),
     ]);
     // Paused ideas are never assigned; the next agent gets the idea still queued.
-    const busy = new Map([['a1', { idea: assigned }]]);
-    const next = planner.next(run, busy).idea;
-    expect(next?.title).toBe('Use a faster parser');
-    busy.set('a2', { idea: next });
-    expect(planner.next(run, busy).idea).toBeNull();
+    const busy = new Map([[1, { idea: assigned }]]);
+    const second = next(busy);
+    expect(second?.title).toBe('Use a faster parser');
+    busy.set(2, { idea: second });
+    expect(next(busy)).toBeNull();
     // The owner moves one back to the queue (Attempts, "Queue it": research/plan sets queued).
     const paused = ideas.list('run-2').find((i) => i.title === 'Cache price lookups')!;
     ideas.update(paused.id, { status: 'queued' });
-    expect(planner.next(run, busy).idea?.title).toBe('Cache price lookups');
+    expect(next(busy)?.title).toBe('Cache price lookups');
     db.close();
   } finally {
     await dir.cleanup();
