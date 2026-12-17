@@ -6,6 +6,7 @@ import { onEvent } from '../store.js';
 import { keepActions, keptLabel, type NotePlace } from '../sync.js';
 import { toast, undoable } from '../ui/Toast.js';
 import { ago, viaAgent } from '../util.js';
+import { noteRecord } from './record.js';
 
 // Which projects sync and which are a team's: read once for every note, again when sync changes.
 let place: NotePlace = { synced: new Set(), teams: new Set(), signedIn: false };
@@ -119,17 +120,21 @@ export function NoteRow({
     ['Forget', 'memory/forget', id, 'Forgotten.', true],
   ];
   const scope = item.project ?? 'profile';
+  const record = noteRecord(item);
   return (
     <article id={`note-${item.id}`} className={`note ${item.status}${highlight ? ' kept' : ''}`}>
       <div className="note-meta">
         <span className={`badge ${item.type}`}>{item.type}</span>
+        {item.measured && <span className="badge good">measured</span>}
         {showProject && (
           <a href={href({ page: 'project', scope })}>
             {item.kind === 'profile' ? 'about you' : (item.projectName ?? 'project')}
           </a>
         )}
-        <span>used {item.useCount}×</span>
-        <span>· {ago(item.updated)}</span>
+        <span>
+          {showProject && '· '}
+          {ago(item.updated)}
+        </span>
         {item.status !== 'active' && <span className={`badge ${item.status}`}>{item.status}</span>}
         {item.author && <span className="badge team">from {item.authorName ?? 'a teammate'}</span>}
         {viaAgent(item.source) && <span className="badge via">via {viaAgent(item.source)}</span>}
@@ -179,6 +184,7 @@ export function NoteRow({
         <p className="note-text">{item.text}</p>
       )}
       {item.quote && !editing && <p className="quote">“{item.quote}”</p>}
+      {record && !editing && <p className="note-record">{record}</p>}
       {!editing && live && item.review && (
         <div className="actions">
           <span className="muted small">Needs a look:</span>
