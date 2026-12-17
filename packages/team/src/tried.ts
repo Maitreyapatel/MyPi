@@ -1,5 +1,5 @@
 import type { Db, Row } from '@mypi/memory';
-import { LIMITS } from '@mypi/shared';
+import { LIMITS, type TeamRecord } from '@mypi/shared';
 
 // A run record carries the run's measured attempts (0.30, feature `run-tried`, ADR 0009), so the
 // next runs of teammates and of its author's other computers start from them.
@@ -103,4 +103,88 @@ export function fitRun<T extends { report: string; tried?: SentTried[] }>(
     over = size(out) - max;
   }
   return out;
+}
+
+/** A run's id on the computer that ran it, from its record's uid (`<author>:<run id>`). */
+export const runOf = (r: Pick<TeamRecord, 'uid' | 'author'>) =>
+  r.uid.startsWith(`${r.author}:`)
+    ? r.uid.slice(r.author.length + 1)
+    : r.uid.slice(r.uid.indexOf(':') + 1);
+/**
+ * Whether a run ran on this computer: it is in `tasks`, or its attempts are in the record as this
+ * computer's own (it was removed since).
+ */
+export function ranHere(db: Db, task: string): boolean {
+  return !!db
+    .prepare(
+      `SELECT 1 FROM tasks WHERE id = ? UNION ALL SELECT 1 FROM tried WHERE origin = '' AND task = ?
+       LIMIT 1`,
+    )
+    .get(task, task);
+}
+const RESULTS = new Set(['kept', 'discarded', 'rejected']);
+const value = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const words = (v: unknown, max: number) =>
+  typeof v === 'string' && v.trim() ? v.replace(/\s+/g, ' ').trim().slice(0, max) : null;
+/**
+ * Keep what another computer's run tried (a teammate's, or yours on another computer) in this
+ * computer's record, from the run's record: `origin` is the record's uid, the project is this
+ * computer's for the record's project. A row already here stays as it is. The runs of this
+ * computer are skipped (their rows are here already), and a deleted record leaves its rows.
+ * Returns how many rows were added.
+ */
+export function receiveTried(db: Db, r: TeamRecord): number {
+  const rows = r.data.tried;
+  if (r.kind !== 'run' || r.deleted || !Array.isArray(rows) || !rows.length) return 0;
+  const team = db.prepare('SELECT project FROM team_projects WHERE id = ?').get(r.project) as
+    | Row
+    | undefined;
+  const project = team ? String(team.project) : '';
+  const task = runOf(r);
+  if (!project || project === 'me:' || !task || ranHere(db, task)) return 0;
+  // A record pulled again (a later version, a restored server) brings mostly rows already here.
+  const here = new Set(
+    (db.prepare('SELECT n FROM tried WHERE origin = ? AND task = ?').all(r.uid, task) as Row[]).map(
+      (x) => Number(x.n),
+    ),
+  );
+  const fresh = (rows.slice(0, LIMITS.tried) as Record<string, unknown>[]).filter(
+    (row) => !here.has(Number(row?.n)),
+  );
+  if (!fresh.length) return 0;
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO tried(project, task, n, run_name, metric, direction, cause, change,
+       expected, measured, base, result, gain, agent, model, at, origin)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const direction = ['minimize', 'maximize'].includes(String(r.data.direction))
+    ? String(r.data.direction)
+    : null;
+  let added = 0;
+  for (const row of fresh) {
+    const change = words(row?.change, 160);
+    if (!change || !Number.isInteger(row.n) || !RESULTS.has(String(row.result))) continue;
+    added += Number(
+      insert.run(
+        project,
+        task,
+        Number(row.n),
+        words(r.data.name, 200),
+        words(r.data.metric, 200),
+        direction,
+        words(row.cause, 120),
+        change,
+        value(row.expected),
+        value(row.measured),
+        value(row.base),
+        String(row.result),
+        value(row.gain),
+        words(row.agent, 40),
+        words(row.model, 120),
+        value(row.at) ?? r.updated,
+        r.uid,
+      ).changes,
+    );
+  }
+  return added;
 }

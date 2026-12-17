@@ -12,7 +12,7 @@ import {
 } from '@mypi/shared';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
-import { fitRun, ownTried } from './tried.js';
+import { fitRun, ownTried, ranHere, runOf } from './tried.js';
 
 type Data = Record<string, unknown>;
 /** Text fit for the team: secrets out (whole lines), home folders as ~. */
@@ -69,7 +69,7 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       mine: r.author === sync.me,
       updated: Number(r.updated),
       ...(JSON.parse(String(r.data)) as Data),
-    })) as (Data & { uid: string; team: string; by: string; mine: boolean })[];
+    })) as (Data & { uid: string; team: string; author: string; by: string; mine: boolean })[];
   const comments = (on: string) =>
     (
       memory.db
@@ -319,7 +319,10 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     });
     return { ok: true };
   });
-  /** What teammates' runs in this project learned, for a new run's playbook. Failures first. */
+  /**
+   * What teammates' runs in this project learned, and your runs on your other computers (0.30),
+   * for a new run's playbook. Failures first.
+   */
   routes.set('/team/playbook', (b) => {
     const cwd = typeof b.cwd === 'string' ? b.cwd : '';
     const team = cwd ? sync.teamOf(memory.project(cwd).id) : null;
@@ -330,14 +333,17 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       [...words(String(r.goal ?? ''))].filter((w) => goal.has(w)).length;
     const order = { failed: 0, avoid: 1, env: 2, worked: 3, note: 4 } as Record<string, number>;
     const entries = runs(String(team.id))
-      .filter((r) => !r.mine)
+      .filter((r) => !r.mine || !ranHere(memory.db, runOf(r)))
       .sort((a, b) => score(b) - score(a))
-      .flatMap((r) =>
-        ((r.playbook as { section: string; text: string }[] | undefined) ?? []).map((p) => ({
+      .flatMap((r) => {
+        const run = r.mine
+          ? `Your run "${String(r.name)}" on another computer`
+          : `${r.by}'s run "${String(r.name)}"`;
+        return ((r.playbook as { section: string; text: string }[] | undefined) ?? []).map((p) => ({
           section: p.section,
-          text: `${r.by}'s run "${String(r.name)}": ${p.text}`.slice(0, 400),
-        })),
-      )
+          text: `${run}: ${p.text}`.slice(0, 400),
+        }));
+      })
       .sort((x, y) => (order[x.section] ?? 9) - (order[y.section] ?? 9))
       .slice(0, 12);
     return { entries };

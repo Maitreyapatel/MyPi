@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import type { ResearchSnapshot } from '@mypi/shared';
 import { teamView, weeklyDigest } from '@mypi/team';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
-import { startBackend, type Backend } from '../helpers/backend.js';
+import { triedSection, TRIED_SHARE } from '@mypi/research';
+import { api, startBackend, type Backend } from '../helpers/backend.js';
 import { teamPerson } from '../helpers/team-person.js';
 
 let dir: { path: string; cleanup: () => Promise<void> };
@@ -11,6 +12,7 @@ let server: Backend;
 let alice: Awaited<ReturnType<typeof teamPerson>>;
 let bob: Awaited<ReturnType<typeof teamPerson>>;
 let repo: string;
+let aliceToken: string;
 const key = ['ghp', 'abcdefghij0123456789'].join('_');
 const flush = async () => {
   await new Promise((r) => setTimeout(r, 50));
@@ -104,6 +106,7 @@ beforeEach(async () => {
   repo = await gitRepo(join(dir.path, 'repo'), { 'a.txt': 'a' });
   git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/api.git');
   const a = await server.person('Alice', 'a@example.com');
+  aliceToken = a.token;
   alice = await teamPerson(dir.path, server.base, 'alice', a.token, repo);
   const shared = await alice.route<{ project: { id: string } }>('/team/share', { cwd: repo });
   const b = await server.person('Bob', 'b@example.com', {
@@ -527,6 +530,104 @@ describe('team research', () => {
     expect(String(other!.data.report)).toMatch(/^"\\.*Cut to fit/s);
     expect(JSON.stringify(other!.data).length).toBeLessThanOrEqual(60_000);
     expect(JSON.stringify(other!.data).length).toBeGreaterThan(59_000);
+  });
+
+  it("a teammate's dead end reaches the next run in the project on this computer", async () => {
+    // 0.30: the rows of a teammate's run record join Bob's record of what was tried.
+    addTried(alice, alice.memory.project(repo).id, [
+      attempt(1, 'kept', { cause: 'Tests wait on each other', change: 'Run tests in parallel' }),
+      attempt(2, 'discarded', {
+        cause: 'Installs are slow',
+        change: 'Cache node_modules between runs',
+      }),
+    ]);
+    (alice as unknown as { setState: (s: string) => void }).setState('done');
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    if (!alice.sync.features.has('run-tried')) return;
+    const here = bob.memory.project(repo).id;
+    const copies = (p: typeof bob) =>
+      p.memory.db
+        .prepare("SELECT task, n, project, origin FROM tried WHERE origin != '' ORDER BY n")
+        .all();
+    expect(copies(bob)).toEqual([
+      { task: 't1', n: 1, project: here, origin: `${alice.id}:t1` },
+      { task: 't1', n: 2, project: here, origin: `${alice.id}:t1` },
+    ]);
+    // Bob's next run there starts from it: its agents read the dead end first.
+    const block = triedSection(
+      bob.memory.db,
+      { id: 'next', project: here, metricName: 'seconds' },
+      TRIED_SHARE.agent,
+    );
+    expect(block).toContain('Dead ends');
+    expect(block).toContain('Installs are slow: Cache node_modules between runs');
+    expect(block.indexOf('Cache node_modules')).toBeLessThan(
+      block.indexOf('Run tests in parallel'),
+    );
+    // Everything pulled again: nothing twice. The computer that ran it keeps only its own rows.
+    bob.memory.db.exec('UPDATE team_projects SET cursor = 0');
+    await bob.sync.pull();
+    expect(copies(bob)).toHaveLength(2);
+    expect(copies(alice)).toEqual([]);
+    // A deleted record leaves the rows it brought.
+    const [run] = server.records().filter((r) => r.kind === 'run');
+    const gone = await api<{ results: { ok: boolean }[] }>(
+      server.base,
+      aliceToken,
+      'POST',
+      'push',
+      {
+        ops: [
+          {
+            opId: 'delete-run-1',
+            kind: 'run',
+            uid: run!.uid,
+            project: run!.project,
+            deleted: true,
+          },
+        ],
+      },
+    );
+    expect(gone.body.results[0]!.ok).toBe(true);
+    await flush();
+    expect(server.records().find((r) => r.uid === run!.uid)?.deleted).toBe(true);
+    expect(copies(bob)).toHaveLength(2);
+  });
+
+  it('your run on another computer: its playbook and what it tried count on this one', async () => {
+    // 0.30: before, /team/playbook left out every run of yours, so a second computer learned nothing.
+    addTried(alice, alice.memory.project(repo).id, [
+      attempt(1, 'discarded', { change: 'Cache node_modules between runs' }),
+    ]);
+    (alice as unknown as { setState: (s: string) => void }).setState('done');
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    const laptop = await teamPerson(dir.path, server.base, 'alice-laptop', aliceToken, repo);
+    try {
+      await laptop.sync.sync();
+      const ask = (p: typeof laptop) =>
+        p.route<{ entries: { section: string; text: string }[] }>('/team/playbook', {
+          cwd: repo,
+          goal: 'faster tests',
+          metric: 'seconds',
+        });
+      expect((await ask(laptop)).entries[0]).toEqual({
+        section: 'failed',
+        text: 'Your run "speed" on another computer: Caching node_modules did not help',
+      });
+      // The computer that ran it has the run itself: not another computer's.
+      expect((await ask(alice)).entries).toEqual([]);
+      if (!alice.sync.features.has('run-tried')) return;
+      expect(laptop.memory.db.prepare('SELECT task, n, change, origin FROM tried').all()).toEqual([
+        { task: 't1', n: 1, change: 'Cache node_modules between runs', origin: `${alice.id}:t1` },
+      ]);
+    } finally {
+      laptop.sync.stop();
+      laptop.memory.close();
+    }
   });
 
   it('with team-share-runs off, nothing about a run leaves: no card, no result', async () => {

@@ -1,5 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { fitRun, RUN_SIZE, type SentTried } from '../../packages/team/src/tried.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import { openDb, type Db } from '@mypi/memory';
+import type { TeamRecord } from '@mypi/shared';
+import {
+  fitRun,
+  ranHere,
+  receiveTried,
+  RUN_SIZE,
+  type SentTried,
+} from '../../packages/team/src/tried.js';
+import { tempDir } from '../helpers/tmp.js';
 
 const row = (n: number, result: string): SentTried => ({
   n,
@@ -83,5 +93,129 @@ describe('fitting a run record to what a server takes (0.30)', () => {
     const fitted = fitRun({ report: '😀'.repeat(20_000) }, 30_000);
     expect(fitted.report).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
     expect(size(fitted)).toBeLessThanOrEqual(30_000);
+  });
+});
+
+describe('what other computers tried joins this record (0.30)', () => {
+  let dir: { path: string; cleanup: () => Promise<void> };
+  let db: Db;
+  beforeEach(async () => {
+    dir = await tempDir();
+    db = openDb(join(dir.path, 'mypi.sqlite'));
+    db.prepare(
+      `INSERT INTO team_projects(id, project, name, remote, role, joined)
+       VALUES ('tp1', 'git:abc', 'api', 'github.com/acme/api', 'member', 0)`,
+    ).run();
+  });
+  afterEach(async () => {
+    db.close();
+    await dir.cleanup();
+  });
+  const record = (
+    uid: string,
+    data: Record<string, unknown>,
+    over: Partial<TeamRecord> = {},
+  ): TeamRecord => ({
+    kind: 'run',
+    uid,
+    project: 'tp1',
+    author: uid.slice(0, uid.lastIndexOf(':')),
+    updatedBy: 'u_ann',
+    version: 1,
+    deleted: false,
+    data: { name: 'speed', metric: 'seconds', direction: 'minimize', ...data },
+    seq: 1,
+    created: 1,
+    updated: 5,
+    ...over,
+  });
+  const rows = () =>
+    db.prepare('SELECT * FROM tried ORDER BY origin, task, n').all() as Record<string, unknown>[];
+
+  it("keeps a teammate's rows once, under its origin and this computer's project", () => {
+    const r = record('u_ann:run-1', { tried: [row(2, 'discarded'), row(1, 'kept')] });
+    expect(receiveTried(db, r)).toBe(2);
+    expect(rows()).toEqual([
+      expect.objectContaining({
+        project: 'git:abc',
+        task: 'run-1',
+        n: 1,
+        run_name: 'speed',
+        metric: 'seconds',
+        direction: 'minimize',
+        cause: row(1, 'kept').cause,
+        change: row(1, 'kept').change,
+        expected: 20,
+        measured: 22,
+        base: 16,
+        result: 'kept',
+        gain: 6,
+        agent: 'claude-code',
+        model: 'claude-code/opus',
+        at: 1_765_000_000_001,
+        origin: 'u_ann:run-1',
+        noise: null,
+        runs: null,
+      }),
+      expect.objectContaining({ n: 2, result: 'discarded', origin: 'u_ann:run-1' }),
+    ]);
+    // The same record again (a later version, a pull after a restore): nothing twice.
+    expect(receiveTried(db, { ...r, version: 2 })).toBe(0);
+    expect(rows()).toHaveLength(2);
+    // A user id with a colon in it still gives the run's own id.
+    expect(receiveTried(db, record('u:x:run-9', { tried: [row(1, 'kept')] }))).toBe(1);
+    expect(rows().find((r) => r.origin === 'u:x:run-9')).toMatchObject({ task: 'run-9' });
+  });
+
+  it('skips rows that are not whole, and records that are not for this record', () => {
+    const odd = [
+      null,
+      'a line of text',
+      { ...row(1, 'kept'), n: 1.5 },
+      { ...row(2, 'kept'), change: '  ' },
+      { ...row(3, 'crashed') },
+      { ...row(4, 'kept'), measured: '22', at: null, agent: 7 },
+    ];
+    expect(receiveTried(db, record('u_ann:run-1', { tried: odd }))).toBe(1);
+    expect(rows()).toEqual([expect.objectContaining({ n: 4, measured: null, at: 5, agent: null })]);
+    // A project this computer does not sync, a deleted record, a record without rows, a note.
+    expect(
+      receiveTried(db, record('u_ann:run-2', { tried: [row(1, 'kept')] }, { project: 'tp9' })),
+    ).toBe(0);
+    expect(
+      receiveTried(db, record('u_ann:run-3', { tried: [row(1, 'kept')] }, { deleted: true })),
+    ).toBe(0);
+    expect(receiveTried(db, record('u_ann:run-4', {}))).toBe(0);
+    expect(
+      receiveTried(db, record('u_ann:run-5', { tried: [row(1, 'kept')] }, { kind: 'note' })),
+    ).toBe(0);
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("never copies this computer's own runs: in its tasks, or removed with rows kept", () => {
+    db.prepare(
+      `INSERT INTO tasks(id, name, project, repo, spec_path, spec_hash, spec, mode, state, isolation, created)
+       VALUES ('run-1', 'speed', 'git:abc', '/repo', 's.md', 'h', '{}', 'loop', 'done', 'worktree', 1)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO tried(project, task, n, change, result, at) VALUES ('git:abc', 'run-2', 1, 'Cache it', 'kept', 1)`,
+    ).run();
+    expect(ranHere(db, 'run-1')).toBe(true);
+    expect(ranHere(db, 'run-2')).toBe(true);
+    expect(ranHere(db, 'run-3')).toBe(false);
+    for (const run of ['run-1', 'run-2'])
+      expect(
+        receiveTried(db, record(`u_me:${run}`, { tried: [row(1, 'kept'), row(2, 'kept')] })),
+      ).toBe(0);
+    expect(rows()).toHaveLength(1);
+    // Your run on another computer: not here, so its rows come.
+    expect(receiveTried(db, record('u_me:run-3', { tried: [row(1, 'kept')] }))).toBe(1);
+  });
+
+  it('a deleted record leaves the rows it brought', () => {
+    const r = record('u_ann:run-1', { tried: [row(1, 'kept')] });
+    receiveTried(db, r);
+    expect(receiveTried(db, { ...r, deleted: true, data: {} })).toBe(0);
+    expect(rows()).toHaveLength(1);
   });
 });
