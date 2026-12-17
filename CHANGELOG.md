@@ -14,9 +14,18 @@
   its kind, project, agent and state, and how far it got.
   - Filter by kind, agent, state and project. The filters are in the address, so a filtered list
     can be kept as a bookmark.
-  - In a team, switch from Mine to Team to see teammates' running runs and shared results.
+  - In a team, switch from Mine to Team for the team's runs at work and the results it shared.
+    Comment on a teammate's run there, or let teammates suggest directions to your own.
   - It replaces the Research list, the Sessions list and the Inbox. Today lists the open
     questions. Old links to those pages open Work or Today.
+- **The Team page moved into the places it belongs to.** Each part sits where the same kind of
+  thing is for your own work.
+  - Today lists what needs you from the team: notes to OK, changes made at once, comments, work
+    handed to you and notes to move to the handbook. Each item opens where its thing is.
+  - The team's runs are in Work, under Team. The handbook and "Who knows about…" are in
+    Knowledge, under Team handbook.
+  - Team keeps your server, your private workspace and the shared projects, with their members,
+    invites, Start here and activity. A shared project's name opens its page.
 - **A run's page has four tabs.** Overview, Attempts, Agents and Report. Four figures sit above
   them: where the run started, the best it kept, its attempts and its budget.
   - Overview has the chart, how sure the result is, the latest attempts, what the run learned and
@@ -32,10 +41,17 @@
   - Close the panel and it stays closed. "Talk to this run" on the page opens it again.
 - **A setup check before a run starts.** The new-run form runs the spec's setup and metric once in
   a copy of the repository, and shows each problem with its fix.
-  - Start waits for the check to pass, or for "Start anyway". The check can take minutes, so you
-    can leave the page: MyPi says when it is done.
+  - "Start the run" waits for the check to pass, or for "Start anyway". The check can take
+    minutes, so you can leave the page: MyPi says when it is done.
   - The form starts with the three kinds of run. Talk it through, pick a spec the repository has,
     or write one.
+- **Runs, not research.** The pages, alerts and Ask MyPi say "run" where they said "research".
+  The form is "New run", and the Runs guide is where the Research guide was.
+  - Commands, tool names and routes keep `research`, such as `mypi research run`.
+- **Ask MyPi opens the new places.** It can bring up Work with its filters, a project's page at
+  any tab, the team handbook and each of a run's four tabs.
+  - Page and tab names from older chats still work, and open where their content is now.
+- A project's Overview no longer repeats the project's name on each row.
 - For developers: a run's addresses are `#/research/<run>` (Overview), `/overview/playbook`,
   `/attempts[/<n>|/next|/items]`, `/agents[/<agent>]` and `/report`. `href` still takes the tab
   names `board`, `plan`, `experiments`, `items` and `playbook` from older chats.
@@ -49,6 +65,16 @@
     those of projects merged into it. `research/list` adds `projectName` and `agent` to each run.
   - `memory/project` adds `sync` for a project that syncs: its id on the server, and whether the
     workspace is your private one.
+- For developers: the Team page's parts have new homes. `PageTarget` adds `handbook`
+  (`#/memories/handbook`), and `team-run` belongs to Work in the shell.
+  - `team/view` takes an optional `handbooks: true` and answers with the handbooks only. With
+    `needs: true`, `needs.teamWide` lists notes to move to the handbook, each with `at`. Its
+    private projects add `project`, their id on this computer.
+  - Today's team items open new addresses: a note at `#/memories/note/<id>`, a run comment at
+    `#/team/run/<uid>` (or the run), a hand-off at `#/p/<project>`. A note to move to the
+    handbook is kind `review`, so `TodayKind` is unchanged.
+  - The assistant's `open` tool takes pages `work`, `project-page` and `handbook`, and the run
+    tabs `overview`, `attempts`, `agents` and `report`. A new setup chat is titled "New run".
 - Protocol (additive): `SessionView.scope`, the id of the session's project with merges followed;
   no new API number. Older readers ignore it, and a list without `project` is as before.
 
