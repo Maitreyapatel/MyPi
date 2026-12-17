@@ -440,6 +440,8 @@ function shows(name: string): string | undefined {
       `[...document.querySelectorAll('main ul.learned .badge')].some((b) => b.innerText === 'dead end')`,
       `[...document.querySelectorAll('main ul.learned .badge')].some((b) => b.innerText === 'kept')`,
       says(ANN_TRIED),
+      // A run's measured notes are its findings already: each attempt is listed once.
+      `![...document.querySelectorAll('main ul.learned li')].some((li) => li.innerText.includes('Dead end: Set iterations'))`,
       `[...document.querySelectorAll('main .knowledge-project-rows .grow')].map((s) => s.innerText).sort().join() === 'site,toy'`,
     ),
     'memories-you': both(h1('About you'), has('main article.note')),
