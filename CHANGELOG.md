@@ -59,8 +59,8 @@
   - `research/tried` rows from another computer carry an optional `by`: `mine` for your other
     computers, and the teammate's `name` where this computer knows it.
 - Protocol (additive): feature `run-tried`; run records may carry `tried`, at most 40 flat rows (n,
-  cause, change, expected, measured, base, result, gain, agent, model, at), sent only to servers
-  that offer it. No new API number; `findings` stays a list of strings for clients 0.20 to 0.29.
+  cause, change, expected, measured, base, result, gain, agent, model, at, and `idea` when the
+  attempt was assigned one), sent only to servers that offer it. No new API number; `findings` stays a list of strings for clients 0.20 to 0.29.
 
 ## 0.29.0
 

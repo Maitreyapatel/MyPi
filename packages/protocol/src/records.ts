@@ -232,7 +232,8 @@ export const FIELDS: Record<RecordKind, Record<string, Check>> = {
     kind: oneOf(...RUN_KINDS),
     /**
      * Its measured attempts (0.30, feature `run-tried`), newest first: one flat row each, with
-     * the keys n, cause, change, expected, measured, base, result, gain, agent, model and at.
+     * the keys n, cause, change, expected, measured, base, result, gain, agent, model and at, and
+     * `idea` (the title of the idea it was assigned) when it had one.
      */
     tried: list(LIMITS.tried, row),
   },

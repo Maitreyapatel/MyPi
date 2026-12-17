@@ -19,6 +19,8 @@ export interface SentTried {
   agent: string | null;
   model: string | null;
   at: number;
+  /** The title of the idea the attempt was assigned (0.30); left out when it had none. */
+  idea?: string;
 }
 const round = (v: unknown) =>
   v === null || v === undefined || !Number.isFinite(Number(v))
@@ -36,10 +38,11 @@ export function ownTried(
 ): SentTried[] {
   const rows = db
     .prepare(
-      `SELECT n, cause, change, expected, measured, base, result, gain, agent, model, at FROM tried
-       WHERE origin = '' AND task = ? ORDER BY at DESC, id DESC LIMIT ?`,
+      `SELECT n, cause, change, expected, measured, base, result, gain, agent, model, at, idea
+       FROM tried WHERE origin = '' AND task = ? ORDER BY at DESC, id DESC LIMIT ?`,
     )
     .all(task, LIMITS.tried) as Row[];
+  const idea = (text: string) => (text ? { idea: text } : {});
   return rows
     .map((r) => ({
       n: Number(r.n),
@@ -53,6 +56,7 @@ export function ownTried(
       agent: r.agent ? String(r.agent).slice(0, 40) : null,
       model: r.model ? String(r.model).slice(0, 120) : null,
       at: Number(r.at),
+      ...(r.idea ? idea(clean(String(r.idea), 120)) : {}),
     }))
     .filter((r) => r.change);
 }
@@ -154,8 +158,8 @@ export function receiveTried(db: Db, r: TeamRecord): number {
   if (!fresh.length) return 0;
   const insert = db.prepare(
     `INSERT OR IGNORE INTO tried(project, task, n, run_name, metric, direction, cause, change,
-       expected, measured, base, result, gain, agent, model, at, origin)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       expected, measured, base, result, gain, agent, model, at, origin, idea)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const direction = ['minimize', 'maximize'].includes(String(r.data.direction))
     ? String(r.data.direction)
@@ -183,6 +187,7 @@ export function receiveTried(db: Db, r: TeamRecord): number {
         words(row.model, 120),
         value(row.at) ?? r.updated,
         r.uid,
+        words(row.idea, 120),
       ).changes,
     );
   }
