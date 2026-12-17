@@ -285,6 +285,7 @@ const REVIEW: Record<string, [string, string]> = {
   conflict: ['may conflict with a newer note', 'may conflict with a newer note'],
   missing: ['with files that are gone', 'with files that are gone'],
   stale: ['unused for two months', 'unused for two months'],
+  unused: ['recalled often, never used', 'recalled often, never used'],
 };
 /**
  * A session's project: by its id where the session says it (0.29), so a project's page finds its

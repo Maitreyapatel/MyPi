@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Memory, retrieveItems } from '@mypi/memory';
+import { flagForReview, Memory, retrieveItems } from '@mypi/memory';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
 
 // 0.30: recall leans on a note's track record. A note built from what a run measured starts as if
@@ -9,10 +9,11 @@ import { gitRepo, tempDir } from '../helpers/tmp.js';
 let dir: Awaited<ReturnType<typeof tempDir>>;
 let memory: Memory;
 let project: string;
+let repo: string;
 beforeEach(async () => {
   dir = await tempDir();
   await mkdir(join(dir.path, 'vault'));
-  const repo = await gitRepo(join(dir.path, 'repo'), { 'README.md': '# r' });
+  repo = await gitRepo(join(dir.path, 'repo'), { 'README.md': '# r' });
   memory = Memory.open({ vault: join(dir.path, 'vault'), sessions: join(dir.path, 's') });
   project = memory.project(repo).id;
 });
@@ -63,4 +64,33 @@ test('a measured note ranks as a note used once; the edge fades as recalls witho
   const top = await score(id);
   set(id, { measured: 0 });
   expect(top).toBeCloseTo(await score(id), 9);
+});
+
+test('a note flagged "recalled often, never used" ranks lower by the flagged factor', async () => {
+  const id = note('The build cache with 8 workers cut the build from 90 s to 61 s.').id;
+  set(id, { injected: 12 });
+  const before = await score(id);
+  set(id, { review: JSON.stringify({ reason: 'unused', at: NOW }) });
+  expect((await score(id)) / before).toBeCloseTo(0.85, 6);
+  expect(memory.items.get(id)).toMatchObject({ status: 'active', review: { reason: 'unused' } });
+});
+
+test('the brief is unchanged: a convention it brings every time is never flagged as unused', async () => {
+  const convention = memory.items.add(
+    { kind: 'project', type: 'convention', project, text: 'Keep commits small.', source: 'test' },
+    'test',
+  );
+  const lesson = note('Retry the flaky upload test once before you look into it.');
+  const old = Date.now() - 61 * 86_400_000;
+  for (const id of [convention.id, lesson.id]) set(id, { injected: 40, updated: old });
+  const brief = async () =>
+    (
+      await memory.recall({ session: 's1', cwd: repo, prompt: '', first: true }, { dryRun: true })
+    ).lines.map((l) => l.ref);
+  const before = await brief();
+  expect(before).toContain(`m:${convention.id}`);
+  expect(flagForReview(memory.db, memory.vectors, undefined)).toMatchObject({ unused: 1 });
+  expect(memory.items.get(lesson.id)!.review).toMatchObject({ reason: 'unused' });
+  expect(memory.items.get(convention.id)!.review).toBeNull();
+  expect(await brief()).toEqual(before);
 });

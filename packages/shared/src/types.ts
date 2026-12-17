@@ -54,8 +54,11 @@ export interface MemoryItem {
   measured?: boolean;
 }
 export interface ReviewFlag {
-  /** conflict: a newer similar note; stale: long unused; missing: files it names are gone (0.24). */
-  reason: 'conflict' | 'stale' | 'missing';
+  /**
+   * conflict: a newer similar note; stale: long unused; missing: files it names are gone (0.24);
+   * unused: recalled often, never used (0.30). Older releases show an unknown reason as stale.
+   */
+  reason: 'conflict' | 'stale' | 'missing' | 'unused';
   /** The newer, similar note it may conflict with. */
   with?: number;
   /** The repository paths the note names that no longer exist. */

@@ -11,6 +11,13 @@ const DAY = 86_400_000;
 const CONFLICT = [0.75, 0.92] as const;
 const STALE_DAYS = 60;
 const KEEP_DAYS = 90;
+/** Shown unasked this often with no use, a note is "recalled often, never used" (0.30). */
+const UNUSED_RECALLS = 10;
+/**
+ * Types the brief brings unasked (`STANDING` in recall.ts). Like notes about you, they shape answers
+ * without being cited, and a flag would take them out of the brief: "unused" leaves them alone.
+ */
+const STANDING = new Set(['preference', 'convention']);
 
 /** The flag stored on a note, or null (also for "kept until …", which only stops re-flagging). */
 export function reviewFlag(raw: unknown): ReviewFlag | null {
@@ -24,8 +31,9 @@ export function reviewFlag(raw: unknown): ReviewFlag | null {
 }
 /**
  * Flag notes that may need a look, without changing them: the older of two similar notes of the
- * same kind, project and type, and facts or decisions unused for 60 days. Pinned notes, notes kept
- * in the last 90 days and already flagged ones are skipped. Direct writes: no journal, no sync.
+ * same kind, project and type; facts or decisions unused for 60 days; and (0.30) project notes
+ * recalled 10 times or more, never used, and not changed or used for 60 days. Pinned notes, notes
+ * kept in the last 90 days and already flagged ones are skipped. Direct writes: no journal, no sync.
  */
 export function flagForReview(
   db: Db,
@@ -33,10 +41,11 @@ export function flagForReview(
   model: string | undefined,
   now = Date.now(),
   max = 20,
-): { conflict: number; stale: number } {
+): { conflict: number; stale: number; unused: number } {
   const rows = db
     .prepare(
-      `SELECT id, kind, type, project, updated, last_used, review FROM items
+      `SELECT id, kind, type, project, updated, last_used, review, injected, use_count, cited, applied,
+         helpful, votes FROM items
        WHERE status = 'active' AND held = 0 AND hidden = 0 ORDER BY updated`,
     )
     .all() as Row[];
@@ -80,13 +89,22 @@ export function flagForReview(
     const seen = Math.max(Number(r.updated), Number(r.last_used ?? 0));
     if (now - seen > STALE_DAYS * DAY) flags.set(Number(r.id), { reason: 'stale', at: now });
   }
+  // Never cited, acted on or marked helpful: use_count also holds uses from before 0.30's split.
+  const used = (r: Row) =>
+    Number(r.use_count) + Number(r.cited) + Number(r.applied) + Number(r.helpful) > 0 ||
+    Number(r.votes) > 0;
+  for (const r of candidates) {
+    if (flags.has(Number(r.id)) || r.kind !== 'project' || STANDING.has(String(r.type))) continue;
+    if (Number(r.injected) < UNUSED_RECALLS || used(r)) continue;
+    const seen = Math.max(Number(r.updated), Number(r.last_used ?? 0));
+    if (now - seen > STALE_DAYS * DAY) flags.set(Number(r.id), { reason: 'unused', at: now });
+  }
   const chosen = [...flags].slice(0, max);
   const set = db.prepare('UPDATE items SET review = ? WHERE id = ?');
   for (const [id, flag] of chosen) set.run(JSON.stringify(flag), id);
-  return {
-    conflict: chosen.filter(([, f]) => f.reason === 'conflict').length,
-    stale: chosen.filter(([, f]) => f.reason === 'stale').length,
-  };
+  const count = (reason: ReviewFlag['reason']) =>
+    chosen.filter(([, f]) => f.reason === reason).length;
+  return { conflict: count('conflict'), stale: count('stale'), unused: count('unused') };
 }
 /** Files git tracks in a repository, or null when the folder is gone or is not a repository. */
 function trackedFiles(root: string): string[] | null {

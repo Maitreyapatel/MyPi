@@ -190,14 +190,16 @@ describe('on this computer', () => {
     flag(add('The config lives in conf/app.yaml').id, 'missing');
     flag(add('Deploys go out on Fridays').id, 'stale');
     flag(add('Staging uses the main branch').id, 'stale');
+    flag(add('Retry the upload test once').id, 'unused');
     add('Run the tests with pnpm test');
     const { needs } = await feed();
     expect(needs).toMatchObject([
       {
         id: 'review:all',
         kind: 'review',
-        title: '3 notes need a look',
-        detail: '1 with files that are gone · 2 unused for two months',
+        title: '4 notes need a look',
+        detail:
+          '1 with files that are gone · 2 unused for two months · 1 recalled often, never used',
         href: '#/memories/all/review',
         actions: [],
       },
