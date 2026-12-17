@@ -10,7 +10,7 @@ import {
   type TriedResult,
   type TriedRow,
 } from '@mypi/shared';
-import { similarity } from './ideas.js';
+import { overlap, words } from './ideas.js';
 import type { TaskRecord, TaskStore } from './store.js';
 
 // The record of what was tried in a project (ADR 0009): one row per measured attempt, written by
@@ -165,12 +165,13 @@ const key = (text: string) =>
  * end.
  */
 export function groupTried(rows: TriedRow[]): TriedFinding[] {
-  const groups: { key: string; rows: TriedRow[] }[] = [];
+  const groups: { key: string; words: Set<string>; rows: TriedRow[] }[] = [];
   for (const row of [...rows].sort((a, b) => b.at - a.at || b.id - a.id)) {
     const k = key(row.cause || row.change);
-    const group = groups.find((g) => g.key === k || similarity(g.key, k) >= 0.7);
+    const w = words(k);
+    const group = groups.find((g) => g.key === k || overlap(g.words, w) >= 0.7);
     if (group) group.rows.push(row);
-    else groups.push({ key: k, rows: [row] });
+    else groups.push({ key: k, words: w, rows: [row] });
   }
   return groups.map(({ rows: group }) => {
     const gains = group.map((r) => r.gain).filter((g): g is number => g !== null);

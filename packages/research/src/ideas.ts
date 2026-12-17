@@ -40,7 +40,8 @@ const STOP = new Set([
   'it',
   'try',
 ]);
-const words = (text: string) =>
+/** The words `similarity` compares (lower case, without the commonest ones). */
+export const words = (text: string) =>
   new Set(
     text
       .toLowerCase()
@@ -48,14 +49,16 @@ const words = (text: string) =>
       .split(/\s+/)
       .filter((w) => w && !STOP.has(w)),
   );
-/** Word-overlap similarity (Jaccard), used to avoid queueing the same idea twice. */
-export function similarity(a: string, b: string): number {
-  const x = words(a);
-  const y = words(b);
+/** Word-overlap similarity (Jaccard) of two sets from `words`. */
+export function overlap(x: Set<string>, y: Set<string>): number {
   if (!x.size || !y.size) return 0;
   let both = 0;
   for (const w of x) if (y.has(w)) both++;
   return both / (x.size + y.size - both);
+}
+/** Word-overlap similarity (Jaccard), used to avoid queueing the same idea twice. */
+export function similarity(a: string, b: string): number {
+  return overlap(words(a), words(b));
 }
 /**
  * Spec "# Ideas" prose → one idea per top-level bullet. Deeper bullets and indented lines under a
