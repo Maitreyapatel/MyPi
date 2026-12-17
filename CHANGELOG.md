@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.30.0
 
 - **A run starts from what was tried in its project.** Its agents and lead read "What was tried
   here": the dead ends of earlier runs first, then the changes they kept, each with what was
