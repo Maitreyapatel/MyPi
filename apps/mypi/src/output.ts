@@ -39,7 +39,13 @@ export function emit(flags: Flags, value: unknown, render: () => string | string
   out(Array.isArray(text) ? text.join('\n') : text);
 }
 const width = () => Math.max(60, Math.min(process.stdout.columns ?? 100, 140));
-export function itemRow(item: MemoryItem): string {
+/** `memory list --usage` (0.30): a column after the id, under this heading. */
+export const USAGE_HEAD = `${' '.repeat(6)}recalled  cited  acted on`;
+const usage = (item: MemoryItem) =>
+  `${`${item.injected}×`.padStart(8)}  ${String(item.cited ?? 0).padStart(5)}  ${String(item.applied ?? 0).padStart(8)}  `;
+/** Your own "Useful" marks or the team's net votes, whichever is more (as on the note's row). */
+const confirmed = (item: MemoryItem) => Math.max(item.helpful, item.votes ?? 0);
+export function itemRow(item: MemoryItem, withUsage = false): string {
   const where = item.kind === 'profile' ? 'you' : (item.projectName ?? 'project');
   const flags =
     item.status === 'pinned' ? ' 📌' : item.status !== 'active' ? ` (${item.status})` : '';
@@ -53,7 +59,9 @@ export function itemRow(item: MemoryItem): string {
         } as Record<string, string>
       )[item.share ?? ''] ?? '');
   const head =
-    `#${item.id}`.padEnd(6) + `${item.type} · ${where} · ${ago(item.updated)}${team}${flags}`;
+    `#${item.id}`.padEnd(6) +
+    (withUsage ? usage(item) : '') +
+    `${item.type} · ${where} · ${ago(item.updated)}${team}${flags}`;
   return `${head}\n      ${truncate(item.text, width() - 8)}`;
 }
 export function itemDetail(item: MemoryItem): string[] {
@@ -62,7 +70,8 @@ export function itemDetail(item: MemoryItem): string[] {
     `  ${item.text}`,
     ...(item.quote ? [`  from: "${item.quote}"`] : []),
     `  status ${item.status}${item.supersededBy ? ` → replaced by #${item.supersededBy}` : ''} · confidence ${item.confidence.toFixed(2)}`,
-    `  source ${item.source} · added ${ago(item.created)} · used ${item.useCount}× (recalled ${item.injected}×) · last used ${ago(item.lastUsed)}`,
+    `  source ${item.source}${item.measured ? ' · measured' : ''} · added ${ago(item.created)}`,
+    `  recalled ${item.injected}× · cited ${item.cited ?? 0} · acted on ${item.applied ?? 0} · confirmed ${confirmed(item)} · last used ${ago(item.lastUsed)}`,
   ];
 }
 /** Ask a yes/no question on the terminal. Non-interactive runs need --yes. */

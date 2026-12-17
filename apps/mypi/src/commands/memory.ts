@@ -54,6 +54,7 @@ import {
   itemRow,
   out,
   parseFlags,
+  USAGE_HEAD,
   type Flags,
 } from '../output.js';
 import { COMMAND, VERSION } from '../version.js';
@@ -122,7 +123,7 @@ export async function recall(contexts: Contexts, args: string[]) {
     archive: flags.values.has('all'),
   });
   emit(flags, result, () => {
-    const lines = result.items.map(itemRow);
+    const lines = result.items.map((item) => itemRow(item));
     if (result.archive.length)
       lines.push(
         '',
@@ -364,6 +365,7 @@ export async function memoryCommand(contexts: Contexts, args: string[]) {
     'replay',
     'judge',
     'learning',
+    'usage',
   ]);
   if (sub === 'help' || sub === '--help') return out(helpText('memory'));
   requireKnown('memory', sub);
@@ -420,9 +422,10 @@ export async function memoryCommand(contexts: Contexts, args: string[]) {
         all: flags.values.has('all'),
         everywhere: flags.values.has('everywhere'),
       });
+      const usage = flags.values.has('usage');
       return emit(flags, items, () =>
         items.length
-          ? items.map(itemRow)
+          ? [...(usage ? [USAGE_HEAD] : []), ...items.map((item) => itemRow(item, usage))]
           : `No notes yet. Save one with \`${COMMAND} remember "…"\`, or just work in mypi.`,
       );
     }

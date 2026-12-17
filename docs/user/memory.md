@@ -35,7 +35,15 @@ matched on your other computers.
 
 On each message MyPi searches your notes (keywords plus meaning, if the search model is installed)
 and adds only those that clear a relevance bar, usually a few hundred tokens. The agent cites notes as
-`[m:42]`; cited notes rank higher next time, and notes that are never useful fade.
+`[m:42]`; cited notes rank higher next time, and notes that are never useful fade. A note a run
+built from what it measured starts as if it had been used once.
+
+**Every note keeps a record**, shown in one line under it in Knowledge: "Recalled 12× · cited 3 ·
+acted on 1 · confirmed 2 · last used 3d ago". Recalled counts the times MyPi brought it unasked.
+Cited counts the times an agent named it, and acted on the times it ran the note's command or
+edited a file the note names. Confirmed counts "Useful" from you or your team. A note a run built
+from its numbers says "measured". `mypi memory show 42` gives the same counts, and
+`mypi memory list --usage` adds them as a column.
 
 **With the first message of a session** comes a brief: your pinned notes about you, your pinned
 project notes, and up to three of the project's most used preferences and conventions. Other
@@ -110,7 +118,10 @@ different: it uses the model to merge duplicate notes and drop weak ones.)
 
 **Needs review** (in **All notes**): once a day MyPi flags notes that may need a look. A note is
 flagged when a newer, similar note may contradict it, when it is a fact or decision nobody used
-for two months, or when it names files the repository no longer has. Choose **Still true** (not
+for two months, or when it names files the repository no longer has. A project note recalled 10
+times or more, never used and not changed for two months is flagged as "recalled often, never
+used". Preferences, conventions and notes about you are not: they guide answers without being
+cited. Choose **Still true** (not
 flagged again for 90 days), **Replace with #N** (the newer note takes over), or **Retire**. Until
 you do, a flagged note is recalled lower and never comes unasked at a session start. A note about
 missing files loses its flag once the files are back. Pinned notes are never flagged.

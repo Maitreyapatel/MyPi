@@ -39,9 +39,10 @@ const TABLE = `
   memory list                   Notes for this project and about you
     --everywhere                Notes from every project
     --all                       Include replaced and retired notes
+    --usage                     Also show how often each was recalled, cited and acted on
   memory map                    Your memories by project and topic, with summaries
   memory organize               Group each project's notes into topics now (undo with memory undo)
-  memory show N                 One note with its source and how often it was used
+  memory show N                 One note with its source and its record: recalled, cited, acted on, confirmed
   memory edit N "TEXT"          Correct a note (the old text is kept as replaced)
   memory forget N               Delete a note (undo brings it back)
     --purge                     Also delete the undo copy
