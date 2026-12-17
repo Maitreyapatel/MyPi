@@ -24,6 +24,10 @@ export interface MemoryItem {
   updated: number;
   lastUsed: number | null;
   useCount: number;
+  /** Times an agent cited the note (0.30; an older service leaves it out). Also in useCount. */
+  cited?: number;
+  /** Times an agent acted on it: ran its command or edited a file it names (0.30). Also in useCount. */
+  applied?: number;
   injected: number;
   helpful: number;
   unhelpful: number;
