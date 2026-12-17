@@ -24,7 +24,11 @@ export const KIND_LABEL: Record<TodayKind, string> = {
   comment: 'Comment',
   failed: 'Run stopped',
   review: 'To review',
+  watch: 'Watch',
 };
+/** What the page calls a kind: a kind a newer computer or server sends still gets a label. */
+export const kindLabel = (kind: string): string =>
+  (KIND_LABEL as Record<string, string | undefined>)[kind] ?? 'To do';
 /** What the page calls each kind of run. */
 export const RUN_KIND: Record<ResearchKind, string> = {
   optimize: 'Improve',
