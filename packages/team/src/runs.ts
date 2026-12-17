@@ -12,6 +12,7 @@ import {
 } from '@mypi/shared';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
+import { fitRun, ownTried } from './tried.js';
 
 type Data = Record<string, unknown>;
 /** Text fit for the team: secrets out (whole lines), home folders as ~. */
@@ -114,7 +115,14 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       })),
     };
   };
-  /** Put a finished run's result where its project syncs (once per version of the result). */
+  const tried = (task: string) => {
+    const rows = ownTried(memory.db, task, scrub);
+    return rows.length ? { tried: rows } : {};
+  };
+  /**
+   * Put a finished run's result where its project syncs (once per version of the result). Every
+   * result is fitted to the size a server takes: what it tried goes first, then the report's end.
+   */
   const publish = async (snap: ResearchSnapshot, team: string) => {
     const task = snap.task;
     const uid = `${sync.me}:${task.id}`;
@@ -148,11 +156,13 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       ...(task.model && sync.features.has('run-agent') ? { agent: task.model.slice(0, 120) } : {}),
       // Its kind (0.29), likewise only where the server offers `run-kind`.
       ...(sync.features.has('run-kind') ? { kind } : {}),
+      // What it measured (0.30), only where the server offers `run-tried`.
+      ...(sync.features.has('run-tried') ? tried(task.id) : {}),
     };
     const fingerprint = JSON.stringify(result);
     if (shared.get(uid) === fingerprint) return;
     shared.set(uid, fingerprint);
-    sync.put('run', uid, team, { ...result, finished: Date.now() });
+    sync.put('run', uid, team, fitRun({ ...result, finished: Date.now() }));
   };
   const sharing = () => (memory.settings() as { teamShareRuns?: boolean }).teamShareRuns !== false;
   /**
