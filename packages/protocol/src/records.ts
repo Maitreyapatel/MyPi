@@ -144,6 +144,8 @@ export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p
  * (`moved`).
  * `handoff` (0.26): records of kind `handoff` in a team's project (ADR 0006). Clients from 0.20
  * store and ignore kinds they do not know, so only the sending side needs the feature.
+ * `run-kind` (0.29): run records may say their kind (`optimize`, `build` or `explore`). As with
+ * `run-agent`, clients send the field only where it is offered. Live cards may always carry it.
  */
 export const SYNC_FEATURES = [
   'keys',
@@ -153,7 +155,10 @@ export const SYNC_FEATURES = [
   'run-agent',
   'merge',
   'handoff',
+  'run-kind',
 ] as const;
+/** The kinds of run: `ResearchKind` in @mypi/shared, copied here so this package needs nothing. */
+export const RUN_KINDS = ['optimize', 'build', 'explore'] as const;
 export const OP_ID = /^[\w-]{8,64}$/;
 type Check = (value: unknown) => boolean;
 const text =
@@ -216,6 +221,8 @@ export const FIELDS: Record<RecordKind, Record<string, Check>> = {
     project: textOrNull(600),
     /** Who did the experiments (0.23): `claude-code/opus`, `codex/default`, a Pi model. */
     agent: textOrNull(120),
+    /** What kind of run it was (0.29, feature `run-kind`). */
+    kind: oneOf(...RUN_KINDS),
   },
   comment: {
     on: (v) => typeof v === 'string' && /^(note|run):[\w:.@-]{1,200}$/.test(v),
