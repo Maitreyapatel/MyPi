@@ -6,7 +6,7 @@
   here": the dead ends of earlier runs first, then the changes they kept, each with what was
   expected and measured.
 - **A run does not repeat a dead end its spec suggests.** It shows that idea in Up next as paused,
-  with why, and Queue it still runs it.
+  with why, and Queue it still runs it. Its agents read which ideas are paused, and why.
 - **Removing a run keeps what it tried.** `mypi research remove` deletes the run, and its measured
   attempts stay with the project.
 - **A run's notes say what was measured.** An Improve or Build run saves its kept changes and dead
