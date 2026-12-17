@@ -630,6 +630,30 @@ describe('team research', () => {
     }
   });
 
+  it('many large results go in pushes a server reads, not one it refuses', async () => {
+    // 0.30: results carry more, and a server reads at most 1 MiB a call. Before, a backlog of
+    // results (the first sync of a private workspace) went in one push, refused whole, again
+    // and again, with every note behind it.
+    const team = alice.sync.teamOf(alice.memory.project(repo).id)!;
+    for (let i = 0; i < 30; i++)
+      alice.sync.put('run', `${alice.id}:big-${i}`, String(team.id), {
+        name: `run ${i}`,
+        report: `${i} ${'A line of the report. '.repeat(1400)}`.slice(0, 29_000),
+        playbook: Array.from({ length: 40 }, () => ({
+          section: 'failed',
+          text: 'A long entry. '.repeat(21),
+        })),
+      });
+    const sizes = alice.memory.db
+      .prepare("SELECT sum(length(data)) AS n FROM team_records WHERE uid LIKE '%:big-%'")
+      .get() as { n: number };
+    expect(sizes.n).toBeGreaterThan(1024 * 1024);
+    for (let round = 0; round < 4; round++) await alice.sync.push();
+    const big = server.records().filter((r) => r.kind === 'run' && r.uid.includes(':big-'));
+    expect(big).toHaveLength(30);
+    expect(alice.sync.pending().count).toBe(0);
+  });
+
   it('with team-share-runs off, nothing about a run leaves: no card, no result', async () => {
     alice.memory.updateSettings({ teamShareRuns: false } as never);
     alice.fire({ type: 'research.experiment', task: 't1' });

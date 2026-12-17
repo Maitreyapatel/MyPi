@@ -588,6 +588,8 @@ export class FakeTeamServer {
     const fail = (status: number, message: string) => answer(status, { error: { message } });
     let text = '';
     for await (const chunk of req) text += String(chunk);
+    // As servers do: a call carries at most 1 MiB.
+    if (Buffer.byteLength(text) > 1024 * 1024) return fail(413, 'Request too large.');
     const body = (text ? JSON.parse(text) : {}) as Record<string, unknown>;
     this.seen.push({ method, path, body });
     if (path === 'info')
