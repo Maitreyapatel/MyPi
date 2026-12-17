@@ -565,9 +565,13 @@ export function researchPlugin(d: DaemonContext) {
     for (const lane of task.lanes) await removeWorktree(task.repo, lane.path);
     if (task.worktree) await removeWorktree(task.repo, task.worktree);
     await rmdir(join(context.dirs.worktrees, task.id)).catch(() => {});
+    // The project's record of what was tried keeps the run's measured attempts (0.30).
+    const { tried } = memory.db
+      .prepare(`SELECT count(*) AS tried FROM tried WHERE task = ? AND origin = ''`)
+      .get(task.id) as { tried: number };
     store.remove(task.id);
     events.emit('research.removed', { task: task.id });
-    return { removed: task.id, branch: task.branch };
+    return { removed: task.id, branch: task.branch, tried };
   });
   controlRoutes({
     d,

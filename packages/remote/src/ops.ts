@@ -83,6 +83,8 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'research/hosts/test': 'never',
   'research/hosts/add': 'never',
   'research/hosts/remove': 'never',
+  // 0.30: a project's record of what was tried.
+  'research/tried': 'read',
   'chat/list': 'read',
   // 0.18: the Pi coding sessions on this computer (watching is reading).
   'sessions/list': 'read',

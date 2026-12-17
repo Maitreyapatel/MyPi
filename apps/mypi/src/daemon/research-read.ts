@@ -5,6 +5,7 @@ import {
   type Board,
   describeEvent,
   experimentDiff,
+  groupTried,
   type Ideas,
   type Inbox,
   itemTable,
@@ -15,6 +16,7 @@ import {
   readTranscript,
   type TaskRecord,
   type TaskStore,
+  triedRows,
 } from '@mypi/research';
 import { getMeta, projectLabelMap, resolveProject } from '@mypi/memory';
 import {
@@ -23,6 +25,7 @@ import {
   type ResearchSnapshot,
   type SessionAgent,
   type TaskView,
+  type TriedFinding,
 } from '@mypi/shared';
 import { optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
@@ -140,6 +143,16 @@ export function readRoutes(deps: {
       playbook: new Playbook(db).list(task.id),
       seq: board.latestSeq(),
     };
+  });
+  // 0.30: a project's record of what was tried, as findings (ADR 0009), for the pages. A run
+  // names its project; an id from before a merge reads the project it moved into.
+  routes.set('/research/tried', (b): { project: string | null; findings: TriedFinding[] } => {
+    const named = optStr(b, 'task');
+    if (!named && !optStr(b, 'project'))
+      throw new UserError('Name a project or a run.', undefined, 'BAD_REQUEST');
+    const project = named ? require(named).project : str(b, 'project', 300);
+    if (!project) return { project: null, findings: [] };
+    return { project: resolveProject(db, project), findings: groupTried(triedRows(db, project)) };
   });
   routes.set('/research/transcript', async (b) => {
     const agent = board.agent(str(b, 'agent', 100));
