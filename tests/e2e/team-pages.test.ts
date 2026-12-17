@@ -257,6 +257,9 @@ describe.skipIf(!ready)('the pages of a person in a team', () => {
     expect(await attrs('main a[href="#/work?who=team"]', 'href')).toEqual(['#/work?who=team']);
     // A shared result is one of the runs: the rail marks Runs, under Work.
     expect(await texts(".shell-places a[aria-current='page']")).toEqual(['Runs']);
+    expect(await look('result', `#/team/run/${encodeURIComponent(result)}`, h1(RESULT))).toEqual(
+      [],
+    );
   }, 120_000);
 
   it('Knowledge has the team handbook: a note is added there, and Who knows finds a teammate', async () => {
