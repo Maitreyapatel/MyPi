@@ -12,7 +12,7 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 | `mypi status`            | What MyPi knows and is doing, and what to do next                                                                                                                                                                                    |
 | `mypi doctor`            | Check the install and show how to fix problems                                                                                                                                                                                       |
 | `mypi upgrade`           | Install the newest MyPi (its signature and files are checked first)<br>`--check` only say whether a newer mypi is out, and what changed<br>`--now` install without asking<br>`--from URL` read the release list from another address |
-| `mypi ui`                | Open the browser view (Today, Memories, Research, Team, Help, Ask MyPi)<br>`--print` print the address instead of opening a browser<br>`--local` open it on this computer, even with remote use on (else the dashboard)              |
+| `mypi ui`                | Open the browser view (Today, Work, Knowledge, Team, Help, Ask MyPi)<br>`--print` print the address instead of opening a browser<br>`--local` open it on this computer, even with remote use on (else the dashboard)                 |
 | `mypi help [all\|GROUP]` | This help; help all lists every command                                                                                                                                                                                              |
 
 ## Other agents

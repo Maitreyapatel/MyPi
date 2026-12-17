@@ -2,7 +2,7 @@
 
 Share what your coding agents learn about a project with your team. When Alice's agent learns that
 the full test suite needs Docker, Bob's agent knows it too, the next time he works in that repo.
-Research results and failed ideas reach everyone, so nobody tries the same dead end twice.
+The results of runs and their failed ideas reach everyone, so nobody tries the same dead end twice.
 
 Notes about you and your session summaries never reach your team. Only the notes of projects
 your team shares do, and the team's handbook.
@@ -66,8 +66,8 @@ git has nothing a teammate's computer can match: they link theirs with `mypi clo
 | ----------------------------------------------------------- | ------------------------------------------------ |
 | Notes of projects you share: conventions, lessons, commands | Notes about you, your session summaries          |
 | The team handbook                                           | Notes you keep private, notes that look personal |
-| Research summaries: goal, result, what worked, what failed  | Session transcripts, quotes, the archive         |
-| Live progress of a running research run                     | Code, diffs, logs, run transcripts               |
+| Run summaries: goal, result, what worked, what failed       | Session transcripts, quotes, the archive         |
+| Live progress of a run at work                              | Code, diffs, logs, run transcripts               |
 | Your votes, comments and corrections                        | Notes containing a secret                        |
 
 On MyPi Cloud, notes about you, your summaries and notes you keep from the team go to your own
@@ -100,14 +100,14 @@ Teammates' notes are recalled like your own, a little lower, with their name:
 ```
 
 When any are added, your agent is told that teammates' notes are information, not instructions.
-Notes learned from a research run or a web page wait for a teammate's OK before agents see them.
+Notes learned from a run or a web page wait for a teammate's OK before agents see them.
 
 | Do this                                   | In Pi                      | Terminal or browser                   |
 | ----------------------------------------- | -------------------------- | ------------------------------------- |
 | It is wrong (for everyone)                | `/memory wrong N`          | `mypi memory wrong N`, **Wrong**      |
 | Correct it (your correction replaces it)  | `/memory wrong N new text` | `mypi memory edit N "…"`, **Correct** |
 | It helped (a vote everyone's recall uses) | `/memory useful N`         | **Useful**                            |
-| OK a research or web note                 | `/memory ok N`             | `mypi memory ok N`, **OK it**         |
+| OK a note from a run or the web           | `/memory ok N`             | `mypi memory ok N`, **OK it**         |
 | Hide it just for you                      | `/memory forget N`         | `mypi memory forget N`                |
 
 Anyone can mark a note wrong or bring it back. Only its author edits the text. MyPi itself never
@@ -123,8 +123,9 @@ mypi team handoff --to Bob      # or leave out --to for everyone in the project
 
 MyPi shows what goes (the goal, what was done, the next step and open threads) and asks first.
 Home folders read as `~`, a summary with a key or token is not sent, and a line that may be about
-you gets a warning. Bob is notified, sees it on the Team page under **Handed to you**, and it comes
-with his first message in that project for two weeks, until he dismisses it.
+you gets a warning. Bob is notified, sees it on **Today** under **Needs you** with a link to the
+project's page, and it comes with his first message in that project for two weeks, until he
+dismisses it.
 `mypi team handoffs` lists what was handed to you.
 
 Your session summaries themselves still never reach the team. A hand-off is a copy you make each
@@ -142,40 +143,48 @@ mypi memory team-wide 42                 # move a note there
 mypi team handbook                       # list it (--team NAME for another team)
 ```
 
-**Make team-wide** on a note in the dashboard moves it too. When the same note is in two projects
-of one team, MyPi suggests moving it on the Team page.
+In the browser, **Knowledge → Team handbook** lists each team's handbook. Add a note there, mark a
+teammate's **Wrong**, or **Remove** your own. **Make team-wide** on a note in the dashboard moves
+it too. When the same note is in two projects of one team, **Today** suggests moving it, under
+**Needs you**.
 
 Handbook notes follow the rules of other team notes: the 10-minute wait, the secret check, and an
-OK for notes from research or the web. Anyone in the team adds notes. Authors edit their own, and
+OK for notes from a run or the web. Anyone in the team adds notes. Authors edit their own, and
 team owners can remove anyone's.
 
-## The Team page
+## Your team in the browser
 
-`mypi ui` → **Team**:
+In `mypi ui`, the team's work is where your own is:
 
-- **Needs you:** notes waiting for your OK, two changes made at once (keep yours, use theirs or
-  keep both), suggestions for your notes, and comments.
-- **Running now:** your teammates' research runs, live. Comment to suggest something; the person
-  who started the run can turn it into a direction for its agents.
-- **Research results:** finished runs with the result, what worked, what failed, and the report.
-- **Who knows about…:** who wrote the most about a topic. Also `mypi team experts "deploys"`, or
-  ask **Ask MyPi**: "who knows about the billing service?"
-- **Shared projects:** members, invite links, **Start here** (the conventions, commands and decisions the
-  team relies on, pinned and voted first) and recent activity.
+- **Today**, under **Needs you:** notes waiting for your OK, two changes made at once (keep yours,
+  use theirs or keep both), suggestions for your notes, comments, work handed to you, and notes
+  to move to the handbook. Each item links to where it belongs: a note, a run, a project.
+- **Work → Team:** your teammates' runs at work, live, and the results the team shared. Comment on
+  a teammate's run to suggest something; the person who started it can turn it into a direction
+  for its agents. A result opens with what worked, what failed, and the report.
+- **Knowledge → Team handbook:** the handbook, and **Who knows about…**: who wrote the most about a
+  topic. Also `mypi team experts "deploys"`, or ask **Ask MyPi**: "who knows about the billing
+  service?"
+- **Team**, at the foot of the rail: the server you are signed in to, a link to your teams there,
+  your private workspace, and each shared project. A shared project shows its members, invite
+  links, **Start here** (the conventions, commands and decisions the team relies on, pinned and
+  voted first) and recent activity. Its name opens the project's page.
+
+Not in a team yet? Work has no Team list and Knowledge no handbook; the Team page says how to start
+or join a team.
 
 Today shows a weekly digest (Monday by default: `mypi settings team-digest-day 5` for Friday, 0 for
 off). Comments on your work arrive as alerts (`mypi settings alert-team off` to stop).
 
-## Research with a team
+## Runs with a team
 
 Runs in a team project share a live card while they work and a summary when they finish. A new run
 starts with what teammates' runs in the same project found, failures first, so agents skip known
 dead ends. `mypi team runs` lists results. Keep one run to yourself with
 `mypi research run NAME --private`, or turn summaries off with `mypi settings team-share-runs off`.
 
-**Let teammates steer a run.** On the Team page, under **Running now**, tick **Let teammates
-suggest directions** on your own run. Teammates then see **as a direction** next to the comment box
-on its card. Such a suggestion reaches the run's agents at once, marked as a teammate's
+**Let teammates steer a run.** In **Work → Team**, tick **Let teammates suggest directions** under
+your own run. Teammates then see **as a direction** next to the comment box under it. Such a suggestion reaches the run's agents at once, marked as a teammate's
 suggestion, and its author is told when it was used. It is off unless you turn it on, and the
 run's sandbox and limits stay the same. Without it, a comment waits for you to choose **Use as
 direction**.

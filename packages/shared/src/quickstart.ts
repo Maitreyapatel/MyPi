@@ -69,7 +69,7 @@ export function quickstart(command: string, install: string): QuickStep[] {
     },
     {
       id: 'research',
-      label: 'Try a research run',
+      label: 'Try a run',
       how: 'An agent agrees on a goal and a number with you, then tries changes in its own copies and keeps what helps.',
       commands: [{ command: `${c} research setup "make the tests faster"`, where: IN_PROJECT }],
       doc: 'research',

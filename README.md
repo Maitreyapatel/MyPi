@@ -8,10 +8,11 @@ MyPi is a command-line tool and a small local service around the
 - **Memory you can see and correct.** MyPi learns notes from your sessions (preferences,
   conventions, decisions, lessons, commands) and adds the relevant ones to each message. You see
   what it recalled, and every change can be undone.
-- **A research team.** Give it a repository and a goal. Several agents try changes in private
-  copies. MyPi measures each one, keeps only real improvements and writes a report.
-- **A local dashboard.** `mypi ui` shows your memories by project, your research runs live, and an
-  assistant that answers questions about both.
+- **Runs: a team of agents on one goal.** Give it a repository and a goal. Several agents try
+  changes in private copies. MyPi measures each one, keeps only real improvements and writes a
+  report.
+- **A local dashboard.** `mypi ui` shows what needs you, your runs and sessions live, your notes by
+  project, and an assistant that answers questions about all of it.
 - **The same memory in Claude Code and Codex.** `mypi connect` adds MyPi's tools there and brings
   your notes to each prompt.
 - **Team sync.** Share what your agents learn about a repository with your teammates.
@@ -56,14 +57,15 @@ mypi
 3. Watch the status line: `🧠 3 recalled · 1 saved`. A `Recalled 3: …` line under your message
    shows which notes were used.
 4. Type `/memory` to see what was recalled, and to fix or forget a note.
-5. Run `mypi ui` for the dashboard: Today, Memories, Research, Ask MyPi (`Ctrl K`) and Help.
+5. Run `mypi ui` for the dashboard: Today, Work, Knowledge, your projects, Ask MyPi (`Ctrl K`) and
+   Help.
 
 The [Get started guide](docs/user/get-started.md) walks through all of it, including a first
-research run.
+run.
 
 ## What stays on your computer
 
-- Your notes, session transcripts, research runs and settings are files on your computer. Notes
+- Your notes, session transcripts, runs and settings are files on your computer. Notes
   live in `~/MyPi/Personal`.
 - MyPi needs no account. It uses the model login you already have in Pi.
 - Text goes to your model provider only in model calls made with your own login.
@@ -94,7 +96,7 @@ your phone. More in [MyPi Cloud](docs/user/cloud.md).
 ## Working with a team
 
 In a shared repository, what your agents learn reaches your teammates' agents: conventions,
-decisions, research results and dead ends. A teammate or admin sends you an invite link:
+decisions, the results of runs and dead ends. A teammate or admin sends you an invite link:
 
 ```sh
 mypi team join LINK
@@ -111,7 +113,7 @@ and server is open: see `packages/protocol` and the
 ## Docs
 
 - [Get started](docs/user/get-started.md) · [Install](docs/user/install.md) ·
-  [Memory](docs/user/memory.md) · [Research](docs/user/research.md) ·
+  [Memory](docs/user/memory.md) · [Runs](docs/user/research.md) ·
   [Assistant](docs/user/assistant.md) · [Claude Code and Codex](docs/user/other-agents.md) ·
   [MyPi Cloud](docs/user/cloud.md) · [Teams](docs/user/team.md) · [Pi packages and settings](docs/user/packages-and-settings.md) ·
   [All commands](docs/user/commands.md) · [Troubleshooting](docs/user/troubleshooting.md)

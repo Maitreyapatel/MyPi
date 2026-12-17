@@ -1,6 +1,6 @@
-# Research
+# Runs
 
-A research run is a small team working on one goal while you do something else:
+A run is a small team working on one goal while you do something else:
 
 - **Agents** each take one idea, make one change in a private copy of your repo, and stop.
 - **MyPi** (not the agents) measures every change and keeps only the ones that help. Kept changes
@@ -11,22 +11,25 @@ A research run is a small team working on one goal while you do something else:
   independently it works.
 
 The agents are Pi by default. Claude Code or Codex can do the experiments instead (`--with
-claude-code`), with the same tools, sandbox and measuring: [research with other
-agents](other-agents.md#research-with-claude-code-or-codex).
+claude-code`), with the same tools, sandbox and measuring: [runs with other
+agents](other-agents.md#runs-with-claude-code-or-codex).
 
 ## Your first run
 
-In the browser: `mypi ui` → **Research → + New research**.
+In the browser: `mypi ui` → **Work → New run**. The form is one page, top to bottom:
 
-1. Pick a repository: one MyPi knows, or type the path of any git repository that belongs to you.
-2. **Talk it through:** write your goal. An agent looks at a scratch copy of the repo, finds or
+1. Pick the kind of run: **Improve a number**, **Build to a check** or **Investigate a question**
+   (see [Three kinds of run](#three-kinds-of-run)).
+2. Pick a repository: one MyPi knows, or type the path of any git repository that belongs to you.
+3. **Talk it through:** write your goal. An agent looks at a scratch copy of the repo, finds or
    writes a command that prints the number to improve, runs it once, and asks what it cannot find
    out. Before showing the spec, MyPi checks it in a fresh copy (see
    [Before a run starts](#before-a-run-starts)); the agent fixes what fails. The spec appears as a
    **Start** card with the check's result and MyPi's review notes. Press **Start**; the chat
    continues as your chat with the run's lead (see [assistant](assistant.md)).
-3. Or pick an existing spec, or **Write a spec** from the template, choose the mode, the number of
-   agents and whether to use a lead, then **Start research**.
+4. Or pick an existing spec, or **Write a spec** from the template. Under **How it runs**, choose
+   the mode, the number of agents and which agent does the work. Then **Check setup** and
+   **Start the run**.
 
 From a terminal, in the repo:
 
@@ -54,6 +57,9 @@ checks for these before anything is spent:
   plain words, with what to change and the last lines the command printed. For example: "The setup
   command refused to run in the run's copy. Run copies are git worktrees of your repository: they
   share its remotes and git config."
+- **On the new-run form,** **Check setup** runs the same check, and **Start the run** waits until
+  it passes. The result names each problem with what to change. **Start anyway** is there when
+  you know better.
 - **In the setup chat and Pi,** the same check runs before the Start card (or before Pi's
   `research_run` starts the run), so the agent can fix it first. A metric slower than a few minutes
   is checked when the run starts instead.
@@ -153,14 +159,14 @@ minutes, and the wait doesn't count against the experiment. If a run still fails
 It keeps its baseline runs, experiments and branch, and writes a short report. After fixing the
 cause, `mypi research resume NAME` (or Resume on its page) continues where it stopped.
 
-All of it shows on the run's Overview (the "How sure" card, a noise band on the chart, a
-leaderboard) and in the report.
+All of it shows on the run's Overview (the "How sure" card and a noise band on the chart) and in
+the report.
 
 ## Playbook, supervisor and progress
 
 - **Playbook:** a short shared list every agent reads: what worked, what did not, what not to try,
   environment notes. Results add to it, the lead edits it, and you can add or retire entries
-  (Playbook tab). Lessons from the project's notes seed it.
+  (under Playbook on the run's Overview). Lessons from the project's notes seed it.
 - **Supervisor:** when failures pile up, MyPi runs the metric once on the best version. If that fails
   too, the environment is broken: the run pauses and asks you (answer **Resume** after fixing it).
   Otherwise the agents are struggling: the lead is woken with a diagnosis.
@@ -172,22 +178,34 @@ leaderboard) and in the report.
 
 ## Watching and steering
 
-`mypi ui` → Research shows each run as a workspace:
+Each run has a page: **Work → Runs**, then the run. Its top says where it runs and how it is set
+up. Its controls set the mode, the number of agents and the lead, and pause, resume or stop the
+run. A question the run asks shows there too, with its answers. Below are four tabs:
 
-- **Focus card:** where the run is and what it focuses on (from the lead), plus one live line per
-  agent ("Agent 2 · #14 · running tests").
-- **Tell the team…:** a direction every agent sees, now and in every later prompt (for example
-  "Focus on memory use, not speed"). You can retire a direction later.
-- **Talk to the lead:** opens the chat with the run's lead in the panel on the right: ask what is
-  happening, ask for a chart, change the plan (see [assistant](assistant.md)).
-- **Board:** the ideas as columns (up next, working, worked, did not work). Move an idea to queue it,
-  do it first, lower its priority, pause or drop it, or add your own.
+- **Overview:** where the run is and what it focuses on (from the lead), with one live line per
+  agent ("Agent 2 · #14 · running tests"). Then the chart, the "How sure" card, the latest
+  attempts, what the run learned, its playbook and a timeline.
+- **Attempts:** every attempt in one table, newest first. Each row has the agent that made it, its
+  result, the metric value MyPi measured beside the value the agent expected, the change, and its
+  hypothesis. Open a row for its diff. Pick a result to see only those. **Up next** lists the
+  ideas still to try: move one to queue it, do it first, lower its priority, pause or drop it, or
+  add your own. When the metric reports per-item results (see the spec), each item's baseline,
+  best and range follow, with the items that never changed folded away, plus the metric's notes.
 - **Agents:** live cards; open one to read its transcript, tell it something, or stop it.
-- **Experiments:** every attempt with its result, the metric value its agent expected and the value
-  MyPi measured. A kept attempt also shows its gain and the gain it needed.
-- **Report**, and controls for mode, number of agents, lead on/off, pause, resume and stop.
-- **Items:** when the metric reports per-item results (see the spec), each item's baseline, best and
-  range, with the items that never changed folded away, plus the metric's notes.
+- **Report:** the run's report, once it has one.
+
+An address from before 0.29 still opens: the Board, Plan, Experiments and Items tabs open
+Attempts, and Playbook opens the Overview at its playbook.
+
+### Talking to a run
+
+**Talk to this run** opens the Ask MyPi panel beside the run, with two ways to talk to it:
+
+- **Ask the lead:** the chat with the run's lead. Ask what is happening, ask for a chart, or
+  change the plan (see [assistant](assistant.md)). A run without a lead has only the other way.
+- **Tell the agents:** a direction every agent and the lead see, now and in every later prompt
+  (for example "Focus on memory use, not speed"). No model answers it. You can retire a direction
+  later.
 
 The same from a terminal: `mypi research steer NAME "note"` (add `--agent 2` for one agent),
 `mypi research agents NAME 4`, `mypi research mode NAME full`, `mypi research pause NAME`,
@@ -197,7 +215,7 @@ The same from a terminal: `mypi research steer NAME "note"` (add `--agent 2` for
 ### What the words mean
 
 A run is **running**, **needs you** (a question waits for you), **done** or **stopped**. A run that
-failed reads stopped too, with its error. Each experiment ends with one result:
+failed reads stopped too, with its error. Each attempt ends with one result:
 
 | Result       | What happened                                                                   |
 | ------------ | ------------------------------------------------------------------------------- |
@@ -206,7 +224,7 @@ failed reads stopped too, with its error. Each experiment ends with one result:
 | worse        | It measured worse than the best.                                                |
 | broke        | It crashed, ran out of time, changed files it may not, or failed the `# Check`. |
 
-An experiment that was cancelled or withdrawn reads stopped. A win held for your review needs you.
+An attempt that was cancelled or withdrawn reads stopped. A win held for your review needs you.
 The page, `mypi research status` and alerts use these words. `--json`, `results.tsv` and the report
 keep the stored ones, such as `discarded` and `crashed`.
 
@@ -220,7 +238,7 @@ Agents and the lead can ask you questions; each comes with a default.
 | Auto      | Agents keep working; an unanswered question is decided after 30 minutes         |
 | Full auto | Nobody waits for you; questions are settled at once and you get progress alerts |
 
-Answer in the browser (on **Today**, **Research → N waiting for you**, or on the run), in Pi (`/research inbox`) or in a terminal
+Answer in the browser (on **Today**, or at the top of the run's page), in Pi (`/research inbox`) or in a terminal
 (`mypi research inbox`, `mypi research answer 12 "yes"`). The first answer wins. When failures pile
 up, the supervisor decides whether to pause and ask you (see above).
 

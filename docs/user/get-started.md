@@ -8,7 +8,7 @@ do the rest when you want them. New to MyPi? [Welcome](welcome.md) explains what
 3. [Learn something](#3-learn-something)
 4. [Set up the cloud and invite a teammate](#4-set-up-the-cloud-and-invite-a-teammate)
 5. [Connect Claude Code or Codex](#5-connect-claude-code-or-codex)
-6. [Try a research run](#6-try-a-research-run)
+6. [Try a run](#6-try-a-run)
 
 The browser view (`mypi ui`) shows the same six steps on Today and ticks them off as you go, until
 your first run has finished.
@@ -54,8 +54,8 @@ mypi recall "deploy"
 - In a session, `/remember we deploy on Tuesdays` does the same.
 - MyPi also learns by itself: when a session goes quiet for two minutes, it saves conventions,
   decisions, lessons and useful commands. That is one model call per session.
-- Fix what it learned: `/memory` in a session, `mypi memory list` in a terminal, or **Memories** in
-  `mypi ui`. `mypi memory undo` takes back the last change. More: [memory](memory.md).
+- Fix what it learned: `/memory` in a session, `mypi memory list` in a terminal, or **Knowledge**
+  in `mypi ui`. `mypi memory undo` takes back the last change. More: [memory](memory.md).
 
 ## 4. Set up the cloud and invite a teammate
 
@@ -95,7 +95,7 @@ Claude Code and Codex then get your notes with each prompt and MyPi's tools, and
 their sessions. `mypi connect --dry-run` shows what would change first, and `--remove` takes it out.
 More: [Claude Code and Codex](other-agents.md).
 
-## 6. Try a research run
+## 6. Try a run
 
 MyPi can work on a goal while you do something else. Agents try changes in private copies of your
 repository and keep only the ones that improve a number you care about. In the project folder:
@@ -106,15 +106,16 @@ mypi research setup "make the tests faster"
 
 An agent looks at the repository, agrees on a goal and a number with you, and starts the run when
 you say yes. `mypi research status` shows how it goes. In the browser:
-**Research → + New research → Talk it through**.
+**Work → New run → Talk it through**.
 
 When the run ends you get the result on its own git branch, and a report that says whether the gain
-is real. More: [research](research.md).
+is real. More: [runs](research.md).
 
 ## More
 
-- **The browser view:** `mypi ui` opens Today, Memories, Research, Ask MyPi (`Ctrl K`) and these
-  guides. Today lists what needs you, what is running and what happened since you left. See
+- **The browser view:** `mypi ui` opens Today, Work, Knowledge, your projects, Ask MyPi (`Ctrl K`)
+  and these guides. Today lists what needs you, what is running and what happened since you left.
+  Work lists your runs and sessions. Each project has a page with its work, notes and settings. See
   [assistant](assistant.md).
 - **Alerts on your phone:** install the free [ntfy](https://ntfy.sh) app, then
   `mypi settings ntfy-topic your-topic` and `mypi notify test`. A short summary comes daily at 8:00.
@@ -136,7 +137,7 @@ is real. More: [research](research.md).
 | Learning                 | MyPi reading a finished session and saving notes from it                            |
 | Memory folder            | Where your notes live (`~/MyPi/Personal`)                                           |
 | Pi folder                | Pi's own folder for logins, models and packages (`~/.pi/agent`), shared with `pi`   |
-| Run                      | One research job on one repo, with its own result branch                            |
+| Run                      | One job of agents on one repo, with its own result branch                           |
 | Spec                     | The run's plan: goal, metric command, which files may change, budget                |
 | Metric                   | The command that prints the number MyPi tries to improve                            |
 | Agent                    | A model session that makes one change and submits it                                |

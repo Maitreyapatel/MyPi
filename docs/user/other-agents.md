@@ -7,7 +7,7 @@ agent; you pick another one where you want it.
 - **Your notes arrive with each prompt.** Each agent runs a small MyPi hook on every prompt. It adds the
   notes that matter for what you asked, the same way MyPi does in Pi.
 - **The agent can use MyPi's tools.** These cover searching notes and past sessions, saving and
-  correcting notes, and checking or steering research runs. They come from an MCP server that MyPi runs
+  correcting notes, and checking or steering runs. They come from an MCP server that MyPi runs
   for each agent.
 - **MyPi learns from those sessions.** When a Claude Code or Codex session goes quiet or ends, MyPi
   reads it and updates your notes, as it does for Pi sessions.
@@ -27,7 +27,7 @@ For each agent, `mypi connect`:
 1. adds MyPi's MCP server with the agent's own `mcp add` command;
 2. adds MyPi's hooks next to any hooks you already have. For Claude Code that is `~/.claude/settings.json`,
    for Codex `~/.codex/hooks.json`;
-3. lets the agent use MyPi's read and save tools without asking each time. Starting a research run
+3. lets the agent use MyPi's read and save tools without asking each time. Starting a run
    still asks in Codex;
 4. turns on learning from that agent's sessions (`learn-from-claude-code`, `learn-from-codex`);
 5. shows the sessions from the 30 days before, with how many learning calls they would take. It then
@@ -64,7 +64,7 @@ working.
 
 ## Sessions in Claude Code and Codex
 
-Their sessions show on **Sessions**, here and in your browser through [remote use](remote.md), with
+Their sessions show in **Work → Sessions**, here and in your browser through [remote use](remote.md), with
 a badge for the agent. Tabs show one agent's sessions.
 
 - **In a terminal:** watch it live, each step as the agent saves it. It shows thinking or idle from
@@ -82,7 +82,7 @@ a badge for the agent. Tabs show one agent's sessions.
 Sessions show once learning from that agent is on (`mypi connect` turns it on). Codex needs you to
 trust MyPi's hooks once, including the Stop hook added in 0.23.
 
-## Research with Claude Code or Codex
+## Runs with Claude Code or Codex
 
 ```sh
 mypi research start speed --with claude-code     # or: --with codex, or --model claude-code/opus
@@ -106,11 +106,11 @@ The run page and its shared result say which agent did the work.
 ## Ask MyPi and learning with Claude Code or Codex
 
 ```sh
-mypi settings chat-model claude-code/default      # Ask MyPi and the research setup chat
+mypi settings chat-model claude-code/default      # Ask MyPi and the chat that sets up a run
 mypi settings learning-model codex/default        # learning notes from your sessions
 ```
 
-Or pick them in **Settings → Agents**. A chat runs with MyPi's tools only, as research does.
+Or pick them in **Settings → Agents**. A chat runs with MyPi's tools only, as a run does.
 
 ## What runs where
 
@@ -121,9 +121,9 @@ Or pick them in **Settings → Agents**. A chat runs with MyPi's tools only, as 
 | Type into a terminal session from a browser | ✓   | continue a copy    | continue a copy    |
 | Start a session from a browser, approvals   | ✓   | ✓                  | ✓                  |
 | "Send now" while it works                   | ✓   | —                  | ✓                  |
-| Research, Ask MyPi, learning                | ✓   | ✓                  | ✓                  |
+| Runs, Ask MyPi, learning                    | ✓   | ✓                  | ✓                  |
 
-Running sessions, research and chats needs Claude Code 2.1.327 or Codex 0.163.0, or newer.
+Running sessions, runs and chats needs Claude Code 2.1.327 or Codex 0.163.0, or newer.
 `mypi status` says when to update or sign in.
 
 ## What the agent sees
@@ -133,10 +133,10 @@ the code or with you, the agent is told to trust the current state. Agents cite 
 `[m:42]`. While learning from the agent is on, MyPi reads those citations from its transcript, so
 useful notes rank higher next time.
 
-Notes the agent saves show **via Claude Code** or **via Codex** in **Memories**. Each tool reply says
+Notes the agent saves show **via Claude Code** or **via Codex** in **Knowledge**. Each tool reply says
 how to undo the change. `memory_undo` only undoes changes from the same session.
 
-The MCP server can read and save notes and read, start, steer and answer research runs. It cannot
+The MCP server can read and save notes and read, start, steer and answer runs. It cannot
 change settings, purge notes, manage your team or open the browser UI.
 
 ## Disconnect
