@@ -15,6 +15,7 @@ import type {
   TaskView,
 } from '@mypi/shared';
 import type { Spec } from './spec.js';
+import { recordTried } from './tried.js';
 
 type Row = Record<string, unknown>;
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -406,6 +407,12 @@ export class TaskStore {
         `UPDATE tasks SET experiments = (SELECT count(*) FROM experiments WHERE task = ? AND status NOT IN ('running','cancelled','withdrawn')) WHERE id = ?`,
       )
       .run(task, task);
+    // A measured attempt joins its project's record of what was tried, which outlives the run.
+    const record = this.get(task);
+    const done = this.db
+      .prepare('SELECT * FROM experiments WHERE task = ? AND n = ?')
+      .get(task, n) as Row | undefined;
+    if (record?.project && done) recordTried(this.db, record, toExperiment(done));
   }
   /** Experiments left "running" by a crash become cancelled (they never count). */
   cancelRunning(task: string, note = 'interrupted') {
@@ -415,6 +422,7 @@ export class TaskStore {
       )
       .run(note, task);
   }
+  /** Delete a run's records. Its project's record of what was tried stays (ADR 0009). */
   remove(id: string) {
     for (const table of [
       'experiments',
