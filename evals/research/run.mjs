@@ -14,7 +14,7 @@
 // result is scored on hidden cases the agents never saw. Its results also say how many attempts
 // named the metric value they expected before MyPi measured (0.27). repeat (0.30) runs one task
 // twice in one project: the second run must start from what the first tried, and must not measure
-// its planted dead end again.
+// its planted dead end again. Its results say whether run 2's spec idea started paused (0.30).
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -376,6 +376,12 @@ function repeatResult({ first, second, before, after, prompts, started }) {
   // Measured again: a second-run attempt in the record, not kept, grouped with the dead end or at
   // the planted idea.
   const given2 = assigned(second);
+  // Run 2's spec idea (0.30): when run 1 measured it as a dead end, it starts paused, with why,
+  // and no attempt is assigned it unless someone queues it again. Printed, not checked.
+  const idea2 = (second?.ideas ?? []).find((i) => i.createdBy === 'spec');
+  const specIdea = idea2
+    ? `run 2's spec idea started ${/^A dead end in run /.test(idea2.summary ?? '') ? 'paused' : 'queued'}, is ${idea2.status} now${idea2.summary ? ` (${idea2.summary})` : ''}, and was assigned to ${given2.size} attempt${given2.size === 1 ? '' : 's'}`
+    : 'run 2 has no idea from its spec';
   const grouped = new Set(
     (after.findings ?? [])
       .filter((f) => f.rows.some((r) => plantedKeys.has(key(r))))
@@ -421,6 +427,7 @@ function repeatResult({ first, second, before, after, prompts, started }) {
     prompt: prompt
       ? { experiment: prompt.n, file: prompt.file, named, whatWasTried: block }
       : `no experiment prompt found for run 2 (${prompts.length} transcripts read)`,
+    specIdea,
     retried: retried
       ? retried.map((r) => `#${r.n} ${r.result}, ${r.measured}: ${text(r).trim()}`)
       : after.error,
