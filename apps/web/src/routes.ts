@@ -271,6 +271,29 @@ export const PAGES: readonly PageEntry[] = [
   { name: 'project', page: 'project-page', hash: '#/p/:project' },
   { name: 'project-work', page: 'project-page', hash: '#/p/:project/work' },
   { name: 'project-knowledge', page: 'project-page', hash: '#/p/:project/knowledge' },
+  // Its filters (0.30): each kind, and whose it is.
+  { name: 'project-knowledge-how', page: 'project-page', hash: '#/p/:project/knowledge?show=how' },
+  {
+    name: 'project-knowledge-tried',
+    page: 'project-page',
+    hash: '#/p/:project/knowledge?show=tried',
+  },
+  {
+    name: 'project-knowledge-commands',
+    page: 'project-page',
+    hash: '#/p/:project/knowledge?show=commands',
+  },
+  {
+    name: 'project-knowledge-review',
+    page: 'project-page',
+    hash: '#/p/:project/knowledge?show=review',
+  },
+  { name: 'project-knowledge-you', page: 'project-page', hash: '#/p/:project/knowledge?from=you' },
+  {
+    name: 'project-knowledge-team',
+    page: 'project-page',
+    hash: '#/p/:project/knowledge?show=tried&from=team',
+  },
   { name: 'project-settings', page: 'project-page', hash: '#/p/:project/settings' },
   { name: 'work', page: 'work', hash: '#/work' },
   { name: 'work-runs', page: 'work', hash: '#/work?kind=runs' },

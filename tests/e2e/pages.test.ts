@@ -84,6 +84,13 @@ const GONE = 'The old settings lived in conf/settings.yaml';
 const QUESTION = 'Try 250 iterations next?';
 const ASKED = 'What do I know about this project?';
 const ANSWERED = 'Two notes: how to run its tests, and what the metric script reads.';
+/**
+ * A teammate's command in the first project (0.30): a note with its author, so Knowledge's
+ * filters have one of each kind and one from someone else.
+ */
+const ANN_NOTE = 'pnpm bench runs the speed checks';
+/** What a run of the teammate's tried in the first project, synced here: a dead end. */
+const ANN_TRIED = 'Logging slows the loop';
 /** A second project, so Work and the list of projects have two: a note makes it one. */
 const SITE_NOTE = 'The site is built with make html';
 /** Its run, stopped days ago: of another kind than the first project's, and in another state. */
@@ -173,6 +180,7 @@ async function seed(): Promise<PageIds> {
     Promise.all([
       ...NOTES.map((text, i) => mypi(env, i < 2 ? repo : dir.path, 'remember', text)),
       mypi(env, repo, 'remember', GONE),
+      mypi(env, repo, 'remember', ANN_NOTE),
       mypi(env, site, 'remember', SITE_NOTE),
     ]),
     (async () => {
@@ -275,6 +283,16 @@ async function seed(): Promise<PageIds> {
       `UPDATE items SET injected = 12, use_count = 4, cited = 3, applied = 1, helpful = 2,
          last_used = ? WHERE text = ?`,
     ).run(days(3), NOTES[0]!);
+    // A teammate, Ann: her note came by sync, and so did a dead end one of her runs measured two
+    // days ago (0.30). Nothing here is in a team: only the rows say who wrote them.
+    db.prepare(`INSERT INTO team_users(id, name) VALUES ('u_ann', 'Ann')`).run();
+    db.prepare(`UPDATE items SET author = 'u_ann' WHERE text = ?`).run(ANN_NOTE);
+    db.prepare(
+      `INSERT INTO tried(project, task, n, run_name, metric, direction, cause, change, expected,
+         measured, base, result, gain, agent, model, at, origin)
+       VALUES (?, 'run-ann-1', 3, 'faster start', 'score', 'minimize', ?, 'Turn logging off',
+         950, 1003, 1000, 'discarded', -3, 'claude-code', 'claude-code/opus', ?, 'u_ann:run-ann-1')`,
+    ).run(note.project, ANN_TRIED, days(2));
   } finally {
     db.close();
   }
@@ -312,6 +330,27 @@ const kindIs = (kind: string) =>
 function shows(name: string): string | undefined {
   const tab = (label: string) =>
     `document.querySelector("main nav.tabs a[aria-current='page']")?.innerText === ${JSON.stringify(label)}`;
+  /**
+   * A project's Knowledge tab with its filters set so (0.30): the kind and whose, as its menus say,
+   * and the notes it lists, each of these types.
+   */
+  const knowledge = (show: string, from: string, types: string[]) =>
+    both(
+      h1('toy'),
+      tab('Knowledge'),
+      `document.querySelector("main .knowledge-filters select[aria-label='Kind']")?.value === ${JSON.stringify(show)}`,
+      `document.querySelector("main .knowledge-filters select[aria-label='From']")?.value === ${JSON.stringify(from)}`,
+      has('main article.note'),
+      `[...document.querySelectorAll('main article.note .note-meta > .badge:first-child')].every((b) => ${JSON.stringify(types)}.includes(b.innerText))`,
+    );
+  /** What was tried, as its tab lists it: the causes of its findings, in their order. */
+  const tried = (from: string, causes: string[]) =>
+    both(
+      h1('toy'),
+      tab('Knowledge'),
+      `document.querySelector("main .knowledge-filters select[aria-label='From']")?.value === ${JSON.stringify(from)}`,
+      `[...document.querySelectorAll('main .tried-list .finding-cause strong')].map((s) => s.innerText).join('|') === ${JSON.stringify(causes.join('|'))}`,
+    );
   const run = (part: string) => both(h1('speed'), part);
   const guide = (doc: string) => has(`.help-nav a[aria-current='page'][href='#/help/${doc}']`);
   const all: Record<string, string> = {
@@ -340,6 +379,8 @@ function shows(name: string): string | undefined {
       `!document.querySelector('main .project-overview ul.running .running-main .small').innerText.includes('toy')`,
       `document.querySelectorAll('main .project-overview ul.work-rows a.work-row').length === 1`,
       answered ? 'true' : says(QUESTION),
+      // What was tried (0.30): the newest dead end and the newest change that was kept.
+      `[...document.querySelectorAll('main .project-overview ul.tried-latest > li')].map((li) => li.querySelector('.badge').innerText).join() === 'dead end,kept'`,
     ),
     'project-work': both(
       h1('toy'),
@@ -347,12 +388,36 @@ function shows(name: string): string | undefined {
       `document.querySelectorAll('main ul.work-rows.in-project a.work-row').length === 2`,
       says('Being set up'),
     ),
-    // The run's notes say they were measured (0.30).
+    // The run's notes say they were measured (0.30), and Ann's says it is hers.
     'project-knowledge': both(
       h1('toy'),
       tab('Knowledge'),
       has('main article.note'),
       `[...document.querySelectorAll('main article.note .note-meta .badge')].some((b) => b.innerText === 'measured')`,
+      `[...document.querySelectorAll('main article.note .note-meta .badge')].some((b) => b.innerText === 'from Ann')`,
+    ),
+    // Its filters (0.30): how the project works, commands, notes that need a look, and yours.
+    'project-knowledge-how': knowledge('how', '', ['preference', 'convention', 'decision']),
+    'project-knowledge-commands': both(knowledge('commands', '', ['command']), says(ANN_NOTE)),
+    'project-knowledge-review': both(knowledge('review', '', ['convention']), says(GONE)),
+    'project-knowledge-you': both(
+      knowledge('', 'you', ['convention', 'lesson']),
+      `!${says(ANN_NOTE)}`,
+    ),
+    // What the runs tried: dead ends first (the run's own, then Ann's of two days ago), then the
+    // change that was kept, each with its numbers, its run and who ran it.
+    'project-knowledge-tried': both(
+      tried('', ['Set iterations to 900', ANN_TRIED, 'Too many iterations']),
+      `document.querySelectorAll('main .tried-list .finding.dead-end').length === 2`,
+      has('main .tried-list .finding.kept'),
+      says('score: expected 480, measured 500, baseline 1000'),
+      says('by Ann'),
+      `[...document.querySelectorAll("main .tried-list a[href^='#/research/']")].length === 2`,
+    ),
+    'project-knowledge-team': both(
+      tried('team', [ANN_TRIED]),
+      says('faster start #3 · by Ann · Claude Code'),
+      `!${has("main .tried-list a[href^='#/research/']")}`,
     ),
     'project-settings': both(
       h1('toy'),
@@ -368,8 +433,11 @@ function shows(name: string): string | undefined {
     knowledge: both(
       h1('Knowledge'),
       has("main .knowledge input[type='search']"),
-      has('main .knowledge-you'),
-      has('main ul.learned > li'),
+      says('I like concise answers'),
+      // This week's notes and findings: Ann's dead end of two days ago is among them.
+      `[...document.querySelectorAll('main ul.learned .badge')].some((b) => b.innerText === 'dead end')`,
+      `[...document.querySelectorAll('main ul.learned .badge')].some((b) => b.innerText === 'kept')`,
+      says(ANN_TRIED),
       `[...document.querySelectorAll('main .knowledge-project-rows .grow')].map((s) => s.innerText).sort().join() === 'site,toy'`,
     ),
     'memories-you': both(h1('About you'), has('main article.note')),
@@ -1069,6 +1137,67 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     ]);
     if (SHOTS) await writeFile(join(SHOTS, 'project-site-1280.png'), await chrome.screenshot());
   }, 90_000);
+
+  it("a project's Knowledge tab: each filter narrows it and is in the address, and Clear filters empties it", async () => {
+    await chrome.resize(SIZES[0]!);
+    const at = `#/p/${encodeURIComponent(ids.project)}/knowledge`;
+    await open(at);
+    await shown('project-knowledge');
+    const set = (filter: string, value: string) =>
+      chrome.evaluate(`(() => {
+        const select = document.querySelector("main .knowledge-filters select[aria-label='${filter}']");
+        select.value = ${JSON.stringify(value)};
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+    const kinds = () => texts('main .knowledge-filters select[aria-label="Kind"] option');
+    expect(await kinds()).toEqual([
+      'All notes',
+      'How we work',
+      'What was tried',
+      'Commands',
+      'Needs a look',
+    ]);
+    await set('Kind', 'tried');
+    await chrome.waitFor(`location.hash === ${JSON.stringify(`${at}?show=tried`)}`);
+    await shown('project-knowledge-tried');
+    await set('From', 'team');
+    await chrome.waitFor(`location.hash === ${JSON.stringify(`${at}?show=tried&from=team`)}`);
+    await shown('project-knowledge-team');
+    // Ann wrote no note that needs a look: the page says so, and offers the way back.
+    await set('Kind', 'review');
+    await chrome.waitFor(
+      `location.hash === ${JSON.stringify(`${at}?show=review&from=team`)} && ${says('No notes here match these filters.')}`,
+    );
+    await chrome.evaluate(
+      `[...document.querySelectorAll('main .project-knowledge button.link')].find((b) => b.innerText === 'Clear filters').click()`,
+    );
+    await chrome.waitFor(`location.hash === ${JSON.stringify(at)}`);
+    await shown('project-knowledge');
+    // The Overview leads to what was tried, and Learned this week to where each thing lives.
+    await open(`#/p/${encodeURIComponent(ids.project)}`);
+    await shown('project');
+    expect(
+      await chrome.evaluate<string | null>(
+        `document.querySelector('main #project-tried ~ p a')?.getAttribute('href') ?? null`,
+      ),
+    ).toBe(`${at}?show=tried`);
+    await open('#/knowledge');
+    await shown('knowledge');
+    const learned = await chrome.evaluate<string[]>(
+      `[...document.querySelectorAll('main ul.learned a')].map((a) => a.getAttribute('href'))`,
+    );
+    expect(learned).toContain(`${at}?show=tried`);
+    expect(learned).toContain(`#/memories/note/${ids.note}`);
+    if (SHOTS) {
+      // On a wider window the projects take a column of their own.
+      await chrome.resize({ width: 1680, height: 900, mobile: false });
+      await chrome.setScheme('light');
+      await open('#/knowledge');
+      await shown('knowledge');
+      await writeFile(join(SHOTS, 'knowledge-light-1680.png'), await chrome.screenshot());
+      await chrome.resize(SIZES[0]!);
+    }
+  }, 60_000);
 
   it('an address from before 0.29 opens where its page moved, and the address bar says so', async () => {
     await chrome.resize(SIZES[0]!);
