@@ -134,6 +134,82 @@ describe('a memory made by MyPi 0.26.0 (the release before 0.27)', () => {
   });
 });
 
+describe('a memory made by MyPi 0.29.0 (the release before 0.30)', () => {
+  it('opens with every note and its run; the record of what was tried exists, and notes count their uses', () => {
+    const copy = join(dir.path, 'mypi-0.29.0.sqlite');
+    copyFileSync(
+      fileURLToPath(new URL('../fixtures/vault/mypi-0.29.0.sqlite', import.meta.url)),
+      copy,
+    );
+    // The fixture is as 0.29.0 left it; recalls are logged here as 0.29.0 logs them.
+    const before = raw(copy);
+    expect(one(before, 'PRAGMA user_version')).toBe(19);
+    expect(meta(before, 'schema_by')).toEqual({ release: 'MyPi 0.29.0', schema: 19 });
+    const [a, b, c] = (
+      before.prepare('SELECT id FROM items ORDER BY id').all() as { id: number }[]
+    ).map((r) => `m:${r.id}`);
+    const recall = before.prepare(
+      'INSERT INTO recalls(session, at, refs, tokens, cited, applied) VALUES (?, ?, ?, 10, ?, ?)',
+    );
+    const list = (...refs: (string | undefined)[]) => JSON.stringify(refs);
+    recall.run('pi:s1', 1, list(a, b, c), list(a), list(b));
+    recall.run('pi:s2', 2, list(a, b), list(a, b), list());
+    recall.run('pi:s3', 3, list(a), list(), list(a));
+    before.close();
+    const db = openDb(copy, { backups, release: 'MyPi test' });
+    expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
+    expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
+    expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
+    expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
+    // Migration 20: the table is there and empty (a one-time job of the service fills it).
+    const columns = (table: string) =>
+      (db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all() as { name: string }[])
+        .map((r) => r.name)
+        .sort();
+    expect(columns('tried')).toEqual(
+      [
+        'id',
+        'project',
+        'task',
+        'n',
+        'run_name',
+        'metric',
+        'direction',
+        'cause',
+        'change',
+        'expected',
+        'measured',
+        'base',
+        'noise',
+        'runs',
+        'result',
+        'gain',
+        'agent',
+        'model',
+        'at',
+        'origin',
+      ].sort(),
+    );
+    expect(one(db, 'SELECT COUNT(*) FROM tried')).toBe(0);
+    expect(
+      one(db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'tried_project'"),
+    ).toBe(1);
+    // Each note's citations and acted-on uses, counted from the recalls logged before.
+    expect(db.prepare('SELECT cited, applied FROM items ORDER BY id').all()).toEqual([
+      { cited: 2, applied: 1 },
+      { cited: 1, applied: 1 },
+      { cited: 0, applied: 0 },
+    ]);
+    expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    // An additive step: 0.29.0 (schema 19) can still use this memory. It was copied first.
+    expect(meta(db, 'compat')).toBe(SCHEMA_COMPAT);
+    expect(SCHEMA_COMPAT).toBe(14);
+    db.close();
+    expect(readdirSync(backups)).toEqual([expect.stringMatching(/^mypi-before-v19-.*\.sqlite$/)]);
+  });
+});
+
 describe('a memory made by MyPi 0.15.1', () => {
   it('opens with every note, a clean check, and records compat and who wrote it', () => {
     const db = openDb(vault, { backups, release: 'MyPi test' });

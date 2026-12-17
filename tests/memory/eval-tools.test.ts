@@ -195,7 +195,7 @@ test('the audit counts notes, recalls and searches per agent, from the command l
       { ...use('unknown', { recalls: 1, shown: 2 }), unread: 1 },
     ],
   };
-  expect(audit(vault)).toMatchObject({ meta: { schema: 19 }, ...counts });
+  expect(audit(vault)).toMatchObject({ meta: { schema: memoryLib.SCHEMA_VERSION }, ...counts });
   const { stdout } = await promisify(execFile)(process.execPath, [
     join(ROOT, 'evals', 'memory', 'audit.mjs'),
     '--vault',

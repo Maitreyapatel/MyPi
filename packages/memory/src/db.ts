@@ -289,6 +289,28 @@ const ATTEMPT_RECORD = [
   `ALTER TABLE experiments ADD COLUMN expected REAL`,
   `ALTER TABLE experiments ADD COLUMN decision TEXT`,
 ];
+/**
+ * 0.30: the record of what was tried in a project (ADR 0009): one row per measured attempt, kept
+ * after its run is removed. `origin` is '' for this computer, else the run record it came from.
+ * Notes count their citations and acted-on uses apart, filled from the recalls logged so far.
+ */
+const TRIED = [
+  `CREATE TABLE tried(id INTEGER PRIMARY KEY, project TEXT NOT NULL, task TEXT NOT NULL,
+     n INTEGER NOT NULL, run_name TEXT, metric TEXT, direction TEXT, cause TEXT,
+     change TEXT NOT NULL, expected REAL, measured REAL, base REAL, noise REAL, runs INTEGER,
+     result TEXT NOT NULL, gain REAL,
+     agent TEXT, model TEXT, at INTEGER NOT NULL, origin TEXT NOT NULL DEFAULT '',
+     UNIQUE(origin, task, n))`,
+  `CREATE INDEX tried_project ON tried(project, at)`,
+  `ALTER TABLE items ADD COLUMN cited INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE items ADD COLUMN applied INTEGER NOT NULL DEFAULT 0`,
+  ...(['cited', 'applied'] as const).map(
+    (column) => `UPDATE items SET ${column} = used.n FROM (
+       SELECT CAST(substr(j.value, 3) AS INTEGER) AS id, count(DISTINCT r.id) AS n
+       FROM recalls r, json_each(r.${column}) j WHERE j.value LIKE 'm:%' GROUP BY 1
+     ) AS used WHERE items.id = used.id`,
+  ),
+];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -309,6 +331,7 @@ const MIGRATIONS: string[][] = [
   ANY_AGENT,
   RECALL_USE,
   ATTEMPT_RECORD,
+  TRIED,
 ];
 
 /** The schema this code reads and writes: one step per entry of MIGRATIONS. */
