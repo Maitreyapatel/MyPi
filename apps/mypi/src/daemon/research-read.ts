@@ -17,6 +17,7 @@ import {
   type TaskRecord,
   type TaskStore,
   triedRows,
+  whoRan,
 } from '@mypi/research';
 import { getMeta, projectLabelMap, resolveProject } from '@mypi/memory';
 import {
@@ -145,14 +146,16 @@ export function readRoutes(deps: {
     };
   });
   // 0.30: a project's record of what was tried, as findings (ADR 0009), for the pages. A run
-  // names its project; an id from before a merge reads the project it moved into.
+  // names its project; an id from before a merge reads the project it moved into. A row from
+  // another computer says who ran it.
   routes.set('/research/tried', (b): { project: string | null; findings: TriedFinding[] } => {
     const named = optStr(b, 'task');
     if (!named && !optStr(b, 'project'))
       throw new UserError('Name a project or a run.', undefined, 'BAD_REQUEST');
     const project = named ? require(named).project : str(b, 'project', 300);
     if (!project) return { project: null, findings: [] };
-    return { project: resolveProject(db, project), findings: groupTried(triedRows(db, project)) };
+    const findings = whoRan(db, groupTried(triedRows(db, project)));
+    return { project: resolveProject(db, project), findings };
   });
   routes.set('/research/transcript', async (b) => {
     const agent = board.agent(str(b, 'agent', 100));

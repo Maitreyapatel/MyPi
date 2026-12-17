@@ -313,6 +313,11 @@ export interface TriedRow {
   model: string | null;
   at: number;
   origin: string;
+  /**
+   * Who ran an attempt from another computer (0.30, from `research/tried`): you on another of your
+   * computers, or a teammate, by name where this computer knows it. Absent for this computer's.
+   */
+  by?: { mine: boolean; name: string | null };
 }
 /**
  * A finding: the attempts of a project with the same cause, or the same change when they name no

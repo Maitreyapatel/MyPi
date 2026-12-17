@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { getMeta, openDb } from '@mypi/memory';
+import { getMeta, openDb, setMeta } from '@mypi/memory';
 import {
   backfillTried,
   Board,
@@ -22,6 +22,7 @@ import {
   triedSection,
   runTried,
   unsavedLessons,
+  whoRan,
   type RunContext,
 } from '@mypi/research';
 import type { ExperimentView, TriedRow } from '@mypi/shared';
@@ -487,6 +488,40 @@ test("a run's own record, and its notes saved once when it ends again", async ()
     expect(unsavedLessons(db, 'another-run', notes)).toEqual(notes);
   } finally {
     db.close();
+    await dir.cleanup();
+  }
+});
+
+test('the pages say who ran an attempt from another computer: you, or a teammate by name', async () => {
+  const { dir, db } = await store();
+  try {
+    setMeta(db, 'team.me', 'u_me');
+    db.exec(`INSERT INTO team_users(id, name) VALUES ('u_me', 'Me'), ('u_ann', 'Ann'),
+      ('u_ann:x', 'Ann X')`);
+    // Ann X's record is here. The one from your laptop was deleted since, and its rows stayed.
+    db.exec(`INSERT INTO team_records(kind, uid, team, author, updated_by, version, data, seq,
+      created, updated) VALUES ('run', 'u_ann:x:run-9', 't1', 'u_ann:x', 'u_ann:x', 1, '{}', 1, 0, 0)`);
+    const findings = groupTried([
+      row({ change: 'Cache the build', origin: '' }),
+      row({ change: 'Turn logging off', origin: 'u_me:run-2' }),
+      row({ change: 'Inline the parser', origin: 'u_ann:run-1' }),
+      row({ change: 'Sort the input', origin: 'u_ann:x:run-9' }),
+      row({ change: 'Pin the versions', origin: 'u_zed:run-3' }),
+    ]);
+    const who = (all: typeof findings) =>
+      Object.fromEntries(all.flatMap((f) => f.rows.map((r) => [r.change, r.by])));
+    expect(who(whoRan(db, findings))).toEqual({
+      'Cache the build': undefined,
+      'Turn logging off': { mine: true, name: 'Me' },
+      'Inline the parser': { mine: false, name: 'Ann' },
+      'Sort the input': { mine: false, name: 'Ann X' },
+      'Pin the versions': { mine: false, name: null },
+    });
+    // Signed out, nothing from elsewhere is yours.
+    db.exec(`DELETE FROM meta WHERE key = 'team.me'`);
+    expect(who(whoRan(db, findings))['Turn logging off']).toEqual({ mine: false, name: 'Me' });
+    db.close();
+  } finally {
     await dir.cleanup();
   }
 });
