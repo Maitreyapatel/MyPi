@@ -77,6 +77,9 @@
     tabs `overview`, `attempts`, `agents` and `report`. A new setup chat is titled "New run".
 - Protocol (additive): `SessionView.scope`, the id of the session's project with merges followed;
   no new API number. Older readers ignore it, and a list without `project` is as before.
+- Protocol (additive): feature `run-kind`; run records may carry `kind` (`optimize`, `build` or
+  `explore`), sent only to servers that offer it, and live cards always do. No new API number,
+  and `cloud/status` projects add `scope`, their id on this computer.
 
 ## 0.28.0
 
