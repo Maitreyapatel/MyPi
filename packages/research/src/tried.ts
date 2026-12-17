@@ -4,6 +4,7 @@ import {
   isOtherAgent,
   setMeta,
   transaction,
+  triedComparedWith,
   truncate,
   type ExperimentView,
   type TriedFinding,
@@ -297,12 +298,7 @@ export const RECORD_LESSONS = { max: 8, length: 240 } as const;
  * What an attempt was compared with: the version it was built on, from its gain (the keep rule's
  * gain is the measured value's distance from it), else the run's baseline.
  */
-const comparedWith = (r: TriedRow) =>
-  r.gain !== null && r.measured !== null && r.direction
-    ? r.direction === 'minimize'
-      ? r.measured + r.gain
-      : r.measured - r.gain
-    : r.base;
+const comparedWith = triedComparedWith;
 /** One note: what was changed and why, then its numbers, which are never cut. */
 function lessonLine(head: string, r: TriedRow, numbers: string) {
   const what = r.cause ? `${r.cause}: ${r.change}` : r.change;

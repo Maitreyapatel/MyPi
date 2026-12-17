@@ -410,7 +410,9 @@ function shows(name: string): string | undefined {
       tried('', ['Set iterations to 900', ANN_TRIED, 'Too many iterations']),
       `document.querySelectorAll('main .tried-list .finding.dead-end').length === 2`,
       has('main .tried-list .finding.kept'),
-      says('score: expected 480, measured 500, baseline 1000'),
+      says('score: expected 480, measured 500, against 1000'),
+      // A dead end reads against the version it was built on, as its result word does.
+      says('score: measured 900, against 500'),
       says('by Ann'),
       `[...document.querySelectorAll("main .tried-list a[href^='#/research/']")].length === 2`,
     ),
