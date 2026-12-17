@@ -4,8 +4,15 @@ import type { MetricRun } from './metric.js';
 import { itemNoise } from './per-item.js';
 import { pooledNoise } from './rigor.js';
 
-/** Why a metric run happened. */
-export type MeasureKind = 'calibration' | 'best' | 'canary' | 'experiment' | 'recheck' | 'confirm';
+/** Why a metric run happened. `watch` (0.31): a watch measured it; `task` is the watch's id. */
+export type MeasureKind =
+  | 'calibration'
+  | 'best'
+  | 'canary'
+  | 'experiment'
+  | 'recheck'
+  | 'confirm'
+  | 'watch';
 /** Which version was measured: a commit, or an experiment's uncommitted change. */
 export interface MeasureWhere {
   commit?: string | null;
