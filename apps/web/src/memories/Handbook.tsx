@@ -121,6 +121,8 @@ function HandbookCard({ book, onChange }: { book: Handbook; onChange: () => void
   );
 }
 /** Find the teammates whose notes and runs mention a topic. */
+/** "1 note", "3 runs"; nothing for none. */
+const count = (n: number, word: string) => (n ? `${n} ${word}${n === 1 ? '' : 's'}` : '');
 function WhoKnows() {
   const [who, setWho] = useState('');
   const [experts, setExperts] = useState<Expert[] | null>(null);
@@ -152,7 +154,8 @@ function WhoKnows() {
           {experts.length ? (
             experts.map((x) => (
               <li key={x.name}>
-                <strong>{x.name}</strong>: {x.notes} notes{x.runs ? `, ${x.runs} runs` : ''} —{' '}
+                <strong>{x.name}</strong>:{' '}
+                {[count(x.notes, 'note'), count(x.runs, 'run')].filter(Boolean).join(', ')} —{' '}
                 {x.examples[0]}
               </li>
             ))

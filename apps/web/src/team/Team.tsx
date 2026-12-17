@@ -130,7 +130,8 @@ function SharedProject({ p }: { p: Project }) {
           {p.name}
         </a>
         <span className="small muted">
-          {p.remote} · you are {p.role === 'owner' ? 'an owner' : 'a member'} · {p.notes} notes
+          {p.remote} · you are {p.role === 'owner' ? 'an owner' : 'a member'} · {p.notes}{' '}
+          {p.notes === 1 ? 'note' : 'notes'}
         </span>
       </div>
       <p className="small">
@@ -245,7 +246,9 @@ export function TeamPage() {
         </ul>
       ) : (
         <p className="muted">
-          No shared projects yet. In a repository, run <code>mypi team share</code>.
+          You are not in a team yet. Start one with <code>mypi team create NAME</code>, then run{' '}
+          <code>mypi team share</code> in a repository. To join a team, run{' '}
+          <code>mypi team join LINK</code> with the invite link a teammate sends.
         </p>
       )}
       {!!view.private?.length && (

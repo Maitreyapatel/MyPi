@@ -1,0 +1,297 @@
+// The pages a person in a team sees (0.29), in a real browser against a real background service
+// signed in to the stand-in server: the small Team page, Work's Team list with a teammate's run at
+// work and a shared result, Knowledge's team handbook with "Who knows about…", and a shared
+// project's link to its cloud page. tests/e2e/pages.test.ts has the same pages for no team.
+// MYPI_UI_SHOTS=DIR also saves each page as DIR/team-<page>-<scheme>-<width>.png.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { api, standInBackend } from '../helpers/backend.js';
+import { chromePath, openChrome, type Chrome } from '../helpers/chrome.js';
+import { mypi, ROOT, testEnv, type Env } from '../helpers/cli.js';
+import { git, gitRepo, tempDir } from '../helpers/tmp.js';
+import { uiLink } from '../helpers/web.js';
+
+const ready = !!chromePath() && existsSync(join(ROOT, 'apps', 'web', 'dist', 'index.html'));
+const SHOTS = process.env.MYPI_UI_SHOTS ? resolve(process.env.MYPI_UI_SHOTS) : null;
+const SIZES = [
+  { width: 1280, height: 800, mobile: false },
+  { width: 390, height: 844, mobile: true },
+];
+/** Bob's run at work (it takes suggestions), and the result he shared. */
+const LIVE = 'faster deploys';
+const RESULT = 'flaky tests';
+/** A note of Alice's in the shared project, and one she adds to the handbook from the page. */
+const NOTE = 'Deploys go out with make deploy';
+const HANDBOOK = 'Every pull request needs one review';
+
+let dir: Awaited<ReturnType<typeof tempDir>>;
+let server: Awaited<ReturnType<typeof standInBackend>>;
+let env: Env;
+let repo: string;
+let chrome: Chrome;
+let link: Awaited<ReturnType<typeof uiLink>>;
+/** The shared project: its id on the server, and on this computer. */
+let remote: string;
+let scope: string;
+/** Bob's account, and the uid of the result he shared. */
+let bob: { id: string; token: string };
+let result: string;
+
+const until = async (check: () => boolean | Promise<boolean>, ms = 20_000) => {
+  for (const end = Date.now() + ms; !(await check()); ) {
+    if (Date.now() > end) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
+const has = (selector: string) => `!!document.querySelector(${JSON.stringify(selector)})`;
+const h1 = (text: string) =>
+  `[...document.querySelectorAll('main h1')].some((h) => h.innerText.includes(${JSON.stringify(text)}))`;
+const says = (text: string) =>
+  `!!document.querySelector('main')?.innerText.includes(${JSON.stringify(text)})`;
+const both = (...all: string[]) => all.map((one) => `(${one})`).join(' && ');
+const texts = (selector: string) =>
+  chrome.evaluate<string[]>(
+    `[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.innerText.trim())`,
+  );
+const attrs = (selector: string, name: string) =>
+  chrome.evaluate<string[]>(
+    `[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.getAttribute(${JSON.stringify(name)}))`,
+  );
+/** Set a field's value as typing would. */
+const type = (selector: string, value: string) =>
+  chrome.evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(selector)});
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(value)});
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+const press = (label: string, within = 'main') =>
+  chrome.evaluate(
+    `[...document.querySelectorAll(${JSON.stringify(`${within} button`)})].find((b) => b.innerText.trim() === ${JSON.stringify(label)}).click()`,
+  );
+/** Open an address afresh: a full load, as a first visit (the Ask panel open on a wide window). */
+async function open(hash: string, ready: string) {
+  await chrome.evaluate(
+    '(() => { try { localStorage.clear(); sessionStorage.clear(); } catch {} })()',
+  );
+  await chrome.goto('about:blank');
+  await chrome.goto(`${link.base}/${hash}`);
+  await chrome.waitFor(ready);
+  await chrome.waitFor(`document.fonts.status === 'loaded'`);
+}
+/**
+ * The open page at each width, light and dark: it must not scroll sideways, and with
+ * MYPI_UI_SHOTS each look is saved. Returns what is wrong.
+ */
+async function look(name: string, hash: string, ready: string) {
+  const problems: string[] = [];
+  for (const size of SIZES) {
+    await chrome.resize(size);
+    await open(hash, ready);
+    for (const scheme of ['light', 'dark'] as const) {
+      await chrome.setScheme(scheme);
+      await new Promise((r) => setTimeout(r, 150));
+      const wide = await chrome.evaluate<boolean>(
+        'document.documentElement.scrollWidth > document.documentElement.clientWidth',
+      );
+      if (wide) problems.push(`${name} at ${size.width}, ${scheme}: scrolls sideways`);
+      if (SHOTS)
+        await writeFile(
+          join(SHOTS, `team-${name}-${scheme}-${size.width}.png`),
+          await chrome.screenshot(true),
+        );
+    }
+  }
+  await chrome.resize(SIZES[0]!);
+  await chrome.setScheme('light');
+  return problems;
+}
+
+beforeAll(async () => {
+  if (!ready) return;
+  dir = await tempDir('mypi-team-pages-');
+  server = await standInBackend('MyPi Cloud', { privateWorkspaces: true });
+  const alice = server.fake.addPerson('Alice', 'alice@example.com');
+  bob = server.fake.addPerson('Bob', 'bob@example.com');
+  env = testEnv(join(dir.path, 'alice'), {
+    BROWSER: join(ROOT, 'tests', 'helpers', 'fake-browser.mjs'),
+  });
+  await mkdir(env.HOME, { recursive: true });
+  await mkdir(join(dir.path, 'alice', 'run'), { recursive: true });
+  repo = await gitRepo(join(dir.path, 'api'), { 'README.md': '# api\n' });
+  git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/api.git');
+  // Alice signs in, works in the repository, starts the team Acme and shares the project with it.
+  server.fake.nextSignIn = alice.id;
+  await mypi(env, repo, 'login', server.base);
+  await mypi(env, repo, 'remember', '--project', NOTE);
+  const shared = () =>
+    [...server.fake.projects.values()].find((p) => p.remote === 'github.com/acme/api');
+  await until(() => !!shared());
+  await mypi(env, repo, 'team', 'create', 'Acme');
+  await mypi(env, repo, 'team', 'share', '--team', 'acme', '--yes');
+  const project = shared()!;
+  expect(project.personal).toBe(false);
+  remote = project.id;
+  // Bob joins the team. He has a run at work that takes suggestions, and shared another's result.
+  server.fake.joinTeam(String(project.team), bob.id);
+  await api(server.base, bob.token, 'PUT', 'live', {
+    project: remote,
+    uid: `${bob.id}:t1`,
+    card: {
+      name: LIVE,
+      state: 'running',
+      metric: 'seconds',
+      baseline: 120,
+      best: 95,
+      experiments: 3,
+      steer: true,
+    },
+  });
+  result = `${bob.id}:t2`;
+  const pushed = await api<{ results: { ok: boolean }[] }>(server.base, bob.token, 'POST', 'push', {
+    ops: [
+      {
+        opId: 'bob-result-1',
+        kind: 'run',
+        uid: result,
+        project: remote,
+        patch: {
+          name: RESULT,
+          goal: 'Fewer flaky tests',
+          state: 'done',
+          metric: 'failures',
+          direction: 'minimize',
+          baseline: 9,
+          best: 2,
+          experiments: 6,
+          finished: Date.now(),
+        },
+      },
+    ],
+  });
+  expect(pushed.body.results.map((r) => r.ok)).toEqual([true]);
+  link = await uiLink(env, repo);
+  chrome = await openChrome({ ...SIZES[0]!, scheme: 'light' });
+  await chrome.goto(link.url);
+  await chrome.waitFor(h1('Today'));
+  // This computer's id for the project, from its page in the rail.
+  scope = decodeURIComponent(
+    (
+      await chrome.waitFor<string>(
+        `[...document.querySelectorAll('.shell-projects a')].find((a) => a.innerText.trim() === 'api')?.getAttribute('href')`,
+      )
+    ).replace('#/p/', ''),
+  );
+  if (SHOTS) await mkdir(SHOTS, { recursive: true });
+}, 180_000);
+afterAll(async () => {
+  await chrome?.close();
+  if (env) await mypi(env, repo, 'daemon', 'stop').catch(() => {});
+  await server?.close();
+  await dir?.cleanup();
+}, 60_000);
+
+describe.skipIf(!ready)('the pages of a person in a team', () => {
+  it('Team keeps the shared projects and the private workspace, and says where the rest went', async () => {
+    const page = both(h1('Team'), has('main .team-project'));
+    await open('#/team', page);
+    expect(await texts('main h2')).toEqual(['Shared projects']);
+    // The project's name leads to its page's Settings; its members are listed.
+    expect(await attrs('main a.team-project-name', 'href')).toEqual([
+      `#/p/${encodeURIComponent(scope)}/settings`,
+    ]);
+    expect(await chrome.evaluate<boolean>(says('Alice (owner), Bob'))).toBe(true);
+    // What moved: Today, Work's Team list and the handbook, each a link.
+    expect(await attrs('main .team-moved a', 'href')).toEqual([
+      '#/',
+      '#/work?who=team',
+      '#/memories/handbook',
+    ]);
+    // The team pages on the server.
+    expect(await attrs('main .team-head a', 'href')).toEqual([`${server.base}/app#/teams`]);
+    // None of what moved is here any more.
+    for (const gone of ['Needs you', 'Running now', 'Research results', 'Who knows about'])
+      expect(await chrome.evaluate<boolean>(says(gone)), gone).toBe(false);
+    // The foot of the rail marks Team, and no place.
+    expect(await texts(".shell-foot a[aria-current='page']")).toEqual(['Team']);
+    expect(await look('team', '#/team', page)).toEqual([]);
+  }, 90_000);
+
+  it("Work's Team list has a teammate's run at work, which takes a suggestion, and a shared result", async () => {
+    // Mine first: the switch is there, set to Mine.
+    await open('#/work', has("main [role='radiogroup'][aria-label='Whose work']"));
+    expect(await texts("main [aria-label='Whose work'] [aria-checked='true']")).toEqual(['Mine']);
+    await press('Team');
+    const rows = `document.querySelectorAll('main ul.work-rows .work-row').length === 2`;
+    await chrome.waitFor(both(`location.hash === '#/work?who=team'`, rows));
+    const row = (title: string) =>
+      chrome.evaluate<{ href: string | null; text: string }>(
+        `(() => { const r = [...document.querySelectorAll('main ul.work-rows .work-row')].find((el) => el.innerText.includes(${JSON.stringify(title)})); return { href: r.getAttribute('href'), text: r.innerText }; })()`,
+      );
+    // Bob's run at work has no page here: it shows his name and its numbers, and takes a comment.
+    const live = await row(LIVE);
+    expect(live.href).toBe(null);
+    expect(live.text).toContain('Bob');
+    // His shared result opens its page.
+    const done = await row(RESULT);
+    expect(done.href).toBe(`#/team/run/${encodeURIComponent(result)}`);
+    expect(done.text).toContain('api');
+    expect(await look('work-team', '#/work?who=team', both(h1('Work'), rows))).toEqual([]);
+    // A suggestion to Bob's run, as a direction: it reaches the server as his run's comment.
+    await open('#/work?who=team', rows);
+    await type("main .work-more input[aria-label='Comment']", 'Try a warm cache');
+    await chrome.evaluate(
+      `document.querySelector("main .work-more input[type='checkbox']").click()`,
+    );
+    await press('Comment');
+    await until(() =>
+      [...server.fake.records.values()].some(
+        (r) => r.kind === 'comment' && r.data.text === 'Try a warm cache',
+      ),
+    );
+    const comment = [...server.fake.records.values()].find((r) => r.kind === 'comment')!;
+    expect(comment.data).toMatchObject({ on: `run:${bob.id}:t1`, direction: true });
+    // The result's page leads back to the team's runs.
+    await open(`#/team/run/${encodeURIComponent(result)}`, h1(RESULT));
+    expect(await attrs('main a[href="#/work?who=team"]', 'href')).toEqual(['#/work?who=team']);
+    // A shared result is one of the runs: the rail marks Runs, under Work.
+    expect(await texts(".shell-places a[aria-current='page']")).toEqual(['Runs']);
+  }, 120_000);
+
+  it('Knowledge has the team handbook: a note is added there, and Who knows finds a teammate', async () => {
+    const page = both(h1('Team handbook'), has('main li.handbook'));
+    await open('#/memories', has('main .mem-list nav'));
+    expect(
+      await chrome.evaluate<boolean>(
+        `!!document.querySelector("main a[href='#/memories/handbook']")`,
+      ),
+    ).toBe(true);
+    await open('#/memories/handbook', page);
+    expect(await texts('main li.handbook h2')).toEqual(['Acme']);
+    await type("main li.handbook input[aria-label='New note for the Acme handbook']", HANDBOOK);
+    await press('Add');
+    await chrome.waitFor(says(HANDBOOK));
+    // Who knows about flaky tests or deploys: Bob's shared result, and Alice's note.
+    await type("main .who-knows input[aria-label='Topic']", 'flaky deploys');
+    await press('Find');
+    await chrome.waitFor(`document.querySelectorAll('main ul.experts li').length >= 2`);
+    const experts = await texts('main ul.experts li');
+    expect(experts.some((line) => line.startsWith('Bob: 1 run — run "flaky tests"'))).toBe(true);
+    expect(experts.some((line) => line.startsWith('You: 1 note'))).toBe(true);
+    expect(await look('handbook', '#/memories/handbook', page)).toEqual([]);
+  }, 90_000);
+
+  it("a shared project's Settings say where it syncs and open its cloud page", async () => {
+    const hash = `#/p/${encodeURIComponent(scope)}/settings`;
+    const page = has('main a.button[target="_blank"]');
+    await open(hash, page);
+    expect(await chrome.evaluate<boolean>(says('Shared with Acme'))).toBe(true);
+    expect(await attrs('main a.button[target="_blank"]', 'href')).toEqual([
+      `${server.base}/app#/p/${encodeURIComponent(remote)}`,
+    ]);
+    expect(await texts('main a.button[target="_blank"]')).toEqual(['Open its cloud page']);
+    expect(await look('project-settings', hash, page)).toEqual([]);
+    expect(chrome.errors).toEqual([]);
+  }, 90_000);
+});

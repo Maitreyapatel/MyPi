@@ -330,6 +330,8 @@ function shows(name: string): string | undefined {
       tab('Overview'),
       says('On this computer only'),
       `document.querySelectorAll('main .project-overview ul.running a.running-row').length === 1`,
+      // On the project's own page, its rows do not name the project again.
+      `!document.querySelector('main .project-overview ul.running .running-main .small').innerText.includes('toy')`,
       `document.querySelectorAll('main .project-overview ul.work-rows a.work-row').length === 1`,
       answered ? 'true' : says(QUESTION),
     ),
@@ -353,6 +355,8 @@ function shows(name: string): string | undefined {
     memories: both(h1('About you'), has('main article.note')),
     'memories-you': both(h1('About you'), has('main article.note')),
     'memories-all': both(h1('All notes'), has('main article.note')),
+    // The team's handbook: here, in no team, it says where to start one.
+    'memories-handbook': both(h1('Team handbook'), says('You are not in a team yet.')),
     'memories-note': has(`main #note-${ids.note}.kept`),
     'memories-search': both(h1(`Notes about “${ids.query}”`), has('main article.note')),
     history: both(h1('History'), tab('Changes'), has('main ul.changes > li')),
@@ -934,7 +938,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     const titles = all.map((row) => row[0]);
     expect(titles.indexOf('speed')).toBeLessThan(titles.indexOf(SITE_RUN));
     // The setup chat of the first project is above the list; nobody is in a team here.
-    expect(await texts('main .work-setup li strong')).toEqual(['New research']);
+    expect(await texts('main .work-setup li strong')).toEqual(['New run']);
     expect(await chrome.evaluate<boolean>(has("main .work-filters [role='radiogroup']"))).toBe(
       false,
     );
