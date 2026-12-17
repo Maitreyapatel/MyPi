@@ -69,7 +69,11 @@ export interface CoordinatorDeps {
     signal: AbortSignal,
     findings: FindingView[],
   ) => Promise<{ lessons: string[]; next: string[]; synthesis?: string }>;
-  saveLessons?: (task: TaskRecord, lessons: string[]) => Promise<void>;
+  /**
+   * Keep a run's notes for recall. `measured`: built by code from what the run measured (0.30),
+   * not written by a model.
+   */
+  saveLessons?: (task: TaskRecord, lessons: string[], measured?: boolean) => Promise<void>;
   agent?: (options: AgentOptions) => Promise<AgentResult>;
   /** Reviews the spec for loopholes before agents start (one model call). */
   reviewSpec?: (spec: Spec) => Promise<ReviewItem[]>;

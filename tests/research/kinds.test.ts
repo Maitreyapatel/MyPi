@@ -100,6 +100,7 @@ test('explore: an agent reads the repo, records cited findings and the report ha
       direction: null,
     });
     const saved: string[] = [];
+    const marks: (boolean | undefined)[] = [];
     const final = await runCoordinator(task.id, {
       ...runDeps(dir.path, agentDir),
       store,
@@ -109,7 +110,10 @@ test('explore: an agent reads the repo, records cited findings and the report ha
         next: [],
         synthesis: 'Answer: pnpm (README.md:2).',
       }),
-      saveLessons: async (_t, lessons) => void saved.push(...lessons),
+      saveLessons: async (_t, lessons, measured) => {
+        saved.push(...lessons);
+        marks.push(measured);
+      },
     });
     expect(final).toMatchObject({ state: 'done', kept: 1 });
     const findings = new Findings(db).list(task.id);
@@ -120,7 +124,9 @@ test('explore: an agent reads the repo, records cited findings and the report ha
     expect(report).toContain('Answer: pnpm (README.md:2).');
     expect(report).toContain('The project uses pnpm. (README.md:2, package.json) · high');
     expect(report).toContain('It uses **pnpm**.');
+    // An investigation's notes are its synthesis's facts, as before: not measured.
     expect(saved).toEqual(['The project uses pnpm.']);
+    expect(marks).toEqual([false]);
     expect(
       llm.requests[1]!.messages.some((m) =>
         JSON.stringify(m.content).includes('Install with pnpm'),

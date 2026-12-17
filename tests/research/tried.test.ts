@@ -7,6 +7,7 @@ import {
   createPlanner,
   groupTried,
   Ideas,
+  RECORD_LESSONS,
   Inbox,
   leadDigest,
   LEARNED_BUDGET,
@@ -16,8 +17,11 @@ import {
   TaskStore,
   TRIED_SHARE,
   triedBlock,
+  triedLessons,
   triedRows,
   triedSection,
+  runTried,
+  unsavedLessons,
   type RunContext,
 } from '@mypi/research';
 import type { ExperimentView, TriedRow } from '@mypi/shared';
@@ -121,6 +125,69 @@ test('"What was tried here": dead ends first, then kept changes, newest first, w
     expect(cut).toContain('Dead end w39x0 ');
     expect(cut).not.toContain('Kept change');
   }
+});
+
+test("a run's notes from its record: kept changes by gain, then dead ends, each with its numbers", () => {
+  // Minimize: gain is the version it was built on minus the value measured.
+  const notes = triedLessons([
+    row({ change: 'Cache the parse', result: 'kept', measured: 80, gain: 20, expected: 85 }),
+    row({
+      cause: 'Blank lines cost a pass',
+      change: 'Skip them early',
+      result: 'kept',
+      measured: 75,
+      gain: 5,
+    }),
+    row({ change: 'Use a faster JSON parser', measured: 102, gain: -2, expected: 90 }),
+    row({ change: 'Use a faster JSON parser library', measured: 103, gain: -3 }),
+    row({ change: 'Inline the hot loop', result: 'rejected', measured: 70, gain: 10 }),
+    // Not measured: not a dead end, and no note.
+    row({ change: 'Rewrite it in Rust', result: 'rejected', measured: null, gain: null }),
+    // No gain stored (an attempt from before 0.27): its numbers are against the baseline.
+    row({ change: 'Drop the cache', measured: 110, gain: null, base: 100 }),
+  ]);
+  expect(notes).toEqual([
+    'Kept: Cache the parse — score 100 → 80, expected 85',
+    'Kept: Blank lines cost a pass: Skip them early — score 80 → 75',
+    'Dead end: Drop the cache — measured 110 against 100',
+    'Dead end: Inline the hot loop — measured 70 against 80, rejected',
+    'Dead end: Use a faster JSON parser library — measured 103 against 100',
+  ]);
+  // Maximize: the version it was built on is the value measured minus the gain.
+  expect(
+    triedLessons([
+      row({ direction: 'maximize', result: 'kept', measured: 22, gain: 6, expected: 20 }),
+    ]),
+  ).toEqual([expect.stringMatching(/ — score 16 → 22, expected 20$/)]);
+  expect(triedLessons([])).toEqual([]);
+});
+
+test('at most 8 notes of at most 240 characters; kept changes and dead ends share the room', () => {
+  const long = (i: number) =>
+    `${Array.from({ length: 12 }, (_, k) => `w${i}x${k}`).join(' ')} `.repeat(4);
+  const kept = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      row({ cause: long(i), change: long(i + 100), result: 'kept', gain: i + 1, measured: 99 - i }),
+    );
+  const dead = (n: number) =>
+    Array.from({ length: n }, (_, i) => row({ change: long(i + 200), at: 5_000 + i }));
+  const both = triedLessons([...kept(10), ...dead(10)]);
+  expect(both).toHaveLength(RECORD_LESSONS.max);
+  expect(both.filter((n) => n.startsWith('Kept: '))).toHaveLength(4);
+  expect(both.filter((n) => n.startsWith('Dead end: '))).toHaveLength(4);
+  for (const note of both) expect(Array.from(note).length).toBeLessThanOrEqual(240);
+  // The numbers are never cut: the text is.
+  expect(both[0]).toMatch(/… — score 100 → 90$/);
+  // Largest gain first; newest dead end first.
+  expect(both[0]).toContain('w9x0');
+  expect(both[4]).toContain('w209x0');
+  // Few of one kind: the other takes the room left.
+  expect(
+    triedLessons([...kept(10), ...dead(2)]).filter((n) => n.startsWith('Kept: ')),
+  ).toHaveLength(6);
+  expect(
+    triedLessons([...kept(1), ...dead(10)]).filter((n) => n.startsWith('Dead end: ')),
+  ).toHaveLength(7);
 });
 
 /** A memory with a run in project `p`, ready for attempts. */
@@ -386,3 +453,40 @@ test('the next run in a project starts from what was tried; memory is not search
     await dir.cleanup();
   }
 }, 60_000);
+
+test("a run's own record, and its notes saved once when it ends again", async () => {
+  const dir = await tempDir('mypi-tried-');
+  const db = openDb(join(dir.path, 'mypi.sqlite'));
+  const task = { id: 'run-1' };
+  try {
+    const insert = db.prepare(
+      `INSERT INTO tried(project, task, n, change, measured, result, gain, at, origin, direction,
+         metric)
+       VALUES ('p', ?, ?, ?, ?, ?, ?, ?, ?, 'minimize', 'score')`,
+    );
+    insert.run(task.id, 1, 'Cache the parse', 80, 'kept', 20, 1, '');
+    insert.run(task.id, 2, 'Unroll the loop', 101, 'discarded', -1, 2, '');
+    // Rows from another computer's run with the same id are not this run's.
+    insert.run(task.id, 3, 'Theirs', 90, 'kept', 10, 3, 'u_ann:other');
+    expect(runTried(db, task.id).map((r) => r.n)).toEqual([2, 1]);
+    const notes = triedLessons(runTried(db, task.id));
+    expect(notes).toEqual([
+      'Kept: Cache the parse — score 100 → 80',
+      'Dead end: Unroll the loop — measured 101 against 100',
+    ]);
+    expect(unsavedLessons(db, task.id, notes)).toEqual(notes);
+    db.prepare(
+      "INSERT INTO projects(id, name, created, last_seen) VALUES ('p', 'toy', 0, 0)",
+    ).run();
+    db.prepare(
+      `INSERT INTO items(kind, type, project, text, source, created, updated, measured)
+       VALUES ('project', 'lesson', 'p', ?, ?, 1, 1, 1)`,
+    ).run(`speed: ${notes[0]}`, `research:${task.id}`);
+    expect(unsavedLessons(db, task.id, notes)).toEqual([notes[1]]);
+    // The same text from another run is that run's note.
+    expect(unsavedLessons(db, 'another-run', notes)).toEqual(notes);
+  } finally {
+    db.close();
+    await dir.cleanup();
+  }
+});

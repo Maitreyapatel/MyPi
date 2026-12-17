@@ -25,7 +25,9 @@ matched on your other computers.
   shows what it would add from your recent sessions, without saving anything.
 - **When you ask.** `/remember <text>`, `mypi remember "text"`, or ask the agent to remember
   something (it has a `memory_save` tool).
-- **From research.** Finished experiment runs save their lessons to the project.
+- **From research.** A finished run saves notes to the project. An Improve or Build run saves its
+  kept changes and dead ends, each with what was measured, and the note says "measured". An
+  investigation saves the facts of its answer.
 - **From Claude Code and Codex.** After `mypi connect`, their sessions are learned from the same way,
   and the agent can save notes with MyPi's tools ([Claude Code and Codex](other-agents.md)).
 

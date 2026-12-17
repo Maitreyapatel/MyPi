@@ -134,11 +134,18 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
   schemaTimer.unref();
   // Keep the daemon around for notifications and memory while we run (never replace one).
   const keeper = setInterval(() => void wakeDaemon(context).catch(() => {}), 5 * 60_000);
-  const save = async (text: string, type: 'lesson' | 'fact') =>
+  const save = async (text: string, type: 'lesson' | 'fact', measured: boolean) =>
     ipc(
       socket,
       '/memory/save',
-      { text, cwd: task.repo, kind: 'project', type, source: `research:${task.id}` },
+      {
+        text,
+        cwd: task.repo,
+        kind: 'project',
+        type,
+        source: `research:${task.id}`,
+        ...(measured ? { measured: true } : {}),
+      },
       { timeout: 3000 },
     ).catch(() => {});
   const memorySearch = async (query: string) => {
@@ -285,9 +292,10 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
         );
         return value;
       },
-      saveLessons: async (t: TaskRecord, lessons: string[]) => {
+      // An Improve or Build run's notes are built from its record and marked measured (0.30).
+      saveLessons: async (t: TaskRecord, lessons: string[], measured = false) => {
         for (const text of lessons.slice(0, 8))
-          await save(`${t.name}: ${text}`, t.kind === 'explore' ? 'fact' : 'lesson');
+          await save(`${t.name}: ${text}`, t.kind === 'explore' ? 'fact' : 'lesson', measured);
       },
     });
   } catch (error) {

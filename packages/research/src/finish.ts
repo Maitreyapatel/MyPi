@@ -10,6 +10,7 @@ import { measure } from './metric.js';
 import { confirm, confirmationPairs, incomplete } from './rigor.js';
 import { Measurements } from './measurements.js';
 import { itemTable } from './per-item.js';
+import { runTried, triedLessons, unsavedLessons } from './tried.js';
 
 /**
  * Before reporting, re-run the baseline and the best result alternately and test the difference,
@@ -157,8 +158,18 @@ export async function finish(
     JSON.stringify({ lessons: summary.lessons, next: summary.next }),
     { mode: 0o600 },
   ).catch(() => {});
-  if (summary.lessons.length && deps.saveLessons)
-    await deps.saveLessons(task, summary.lessons).catch(() => {});
+  // Notes for recall (ADR 0009). An investigation's come from the model's summary, as before. An
+  // Improve or Build run's are built by code from what it measured, and say so; the model's
+  // lessons stay in the report only. A run that ends again saves each note once.
+  if (deps.saveLessons) {
+    const measured = task.kind !== 'explore';
+    const lessons = unsavedLessons(
+      store.db,
+      id,
+      measured ? triedLessons(runTried(store.db, id)) : summary.lessons,
+    );
+    if (lessons.length) await deps.saveLessons(task, lessons, measured).catch(() => {});
+  }
   task = store.get(id)!;
   const diffStat =
     task.baseCommit && task.bestCommit && task.baseCommit !== task.bestCommit

@@ -137,7 +137,7 @@ test('one agent: keeps improvements, reverts the rest, rejects tampering, and re
     const task = store.create({
       id: 'task-1',
       name: 'speed',
-      project: null,
+      project: 'p-toy',
       repo,
       specPath: '.mypi/research/speed.md',
       specHash: 'h',
@@ -147,6 +147,7 @@ test('one agent: keeps improvements, reverts the rest, rejects tampering, and re
       direction: spec.metric.direction,
     });
     const saved: string[] = [];
+    const marks: (boolean | undefined)[] = [];
     const final = await runCoordinator(task.id, {
       store,
       board,
@@ -160,7 +161,10 @@ test('one agent: keeps improvements, reverts the rest, rejects tampering, and re
         lessons: ['Fewer iterations lowers the score.'],
         next: ['Try 250.'],
       }),
-      saveLessons: async (_t, lessons) => void saved.push(...lessons),
+      saveLessons: async (_t, lessons, measured) => {
+        saved.push(...lessons);
+        marks.push(measured);
+      },
     });
     const experiments = store.experiments(task.id);
     expect(experiments.map((e) => e.status)).toEqual([
@@ -214,7 +218,14 @@ test('one agent: keeps improvements, reverts the rest, rejects tampering, and re
     expect(report).toContain('1000 → 500 (-50.0%)');
     expect(report).toContain('Fewer iterations lowers the score.');
     expect(readFileSync(join(artifacts, 'chart.svg'), 'utf8')).toContain('<svg');
-    expect(saved).toEqual(['Fewer iterations lowers the score.']);
+    // Notes for recall come from what the run measured (0.30), each with its numbers, marked
+    // measured: the kept change, then the dead end, against the version each was built on. The
+    // model's lessons stay in the report only.
+    expect(saved).toEqual([
+      'Kept: It runs twice the iterations it needs: Halve the iterations — score 1000 → 500, expected 480',
+      'Dead end: Try 800 — measured 800 against 500',
+    ]);
+    expect(marks).toEqual([true]);
     const events = board.since(0, 1000).map((e) => e.type);
     expect(events).toContain('research.kept');
     expect(events.at(-1)).toBe('research.done');
