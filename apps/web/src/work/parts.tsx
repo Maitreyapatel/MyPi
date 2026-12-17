@@ -1,6 +1,7 @@
 // The Work list, drawn from rows (0.29): its filters in one row, then a row for each run or
 // session. Everything comes as props (no host, no store, no routes), so MyPi Cloud can draw the
 // same list around its own rows.
+import type { ReactNode } from 'react';
 import type { SessionAgent, WorkFilter, WorkKind } from '@mypi/shared';
 import { WordBadge, type StateWord } from '../words.js';
 import { AGENT_NAME, ROW_KIND, STATE_WORDS, WORK_KINDS, type WorkRow } from './list.js';
@@ -119,14 +120,23 @@ export function WorkFilters({
 }
 /**
  * The rows: what it is and how far it got, then its kind, project and agent, and its state.
- * `fixed` leaves the project out, where every row is in the one project.
+ * `fixed` leaves the project out, where every row is in the one project. A row with no page is
+ * not a link. `more` adds what can be done with a row, under it (a teammate's run: a comment).
  */
-export function WorkRows({ rows, fixed = false }: { rows: WorkRow[]; fixed?: boolean }) {
+export function WorkRows({
+  rows,
+  fixed = false,
+  more,
+}: {
+  rows: WorkRow[];
+  fixed?: boolean;
+  more?: (row: WorkRow) => ReactNode;
+}) {
   return (
     <ul className={`work-rows${fixed ? ' in-project' : ''}`}>
-      {rows.map((row) => (
-        <li key={row.id}>
-          <a className="work-row" href={row.href}>
+      {rows.map((row) => {
+        const parts = (
+          <>
             <span className="work-main">
               <strong>{row.title}</strong>
               <span className="small muted">
@@ -139,9 +149,22 @@ export function WorkRows({ rows, fixed = false }: { rows: WorkRow[]; fixed?: boo
               <span className="work-agent">{row.agent && AGENT_NAME[row.agent]}</span>
             </span>
             <WordBadge word={row.word} />
-          </a>
-        </li>
-      ))}
+          </>
+        );
+        const extra = more?.(row);
+        return (
+          <li key={row.id}>
+            {row.href ? (
+              <a className="work-row" href={row.href}>
+                {parts}
+              </a>
+            ) : (
+              <div className="work-row">{parts}</div>
+            )}
+            {extra && <div className="work-more">{extra}</div>}
+          </li>
+        );
+      })}
     </ul>
   );
 }

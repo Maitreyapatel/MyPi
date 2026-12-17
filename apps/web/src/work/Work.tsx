@@ -1,8 +1,9 @@
 // Work (0.29): the runs and the coding sessions of this computer as one list, newest activity
 // first, with its filters in the address. It took the place of the Research list, the Sessions
 // list and the questions' own page (Today has those). A project's page shows the same list with
-// the project fixed.
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+// the project fixed. In a team, "Team" shows the team's runs: those at work, which take a comment
+// (or, for your own, whether teammates may steer them), and the results shared.
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ChatView, PageTarget, SessionView } from '@mypi/shared';
 import { api } from '../api.js';
 import { host } from '../host.js';
@@ -10,6 +11,7 @@ import { href, replacePage } from '../routes.js';
 import { pageFrame } from '../shell/local.js';
 import { onEvent, useStore } from '../store.js';
 import { useCloud } from '../today/cloud.js';
+import { toast } from '../ui/Toast.js';
 import { ago } from '../util.js';
 import {
   agentsIn,
@@ -20,6 +22,8 @@ import {
   runRow,
   sessionRow,
   teamRows,
+  teamTask,
+  type TeamLive,
   type TeamWork,
   type WorkRow,
 } from './list.js';
@@ -65,24 +69,121 @@ export function useSessions(project?: string) {
   }, [project]);
   return { list, error };
 }
-/** Teammates' runs and shared results, read while the list shows them. */
+/** The team's runs at work and its shared results, read while the list shows them. */
 function useTeamWork(on: boolean) {
   const [view, setView] = useState<TeamWork | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => {
-    if (!on) return;
-    const load = () =>
-      api<TeamWork>('team/view').then(
+  const load = useCallback(
+    () =>
+      void api<TeamWork>('team/view').then(
         (v) => {
           setView(v);
           setError('');
         },
         (e: Error) => setError(e.message),
-      );
-    void load();
-    return onEvent((e) => (e.type === 'team.changed' || e.type === 'team.live') && void load());
-  }, [on]);
-  return { view, error };
+      ),
+    [],
+  );
+  useEffect(() => {
+    if (!on) return;
+    load();
+    return onEvent((e) => (e.type === 'team.changed' || e.type === 'team.live') && load());
+  }, [on, load]);
+  return { view, error, load };
+}
+/**
+ * What you can do with a run of the team at work: suggest something to a teammate's run (as a
+ * direction, where its owner allows), or let teammates steer your own.
+ */
+function LiveActions({ live, onDone }: { live: TeamLive; onDone: () => void }) {
+  const [text, setText] = useState('');
+  const [direction, setDirection] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const send = async (route: string, body: object, done: string) => {
+    setBusy(true);
+    try {
+      await api(route, body);
+      toast(done);
+      onDone();
+      return true;
+    } catch (error) {
+      toast((error as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const used = live.card.used?.length ?? 0;
+  const usedLine = used > 0 && (
+    <span className="small muted">
+      {used} teammate suggestion{used === 1 ? '' : 's'} used as directions
+    </span>
+  );
+  if (live.by === 'You')
+    return host().can('team/steer') || usedLine ? (
+      <>
+        {host().can('team/steer') && (
+          <label>
+            <input
+              type="checkbox"
+              checked={!!live.card.steer}
+              disabled={busy}
+              onChange={(e) =>
+                void send(
+                  'team/steer',
+                  { task: teamTask(live.uid), on: e.target.checked },
+                  e.target.checked
+                    ? 'Teammates can now suggest directions for this run.'
+                    : 'Only you direct this run again.',
+                )
+              }
+            />
+            Let teammates suggest directions (they reach the run's agents)
+          </label>
+        )}
+        {usedLine}
+      </>
+    ) : null;
+  if (!host().can('team/comment')) return usedLine || null;
+  return (
+    <>
+      <form
+        aria-label={`Suggest something to ${live.by}'s run`}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!text.trim()) return;
+          void send(
+            'team/comment',
+            { on: `run:${live.uid}`, team: live.project, text: text.trim(), direction },
+            direction ? `Sent to ${live.by}'s run as a direction.` : `Sent to ${live.by}.`,
+          ).then((sent) => sent && setText(''));
+        }}
+      >
+        <input
+          type="text"
+          value={text}
+          maxLength={2000}
+          placeholder="Suggest something to try"
+          aria-label="Comment"
+          onChange={(e) => setText(e.target.value)}
+        />
+        {live.card.steer && (
+          <label>
+            <input
+              type="checkbox"
+              checked={direction}
+              onChange={(e) => setDirection(e.target.checked)}
+            />
+            as a direction
+          </label>
+        )}
+        <button className="small" disabled={busy || !text.trim()}>
+          Comment
+        </button>
+      </form>
+      {usedLine}
+    </>
+  );
 }
 /** What paired browsers may do with this computer's sessions, in one line. */
 function RemoteLine({ remote }: { remote: Sessions['remote'] }) {
@@ -202,7 +303,13 @@ export function WorkList({
     ]);
     return scope ? rows.filter((row) => rowInProject(row, { scope, root })) : rows;
   }, [tasks, list, scope, root]);
-  const all = theirs ? teamRows(team.view ?? {}, href({ page: 'team' })) : mine;
+  const all = theirs ? teamRows(team.view ?? {}) : mine;
+  // The team's runs at work, by their row: each takes what can be done with it.
+  const live = new Map((theirs ? (team.view?.live ?? []) : []).map((c) => [`team:${c.uid}`, c]));
+  const more = (row: WorkRow) => {
+    const card = live.get(row.id);
+    return card ? <LiveActions live={card} onDone={team.load} /> : null;
+  };
   // A teammate's run names no project of this computer: the project filter is for your own.
   const { project: _project, ...rest } = choice;
   const rows = filterRows(all, theirs ? rest : choice);
@@ -223,13 +330,13 @@ export function WorkList({
       )}
       {problem && <p className="notice error">{problem}</p>}
       {rows.length > 0 ? (
-        <WorkRows rows={rows} fixed={!!scope} />
+        <WorkRows rows={rows} fixed={!!scope} {...(theirs && { more })} />
       ) : loading ? (
         <p className="muted">Loading…</p>
       ) : filtered(choice) ? (
         <p className="muted">Nothing matches these filters.</p>
       ) : theirs ? (
-        <p className="muted">No teammate has a run going or has shared a result yet.</p>
+        <p className="muted">Nobody on your team has a run going or a shared result yet.</p>
       ) : (
         empty
       )}
