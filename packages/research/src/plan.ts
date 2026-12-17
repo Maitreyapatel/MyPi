@@ -9,7 +9,14 @@ import { Inbox, questionPolicy } from './inbox.js';
 import type { Outcome, RunContext, Work } from './lane.js';
 import { Playbook } from './playbook.js';
 import { counted, type TaskStore } from './store.js';
-import { deadEndFor, groupTried, LEARNED_BUDGET, TRIED_SHARE, triedRows } from './tried.js';
+import {
+  deadEndFor,
+  groupTried,
+  LEARNED_BUDGET,
+  TRIED_SHARE,
+  triedResult,
+  triedRows,
+} from './tried.js';
 
 /** The optional lead agent plugs in here (see lead.ts). */
 export interface LeadHooks {
@@ -304,12 +311,11 @@ export function createPlanner(options: PlannerOptions): Planner {
             : run.spec.metric.direction === 'minimize'
               ? -experiment.delta
               : experiment.delta;
-        const note = experiment?.note ?? null;
+        // Measured, as the record of what was tried counts it: a no-gain attempt's note is the
+        // keep rule's comparison. Only a change that gained but did not apply on a newer best
+        // goes back to the queue, to be redone there.
         const after = ideas.record(work.idea.id, outcome.status, gain, {
-          measured:
-            experiment?.metric !== null &&
-            experiment?.metric !== undefined &&
-            (note === null || note.startsWith('looked better')),
+          measured: experiment ? triedResult(experiment) === 'discarded' : false,
           othersRunning: run.board
             .agents(run.id)
             .some(

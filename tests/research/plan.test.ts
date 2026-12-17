@@ -182,3 +182,36 @@ test('ideas: spec bullets become assignments, follow-ups get queued, repeated fa
     await dir.cleanup();
   }
 }, 60_000);
+
+test('an idea measured as no real gain is closed, not handed to the next attempt', async () => {
+  const { dir, db, store, ideas, task, deps, planner } = await setup(
+    'experiments: 2   agents: 1',
+    'auto',
+    '- Move y up',
+  );
+  try {
+    const prompts = new Map<number, string>();
+    await runCoordinator(task.id, {
+      ...deps,
+      plan: planner(),
+      agent: fakeAgent(
+        {
+          1: { files: { 'b.json': '{"y": 130}\n' }, submit: 'y to 130' },
+          2: { files: { 'a.json': '{"x": 90}\n' }, submit: 'x to 90' },
+        },
+        prompts,
+      ),
+    });
+    // The first attempt was measured and did not help: its note is the keep rule's comparison.
+    const [first, second] = store.experiments(task.id);
+    expect(first).toMatchObject({ status: 'discarded', idea: 1 });
+    expect(first!.note).toMatch(/ vs /);
+    expect(ideas.get(1)!.status).toBe('negative');
+    expect(prompts.get(1)).toContain('# Your assignment\nIdea #1: Move y up');
+    expect(prompts.get(2)).not.toContain('# Your assignment');
+    expect(second).toMatchObject({ status: 'kept', idea: null });
+    db.close();
+  } finally {
+    await dir.cleanup();
+  }
+}, 60_000);
