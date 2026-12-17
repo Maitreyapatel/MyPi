@@ -16,6 +16,7 @@ import {
   resolveConflict,
   teamNeeds,
   teamView,
+  teamWideNeeds,
   useSuggestion,
   weeklyDigest,
 } from './views.js';
@@ -378,9 +379,15 @@ export async function teamPlugin(host: TeamHost) {
     return b[key];
   };
   // `needs: true` (0.28, Today): only what needs you, from what is here, without asking the server.
+  // From 0.29 that has the notes that may belong in a team's handbook too.
   routes.set('/team/view', async (b) =>
     b.needs === true
-      ? { status: sync.status(), needs: sync.link ? teamNeeds(sync, memory) : null }
+      ? {
+          status: sync.status(),
+          needs: sync.link
+            ? { ...teamNeeds(sync, memory), teamWide: teamWideNeeds(sync, memory) }
+            : null,
+        }
       : { ...(await teamView(sync, memory)), runs: research.runs().slice(0, 20) },
   );
   routes.set('/team/invite', (b) =>

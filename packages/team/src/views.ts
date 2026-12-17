@@ -104,6 +104,23 @@ export function teamNeeds(sync: TeamSync, memory: Memory) {
     comments: comments.filter((c) => !c.suggestion),
   };
 }
+/** Each team's handbook, with its notes, from what is here. */
+const handbooksOf = (sync: TeamSync, memory: Memory) =>
+  sync.handbookProjects().map((p) => ({
+    id: p.id,
+    project: p.project,
+    workspace: p.workspace,
+    name: sync.workspaces.find((w) => w.id === p.workspace)?.name ?? p.name,
+    notes: memory.items
+      .list({ project: p.project, kind: 'project', limit: 500, recall: true })
+      .filter((n) => n.share !== 'blocked'),
+  }));
+/**
+ * Notes that may belong in a team's handbook, from what is here (no call to the server): Today
+ * lists them with the rest of what needs you (0.29).
+ */
+export const teamWideNeeds = (sync: TeamSync, memory: Memory) =>
+  teamWide(memory, sync.projects(), handbooksOf(sync, memory), dismissed(memory));
 /** Everything the Team page shows: what needs you, projects with members, recent activity. */
 export async function teamView(sync: TeamSync, memory: Memory) {
   const status = sync.status();
@@ -114,15 +131,7 @@ export async function teamView(sync: TeamSync, memory: Memory) {
   // the server for. They are listed apart, from what is already here. Your own `me:` project and
   // the teams' handbooks are not repositories.
   const all = sync.projects();
-  const handbooks = sync.handbookProjects().map((p) => ({
-    id: p.id,
-    project: p.project,
-    workspace: p.workspace,
-    name: sync.workspaces.find((w) => w.id === p.workspace)?.name ?? p.name,
-    notes: memory.items
-      .list({ project: p.project, kind: 'project', limit: 500, recall: true })
-      .filter((n) => n.share !== 'blocked'),
-  }));
+  const handbooks = handbooksOf(sync, memory);
   const notesIn = (project: string) =>
     Number(
       (
@@ -190,7 +199,15 @@ function teamWide(
   handbooks: { workspace: string | null; notes: MemoryItem[] }[],
   skip: Set<string>,
 ) {
-  const out: { key: string; text: string; ids: number[]; projects: string[]; team: string }[] = [];
+  const out: {
+    key: string;
+    text: string;
+    ids: number[];
+    projects: string[];
+    team: string;
+    /** When the newest of its copies last changed (0.29). */
+    at: number;
+  }[] = [];
   const byTeam = new Map<string, typeof projects>();
   for (const p of projects.filter((p) => !p.personal && p.workspace))
     byTeam.set(p.workspace!, [...(byTeam.get(p.workspace!) ?? []), p]);
@@ -199,15 +216,24 @@ function teamWide(
     const inHandbook = new Set(
       (handbooks.find((h) => h.workspace === team)?.notes ?? []).map((n) => normal(n.text)),
     );
-    const seen = new Map<string, { text: string; ids: number[]; projects: Set<string> }>();
+    const seen = new Map<
+      string,
+      { text: string; ids: number[]; projects: Set<string>; at: number }
+    >();
     for (const p of members)
       for (const n of memory.items.list({ project: p.project, kind: 'project', limit: 2000 })) {
         if (n.share === 'private' || n.share === 'blocked' || n.status === 'superseded') continue;
         const key = normal(n.text);
         if (key.length < 12 || inHandbook.has(key)) continue;
-        const entry = seen.get(key) ?? { text: n.text, ids: [], projects: new Set<string>() };
+        const entry = seen.get(key) ?? {
+          text: n.text,
+          ids: [],
+          projects: new Set<string>(),
+          at: 0,
+        };
         entry.ids.push(n.id);
         entry.projects.add(p.name);
+        entry.at = Math.max(entry.at, n.updated);
         seen.set(key, entry);
       }
     for (const [key, entry] of seen)
@@ -218,6 +244,7 @@ function teamWide(
           ids: entry.ids,
           projects: [...entry.projects],
           team,
+          at: entry.at,
         });
   }
   return out.slice(0, 20);
