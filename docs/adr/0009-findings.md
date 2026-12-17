@@ -29,7 +29,10 @@ second run on the same task could try a recorded dead end again.
    lessons". It lists the project's dead ends first, then its kept changes, each with what was
    expected and measured. It takes 1,200 of an agent's 3,000 characters and 800 of the lead's
    2,000, and the playbook keeps the rest, so the prompt does not grow. A run's own attempts are
-   left out: its prompt lists them already. The per-attempt "Notes from memory" stays.
+   left out: its prompt lists them already. The per-attempt "Notes from memory" stays. On the
+   first tick, an idea of the spec that matches a dead end (an attempt was assigned an idea of
+   that title, or its words overlap the cause or change at 0.7 or more) is added paused, with
+   why, and is not assigned; the owner can queue it. A match with a kept finding never pauses it.
 4. **Sync in a new field, behind a feature.** Run records gain `tried` (at most 40 short rows)
    behind the feature `run-tried`, sent only to a server that offers it. `findings` stays a list
    of strings, because clients 0.20 to 0.29 show each item as text. `publish()` checks the size

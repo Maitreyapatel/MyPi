@@ -195,6 +195,31 @@ export function groupTried(rows: TriedRow[]): TriedFinding[] {
   });
 }
 /**
+ * Why an idea of a run's spec should wait instead of being assigned (0.30), or null. It waits when
+ * it matches a dead end of the project: an attempt was assigned an idea of the same title, or its
+ * title and brief overlap an attempt's cause or change at 0.7 or more (the rule of `groupTried`).
+ * An idea that also matches a kept finding never waits.
+ */
+export function deadEndFor(
+  idea: { title: string; brief: string },
+  findings: TriedFinding[],
+): string | null {
+  const title = key(idea.title);
+  const text = words(key(`${idea.title} ${idea.brief}`));
+  const named = (r: TriedRow) => !!title && !!r.idea && key(r.idea) === title;
+  const near = (t: string | null) => !!t && overlap(text, words(key(t))) >= 0.7;
+  const matched = findings.filter((f) =>
+    f.rows.some((r) => named(r) || near(r.cause) || near(r.change)),
+  );
+  const dead = matched.find((f) => f.deadEnd);
+  if (!dead || matched.some((f) => f.kept > 0)) return null;
+  const measured = dead.rows.filter((r) => r.measured !== null);
+  const shown = measured.find(named) ?? measured[0]!;
+  const against = triedComparedWith(shown);
+  const run = truncate(shown.runName ?? shown.task.slice(0, 8), 60);
+  return `A dead end in run "${run}": measured ${value(shown.measured)}${against !== null ? ` against ${value(against)}` : ''}.`;
+}
+/**
  * Say who ran each attempt that came from another computer, for the pages (0.30): you on another
  * of your computers, or a teammate, by name where this computer knows it. The run record a row came
  * with names its author; a record gone since leaves the uid, which starts with the author's id.

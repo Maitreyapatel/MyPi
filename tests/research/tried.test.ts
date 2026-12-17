@@ -5,6 +5,7 @@ import {
   backfillTried,
   Board,
   createPlanner,
+  deadEndFor,
   groupTried,
   Ideas,
   RECORD_LESSONS,
@@ -460,6 +461,220 @@ test('the next run in a project starts from what was tried; memory is not search
     expect(searched.some((q) => q.endsWith(' lessons'))).toBe(false);
     expect(searched).toHaveLength(tasks.experiments(second.id).length);
     expect(searched.every((q) => q.startsWith('Lower the score.'))).toBe(true);
+    db.close();
+  } finally {
+    await dir.cleanup();
+  }
+}, 60_000);
+
+test("a spec's idea waits when it matches a dead end: by the idea an attempt had, or by its words", () => {
+  const cache = row({
+    idea: 'Cache price lookups',
+    change: 'Memoize getPrice',
+    runName: 'sales',
+    measured: 2900,
+    base: 3000,
+    gain: -200,
+  });
+  const refetch = row({
+    cause: 'Prices are fetched again and again',
+    change: 'Keep fetched prices in a map',
+    measured: 2800,
+    base: 2700,
+    gain: null,
+  });
+  const findings = groupTried([cache, refetch]);
+  // By the title of the idea the attempt was assigned, as written in any case or punctuation.
+  expect(deadEndFor({ title: 'Cache price LOOKUPS!', brief: 'Most repeat.' }, findings)).toBe(
+    'A dead end in run "sales": measured 2900 against 2700.',
+  );
+  // By its words, at 0.7 or more: against a cause, or a change with the idea's brief.
+  expect(deadEndFor({ title: 'The same prices are fetched again', brief: '' }, findings)).toBe(
+    'A dead end in run "speed": measured 2800 against 2700.',
+  );
+  expect(deadEndFor({ title: 'Keep prices', brief: 'fetched, in a map' }, findings)).toMatch(
+    /^A dead end/,
+  );
+  expect(deadEndFor({ title: 'Keep prices', brief: '' }, findings)).toBeNull();
+  expect(deadEndFor({ title: 'Fetch prices in bulk', brief: '' }, findings)).toBeNull();
+  // A kept finding never holds an idea back, even when the idea also had a dead end.
+  const kept = row({
+    idea: 'Run tests in parallel',
+    change: 'Use 4 workers',
+    result: 'kept',
+    gain: 5,
+  });
+  expect(deadEndFor({ title: 'Run tests in parallel', brief: '' }, groupTried([kept]))).toBeNull();
+  const halve = [
+    row({ idea: 'Halve y', cause: 'y is read twice', change: 'Read y once', gain: -1 }),
+    row({ idea: 'Halve y', cause: 'y loops', change: 'Unroll', result: 'kept', gain: 4 }),
+  ];
+  expect(deadEndFor({ title: 'Halve y', brief: '' }, groupTried(halve))).toBeNull();
+  // Never measured (refused before the metric ran): not a dead end.
+  const refused = row({ idea: 'Skip the check', result: 'rejected', measured: null });
+  expect(deadEndFor({ title: 'Skip the check', brief: '' }, groupTried([refused]))).toBeNull();
+});
+
+/** A run's first tick as the planner makes it, with this spec's ideas; returns what it assigned. */
+function firstTick(db: import('node:sqlite').DatabaseSync, id: string, ideaText: string) {
+  const ideas = new Ideas(db);
+  const planner = createPlanner({
+    store: new TaskStore(db),
+    board: new Board(db),
+    inbox: new Inbox(db),
+    ideas,
+  });
+  const events: Record<string, unknown>[] = [];
+  const run = {
+    id,
+    spec: parseSpec(spec('experiments: 9', ideaText), '/repo/.mypi/research/speed.md'),
+    emit: (type: string, data: Record<string, unknown> = {}) => events.push({ type, ...data }),
+  } as unknown as RunContext;
+  const first = planner.next(run, new Map()).idea;
+  return { planner, run, ideas, events, first };
+}
+const SPEC_IDEAS = [
+  '- Cache price lookups',
+  '- Read the config once at start',
+  '- Run the tests in parallel',
+  '- Use a faster parser',
+].join('\n');
+
+test("a run's first tick pauses its spec's ideas that are dead ends, says why, and assigns the rest", async () => {
+  const { dir, db, tasks, create, attempt } = await store();
+  try {
+    const first = create('run-1', 'speed');
+    tasks.update(first.id, { baseline: 100 });
+    const cache = new Ideas(db).add({
+      task: first.id,
+      title: 'Cache price lookups',
+      createdBy: 'spec',
+    })!;
+    attempt(first.id, {
+      status: 'discarded',
+      hypothesis: 'Memoize getPrice',
+      metric: 120,
+      idea: cache.id,
+    });
+    attempt(first.id, {
+      status: 'discarded',
+      hypothesis: 'Read the config once at start',
+      metric: 110,
+    });
+    attempt(first.id, { status: 'kept', hypothesis: 'Run the tests in parallel', metric: 80 });
+    // The run's own attempts are left out: they are in its prompt already.
+    create('run-2', 'speed-2');
+    attempt('run-2', { status: 'discarded', hypothesis: 'Use a faster parser', metric: 130 });
+    const { planner, run, ideas, events, first: assigned } = firstTick(db, 'run-2', SPEC_IDEAS);
+    const plan = () => ideas.list('run-2').map((i) => [i.title, i.status, i.summary]);
+    expect(plan()).toEqual([
+      ['Cache price lookups', 'paused', 'A dead end in run "speed": measured 120 against 100.'],
+      [
+        'Read the config once at start',
+        'paused',
+        'A dead end in run "speed": measured 110 against 100.',
+      ],
+      ['Run the tests in parallel', 'running', null],
+      ['Use a faster parser', 'queued', null],
+    ]);
+    expect(assigned?.title).toBe('Run the tests in parallel');
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: 'research.plan',
+        status: 'paused',
+        summary: expect.stringContaining('paused “Cache price lookups”: A dead end in run "speed"'),
+      }),
+      expect.objectContaining({ type: 'research.plan', status: 'paused' }),
+    ]);
+    // Paused ideas are never assigned; the next agent gets the idea still queued.
+    const busy = new Map([['a1', { idea: assigned }]]);
+    const next = planner.next(run, busy).idea;
+    expect(next?.title).toBe('Use a faster parser');
+    busy.set('a2', { idea: next });
+    expect(planner.next(run, busy).idea).toBeNull();
+    // The owner moves one back to the queue (Attempts, "Queue it": research/plan sets queued).
+    const paused = ideas.list('run-2').find((i) => i.title === 'Cache price lookups')!;
+    ideas.update(paused.id, { status: 'queued' });
+    expect(planner.next(run, busy).idea?.title).toBe('Cache price lookups');
+    db.close();
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('a fresh project, a run without one and an investigation queue their spec ideas as before', async () => {
+  const { dir, db, tasks, create, attempt } = await store();
+  try {
+    create('run-1', 'speed');
+    attempt('run-1', { status: 'discarded', hypothesis: 'Cache price lookups', metric: 120 });
+    tasks.update('run-1', { baseline: 100 });
+    for (const [id, set] of [
+      ['fresh', `project = 'q'`],
+      ['alone', 'project = NULL'],
+      ['study', `kind = 'explore'`],
+    ] as const) {
+      create(id, id);
+      db.exec(`UPDATE tasks SET ${set} WHERE id = '${id}'`);
+      const { ideas, events, first } = firstTick(db, id, SPEC_IDEAS);
+      expect(ideas.list(id).map((i) => [i.status, i.summary])).toEqual([
+        ['running', null],
+        ['queued', null],
+        ['queued', null],
+        ['queued', null],
+      ]);
+      expect(first?.title).toBe('Cache price lookups');
+      expect(events).toEqual([]);
+    }
+    db.close();
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('a second run is not assigned the idea its spec suggests when the first measured it as a dead end', async () => {
+  const {
+    dir,
+    db,
+    store: tasks,
+    board,
+    task,
+    deps,
+    inbox,
+    ideas,
+  } = await setup('experiments: 1   agents: 1', 'auto', '- Move y up');
+  try {
+    db.prepare(`UPDATE tasks SET project = 'p'`).run();
+    const plan = () => createPlanner({ store: tasks, board, inbox, ideas });
+    const first = new Map<number, string>();
+    await runCoordinator(task.id, {
+      ...deps,
+      plan: plan(),
+      agent: fakeAgent({ 1: { files: { 'b.json': '{"y": 130}\n' }, submit: 'y to 130' } }, first),
+    });
+    expect(first.get(1)).toContain('# Your assignment\nIdea #1: Move y up');
+    expect(triedRows(db, 'p')).toEqual([
+      expect.objectContaining({ idea: 'Move y up', result: 'discarded', measured: 230 }),
+    ]);
+    const second = tasks.create({
+      ...task,
+      id: 'second-run',
+      name: 'speed2',
+      project: 'p',
+      spec: task.spec,
+      agents: 1,
+    });
+    const prompts = new Map<number, string>();
+    await runCoordinator(second.id, {
+      ...deps,
+      plan: plan(),
+      agent: fakeAgent({ 1: { files: { 'a.json': '{"x": 90}\n' }, submit: 'x to 90' } }, prompts),
+    });
+    expect(prompts.get(1)).not.toContain('# Your assignment');
+    expect(prompts.get(1)).toContain('- y to 130 — measured 230 (base 200)');
+    expect(ideas.list(second.id).map((i) => [i.title, i.status, i.summary])).toEqual([
+      ['Move y up', 'paused', 'A dead end in run "speed": measured 230 against 200.'],
+    ]);
+    expect(tasks.experiments(second.id).map((e) => [e.idea, e.status])).toEqual([[null, 'kept']]);
     db.close();
   } finally {
     await dir.cleanup();

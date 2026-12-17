@@ -9,7 +9,7 @@ import { Inbox, questionPolicy } from './inbox.js';
 import type { Outcome, RunContext, Work } from './lane.js';
 import { Playbook } from './playbook.js';
 import { counted, type TaskStore } from './store.js';
-import { LEARNED_BUDGET, TRIED_SHARE } from './tried.js';
+import { deadEndFor, groupTried, LEARNED_BUDGET, TRIED_SHARE, triedRows } from './tried.js';
 
 /** The optional lead agent plugs in here (see lead.ts). */
 export interface LeadHooks {
@@ -184,8 +184,31 @@ export function createPlanner(options: PlannerOptions): Planner {
         })
         .catch(() => {});
     if (ideas.list(run.id).length) return;
-    for (const idea of ideasFromSpec(run.spec.ideas))
-      ideas.add({ task: run.id, title: idea.title, brief: idea.brief, createdBy: 'spec' });
+    const fromSpec = ideasFromSpec(run.spec.ideas);
+    // A spec's idea that matches a dead end of the project waits, paused and saying why: it is
+    // not assigned again, and the owner can still queue it. An investigation reads no record.
+    const task = store.get(run.id);
+    const findings =
+      fromSpec.length && task?.project && task.kind !== 'explore'
+        ? groupTried(triedRows(store.db, task.project).filter((r) => r.task !== run.id))
+        : [];
+    for (const idea of fromSpec) {
+      const why = findings.length ? deadEndFor(idea, findings) : null;
+      const added = ideas.add({
+        task: run.id,
+        title: idea.title,
+        brief: idea.brief,
+        createdBy: 'spec',
+        ...(why ? { status: 'paused' as const } : {}),
+      });
+      if (!added || !why) continue;
+      ideas.update(added.id, { summary: why });
+      run.emit('research.plan', {
+        idea: added.id,
+        status: 'paused',
+        summary: `paused “${truncate(added.title, 80)}”: ${why}`,
+      });
+    }
   };
   const ask = (
     run: RunContext,
