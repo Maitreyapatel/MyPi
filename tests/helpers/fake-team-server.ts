@@ -91,6 +91,8 @@ export class FakeTeamServer {
   noMerge = false;
   /** A server from before 0.26: no hand-offs. */
   noHandoff = false;
+  /** A server from before 0.29: run records may not say their kind. */
+  noRunKind = false;
   /** Each signed-in computer's topics: `${token} ${project}` → note uid → name (0.22). */
   topics = new Map<string, Map<string, { name: string; position?: number }>>();
   /** The topics one person's computer (by token) sent for a project. */
@@ -602,6 +604,7 @@ export class FakeTeamServer {
                 ...(this.noRunAgent ? [] : ['run-agent']),
                 ...(this.options.privateWorkspaces && !this.noMerge ? ['merge'] : []),
                 ...(this.noHandoff ? [] : ['handoff']),
+                ...(this.noRunKind ? [] : ['run-kind']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),

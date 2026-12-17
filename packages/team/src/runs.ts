@@ -95,6 +95,8 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       steer: steering(task.id),
       used: usedBy(task.id),
       name: task.name,
+      // Improve, build or investigate (0.29). A result carries it only where the server knows it.
+      kind: task.kind,
       goal: scrub(task.goal, 300),
       state: task.state,
       metric: task.metricName,
@@ -119,7 +121,14 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     const report = await call<{ text: string | null }>('/research/report', { task: task.id }).catch(
       () => null,
     );
-    const { focus: _focus, recent: _recent, steer: _steer, used: _used, ...summary } = cardOf(snap);
+    const {
+      focus: _focus,
+      recent: _recent,
+      steer: _steer,
+      used: _used,
+      kind,
+      ...summary
+    } = cardOf(snap);
     const result = {
       ...summary,
       verdict: task.confirmation?.verdict ?? null,
@@ -137,6 +146,8 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       // Which agent did it (0.23), only where the server knows the field: an older one would
       // refuse the whole record.
       ...(task.model && sync.features.has('run-agent') ? { agent: task.model.slice(0, 120) } : {}),
+      // Its kind (0.29), likewise only where the server offers `run-kind`.
+      ...(sync.features.has('run-kind') ? { kind } : {}),
     };
     const fingerprint = JSON.stringify(result);
     if (shared.get(uid) === fingerprint) return;
