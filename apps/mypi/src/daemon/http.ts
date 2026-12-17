@@ -108,6 +108,13 @@ export const EXPOSED_ROUTES = [
     'hosts/remove',
     // 0.30: a project's record of what was tried, as findings.
     'tried',
+    // 0.31: watches, a result measured again on a schedule (ADR 0010).
+    'watches',
+    'watch',
+    'watch/now',
+    'watch/investigate',
+    'watch/remove',
+    'watch/accept',
   ].map((r) => `research/${r}`),
   ...['list', 'new', 'lead', 'get', 'send', 'stop', 'undo', 'decide', 'archive'].map(
     (r) => `chat/${r}`,

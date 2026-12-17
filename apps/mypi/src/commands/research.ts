@@ -1,9 +1,17 @@
 import { helpText, requireKnown, unknown } from './registry.js';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { describeEvent, repoRoot, setupPrompt, SPEC_TEMPLATE } from '@mypi/research';
+import {
+  describeEvent,
+  repoRoot,
+  scheduleText,
+  setupPrompt,
+  shortSha,
+  SPEC_TEMPLATE,
+  unitOf,
+} from '@mypi/research';
 import {
   AGENT_LABEL,
   isOtherAgent,
@@ -17,6 +25,7 @@ import {
   type ExperimentView,
   type QuestionView,
   type TaskView,
+  type WatchView,
 } from '@mypi/shared';
 import type { Contexts } from '../context.js';
 import { call, ensureDaemon } from '../daemon/client.js';
@@ -24,6 +33,7 @@ import { launchPi } from '../launch.js';
 import { emit, flag, out, parseFlags } from '../output.js';
 import { researchWorker } from '../research-worker.js';
 import { COMMAND } from '../version.js';
+import { watchWorker } from '../watch-worker.js';
 
 const fmt = (v: number | null | undefined) =>
   v === null || v === undefined ? '—' : Number(v.toPrecision(6)).toString();
@@ -123,7 +133,47 @@ export const RESEARCH_SWITCHES = [
   'no-lead',
   'all',
   'private',
+  // research watch NAME (0.31)
+  'pause',
+  'resume',
+  'off',
+  'fine',
+  'investigate',
 ];
+/** A watch's state in words: watching, got worse, could not measure, paused. */
+const WATCH_STATE: Record<WatchView['state'], string> = {
+  watching: 'watching',
+  tripped: 'got worse',
+  failing: 'could not measure',
+  paused: 'paused',
+};
+/** A watched value with its unit, or Pass and Fail for a Build's acceptance. */
+const watchValue = (w: WatchView, value: number | null) =>
+  value === null
+    ? '—'
+    : w.kind === 'build'
+      ? value >= 1
+        ? 'passes'
+        : 'fails'
+      : `${fmt(value)}${unitOf(w.metric) ? ` ${unitOf(w.metric)}` : ''}`;
+const when = (at: number) =>
+  new Date(at).toLocaleString(undefined, {
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+/** One line for a watch: name, project, branch, schedule, state, values and next time. */
+export function watchLine(w: WatchView) {
+  const good = w.goodCommit
+    ? `good ${watchValue(w, w.goodValue)} (${shortSha(w.goodCommit)})`
+    : 'not measured yet';
+  const last =
+    w.lastCommit && w.lastCommit !== w.goodCommit
+      ? ` · last ${watchValue(w, w.lastValue)} (${shortSha(w.lastCommit)})`
+      : '';
+  const next = w.state === 'paused' ? '' : ` · next ${w.measuring ? 'now' : when(w.nextAt)}`;
+  return `${w.name.padEnd(16)} ${(w.projectName ?? '').padEnd(12)} ${w.branch.padEnd(12)} ${scheduleText(w).padEnd(15)} ${WATCH_STATE[w.state].padEnd(17)} ${good}${last}${next}`;
+}
 export async function researchCommand(contexts: Contexts, args: string[]) {
   const [sub = 'status', ...rest] = args;
   const flags = parseFlags(rest, RESEARCH_SWITCHES);
@@ -138,6 +188,134 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
   switch (sub) {
     case 'worker':
       return researchWorker(context, flag(flags, 'task')!);
+    case 'watch-worker':
+      return watchWorker(context, flag(flags, 'watch')!);
+    case 'watch': {
+      const spec = need('NAME [--every 24h | --at 02:00]');
+      const repo = flag(flags, 'repo')
+        ? await repoRoot(resolve(flag(flags, 'repo')!))
+        : await repoRoot(process.cwd());
+      const branch = flag(flags, 'branch');
+      const chosen = ['now', 'pause', 'resume', 'off', 'fine', 'investigate'].filter((a) =>
+        flags.values.has(a),
+      );
+      if (chosen.length > 1)
+        throw new UserError(
+          'Use one of --now, --pause, --resume, --off, --fine or --investigate at a time.',
+        );
+      const action = chosen[0];
+      const where = (w: WatchView) => `"${w.name}" on ${w.branch}`;
+      const schedule = {
+        ...(flag(flags, 'every') ? { every: flag(flags, 'every') } : {}),
+        ...(flag(flags, 'at') ? { at: flag(flags, 'at') } : {}),
+      };
+      if (!action || action === 'pause' || action === 'resume') {
+        const { watch, created } = await call<{ watch: WatchView; created: boolean }>(
+          context,
+          '/research/watch',
+          {
+            repo,
+            name: spec,
+            ...(branch ? { branch } : {}),
+            ...schedule,
+            ...(action ? { state: action === 'pause' ? 'paused' : 'watching' } : {}),
+          },
+        );
+        return emit(flags, { watch, created }, () =>
+          watch.state === 'paused'
+            ? `Paused the watch of ${where(watch)}. Resume it with \`${COMMAND} research watch ${watch.name} --resume\`.`
+            : created
+              ? [
+                  `Watching ${where(watch)} ${scheduleText(watch)}, on this computer only.`,
+                  'It measures for the first time now: a few runs, to learn the noise.',
+                  `See it with \`${COMMAND} research watches\`.`,
+                ]
+              : `Watching ${where(watch)} ${scheduleText(watch)}. Next measurement: ${when(watch.nextAt)}.`,
+        );
+      }
+      // The others act on a watch that exists: this spec's, on the branch named or the current one.
+      const { watches } = await call<{ watches: WatchView[] }>(context, '/research/watches', {
+        repo,
+      });
+      const named = watches.filter((w) => w.name === spec && (!branch || w.branch === branch));
+      let current: string | null = null;
+      try {
+        current = execFileSync('git', ['symbolic-ref', '--short', 'HEAD'], {
+          cwd: repo,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }).trim();
+      } catch {
+        // not on a branch
+      }
+      const watch =
+        named.length > 1 ? named.find((w) => w.branch === current) : (named[0] ?? undefined);
+      if (!watch)
+        throw new UserError(
+          named.length > 1
+            ? `"${spec}" is watched on ${named.map((w) => w.branch).join(', ')}. Name one with --branch.`
+            : `No watch of "${spec}" here.`,
+          named.length > 1 ? undefined : `Add one: \`${COMMAND} research watch ${spec}\`.`,
+        );
+      if (action === 'now') {
+        const { watch: now } = await call<{ watch: WatchView }>(context, '/research/watch/now', {
+          id: watch.id,
+        });
+        return emit(
+          flags,
+          now,
+          () => `Measuring ${where(now)} now. See \`${COMMAND} research watches\`.`,
+        );
+      }
+      if (action === 'off') {
+        const removed = await call(context, '/research/watch/remove', { id: watch.id });
+        return emit(
+          flags,
+          removed,
+          () => `Stopped watching ${where(watch)}. Its measurements are gone.`,
+        );
+      }
+      if (action === 'fine') {
+        const { watch: fine } = await call<{ watch: WatchView }>(
+          context,
+          '/research/watch/accept',
+          {
+            id: watch.id,
+          },
+        );
+        return emit(
+          flags,
+          fine,
+          () =>
+            `${where(fine)}: ${shortSha(fine.goodCommit)} is the good commit now, at ${watchValue(fine, fine.goodValue)}.`,
+        );
+      }
+      const result = await call<{ task: TaskView; started: boolean }>(
+        context,
+        '/research/watch/investigate',
+        { id: watch.id },
+      );
+      return emit(flags, result, () =>
+        result.started
+          ? `Investigating in the background as "${result.task.name}". See \`${COMMAND} research report ${result.task.name}\` when it is done.`
+          : `"${result.task.name}" already looks into it.`,
+      );
+    }
+    case 'watches': {
+      const { watches } = await call<{ watches: WatchView[] }>(context, '/research/watches', {});
+      return emit(flags, watches, () =>
+        watches.length
+          ? watches.flatMap((w) => [
+              watchLine(w),
+              ...(w.state === 'tripped' || w.state === 'failing'
+                ? [
+                    `  ${w.state === 'failing' ? `Could not measure: ${(w.lastError ?? '').split('\n')[0]}` : w.reason}`,
+                  ]
+                : []),
+            ])
+          : `No watches yet. Watch a run's result with \`${COMMAND} research watch NAME\` in its repository.`,
+      );
+    }
     case 'init': {
       const repo = await repoRoot(process.cwd());
       const file = join(repo, '.mypi', 'research', `${name ?? 'improve'}.md`);

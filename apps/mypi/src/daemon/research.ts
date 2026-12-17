@@ -37,6 +37,7 @@ import { controlRoutes, specName } from './research-control.js';
 import { readRoutes, view } from './research-read.js';
 import { bool, int, optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
+import { watchPlugin, type WatchDeps } from './watches.js';
 
 const STALE_MS = Number(process.env.MYPI_STALE_MS ?? 180_000);
 const WATCH_MS = Number(process.env.MYPI_WATCHDOG_MS ?? 30_000);
@@ -75,7 +76,11 @@ export async function findSpec(cwd: string, name?: string) {
   const text = await readFile(path, 'utf8');
   return { repo, path, text, spec: parseSpec(text, path) };
 }
-export function researchPlugin(d: DaemonContext) {
+export function researchPlugin(
+  d: DaemonContext,
+  /** Tests start no watch worker: they count the starts. */
+  options: { spawnWatch?: WatchDeps['spawn'] } = {},
+) {
   const { memory, routes, events, context, log } = d;
   const artifacts = context.dirs.research;
   const store = new TaskStore(memory.db, (id) =>
@@ -147,6 +152,13 @@ export function researchPlugin(d: DaemonContext) {
       if (due) store.update(task.id, { state: 'running', resumeAt: null });
       log(`${due ? 'resuming' : 'restarting'} research ${task.name}`);
       spawnCoordinator(store.get(task.id)!);
+    }
+    // Watches (0.31): start one that is due, and alert a trip or a failure once.
+    try {
+      watching.startDue(now);
+      watching.alertNew();
+    } catch (error) {
+      log(`watches: ${String(error)}`);
     }
   };
   // Only the daemon that leads the memory restarts coordinators and pumps their events.
@@ -573,6 +585,7 @@ export function researchPlugin(d: DaemonContext) {
     events.emit('research.removed', { task: task.id });
     return { removed: task.id, branch: task.branch, tried };
   });
+  const watching = watchPlugin(d, { store, view, startTask, spawn: options.spawnWatch });
   controlRoutes({
     d,
     store,
