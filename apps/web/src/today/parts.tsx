@@ -18,7 +18,17 @@ import {
 /** Do an item's action. Resolves once done; the page says how it went. */
 export type Act = (item: TodayItem, action: TodayAction) => Promise<void>;
 /** One thing that needs you: what it is, where, and its actions (asked first where they say so). */
-function Need({ item, can, act }: { item: TodayItem; can: (route: string) => boolean; act: Act }) {
+function Need({
+  item,
+  can,
+  act,
+  inProject,
+}: {
+  item: TodayItem;
+  can: (route: string) => boolean;
+  act: Act;
+  inProject: boolean;
+}) {
   const [asking, setAsking] = useState<TodayAction | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async (action: TodayAction) => {
@@ -34,7 +44,7 @@ function Need({ item, can, act }: { item: TodayItem; can: (route: string) => boo
     <li className="need" aria-label={`${KIND_LABEL[item.kind]}: ${item.title}`}>
       <p className="need-top">
         <span className="tag">{KIND_LABEL[item.kind]}</span>
-        {item.project && <span>{item.project.name}</span>}
+        {item.project && !inProject && <span>{item.project.name}</span>}
         <span>{ago(item.at)}</span>
       </p>
       <p className="need-title">{item.title}</p>
@@ -73,12 +83,15 @@ export function NeedsYou({
   items,
   can,
   act,
+  inProject = false,
   children,
 }: {
   items: TodayItem[];
   /** Whether the host allows a route: an action it does not is left out. */
   can: (route: string) => boolean;
   act: Act;
+  /** On a project's own page: every item is in it, so none names it. */
+  inProject?: boolean;
   /** Anything else that waits for an answer, before the items (the local page: link questions). */
   children?: ReactNode;
 }) {
@@ -93,7 +106,7 @@ export function NeedsYou({
       {ordered.length ? (
         <ul className="needs">
           {ordered.map((item) => (
-            <Need key={item.id} item={item} can={can} act={act} />
+            <Need key={item.id} item={item} can={can} act={act} inProject={inProject} />
           ))}
         </ul>
       ) : (
@@ -110,10 +123,13 @@ const share = (run: HomeRun) =>
 export function RunningNow({
   running,
   empty = 'Nothing is running. Start something above.',
+  inProject = false,
 }: {
   running: TodayRunning[];
   /** What to say when nothing runs: a page with no start box above says it its own way. */
   empty?: string;
+  /** On a project's own page: everything runs in it, so no row names it. */
+  inProject?: boolean;
 }) {
   return (
     <section className="today-part" aria-labelledby="today-running">
@@ -127,7 +143,7 @@ export function RunningNow({
                 <span className="running-main">
                   <strong>{r.title}</strong>
                   <span className="small muted">
-                    {[r.project?.name, progress(r)].filter(Boolean).join(' · ')}
+                    {[!inProject && r.project?.name, progress(r)].filter(Boolean).join(' · ')}
                   </span>
                 </span>
                 <WordBadge word={r.run ? runState(r.run) : sessionState(r)} />

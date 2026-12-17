@@ -56,8 +56,10 @@ export function Overview({ hub, map }: { hub: ProjectHub; map: MemoryMap | null 
   return (
     <div className="project-overview">
       {map && <Suggestions map={map} only={hub.scope} />}
-      {needs.length > 0 && <NeedsYou items={needs} can={(route) => host().can(route)} act={act} />}
-      <RunningNow running={running} empty="Nothing is running in this project." />
+      {needs.length > 0 && (
+        <NeedsYou items={needs} can={(route) => host().can(route)} act={act} inProject />
+      )}
+      <RunningNow running={running} empty="Nothing is running in this project." inProject />
       {last && (
         <section className="today-part" aria-labelledby="project-left-off">
           <h2 id="project-left-off">Where you left off</h2>
