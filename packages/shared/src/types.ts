@@ -255,23 +255,39 @@ export interface WorkFilter {
   who?: 'team';
 }
 /**
+ * What a project's Knowledge tab shows (0.30): notes on how the project works (preferences,
+ * conventions, decisions), what its runs tried, commands, or notes that need a look.
+ */
+export type KnowledgeShow = 'how' | 'tried' | 'commands' | 'review';
+/**
+ * The Knowledge tab's filters (0.30), as its address holds them. One that is left out filters
+ * nothing. `from` is whose it is: yours (from any of your computers) or teammates'.
+ */
+export interface KnowledgeFilter {
+  show?: KnowledgeShow;
+  from?: 'you' | 'team';
+}
+/**
  * A page of the browser UI (the route table as data); the assistant can open one. `kit` shows the
  * app's own buttons, badges and charts (0.27); no menu leads to it. `handbook` (0.29) is the
  * team's part of Knowledge: the handbook and who knows about what.
  *
  * Three pages of 0.28 moved in 0.29 and left this list: `research` and `sessions` are the Work
- * list with a kind chosen, and `inbox` is Today. A chat from before may still name them, and the
- * page's `href` leads each to its new place.
+ * list with a kind chosen, and `inbox` is Today. In 0.30 `memories` became `knowledge`, the
+ * Knowledge place's own page. A chat from before may still name them, and the page's `href` leads
+ * each to its new place.
  */
 export type PageTarget =
-  | { page: 'home' | 'memories' | 'handbook' | 'team' | 'settings' | 'kit' }
+  | { page: 'home' | 'knowledge' | 'handbook' | 'team' | 'settings' | 'kit' }
   // 0.28: only the notes flagged for a look; a new run of one kind (Today's start box).
   | { page: 'all'; review?: boolean }
   | { page: 'new'; kind?: ResearchKind }
   // 0.29: every project in a list; one project's page (its Overview, or a tab; `topic` is one
-  // topic of its Knowledge, and the filters are those of its Work); one list of runs and sessions.
+  // topic of its Knowledge, and the filters are those of its Work, or from 0.30 its Knowledge);
+  // one list of runs and sessions.
   | { page: 'projects' }
-  | ({ page: 'project-page'; scope: string; tab?: ProjectTab; topic?: number } & WorkFilter)
+  | ({ page: 'project-page'; scope: string; tab?: ProjectTab; topic?: number } & WorkFilter &
+      KnowledgeFilter)
   | ({ page: 'work'; project?: string } & WorkFilter)
   // The notes about you (`scope: 'profile'`). With a project's id it is the 0.28 name of that
   // project's Knowledge tab, and its address is that tab's.

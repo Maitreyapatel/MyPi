@@ -148,3 +148,119 @@
 .experts li {
   padding: 0.25rem 0;
 }
+
+/* Knowledge (0.30): a search and the ways in, then the notes about you, what was learned this
+   week and every project. Where the page has room, the projects take a column of their own. */
+.knowledge {
+  display: grid;
+  gap: 1.1rem;
+  max-width: 58rem;
+}
+.knowledge p {
+  margin: 0;
+}
+.knowledge-search {
+  display: flex;
+  gap: 0.5rem;
+}
+.knowledge-search input {
+  flex: 1;
+  min-width: 0;
+}
+.knowledge-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.1rem;
+}
+.knowledge-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.75rem;
+  margin-top: 0.6rem;
+}
+@container page (min-width: 46rem) {
+  .knowledge-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(13rem, 17rem);
+    grid-template-areas:
+      'you projects'
+      'learned projects';
+    align-items: start;
+  }
+  .knowledge-you {
+    grid-area: you;
+  }
+  .knowledge-learned {
+    grid-area: learned;
+  }
+  .knowledge-projects {
+    grid-area: projects;
+  }
+}
+.knowledge-you h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+.knowledge-you h2 a:hover {
+  text-decoration: underline;
+}
+.knowledge .paper.summary {
+  margin: 0;
+}
+/* Learned this week: a row each, its kind first. */
+.learned,
+.knowledge-project-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.learned {
+  border-top: 1px solid var(--line);
+}
+.learned a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.15rem 0.6rem;
+  align-items: baseline;
+  padding: 0.55rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+.learned a:hover {
+  background: var(--hover);
+}
+.learned .badge {
+  justify-self: start;
+  white-space: nowrap;
+}
+.learned-text {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.learned a > .small {
+  grid-column: 2;
+}
+/* Every project: its dot, its name and how many notes it has. */
+.knowledge-project-rows a {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+  padding: 0.4rem 0.5rem;
+  border-radius: 8px;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.knowledge-project-rows a:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.knowledge-project-rows .grow {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

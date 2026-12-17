@@ -264,12 +264,15 @@ describe.skipIf(!ready)('the pages of a person in a team', () => {
 
   it('Knowledge has the team handbook: a note is added there, and Who knows finds a teammate', async () => {
     const page = both(h1('Team handbook'), has('main li.handbook'));
-    await open('#/memories', has('main .mem-list nav'));
-    expect(
-      await chrome.evaluate<boolean>(
-        `!!document.querySelector("main a[href='#/memories/handbook']")`,
-      ),
-    ).toBe(true);
+    // Knowledge's page (0.30) leads to it, and so does the list beside Knowledge's other pages.
+    // `#/memories`, the old address, opens Knowledge's page.
+    const handbook = () =>
+      chrome.evaluate<boolean>(`!!document.querySelector("main a[href='#/memories/handbook']")`);
+    await open('#/memories', has('main .knowledge-links'));
+    expect(await chrome.evaluate<string>('location.hash')).toBe('#/knowledge');
+    expect(await handbook()).toBe(true);
+    await open('#/memories/all', has('main .mem-list nav'));
+    expect(await handbook()).toBe(true);
     await open('#/memories/handbook', page);
     expect(await texts('main li.handbook h2')).toEqual(['Acme']);
     await type("main li.handbook input[aria-label='New note for the Acme handbook']", HANDBOOK);

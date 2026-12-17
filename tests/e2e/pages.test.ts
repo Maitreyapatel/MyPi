@@ -363,8 +363,15 @@ function shows(name: string): string | undefined {
     work: both(h1('Work'), says('Being set up'), workRows(4)),
     'work-runs': both(h1('Work'), kindIs('runs'), workRows(2)),
     'work-sessions': both(h1('Work'), kindIs('sessions'), workRows(2)),
-    // Knowledge opens on the notes about you; a project's notes are on its own page.
-    memories: both(h1('About you'), has('main article.note')),
+    // Knowledge (0.30): the notes about you in a few lines, what was learned this week, and every
+    // project with its notes, each leading to its Knowledge tab.
+    knowledge: both(
+      h1('Knowledge'),
+      has("main .knowledge input[type='search']"),
+      has('main .knowledge-you'),
+      has('main ul.learned > li'),
+      `[...document.querySelectorAll('main .knowledge-project-rows .grow')].map((s) => s.innerText).sort().join() === 'site,toy'`,
+    ),
     'memories-you': both(h1('About you'), has('main article.note')),
     'memories-all': both(h1('All notes'), has('main article.note')),
     // The team's handbook: here, in no team, it says where to start one.
@@ -1079,18 +1086,39 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     // A link on the page to an old address (one in a chat from before) does the same.
     await chrome.evaluate(`void (location.hash = '#/sessions')`);
     await chrome.waitFor(`location.hash === '#/work?kind=sessions' && ${shows('work-sessions')}`);
-    // The pages that did not move keep their addresses.
+    // Knowledge has a page of its own (0.30): `#/memories` leads there. The pages under it keep
+    // their addresses.
     await open('#/memories');
-    await shown('memories');
-    expect(await chrome.evaluate<string>('location.hash')).toBe('#/memories');
+    await shown('knowledge');
+    expect(await chrome.evaluate<string>('location.hash')).toBe('#/knowledge');
+    for (const [hash, name] of [
+      ['#/memories/you', 'memories-you'],
+      ['#/memories/all', 'memories-all'],
+      ['#/memories/history', 'history'],
+    ] as const) {
+      await open(hash);
+      await shown(name);
+      expect(await chrome.evaluate<string>('location.hash'), hash).toBe(hash);
+    }
     // Knowledge lists each project's notes, and leads to them on the project's page.
-    expect(
-      await chrome.evaluate<string[]>(
-        `[...document.querySelectorAll("main .mem-list nav a[href^='#/p']")].map((a) => a.getAttribute('href')).sort()`,
-      ),
-    ).toEqual(
+    const projects = (where: string) =>
+      chrome.evaluate<string[]>(
+        `[...document.querySelectorAll("main ${where} a[href^='#/p']")].map((a) => a.getAttribute('href')).sort()`,
+      );
+    expect(await projects('.mem-list nav')).toEqual(
       ['#/p', `#/p/${scope}/knowledge`, `#/p/${encodeURIComponent(siteProject)}/knowledge`].sort(),
     );
+    await open('#/knowledge');
+    await shown('knowledge');
+    expect(await projects('.knowledge-project-rows')).toEqual(
+      [`#/p/${scope}/knowledge`, `#/p/${encodeURIComponent(siteProject)}/knowledge`].sort(),
+    );
+    // The shell's Knowledge place opens it.
+    expect(
+      await chrome.evaluate<string | null>(
+        `document.querySelector(".shell-places a[aria-current='page']")?.getAttribute('href') ?? null`,
+      ),
+    ).toBe('#/knowledge');
   }, 60_000);
 
   it('in no team: Work has no Team switch, Knowledge no handbook, and Team says how to join', async () => {
@@ -1098,8 +1126,11 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     await open('#/work');
     await shown('work');
     expect(await chrome.evaluate<boolean>(has("main [aria-label='Whose work']"))).toBe(false);
-    await open('#/memories');
-    await shown('memories');
+    await open('#/knowledge');
+    await shown('knowledge');
+    expect(await chrome.evaluate<boolean>(has("main a[href='#/memories/handbook']"))).toBe(false);
+    await open('#/memories/all');
+    await shown('memories-all');
     expect(await chrome.evaluate<boolean>(has("main a[href='#/memories/handbook']"))).toBe(false);
     await open('#/team');
     await shown('team');
