@@ -95,6 +95,26 @@ afterEach(async () => {
 });
 
 describe('who starts a watch', () => {
+  it('a saved pid that now names another program is never ended', async () => {
+    service(true);
+    const { watch } = (await call('/research/watch', { repo, name: 'speed' })) as {
+      watch: WatchRecord;
+    };
+    expect(started).toEqual(['main']);
+    // The worker crashed long ago; its pid now belongs to something else, and the watch is due.
+    const other = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' });
+    const watches = new WatchStore(memory.db);
+    watches.update(watch.id, { pid: other.pid!, heartbeat: Date.now() - 10 * 60_000, nextAt: 0 });
+    vi.advanceTimersByTime(30_000);
+    expect(started).toEqual(['main', 'main']);
+    // Removing the watch leaves it alone too.
+    watches.update(watch.id, { pid: other.pid! });
+    await call('/research/watch/remove', { id: watch.id });
+    expect(other.exitCode).toBeNull();
+    expect(other.signalCode).toBeNull();
+    other.kill('SIGKILL');
+  });
+
   it('a service that is not leading starts none; once it leads, the due watch starts', async () => {
     service(false);
     const { watch } = (await call('/research/watch', { repo, name: 'speed' })) as {
@@ -122,8 +142,13 @@ describe('who starts a watch', () => {
     // Adding it while leading starts its first measurement at once.
     expect(started).toEqual(['main']);
     const watches = new WatchStore(memory.db);
-    // The first worker is alive and beats: the second watch waits for it.
-    const worker = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' });
+    // The first worker is alive and beats: the second watch waits for it. (A stand-in with the
+    // worker's arguments: only a process that is this watch's worker is ever ended.)
+    const worker = spawn(
+      process.execPath,
+      ['-e', 'setTimeout(() => {}, 60_000)', 'watch-worker', '--watch', a.id],
+      { detached: true, stdio: 'ignore' },
+    );
     watches.update(a.id, { pid: worker.pid!, heartbeat: Date.now() });
     await call('/research/watch', { repo, name: 'speed', branch: 'other' });
     vi.advanceTimersByTime(31_000);

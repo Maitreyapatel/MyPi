@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -35,6 +35,30 @@ const RUN_WAIT_MS = 10 * 60_000;
 function alive(pid: number) {
   try {
     process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+/**
+ * The process is this watch's worker. A pid saved before a crash may name another program by the
+ * time the watch is due again, hours later, so nothing is ended on the pid alone.
+ */
+function isWorker(pid: number, id: string): boolean {
+  try {
+    const command = existsSync(`/proc/${pid}/cmdline`)
+      ? readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' ')
+      : execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
+    return command.includes('watch-worker') && command.includes(id);
+  } catch {
+    return false;
+  }
+}
+/** End this watch's worker and the commands it started (its process group), if it is one. */
+function endWorker(pid: number | null, id: string, signal: NodeJS.Signals) {
+  if (pid === null || !alive(pid) || !isWorker(pid, id)) return false;
+  try {
+    process.kill(-pid, signal);
     return true;
   } catch {
     return false;
@@ -130,12 +154,7 @@ export function watchPlugin(d: DaemonContext, deps: WatchDeps) {
         continue;
       }
       // A worker that stopped beating: end it before another takes the watch.
-      if (w.pid !== null && alive(w.pid))
-        try {
-          process.kill(-w.pid, 'SIGKILL');
-        } catch {
-          /* gone */
-        }
+      endWorker(w.pid, w.id, 'SIGKILL');
       const pid = start(w);
       watches.update(w.id, { pid, heartbeat: now, nextAt: nextAt(w, now) });
       d.log(`measuring the watch ${w.name} on ${w.branch}`);
@@ -276,13 +295,8 @@ export function watchPlugin(d: DaemonContext, deps: WatchDeps) {
   routes.set('/research/watch/remove', async (b) => {
     const watch = require(b);
     // A worker measuring it now stops and removes its copies itself.
-    if (watch.pid !== null && alive(watch.pid))
-      try {
-        process.kill(-watch.pid, 'SIGTERM');
-      } catch {
-        /* gone */
-      }
-    else await rm(join(folder, watch.id), { recursive: true, force: true }).catch(() => {});
+    if (!endWorker(watch.pid, watch.id, 'SIGTERM'))
+      await rm(join(folder, watch.id), { recursive: true, force: true }).catch(() => {});
     watches.remove(watch.id);
     return { removed: watch.id };
   });
