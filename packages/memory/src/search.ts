@@ -242,12 +242,15 @@ export async function retrieveItems(db: Db, options: RetrieveOptions): Promise<S
             ? 0.95
             : 1
         : 0.9;
+    // A note built from what a run measured (0.30) starts as if used once: never recalled, 1.2
+    // instead of 1.0. The edge fades as recalls without a use add up (0.88 against 0.84 after 8).
+    const prior = item.measured ? 1 : 0;
     const useful = Math.min(
       1.4,
       Math.max(
         0.4,
         0.8 +
-          (0.4 * (item.useCount + 1)) / (item.injected + 2) +
+          (0.4 * (item.useCount + 1 + prior)) / (item.injected + 2) +
           0.15 * item.helpful +
           0.1 * Math.max(-3, Math.min(3, item.votes ?? 0)) -
           0.3 * item.unhelpful,
