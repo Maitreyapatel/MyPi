@@ -160,3 +160,115 @@
     grid-column: 2;
   }
 }
+
+/* Overview's latest dead end and kept change (0.30): each with its badge first. */
+.tried-latest {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tried-latest li {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+}
+.tried-latest .badge {
+  flex: none;
+}
+
+/* Knowledge (0.30): its filters in a row, as Work's, then the notes or what was tried. */
+.project-knowledge {
+  display: grid;
+  gap: 0.9rem;
+  min-width: 0;
+}
+.project-knowledge p {
+  margin: 0;
+}
+.knowledge-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.knowledge-filters select {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.knowledge-filters button.link {
+  min-height: 0;
+}
+/* What was tried: dead ends, kept changes, then what was not measured; a finding each, with its
+   newest attempts under it. */
+.tried-list {
+  display: grid;
+  gap: 1.5rem;
+}
+.tried-part {
+  display: grid;
+  gap: 0.5rem;
+}
+.tried-part > h2 {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 0;
+  font-size: 1.1rem;
+}
+.tried-part > h2 .count {
+  margin-left: 0;
+}
+.findings-tried {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.finding {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.7rem 0.25rem 0.8rem 0.8rem;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--line-strong);
+}
+.finding.dead-end {
+  border-left-color: var(--bad);
+}
+.finding.kept {
+  border-left-color: var(--good);
+}
+.finding-cause {
+  overflow-wrap: anywhere;
+}
+.tried-rows {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tried-rows > li {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.6rem;
+  align-items: baseline;
+}
+.tried-rows .badge {
+  justify-self: start;
+  white-space: nowrap;
+}
+.tried-what {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@container page (max-width: 30rem) {
+  .tried-rows > li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+}

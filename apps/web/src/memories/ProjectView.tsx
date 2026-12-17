@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import type { ProjectHub, TopicView } from '@mypi/shared';
+import type { MemoryItem, ProjectHub, TopicView } from '@mypi/shared';
 import { api } from '../api.js';
 import { Inline } from '../markdown.js';
 import { href } from '../routes.js';
@@ -99,17 +99,23 @@ export function ProjectNotes(props: {
   reload: () => void;
   /** Said before the counts: whose notes these are, where the page does not say it. */
   lead?: ReactNode;
+  /** Only the notes this keeps (a project's Knowledge filters, 0.30); then no summary. */
+  keep?: ((item: MemoryItem) => boolean) | undefined;
+  /** Said when `keep` leaves no note. */
+  none?: ReactNode;
 }) {
-  const { hub, topic, highlight, reload, lead } = props;
+  const { hub, topic, highlight, reload, lead, keep, none } = props;
   useEffect(() => {
     if (highlight)
       document.getElementById(`note-${highlight}`)?.scrollIntoView({ block: 'center' });
   }, [hub, highlight]);
-  const groups = topic ? hub.groups.filter((g) => g.topic?.id === topic) : hub.groups;
+  const groups = (topic ? hub.groups.filter((g) => g.topic?.id === topic) : hub.groups)
+    .map((g) => (keep ? { ...g, notes: g.notes.filter(keep) } : g))
+    .filter((g) => !keep || g.notes.length > 0);
   return (
     <div className="project-notes">
       <Organize hub={hub} reload={reload} lead={lead} />
-      {!topic && hub.summary.length > 0 && (
+      {!topic && !keep && hub.summary.length > 0 && (
         <ul className="paper summary">
           {hub.summary.map((b, i) => (
             <li key={i}>
@@ -118,10 +124,12 @@ export function ProjectNotes(props: {
           ))}
         </ul>
       )}
-      {hub.notes === 0 && (
+      {hub.notes === 0 ? (
         <p className="empty">
           No notes yet. MyPi keeps what it learns from your sessions and runs here.
         </p>
+      ) : (
+        keep && groups.length === 0 && none
       )}
       {groups.map((g, n) => (
         <section key={g.topic?.id ?? 'unsorted'} className="topic">
@@ -129,7 +137,10 @@ export function ProjectNotes(props: {
             <span className="no">{n + 1}.</span>
           </span>
           {g.topic ? (
-            <TopicHeader topic={g.topic} onSaved={reload} />
+            <TopicHeader
+              topic={keep ? { ...g.topic, count: g.notes.length } : g.topic}
+              onSaved={reload}
+            />
           ) : (
             <h2 className="topic-name">
               Unsorted <span className="count">{g.notes.length}</span>
