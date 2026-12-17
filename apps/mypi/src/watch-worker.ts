@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { openDb } from '@mypi/memory';
 import {
@@ -83,5 +84,7 @@ export async function watchWorker(context: ResolvedContext, id: string) {
     if (latest) watches.update(id, { nextAt: nextAt(latest, Date.now()) });
     watches.release(id, process.pid);
     db.close();
+    // Removed while it measured: its folder goes too.
+    if (!latest) await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
