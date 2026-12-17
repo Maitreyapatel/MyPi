@@ -111,7 +111,7 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
           onChange={(e) => void save({ teamShareRuns: e.target.checked })}
         />
         <span>
-          <strong>Share finished research results</strong>
+          <strong>Share the results of finished runs</strong>
           <span className="muted small">
             Goal, result, what worked and what failed. Never transcripts or code.
           </span>
@@ -189,12 +189,12 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
           onBlur={(e) => void save({ model: e.target.value.trim() || null })}
         />
       </label>
-      <h2>Research</h2>
+      <h2>Runs</h2>
       <label className="setting">
         <span>
-          <strong>Model for experiments</strong>
+          <strong>Model for runs</strong>
           <span className="muted small">
-            Empty uses your chat model. Budgets are set per spec (experiments, hours, timeouts).
+            Empty uses your chat model. Budgets are set per spec (attempts, hours, timeouts).
           </span>
         </span>
         <input
@@ -210,7 +210,8 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
         <span>
           <strong>Model for chats</strong>
           <span className="muted small">
-            Ask MyPi, the lead chat and setup chats. Empty uses the research or chat model.
+            Ask MyPi, the lead chat and setup chats. Empty uses the model for runs, or the chat
+            model.
           </span>
         </span>
         <input

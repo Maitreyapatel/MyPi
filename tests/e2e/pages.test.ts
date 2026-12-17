@@ -364,12 +364,12 @@ function shows(name: string): string | undefined {
     'history-sessions': both(h1('History'), tab('Sessions'), has('main ul.episodes')),
     // One form: the three kinds of run as cards, then its steps. The first is the repository.
     'research-new': both(
-      h1('New research'),
+      h1('New run'),
       `document.querySelectorAll("main [role='radiogroup'][aria-label='Kind of run'] [role='radio']").length === 3`,
       has('main ol.steps'),
     ),
     // A setup chat's page continues that chat in the Ask panel, at any width.
-    'research-setup': both(h1('New research'), has('aside.rail')),
+    'research-setup': both(h1('New run'), has('aside.rail')),
     // A run's page: its four figures above its four tabs. Overview is the first, and ends with
     // the playbook, which has an address of its own.
     run: run(
@@ -502,6 +502,11 @@ async function visit(entry: PageEntry, size: (typeof SIZES)[number]) {
     : { places: ['shell-places'], rail: true, atBottom: false };
   if (JSON.stringify(shell) !== JSON.stringify(expected))
     problems.push(`${where}: the shell shows ${JSON.stringify(shell)}`);
+  // No page has more than four tabs (0.29).
+  const tabs = await chrome.evaluate<number>(
+    `Math.max(0, ...[...document.querySelectorAll('main nav.tabs')].map((nav) => nav.querySelectorAll('a').length))`,
+  );
+  if (tabs > 4) problems.push(`${where}: ${tabs} tabs`);
   const backgrounds: string[] = [];
   for (const scheme of SCHEMES) {
     await chrome.setScheme(scheme);
@@ -1072,6 +1077,20 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     );
   }, 60_000);
 
+  it('in no team: Work has no Team switch, Knowledge no handbook, and Team says how to join', async () => {
+    await chrome.resize(SIZES[0]!);
+    await open('#/work');
+    await shown('work');
+    expect(await chrome.evaluate<boolean>(has("main [aria-label='Whose work']"))).toBe(false);
+    await open('#/memories');
+    await shown('memories');
+    expect(await chrome.evaluate<boolean>(has("main a[href='#/memories/handbook']"))).toBe(false);
+    await open('#/team');
+    await shown('team');
+    expect(await chrome.evaluate<boolean>(says('mypi team join LINK'))).toBe(true);
+    expect(await chrome.evaluate<boolean>(says('you can create a team there'))).toBe(true);
+  }, 60_000);
+
   it('shows what an agent expected beside what MyPi measured, and an attempt that said nothing', async () => {
     await chrome.resize(SIZES[0]!);
     await open(pageHash(entry('run-attempts'), ids));
@@ -1277,7 +1296,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(await plan()).toEqual([[IDEA, 'queued', 1]]);
   }, 60_000);
 
-  it('New research is one form: the kind of run, the repository, the spec, then the setup check before Start', async () => {
+  it('New run is one form: the kind of run, the repository, the spec, then the setup check before Start', async () => {
     await chrome.resize(SIZES[0]!);
     await open('#/research/new');
     await shown('research-new');
@@ -1316,10 +1335,10 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     // Start waits for the check. The check waits until the spec reads.
     const disabled = (label: string) => `${button(label)}?.disabled`;
     await chrome.waitFor(`${disabled('Check setup')} === false`);
-    expect(await chrome.evaluate<boolean>(disabled('Start research'))).toBe(true);
+    expect(await chrome.evaluate<boolean>(disabled('Start the run'))).toBe(true);
     await press('Check setup');
     await chrome.waitFor(says('The setup works.'), 60_000);
-    expect(await chrome.evaluate<boolean>(disabled('Start research'))).toBe(false);
+    expect(await chrome.evaluate<boolean>(disabled('Start the run'))).toBe(false);
     expect(await chrome.evaluate<boolean>(says('Start anyway'))).toBe(false);
     if (SHOTS)
       for (const size of SIZES) {
@@ -1338,7 +1357,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     await chrome.resize(SIZES[0]!);
     // A setup that fails. The spec changed, so the check of the old one no longer counts.
     await type(spec, `${SPEC}\n# Setup\ncommand: echo no-such-tool >&2; exit 3\n`);
-    await chrome.waitFor(`${disabled('Start research')} === true && !!${button('Check setup')}`);
+    await chrome.waitFor(`${disabled('Start the run')} === true && !!${button('Check setup')}`);
     await chrome.waitFor(`${disabled('Check setup')} === false`);
     await press('Check setup');
     await chrome.waitFor(says('The setup does not work yet.'), 60_000);
@@ -1353,7 +1372,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       ),
     ).toContain('no-such-tool');
     // Start stays off until the person says to start anyway.
-    expect(await chrome.evaluate<boolean>(disabled('Start research'))).toBe(true);
+    expect(await chrome.evaluate<boolean>(disabled('Start the run'))).toBe(true);
     if (SHOTS)
       for (const size of SIZES) {
         await chrome.resize(size);
@@ -1371,9 +1390,9 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     await chrome.resize(SIZES[0]!);
     const anyway = `[...document.querySelectorAll('main ol.steps label')].find((l) => l.innerText.trim() === 'Start anyway').querySelector('input')`;
     await chrome.evaluate(`${anyway}.click()`);
-    await chrome.waitFor(`${disabled('Start research')} === false`);
+    await chrome.waitFor(`${disabled('Start the run')} === false`);
     await chrome.evaluate(`${anyway}.click()`);
-    await chrome.waitFor(`${disabled('Start research')} === true`);
+    await chrome.waitFor(`${disabled('Start the run')} === true`);
     // A check can take minutes, so the person may leave the page. The result is said where they
     // are, and waits in the form with the spec as it was.
     const slow = `${SPEC}\n# Setup\ncommand: sleep 2\n`;
@@ -1395,7 +1414,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       await chrome.evaluate<string>(`document.querySelector(${JSON.stringify(spec)}).value`),
     ).toBe(slow);
     expect(await texts(`${paths}[aria-pressed='true']`)).toEqual(['Write a spec']);
-    await chrome.waitFor(`${disabled('Start research')} === false`);
+    await chrome.waitFor(`${disabled('Start the run')} === false`);
     // Nothing was started, and nothing was written to the repository.
     expect(await readFile(join(repo, '.mypi', 'research', 'speed.md'), 'utf8')).toBe(SPEC);
     expect(((await post('research/list')).body.tasks as unknown[]).length).toBe(2);

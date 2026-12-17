@@ -39,11 +39,11 @@ export function todayAddress(
 /** A remote action, in words. */
 function remoteWhat(op: string, name: string) {
   const what: Record<string, string> = {
-    'research/launch': 'started research',
-    'research/resume': 'resumed research',
-    'research/confirm': 'asked research to check its result again',
-    'research/answer': 'answered a research question',
-    'research/note': 'sent a note to research',
+    'research/launch': 'started a run',
+    'research/resume': 'resumed a run',
+    'research/confirm': 'asked a run to check its result again',
+    'research/answer': "answered a run's question",
+    'research/note': 'sent a note to a run',
     'chat/send': 'asked MyPi something',
     'chat/new': 'started a chat',
     'memory/curate': 'reorganised memories',
@@ -61,7 +61,7 @@ const NEEDS_YOU: StateWord = 'needs you';
 const STOPPED: StateWord = 'stopped';
 /** Which events reach the owner's desktop and phone, and how they read. */
 export function messageFor(event: DaemonEvent, settings: NotifySettings): Message | null {
-  const name = String(event.name ?? 'research');
+  const name = String(event.name ?? 'a run');
   if (event.type === 'research.question' && event.notify)
     return {
       title: `MyPi · ${name} ${NEEDS_YOU}`,
@@ -144,7 +144,7 @@ export function messageFor(event: DaemonEvent, settings: NotifySettings): Messag
   if (event.type === 'research.kept' && settings.notifyKept)
     return {
       title: `MyPi · ${name} improved`,
-      body: `${name}: experiment ${String(event.n)} kept (${String(event.previous)} → ${String(event.value)}).`,
+      body: `${name}: attempt ${String(event.n)} kept (${String(event.previous)} → ${String(event.value)}).`,
       detail: '',
       priority: 'default',
     };

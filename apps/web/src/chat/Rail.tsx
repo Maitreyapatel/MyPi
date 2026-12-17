@@ -11,12 +11,12 @@ import { Chat } from './Chat.js';
 
 const EXAMPLES = [
   'What do I know about this project?',
-  'Compare my last two research runs and chart them',
+  'Compare my last two runs and chart them',
   'Which notes look outdated?',
 ];
 const GROUPS: [ChatScope, string][] = [
   ['global', 'Ask MyPi'],
-  ['setup', 'Setting up research'],
+  ['setup', 'Setting up a run'],
   ['run', 'Leads'],
 ];
 /** In the list of conversations on a run's page: the run itself, in place of its lead's chat. */
@@ -370,7 +370,7 @@ function Examples({ onPick }: { onPick: (text: string) => void }) {
   return (
     <div className="examples">
       <p className="muted small">
-        Ask about your notes and research. MyPi looks things up, opens pages, charts them and makes
+        Ask about your notes and runs. MyPi looks things up, opens pages, charts them and makes
         changes you can undo.
       </p>
       {EXAMPLES.map((e) => (
