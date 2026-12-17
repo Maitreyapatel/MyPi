@@ -109,3 +109,42 @@
 .recalled > p.small {
   margin: 0.6rem 0 0.1rem;
 }
+/* The team's handbook (0.29: from the Team page): each team's notes, then "Who knows about…". */
+.team-knowledge {
+  display: grid;
+  gap: 0.8rem;
+}
+.team-knowledge h1,
+.team-knowledge > p {
+  margin: 0;
+}
+.handbook h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.handbook-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.handbook-notes li {
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.who-knows {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}
+.who-knows h2,
+.who-knows p {
+  margin: 0;
+}
+.experts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.experts li {
+  padding: 0.25rem 0;
+}

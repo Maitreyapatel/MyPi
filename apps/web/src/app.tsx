@@ -50,13 +50,14 @@ function Elsewhere({ what, href }: { what: string; href: string }) {
 }
 function Page({ route, status }: { route: PageTarget; status: MemoryStatus | null }) {
   const { team, docs } = pageFrame();
-  if (team && (route.page === 'team' || route.page === 'team-run'))
+  if (team && (route.page === 'team' || route.page === 'team-run' || route.page === 'handbook'))
     return <Elsewhere what="Teams" href={team} />;
   if (docs && route.page === 'help') return <Elsewhere what="Guides" href={docs} />;
   switch (route.page) {
     case 'home':
       return <TodayPage />;
     case 'memories':
+    case 'handbook':
     case 'project':
     case 'all':
     case 'note':

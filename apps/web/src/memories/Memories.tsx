@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import type { MemoryItem, MemoryMap, PageTarget, ScopeView } from '@mypi/shared';
 import { api } from '../api.js';
 import { href } from '../routes.js';
+import { pageFrame } from '../shell/local.js';
 import { onEvent } from '../store.js';
+import { useCloud } from '../today/cloud.js';
+import { HandbookPage, inATeam } from './Handbook.js';
 import { History } from './History.js';
 import { NoteRow } from './NoteRow.js';
 import { ProjectView } from './ProjectView.js';
@@ -92,11 +95,15 @@ function NotePage({ id }: { id: number }) {
 }
 /**
  * Knowledge: the notes about you, every note, search and history. A project's notes are the
- * Knowledge tab of its own page (0.29); the list here leads to them.
+ * Knowledge tab of its own page (0.29); the list here leads to them. In a team, the team's
+ * handbook and "Who knows about…" too (until 0.29 they were on the Team page).
  */
 export function MemoriesPage({ route }: { route: PageTarget }) {
   const [map, setMap] = useState<MemoryMap | null>(null);
   const [query, setQuery] = useState(route.page === 'search' ? route.query : '');
+  const { cloud } = useCloud();
+  // Where the page around MyPi keeps teams (MyPi Cloud), their handbooks are there too.
+  const team = !pageFrame().team && !!cloud && inATeam(cloud);
   const load = useCallback(() => void api<MemoryMap>('memory/map').then(setMap, () => {}), []);
   useEffect(() => {
     load();
@@ -135,6 +142,14 @@ export function MemoriesPage({ route }: { route: PageTarget }) {
             <span className="grow">{map.profile.name}</span>
             <span className="count">{map.profile.notes}</span>
           </a>
+          {(team || route.page === 'handbook') && (
+            <a
+              href={href({ page: 'handbook' })}
+              aria-current={route.page === 'handbook' ? 'page' : undefined}
+            >
+              Team handbook
+            </a>
+          )}
           <a href={href({ page: 'all' })} aria-current={route.page === 'all' ? 'page' : undefined}>
             All notes
           </a>
@@ -170,6 +185,7 @@ export function MemoriesPage({ route }: { route: PageTarget }) {
           <Notes key={route.review ? 'review' : 'all'} query={null} review={!!route.review} />
         )}
         {route.page === 'history' && <History tab={route.tab} />}
+        {route.page === 'handbook' && <HandbookPage />}
       </div>
     </div>
   );

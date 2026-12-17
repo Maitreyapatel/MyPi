@@ -13,6 +13,7 @@ import { keyFor } from './workspaces.js';
 import {
   dismiss,
   experts,
+  handbooksOf,
   resolveConflict,
   teamNeeds,
   teamView,
@@ -379,7 +380,9 @@ export async function teamPlugin(host: TeamHost) {
     return b[key];
   };
   // `needs: true` (0.28, Today): only what needs you, from what is here, without asking the server.
-  // From 0.29 that has the notes that may belong in a team's handbook too.
+  // From 0.29 that has the notes that may belong in a team's handbook too. `handbooks: true`
+  // (0.29, Knowledge): only the teams' handbooks, from what is here. An older service answers
+  // both with everything, which has them too.
   routes.set('/team/view', async (b) =>
     b.needs === true
       ? {
@@ -388,7 +391,9 @@ export async function teamPlugin(host: TeamHost) {
             ? { ...teamNeeds(sync, memory), teamWide: teamWideNeeds(sync, memory) }
             : null,
         }
-      : { ...(await teamView(sync, memory)), runs: research.runs().slice(0, 20) },
+      : b.handbooks === true
+        ? { status: sync.status(), handbooks: sync.link ? handbooksOf(sync, memory) : [] }
+        : { ...(await teamView(sync, memory)), runs: research.runs().slice(0, 20) },
   );
   routes.set('/team/invite', (b) =>
     api().post(`projects/${text(b, 'project')}/invites`, {

@@ -105,7 +105,7 @@ export function teamNeeds(sync: TeamSync, memory: Memory) {
   };
 }
 /** Each team's handbook, with its notes, from what is here. */
-const handbooksOf = (sync: TeamSync, memory: Memory) =>
+export const handbooksOf = (sync: TeamSync, memory: Memory) =>
   sync.handbookProjects().map((p) => ({
     id: p.id,
     project: p.project,
@@ -142,9 +142,16 @@ export async function teamView(sync: TeamSync, memory: Memory) {
           .get(project) as Row
       ).n,
     );
+  // `project` (0.29): its id on this computer, for a link to its page.
   const privateOnes = all
     .filter((p) => p.personal)
-    .map((p) => ({ id: p.id, name: p.name, remote: p.remote, notes: notesIn(p.project) }));
+    .map((p) => ({
+      id: p.id,
+      project: p.project,
+      name: p.name,
+      remote: p.remote,
+      notes: notesIn(p.project),
+    }));
   const projects = await Promise.all(
     all
       .filter((p) => !p.personal)

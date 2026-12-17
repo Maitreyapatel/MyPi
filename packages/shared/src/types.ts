@@ -244,14 +244,15 @@ export interface WorkFilter {
 }
 /**
  * A page of the browser UI (the route table as data); the assistant can open one. `kit` shows the
- * app's own buttons, badges and charts (0.27); no menu leads to it.
+ * app's own buttons, badges and charts (0.27); no menu leads to it. `handbook` (0.29) is the
+ * team's part of Knowledge: the handbook and who knows about what.
  *
  * Three pages of 0.28 moved in 0.29 and left this list: `research` and `sessions` are the Work
  * list with a kind chosen, and `inbox` is Today. A chat from before may still name them, and the
  * page's `href` leads each to its new place.
  */
 export type PageTarget =
-  | { page: 'home' | 'memories' | 'team' | 'settings' | 'kit' }
+  | { page: 'home' | 'memories' | 'handbook' | 'team' | 'settings' | 'kit' }
   // 0.28: only the notes flagged for a look; a new run of one kind (Today's start box).
   | { page: 'all'; review?: boolean }
   | { page: 'new'; kind?: ResearchKind }

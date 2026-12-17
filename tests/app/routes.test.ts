@@ -7,6 +7,7 @@ test('every page has one address that leads back to it', () => {
   const pages: PageTarget[] = [
     { page: 'home' },
     { page: 'memories' },
+    { page: 'handbook' },
     { page: 'all' },
     { page: 'all', review: true },
     { page: 'project', scope: 'profile' },
@@ -49,6 +50,8 @@ test('every page has one address that leads back to it', () => {
   expect(href({ page: 'project', scope: 'profile' })).toBe('#/memories/you');
   expect(href({ page: 'note', id: 40 })).toBe('#/memories/note/40');
   expect(href({ page: 'kit' })).toBe('#/kit');
+  // The team's handbook and "Who knows about…" are part of Knowledge (0.29).
+  expect(href({ page: 'handbook' })).toBe('#/memories/handbook');
   expect(href({ page: 'project-page', scope: 'git:abc' })).toBe('#/p/git%3Aabc');
   expect(href({ page: 'project-page', scope: 'git:abc', tab: 'knowledge', topic: 3 })).toBe(
     '#/p/git%3Aabc/knowledge/3',
@@ -201,6 +204,7 @@ test('deep addresses parse; unknown ones go home', () => {
 test("each page belongs to one of the shell's places, or to the foot of its rail", () => {
   expect(currentOf({ page: 'home' })).toEqual({ place: 'today' });
   expect(currentOf({ page: 'note', id: 1 })).toEqual({ place: 'knowledge' });
+  expect(currentOf({ page: 'handbook' })).toEqual({ place: 'knowledge' });
   expect(currentOf({ page: 'project', scope: 'profile', topic: 3 })).toEqual({
     place: 'knowledge',
   });
@@ -224,11 +228,13 @@ test("each page belongs to one of the shell's places, or to the foot of its rail
     work: 'runs',
   });
   expect(currentOf({ page: 'session', id: 's1' })).toEqual({ place: 'work', work: 'sessions' });
+  // A result the team shared is one of the team's runs in Work (0.29).
+  expect(currentOf({ page: 'team-run', uid: 'u' })).toEqual({ place: 'work', work: 'runs' });
   // Team, Settings and Help are at the foot, and their links say so themselves. The kit belongs
   // to no place: no menu leads to it.
   for (const page of [
     { page: 'projects' },
-    { page: 'team-run', uid: 'u' },
+    { page: 'team' },
     { page: 'settings' },
     { page: 'help' },
     { page: 'kit' },
@@ -274,6 +280,7 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
   const kinds: Record<PageTarget['page'], true> = {
     home: true,
     memories: true,
+    handbook: true,
     all: true,
     project: true,
     note: true,
