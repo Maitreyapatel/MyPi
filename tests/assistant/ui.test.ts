@@ -133,6 +133,30 @@ test('open names the pages of 0.29, and every name from before still opens where
       to: { page: 'handbook' },
       label: 'Team handbook',
     });
+    // Knowledge's own page (0.30), and a project's Knowledge tab with its filters.
+    expect(await open({ page: 'knowledge' })).toEqual({
+      to: { page: 'knowledge' },
+      label: 'Knowledge',
+    });
+    expect(
+      await open({
+        page: 'project-page',
+        scope: 'api · one',
+        tab: 'knowledge',
+        show: 'tried',
+        from: 'team',
+      }),
+    ).toEqual({
+      to: { page: 'project-page', scope: 'git:a', tab: 'knowledge', show: 'tried', from: 'team' },
+      label: 'project api · one › knowledge › tried › from team',
+    });
+    // Only Knowledge filters so: another tab leaves them out.
+    expect(
+      await open({ page: 'project-page', scope: 'git:a', tab: 'work', show: 'tried' }),
+    ).toEqual({
+      to: { page: 'project-page', scope: 'git:a', tab: 'work' },
+      label: 'project api · one › work',
+    });
     for (const tab of ['overview', 'attempts', 'agents', 'report'])
       expect((await open({ page: 'run', run: 'speed', tab })).to).toEqual({
         page: 'run',
@@ -144,7 +168,7 @@ test('open names the pages of 0.29, and every name from before still opens where
       [{ page: 'research' }, { page: 'work', kind: 'runs' }, 'Work › runs'],
       [{ page: 'sessions' }, { page: 'work', kind: 'sessions' }, 'Work › sessions'],
       [{ page: 'inbox' }, { page: 'home' }, 'Today'],
-      [{ page: 'memories' }, { page: 'memories' }, 'Knowledge'],
+      [{ page: 'memories' }, { page: 'knowledge' }, 'Knowledge'],
       [
         { page: 'project', scope: 'api · one' },
         { page: 'project-page', scope: 'git:a', tab: 'knowledge' },
@@ -193,6 +217,9 @@ test('open names the pages of 0.29, and every name from before still opens where
     await expect(open({ page: 'work', kind: 'watch' })).rejects.toThrow(
       "Work's kind is one of: runs, optimize, build, explore, sessions.",
     );
+    await expect(
+      open({ page: 'project-page', scope: 'git:a', tab: 'knowledge', show: 'lessons' }),
+    ).rejects.toThrow("Knowledge's show is one of: how, tried, commands, review.");
   } finally {
     await f.cleanup();
   }
@@ -232,6 +259,18 @@ test('the page and a selection reach the model as data and stay out of the trans
     await f.done(2);
     expect(messageText(f.llm.requests.at(-1)!.messages.at(-1)!.content)).toContain(
       'The owner is looking at the project api · one (scope git:a) › work.',
+    );
+    // Its Knowledge tab's filters too (0.30).
+    await f.service.send(chat.id, 'why did these fail?', {
+      page: 'project-page',
+      scope: 'git:a',
+      tab: 'knowledge',
+      show: 'tried',
+      from: 'team',
+    });
+    await f.done(3);
+    expect(messageText(f.llm.requests.at(-1)!.messages.at(-1)!.content)).toContain(
+      'The owner is looking at the project api · one (scope git:a) › knowledge › tried › from team.',
     );
   } finally {
     await f.cleanup();
