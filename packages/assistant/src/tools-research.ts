@@ -243,10 +243,10 @@ export function researchTool(
           ),
         );
       if (p.op === 'setup') {
-        if (!setup) throw new UserError('Start new research from Ask MyPi.');
+        if (!setup) throw new UserError('Start a new run from Ask MyPi.');
         if (!p.text?.trim()) throw new UserError('Give the goal in a sentence.');
         const { chat, name } = await setup(p.repo ?? p.project ?? '', p.text);
-        const open = { to: { page: 'setup', chat }, label: `New research in ${name}`, chat };
+        const open = { to: { page: 'setup', chat }, label: `New run in ${name}`, chat };
         return toolText(`Opened a setup chat for ${name}; the owner continues there.`, { open });
       }
       const { tasks } = (await call('/research/list', {})) as { tasks: TaskView[] };

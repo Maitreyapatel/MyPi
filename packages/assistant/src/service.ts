@@ -134,11 +134,11 @@ export class ChatService {
             .get(findScope(this.deps.db, where).scope) as Row | undefined
         )?.root;
     if (!root) throw new UserError(`No folder for ${where}.`, 'Give the repository path.');
-    // The same check as the New research page: a git repository that belongs to the owner.
+    // The same check as the new-run form: a git repository that belongs to the owner.
     const { repo } = (await this.deps.call('/research/specs', { repo: String(root) })) as {
       repo: string;
     };
-    const chat = this.create('setup', repo, 'New research');
+    const chat = this.create('setup', repo, 'New run');
     await this.send(chat.id, goal);
     return { chat: chat.id, name: repo.split('/').pop() ?? repo };
   }
@@ -293,7 +293,8 @@ export class ChatService {
     live.text = '';
     live.tools = [];
     this.setState(id, 'working');
-    if (chat.title === 'New chat' || chat.title === 'New research')
+    // A chat's first title until its first message (`New research` is from before 0.29).
+    if (['New chat', 'New run', 'New research'].includes(chat.title))
       this.deps.db
         .prepare('UPDATE chats SET title = ? WHERE id = ?')
         .run(truncate(text.replace(/\s+/g, ' '), 60), id);
