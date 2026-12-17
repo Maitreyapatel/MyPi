@@ -23,4 +23,5 @@ experiments: 6 hours: 1 agents: 1 experiment timeout: 10m metric timeout: 1m
 # Ideas
 
 - Cache price lookups in `src/prices.js`: the same products sell every day.
-  Most lookups repeat, so a cache should cut the bill.
+  Most lookups repeat, so a cache should cut the bill. Try the cache alone, changing nothing else,
+  so we learn what it saves by itself.
