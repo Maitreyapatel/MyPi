@@ -194,11 +194,12 @@ describe('a memory made by MyPi 0.29.0 (the release before 0.30)', () => {
     expect(
       one(db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'tried_project'"),
     ).toBe(1);
-    // Each note's citations and acted-on uses, counted from the recalls logged before.
-    expect(db.prepare('SELECT cited, applied FROM items ORDER BY id').all()).toEqual([
-      { cited: 2, applied: 1 },
-      { cited: 1, applied: 1 },
-      { cited: 0, applied: 0 },
+    // Each note's citations and acted-on uses, counted from the recalls logged before. No note
+    // from before is marked measured: only a run's notes built from its record are.
+    expect(db.prepare('SELECT cited, applied, measured FROM items ORDER BY id').all()).toEqual([
+      { cited: 2, applied: 1, measured: 0 },
+      { cited: 1, applied: 1, measured: 0 },
+      { cited: 0, applied: 0, measured: 0 },
     ]);
     expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);

@@ -41,6 +41,31 @@ test('add, edit, supersede and forget are journaled and undoable', () => {
   expect(items.get(a.id)?.text).toBe('Use npm.');
 });
 
+test("a run's note built from what it measured says so, also after forget and undo (0.30)", () => {
+  const note = (measured?: boolean) =>
+    items.add(
+      {
+        kind: 'project',
+        type: 'lesson',
+        project: 'p1',
+        text: `speed: Kept: Cache the config — score 16 → 22 (${String(measured)})`,
+        source: 'research:run-1',
+        ...(measured === undefined ? {} : { measured }),
+      },
+      'research',
+    );
+  const measured = note(true);
+  expect(measured.measured).toBe(true);
+  expect(note().measured).toBe(false);
+  expect(note(false).measured).toBe(false);
+  items.forget(measured.id, 'user');
+  items.undo();
+  expect(items.get(measured.id)?.measured).toBe(true);
+  // A correction is a person's text: not measured.
+  const fixed = items.supersede(measured.id, 'speed: Caching the config helped a lot.', 'user');
+  expect(fixed.measured).toBe(false);
+});
+
 test('forget with purge leaves no copy of the text in the journal', () => {
   const a = items.add(
     {

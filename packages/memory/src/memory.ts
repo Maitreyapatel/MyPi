@@ -151,7 +151,15 @@ export class Memory {
   }
   remember(
     text: string,
-    options: { cwd: string; kind?: ItemKind; type?: ItemType; source?: string; batch?: string },
+    options: {
+      cwd: string;
+      kind?: ItemKind;
+      type?: ItemType;
+      source?: string;
+      batch?: string;
+      /** Built by code from what a run measured (0.30). */
+      measured?: boolean;
+    },
   ): MemoryItem {
     const identity = this.project(options.cwd);
     const inferred = classify(text, identity.root !== null && !identity.id.startsWith('path:'));
@@ -166,6 +174,7 @@ export class Memory {
         text,
         source: options.source ?? 'user',
         confidence: 0.9,
+        ...(options.measured ? { measured: true } : {}),
       },
       options.source ?? 'user',
       ...(options.batch ? [options.batch] : []),

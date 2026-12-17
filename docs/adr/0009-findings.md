@@ -46,7 +46,8 @@ second run on the same task could try a recorded dead end again.
 
 ## Consequences
 
-- Memory schema 20 adds `tried` and two counters on `items` (`cited`, `applied`); the step is
-  additive and `SCHEMA_COMPAT` stays 14.
+- Memory schema 20 adds `tried`, two counters on `items` (`cited`, `applied`) and the mark
+  `items.measured` for notes built from a run's record; the step is additive and `SCHEMA_COMPAT`
+  stays 14. The mark stays on the computer: synced copies do not carry it.
 - The route `research/tried` returns a project's findings for the pages.
 - The research bench has a scenario `repeat`: a second run of a task reads the first run's record.
