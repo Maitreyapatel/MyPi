@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+- **Watch a result.** `mypi research watch NAME` measures a run spec's result again every day, or
+  on the schedule you choose, and tells you when a commit makes it worse.
+  - The first measurement learns the noise. A commit that looks worse is measured in pairs with
+    the good one, so noise alone does not trip it.
+  - It calls no model and stays on this computer. `mypi research watches` lists them.
+- **A watch that got worse shows on Today, with Investigate it and It's fine.** Investigate it
+  starts a run that bisects the commits between the good one and the worse one. It's fine makes
+  the new value the good one.
+- **An alert opens its own item.** Tapping a phone push about a run opens the run's page, and one
+  about a watch opens the watch.
+- For developers: memory schema 21 adds the table `watches`, and the columns `tasks.checker` and
+  `tasks.opinion` for the second opinion. The step is additive; `SCHEMA_COMPAT` stays 14. See
+  [ADR 0010](docs/adr/0010-watch.md).
+  - New routes: `research/watches {repo?, project?}` (read); `research/watch`, `research/watch/now`
+    and `research/watch/investigate` (run); `research/watch/remove` and `research/watch/accept`
+    (change). Paired browsers may use them by those classes.
+  - `TodayKind` adds `watch` (items `watch:<id>`, opening `#/watch/<id>`); a page labels a kind it
+    does not know "To do". `MeasureKind` adds `watch`, the runs a watch records.
+  - The research watchdog starts `mypi research watch-worker --watch ID` for a due watch, on the
+    leading service only. It emits `research.watch`, which the notifier sends.
+  - `Message.url` is set for a run's question, end and failure, and for a watch.
+    `MYPI_WATCH_FLOOR_MS` lowers the one-hour floor for tests.
+
 ## 0.30.0
 
 - **A run starts from what was tried in its project.** Its agents and lead read "What was tried
