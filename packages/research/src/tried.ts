@@ -61,11 +61,16 @@ export function recordTried(
     : undefined;
   const model = (ran?.model as string | null | undefined) ?? task.model ?? null;
   const cause = e.cause?.replace(/\s+/g, ' ').trim();
+  // The idea it was assigned, by title: the next run's plan matches its spec's ideas to it.
+  const idea =
+    typeof e.idea === 'number'
+      ? (db.prepare('SELECT title FROM nodes WHERE id = ?').get(e.idea) as Row | undefined)
+      : undefined;
   const out = db
     .prepare(
       `INSERT OR IGNORE INTO tried(project, task, n, run_name, metric, direction, cause, change,
-         expected, measured, base, noise, runs, result, gain, agent, model, at, origin)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`,
+         expected, measured, base, noise, runs, result, gain, agent, model, at, origin, idea)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`,
     )
     .run(
       task.project,
@@ -86,6 +91,7 @@ export function recordTried(
       agentOf(model),
       model,
       at,
+      idea?.title ? String(idea.title) : null,
     );
   return Number(out.changes) > 0;
 }
@@ -132,6 +138,7 @@ const toTriedRow = (r: Row): TriedRow => ({
   model: (r.model as string | null) ?? null,
   at: Number(r.at),
   origin: String(r.origin ?? ''),
+  idea: (r.idea as string | null) ?? null,
 });
 /**
  * A project's record, newest first. A project merged into another counts as that one: an id from

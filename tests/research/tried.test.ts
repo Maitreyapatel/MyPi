@@ -211,7 +211,7 @@ async function store(project: string | null = 'p', kind: 'optimize' | 'explore' 
       direction: 'minimize',
     });
   const attempt = (task: string, patch: Partial<ExperimentView>, model?: string) => {
-    const n = tasks.startExperiment(task);
+    const n = tasks.startExperiment(task, { idea: patch.idea ?? null });
     if (model) {
       board.startAgent({ id: `${task}-${n}`, task, role: 'experiment', experiment: n, model });
       tasks.setExperimentAgent(task, n, `${task}-${n}`);
@@ -231,6 +231,7 @@ test('a measured attempt joins its project record when it finishes, and outlives
       noise: { sd: 0.4, df: 3, runs: 4, versions: 1, calibrationSd: 0.5, used: 0.5 },
     });
     const decision = { step: 'keep', gain: 10, bar: 1, delta: -10, runs: 2, baseRuns: 3 } as const;
+    const idea = new Ideas(db).add({ task: run.id, title: 'Lower x', createdBy: 'spec' })!;
     attempt(
       run.id,
       {
@@ -241,6 +242,7 @@ test('a measured attempt joins its project record when it finishes, and outlives
         metric: 90,
         runs: [90, 90],
         decision,
+        idea: idea.id,
       },
       'claude-code/opus',
     );
@@ -273,8 +275,16 @@ test('a measured attempt joins its project record when it finishes, and outlives
       agent: 'claude-code',
       model: 'claude-code/opus',
       origin: '',
+      // The idea it was assigned, by title; a free choice has none.
+      idea: 'Lower x',
     });
-    expect(rows[1]).toMatchObject({ measured: 101, gain: null, agent: null, model: null });
+    expect(rows[1]).toMatchObject({
+      measured: 101,
+      gain: null,
+      agent: null,
+      model: null,
+      idea: null,
+    });
     // `mypi research remove`: the run's records go, its project's record of what was tried stays.
     tasks.remove(run.id);
     expect(tasks.get(run.id)).toBeUndefined();
@@ -306,15 +316,16 @@ test('the one-time fill adds the attempts made before the record existed, once',
   const { dir, db, tasks, create, attempt } = await store();
   try {
     create('run-1', 'speed');
+    const idea = new Ideas(db).add({ task: 'run-1', title: 'Halve y', createdBy: 'spec' })!;
     attempt('run-1', { status: 'kept', metric: 90 });
-    attempt('run-1', { status: 'discarded', metric: 95 });
+    attempt('run-1', { status: 'discarded', metric: 95, idea: idea.id });
     // As a memory from 0.29 would be: attempts, and no record of them.
     db.exec(`DELETE FROM tried WHERE n = 2`);
     expect(backfillTried(tasks)).toBe(1);
     expect(getMeta(db, 'research.tried.backfilled')).toBe(1);
     const filled = triedRows(db, 'p').find((r) => r.n === 2)!;
     const e = tasks.experiments('run-1').find((x) => x.n === 2)!;
-    expect(filled).toMatchObject({ result: 'discarded', measured: 95 });
+    expect(filled).toMatchObject({ result: 'discarded', measured: 95, idea: 'Halve y' });
     expect(filled.at).toBe(e.started + (e.durationMs ?? 0));
     db.exec(`DELETE FROM tried`);
     expect(backfillTried(tasks)).toBe(0);

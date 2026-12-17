@@ -313,6 +313,8 @@ export interface TriedRow {
   model: string | null;
   at: number;
   origin: string;
+  /** The title of the idea the attempt was assigned (0.30); null for a free choice. */
+  idea?: string | null;
   /**
    * Who ran an attempt from another computer (0.30, from `research/tried`): you on another of your
    * computers, or a teammate, by name where this computer knows it. Absent for this computer's.

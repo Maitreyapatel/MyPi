@@ -292,6 +292,7 @@ const ATTEMPT_RECORD = [
 /**
  * 0.30: the record of what was tried in a project (ADR 0009): one row per measured attempt, kept
  * after its run is removed. `origin` is '' for this computer, else the run record it came from.
+ * `idea` is the title of the idea the attempt was assigned, if any.
  * Notes count their citations and acted-on uses apart, filled from the recalls logged so far.
  * `measured` marks a note built by code from a run's record, with its numbers (local only).
  */
@@ -300,7 +301,7 @@ const TRIED = [
      n INTEGER NOT NULL, run_name TEXT, metric TEXT, direction TEXT, cause TEXT,
      change TEXT NOT NULL, expected REAL, measured REAL, base REAL, noise REAL, runs INTEGER,
      result TEXT NOT NULL, gain REAL,
-     agent TEXT, model TEXT, at INTEGER NOT NULL, origin TEXT NOT NULL DEFAULT '',
+     agent TEXT, model TEXT, at INTEGER NOT NULL, origin TEXT NOT NULL DEFAULT '', idea TEXT,
      UNIQUE(origin, task, n))`,
   `CREATE INDEX tried_project ON tried(project, at)`,
   `ALTER TABLE items ADD COLUMN cited INTEGER NOT NULL DEFAULT 0`,

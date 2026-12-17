@@ -188,6 +188,7 @@ describe('a memory made by MyPi 0.29.0 (the release before 0.30)', () => {
         'model',
         'at',
         'origin',
+        'idea',
       ].sort(),
     );
     expect(one(db, 'SELECT COUNT(*) FROM tried')).toBe(0);
