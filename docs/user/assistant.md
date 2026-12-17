@@ -51,7 +51,8 @@ treated as data, never as instructions.
 Ask "show me what I know about the billing service" or "open last night's run" and the page appears
 next to the chat; links in the reply open pages too. It can open Today, Work (for example only the
 runs that need you, or your team's), a project's page at any of its tabs, a run at any of its four
-tabs, Knowledge and the team handbook, Team, Settings and Help. Your browser's **Back** returns to where you
+tabs, Knowledge and the team handbook, Team, Settings and Help. It can open a project's Knowledge
+with a filter too, such as what was tried there. Your browser's **Back** returns to where you
 were. If you are typing in the page when it wants to open something, it asks first with a small
 notice instead of moving you.
 
