@@ -3,7 +3,7 @@ import type { ChartSpec, ExperimentView, ResearchSnapshot, TaskView } from '@myp
 import { href } from '../routes.js';
 import { useStore } from '../store.js';
 import { Chart } from '../ui/Chart.js';
-import { ago, fmt } from '../util.js';
+import { ago, fmt, metricTitle } from '../util.js';
 import { attemptResult, runState, WordBadge } from '../words.js';
 import { Playbook } from './Playbook.js';
 import { RigorCard } from './Rigor.js';
@@ -34,7 +34,7 @@ function RunChart({ task, experiments }: { task: TaskView; experiments: Experime
   const cal = task.calibration;
   const spec: ChartSpec = {
     kind: 'scatter',
-    title: `${task.metricName ?? 'Metric'} (${task.direction === 'maximize' ? 'higher' : 'lower'} is better)`,
+    title: metricTitle(task.metricName, task.direction),
     x: 'experiment',
     y: task.metricName ?? 'metric',
     series: [

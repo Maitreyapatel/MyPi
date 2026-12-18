@@ -20,6 +20,8 @@
   - When it disagrees, a fix goes first in line, or in Ask the run asks you first. After three
     disagreements the run stops, not confirmed. "How sure" and the report say what it said.
   - The reviewer's model calls now count in a run's cost.
+- Charts label their axis with round values, like 500, 550, 600. A Build's chart no longer says
+  "lower is better": a Build passes or fails.
 - For developers: memory schema 21 adds the table `watches`, and the columns `tasks.checker` and
   `tasks.opinion` for the second opinion. The step is additive; `SCHEMA_COMPAT` stays 14. See
   [ADR 0010](docs/adr/0010-watch.md).
