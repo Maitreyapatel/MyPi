@@ -202,12 +202,12 @@ describe('detecting goals from the repository’s own files', () => {
       'toy/core.py': 'def one():\n    return 1\n',
       'tests/test_core.py': 'from toy.core import one\n\ndef test_one():\n    assert one() == 1\n',
     });
-    // A stand-in pytest in the project's virtual environment (not committed, as usual).
+    // The project's virtual environment (not committed, as usual): its folder goes on PATH.
     await mkdir(join(repo, '.venv', 'bin'), { recursive: true });
     await writeFile(join(repo, '.venv', 'bin', 'pytest'), '#!/bin/sh\nexit 0\n');
     await chmod(join(repo, '.venv', 'bin', 'pytest'), 0o755);
     const found = await detectGoals(repo);
-    expect(found).toMatchObject({ tool: 'python', test: 'pytest', problems: [] });
+    expect(found).toMatchObject({ tool: 'python', test: 'python3 -m pytest', problems: [] });
     expect(names(found)).toEqual(['tests-pass', 'bench', 'test-time', 'coverage', 'lint']);
     const [, bench, tests, coverage, lint] = specs(found) as Spec[];
     expect(tests!.scope).toMatchObject({
@@ -218,10 +218,10 @@ describe('detecting goals from the repository’s own files', () => {
       expect.arrayContaining(['pyproject.toml', '**/conftest.py']),
     );
     expect(bench!.metric.command).toBe(
-      'node .mypi/research/bench/bench.mjs -- pytest --benchmark-only',
+      'node .mypi/research/bench/bench.mjs -- python3 -m pytest --benchmark-only',
     );
     expect(coverage!.metric).toMatchObject({
-      command: 'pytest --cov --cov-report=term',
+      command: 'python3 -m pytest --cov --cov-report=term',
       parse: { kind: 'regex' },
       direction: 'maximize',
     });
@@ -234,6 +234,23 @@ describe('detecting goals from the repository’s own files', () => {
     const p = await detectGoals(plain);
     expect(p.test).toBe('python3 -m pytest');
     expect(specs(p)[1]!.scope).toMatchObject({ editable: ['**'], path: [] });
+    // A src layout: the copy's src folder comes first, before an editable install of the
+    // checkout, which a run cannot see (0.32).
+    const layout = await repoWith({
+      'pyproject.toml':
+        '[project]\nname = "toy"\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n',
+      'src/toy/__init__.py': '',
+      'tests/test_toy.py': 'import toy\n\ndef test_toy():\n    assert toy\n',
+    });
+    const l = await detectGoals(layout);
+    expect(l.test).toBe('PYTHONPATH=src python3 -m pytest');
+    expect(specs(l)[1]).toMatchObject({
+      check: 'PYTHONPATH=src python3 -m pytest',
+      metric: {
+        command: 'node .mypi/research/test-time/time.mjs -- PYTHONPATH=src python3 -m pytest',
+      },
+      scope: { editable: ['src/**'] },
+    });
   });
 
   it('cargo and go: the tests, and a benchmark where the repository has one', async () => {

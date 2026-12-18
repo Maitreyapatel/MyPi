@@ -475,7 +475,15 @@ function python(repo: string): Found | null {
   if (!pytest) return { tool: 'python', test: null, plans: [], problems: [] };
   // A virtual environment is not copied into the run's copies: its folder is named in full.
   const venv = isDir(join(repo, '.venv', 'bin'));
-  const run = venv && has(repo, '.venv/bin/pytest') ? 'pytest' : 'python3 -m pytest';
+  // The copy's own code is imported first: an editable install (`pip install -e .`, `uv sync`)
+  // points at the checkout, which a run cannot see. `python3 -m` puts the copy on the path, and
+  // PYTHONPATH its `src` folder.
+  const src =
+    isDir(join(repo, 'src')) &&
+    readdirSync(join(repo, 'src')).some(
+      (name) => name.endsWith('.py') || has(repo, join('src', name, '__init__.py')),
+    );
+  const run = `${src ? 'PYTHONPATH=src ' : ''}python3 -m pytest`;
   const b: Base = {
     tool: 'python',
     test: run,
