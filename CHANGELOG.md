@@ -48,6 +48,9 @@
 - **Runs no longer see credentials kept in toolchain folders,** such as cargo's.
 - **"Write it now" on Today writes the summary at once,** also before the summary hour.
 - The guides lead with a first run; a new guide to Today.
+- **An old `node` first on the PATH is named.** MyPi measures speed, lint and coverage with small
+  scripts that need Node 14.8 or newer. With an older `node`, such as Ubuntu 20.04's 10.19, each
+  goal says so instead of "exited 1".
 - **A native package npm skipped names the Node it needs.** When the tests cannot load one, such as
   rolldown's, `mypi try` says which Node its package wants instead of `npm install` again.
 - **A result branch merges as the page says.** Runs no longer commit the spec's helper files, so

@@ -14,6 +14,7 @@ import {
   createSample,
   detectGoals,
   findGoals,
+  tooOldForHelpers,
   goalsLine,
   lastError,
   nativeModule,
@@ -626,6 +627,34 @@ describe('measuring the goals in a copy', () => {
     // The copy is gone, and nothing was written to the repository.
     expect(readdirSync(join(dir.path, 'worktrees'))).toEqual([]);
     expect(existsSync(join(repo, '.mypi'))).toBe(false);
+  }, 60_000);
+
+  it('an old `node` first on the PATH is named, not "exited 1" (0.32)', async () => {
+    // Ubuntu 20.04's node is 10.19: the helper scripts (modules with top-level await) fail on it.
+    expect(tooOldForHelpers('v10.19.0\n')).toBe('v10.19.0');
+    expect(tooOldForHelpers('v14.7.0')).toBe('v14.7.0');
+    expect(tooOldForHelpers('v14.8.0')).toBeNull();
+    expect(tooOldForHelpers('v24.24.0')).toBeNull();
+    expect(tooOldForHelpers('')).toBeNull();
+    // A `node` that says it is 10.19 and runs the tests with this one.
+    const bin = join(dir.path, 'old-node');
+    await mkdir(bin, { recursive: true });
+    await writeFile(
+      join(bin, 'node'),
+      `#!/bin/sh\n[ "$1" = --version ] && { echo v10.19.0; exit 0; }\nexec '${process.execPath}' "$@"\n`,
+    );
+    await chmod(join(bin, 'node'), 0o755);
+    const repo = await toy();
+    const path = process.env.PATH ?? '';
+    vi.stubEnv('PATH', `${bin}:${path}`);
+    const report = await find(repo).finally(() => vi.stubEnv('PATH', path));
+    const why = 'It needs Node 14.8 or newer first on your PATH; `node` there is v10.19.0.';
+    expect(report.goals).toEqual([]);
+    expect(report.dropped).toEqual([
+      PASSING,
+      { title: 'Make the benchmark faster', reason: why },
+      { title: 'Make the tests faster', reason: why },
+    ]);
   }, 60_000);
 
   it('failing tests leave only the Build; a missing package is a problem with its fix', async () => {

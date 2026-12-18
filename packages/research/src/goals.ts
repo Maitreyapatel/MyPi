@@ -215,6 +215,18 @@ function sourceGlobs(repo: string, tool: GoalTool): string[] {
 }
 const quoteWord = (word: string) =>
   /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
+/** A goal measured through one of MyPi's helper scripts, which `node` runs. */
+const helped = (plan: Plan) => plan.command.startsWith('node .mypi/research/');
+/**
+ * `node --version`'s answer when that Node is too old for the helper scripts (modules with
+ * top-level await: before 14.8), else null.
+ */
+export function tooOldForHelpers(version: string): string | null {
+  const said = /^v?(\d+)\.(\d+)\.\d+/.exec(version.trim());
+  if (!said) return null;
+  const [major, minor] = [Number(said[1]), Number(said[2])];
+  return major < 14 || (major === 14 && minor < 8) ? `v${said[0].replace(/^v/, '')}` : null;
+}
 /** `node .mypi/research/NAME/SCRIPT -- COMMAND`: one of the helper scripts around a command. */
 const wrap = (name: string, script: string, command: string) =>
   `node .mypi/research/${name}/${script} -- ${command}`;
@@ -1135,6 +1147,13 @@ export async function findGoals(options: {
     }
     // Measured first, so listed first (0.32): a goal measured is offered or left out with why.
     dropped.push({ title: build!.title, reason: 'Its tests already pass.' });
+    // The helper scripts need Node 14.8 or newer. An older `node` first on the PATH (Ubuntu
+    // 20.04's is 10.19) fails each with only its exit code, so it is named instead (0.32).
+    const oldNode = rest.some(helped)
+      ? await runIsolated(sandboxFor(buildSpec), 'node --version', { timeout: 15_000, signal })
+          .then((r) => tooOldForHelpers(r.stdout))
+          .catch(() => null)
+      : null;
     /** A test-time goal under a second, shown only when it is the only one (0.32). */
     let quick: FoundGoal | null = null;
     /** Why that goal is too noisy to keep, even alone. */
@@ -1148,6 +1167,13 @@ export async function findGoals(options: {
       const left = deadline - Date.now();
       if (left < 5_000 || signal.aborted) {
         dropped.push({ title: plan.title, reason: 'There was no time left to measure it.' });
+        continue;
+      }
+      if (oldNode && helped(plan)) {
+        dropped.push({
+          title: plan.title,
+          reason: `It needs Node 14.8 or newer first on your PATH; \`node\` there is ${oldNode}.`,
+        });
         continue;
       }
       progress(plan);
