@@ -1,11 +1,13 @@
 // The end of a finished Improve or Build run (0.32, STEP6 R6): "What next" on its Overview, for
-// every such run. And "Watch this" (0.31), which "What next" shows for a run that kept a change.
+// every such run, and for a run that failed. And "Watch this" (0.31), which "What next" shows for a
+// run that kept a change.
 import { useEffect, useState, type ReactNode } from 'react';
 import type { TaskView } from '@mypi/shared';
 import { api, type ApiError } from '../api.js';
 import { host } from '../host.js';
 import { href } from '../routes.js';
 import { refreshTasks } from '../store.js';
+import { withCode } from '../today/GetStarted.js';
 import { CopyLine } from '../ui/Copy.js';
 import { WatchThis } from '../watch/Watch.js';
 import { endingOf, whatWorked } from './ending.js';
@@ -50,9 +52,9 @@ export function RunWatch({ task, beside }: { task: TaskView; beside?: ReactNode 
 /**
  * Run longer: the same spec through `research/launch`. A stopped run goes on where it stopped; a
  * finished one starts again with a new budget. Same agent, mode, number of agents and second
- * opinion.
+ * opinion. A failed run (0.32) offers it as "Run again", once its error is fixed.
  */
-function RunLonger({ task }: { task: TaskView }) {
+function RunLonger({ task, again = false }: { task: TaskView; again?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const go = async () => {
@@ -81,13 +83,15 @@ function RunLonger({ task }: { task: TaskView }) {
       <button
         disabled={busy}
         title={
-          task.state === 'stopped'
-            ? 'Go on from where it stopped.'
-            : 'Start this goal again, with a new budget.'
+          again
+            ? 'Start this goal again, with the same settings.'
+            : task.state === 'stopped'
+              ? 'Go on from where it stopped.'
+              : 'Start this goal again, with a new budget.'
         }
         onClick={() => void go()}
       >
-        {busy ? 'Starting…' : 'Run longer'}
+        {busy ? 'Starting…' : again ? 'Run again' : 'Run longer'}
       </button>
       {error && <span className="notice error small span-row">{error}</span>}
     </>
@@ -106,7 +110,22 @@ export function WhatNext({ task }: { task: TaskView }) {
       () => setReport(null),
     );
   }, [asks, task.id, task.state]);
-  const longer = useSpecHere(task, ending === 'none' && host().can('research/launch'));
+  const failed = task.state === 'failed';
+  const longer = useSpecHere(task, (ending === 'none' || failed) && host().can('research/launch'));
+  // A run that failed (0.32), as when its agent could not run: the error with its fix, and Run
+  // again once it is fixed.
+  if (failed)
+    return (
+      <section className="what-next failed" aria-labelledby="run-what-next">
+        <h3 id="run-what-next">What next</h3>
+        <p className="run-error">{withCode(task.error ?? 'The run failed.')}</p>
+        {longer && (
+          <div className="next-pair">
+            <RunLonger task={task} again />
+          </div>
+        )}
+      </section>
+    );
   if (!ending) return null;
   const honest = task.confirmation?.line ?? whatWorked(report);
   // A browser that may only look cannot measure goals, so it is not offered another.

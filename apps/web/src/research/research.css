@@ -435,6 +435,13 @@ button.kind-card[aria-checked='true']:hover {
   display: grid;
   gap: 0.4rem;
 }
+/* A run that failed (0.32): its error, and Run again. */
+.what-next.failed {
+  border-color: var(--bad-line);
+}
+.what-next .run-error {
+  overflow-wrap: anywhere;
+}
 /* A first run's note on what happens now (0.32). */
 .first-note {
   display: flex;

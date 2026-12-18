@@ -285,6 +285,11 @@ const NOTHING_KEPT = `# speed
 
 - #1 discarded: Set iterations to 900 (900)
 `;
+/** Codex's own error when its config names a model the account cannot use (0.32). */
+const CODEX_MODEL_ERROR =
+  '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The \'gpt-6.1-sol\' model is not supported when using Codex with a ChatGPT account.","code":"model_not_found"}}';
+const CODEX_FAILED =
+  "Codex could not run: The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account. Codex's model is not available to your account: change `model` in ~/.codex/config.toml, or pick another model when you start, then run it again.";
 let dir: Awaited<ReturnType<typeof tempDir>>;
 let env: Env;
 let repo: string;
@@ -816,6 +821,19 @@ function shows(name: string): string | undefined {
         // Watch this and another goal share a row; Watch's line is under it.
         pair(['Watch this', 'Find another goal']),
         `document.querySelector('main .what-next .watch-this > p')?.innerText === 'Measure it again on a schedule, and hear when it slips.'`,
+      ),
+    ),
+    // A run whose agent could not run (0.32): What next has the error and its fix, and Run
+    // again; the error is not said twice.
+    'run-agent-failed': run(
+      both(
+        has('main .what-next.failed'),
+        // Its commands in code, without their backticks.
+        `document.querySelector('main .what-next .run-error')?.innerText === ${JSON.stringify(CODEX_FAILED.replace(/`/g, ''))}`,
+        `document.querySelectorAll('main .what-next .run-error code').length === 1`,
+        `[...document.querySelectorAll('main .what-next button')].map((b) => b.innerText).join('|') === 'Run again'`,
+        `!${has('main .what-next .copy-line')}`,
+        `!${has('main .focus .notice.error')}`,
       ),
     ),
     'run-nothing-kept': run(
@@ -2351,7 +2369,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(chrome.errors.slice(errors)).toEqual([]);
   }, 90_000);
 
-  it('the first-run page in each of its states, and What next on a finished run, kept and nothing kept (0.32)', async () => {
+  it('the first-run page in each of its states, and What next on a finished run, kept, nothing kept and failed (0.32)', async () => {
     const real = await runNow();
     // The run that kept nothing: the same run, as if its one kept attempt had not beaten the noise.
     const none: ResearchSnapshot = {
@@ -2360,6 +2378,26 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       experiments: real.experiments.map((e) =>
         e.status === 'kept' ? { ...e, status: 'discarded' } : e,
       ),
+    };
+    // A run that failed at once: Codex could not run, and both attempts broke (0.32).
+    const failed: ResearchSnapshot = {
+      ...none,
+      task: {
+        ...none.task,
+        state: 'failed',
+        error: CODEX_FAILED,
+        model: 'codex/default',
+        focus: { headline: 'Codex could not run', narrative: '', next: [], by: 'auto', at: 0 },
+      },
+      experiments: real.experiments.slice(0, 2).map((e) => ({
+        ...e,
+        status: 'crashed',
+        metric: null,
+        delta: null,
+        decision: null,
+        hypothesis: null,
+        note: CODEX_MODEL_ERROR,
+      })),
     };
     const at = (name: string, hash: string): PageEntry => ({
       name,
@@ -2395,6 +2433,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
           'research/report': { text: NOTHING_KEPT, path: null, dir: null },
         },
       },
+      { entry: at('run-agent-failed', runAt()), answers: { 'research/snapshot': failed } },
     ];
     const problems: string[] = [];
     try {

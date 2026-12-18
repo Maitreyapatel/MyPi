@@ -96,7 +96,8 @@ function Focus({ snap }: { snap: ResearchSnapshot }) {
           ))}
         </ul>
       )}
-      {task.error && <p className="notice error">{task.error}</p>}
+      {/* A failed run's error is in What next, with what to do (0.32). */}
+      {task.error && task.state !== 'failed' && <p className="notice error">{task.error}</p>}
       {snap.pace.cooldownUntil > Date.now() && (
         <p className="notice">
           The model provider asked us to slow down. New agents start after{' '}
