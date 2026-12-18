@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import {
@@ -13,8 +13,11 @@ import {
   createSample,
   detectGoals,
   findGoals,
+  lastError,
+  notStarted,
   parseSpec,
   SAMPLE_FILES,
+  testsFailed,
   TIME_SCRIPT,
   type Detected,
   type SandboxConfig,
@@ -442,6 +445,24 @@ describe('measuring the goals in a copy', () => {
     ]);
   }, 60_000);
 
+  // 0.32: the Build only when tests ran and failed; a runner that crashed first is a problem.
+  it('a runner that crashes before any test is a problem, not a Build', async () => {
+    const crash = await toy({
+      'package.json': JSON.stringify({
+        type: 'module',
+        scripts: { test: `node -e "throw new SyntaxError('x')"` },
+      }),
+    });
+    const report = await find(crash);
+    expect(report.goals).toEqual([]);
+    expect(report.problems).toEqual([
+      {
+        message: 'The tests did not start: SyntaxError: x.',
+        fix: 'Run `npm test` yourself to see why, then try again.',
+      },
+    ]);
+  }, 60_000);
+
   it('crates not downloaded yet are a problem; a failing cargo test is still a Build', async () => {
     // What `cargo test` printed in a run of a crate whose packages were not fetched.
     const notFetched = [
@@ -509,6 +530,76 @@ describe('measuring the goals in a copy', () => {
     expect(report).toMatchObject({ goals: [], dropped: [], problems: [] });
     expect(report.line).toBe(
       'Found no goal MyPi can measure here. Describe your goal, or try the sample.',
+    );
+  });
+});
+
+describe('did the tests run and fail, or not start?', () => {
+  /** Output a runner printed in a run of a real repository (tests/fixtures/test-runs). */
+  const sample = (name: string) =>
+    readFileSync(join(import.meta.dirname, '..', 'fixtures', 'test-runs', `${name}.txt`), 'utf8');
+  it('runners that crashed before any test: the last error line says why', () => {
+    // kleur's uvu on Node 24, cookie's vitest on Node 16, escape-string-regexp's xo on Node 24.
+    const cases = {
+      kleur: 'SyntaxError: Cannot use import statement outside a module',
+      cookie:
+        "SyntaxError: The requested module 'node:util' does not provide an export named 'styleText'",
+      'escape-string-regexp': 'TypeError: util.isDate is not a function',
+    };
+    for (const [name, line] of Object.entries(cases)) {
+      expect(testsFailed(sample(name)), name).toBe(false);
+      expect(lastError(sample(name)), name).toBe(line);
+      expect(notStarted(sample(name), 'npm test', 1)).toEqual({
+        message: `The tests did not start: ${line}.`,
+        fix: 'Run `npm test` yourself to see why, then try again.',
+      });
+    }
+  });
+  it('tests that ran and failed, as each runner says it', () => {
+    for (const output of [
+      'ℹ tests 2\nℹ pass 1\nℹ fail 1', // node:test, Node 24
+      '# tests 2\n# pass 1\n# fail 1', // node:test, TAP
+      ' Test Files  1 failed (1)\n      Tests  1 failed | 2 passed (3)', // vitest
+      'Test Suites: 1 failed, 1 total\nTests:       1 failed, 1 total', // jest
+      '  3 passing (12ms)\n  2 failing', // mocha
+      '  1 test failed', // ava
+      'FAILED tests/test_a.py::test_one - assert 1 == 2\n==== 1 failed, 4 passed in 0.12s ====', // pytest
+      'test result: FAILED. 0 passed; 1 failed; 0 ignored', // cargo
+      '--- FAIL: TestOne (0.00s)\nFAIL\texample.com/toy\t0.01s', // go
+      'AssertionError [ERR_ASSERTION]: Expected values to be strictly equal',
+      '\u001b[31m✖ 1 test failed\u001b[39m',
+    ])
+      expect(testsFailed(output), output).toBe(true);
+    for (const output of [
+      ' Test Files  1 failed (1)\n      Tests  no tests', // vitest: a test file would not load
+      'Test Suites: 1 failed, 1 total\nTests:       0 total', // jest: the same
+      'ℹ tests 0\nℹ pass 0\nℹ fail 0',
+      '==== 1 error in 0.10s ====', // pytest: collection failed
+      'error: could not compile `toy` (lib test) due to 1 previous error',
+      '',
+    ])
+      expect(testsFailed(output), output).toBe(false);
+  });
+  it('the line is cut to 160 characters, names no copy, and falls back to the exit code', () => {
+    const long = notStarted(`Error: ${'x'.repeat(300)}`, 'npm test', 1);
+    expect(long.message).toHaveLength('The tests did not start: '.length + 160 + 1);
+    expect(long.message).toMatch(/x…\.$/);
+    const copy = '/tmp/mypi-goals/goals-1a2b3c4d';
+    expect(notStarted(sample('escape-string-regexp'), 'npm test', 1, copy).message).not.toContain(
+      copy,
+    );
+    expect(
+      notStarted(`Error: Cannot find module '${copy}/lib/x.js'`, 'npm test', 1, copy).message,
+    ).toBe("The tests did not start: Error: Cannot find module 'lib/x.js'.");
+    expect(notStarted('', 'make test', 2).message).toBe(
+      'The tests did not start: `make test` exited with code 2.',
+    );
+    // pytest's error lines, and Rust's.
+    expect(lastError('E   ImportError: cannot import name x\n==== 1 error ====')).toBe(
+      'ImportError: cannot import name x',
+    );
+    expect(lastError('error[E0432]: unresolved import `foo`\n   --> src/lib.rs:1:5')).toBe(
+      'error[E0432]: unresolved import `foo`',
     );
   });
 });

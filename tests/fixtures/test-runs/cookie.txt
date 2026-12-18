@@ -1,0 +1,31 @@
+> cookie@2.0.2 test
+> ts-scripts test && npm run size
+
+> Running "tsc --build"...
+> Running "prettier"...
+Checking formatting...
+All matched files use Prettier code style!
+> Running "tsc --noEmit --project tsconfig.json"...
+> Running "vitest run ."...
+
+
+⎯⎯⎯⎯⎯⎯⎯ Startup Error ⎯⎯⎯⎯⎯⎯⎯⎯
+file:///tmp/mypi-goals/goals-1a2b3c4d/node_modules/rolldown/dist/shared/rolldown-build-DR0wzp0V.mjs:9
+import { formatWithOptions, styleText } from "node:util";
+                            ^^^^^^^^^
+SyntaxError: The requested module 'node:util' does not provide an export named 'styleText'
+    at ModuleJob._instantiate (node:internal/modules/esm/module_job:123:21)
+    at async ModuleJob.run (node:internal/modules/esm/module_job:189:5)
+    at async Promise.all (index 0)
+    at async ESMLoader.import (node:internal/modules/esm/loader:530:24)
+    at async start (file:///tmp/mypi-goals/goals-1a2b3c4d/node_modules/vitest/dist/chunks/cac.D3xHeqeL.js:2339:27)
+    at async CAC.run (file:///tmp/mypi-goals/goals-1a2b3c4d/node_modules/vitest/dist/chunks/cac.D3xHeqeL.js:2318:2)
+
+
+
+❌ "vitest run ." exited with 1
+npm notice
+npm notice New major version of npm available! 8.19.4 -> 12.2.3
+npm notice Changelog: <https://github.com/npm/cli/releases/tag/v12.2.3>
+npm notice Run `npm install -g npm@12.2.3` to update!
+npm notice

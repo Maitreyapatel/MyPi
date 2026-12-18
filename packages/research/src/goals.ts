@@ -662,6 +662,71 @@ const withTimeouts = (p: Plan, slowestMs: number) => {
   return specText(p, { metric, experiment: Math.max(10, 2 * metric + 5) });
 };
 
+/** Text without terminal colours. */
+const plain = (text: string) =>
+  text.replace(new RegExp(`${String.fromCharCode(27)}\\[[\\d;]*[A-Za-z]`, 'g'), '');
+/** Lines that show tests that ran and failed, as common runners print them. */
+const FAILED_TESTS = [
+  // "2 failing" (mocha), "Tests  1 failed" (vitest, jest), "1 test failed" (ava), "1 failed" (pytest)
+  /\b[1-9]\d* (?:tests? )?(?:failed|failing)\b/,
+  /AssertionError/,
+  /^FAILED /, // pytest's summary
+  /^test result: FAILED/, // cargo
+  /^--- FAIL/, // go
+  /^[#ℹ] fail [1-9]/, // node:test
+];
+/**
+ * Whether a failed test run shows tests that ran and failed (0.32). Only then is "Make the tests
+ * pass" worth a run: a runner that crashes before any test is a problem to fix first.
+ */
+export function testsFailed(output: string): boolean {
+  return plain(output)
+    .split('\n')
+    .map((line) => line.trim())
+    .some(
+      (line) =>
+        // A test file that would not load counts as a failed file, not a failed test.
+        !/^Test (?:Files|Suites)\b/.test(line) && FAILED_TESTS.some((re) => re.test(line)),
+    );
+}
+/** Lines that are not the error itself: stack frames, npm's and Node's own lines. */
+const NOISE =
+  /^(?:at |❯ |npm (?:notice|error|ERR!|warn)|Node\.js v\d|ELIFECYCLE|Serialized Error:)/;
+/** The last line that names an error, else the last line that says something is missing. */
+export function lastError(output: string): string | null {
+  const lines = plain(output)
+    .split('\n')
+    // pytest marks error lines with `E`.
+    .map((line) => line.trim().replace(/^E\s+/, ''))
+    .filter((line) => line && !NOISE.test(line))
+    .reverse();
+  return (
+    lines.find(
+      (line) =>
+        /(?:^|\s)(?:[\w$]+\.)*(?:[A-Z]\w*)?(?:Error|Exception)(?: \[\w+\])?:\s*\S/.test(line) ||
+        /^(?:error|fatal)(?:\[\w+\])?:/i.test(line),
+    ) ??
+    lines.find((line) => /not found|No such file|[Cc]annot /.test(line)) ??
+    lines[0] ??
+    null
+  );
+}
+/** A failed test run that showed no failed test: the runner did not start (0.32). */
+export function notStarted(
+  output: string,
+  test: string,
+  code: number | null,
+  copy?: string,
+): GoalProblem {
+  let line = lastError(copy ? output.split(`${copy}/`).join('') : output);
+  line = line ? line.replace(/[.:]+$/, '') : `\`${test}\` exited with code ${code ?? '?'}`;
+  if (line.length > 160) line = `${line.slice(0, 159)}…`;
+  return {
+    message: `The tests did not start: ${line}.`,
+    fix: `Run \`${test}\` yourself to see why, then try again.`,
+  };
+}
+
 /** What a failed first test run means: something missing (a problem), or failing tests (null). */
 function missing(
   result: { code: number | null; output: string; timedOut: boolean },
@@ -847,13 +912,15 @@ export async function findGoals(options: {
     const testMs = Date.now() - at;
     if (tested.code !== 0) {
       const output = `${tested.stdout}\n${tested.stderr}`;
-      const problem = missing(
-        { code: tested.code, output, timedOut: tested.timedOut },
-        buildSpec,
-        path,
-        found,
-        repo,
-      );
+      // Something missing is a problem; so is a runner that crashed before any test ran.
+      const problem =
+        missing(
+          { code: tested.code, output, timedOut: tested.timedOut },
+          buildSpec,
+          path,
+          found,
+          repo,
+        ) ?? (testsFailed(output) ? null : notStarted(output, found.test, tested.code, path));
       if (problem) problems.push(problem);
       else {
         goals.push({
