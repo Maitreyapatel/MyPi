@@ -488,9 +488,10 @@ function rust(repo: string): Found | null {
   const b: Base = { tool: 'rust', test: 'cargo test', source: sourceGlobs(repo, 'rust'), path: [] };
   const plans = [buildPlan(b)];
   if (isDir(join(repo, 'benches'))) {
-    // Criterion measures for a fixed time: shorter runs keep a measure under two minutes.
+    // Criterion measures for a fixed time: shorter runs keep a measure under two minutes. Only the
+    // bench targets get its options: the library's own test harness refuses them.
     const bench = /\bcriterion\b/.test(read(repo, 'Cargo.toml'))
-      ? 'cargo bench -- --warm-up-time 1 --measurement-time 3'
+      ? "cargo bench --bench '*' -- --warm-up-time 1 --measurement-time 3"
       : 'cargo bench';
     plans.push({
       ...benchCommon(b, 'bench', 'cargo bench'),
@@ -695,6 +696,23 @@ function missing(
     return {
       message: `The tests took longer than ${took(TEST_CAP_MS)}, so MyPi could not check them.`,
       fix: 'Describe a goal with a faster check in a setup chat instead.',
+    };
+  // rustup is installed, but no Rust is chosen for this account.
+  if (/rustup could not choose a version|no default (toolchain )?is configured/.test(result.output))
+    return {
+      message: 'Rust is installed without a default version, so `cargo` cannot run.',
+      fix: 'Run `rustup default stable`, then try again.',
+    };
+  // A Rust older than the repository or a package it uses needs.
+  const cargo =
+    /not stabilized in this version of Cargo \(([\d.]+)\)/.exec(result.output) ??
+    /requires rustc [\d.]+ or newer, while the currently active rustc version is ([\d.]+)/.exec(
+      result.output,
+    );
+  if (cargo)
+    return {
+      message: `The repository needs a newer Rust than the one MyPi found (${cargo[1]}).`,
+      fix: 'Update Rust with `rustup update`, or put a newer `cargo` first on your PATH, then try again.',
     };
   if (imported)
     return {

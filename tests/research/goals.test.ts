@@ -214,7 +214,7 @@ describe('detecting goals from the repository’s own files', () => {
     expect(c).toMatchObject({ tool: 'rust', test: 'cargo test' });
     expect(names(c)).toEqual(['tests-pass', 'bench', 'test-time']);
     expect(specs(c)[1]!.metric.command).toBe(
-      'node .mypi/research/bench/bench.mjs -- cargo bench -- --warm-up-time 1 --measurement-time 3',
+      "node .mypi/research/bench/bench.mjs -- cargo bench --bench '*' -- --warm-up-time 1 --measurement-time 3",
     );
     expect(specs(c)[1]!.scope.readOnly).toContain('benches/**');
     const golang = await repoWith({
@@ -414,6 +414,32 @@ describe('measuring the goals in a copy', () => {
       },
     ]);
     expect(blocked.line).toBe('Found no goal yet: fix the problem below, then try again.');
+    // rustup without a default Rust: a problem to fix, not tests to make pass.
+    const noRust = await toy({
+      'package.json': JSON.stringify({
+        type: 'module',
+        scripts: { test: 'node no-rust.mjs' },
+      }),
+      'no-rust.mjs':
+        'console.error("error: rustup could not choose a version of cargo to run, because one wasn\'t specified explicitly, and no default is configured.");\nprocess.exit(1);\n',
+    });
+    expect((await find(noRust)).problems).toEqual([
+      {
+        message: 'Rust is installed without a default version, so `cargo` cannot run.',
+        fix: 'Run `rustup default stable`, then try again.',
+      },
+    ]);
+    const oldRust = await toy({
+      'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node old-rust.mjs' } }),
+      'old-rust.mjs':
+        "console.error('The package requires the Cargo feature called `edition2024`, but that feature is not stabilized in this version of Cargo (1.75.0).');\nprocess.exit(101);\n",
+    });
+    expect((await find(oldRust)).problems).toEqual([
+      {
+        message: 'The repository needs a newer Rust than the one MyPi found (1.75.0).',
+        fix: 'Update Rust with `rustup update`, or put a newer `cargo` first on your PATH, then try again.',
+      },
+    ]);
   }, 60_000);
 
   it('a metric too noisy to see a gain is dropped, with the reason', async () => {
