@@ -753,25 +753,32 @@ export function testsFailed(output: string): boolean {
         !/^Test (?:Files|Suites)\b/.test(line) && FAILED_TESTS.some((re) => re.test(line)),
     );
 }
-/** Lines that are not the error itself: stack frames, npm's and Node's own lines. */
+/**
+ * Lines that are not the error itself: stack frames, npm's and Node's own lines, and a broken
+ * pipe, which only says that another process stopped first.
+ */
 const NOISE =
-  /^(?:at |❯ |npm (?:notice|error|ERR!|warn)|Node\.js v\d|ELIFECYCLE|Serialized Error:)/;
-/** The last line that names an error, else the last line that says something is missing. */
+  /^(?:at |❯ |npm (?:notice|error|ERR!|warn)|Node\.js v\d|Serialized Error:)|\bELIFECYCLE\b|\bEPIPE\b/;
+/** Lines that say why: an error by its class, a library too new for the system, something missing. */
+const CAUSES = [
+  /(?:^|\s)(?:[\w$]+\.)*(?:[A-Z]\w*)?(?:Error|Exception)(?: \[\w+\])?:\s*\S/,
+  /^(?:error|fatal)(?:\[\w+\])?:/i, // Rust, cargo, git
+  /GLIBC/,
+  /not found|Cannot find module|No such file/,
+];
+/**
+ * The last line of the last 40 that says why (0.32): it names an error or says something is
+ * missing. Else the last line that is not a stack frame or npm's own.
+ */
 export function lastError(output: string): string | null {
   const lines = plain(output)
     .split('\n')
     // pytest marks error lines with `E`.
-    .map((line) => line.trim().replace(/^E\s+/, ''))
-    .filter((line) => line && !NOISE.test(line))
-    .reverse();
+    .map((line) => line.trim().replace(/^E\s+/, ''));
+  const said = (from: string[]) => from.filter((line) => line && !NOISE.test(line)).reverse();
   return (
-    lines.find(
-      (line) =>
-        /(?:^|\s)(?:[\w$]+\.)*(?:[A-Z]\w*)?(?:Error|Exception)(?: \[\w+\])?:\s*\S/.test(line) ||
-        /^(?:error|fatal)(?:\[\w+\])?:/i.test(line),
-    ) ??
-    lines.find((line) => /not found|No such file|[Cc]annot /.test(line)) ??
-    lines[0] ??
+    said(lines.slice(-40)).find((line) => CAUSES.some((re) => re.test(line))) ??
+    said(lines)[0] ??
     null
   );
 }

@@ -1,0 +1,95 @@
+> path-to-regexp@9.0.1 test
+> ts-scripts test && npm run size
+
+> Running "tsc --build"...
+> Running "prettier"...
+Checking formatting...
+All matched files use Prettier code style!
+> Running "tsc --noEmit --project tsconfig.json"...
+> Running "vitest run ."...
+
+ RUN  v5.0.5 /tmp/mypi-goals/goals-1a2b3c4d
+      Coverage enabled with v8
+
+ ✓ src/cases.spec.ts (0 test) 1ms
+ ✓ src/index.spec.ts (425 tests) 98ms
+ ✓ src/redos.spec.ts (122 tests) 4283ms
+   ✓ redos (122)
+     ✓ / - /^(?:\/)$/i 786ms
+     ✓ /test - /^(?:\/test(?:\/$)?)$/i 784ms
+     ✓ /test/ - /^(?:\/test\/)$/i 747ms
+     ✓ /:test - /^(?:\/([^\/]+)(?:\/$)?)$/i 919ms
+     ✓ /test - /^(?:\/test(?:\/$)?)$/i 733ms
+     ✓ /:test{.:format} - /^(?:\/(?=([^\/]+?)\.)(?:\1)\.([^\/]+)(?:\/$)?|\/([^\/]+)(?:\/$)?)$/i 371ms
+     ✓ /:foo\({:bar}\) - /^(?:\/(?=([^\/]+?)\()(?:\1)\(([^\/]+)\)(?:\/$)?|\/([^\/]+)\(\)(?:\/$)?)$/i 434ms
+     ✓ /*a/_/:b.:c/*d - /^(?:\/(?=([^]+?)\/_\/(?=([^\/]+?)\.)(?:\2)\.([^\/]+)\/)(?:\1)\/_\/(?:\2)\.(?:\3)\/([^]+)(?:\/$)?)$/i 376ms
+     ✓ /*a/:b.:c/*d/ - /^(?:\/(?=([^]+?)\/(?=([^\/]+?)\.)(?:\2)\.([^\/]+)\/)(?:\1)\/(?:\2)\.(?:\3)\/([^]+)\/)$/i 355ms
+     ✓ /*foo/abc-:bar/xyz-*baz/:qux - /^(?:\/(?=([^]+?)\/abc-([^\/]+)\/xyz-)(?:\1)\/abc-(?:\2)\/xyz-([^]+)\/([^\/]+)(?:\/$)?)$/i 307ms
+     ✓ /:a-*b.:c@*d - /^(?:\/(?=([^\/]+?)-)(?:\1)-(?=([^]+?)\.([^\/\.]+?|[^\/\.]*\.)@)(?:\2)\.(?:\3)@([^]+)(?:\/$)?)$/i 519ms
+     ✓ /*a-:p.*b.:q - /^(?:\/(?=([^]+?)-([^\/-]+?|[^\/-]*-)\.)(?:\1)-(?:\2)\.([^]+)\.([^\/\.]+?|[^\/\.]*\.)(?:\/$)?)$/i 315ms
+     ✓ /*a-:p.*b.:q/end - /^(?:\/(?=([^]+?)-([^\/-]+?|[^\/-]*-)\.)(?:\1)-(?:\2)\.([^]+)\.([^\/\.]+?|[^\/\.]*\.)\/end(?:\/$)?)$/i 957ms
+     ✓ /*a/:b~:c.*d - /^(?:\/(?=([^]+?)\/(?=([^\/]+?)~)(?:\2)~(?=([^\/]+?)\.)(?:\3)\.)(?:\1)\/(?:\2)~(?:\3)\.([^]+)(?:\/$)?)$/i 627ms
+     ✓ /*a-:p{.*b.:q} - /^(?:\/(?=([^]+?)-([^\/-]+?|[^\/-]*-)\.)(?:\1)-(?:\2)\.([^]+)\.([^\/\.]+?|[^\/\.]*\.)(?:\/$)?|\/([^]+)-([^\/-]+?|[^\/-]*-)(?:\/$)?)$/i 607ms
+     ✓ /*a.:p--*b - /^(?:\/(?=([^]+?)\.([^\/\.]+?|[^\/\.]*\.)--)(?:\1)\.(?:\2)--([^]+)(?:\/$)?)$/i 513ms
+     ✓ /*a--*b@@:c - /^(?:\/(?=([^]+?)--)(?:\1)--([^]+)@@((?:(?!@@)[^\/])+?|(?:(?!@@)[^\/])*@@)(?:\/$)?)$/i 637ms
+     ✓ /*a~~:b~~*c/:d - /^(?:\/(?=([^]+?)~~((?:(?!~~)[^\/])+?|(?:(?!~~)[^\/])*~~)~~)(?:\1)~~(?:\2)~~([^]+)\/([^\/]+)(?:\/$)?)$/i 533ms
+     ✓ /*a--*b-.-:c - /^(?:\/(?=([^]+?)--)(?:\1)--([^]+)-\.-((?:(?!-\.-)[^\/])+?|(?:(?!-\.-)[^\/])*-\.-)(?:\/$)?)$/i 316ms
+     ✓ /x/*a-:b/*c/y - /^(?:\/x\/(?=([^]+?)-([^\/-]+?|[^\/-]*-)\/)(?:\1)-(?:\2)\/([^]+)\/y(?:\/$)?)$/i 300ms
+     ✓ /x/*a-:b-:c/*d/y - /^(?:\/x\/(?=([^]+?)-([^\/-]+?|[^\/-]*-)-([^\/-]+?|[^\/-]*-)\/)(?:\1)-(?:\2)-(?:\3)\/([^]+)\/y(?:\/$)?)$/i 584ms
+     ✓ /x/*a-:b-:c-*d/*e/y - /^(?:\/x\/(?=([^]+?)-([^\/-]+?|[^\/-]*-)-([^\/-]+?|[^\/-]*-)-)(?:\1)-(?:\2)-(?:\3)-(?=([^]+?)\/)(?:\4)\/([^]+)\/y(?:\/$)?)$/i 451ms
+
+ Test Files  3 passed (3)
+      Tests  547 passed (547)
+     Errors  1 error
+   Start at  03:56:25
+   Duration  4.65s (tests 91%, transform 4%, import 4%, worker 1%)
+
+ % Coverage report from v8
+----------|---------|----------|---------|---------|-------------------
+File      | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s
+----------|---------|----------|---------|---------|-------------------
+All files |   98.89 |     97.5 |     100 |   99.59 |
+ index.ts |   98.89 |     97.5 |     100 |   99.59 | 608
+----------|---------|----------|---------|---------|-------------------
+
+/tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.32' not found (required by /tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck)
+/tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.34' not found (required by /tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck)
+/tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.32' not found (required by /tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck)
+/tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.34' not found (required by /tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck)
+/tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.32' not found (required by /tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck)
+/tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.34' not found (required by /tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck)
+/tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.32' not found (required by /tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck)
+/tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.34' not found (required by /tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck)
+/tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.32' not found (required by /tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck)
+/tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.34' not found (required by /tmp/mypi-goals/goals-1a2b3c4d/node_modules/recheck-linux-x64/recheck)
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 1 unhandled error during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯⎯ Uncaught Exception ⎯⎯⎯⎯⎯
+Error: write EPIPE
+ ❯ afterWriteDispatched node:internal/stream_base_commons:161:15
+ ❯ writeGeneric node:internal/stream_base_commons:152:3
+ ❯ Socket._writeGeneric node:net:958:11
+ ❯ Socket._write node:net:970:8
+ ❯ writeOrBuffer node:internal/streams/writable:572:12
+ ❯ _write node:internal/streams/writable:501:10
+ ❯ Writable.write node:internal/streams/writable:510:10
+ ❯ node_modules/recheck/lib/main.js:2:20
+ ❯ Hy.request node_modules/recheck/lib/main.js:1:1195
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+Serialized Error: { errno: -32, code: 'EPIPE', syscall: 'write' }
+This error originated in "src/redos.spec.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+The last test to run before this error was "/test - /^(?:\/test(?:\/$)?)$/i". This means either:
+- the error was thrown while Vitest was running this test, or
+- the error was thrown after the test completed, and this was the most recent test at that point.
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+❌ "vitest run ." exited with 1
+npm notice
+npm notice New major version of npm available! 10.8.2 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

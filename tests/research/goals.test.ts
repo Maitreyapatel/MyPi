@@ -713,6 +713,42 @@ describe('did the tests run and fail, or not start?', () => {
       });
     }
   });
+  // 0.32: path-to-regexp's tests passed, then a package's program needed a newer glibc. Vitest's
+  // broken pipe came last; the line that says why names GLIBC.
+  it('a line that says why wins over a broken pipe and npm’s own lines', () => {
+    const output = sample('path-to-regexp');
+    expect(testsFailed(output)).toBe(false);
+    expect(notStarted(output, 'npm test', 1, '/tmp/mypi-goals/goals-1a2b3c4d')).toEqual({
+      message:
+        "The tests did not start: node_modules/recheck-linux-x64/recheck: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.34' not found (required by node_modules/recheck-linux-x64/recheck).",
+      fix: 'Run `npm test` yourself to see why, then try again.',
+    });
+    const npm = [
+      'npm ERR! code ELIFECYCLE',
+      'npm ERR! errno 127',
+      'npm ERR! toy@1.0.0 test: `vitest run`',
+    ];
+    expect(lastError(['sh: 1: vitest: not found', ...npm].join('\n'))).toBe(
+      'sh: 1: vitest: not found',
+    );
+    expect(
+      lastError(
+        ["Error: Cannot find module 'left-pad'", '    at x (a.js:1:1)', 'Error: write EPIPE'].join(
+          '\n',
+        ),
+      ),
+    ).toBe("Error: Cannot find module 'left-pad'");
+    // No line that says why: the last line that is not boilerplate.
+    expect(
+      lastError(['compiling', 'the build stopped', ' ELIFECYCLE  Test failed.'].join('\n')),
+    ).toBe('the build stopped');
+    // Only the last 40 lines are searched for one.
+    const old = [
+      'TypeError: an early warning',
+      ...Array.from({ length: 40 }, (_, i) => `step ${i}`),
+    ];
+    expect(lastError(old.join('\n'))).toBe('step 39');
+  });
   it('tests that ran and failed, as each runner says it', () => {
     for (const output of [
       'ℹ tests 2\nℹ pass 1\nℹ fail 1', // node:test, Node 24
