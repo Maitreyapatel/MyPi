@@ -24,6 +24,7 @@ export * from './measurements.js';
 export * from './per-item.js';
 export * from './process.js';
 export * from './review.js';
+export * from './sample.js';
 export * from './rigor.js';
 export * from './sandbox.js';
 export * from './spec.js';
