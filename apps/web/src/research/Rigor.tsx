@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { OpinionVerdict, TaskView } from '@mypi/shared';
+import type { OpinionVerdict, ReviewItem, TaskView } from '@mypi/shared';
 import { ago } from '../util.js';
 import { readableNumbers } from '../words.js';
 import { checkerLabel } from './checker.js';
@@ -130,16 +130,45 @@ export function RigorCard({ task }: { task: TaskView }) {
         </p>
       )}
       {cal?.warning && <p className="notice small">{cal.warning}</p>}
-      {warnings.map((r, i) => (
-        <p key={i} className={`notice small ${r.severity === 'high' ? 'error' : ''}`}>
-          {r.source === 'critic'
-            ? 'Reviewer: '
-            : r.source === 'preflight'
-              ? 'Before the run: '
-              : ''}
+      <ReviewNotes task={task} notes={warnings} />
+    </section>
+  );
+}
+/** Who wrote a review note, as its line starts. */
+const BY: Record<ReviewItem['source'], string> = {
+  critic: 'Reviewer: ',
+  preflight: 'Before the run: ',
+  lint: '',
+};
+/**
+ * The review of the measure before the run (0.32). A note the run's error repeats is what stopped
+ * it, in the warning colour. The rest stopped nothing: plain notes, under a line that says so.
+ */
+function ReviewNotes({ task, notes }: { task: TaskView; notes: ReviewItem[] }) {
+  const stopped = (r: ReviewItem) => task.state === 'failed' && !!task.error?.includes(r.text);
+  const quiet = notes.filter((r) => !stopped(r));
+  const who = quiet.some((r) => r.source === 'critic') ? 'A reviewer' : 'MyPi';
+  return (
+    <>
+      {notes.filter(stopped).map((r, i) => (
+        <p key={i} className={`notice small ${r.severity === 'high' ? 'error' : 'warn'}`}>
+          {BY[r.source]}
           {r.text}
         </p>
       ))}
-    </section>
+      {quiet.length > 0 && (
+        <div className="review-notes">
+          <p className="small">
+            {who} checked the measure before the run. These notes did not stop it.
+          </p>
+          {quiet.map((r, i) => (
+            <p key={i} className="notice small">
+              {BY[r.source]}
+              {r.text}
+            </p>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
