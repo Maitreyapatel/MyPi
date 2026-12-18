@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.32.1
 
 - **A run's result is no longer refused as "a long random string" for its branch name.** A branch
   or a path is judged one folder name at a time, as paths starting with a slash already were.
