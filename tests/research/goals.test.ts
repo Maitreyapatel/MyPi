@@ -568,6 +568,48 @@ describe('measuring the goals in a copy', () => {
     60_000,
   );
 
+  // 0.32: mime-types and escape-html had a lint goal with nothing to fix.
+  it('a lint goal already at no problems is left out, with the reason', async () => {
+    const lint = async (errors: number) => {
+      const repo = await repoWith({
+        '.gitignore': 'node_modules/\n',
+        'package.json': JSON.stringify({
+          type: 'module',
+          scripts: { test: 'node --test' },
+          devDependencies: { eslint: '^9.0.0' },
+        }),
+        'eslint.config.js': 'export default [];\n',
+        'src/one.js': 'export const one = 1;\n',
+        'test/one.test.js':
+          "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { one } from '../src/one.js';\ntest('one', () => assert.equal(one, 1));\n",
+      });
+      // An installed ESLint that finds this many problems, in its JSON format.
+      const report = JSON.stringify([
+        { filePath: 'src/one.js', errorCount: errors, warningCount: 0 },
+      ]);
+      await mkdir(join(repo, 'node_modules', '.bin'), { recursive: true });
+      await writeFile(
+        join(repo, 'node_modules', '.bin', 'eslint'),
+        `#!/bin/sh\necho '${report}'\nexit ${errors ? 1 : 0}\n`,
+        { mode: 0o755 },
+      );
+      return find(repo);
+    };
+    const clean = await lint(0);
+    expect(clean.problems).toEqual([]);
+    expect(clean.goals.map((g) => g.name)).not.toContain('lint');
+    expect(clean.dropped).toContainEqual({
+      title: 'Fix lint problems',
+      reason: 'It already has no lint problems.',
+    });
+    const messy = await lint(2);
+    expect(messy.goals.find((g) => g.name === 'lint')).toMatchObject({
+      value: 2,
+      unit: 'problems',
+    });
+    expect(messy.dropped.map((d) => d.title)).not.toContain('Fix lint problems');
+  }, 60_000);
+
   it('a metric too noisy to see a gain is dropped, with the reason', async () => {
     // Each run sleeps longer or shorter than the one before: 0.3, 0.9, 0.2 and 1.0 seconds.
     const repo = await toy({

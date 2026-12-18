@@ -1023,6 +1023,11 @@ export async function findGoals(options: {
         dropped.push({ title: plan.title, reason });
         continue;
       }
+      // Nothing to fix: a run could not lower it (0.32).
+      if (plan.name === 'lint' && m.runs.every((v) => v === 0)) {
+        dropped.push({ title: plan.title, reason: 'It already has no lint problems.' });
+        continue;
+      }
       const runMs = mean(ms);
       const noise = calibrate(m.runs, { value: 0, percent: false }, runMs, head);
       if (timed && noise.mean > 0 && noise.sd > 0.1 * noise.mean) {
