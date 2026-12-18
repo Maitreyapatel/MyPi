@@ -11,8 +11,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { flagMissingPaths, openDb } from '@mypi/memory';
-import { Inbox, TaskStore } from '@mypi/research';
-import type { ResearchSnapshot } from '@mypi/shared';
+import { Inbox, TaskStore, WatchStore } from '@mypi/research';
+import type { ResearchSnapshot, WatchView } from '@mypi/shared';
 import { PAGES, pageHash, type PageEntry, type PageIds } from '../../apps/web/src/routes.js';
 import { chromePath, openChrome, type Chrome, type Scheme } from '../helpers/chrome.js';
 import { mypi, piDir, PiRpc, ROOT, testEnv, type Env } from '../helpers/cli.js';
@@ -23,7 +23,7 @@ import {
   type FakeOpenAI,
   type FakeRequest,
 } from '../helpers/fake-openai.js';
-import { gitRepo, tempDir } from '../helpers/tmp.js';
+import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 import { login, uiLink } from '../helpers/web.js';
 
 const ready = !!chromePath() && existsSync(join(ROOT, 'apps', 'web', 'dist', 'index.html'));
@@ -99,6 +99,40 @@ const SITE_RUN = 'slow builds';
 const CLAUDE = join(ROOT, 'tests', 'fixtures', 'agents', 'claude-code-2.1.327');
 const CLAUDE_ID = '11111111-2222-4333-8444-555555555557';
 const PI_SESSION = 'What does metric.js measure?';
+/**
+ * Two specs of the first project that only its branches `release` and `develop` have (0.31). Their
+ * watches leave the form's spec and the finished run unwatched, so "Watch this" shows there.
+ */
+const LATENCY = `# Goal
+Keep the loop fast.
+
+# Metric
+command: node metric.js
+parse: json:score
+direction: minimize
+
+# Scope
+editable: params.json
+`;
+const SMOKE = `# Goal
+The metric script runs.
+
+# Acceptance
+command: node metric.js
+
+# Scope
+editable: params.json
+`;
+/** The commits after the one that added them, on each branch, oldest first. */
+const RELEASE = ['Cache the parsed params', 'Log each iteration', 'Read params on every loop'];
+const DEVELOP = ['Tidy the metric output', 'Name the loop'];
+/**
+ * The watches (0.31): `latency` on `develop` stays quiet, `latency` on `release` got worse at its
+ * head, and `smoke` (a Build) on `release` is paused. None is due before the test ends.
+ */
+const WATCH_QUIET = 'w-latency-develop';
+const WATCH_WORSE = 'w-latency-release';
+const WATCH_BUILD = 'w-smoke-release';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
 let env: Env;
@@ -293,6 +327,7 @@ async function seed(): Promise<PageIds> {
        VALUES (?, 'run-ann-1', 3, 'faster start', 'score', 'minimize', ?, 'Turn logging off',
          950, 1003, 1000, 'discarded', -3, 'claude-code', 'claude-code/opus', ?, 'u_ann:run-ann-1')`,
     ).run(note.project, ANN_TRIED, days(2));
+    seedWatches(db, note.project!);
   } finally {
     db.close();
   }
@@ -309,7 +344,105 @@ async function seed(): Promise<PageIds> {
     session,
     // No team here: the page says the run is gone (see TODAY).
     teamRun: 'u1:t1',
+    // The watch that got worse: its page has the most to show.
+    watch: WATCH_WORSE,
   };
+}
+/**
+ * The three watches of the first project, as their ticks would have left them, with what they
+ * measured over three days. Set straight in the memory: nothing measures while the test runs.
+ */
+function seedWatches(db: ReturnType<typeof openDb>, project: string) {
+  const now = Date.now();
+  const ago = (hours: number) => now - hours * 3_600_000;
+  const sha = (ref: string) => git(repo, 'rev-parse', ref);
+  const good = sha('release~3');
+  const [r1, r2, r3] = [sha('release~2'), sha('release~1'), sha('release')];
+  const [n1, n2] = [sha('develop~1'), sha('develop')];
+  const store = new WatchStore(db);
+  const measured = db.prepare(
+    `INSERT INTO measurements(task, at, kind, commit_sha, value, ms) VALUES (?, ?, 'watch', ?, ?, 40)`,
+  );
+  const runs = (watch: string, commit: string, hours: number, values: number[]) =>
+    values.forEach((value, i) => measured.run(watch, ago(hours) + i * 60_000, commit, value));
+  const add = (
+    id: string,
+    name: string,
+    branch: string,
+    kind: 'optimize' | 'build',
+    patch: Parameters<WatchStore['update']>[1],
+  ) => {
+    // The next 02:00 at least an hour away, so no tick measures one while the test runs.
+    const at = new Date(now + 3_600_000);
+    if (at.getHours() >= 2) at.setDate(at.getDate() + 1);
+    const nextAt = at.setHours(2, 0, 0, 0);
+    store.create({ id, name, repo, project, branch, kind, everyMs: null, atMinute: 120, nextAt });
+    store.update(id, { specHash: 'seeded', alerted: true, ...patch });
+    db.prepare('UPDATE watches SET created = ? WHERE id = ?').run(ago(74), id);
+  };
+  const latency = {
+    metric: 'latency_ms',
+    direction: 'minimize' as const,
+    goodCommit: good,
+    goodValue: 512,
+    noiseSd: 4.4,
+    noiseDf: 5,
+    threshold: 0,
+    repeat: 3,
+  };
+  const calibrated = [508, 515, 511, 517, 506, 515];
+  add(WATCH_QUIET, 'latency', 'develop', 'optimize', {
+    ...latency,
+    state: 'watching',
+    lastCommit: n2,
+    lastValue: 517,
+    lastAt: ago(24),
+    reason: `Within the noise at ${n2.slice(0, 7)}: 517 ms against 512 ms`,
+  });
+  runs(WATCH_QUIET, good, 72, calibrated);
+  runs(WATCH_QUIET, n1, 48, [514, 510, 516]);
+  runs(WATCH_QUIET, n2, 24, [519, 515, 517]);
+  add(WATCH_WORSE, 'latency', 'release', 'optimize', {
+    ...latency,
+    state: 'tripped',
+    everyMs: 86_400_000,
+    atMinute: null,
+    nextAt: ago(2) + 86_400_000,
+    lastCommit: r3,
+    lastValue: 640,
+    lastAt: ago(2),
+    trippedCommit: r3,
+    trippedValue: 640,
+    trippedAt: ago(2),
+    reason: `latency_ms got worse: 512 → 640 ms at ${r3.slice(0, 7)}`,
+  });
+  runs(WATCH_WORSE, good, 72, calibrated);
+  runs(WATCH_WORSE, r1, 48, [513, 509, 516]);
+  runs(WATCH_WORSE, r2, 24, [511, 518, 514]);
+  runs(WATCH_WORSE, r3, 2.2, [641, 636, 645]);
+  // Looked worse: measured in pairs with the good commit, which confirmed it.
+  [513, 638, 509, 643, 515, 639].forEach((value, i) =>
+    measured.run(WATCH_WORSE, ago(2.1) + i * 60_000, i % 2 ? r3 : good, value),
+  );
+  add(WATCH_BUILD, 'smoke', 'release', 'build', {
+    state: 'paused',
+    goodCommit: r3,
+    goodValue: 1,
+    noiseSd: 0,
+    threshold: 0,
+    repeat: 1,
+    lastCommit: r3,
+    lastValue: 1,
+    lastAt: ago(2),
+    reason: `Acceptance passes at ${r3.slice(0, 7)}`,
+  });
+  for (const [commit, hours] of [
+    [good, 72],
+    [r1, 48],
+    [r2, 24],
+    [r3, 2],
+  ] as const)
+    runs(WATCH_BUILD, commit, hours, [1]);
 }
 
 const has = (selector: string) => `!!document.querySelector(${JSON.stringify(selector)})`;
@@ -382,10 +515,11 @@ function shows(name: string): string | undefined {
       // What was tried (0.30): the newest dead end and the newest change that was kept.
       `[...document.querySelectorAll('main .project-overview ul.tried-latest > li')].map((li) => li.querySelector('.badge').innerText).join() === 'dead end,kept'`,
     ),
+    // Its run and its session, and its three watches (0.31).
     'project-work': both(
       h1('toy'),
       tab('Work'),
-      `document.querySelectorAll('main ul.work-rows.in-project a.work-row').length === 2`,
+      `document.querySelectorAll('main ul.work-rows.in-project a.work-row').length === 5`,
       says('Being set up'),
     ),
     // The run's notes say they were measured (0.30), and Ann's says it is hers.
@@ -426,8 +560,8 @@ function shows(name: string): string | undefined {
       tab('Settings'),
       has('main .project-settings #project-name'),
     ),
-    // Work: both projects' runs and sessions in one list, under the run being set up.
-    work: both(h1('Work'), says('Being set up'), workRows(4)),
+    // Work: both projects' runs, sessions and watches in one list, under the run being set up.
+    work: both(h1('Work'), says('Being set up'), workRows(7)),
     'work-runs': both(h1('Work'), kindIs('runs'), workRows(2)),
     'work-sessions': both(h1('Work'), kindIs('sessions'), workRows(2)),
     // Knowledge (0.30): the notes about you in a few lines, what was learned this week, and every
@@ -491,6 +625,15 @@ function shows(name: string): string | undefined {
     'run-agents': run(both(tab('Agents'), has('main ul.finished'))),
     'run-agent': run(has('main aside.drawer')),
     'run-report': run(both(tab('Report'), has('main .split .markdown'))),
+    // A watch that got worse (0.31): what happened, its values in a chart, and the commits since
+    // its good one, the good one last.
+    watch: both(
+      h1('latency'),
+      has('main .watch-line .badge.bad'),
+      has('main .watch-alert'),
+      has('main .watch-page figure.viz svg'),
+      `document.querySelectorAll('main ul.watch-commits > li').length === 4`,
+    ),
     'session-new': both(h1('New session'), has('main section.new-session select option')),
     session: both(h1(PI_SESSION), has('main .s-item.s-assistant')),
     team: h1('Team'),
@@ -653,6 +796,25 @@ beforeAll(async () => {
     'params.json': '{"iterations": 1000}\n',
     '.mypi/research/speed.md': SPEC,
   });
+  // The branches the watches measure, each with commits after the one that added their specs.
+  git(repo, 'checkout', '-q', '-b', 'release');
+  await writeFile(join(repo, '.mypi', 'research', 'latency.md'), LATENCY);
+  await writeFile(join(repo, '.mypi', 'research', 'smoke.md'), SMOKE);
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', 'Watch the loop and the metric script');
+  git(repo, 'branch', 'develop');
+  for (const [branch, subjects] of [
+    ['release', RELEASE],
+    ['develop', DEVELOP],
+  ] as const) {
+    git(repo, 'checkout', '-q', branch);
+    for (const subject of subjects) {
+      await writeFile(join(repo, 'CHANGES.md'), `${subject}\n`);
+      git(repo, 'add', '-A');
+      git(repo, 'commit', '-qm', subject);
+    }
+  }
+  git(repo, 'checkout', '-q', 'main');
   site = await gitRepo(join(dir.path, 'site'), { 'README.md': '# site\n' });
   llm = await fakeOpenAI(reply);
   await mypi(env, repo, 'setup');
@@ -717,7 +879,8 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     await open('#/');
     await shown('home');
     const count = () => texts("nav.shell-tabs a[aria-current='page'] .count");
-    expect(await count()).toEqual(['2']);
+    // The question, the note to review, and the watch that got worse.
+    expect(await count()).toEqual(['3']);
     const card = `[...document.querySelectorAll('main ul.needs > li')].find((li) => li.innerText.includes(${JSON.stringify(QUESTION)}))`;
     // Its kind, project and age; what it asks and the run's name; its answers, and Open.
     const lines = (await chrome.evaluate<string>(`${card}.innerText`)).split('\n').filter(Boolean);
@@ -743,7 +906,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     await chrome.waitFor(`!${card}`);
     answered = true;
     await chrome.waitFor(`document.querySelector('.toast')?.innerText.includes('Answered.')`);
-    expect(await count()).toEqual(['1']);
+    expect(await count()).toEqual(['2']);
   }, 60_000);
 
   const entry = (name: string) => PAGES.find((e) => e.name === name)!;
@@ -751,16 +914,17 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     await chrome.resize(SIZES[1]!);
     await open('#/');
     await shown('home');
-    // Today with what still waits there: the note to review.
-    expect(await texts('nav.shell-tabs > *')).toEqual(['Today\n1', 'Work', 'Knowledge', 'More']);
-    expect(await texts("nav.shell-tabs [aria-current='page']")).toEqual(['Today\n1']);
+    // Today with what still waits there: the note to review, and the watch that got worse.
+    expect(await texts('nav.shell-tabs > *')).toEqual(['Today\n2', 'Work', 'Knowledge', 'More']);
+    expect(await texts("nav.shell-tabs [aria-current='page']")).toEqual(['Today\n2']);
     await chrome.evaluate(`document.querySelector('nav.shell-tabs button').click()`);
     await chrome.waitFor(`!!document.querySelector('dialog.shell-sheet')?.open`);
     const sheet = 'dialog.shell-sheet a';
     // Work's two lists, the projects (most recent first), then the foot of the rail.
     const links = await texts(sheet);
     expect(links.slice(0, 2)).toEqual(['Runs', 'Sessions']);
-    expect(links.slice(2, -3).sort()).toEqual(['site', 'toy']);
+    // The first project needs you: its watch got worse (0.31).
+    expect(links.slice(2, -3).sort()).toEqual(['site', 'toy\n, needs you']);
     expect(links.slice(-3)).toEqual(['Team', 'Settings', 'Help']);
     expect(
       await chrome.evaluate<string[]>(
@@ -798,11 +962,15 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
   /** Close the Ask panel when it is open. */
   const closePanel = () =>
     chrome.evaluate(`document.querySelector("aside.rail button[title='Close']")?.click()`);
-  /** Whether a part of the page is in the window, where an address opened at it. */
+  /**
+   * Whether a part of the page is in the window, where an address opened at it. To within a pixel:
+   * a line that loads above it later (a finished run's "Watch this") moves the page by a fraction
+   * of one, which the browser keeps the part in place for, rounded.
+   */
   const inView = (selector: string) =>
     `(() => {
       const box = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
-      return !!box && box.top >= 0 && box.top < innerHeight;
+      return !!box && box.top > -1 && box.top < innerHeight;
     })()`;
   /** A measured attempt of the Attempts tab: a row with its number in its id. */
   const ATTEMPT = "main .attempts tr[id^='attempt-']";
@@ -1026,11 +1194,15 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     await chrome.resize(SIZES[0]!);
     await open('#/work');
     await shown('work');
-    // Kind, project, agent and state of each. The run that asked was answered above.
+    // Kind, project, agent and state of each. The run that asked was answered above. The watches
+    // (0.31) have their own words; the one that got worse was measured last.
     const all = await work();
     expect(byTitle(all)).toEqual([
+      ['latency', 'Watch', 'toy', '', 'got worse'],
+      ['latency', 'Watch', 'toy', '', 'watching'],
       [...CLAUDE_ROW, 'stopped'],
       [SITE_RUN, 'Investigate', 'site', 'Pi', 'stopped'],
+      ['smoke', 'Watch', 'toy', '', 'paused'],
       ['speed', 'Improve', 'toy', 'Pi', 'done'],
       [PI_SESSION, 'Session', 'toy', 'Pi', 'done'],
     ]);
@@ -1074,7 +1246,22 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     await chrome.evaluate(
       `[...document.querySelectorAll('main .work button.link')].find((b) => b.innerText === 'Clear filters').click()`,
     );
-    expect(await filtered('#/work', 4)).toHaveLength(4);
+    expect(await filtered('#/work', 7)).toHaveLength(7);
+    // The watches are a kind of their own; a state filter, of runs and sessions, leaves them out.
+    await choose('Kind', 'watches');
+    expect((await filtered('#/work?kind=watches', 3)).map((row) => row[4]).sort()).toEqual([
+      'got worse',
+      'paused',
+      'watching',
+    ]);
+    expect((await open_()).map((text) => text.split('\n')[0])).toEqual(['Work']);
+    if (SHOTS) {
+      await chrome.setScheme('light');
+      await chrome.evaluate(PAINTED);
+      await writeFile(join(SHOTS, 'work-watches-light-1280.png'), await chrome.screenshot());
+    }
+    await choose('Kind', '');
+    expect(await filtered('#/work', 7)).toHaveLength(7);
 
     await choose('State', 'stopped');
     expect(byTitle(await filtered('#/work?state=stopped', 2)).map((row) => row[0])).toEqual([
@@ -1629,6 +1816,253 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       'Check, then start',
     ]);
   }, 180_000);
+
+  /** A commit of the first project by its short hash, as the pages show it. */
+  const short = (ref: string) => git(repo, 'rev-parse', '--short=7', ref);
+  /** Choose in a menu of the page, as a person does. */
+  const pick = (selector: string, value: string) =>
+    chrome.evaluate(`(() => {
+      const select = document.querySelector(${JSON.stringify(selector)});
+      select.value = ${JSON.stringify(value)};
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+  const watchAt = (id: string) => `#/watch/${id}`;
+  const line = () => texts('main .watch-line > span');
+  const controls = () => texts('main .watch-controls button');
+  /**
+   * A watch's page from its top, light on a wide window and dark on a phone, each opened afresh:
+   * the Ask panel open beside it on the one, closed on the other. Leaves the quiet watch open.
+   */
+  const shoot = async (id: string, name: string) => {
+    if (!SHOTS) return;
+    for (const [size, scheme] of [
+      [SIZES[0]!, 'light'],
+      [SIZES[1]!, 'dark'],
+    ] as const) {
+      await chrome.resize(size);
+      await chrome.setScheme(scheme);
+      await open(watchAt(id));
+      await settled(id);
+      await chrome.evaluate(PAINTED);
+      await writeFile(
+        join(SHOTS, `${name}-${scheme}-${size.width}.png`),
+        await chrome.screenshot(),
+      );
+    }
+    await chrome.resize(SIZES[0]!);
+    await chrome.setScheme('light');
+    await open(watchAt(WATCH_QUIET));
+    await settled(WATCH_QUIET);
+  };
+  /** A watch's page with its chart drawn and nothing left to load. */
+  const settled = async (id: string) => {
+    await chrome.waitFor(
+      `location.hash === ${JSON.stringify(watchAt(id))} && ${has('main .watch-page figure.viz svg')}`,
+    );
+    await chrome.evaluate(QUIET);
+    await chrome.waitFor(SETTLED);
+  };
+  it("a watch's page: its state, schedule and figures, the chart, the commits; pause, resume and schedule", async () => {
+    await chrome.resize(SIZES[0]!);
+    await chrome.setScheme('light');
+    // Quiet: watching on its branch, every day at 02:00, with its next time.
+    await open(watchAt(WATCH_QUIET));
+    await settled(WATCH_QUIET);
+    const [state, where] = await line();
+    expect(state).toBe('watching');
+    expect(where).toMatch(/^develop · toy · every day at 02:00 · next \S+/);
+    expect(await texts('main .watch-page dl.stat-tiles dt')).toEqual([
+      'Good',
+      'Last',
+      'Quiet within',
+      'Measured',
+    ]);
+    expect(await texts('main .watch-page dl.stat-tiles dd:not(.detail)')).toEqual([
+      '512 ms',
+      '517 ms',
+      '±8.8 ms',
+      '12',
+    ]);
+    expect(await chrome.evaluate<boolean>(has('main .watch-alert'))).toBe(false);
+    // The chart: each measurement, the good value, and the band where it stays quiet.
+    expect(await texts('main figure.viz .viz-legend > span')).toEqual([
+      'measured',
+      'good value',
+      'good ± 8.8',
+    ]);
+    // The commits since the good one, newest first, then the good one, marked.
+    expect(await texts('main ul.watch-commits > li code')).toEqual([
+      short('develop'),
+      short('develop~1'),
+      short('release~3'),
+    ]);
+    expect(await texts('main ul.watch-commits > li .badge')).toEqual(['good']);
+    expect(await controls()).toEqual(['Measure now', 'Pause', 'Stop watching']);
+    await shoot(WATCH_QUIET, 'watch-quiet');
+    await shoot(WATCH_WORSE, 'watch-worse');
+    // Paused, it says no next time and cannot measure now; resumed, it watches again.
+    await press('Pause', 'main .watch-controls');
+    await chrome.waitFor(
+      `document.querySelector('main .watch-line .badge')?.innerText === 'paused'`,
+    );
+    expect(await line()).toEqual(['paused', 'develop · toy · every day at 02:00']);
+    expect(await controls()).toEqual(['Resume', 'Stop watching']);
+    await press('Resume', 'main .watch-controls');
+    await chrome.waitFor(
+      `document.querySelector('main .watch-line .badge')?.innerText === 'watching'`,
+    );
+    // Its schedule, from the menu: the computer has it at once.
+    const often = "main .watch-controls select[aria-label='How often']";
+    expect(await chrome.evaluate<string>(`document.querySelector("${often}").value`)).toBe('at');
+    await pick(often, '6h');
+    await chrome.waitFor(
+      `document.querySelector('main .watch-line').innerText.includes('every 6 hours')`,
+    );
+    const schedule = async () =>
+      ((await post('research/watches', { id: WATCH_QUIET })).body.watches as WatchView[])[0]!;
+    expect(await schedule()).toMatchObject({ everyMs: 21_600_000, atMinute: null });
+    await pick(often, 'at');
+    await chrome.waitFor(
+      `document.querySelector('main .watch-line').innerText.includes('every day at 02:00')`,
+    );
+    expect(await schedule()).toMatchObject({ everyMs: null, atMinute: 120, state: 'watching' });
+
+    // Got worse: what happened, its two answers, and the commit it got worse at, marked.
+    await open(watchAt(WATCH_WORSE));
+    await shown('watch');
+    expect(await texts('main .watch-alert h2')).toEqual([
+      `latency_ms got worse: 512 → 640 ms at ${short('release')}`,
+    ]);
+    expect(await texts('main .watch-alert button')).toEqual(['Investigate it', "It's fine"]);
+    expect(await texts('main figure.viz .viz-legend > span')).toEqual([
+      'measured',
+      'good value',
+      `got worse at ${short('release')}`,
+      'good ± 8.8',
+    ]);
+    expect(await texts('main ul.watch-commits > li .watch-subject')).toEqual([
+      ...[...RELEASE].reverse(),
+      'Watch the loop and the metric script',
+    ]);
+    expect(await texts('main ul.watch-commits > li .badge')).toEqual(['got worse', 'good']);
+    // It's fine asks first; Cancel leaves it as it was.
+    await press("It's fine", 'main .watch-alert');
+    await chrome.waitFor(
+      says(`Make ${short('release')} the good commit? The watch compares with it from now on.`),
+    );
+    await press('Cancel', 'main .watch-alert');
+    await chrome.waitFor(`!!${button("It's fine", 'main .watch-alert')}`);
+
+    // A Build's watch has no chart: the commits it measured, and whether acceptance passed.
+    await open(watchAt(WATCH_BUILD));
+    await chrome.waitFor(both(h1('smoke'), has('main ul.watch-commits')));
+    await chrome.waitFor(SETTLED);
+    expect(await line()).toEqual(['paused', 'release · toy · every day at 02:00']);
+    expect(await chrome.evaluate<boolean>(has('main figure.viz'))).toBe(false);
+    expect(await texts('main .watch-page h2')).toEqual([
+      'Measured commits',
+      'Commits since the good one',
+    ]);
+    expect(await texts('main section[aria-labelledby="watch-measured"] .badge')).toEqual([
+      'passes',
+      'passes',
+      'passes',
+      'passes',
+    ]);
+    expect(await controls()).toEqual(['Resume', 'Stop watching']);
+    expect(
+      await chrome.evaluate<boolean>(says('No new commits on release since the good one.')),
+    ).toBe(true);
+    if (SHOTS)
+      await writeFile(join(SHOTS, 'watch-build-light-1280.png'), await chrome.screenshot(true));
+
+    // A watch that is not here: the page says so, and nothing fails.
+    const errors = chrome.errors.length;
+    await open(watchAt('w-gone'));
+    await chrome.waitFor(
+      says('This watch is not here: it was stopped, or it is on another computer.'),
+    );
+    expect(chrome.errors.slice(errors)).toEqual([]);
+  }, 90_000);
+
+  it('Watch this: on a finished run and on a spec of the form, which opens the new watch; Stop watching asks first', async () => {
+    await chrome.resize(SIZES[0]!);
+    await chrome.setScheme('light');
+    const at = 'main .watch-this';
+    const chooser = 'main .watch-chooser';
+    const often = `${chooser} select[aria-label='How often']`;
+    // A finished Improve run whose spec is still in the repository, and not watched.
+    await open(runAt());
+    await shown('run');
+    await chrome.waitFor(`!!${button('Watch this', at)}`);
+    await press('Watch this', at);
+    await chrome.waitFor(has(often));
+    // Every day at 02:00 unless another is chosen, with what it does and costs.
+    expect(await chrome.evaluate<string>(`document.querySelector("${often}").value`)).toBe('at');
+    expect(
+      await chrome.evaluate<string>(
+        `document.querySelector("${chooser} input[aria-label='Time of day']").value`,
+      ),
+    ).toBe('02:00');
+    expect(
+      await chrome.evaluate<boolean>(says('It measures on this computer, with no model.')),
+    ).toBe(true);
+    if (SHOTS)
+      await writeFile(join(SHOTS, 'run-watch-this-light-1280.png'), await chrome.screenshot());
+    await press('Cancel', chooser);
+    await chrome.waitFor(`!!${button('Watch this', at)}`);
+
+    // The form's spec list: the spec picked can be watched as it is.
+    await open('#/research/new');
+    await shown('research-new');
+    await chrome.waitFor(has(`main ol.steps button[title="${repo}"]`));
+    await chrome.evaluate(
+      `document.querySelector(${JSON.stringify(`main ol.steps button[title="${repo}"]`)}).click()`,
+    );
+    await chrome.waitFor(`!!${button('Watch this', at)}`);
+    await press('Watch this', at);
+    await chrome.waitFor(has(often));
+    await chrome.evaluate(
+      `document.querySelector("${chooser}").scrollIntoView({ block: 'center' })`,
+    );
+    if (SHOTS)
+      await writeFile(join(SHOTS, 'new-watch-this-light-1280.png'), await chrome.screenshot());
+    await pick(often, '6h');
+    await chrome.waitFor(`!document.querySelector("${chooser} input[aria-label='Time of day']")`);
+    await press('Watch', chooser);
+    // The new watch's page opens, on the repository's branch.
+    await chrome.waitFor(`location.hash.startsWith('#/watch/') && ${h1('speed')}`);
+    const id = decodeURIComponent((await chrome.evaluate<string>('location.hash')).slice(8));
+    await chrome.waitFor(
+      `document.querySelector('main .watch-line')?.innerText.includes('main · toy · every 6 hours')`,
+    );
+    const listed = async () =>
+      ((await post('research/watches', {})).body.watches as WatchView[]).filter(
+        (w) => w.name === 'speed',
+      );
+    expect(await listed()).toEqual([
+      expect.objectContaining({ id, branch: 'main', everyMs: 21_600_000 }),
+    ]);
+    // The run's page reads Watched now, and leads to it.
+    await open(runAt());
+    await shown('run');
+    await chrome.waitFor(`!!document.querySelector('${at} a')`);
+    expect(
+      await chrome.evaluate<string[]>(
+        `[...document.querySelectorAll('${at} a')].map((a) => a.innerText + ' ' + a.getAttribute('href'))`,
+      ),
+    ).toEqual([`Watched #/watch/${encodeURIComponent(id)}`]);
+    expect(await texts(`${at} .muted`)).toEqual(['on main · every 6 hours']);
+    // Stop watching asks first, then Work opens and the watch is gone with its measurements.
+    await open(watchAt(id));
+    await chrome.waitFor(h1('speed'));
+    await press('Stop watching', 'main .watch-controls');
+    await chrome.waitFor(says('Stop watching and forget its measurements?'));
+    await press('Stop watching', 'main .watch-ask');
+    await chrome.waitFor(`location.hash === '#/work'`);
+    await shown('work');
+    expect(await listed()).toEqual([]);
+  }, 90_000);
 
   const background = async () => (await chrome.evaluate<Measured>(MEASURED)).background;
   /** The page's background in each scheme, with no theme chosen. */

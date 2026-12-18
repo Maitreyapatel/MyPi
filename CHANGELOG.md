@@ -10,14 +10,21 @@
 - **A watch that got worse shows on Today, with Investigate it and It's fine.** Investigate it
   starts a run that bisects the commits between the good one and the worse one. It's fine makes
   the new value the good one.
+- **Each watch has a page, and Work lists the watches.** The page charts what it measured and
+  lists the commits since the good one. **Watch this** on a spec in New run, or on a finished run,
+  starts one.
 - **An alert opens its own item.** Tapping a phone push about a run opens the run's page, and one
   about a watch opens the watch.
 - For developers: memory schema 21 adds the table `watches`, and the columns `tasks.checker` and
   `tasks.opinion` for the second opinion. The step is additive; `SCHEMA_COMPAT` stays 14. See
   [ADR 0010](docs/adr/0010-watch.md).
-  - New routes: `research/watches {repo?, project?}` (read); `research/watch`, `research/watch/now`
-    and `research/watch/investigate` (run); `research/watch/remove` and `research/watch/accept`
-    (change). Paired browsers may use them by those classes.
+  - New routes: `research/watches {repo?, project?, id?}` (read); `research/watch`,
+    `research/watch/now` and `research/watch/investigate` (run); `research/watch/remove` and
+    `research/watch/accept` (change). Paired browsers may use them by those classes. With `id`,
+    `research/watches` answers that watch alone with its `history` (up to 300 measurements) and
+    its `commits` since the good one.
+  - `WorkKind` adds `watches`, `PageTarget` adds `{page: 'watch', watch}`, and the assistant's
+    `open` opens a watch. `research/specs` gives each spec its optional `kind`.
   - `TodayKind` adds `watch` (items `watch:<id>`, opening `#/watch/<id>`); a page labels a kind it
     does not know "To do". `MeasureKind` adds `watch`, the runs a watch records.
   - The research watchdog starts `mypi research watch-worker --watch ID` for a due watch, on the
