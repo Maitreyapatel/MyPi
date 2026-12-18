@@ -441,8 +441,12 @@ test('alerts say the same words in their titles', () => {
   const done = { type: 'research.done', baseline: 1000, best: 500, kept: 1, experiments: 2 };
   expect(alert({ ...done, state: 'done' })).toMatchObject({
     title: 'MyPi · speed done',
-    body: 'speed: 1000 → 500, 1 kept of 2.',
+    body: 'speed: 1,000 → 500, 1 kept of 2.',
   });
+  // A close start and best stay apart, as on the run page.
+  expect(alert({ ...done, state: 'done', baseline: 1.19682, best: 1.19511 })?.body).toBe(
+    'speed: 1.197 → 1.195, 1 kept of 2.',
+  );
   expect(alert({ ...done, state: 'stopped' })?.title).toBe('MyPi · speed stopped');
   // An older run's event names no state.
   expect(alert(done)?.title).toBe('MyPi · speed done');

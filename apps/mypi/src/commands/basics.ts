@@ -13,6 +13,7 @@ import {
   piAgentDir,
   runState,
   SETTINGS,
+  startToBest,
   validatePatch,
   type HomeView,
   type MemoryStatus,
@@ -121,7 +122,7 @@ export async function status(contexts: Contexts, args: string[]) {
       lines.push('', 'Research:');
       for (const t of research.tasks.slice(0, 8))
         lines.push(
-          `  ${t.name.padEnd(24)} ${runState(t).label.padEnd(9)} ${attemptsDone(t)}${t.best !== null ? `, best ${t.best} (baseline ${t.baseline})` : ''}`,
+          `  ${t.name.padEnd(24)} ${runState(t).label.padEnd(9)} ${attemptsDone(t)}${t.best !== null ? `, ${startToBest(t.baseline, t.best)}` : ''}`,
         );
     }
     return lines;

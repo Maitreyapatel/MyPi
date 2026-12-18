@@ -1,9 +1,11 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runState, UserError, type DaemonEvent, type StateWord } from '@mypi/shared';
+import { runState, startToBest, UserError, type DaemonEvent, type StateWord } from '@mypi/shared';
 import type { DaemonContext } from './main.js';
 
+/** An event's value as a number, or null when it has none. */
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 export interface NotifySettings {
   notifyDesktop?: boolean;
   ntfyServer?: string;
@@ -109,7 +111,7 @@ export function messageFor(
   if (event.type === 'research.done')
     return {
       title: `MyPi · ${name} ${runState({ state: String(event.state ?? 'done') }).label}`,
-      body: `${name}: ${String(event.baseline)} → ${String(event.best)}, ${String(event.kept)} kept of ${String(event.experiments)}.`,
+      body: `${name}: ${startToBest(num(event.baseline), num(event.best))}, ${String(event.kept)} kept of ${String(event.experiments)}.`,
       detail: '',
       priority: 'default',
       ...run,
