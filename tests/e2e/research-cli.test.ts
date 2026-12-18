@@ -10,7 +10,8 @@ import {
   type FakeOpenAI,
   type FakeRequest,
 } from '../helpers/fake-openai.js';
-import { mypi, testEnv, type Env, piDir } from '../helpers/cli.js';
+import { execFile } from 'node:child_process';
+import { MYPI, mypi, testEnv, type Env, piDir } from '../helpers/cli.js';
 import { contextDirs, ipc, mypiPaths, pickContext, type TriedFinding } from '@mypi/shared';
 
 const SPEC = `# Goal
@@ -32,6 +33,8 @@ let dir: Awaited<ReturnType<typeof tempDir>>;
 let llm: FakeOpenAI;
 let env: Env;
 let repo: string;
+/** The provider refuses the experiments' sign-in, as an expired one is refused (0.32). */
+let refuse = false;
 function reply(request: FakeRequest) {
   const system = messageText(request.messages[0]?.content);
   if (system.includes('automated experiment log'))
@@ -43,6 +46,8 @@ function reply(request: FakeRequest) {
     };
   if (system.includes('long-term memory')) return { text: '{"ops":[],"episode":null}' };
   const all = request.messages.map((m) => messageText(m.content)).join('\n');
+  if (refuse && /Experiment \d+ of/.test(all))
+    return { status: 401, error: 'Incorrect API key provided.' };
   const n = Number(/Experiment (\d+) of/.exec(all)?.[1] ?? 0);
   const tools = request.messages.filter((m) => m.role === 'tool').length;
   const value = n === 1 ? 500 : 900;
@@ -350,3 +355,50 @@ test('0.32: mypi try picks the agent, lists the goals and finds a free name', as
     files: [{ path: '.mypi/research/test-time-2/time.mjs', content: 'x' }],
   });
 });
+
+test('0.32: mypi try ends a run whose agent cannot run with its error and fix, and exits 1', async () => {
+  const toy = await gitRepo(join(dir.path, 'try-refused'), {
+    'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }),
+    'src/one.js': 'export const one = 1;\n',
+    'test/one.test.js': [
+      "import { test } from 'node:test';",
+      "import assert from 'node:assert/strict';",
+      "import { one } from '../src/one.js';",
+      "test('one', async () => {",
+      '  await new Promise((done) => setTimeout(done, 1200));',
+      '  assert.equal(one, 1);',
+      '});',
+      '',
+    ].join('\n'),
+  });
+  refuse = true;
+  try {
+    const { code, stdout } = await new Promise<{ code: number | null; stdout: string }>((resolve) =>
+      execFile(
+        MYPI,
+        ['try', '--pick', '1', '--agent', 'pi'],
+        { env, cwd: toy, timeout: 150_000 },
+        (error, out) =>
+          resolve({ code: error ? ((error.code as number) ?? null) : 0, stdout: out }),
+      ),
+    );
+    const lines = stdout.trim().split('\n');
+    // The run failed at once, and the last line says why and what to do.
+    expect(code, stdout).toBe(1);
+    expect(stdout).toMatch(/stopped: Pi could not run\n/);
+    expect(lines.at(-1)).toMatch(
+      /^Pi could not run: .*Incorrect API key provided.*\. Run `[\w-]+`, type \/login and sign in again, then run it again\.$/,
+    );
+    expect(stdout).not.toContain('Done:');
+    expect(stdout).not.toContain('no improvement');
+    // One or two attempts, not the whole budget.
+    expect(stdout.match(/attempt \d+: broke/g)?.length ?? 0).toBeLessThanOrEqual(2);
+    const status = JSON.parse(
+      await mypi(env, toy, 'research', 'status', 'test-time', '--json'),
+    ) as { task: { state: string; error: string } };
+    expect(status.task.state).toBe('failed');
+    expect(status.task.error).toBe(lines.at(-1));
+  } finally {
+    refuse = false;
+  }
+}, 180_000);

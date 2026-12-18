@@ -146,6 +146,19 @@ const gain = (t: TaskView) => {
     : '';
   return `${t.metricName ?? 'metric'} ${fmt(t.baseline)} → ${fmt(t.best)}${pct}`;
 };
+/**
+ * What `mypi try` says once the run has ended: its headline, why it stopped, and where to read what
+ * was tried. A run that failed (0.32) ends with its error and what to do, and `mypi try` exits 1.
+ */
+export function endLines(t: TaskView): string[] {
+  const state = runState(t);
+  if (t.state === 'failed') return [t.error ?? `"${t.name}" failed.`];
+  return [
+    t.focus?.headline ?? `${state.label}: ${t.name}`,
+    ...(state.reason ? [`  ${truncate(state.reason.replace(/\s+/g, ' '), 200)}`] : []),
+    `What was tried: \`${COMMAND} research report ${t.name}\`.`,
+  ];
+}
 /** Short progress lines until the first kept change or the end, then the headline. */
 async function follow(context: Parameters<typeof call>[0], task: TaskView) {
   process.once('SIGINT', () => {
@@ -182,9 +195,8 @@ async function follow(context: Parameters<typeof call>[0], task: TaskView) {
       return;
     }
     if (['done', 'failed', 'stopped'].includes(t.state)) {
-      out(t.focus?.headline ?? `${state.label}: ${t.name}`);
-      if (state.reason) out(`  ${truncate(state.reason.replace(/\s+/g, ' '), 200)}`);
-      out(`What was tried: \`${COMMAND} research report ${t.name}\`.`);
+      out(endLines(t).join('\n'));
+      if (t.state === 'failed') process.exitCode = 1;
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 4000));
