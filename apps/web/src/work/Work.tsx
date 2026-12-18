@@ -1,10 +1,10 @@
 // Work (0.29): the runs and the coding sessions of this computer as one list, newest activity
-// first, with its filters in the address. It took the place of the Research list, the Sessions
+// first, with its filters in the address. From 0.31 its watches too. It took the place of the Research list, the Sessions
 // list and the questions' own page (Today has those). A project's page shows the same list with
 // the project fixed. In a team, "Team" shows the team's runs: those at work, which take a comment
 // (or, for your own, whether teammates may steer them), and the results shared.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { ChatView, PageTarget, SessionView } from '@mypi/shared';
+import type { ChatView, PageTarget, SessionView, WatchesView, WatchView } from '@mypi/shared';
 import { api } from '../api.js';
 import { host } from '../host.js';
 import { href, replacePage } from '../routes.js';
@@ -23,6 +23,7 @@ import {
   sessionRow,
   teamRows,
   teamTask,
+  watchRow,
   type TeamLive,
   type TeamWork,
   type WorkRow,
@@ -68,6 +69,36 @@ export function useSessions(project?: string) {
     };
   }, [project]);
   return { list, error };
+}
+/**
+ * This computer's watches (0.31), or a project's, kept up to date. A computer before 0.31, and MyPi
+ * Cloud's own lists, have none.
+ */
+export function useWatches(project?: string): WatchView[] {
+  const [list, setList] = useState<WatchView[]>([]);
+  useEffect(() => {
+    if (!host().can('research/watches')) return;
+    const load = () =>
+      api<WatchesView>('research/watches', project ? { project } : {}).then(
+        (r) => setList(r.watches),
+        () => {},
+      );
+    void load();
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    const off = onEvent((e) => {
+      if (e.type !== 'research.watch' && e.type !== 'reset') return;
+      clearTimeout(soon);
+      soon = setTimeout(() => void load(), 400);
+    });
+    // A tick ends with no event unless the watch got worse: read again now and then.
+    const timer = setInterval(() => void load(), 30_000);
+    return () => {
+      off();
+      clearInterval(timer);
+      clearTimeout(soon);
+    };
+  }, [project]);
+  return list;
 }
 /** The team's runs at work and its shared results, read while the list shows them. */
 function useTeamWork(on: boolean) {
@@ -291,6 +322,7 @@ export function WorkList({
 }) {
   const tasks = useStore((s) => s.tasks);
   const { list, error } = useSessions(scope);
+  const watches = useWatches(scope);
   const { cloud } = useCloud();
   // Where the page around MyPi keeps teams (MyPi Cloud), their runs are there too.
   const inTeam = !scope && !pageFrame().team && !!cloud?.projects.some((p) => !p.personal);
@@ -300,9 +332,10 @@ export function WorkList({
     const rows: WorkRow[] = nameProjects([
       ...tasks.map((task) => runRow(task)),
       ...[...(list?.live ?? []), ...(list?.recent ?? [])].map(sessionRow),
+      ...watches.map(watchRow),
     ]);
     return scope ? rows.filter((row) => rowInProject(row, { scope, root })) : rows;
-  }, [tasks, list, scope, root]);
+  }, [tasks, list, watches, scope, root]);
   const all = theirs ? teamRows(team.view ?? {}) : mine;
   // The team's runs at work, by their row: each takes what can be done with it.
   const live = new Map((theirs ? (team.view?.live ?? []) : []).map((c) => [`team:${c.uid}`, c]));
@@ -326,6 +359,7 @@ export function WorkList({
           agents={agentsIn(all)}
           {...(!scope && { projects: projectsIn(mine) })}
           team={inTeam}
+          watches={!theirs && watches.length > 0}
         />
       )}
       {problem && <p className="notice error">{problem}</p>}
