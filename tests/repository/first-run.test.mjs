@@ -12,6 +12,7 @@ import {
   minutes,
   options,
   parseRepos,
+  printedFix,
 } from '../../evals/first-run/lib.mjs';
 
 test('the first-run eval reads its repository list and names each after its URL', () => {
@@ -149,6 +150,7 @@ test("the first mode's result: the minutes of each step, the packages and the go
     minutes: { installed: null, packages: null, goals: null, kept: null, end: null },
     packages: null,
     goalsShown: [],
+    fixFollowed: null,
     state: null,
     headline: null,
   });
@@ -186,4 +188,81 @@ test("the first mode's result: the minutes of each step, the packages and the go
   );
   assert.equal(model.agent, 'codex');
   assert.match(firstLine(model), /^codex\/gpt-6-luna on the sample: /);
+});
+
+// 0.32: cookie's `npm ci` skipped an optional native package, and MyPi said to run `npm install`.
+test('the first mode follows a printed fix once: one command, in the repository', () => {
+  const found = (problem) => [
+    { ms: 1, text: 'Found no goal yet: fix the problem below, then try again.' },
+    { ms: 2, text: `Problem: ${problem}` },
+  ];
+  assert.deepEqual(
+    printedFix(
+      found(
+        'The tests could not load `@rolldown/binding-linux-x64-gnu`. Install its packages first: `npm install`.',
+      ),
+    ),
+    { command: 'npm install', fix: 'Install its packages first: `npm install`.' },
+  );
+  assert.equal(
+    printedFix(
+      found(
+        'Its Rust packages are not downloaded yet. Run `cargo fetch` in the repository, then try again.',
+      ),
+    )?.command,
+    'cargo fetch',
+  );
+  // A message whose own words hold a full stop: the fix is still the last sentence.
+  assert.equal(
+    printedFix(
+      found(
+        "The tests could not load `a.b`. Error: Cannot find module 'x'. Install its packages first: `pnpm install`.",
+      ),
+    )?.command,
+    'pnpm install',
+  );
+  // Nothing to follow: several commands, none, one that only shows why, one that changes the
+  // computer, or no problem at all.
+  for (const problem of [
+    'The tests need `pnpm`, which MyPi could not find. Install pnpm with `corepack enable`, or `npm install -g pnpm`, then install its packages: `pnpm install`.',
+    'The tests need `yarn`, which MyPi could not find. Install yarn with `corepack enable`, then try again.',
+    'Rust is installed without a default version, so `cargo` cannot run. Run `rustup default stable`, then try again.',
+    'The tests did not start: SyntaxError: x. Run `npm test` yourself to see why, then try again.',
+    'Its packages are not installed. Install its packages first, for example with pip in a .venv folder, then try again.',
+    'The tests need `data/fixture.bin`, which the copy of the repository lacks. Commit it, or install what makes it, then try again. Copies hold committed files and installed packages.',
+  ])
+    assert.equal(printedFix(found(problem)), null, problem);
+  assert.equal(
+    printedFix([
+      { ms: 1, text: 'Found 1 goal in 9 s.' },
+      { ms: 2, text: 'Problem: Its packages are not installed. Install them: `npm install`.' },
+    ]),
+    null,
+  );
+  assert.equal(printedFix(['Found no goal MyPi can measure here.']), null);
+  // The result names it, and the line times both runs.
+  const result = firstResult(
+    firstOptions([
+      '--home',
+      '/h',
+      '--download',
+      '/d',
+      '--agent',
+      'claude-code',
+      '--repo',
+      'https://example.com/a/cookie.git',
+      '--install',
+    ]),
+    'a.tar.gz',
+  );
+  result.packages = { steps: ['npm ci'], failed: null };
+  result.fixFollowed = { command: 'npm install', ok: true };
+  result.goalsShown = ['1. Make the tests faster: 1.87 s, noise ± 0.004 s, 2 s per measure'];
+  Object.assign(result.minutes, { installed: 0.1, packages: 0.2, goals: 0.3, fix: 0.6 });
+  Object.assign(result.minutes, { goalsAgain: 1.2, kept: 9, end: 31 });
+  result.state = 'done';
+  assert.equal(
+    firstLine(result),
+    'claude-code on cookie: installed 0.1 min, packages 0.2 min, goals 0.3 min (0 shown), followed `npm install` (ok) 0.6 min, goals again 1.2 min (1 shown), first kept 9 min, end 31 min (done)',
+  );
 });

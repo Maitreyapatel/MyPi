@@ -57,6 +57,14 @@ the goals mode), in the fresh home and outside any sandbox, as a person would. W
 is installed. `--sample` replaces `--repo`: the eval runs `mypi try --sample --pick 1` from the
 home, and MyPi makes its sample in `HOME/mypi-sample`, which needs no packages.
 
+When `mypi try` finds no goal yet and its problem's fix names one command, such as "Install its
+packages first: `npm install`.", the eval follows it once, as a newcomer would: it runs that
+command in the repository, outside any sandbox, then runs `mypi try` again. The JSON records
+`fixFollowed` (the command, and whether it worked), both runs of `mypi try` (`try` and `retry`,
+each with its minutes), and the minute the fix ended (`fix`) and the goals were shown again
+(`goalsAgain`). A fix that would change the computer rather than the repository, such as a global
+install, `corepack` or `rustup`, is not followed.
+
 It prints one line and writes JSON: the minutes, from the start, at which MyPi was installed, the
 packages were installed (with `--install`), the goals were shown, the first change was kept and
 the run ended, with the run's headline. The packages' time is part of every later minute. The JSON

@@ -24,6 +24,9 @@
 // `mypi try --sample` from the home, which makes MyPi's sample in HOME/mypi-sample. It records the
 // minutes, from the start, at which MyPi was installed, the packages were installed, the goals
 // were shown, the first change was kept and the run ended, and the goal lines `mypi try` showed.
+// When `mypi try` finds no goal yet and its problem's fix names one command, the eval runs that
+// command once in the repository, outside any sandbox, then `mypi try` again; it records
+// `fixFollowed` and times both. A fix that would change the computer (a global install) is not run.
 // AGENT is pi, claude-code or codex; only its sign-in is shared with the scratch home
 // (`--agent-dir` is Pi's folder, default ~/.pi/agent; Claude Code's and Codex's own otherwise).
 // `--model REF` (`codex/gpt-6-luna`, `claude-code/sonnet` or a Pi model) is passed to `mypi try`
@@ -46,6 +49,7 @@ import {
   minutes,
   options,
   parseRepos,
+  printedFix,
 } from './lib.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -293,40 +297,62 @@ async function firstMode() {
     result.minutes.packages = minutes(Date.now() - t0);
   }
   // 3. mypi try, with its lines timed as they come.
-  const lines = [];
-  const code = await new Promise((done) => {
-    const child = spawn(
-      mypi,
-      [
-        'try',
-        ...(o.sample ? ['--sample'] : []),
-        '--pick',
-        '1',
-        ...(o.model ? ['--model', o.model] : ['--agent', agent]),
-      ],
-      { cwd: o.sample ? env.HOME : repo, env },
-    );
-    let buffer = '';
-    const take = (chunk) => {
-      buffer += chunk;
-      for (let i; (i = buffer.indexOf('\n')) >= 0; buffer = buffer.slice(i + 1)) {
-        const text = buffer.slice(0, i);
-        lines.push({ ms: Date.now() - t0, text });
-        process.stderr.write(`  ${text}\n`);
-      }
-    };
-    child.stdout.on('data', take);
-    child.stderr.on('data', take);
-    const cap = setTimeout(() => child.kill('SIGINT'), limit);
-    child.on('close', (status) => {
-      clearTimeout(cap);
-      done(status);
+  const tryOnce = async () => {
+    const lines = [];
+    const started = Date.now();
+    const code = await new Promise((done) => {
+      const child = spawn(
+        mypi,
+        [
+          'try',
+          ...(o.sample ? ['--sample'] : []),
+          '--pick',
+          '1',
+          ...(o.model ? ['--model', o.model] : ['--agent', agent]),
+        ],
+        { cwd: o.sample ? env.HOME : repo, env },
+      );
+      let buffer = '';
+      const take = (chunk) => {
+        buffer += chunk;
+        for (let i; (i = buffer.indexOf('\n')) >= 0; buffer = buffer.slice(i + 1)) {
+          const text = buffer.slice(0, i);
+          lines.push({ ms: Date.now() - t0, text });
+          process.stderr.write(`  ${text}\n`);
+        }
+      };
+      child.stdout.on('data', take);
+      child.stderr.on('data', take);
+      const cap = setTimeout(() => child.kill('SIGINT'), limit);
+      child.on('close', (status) => {
+        clearTimeout(cap);
+        done(status);
+      });
     });
-  });
-  result.try = { code, lines: lines.map((l) => l.text) };
+    const record = {
+      code,
+      lines: lines.map((l) => l.text),
+      minutes: minutes(Date.now() - started),
+    };
+    return { lines, record };
+  };
+  let { lines, record } = await tryOnce();
+  result.try = record;
+  result.minutes.goals = minutes(milestones(lines).goals);
+  // Found no goal yet, with one command to fix it (0.32): run it once in the repository, outside any
+  // sandbox, as a newcomer would, then mypi try once more.
+  const fix = o.sample ? null : printedFix(lines);
+  if (fix && !milestones(lines).run) {
+    process.stderr.write(`  (following the fix: ${fix.command})\n`);
+    const done = run('sh', ['-c', fix.command], { cwd: repo, env });
+    result.fixFollowed = { command: fix.command, ok: done.status === 0 };
+    result.minutes.fix = minutes(Date.now() - t0);
+    ({ lines, record } = await tryOnce());
+    result.retry = record;
+    result.minutes.goalsAgain = minutes(milestones(lines).goals);
+  }
   result.goalsShown = goalsShown(lines);
   const seen = milestones(lines);
-  result.minutes.goals = minutes(seen.goals);
   result.minutes.kept = minutes(seen.kept);
   // 4. The run's end: it goes on after its first kept change.
   if (seen.run) {
