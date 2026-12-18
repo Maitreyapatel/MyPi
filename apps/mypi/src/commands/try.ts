@@ -14,6 +14,7 @@ import {
   readableNumber,
   runState,
   specKeptLine,
+  startToBest,
   truncate,
   UserError,
   waitsForProvider,
@@ -193,13 +194,16 @@ async function measureGoals(
   return report;
 }
 const clock = () => new Date().toLocaleTimeString();
-/** "test seconds 1.87 → 1.2 (-35.8%)": a run's best so far against its baseline. */
-const gain = (t: TaskView) => {
+/**
+ * "test seconds 1.87 → 1.2 (-35.8%)": a run's best so far against its baseline, read side by side
+ * (0.32), so a best never reads as a different start.
+ */
+export const gainLine = (t: Pick<TaskView, 'metricName' | 'baseline' | 'best'>) => {
   if (t.baseline === null || t.best === null) return t.metricName ?? '';
   const pct = t.baseline
     ? ` (${(((t.best - t.baseline) / Math.abs(t.baseline)) * 100).toFixed(1)}%)`
     : '';
-  return `${t.metricName ?? 'metric'} ${fmt(t.baseline)} → ${fmt(t.best)}${pct}`;
+  return `${t.metricName ?? 'metric'} ${startToBest(t.baseline, t.best)}${pct}`;
 };
 /** "attempt 3: no real gain 1,436 · The agent gave up: …": an attempt as people read it (0.32). */
 export const attemptLine = (e: ExperimentView, direction: TaskView['direction']) =>
@@ -248,7 +252,11 @@ async function follow(context: Parameters<typeof call>[0], task: TaskView) {
       out(`${clock()}  ${attemptLine(e, t.direction)}`);
     }
     if (t.kept > 0) {
-      out(t.kind === 'build' ? 'Kept a change: the tests pass now.' : `Kept a change: ${gain(t)}.`);
+      out(
+        t.kind === 'build'
+          ? 'Kept a change: the tests pass now.'
+          : `Kept a change: ${gainLine(t)}.`,
+      );
       if (!['done', 'failed', 'stopped'].includes(t.state))
         out(
           `The run goes on in the background. Watch it with \`${COMMAND} research status ${t.name} --follow\`.`,

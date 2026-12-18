@@ -23,7 +23,9 @@ import {
   providerWaitLine,
   providerWaitWords,
   readableNumber,
+  readableNumbers,
   runState,
+  startToBest,
   truncate,
   UserError,
   waitsForProvider,
@@ -70,8 +72,9 @@ export function taskLine(t: TaskView, why = false) {
   const state = runState(t);
   const progress =
     t.kind === 'optimize' ? attemptsDone(t) : t.kind === 'explore' ? 'investigation' : t.kind;
+  // The start and the best read side by side (0.32): "1.1968 → 1.1966", never "1.2 → 1.2".
   const metric =
-    t.best !== null ? ` · ${t.metricName} ${fmt(t.baseline)} → ${fmt(t.best)}${pct(t)}` : '';
+    t.best !== null ? ` · ${t.metricName} ${startToBest(t.baseline, t.best)}${pct(t)}` : '';
   const agents = t.agentsBusy ? ` · ${t.agentsBusy} working` : '';
   const questions = t.openQuestions
     ? ` · ${t.openQuestions} question${t.openQuestions > 1 ? 's' : ''}`
@@ -169,15 +172,18 @@ export const RESEARCH_SWITCHES = [
   'fine',
   'investigate',
 ];
-/** A watched value with its unit, or Pass and Fail for a Build's acceptance. */
-const watchValue = (w: WatchView, value: number | null) =>
+/**
+ * A watched value with its unit, or Pass and Fail for a Build's acceptance. Its number never reads
+ * the same as a different value read `beside` it (0.32), as on the page.
+ */
+const watchValue = (w: WatchView, value: number | null, beside: number | null = null) =>
   value === null
     ? '—'
     : w.kind === 'build'
       ? value >= 1
         ? 'passes'
         : 'fails'
-      : `${fmt(value)}${unitOf(w.metric) ? ` ${unitOf(w.metric)}` : ''}`;
+      : `${readableNumbers([value, beside])[0]}${unitOf(w.metric) ? ` ${unitOf(w.metric)}` : ''}`;
 const when = (at: number) =>
   new Date(at).toLocaleString(undefined, {
     weekday: 'short',
@@ -186,13 +192,14 @@ const when = (at: number) =>
   });
 /** One line for a watch: name, project, branch, schedule, state, values and next time. */
 export function watchLine(w: WatchView) {
+  // Good and last read side by side, when both are said.
+  const both = !!w.lastCommit && w.lastCommit !== w.goodCommit;
   const good = w.goodCommit
-    ? `good ${watchValue(w, w.goodValue)} (${shortSha(w.goodCommit)})`
+    ? `good ${watchValue(w, w.goodValue, both ? w.lastValue : null)} (${shortSha(w.goodCommit)})`
     : 'not measured yet';
-  const last =
-    w.lastCommit && w.lastCommit !== w.goodCommit
-      ? ` · last ${watchValue(w, w.lastValue)} (${shortSha(w.lastCommit)})`
-      : '';
+  const last = both
+    ? ` · last ${watchValue(w, w.lastValue, w.goodValue)} (${shortSha(w.lastCommit)})`
+    : '';
   const next = w.state === 'paused' ? '' : ` · next ${w.measuring ? 'now' : when(w.nextAt)}`;
   return `${w.name.padEnd(16)} ${(w.projectName ?? '').padEnd(12)} ${w.branch.padEnd(12)} ${scheduleText(w).padEnd(15)} ${watchState(w).label.padEnd(17)} ${good}${last}${next}`;
 }
@@ -688,7 +695,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
             '--head',
             t.branch,
             '--title',
-            `research: ${t.name} (${t.metricName} ${fmt(t.baseline)} → ${fmt(t.best)})`,
+            `research: ${t.name} (${t.metricName} ${startToBest(t.baseline, t.best)})`,
             '--body',
             report.text ?? '',
           ],

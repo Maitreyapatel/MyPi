@@ -18,7 +18,7 @@ import {
   type TaskRecord,
 } from '@mypi/research';
 import { experimentRow, taskLine, watchLine } from '../../apps/mypi/src/commands/research.js';
-import { attemptLine } from '../../apps/mypi/src/commands/try.js';
+import { attemptLine, gainLine } from '../../apps/mypi/src/commands/try.js';
 import { messageFor } from '../../apps/mypi/src/daemon/notify.js';
 import {
   agentsSaid,
@@ -33,6 +33,7 @@ import {
   resultCounts,
   runState,
   sessionState,
+  startToBest,
   STATE_WORDS,
   toneOf,
   WATCH_WORDS,
@@ -595,6 +596,61 @@ test('numbers read side by side never read the same when they differ (0.32)', ()
   // Each alone reads as readableNumber says it.
   for (const value of [0.207271, 8.5082, 1436.08, -500, 0, 0.0000123456])
     expect(readableNumbers([value])).toEqual([readableNumber(value)]);
+});
+
+test('a start beside its best, and good beside last, never read the same in the terminal (0.32)', () => {
+  expect(startToBest(1.1968, 1.1966)).toBe('1.1968 → 1.1966');
+  expect(startToBest(1.19682, 0.291134)).toBe('1.2 → 0.291');
+  expect(startToBest(null, 1.1966)).toBe('— → 1.2');
+  // `mypi research status` and `mypi research list`: one line per run.
+  const task = {
+    name: 'bench',
+    kind: 'optimize',
+    state: 'done',
+    direction: 'minimize',
+    metricName: 'bench seconds',
+    baseline: 1.1968,
+    best: 1.1966,
+    experiments: 7,
+    maxExperiments: 10,
+    kept: 1,
+    agentsBusy: 0,
+    openQuestions: 0,
+    error: null,
+    stopReason: null,
+    created: Date.now(),
+  } as TaskView;
+  expect(taskLine(task)).toContain(' kept · bench seconds 1.1968 → 1.1966 (-0.0%) · just now');
+  expect(taskLine({ ...task, baseline: 1.19682, best: 0.291134 })).toContain(
+    ' kept · bench seconds 1.2 → 0.291 (-75.7%) · just now',
+  );
+  // `mypi try`, once a change is kept.
+  expect(gainLine(task)).toBe('bench seconds 1.1968 → 1.1966 (-0.0%)');
+  expect(gainLine({ ...task, baseline: 62906.6, best: 52820.1 })).toBe(
+    'bench seconds 62,907 → 52,820 (-16.0%)',
+  );
+  // `mypi research watches`: good beside last; good alone in 3 significant digits.
+  const watch = {
+    name: 'bench',
+    branch: 'main',
+    state: 'watching',
+    kind: 'optimize',
+    metric: 'bench_seconds',
+    everyMs: 86_400_000,
+    atMinute: null,
+    goodCommit: 'a'.repeat(40),
+    goodValue: 1.1968,
+    lastCommit: 'b'.repeat(40),
+    lastValue: 1.1971,
+    measuring: true,
+    nextAt: 0,
+  } as Parameters<typeof watchLine>[0];
+  expect(watchLine(watch)).toMatch(
+    / good 1\.1968 s \(aaaaaaa\) · last 1\.1971 s \(bbbbbbb\) · next now$/,
+  );
+  expect(watchLine({ ...watch, lastCommit: watch.goodCommit })).toMatch(
+    / good 1\.2 s \(aaaaaaa\) · next now$/,
+  );
 });
 
 test("the timeline, the run's headline and the report read a start beside its best (0.32)", () => {

@@ -323,6 +323,17 @@ export function readableNumbers(values: readonly (number | null | undefined)[]):
     return readableAt(value, digits);
   });
 }
+/**
+ * A run's start and its best, read side by side (0.32): "1.1968 → 1.1966", never "1.2 → 1.2". A
+ * missing one reads "—".
+ */
+export function startToBest(
+  start: number | null | undefined,
+  best: number | null | undefined,
+): string {
+  const [from, to] = readableNumbers([start, best]);
+  return `${from ?? '—'} → ${to ?? '—'}`;
+}
 /** A number at this many significant digits, but never fewer than its whole part has. */
 function readableAt(value: number, digits: number): string {
   if (!Number.isFinite(value)) return String(value);
