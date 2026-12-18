@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **A run's result is no longer refused as "a long random string" for its branch name.** A branch
+  or a path is judged one folder name at a time, as paths starting with a slash already were.
+  An Investigate run's result was refused nine times in ten; now it reaches the server and your
+  team. Keys with slashes in them are still caught.
+- **An old `node` is named when tests do not start.** Where Node 17 or older comes first on your
+  PATH, as Ubuntu's own does, `mypi try` says which one, and to put Node 18 or newer first.
+  Before, `mypi try --sample` said only "bad option: --test".
+- **`mypi try` ticks Get started.** Its agent and goal steps reach MyPi Cloud when a run starts,
+  not only when a page is opened or `mypi status` runs.
+
 ## 0.32.0
 
 - **`mypi try` finds goals and starts a first run.** It reads the repository's own tooling: tests,
