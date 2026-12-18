@@ -174,6 +174,20 @@ describe('refusals', () => {
     expect(opTime('research/check')).toBe(opTime('chat/send'));
     expect(opTime('research/check')).toBeGreaterThan(opTime('research/launch'));
   });
+
+  it("finding goals runs the repository's tests in a copy: a run, slow, in a known folder (0.32)", () => {
+    expect(classOf('research/goals', {})).toBe('run');
+    expect(offeredOps('full')).toContain('research/goals');
+    expect(offeredOps('view')).not.toContain('research/goals');
+    expect(refusal('research/goals', { repo: '/work/api' }, 'full', roots)).toBeNull();
+    expect(refusal('research/goals', { repo: '/work/api' }, 'view', roots)).toBe(
+      'This computer allows viewing only.',
+    );
+    expect(refusal('research/goals', { repo: '/etc' }, 'full', roots)).toBe(
+      'That folder is not a project this memory knows.',
+    );
+    expect(opTime('research/goals')).toBe(opTime('research/check'));
+  });
 });
 
 describe('masking', () => {

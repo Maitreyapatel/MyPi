@@ -101,6 +101,8 @@ export const EXPOSED_ROUTES = [
     // 0.29: the new-run form checks a spec in a copy of the repository before it starts.
     'check',
     'launch',
+    // 0.32: goals MyPi can measure in a repository, measured in a copy (mypi try, the first run).
+    'goals',
     'plan',
     'hosts/list',
     'hosts/test',

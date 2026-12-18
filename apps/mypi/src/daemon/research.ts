@@ -8,6 +8,7 @@ import {
   bwrapAvailable,
   checkCopy,
   describeProblem,
+  findGoals,
   git,
   Ideas,
   Inbox,
@@ -392,6 +393,37 @@ export function researchPlugin(
         notes: check.notes.map(({ severity, text: note }) => ({ severity, text: note })),
       },
     };
+  });
+  // Goals MyPi can measure in a repository (0.32): read from its own tooling, measured three times
+  // in a copy, at most three back with ready specs. `mypi try` and the first-run page call it.
+  routes.set('/research/goals', async (b) => {
+    const allowed = routes.get('/research/specs')!;
+    const { repo } = (await allowed({ repo: str(b, 'repo', 4096) })) as { repo: string };
+    const id = randomUUID().slice(0, 8);
+    const common = resolve(
+      repo,
+      await git(repo, 'rev-parse', '--git-common-dir').catch(() => '.git'),
+    );
+    const cache = join(context.dirs.worktrees, `goals-${id}-cache`);
+    try {
+      return await findGoals({
+        repo,
+        worktrees: context.dirs.worktrees,
+        sandbox: (copy, spec) => ({
+          isolation: bwrapAvailable() ? 'bwrap' : 'worktree',
+          worktree: copy,
+          readOnly: [],
+          data: spec.scope.data,
+          path: spec.scope.path,
+          network: spec.scope.network,
+          cache,
+          protect: [context.vault, context.paths.config, context.paths.data, context.dirs.agent],
+          gitCommonDir: common,
+        }),
+      });
+    } finally {
+      await rm(cache, { recursive: true, force: true });
+    }
   });
   routes.set('/research/start', async (b) => {
     const { repo, path, text } = await findSpec(str(b, 'cwd'), optStr(b, 'name'));

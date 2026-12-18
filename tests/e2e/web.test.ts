@@ -421,3 +421,40 @@ test('0.20: the page reads what syncs, answers link questions and keeps notes he
   expect(book.status).not.toBe(200);
   expect(JSON.stringify(book.body)).toContain('not in a team');
 }, 60_000);
+
+test('0.32: goals are found through the browser API, measured in a copy of the repository', async () => {
+  const { post } = await login(env, dir.path);
+  const repo = await gitRepo(join(env.HOME, 'code', 'goals'), {
+    'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }),
+    'src/one.js': 'export const one = 1;\n',
+    // A sleep keeps the time steady on a busy machine.
+    'test/one.test.js': [
+      "import { test } from 'node:test';",
+      "import assert from 'node:assert/strict';",
+      "import { one } from '../src/one.js';",
+      "test('one', async () => {",
+      '  await new Promise((done) => setTimeout(done, 1200));',
+      '  assert.equal(one, 1);',
+      '});',
+      '',
+    ].join('\n'),
+  });
+  const found = await post('research/goals', { repo });
+  expect(found.status, JSON.stringify(found.body)).toBe(200);
+  expect(found.body).toMatchObject({
+    repo,
+    problems: [],
+    dropped: [],
+    goals: [{ name: 'test-time', kind: 'optimize', unit: 's', direction: 'minimize' }],
+  });
+  const goal = (
+    found.body.goals as { text: string; files: { path: string }[]; runs: number[] }[]
+  )[0]!;
+  expect(goal.runs).toHaveLength(3);
+  expect(goal.text).toContain('command: node .mypi/research/test-time/time.mjs -- npm test');
+  expect(goal.files.map((f) => f.path)).toEqual(['.mypi/research/test-time/time.mjs']);
+  expect(String(found.body.line)).toMatch(/^Found 1 goal in \d+ s\.$/);
+  // Nothing is written to the repository; a folder that is not a repository is refused.
+  expect(existsSync(join(repo, '.mypi'))).toBe(false);
+  expect((await post('research/goals', { repo: '/' })).status).toBe(400);
+}, 90_000);
