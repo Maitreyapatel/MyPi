@@ -335,7 +335,7 @@ describe('0.18 groundwork', () => {
     for (const root of [
       '/Users/bob/Documents/GitHub/my-app-v2',
       '/home/alice/work/2024/ClientX/api-gateway',
-      '/tmp/claude-1000/-media-ssd1-data-matt-MyPi/0ad89d5d-af26-4eaf-8be1-ac28bef279ce/x/beta',
+      '/tmp/claude-1000/-home-ann-work-app/0ad89d5d-af26-4eaf-8be1-ac28bef279ce/x/beta',
     ]) {
       expect(redactLive(root)).toBe(root);
       expect(maskResult('sessions/projects', { projects: [{ root }] })).toEqual({

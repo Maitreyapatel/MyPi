@@ -118,7 +118,7 @@ test('a plain folder that moved to another disk keeps its notes; a synced one ke
   mkdirSync(join(dir.path, 'vault'), { recursive: true });
   const memory = Memory.open({ vault: join(dir.path, 'vault'), sessions: join(dir.path, 's') });
   const folder = (disk: string, name: string) => {
-    const path = join(dir.path, disk, 'data', 'matt', name);
+    const path = join(dir.path, disk, 'data', 'ann', name);
     mkdirSync(path, { recursive: true });
     return path;
   };
@@ -126,20 +126,20 @@ test('a plain folder that moved to another disk keeps its notes; a synced one ke
     memory.items.list({ project: id, kind: 'project', limit: 10 }).map((n) => n.text);
   try {
     // A plain folder: its project id is its path, so the move made a new project before.
-    const plain = folder('ssd1', 'cliffwalking');
+    const plain = folder('ssd1', 'game');
     const before = memory.project(plain).id;
     expect(before).toMatch(/^path:/);
     memory.remember('Episodes cap at 200 steps', { cwd: plain, kind: 'project', type: 'fact' });
     // A folder that syncs (a linked folder): its id stays, it only gets the new place.
-    const synced = folder('ssd1', 'openfin');
+    const synced = folder('ssd1', 'shop');
     memory.db
       .prepare(
         'INSERT INTO projects(id, name, root, remote, key, created, last_seen) VALUES (?, ?, ?, NULL, ?, 1, 1)',
       )
-      .run('folder:abc', 'openfin', synced, 'folder:abc');
+      .run('folder:abc', 'shop', synced, 'folder:abc');
     memory.db
       .prepare(
-        "INSERT INTO team_projects(id, project, name, remote, role, joined, personal) VALUES ('p_1', 'folder:abc', 'openfin', 'folder:abc', 'owner', 1, 1)",
+        "INSERT INTO team_projects(id, project, name, remote, role, joined, personal) VALUES ('p_1', 'folder:abc', 'shop', 'folder:abc', 'owner', 1, 1)",
       )
       .run();
     memory.items.add(
@@ -155,18 +155,18 @@ test('a plain folder that moved to another disk keeps its notes; a synced one ke
     // The disk is mounted somewhere else now.
     renameSync(join(dir.path, 'ssd1'), join(dir.path, 'ssd2'));
     forgetIdentities();
-    const moved = memory.project(join(dir.path, 'ssd2', 'data', 'matt', 'cliffwalking')).id;
+    const moved = memory.project(join(dir.path, 'ssd2', 'data', 'ann', 'game')).id;
     expect(notes(moved)).toEqual(['Episodes cap at 200 steps']);
-    const openfin = memory.project(join(dir.path, 'ssd2', 'data', 'matt', 'openfin')).id;
-    expect(openfin).toBe('folder:abc');
-    expect(notes(openfin)).toEqual(['Live mode uses its own database']);
+    const shop = memory.project(join(dir.path, 'ssd2', 'data', 'ann', 'shop')).id;
+    expect(shop).toBe('folder:abc');
+    expect(notes(shop)).toEqual(['Live mode uses its own database']);
     expect(
       (
         memory.db.prepare("SELECT root FROM projects WHERE id = 'folder:abc'").get() as {
           root: string;
         }
       ).root,
-    ).toBe(join(dir.path, 'ssd2', 'data', 'matt', 'openfin'));
+    ).toBe(join(dir.path, 'ssd2', 'data', 'ann', 'shop'));
     // The move is in the journal, so `memory undo` can split them again.
     expect(
       memory.db
@@ -186,7 +186,7 @@ test('no move when the old folder is still there, or when two old folders could 
   mkdirSync(join(dir.path, 'vault'), { recursive: true });
   const memory = Memory.open({ vault: join(dir.path, 'vault'), sessions: join(dir.path, 's') });
   const folder = (disk: string) => {
-    const path = join(dir.path, disk, 'data', 'matt', 'portfolio');
+    const path = join(dir.path, disk, 'data', 'ann', 'site');
     mkdirSync(path, { recursive: true });
     return path;
   };
