@@ -11,6 +11,15 @@
     It never writes over a spec of yours. Ctrl-C leaves the run going.
 - **A sample to try it on.** `mypi try --sample` makes a small Node project in ~/mypi-sample with a
   slow function and its tests. A run makes it much faster in a few minutes.
+- **Get started has three steps:** install, an agent to do the work, then a repository and a
+  goal. Claude Code or Codex, signed in, counts as the agent. Sessions, notes and the cloud are
+  under "Later". The installer and the first-run question end with `mypi try`.
+- **A page to pick a repository and a measured goal.** "Find a goal for me" on Today opens it. It
+  shows each goal's value, noise and time per measure, then starts a small run with the agent
+  you chose. With no goal, describe one or try the sample.
+- **Finished runs say what to do next.** A run that kept a change shows its branch and the line to
+  merge it, and "Watch this". A run that kept nothing says so, and offers another goal or a longer
+  run.
 - **A run can use MyPi's own Node.** A run's commands find it last on their PATH, so a tool written
   in Node works even when the computer has no Node of its own.
 
