@@ -12,9 +12,9 @@ import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { flagMissingPaths, openDb } from '@mypi/memory';
 import { Inbox, TaskStore, WatchStore } from '@mypi/research';
-import type { ResearchSnapshot, WatchView } from '@mypi/shared';
-import { PAGES, pageHash, type PageEntry, type PageIds } from '../../apps/web/src/routes.js';
-import { chromePath, openChrome, type Chrome, type Scheme } from '../helpers/chrome.js';
+import type { GoalReportView, GoalView, ResearchSnapshot, WatchView } from '@mypi/shared';
+import { href, PAGES, pageHash, type PageEntry, type PageIds } from '../../apps/web/src/routes.js';
+import { chromePath, HOLD, openChrome, type Chrome, type Scheme } from '../helpers/chrome.js';
 import { mypi, piDir, PiRpc, ROOT, testEnv, type Env } from '../helpers/cli.js';
 import {
   configureAgent,
@@ -134,6 +134,157 @@ const WATCH_QUIET = 'w-latency-develop';
 const WATCH_WORSE = 'w-latency-release';
 const WATCH_BUILD = 'w-smoke-release';
 
+// The first-run page (0.32): what the agents and the goal finder answer there, canned. Measuring
+// takes minutes, and which agents can run depends on the machine.
+const MODEL = { id: 'fake/fake-model', name: 'Fake model' };
+const CLAUDE_DEFAULT = { id: 'claude-code/default', name: 'its default model' };
+const CODEX_MISSING = {
+  agent: 'codex',
+  label: 'Codex',
+  ready: false,
+  why: 'Install Codex.',
+  models: [],
+  default: 'codex/default',
+};
+const AGENTS_READY = {
+  models: [MODEL, CLAUDE_DEFAULT],
+  default: MODEL.id,
+  agents: [
+    { agent: 'pi', label: 'Pi', ready: true, models: [MODEL], default: MODEL.id },
+    {
+      agent: 'claude-code',
+      label: 'Claude Code',
+      ready: true,
+      version: '2.1.327',
+      models: [CLAUDE_DEFAULT],
+      default: CLAUDE_DEFAULT.id,
+    },
+    CODEX_MISSING,
+  ],
+};
+const AGENTS_NONE = {
+  models: [],
+  default: null,
+  agents: [
+    {
+      agent: 'pi',
+      label: 'Pi',
+      ready: false,
+      why: 'Sign in to a model in Pi: `mypi`, then /login.',
+      models: [],
+      default: null,
+    },
+    {
+      agent: 'claude-code',
+      label: 'Claude Code',
+      ready: false,
+      why: 'Sign in to Claude Code: `claude auth login`.',
+      models: [CLAUDE_DEFAULT],
+      default: CLAUDE_DEFAULT.id,
+    },
+    CODEX_MISSING,
+  ],
+};
+/** A goal as the finder writes it: its spec, its helper script, and what it measured. */
+function found(
+  name: string,
+  title: string,
+  why: string,
+  measured: Pick<GoalView, 'value' | 'sd' | 'seconds' | 'unit' | 'direction'>,
+  command: string,
+): GoalView {
+  const text = [
+    '# Goal',
+    `${title}, as \`${command}\` measures it. Every test must still pass.`,
+    '',
+    '# Metric',
+    `command: node .mypi/research/${name}/time.mjs -- ${command}`,
+    'parse: last-number',
+    `direction: ${measured.direction}`,
+    '',
+    '# Check',
+    'command: npm test',
+    '',
+    '# Budget',
+    'experiments: 10   hours: 0.5   agents: 2   plateau: 6',
+    '',
+  ].join('\n');
+  return {
+    name,
+    kind: 'optimize',
+    title,
+    why,
+    text,
+    files: [{ path: `.mypi/research/${name}/time.mjs`, content: '// Times a command.\n' }],
+    runs: [measured.value - measured.sd, measured.value, measured.value + measured.sd],
+    ...measured,
+  };
+}
+const GOALS = (at: string): GoalReportView => ({
+  repo: at,
+  goals: [
+    found(
+      'test-time',
+      'Make the tests faster',
+      'Your tests take about 4.21 s; faster tests mean faster work.',
+      { value: 4.21, sd: 0.06, seconds: 4.3, unit: 's', direction: 'minimize' },
+      'npm test',
+    ),
+    found(
+      'bench-time',
+      'Make the benchmark faster',
+      '`npm run bench` takes about 1.87 s; it is the speed your repository already measures.',
+      { value: 1.87, sd: 0.004, seconds: 2, unit: 's', direction: 'minimize' },
+      'npm run bench',
+    ),
+    found(
+      'coverage',
+      'Raise test coverage',
+      'Your tests run about 71.2% of the lines; new tests catch more bugs.',
+      { value: 71.2, sd: 0, seconds: 6.1, unit: '%', direction: 'maximize' },
+      'npm test -- --coverage',
+    ),
+  ],
+  dropped: [
+    {
+      title: 'Fix lint problems',
+      reason: 'It varies by 30% between identical runs, too much to see a gain.',
+    },
+  ],
+  problems: [],
+  line: 'Found 3 goals in 48 s.',
+  ms: 48_000,
+});
+const NO_GOALS = (at: string): GoalReportView => ({
+  repo: at,
+  goals: [],
+  dropped: [],
+  problems: [],
+  line: 'Found no goal MyPi can measure here. Describe your goal, or try the sample.',
+  ms: 2_000,
+});
+const PROBLEM = (at: string): GoalReportView => ({
+  ...NO_GOALS(at),
+  problems: [
+    {
+      message: 'Its packages are not installed.',
+      fix: 'Install its packages first: `npm install`.',
+    },
+  ],
+  line: 'Found no goal yet: fix the problem below, then try again.',
+});
+const NOTHING_KEPT = `# speed
+
+**Result:** no change beat the starting point.
+
+## What worked
+
+- Nothing beat the baseline.
+
+## What did not work
+
+- #1 discarded: Set iterations to 900 (900)
+`;
 let dir: Awaited<ReturnType<typeof tempDir>>;
 let env: Env;
 let repo: string;
@@ -599,6 +750,45 @@ function shows(name: string): string | undefined {
     ),
     // A setup chat's page continues that chat in the Ask panel, at any width.
     'research-setup': both(h1('New run'), has('aside.rail')),
+    // The first-run page (0.32): an agent is ready here (Pi has the fake model), so its step is
+    // folded and the repository is next.
+    start: both(
+      h1('Find a goal'),
+      has('main ol.start-steps > li.done .folded'),
+      has("main input[aria-label='A folder with a git repository']"),
+    ),
+    // Its states, with canned answers (see the test of them): goals measured, the first picked.
+    'start-goals': both(
+      h1('Find a goal'),
+      `document.querySelectorAll("main .goal-cards [role='radio']").length === 3`,
+      `document.querySelector("main .goal-cards [role='radio'][aria-checked='true']")?.innerText.includes('Make the tests faster')`,
+      says('Left out: Fix lint problems'),
+      says('Up to 10 attempts or 30 minutes, 2 agents, using Claude Code.'),
+    ),
+    'start-measuring': both(
+      h1('Find a goal'),
+      says('Measuring in a copy of your repository. This takes a few minutes.'),
+      has('main .start-measuring .elapsed'),
+    ),
+    'start-no-agent': both(
+      h1('Find a goal'),
+      says('No agent can do the work here yet.'),
+      `document.querySelectorAll('main .start-fixes > li').length === 3`,
+      has('main .start-fixes .copy-line'),
+      `!${has('main .start-steps > li:nth-child(2)')}`,
+    ),
+    'start-no-goals': both(
+      h1('Find a goal'),
+      says('Describe your goal.'),
+      has("main input[aria-label='Your goal']"),
+      `[...document.querySelectorAll('main .start-steps button')].some((b) => b.innerText === 'Try a sample instead')`,
+    ),
+    'start-problem': both(
+      h1('Find a goal'),
+      says('Its packages are not installed.'),
+      `document.querySelector('main .check-problems .copy-line code')?.innerText === 'npm install'`,
+      `!${has('main .goal-cards')}`,
+    ),
     // A run's page: its four figures above its four tabs. Overview is the first, and ends with
     // the playbook, which has an address of its own.
     run: run(
@@ -610,6 +800,28 @@ function shows(name: string): string | undefined {
       ),
     ),
     'run-playbook': run(both(tab('Overview'), has('main .overview #run-playbook form'))),
+    // A first run, from the first-run page (0.32): a note on what happens, above What next.
+    'run-first': run(both(tab('Overview'), has('main .overview .first-note'))),
+    // What next on a finished run (0.32): the kept change's branch and its merge line, Watch
+    // this, and another goal; with nothing kept, the report's line, another goal and Run longer.
+    'run-kept': run(
+      both(
+        has('main .what-next .copy-line'),
+        has('main .what-next .watch-this'),
+        `document.querySelectorAll('main .watch-this').length === 1`,
+        `document.querySelector("main .what-next a[href^='#/start?repo=']")?.innerText === 'Find another goal'`,
+      ),
+    ),
+    'run-nothing-kept': run(
+      both(
+        says('Nothing beat the baseline.'),
+        `!${has('main .what-next .copy-line')}`,
+        // Watch this stays where 0.31 put it, above the tabs.
+        `!${has('main .what-next .watch-this')}`,
+        `document.querySelector("main .what-next a[href^='#/start?repo=']")?.innerText === 'Try another goal'`,
+        `[...document.querySelectorAll('main .what-next button')].some((b) => b.innerText === 'Run longer')`,
+      ),
+    ),
     // Attempts: what was measured, then what is still to try, then the results item by item.
     'run-attempts': run(both(tab('Attempts'), has("main .attempts tr[id^='attempt-']"))),
     'run-attempt': run(has(`main .attempts tr#attempt-${ids.experiment}.discarded.at`)),
@@ -1000,9 +1212,11 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       '-50.0% · measured 1 time',
       'of 2 · 1 kept',
     ]);
-    // Overview: under the chart, how sure the result is, the latest attempts, and the playbook,
-    // which was a tab of its own. (What the run learned is listed when it wrote findings down.)
+    // Overview: what next, as the run has finished (0.32); under the chart, how sure the result
+    // is, the latest attempts, and the playbook, which was a tab of its own. (What the run learned
+    // is listed when it wrote findings down.)
     expect(await texts('main .overview h3')).toEqual([
+      'What next',
       'How sure',
       'Latest attempts',
       'Playbook',
@@ -2129,6 +2343,127 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     );
     expect(chrome.errors.slice(errors)).toEqual([]);
   }, 90_000);
+
+  it('the first-run page in each of its states, and What next on a finished run, kept and nothing kept (0.32)', async () => {
+    const real = await runNow();
+    // The run that kept nothing: the same run, as if its one kept attempt had not beaten the noise.
+    const none: ResearchSnapshot = {
+      ...real,
+      task: { ...real.task, kept: 0, best: real.task.baseline, confirmation: null },
+      experiments: real.experiments.map((e) =>
+        e.status === 'kept' ? { ...e, status: 'discarded' } : e,
+      ),
+    };
+    const at = (name: string, hash: string): PageEntry => ({
+      name,
+      page: name.startsWith('run') ? 'run' : 'start',
+      hash,
+    });
+    const states: { entry: PageEntry; answers: Record<string, unknown> }[] = [
+      {
+        entry: at('start-goals', href({ page: 'start', repo })),
+        answers: { 'sessions/models': AGENTS_READY, 'research/goals': GOALS(repo) },
+      },
+      {
+        entry: at('start-measuring', href({ page: 'start', repo })),
+        answers: { 'sessions/models': AGENTS_READY, 'research/goals': HOLD },
+      },
+      {
+        entry: at('start-no-agent', href({ page: 'start', repo })),
+        answers: { 'sessions/models': AGENTS_NONE },
+      },
+      {
+        entry: at('start-no-goals', href({ page: 'start', repo: site })),
+        answers: { 'sessions/models': AGENTS_READY, 'research/goals': NO_GOALS(site) },
+      },
+      {
+        entry: at('start-problem', href({ page: 'start', repo })),
+        answers: { 'sessions/models': AGENTS_READY, 'research/goals': PROBLEM(repo) },
+      },
+      { entry: at('run-kept', runAt()), answers: {} },
+      {
+        entry: at('run-nothing-kept', runAt()),
+        answers: {
+          'research/snapshot': none,
+          'research/report': { text: NOTHING_KEPT, path: null, dir: null },
+        },
+      },
+    ];
+    const problems: string[] = [];
+    try {
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        for (const { entry, answers } of states) {
+          // From the page before: a held request goes with it when the next one opens.
+          await chrome.answer(answers);
+          problems.push(...(await visit(entry, size)));
+        }
+      }
+      expect(problems).toEqual([]);
+
+      // Measuring can be cancelled, and started again.
+      await chrome.resize(SIZES[0]!);
+      await chrome.setScheme('light');
+      await chrome.answer({ 'sessions/models': AGENTS_READY, 'research/goals': HOLD });
+      await open(href({ page: 'start', repo }));
+      await shown('start-measuring');
+      await press('Cancel', 'main .start-measuring');
+      await chrome.waitFor(says('Measuring stopped.'));
+      await press('Measure again', 'main .start-steps');
+      await chrome.waitFor(has('main .start-measuring .elapsed'));
+
+      // No agent ready: Check again asks the agents again, not from what was found before.
+      await chrome.answer({ 'sessions/models': AGENTS_NONE });
+      await open(href({ page: 'start' }));
+      await shown('start-no-agent');
+      chrome.asked.length = 0;
+      await chrome.answer({ 'sessions/models': AGENTS_READY, 'research/goals': GOALS(repo) });
+      await press('Check again', 'main .start-steps');
+      await chrome.waitFor(has('main .start-steps > li.done .folded'));
+      expect(chrome.asked.find((a) => a.route === 'sessions/models')?.body).toEqual({
+        fresh: true,
+      });
+
+      // Goals measured: pick the second, and Start runs it with the agent chosen, then opens
+      // the run's page as a first run.
+      await chrome.answer({
+        'sessions/models': AGENTS_READY,
+        'research/goals': GOALS(repo),
+        'research/launch': { task: real.task, resumed: false },
+      });
+      await open(href({ page: 'start', repo }));
+      await shown('start-goals');
+      await chrome.evaluate(
+        `[...document.querySelectorAll("main .goal-cards [role='radio']")][1].click()`,
+      );
+      await chrome.waitFor(
+        `document.querySelector("main .goal-cards [role='radio'][aria-checked='true']")?.innerText.includes('Make the benchmark faster')`,
+      );
+      chrome.asked.length = 0;
+      await press('Start', 'main .start-go');
+      await chrome.waitFor(`location.hash === ${JSON.stringify(runAt('?first=1'))}`);
+      const goal = GOALS(repo).goals[1]!;
+      expect(chrome.asked.find((a) => a.route === 'research/launch')?.body).toEqual({
+        repo,
+        name: goal.name,
+        text: goal.text,
+        files: goal.files,
+        mode: 'auto',
+        agents: 2,
+        agent: 'claude-code',
+      });
+      await chrome.answer({});
+      // The first run's note says what happens, and Hide takes it away for good.
+      await shown('run-first');
+      await press('Hide', 'main .first-note');
+      await chrome.waitFor(`location.hash === ${JSON.stringify(runAt())}`);
+      await chrome.waitFor(`!${has('main .first-note')}`);
+    } finally {
+      // Today, so the next test starts on a page of the app, with every route answered by it.
+      await open('#/');
+      await chrome.answer({});
+    }
+  }, 240_000);
 
   it('Watch this: on a finished run and on a spec of the form, which opens the new watch; Stop watching asks first', async () => {
     await chrome.resize(SIZES[0]!);
