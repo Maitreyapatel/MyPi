@@ -12,6 +12,7 @@ import { Measurements } from './measurements.js';
 import { itemTable } from './per-item.js';
 import { runTried, triedLessons, unsavedLessons } from './tried.js';
 import { askOpinion, buildConfirmation } from './opinion.js';
+import { endReason, nothingMeasured, unmeasured } from './ending.js';
 
 /**
  * Before reporting, re-run the baseline and the best result alternately and test the difference,
@@ -210,10 +211,17 @@ export async function finish(
     final.baseline !== null && final.best !== null && final.baseline !== 0
       ? ` (${(((final.best - final.baseline) / Math.abs(final.baseline)) * 100).toFixed(1)}%)`
       : '';
+  // No attempt measured (0.32): say why, not "X → X (0.0%)" after "no improvement".
+  const why = unmeasured(final, experiments);
+  const tried = experiments.filter(counted).length;
   store.update(id, {
     focus: {
-      headline: `${state === 'done' ? 'Done' : 'Stopped'}: ${final.metricName ?? 'metric'} ${fmt(final.baseline)} → ${fmt(final.best)}${change}`,
-      narrative: `${final.kept} of ${experiments.filter(counted).length} experiments kept (${final.stopReason ?? state}). The result is on branch ${final.branch}.`,
+      headline: why
+        ? nothingMeasured(why)
+        : `${state === 'done' ? 'Done' : 'Stopped'}: ${final.metricName ?? 'metric'} ${fmt(final.baseline)} → ${fmt(final.best)}${change}`,
+      narrative: why
+        ? `${tried === 1 ? 'The attempt' : `All ${tried} attempts`} ended before MyPi could measure a change (${endReason(final.stopReason ?? state, why)}).`
+        : `${final.kept} of ${tried} experiments kept (${final.stopReason ?? state}). The result is on branch ${final.branch}.`,
       next: summary.next.slice(0, 3),
       by: 'auto',
       at: Date.now(),

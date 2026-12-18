@@ -36,6 +36,7 @@ import {
 import { measure, type MeasureOptions, type MetricRun } from './metric.js';
 import { Measurements, noiseFrom, type MeasureKind, type MeasureWhere } from './measurements.js';
 import { confirmAgain, finish } from './finish.js';
+import { endReason, unmeasured } from './ending.js';
 import { writeFailedReport } from './journal.js';
 import { lintSpec } from './review.js';
 import { runBaseline } from './baseline.js';
@@ -611,7 +612,9 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
           const kind = t.stopRequested ? 'stop' : t.pauseRequested ? 'pause' : 'budget';
           drain = { reason, kind, deadline: kind === 'budget' ? Infinity : now + grace };
           if (kind !== 'budget') for (const handle of live.values()) handle.steer(STOP_NOTE);
-          refreshFocus(kind === 'budget' ? `Finishing: ${reason}` : `Stopping: ${reason}`);
+          // Said in words that fit a run that measured nothing (0.32); the stored reason stays.
+          const said = endReason(reason, unmeasured(t, store.experiments(task.id)));
+          refreshFocus(kind === 'budget' ? `Finishing: ${said}` : `Stopping: ${said}`);
         } else if (cooling - now > 20 * 60_000 && !busy.size) {
           drain = { reason: 'waiting for the model provider', kind: 'cooldown', deadline: now };
         }

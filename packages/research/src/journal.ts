@@ -6,6 +6,7 @@ import { constantItems } from './per-item.js';
 import { maxRunsOf } from './policy.js';
 import { exploreReport } from './explore.js';
 import { firstReason, opinionSentence } from './opinion.js';
+import { endReason, nothingMeasured, unmeasured } from './ending.js';
 import type { TaskRecord } from './store.js';
 
 const fmt = (value: number | null | undefined) =>
@@ -132,20 +133,24 @@ export function reportMarkdown(
     .map(([s, n]) => `${n} ${s}`)
     .join(', ');
   const fence = '```';
+  // No attempt measured (0.32): the result says why, not "X → X (0.0%)".
+  const why = unmeasured(task, all);
   const lines = [
     `# Research report: ${task.name}`,
     '',
     `**Goal:** ${task.spec?.goal ?? ''}`,
     '',
-    ...(confirmedResult(task)
-      ? [
-          `**Result:** ${confirmedResult(task)}`,
-          `Best during the run: ${task.metricName} ${fmt(task.baseline)} → ${fmt(task.best)}${change} after ${experiments.length} experiments (${counts || 'none'}). A best picked from noisy runs tends to overstate the gain; the paired runs above are the measure.`,
-        ]
-      : [
-          `**Result:** ${task.metricName} ${fmt(task.baseline)} → ${fmt(task.best)}${change} after ${experiments.length} experiments (${counts || 'none'}).`,
-        ]),
-    `${task.state === 'stopped' ? 'Stopped' : 'Ended'} because: ${(task.stopReason ?? task.state).replace(/\.+$/, '')}. Branch: \`${task.branch ?? '—'}\`. Tokens: ${task.tokensIn + task.tokensOut}${task.cost ? `, est. API cost $${task.cost.toFixed(2)}` : ''}.${cancelled ? ` ${cancelled} attempts were cancelled (provider limits or stops) and are not counted.` : ''}${withdrawn.length ? ` ${withdrawn.length} were withdrawn by their agents and are not counted.` : ''}`,
+    ...(why
+      ? [`**Result:** ${nothingMeasured(why)} ${experiments.length} attempts (${counts}).`]
+      : confirmedResult(task)
+        ? [
+            `**Result:** ${confirmedResult(task)}`,
+            `Best during the run: ${task.metricName} ${fmt(task.baseline)} → ${fmt(task.best)}${change} after ${experiments.length} experiments (${counts || 'none'}). A best picked from noisy runs tends to overstate the gain; the paired runs above are the measure.`,
+          ]
+        : [
+            `**Result:** ${task.metricName} ${fmt(task.baseline)} → ${fmt(task.best)}${change} after ${experiments.length} experiments (${counts || 'none'}).`,
+          ]),
+    `${task.state === 'stopped' ? 'Stopped' : 'Ended'} because: ${endReason(task.stopReason ?? task.state, why).replace(/\.+$/, '')}. Branch: \`${task.branch ?? '—'}\`. Tokens: ${task.tokensIn + task.tokensOut}${task.cost ? `, est. API cost $${task.cost.toFixed(2)}` : ''}.${cancelled ? ` ${cancelled} attempts were cancelled (provider limits or stops) and are not counted.` : ''}${withdrawn.length ? ` ${withdrawn.length} were withdrawn by their agents and are not counted.` : ''}`,
     '',
     // A Build run's second opinion (0.31) has its word after the check line, or alone without one.
     ...(task.confirmation
@@ -181,7 +186,7 @@ export function reportMarkdown(
     '',
     ...(kept.length
       ? kept.map((e) => `- #${e.n} ${e.hypothesis ?? ''} → ${fmt(e.metric)} (${signed(e.delta)})`)
-      : ['- Nothing beat the baseline.']),
+      : [`- ${why ? nothingMeasured(why) : 'Nothing beat the baseline.'}`]),
     '',
     ...(extras.diffStat ? ['Changes on the branch:', '', fence, extras.diffStat, fence, ''] : []),
     '## What did not work',

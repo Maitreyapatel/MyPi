@@ -6,6 +6,7 @@ export * from './journal.js';
 export * from './baseline.js';
 export * from './board.js';
 export * from './coordinator.js';
+export * from './ending.js';
 export * from './explore.js';
 export * from './goal-scripts.js';
 export * from './goals.js';

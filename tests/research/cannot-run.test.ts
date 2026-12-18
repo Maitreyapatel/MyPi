@@ -185,3 +185,40 @@ test('an agent that cannot run ends the run as failed at once, with its error an
     }
   }
 }, 90_000);
+
+test('an attempt that breaks for another reason goes on as before; the ending says nothing was measured', async () => {
+  const { dir, db, store, task, deps } = await setup('experiments: 10   agents: 1   plateau: 3');
+  const calls = { n: 0 };
+  try {
+    const final = await runCoordinator(task.id, {
+      ...deps,
+      agent: failing('model error', calls),
+    });
+    // Three attempts broke, as many as the plateau: the run ended as done, as it did before.
+    expect(calls.n).toBe(3);
+    expect(store.experiments(task.id).map((e) => e.status)).toEqual([
+      'crashed',
+      'crashed',
+      'crashed',
+    ]);
+    // Stored raw; only the words people read change.
+    expect(final).toMatchObject({ state: 'done', stopReason: 'no improvement in 3 experiments' });
+    expect(final.focus?.headline).toBe('No attempt got as far as a measurement: model error.');
+    expect(final.focus?.narrative).toBe(
+      'All 3 attempts ended before MyPi could measure a change (3 attempts in a row ended before a measurement).',
+    );
+    const report = readFileSync(join(deps.artifacts, task.id, 'report.md'), 'utf8');
+    expect(report).toContain(
+      '**Result:** No attempt got as far as a measurement: model error. 3 attempts (3 crashed).',
+    );
+    expect(report).toContain('Ended because: 3 attempts in a row ended before a measurement.');
+    expect(report).toContain(
+      '## What worked\n\n- No attempt got as far as a measurement: model error.',
+    );
+    expect(report).not.toContain('(0.0%)');
+    expect(report).not.toContain('no improvement in');
+  } finally {
+    db.close();
+    await dir.cleanup();
+  }
+}, 60_000);
