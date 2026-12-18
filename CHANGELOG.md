@@ -82,8 +82,8 @@
   value axis too, where large values read `18M`. How sure says its check's start and best that way.
   A start and its best take more digits only when they would otherwise read the same.
 - **Today, Work, a project's page, What was tried and `mypi research status` read numbers that way
-  too.** So do `mypi status`, `mypi research watches`, `mypi try` once a change is kept, and the
-  alert when a run ends.
+  too.** So do `mypi status`, `mypi research watches`, `mypi try` while it waits and once a change
+  is kept, and the alert when a run ends.
 - **A kept change keeps clean lint clean.** When `mypi try` measures the linter at no problems,
   every goal's check runs it after the tests, so a change that adds a lint problem is not kept.
 - **Every goal `mypi try` measured is offered or left out with why,** "Make the tests pass" too.
