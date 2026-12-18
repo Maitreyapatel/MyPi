@@ -25,10 +25,17 @@ small run starts in Auto mode: up to 10 attempts or 30 minutes, with 2 agents. F
 run opens with a short note on what happens. See
 [Get started](get-started.md#3-pick-a-repository-and-a-goal).
 
+A benchmark that runs each case for a set time, such as benchmark.js, tinybench, mitata or
+`vitest bench`, takes as long whatever the code does. For one of those, the goal is its operations
+per second, higher is better. Tests that already take under a second are a goal only when nothing
+else is found: there is little time to win.
+
 When the agent cannot run at all, the run stops at once and says why. This happens when its sign-in
 expired, or its model is not on your account. The error names the fix, such as `codex login`. Fix
 it, then **Run again** on the run's page, or `mypi try` again. A run whose attempts all broke for
-other reasons says that no attempt got as far as a measurement.
+other reasons says that no attempt got as far as a measurement. A run that kept nothing, and whose
+agents gave up on attempts, says what they said, such as "Agents said: the metric cannot respond to
+faster code".
 
 To set up a run yourself, in the browser: `mypi ui` → **Work → New run**. The form is one page, top
 to bottom:

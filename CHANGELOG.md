@@ -18,8 +18,9 @@
 - **A sample to try it on.** `mypi try --sample` makes a small Node project in ~/mypi-sample with a
   slow function and its tests. A run makes it much faster in a few minutes.
 - **Get started has three steps:** install, an agent to do the work, then a repository and a
-  goal. Claude Code or Codex, signed in, counts as the agent. Sessions, notes and the cloud are
-  under "Later". The installer and the first-run question end with `mypi try`.
+  goal, whose link reads "Find a goal". Claude Code or Codex, signed in, counts as the agent.
+  Sessions, notes and the cloud are under "Later". The installer and the first-run question end
+  with `mypi try`.
 - **A page to pick a repository and a measured goal.** "Find a goal for me" on Today opens it. It
   shows each goal's value, noise and time per measure, then starts a small run with the agent
   you chose. With no goal, describe one or try the sample.
@@ -28,6 +29,14 @@
   run.
 - **A run whose agent cannot run stops at once and says why,** such as an expired sign-in or a model
   not on your account, with the fix and "Run again". A run that measured nothing says so.
+- **A benchmark that runs for a set time is measured by its speed.** For benchmark.js, tinybench,
+  mitata or `vitest bench`, the goal is its operations per second, not its total time.
+- **Tests under a second are a goal only when nothing else is found,** since there is little time
+  to win. "Found 1 goal in under a second" replaces "in 0 s".
+- **A run that kept nothing says what its agents said** when they gave up on attempts, in
+  `mypi try`, its report and its page.
+- **A failed run's page has one way forward.** When its agent could not run, it offers only "Run
+  again", and its status card has the failure colour.
 - **`mypi try --model REF`** picks the model, and so the agent: `codex/gpt-6-luna`,
   `claude-code/sonnet` or a Pi model.
 - **A run can use MyPi's own Node.** A run's commands find it last on their PATH, so a tool written
