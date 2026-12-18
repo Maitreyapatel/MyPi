@@ -528,6 +528,13 @@ export interface GoalView {
   unit: string;
   direction: 'minimize' | 'maximize';
 }
+/** The goal the finder measures now (0.32): "Make the tests faster", the 2nd of 4. */
+export interface GoalProgressView {
+  title: string;
+  /** 1 for the first goal; 0 while it still reads the repository. */
+  n: number;
+  of: number;
+}
 export interface GoalReportView {
   repo: string;
   /** At most three, best first. */
@@ -538,6 +545,26 @@ export interface GoalReportView {
   /** One sentence: "Found 2 goals in 3 min 10 s." */
   line: string;
   ms: number;
+  /**
+   * Still measuring (0.32, asked with `wait: false`): the goal it measures now, and `line` says
+   * so. Ask again with `job` for the next step, or the report.
+   */
+  measuring?: GoalProgressView;
+  /** The measurement to ask about again (0.32). */
+  job?: string;
+  /** When it was measured (0.32). */
+  measuredAt?: number;
+  /** Kept from an earlier measure of the same commit, with no change since (0.32). */
+  reused?: boolean;
+}
+/** "Measuring "Make the tests faster" (2 of 4)…": what the goal finder measures now (0.32). */
+export function measuringLine(p: GoalProgressView): string {
+  return p.n ? `Measuring "${p.title}" (${p.n} of ${p.of})…` : 'Reading the repository…';
+}
+/** "Measured 12 min ago": a report kept from an earlier measure (0.32). */
+export function measuredAgo(at: number, now = Date.now()): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  return minutes < 1 ? 'Measured under a minute ago' : `Measured ${minutes} min ago`;
 }
 const goalNumber = (x: number) => Number(x.toPrecision(3)).toString();
 /** A value with its unit, as the goal's why says it: "12.3 s", "71%", "42 problems". */

@@ -25,6 +25,7 @@ import {
   testsFailed,
   TIME_SCRIPT,
   type Detected,
+  type GoalProgress,
   type SandboxConfig,
   type Spec,
 } from '@mypi/research';
@@ -550,12 +551,24 @@ describe('measuring the goals in a copy', () => {
     cache: join(dir.path, 'cache'),
     protect: [],
   });
-  const find = (repo: string) =>
-    findGoals({ repo, sandbox, worktrees: join(dir.path, 'worktrees') });
+  const find = (repo: string, onProgress?: (p: GoalProgress) => void) =>
+    findGoals({
+      repo,
+      sandbox,
+      worktrees: join(dir.path, 'worktrees'),
+      ...(onProgress ? { onProgress } : {}),
+    });
 
   it('measures each goal three times and gives back ready specs, best first', async () => {
     const repo = await toy();
-    const report = await find(repo);
+    // 0.32: each goal is told as it starts, the tests first.
+    const progress: GoalProgress[] = [];
+    const report = await find(repo, (p) => progress.push(p));
+    expect(progress).toEqual([
+      { title: 'Make the tests pass', n: 1, of: 3 },
+      { title: 'Make the benchmark faster', n: 2, of: 3 },
+      { title: 'Make the tests faster', n: 3, of: 3 },
+    ]);
     expect(report.problems).toEqual([]);
     expect(report.dropped).toEqual([]);
     expect(report.goals.map((g) => g.name)).toEqual(['bench-time', 'test-time']);

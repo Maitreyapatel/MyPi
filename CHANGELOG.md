@@ -58,6 +58,8 @@
   minutes; it had none, so the page said the link had expired.
 - **`mypi research setup` without a Pi model says so first:** drafting a spec runs on Pi. It names
   both ways forward: sign in to a model, or write the spec with `mypi research init NAME`.
+- **`mypi try` shows each goal as it measures it.** For a commit it measured in the last hour, with
+  no change since, it shows that report at once; `mypi try --fresh` measures again.
 
 ## 0.31.0
 

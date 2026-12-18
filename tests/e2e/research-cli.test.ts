@@ -534,3 +534,39 @@ test('0.32: research setup without a Pi model says so first, and how to write th
   ]);
   await mypi(bare, toy, 'daemon', 'stop').catch(() => {});
 }, 90_000);
+
+// 0.32: the newcomer waited 4.5 minutes with nothing shown, then again for the same commit.
+test('0.32: mypi try shows each goal as it is measured, and reuses the report for this commit', async () => {
+  const toy = await gitRepo(join(dir.path, 'try-again'), {
+    'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }),
+    'src/one.js': 'export const one = 1;\n',
+    'test/one.test.js': [
+      "import { test } from 'node:test';",
+      "import assert from 'node:assert/strict';",
+      "import { one } from '../src/one.js';",
+      "test('one', async () => {",
+      '  await new Promise((done) => setTimeout(done, 1200));',
+      '  assert.equal(one, 1);',
+      '});',
+      '',
+    ].join('\n'),
+  });
+  const first = await mypi(env, toy, 'try', '--agent', 'pi');
+  expect(first).toContain(`Measuring goals in ${toy} … (this takes a few minutes)`);
+  expect(first).toContain('\n  Measuring "Make the tests pass" (1 of 2)…\n');
+  expect(first).toContain('\n  Measuring "Make the tests faster" (2 of 2)…\n');
+  const found = /Found 1 goal in \d+ s\./.exec(first)![0];
+  expect(first).toContain('Start one with `mypi try --pick N`.');
+  // The same commit, no change but MyPi's own files: the report at once.
+  await mkdir(join(toy, '.mypi'), { recursive: true });
+  await writeFile(join(toy, '.mypi', 'note.txt'), 'x\n');
+  const again = await mypi(env, toy, 'try', '--agent', 'pi');
+  expect(again).toContain('Measured under a minute ago; `--fresh` measures again.\n');
+  expect(again).not.toContain('Measuring');
+  expect(again).toContain(found);
+  // --fresh measures again.
+  const fresh = await mypi(env, toy, 'try', '--agent', 'pi', '--fresh');
+  expect(fresh).toContain('Measuring goals in');
+  expect(fresh).toContain('(2 of 2)…');
+  expect(fresh).not.toContain('Measured under');
+}, 120_000);

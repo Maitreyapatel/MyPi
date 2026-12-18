@@ -5,7 +5,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { goalValue } from '@mypi/shared';
+import { goalValue, type GoalProgressView } from '@mypi/shared';
 import { git, removeWorktree } from './git.js';
 import {
   CARGO_BENCH_SCRIPT,
@@ -82,7 +82,14 @@ export interface GoalReport {
   /** One sentence: "Found 2 goals in 3 min 10 s." */
   line: string;
   ms: number;
+  /** Still measuring this goal (0.32): see `GoalFinder`. */
+  measuring?: GoalProgress;
+  job?: string;
+  measuredAt?: number;
+  reused?: boolean;
 }
+/** The goal measured now (0.32): its title, and its place among them. */
+export type GoalProgress = GoalProgressView;
 
 /** Files and folders that hold tests: read-only for every goal but coverage (STEP6). */
 export const TEST_GLOBS = [
@@ -981,6 +988,8 @@ export async function findGoals(options: {
   worktrees: string;
   signal?: AbortSignal;
   limitMs?: number;
+  /** Told as each goal starts to be measured (0.32): `mypi try` and the page show it. */
+  onProgress?: (progress: GoalProgress) => void;
 }): Promise<GoalReport> {
   const { repo } = options;
   const started = Date.now();
@@ -1007,6 +1016,8 @@ export async function findGoals(options: {
     problems.push(...found.problems);
     return done();
   }
+  const progress = (plan: Plan) =>
+    options.onProgress?.({ title: plan.title, n: plans.indexOf(plan) + 1, of: plans.length });
   const head = await git(repo, 'rev-parse', 'HEAD').catch(() => null);
   if (!head) {
     problems.push({
@@ -1017,6 +1028,8 @@ export async function findGoals(options: {
   }
   const path = join(options.worktrees, `goals-${randomUUID().slice(0, 8)}`);
   await mkdir(options.worktrees, { recursive: true });
+  // The tests run first, once: they decide the Build.
+  progress(plans[0]!);
   try {
     await freshWorktree(repo, path, head);
     for (const plan of plans) {
@@ -1089,6 +1102,7 @@ export async function findGoals(options: {
         dropped.push({ title: plan.title, reason: 'There was no time left to measure it.' });
         continue;
       }
+      progress(plan);
       const spec = parseSpec(specText(plan), join(repo, '.mypi', 'research', `${plan.name}.md`));
       const sandbox = sandboxFor(spec);
       const timed = TIME_UNITS.has(plan.unit);

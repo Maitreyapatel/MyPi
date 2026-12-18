@@ -11,6 +11,7 @@ import {
   createSample,
   describeProblem,
   findGoals,
+  GoalFinder,
   git,
   Ideas,
   Inbox,
@@ -398,34 +399,48 @@ export function researchPlugin(
   });
   // Goals MyPi can measure in a repository (0.32): read from its own tooling, measured three times
   // in a copy, at most three back with ready specs. `mypi try` and the first-run page call it.
+  const goals = new GoalFinder({
+    file: join(context.dirs.state, 'goals.json'),
+    find: async (repo, onProgress) => {
+      const id = randomUUID().slice(0, 8);
+      const common = resolve(
+        repo,
+        await git(repo, 'rev-parse', '--git-common-dir').catch(() => '.git'),
+      );
+      const cache = join(context.dirs.worktrees, `goals-${id}-cache`);
+      try {
+        return await findGoals({
+          repo,
+          worktrees: context.dirs.worktrees,
+          onProgress,
+          sandbox: (copy, spec) => ({
+            isolation: bwrapAvailable() ? 'bwrap' : 'worktree',
+            worktree: copy,
+            readOnly: [],
+            data: spec.scope.data,
+            path: spec.scope.path,
+            network: spec.scope.network,
+            cache,
+            protect: [context.vault, context.paths.config, context.paths.data, context.dirs.agent],
+            gitCommonDir: common,
+          }),
+        });
+      } finally {
+        await rm(cache, { recursive: true, force: true });
+      }
+    },
+  });
+  // Optional (0.32): `fresh` measures again rather than use the report kept for this commit;
+  // `wait: false` answers at once, with `measuring` until done; `job` asks about that one again.
   routes.set('/research/goals', async (b) => {
     const allowed = routes.get('/research/specs')!;
     const { repo } = (await allowed({ repo: str(b, 'repo', 4096) })) as { repo: string };
-    const id = randomUUID().slice(0, 8);
-    const common = resolve(
-      repo,
-      await git(repo, 'rev-parse', '--git-common-dir').catch(() => '.git'),
-    );
-    const cache = join(context.dirs.worktrees, `goals-${id}-cache`);
-    try {
-      return await findGoals({
-        repo,
-        worktrees: context.dirs.worktrees,
-        sandbox: (copy, spec) => ({
-          isolation: bwrapAvailable() ? 'bwrap' : 'worktree',
-          worktree: copy,
-          readOnly: [],
-          data: spec.scope.data,
-          path: spec.scope.path,
-          network: spec.scope.network,
-          cache,
-          protect: [context.vault, context.paths.config, context.paths.data, context.dirs.agent],
-          gitCommonDir: common,
-        }),
-      });
-    } finally {
-      await rm(cache, { recursive: true, force: true });
-    }
+    const job = optStr(b, 'job', 100);
+    return goals.ask(repo, {
+      fresh: bool(b, 'fresh'),
+      wait: b.wait !== false,
+      ...(job ? { job } : {}),
+    });
   });
   // The sample project (0.32, STEP6 R8) for the first-run page's "Try a sample instead": made in
   // ~/mypi-sample once, then used again. It takes no folder: a browser cannot name where it goes.

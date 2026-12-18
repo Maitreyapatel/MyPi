@@ -17,6 +17,7 @@ const TABLE = `
     --agent AGENT               Who does the work: pi, claude-code or codex (default: the first ready)
     --model REF                 The model, which names the agent: codex/MODEL, claude-code/MODEL or a Pi model
     --no-follow                 Start the run and return
+    --fresh                     Measure the goals again, even if this commit was measured in the last hour
 * doctor                        Check the install and show how to fix problems
 * upgrade                       Install the newest MyPi (its signature and files are checked first)
     --check                     Only say whether a newer MyPi is out, and what changed

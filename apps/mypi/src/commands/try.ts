@@ -8,6 +8,8 @@ import {
   attemptResult,
   freeGoalName,
   goalLine,
+  measuredAgo,
+  measuringLine,
   runState,
   truncate,
   UserError,
@@ -158,6 +160,33 @@ interface Snapshot {
   task: TaskView;
   experiments: ExperimentView[];
 }
+/**
+ * The goals, as the service measures them (0.32): each goal as it starts, and a report kept from
+ * an earlier measure of the same commit at once, saying how old it is. `--fresh` measures again.
+ */
+async function measureGoals(
+  context: Parameters<typeof call>[0],
+  repo: string,
+  fresh: boolean,
+  say: (text: string) => void,
+): Promise<GoalReport> {
+  const ask = (body: Record<string, unknown>) =>
+    call<GoalReport>(context, '/research/goals', { repo, wait: false, ...body }, 10 * 60_000);
+  let report = await ask(fresh ? { fresh: true } : {});
+  if (report.reused && report.measuredAt) {
+    say(`${measuredAgo(report.measuredAt)}; \`--fresh\` measures again.`);
+    return report;
+  }
+  say(`Measuring goals in ${repo} … (this takes a few minutes)`);
+  let shown = '';
+  while (report.measuring && report.job) {
+    const line = report.measuring.n ? `  ${measuringLine(report.measuring)}` : '';
+    if (line && line !== shown) say((shown = line));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    report = await ask({ job: report.job });
+  }
+  return report;
+}
 const clock = () => new Date().toLocaleTimeString();
 /** "test seconds 1.87 → 1.2 (-35.8%)": a run's best so far against its baseline. */
 const gain = (t: TaskView) => {
@@ -229,7 +258,7 @@ async function follow(context: Parameters<typeof call>[0], task: TaskView) {
 }
 
 export async function tryCommand(contexts: Contexts, args: string[]) {
-  const flags = parseFlags(args, ['json', 'sample', 'no-follow']);
+  const flags = parseFlags(args, ['json', 'sample', 'no-follow', 'fresh']);
   const context = await contexts.require(flag(flags, 'context'));
   const say = (text: string) => {
     if (!flags.json) out(text);
@@ -268,9 +297,8 @@ export async function tryCommand(contexts: Contexts, args: string[]) {
       agent.lines.map((line) => `  ${line}`).join('\n'),
     );
   say(`${agent.label} will do the work.`);
-  // 3. The goals, measured in a copy.
-  say(`Measuring goals in ${repo} … (this takes a few minutes)`);
-  const report = await call<GoalReport>(context, '/research/goals', { repo }, 10 * 60_000);
+  // 3. The goals, measured in a copy, or kept from the last measure of this commit.
+  const report = await measureGoals(context, repo, flags.values.has('fresh'), say);
   // 4. What was found.
   if (!flags.json) out(reportLines(report).join('\n'));
   if (!report.goals.length) {
