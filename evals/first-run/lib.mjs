@@ -111,7 +111,8 @@ export function installSteps(files) {
         .sort()
         .map((f) => `${pip} -r ${f}`),
       ...(has('pyproject.toml') || has('setup.py')
-        ? [`${pip} -e '.[test]' || ${pip} -e '.[dev]' || ${pip} -e .`]
+        ? // pip only warns about an extra the project lacks: name the usual ones at once.
+          [`${pip} -e '.[test,tests,testing,dev]' || ${pip} -e .`]
         : []),
       `${pip} pytest`,
     ];
