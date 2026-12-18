@@ -16,8 +16,9 @@ import { Tickets } from '../../apps/mypi/src/daemon/http.js';
 import { splitTicket } from '../../apps/web/src/local-host.js';
 import { directions } from '../../apps/web/src/research/run.js';
 import { cloudFix, cloudLine, type CloudStatus } from '../../apps/web/src/sync.js';
+import { chromePath, openChrome } from '../helpers/chrome.js';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
-import { mypi, testEnv, type Env } from '../helpers/cli.js';
+import { mypi, ROOT, testEnv, type Env } from '../helpers/cli.js';
 import { http, login } from '../helpers/web.js';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
@@ -526,3 +527,29 @@ test('ui/open: a link to one page, good for up to 15 minutes, and only to a page
   await expect(open({ page: 'https://example.com/' })).rejects.toThrow('not a page of MyPi');
   await expect(open({ page: '/x?ticket=mine' })).rejects.toThrow('not a page of MyPi');
 });
+
+// What the newcomer did with the run link `mypi try` printed: open it in a browser not signed in.
+const browser = !!chromePath() && existsSync(join(ROOT, 'apps', 'web', 'dist', 'index.html'));
+test.skipIf(!browser)(
+  'a link to one page opens that page in a browser, signed in',
+  async () => {
+    const paths = mypiPaths(env);
+    const socket = contextDirs(paths, pickContext(paths)!.id, env).socket;
+    const { url } = await ipc<{ url: string }>(
+      socket,
+      '/ui/open',
+      { page: '/research/r-1', minutes: 15 },
+      { timeout: 5000 },
+    );
+    const chrome = await openChrome();
+    try {
+      await chrome.goto(url);
+      await chrome.waitFor("!document.body.innerText.includes('Connecting')");
+      expect(await chrome.evaluate('location.hash')).toBe('#/research/r-1');
+      expect(await chrome.evaluate('document.body.innerText')).not.toContain('expired');
+    } finally {
+      await chrome.close();
+    }
+  },
+  60_000,
+);
