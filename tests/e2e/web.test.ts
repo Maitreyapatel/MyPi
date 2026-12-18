@@ -471,7 +471,8 @@ test('0.32: goals are found through the browser API, measured in a copy of the r
   expect(found.body).toMatchObject({
     repo,
     problems: [],
-    dropped: [],
+    // Measured, so listed with why (0.32).
+    dropped: [{ title: 'Make the tests pass', reason: 'Its tests already pass.' }],
     goals: [{ name: 'test-time', kind: 'optimize', unit: 's', direction: 'minimize' }],
   });
   const goal = (
