@@ -22,6 +22,8 @@
   run.
 - **A run can use MyPi's own Node.** A run's commands find it last on their PATH, so a tool written
   in Node works even when the computer has no Node of its own.
+- **Runs see more toolchains.** A run's commands now find Pythons from uv, and toolchains from mise,
+  Volta, fnm, Bun, Deno, asdf, rbenv, SDKMAN, Nix and Homebrew on Linux, read-only as before.
 
 ## 0.31.0
 

@@ -7,8 +7,11 @@ import {
   addDetachedWorktree,
   bwrapArgs,
   bwrapAvailable,
+  protectedPaths,
+  realPathList,
   runIsolated,
   sandboxEnv,
+  systemDirs,
   toolchainDirs,
   withOwnNode,
   type SandboxConfig,
@@ -33,6 +36,165 @@ test('toolchain detection skips private directories', async () => {
     await dir.cleanup();
   }
 });
+
+// 0.32: uv's Pythons, version managers and other toolchains in the home folder are seen in a run,
+// read-only, even those in ~/.local/share, which stays hidden as a whole.
+test('toolchain folders a run can see, when they exist', async () => {
+  const dir = await tempDir();
+  try {
+    const home = join(dir.path, 'home');
+    const names = [
+      '.local/share/uv/python',
+      '.local/share/mise',
+      '.volta',
+      '.fnm',
+      '.local/share/fnm',
+      '.bun',
+      '.deno',
+      '.asdf',
+      '.local/share/pnpm',
+      '.rbenv',
+      '.sdkman',
+      'go/bin',
+    ];
+    for (const sub of [...names, '.local/share/mypi', '.config/mise']) {
+      await mkdir(join(home, sub), { recursive: true });
+    }
+    const protect = protectedPaths(home, [join(home, '.local', 'share', 'mypi')]);
+    const found = toolchainDirs(home, '/usr/bin', protect);
+    expect(found).toEqual(
+      [
+        '.asdf',
+        '.bun',
+        '.deno',
+        '.fnm',
+        '.local/share/fnm',
+        '.local/share/mise',
+        '.local/share/pnpm',
+        '.local/share/uv',
+        '.rbenv',
+        '.sdkman',
+        '.volta',
+        'go',
+      ]
+        .map((name) => join(home, name))
+        .sort(),
+    );
+    // MyPi's data and the rest of ~/.local/share and ~/.config stay hidden.
+    expect(found.some((p) => p.endsWith('mypi') || p.includes('.config'))).toBe(false);
+    expect(found).not.toContain(join(home, '.local', 'share'));
+    // A named folder that holds a protected one is not mounted.
+    const inUv = protectedPaths(home, [join(home, '.local', 'share', 'uv', 'python')]);
+    expect(toolchainDirs(home, '', inUv)).not.toContain(join(home, '.local', 'share', 'uv'));
+    // None of them, nothing extra.
+    const bare = join(dir.path, 'bare');
+    await mkdir(bare, { recursive: true });
+    expect(toolchainDirs(bare, '', protectedPaths(bare))).toEqual([]);
+    // In the sandbox: each mounted read-only, at its own path.
+    await mkdir(join(dir.path, 'project'), { recursive: true });
+    const args = bwrapArgs(
+      {
+        isolation: 'bwrap',
+        worktree: join(dir.path, 'project'),
+        readOnly: [],
+        data: [],
+        network: false,
+        cache: join(dir.path, 'cache'),
+        protect: [join(home, '.local', 'share', 'mypi')],
+      },
+      home,
+    ).join(' ');
+    for (const name of ['.local/share/uv', '.volta', 'go'])
+      expect(args).toContain(`--ro-bind ${join(home, name)} ${join(home, name)}`);
+    expect(args).not.toContain(join(home, '.local', 'share', 'mypi'));
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('the Nix store and Homebrew on Linux are system folders, read-only when they exist', async () => {
+  const present = new Set(['/usr', '/etc', '/nix', '/home/linuxbrew']);
+  expect(systemDirs((p) => present.has(p))).toEqual(['/usr', '/etc', '/nix', '/home/linuxbrew']);
+  expect(systemDirs(() => false)).toEqual([]);
+  // Those of this computer, in the sandbox's arguments.
+  const dir = await tempDir();
+  try {
+    const config: SandboxConfig = {
+      isolation: 'bwrap',
+      worktree: dir.path,
+      readOnly: [],
+      data: [],
+      network: false,
+      cache: join(dir.path, 'cache'),
+      protect: [],
+    };
+    const args = bwrapArgs(config, join(dir.path, 'home')).join(' ');
+    for (const path of systemDirs()) expect(args).toContain(`--ro-bind ${path} ${path}`);
+    expect(args.includes('--ro-bind /nix /nix')).toBe(existsSync('/nix'));
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('PATH names the real folder behind a link', async () => {
+  const dir = await tempDir();
+  try {
+    await mkdir(join(dir.path, 'v2', 'bin'), { recursive: true });
+    await symlink(join(dir.path, 'v2'), join(dir.path, 'current'));
+    expect(realPathList(`${join(dir.path, 'current', 'bin')}:relative/bin:/no/such:`)).toBe(
+      `${join(dir.path, 'v2', 'bin')}:relative/bin:/no/such:`,
+    );
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+// fnm puts a link in /run on PATH, and Nix a link in the home folder: neither is in the sandbox,
+// but the toolchain each leads to is.
+test.skipIf(!bwrapAvailable())(
+  'a toolchain reached through a link on PATH runs in the sandbox',
+  async () => {
+    const dir = await tempDir();
+    const oldHome = process.env.HOME;
+    const oldPath = process.env.PATH;
+    try {
+      const home = join(dir.path, 'home');
+      const worktree = join(home, 'project');
+      const installed = join(home, '.local', 'share', 'fnm', 'node-versions', 'v1', 'bin');
+      await mkdir(installed, { recursive: true });
+      await writeFile(join(installed, 'hello'), '#!/bin/sh\necho hello-from-fnm\n', {
+        mode: 0o755,
+      });
+      await mkdir(join(dir.path, 'run', 'fnm_multishells'), { recursive: true });
+      const link = join(dir.path, 'run', 'fnm_multishells', '1_2');
+      await symlink(dirname(installed), link);
+      await mkdir(worktree, { recursive: true });
+      process.env.HOME = home;
+      process.env.PATH = `${join(link, 'bin')}:/usr/bin:/bin`;
+      const config: SandboxConfig = {
+        isolation: 'bwrap',
+        worktree,
+        readOnly: [],
+        data: [],
+        network: false,
+        cache: join(dir.path, 'cache'),
+        protect: [],
+      };
+      const out = await runIsolated(
+        config,
+        `hello 2>&1; ls ${join(home, '.local', 'share')} 2>&1; touch ${join(installed, 'x')} 2>&1; echo exit=$?`,
+      );
+      expect(out.stdout).toContain('hello-from-fnm');
+      // Only fnm's folder is there, read-only.
+      expect(out.stdout).toMatch(/^fnm$/m);
+      expect(out.stdout).toMatch(/Read-only file system/);
+    } finally {
+      process.env.HOME = oldHome;
+      process.env.PATH = oldPath;
+      await dir.cleanup();
+    }
+  },
+);
 
 test.skipIf(!bwrapAvailable())(
   'bubblewrap hides home secrets, protects read-only files and allows worktree writes',
