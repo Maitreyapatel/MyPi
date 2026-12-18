@@ -197,13 +197,15 @@ export async function getStarted(d: DaemonContext): Promise<GetStarted> {
   ).catch(() => null)) as ProgressResponse | null | undefined;
   const done = (id: QuickStepId) => here[id] || !!everywhere?.done.includes(id);
   // 0.32: the first-run page picks the agent, the repository and a measured goal.
-  const href: Partial<Record<QuickStepId, string>> = { research: '#/start' };
+  const href: Partial<Record<QuickStepId, { href: string; hrefLabel: string }>> = {
+    research: { href: '#/start', hrefLabel: 'Find a goal' },
+  };
   return {
     dismissed: settings.getStarted === false || everywhere?.hidden === true,
     steps: quickstart(c, `${cloudUrl() || CLOUD_URL}/install.sh`).map((step) => ({
       ...step,
       done: done(step.id),
-      ...(href[step.id] ? { href: href[step.id] } : {}),
+      ...href[step.id],
     })),
     // What the six steps until 0.31 also asked: worth doing later.
     more: [

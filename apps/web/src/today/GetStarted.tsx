@@ -29,7 +29,8 @@ export function GetStartedCard({ start, onHide, docHref, intro, footer }: GetSta
       {step.href && (
         <>
           {' '}
-          <a href={step.href}>Open</a>
+          {/* Its own words (0.32): "Find a goal", or on MyPi Cloud "Find a goal on <computer>". */}
+          <a href={step.href}>{step.hrefLabel ?? 'Open'}</a>
         </>
       )}
       {step.doc && docHref && (

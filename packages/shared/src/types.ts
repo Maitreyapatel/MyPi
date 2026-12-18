@@ -424,6 +424,8 @@ export interface GetStarted {
     label: string;
     how: string;
     href?: string;
+    /** The words of the `href` link (0.32): "Find a goal". Older computers send none: "Open". */
+    hrefLabel?: string;
     commands?: { command: string; where?: string }[];
     doc?: string;
   }[];
