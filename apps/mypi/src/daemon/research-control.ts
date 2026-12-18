@@ -351,6 +351,28 @@ export function controlRoutes({
           'BAD_REQUEST',
         );
     }
+    // Everything is checked before anything is written: the spec, then each helper file.
+    if (given !== undefined) parseSpec(given, path);
+    else if (!existsSync(path))
+      throw new UserError(`No spec ${name}.md in ${repo}.`, undefined, 'NOT_FOUND');
+    const differs = (target: string, content: string) =>
+      existsSync(target) && readFileSync(target, 'utf8') !== content;
+    if (b.overwrite !== true) {
+      const clash = [
+        ...(given !== undefined ? [{ shown: `${name}.md`, target: path, content: given }] : []),
+        ...files.map((file) => ({
+          shown: String(file.path),
+          target: join(repo, String(file.path)),
+          content: String(file.content),
+        })),
+      ].find((f) => differs(f.target, f.content));
+      if (clash)
+        throw new UserError(
+          `${clash.shown} already exists with different content.`,
+          'Choose another name, or confirm replacing it.',
+          'CONFLICT',
+        );
+    }
     for (const file of files) {
       const target = join(repo, String(file.path));
       await mkdir(dirname(target), { recursive: true });
@@ -358,21 +380,10 @@ export function controlRoutes({
     }
     let text: string;
     if (given !== undefined) {
-      parseSpec(given, path);
-      if (existsSync(path) && readFileSync(path, 'utf8') !== given && b.overwrite !== true)
-        throw new UserError(
-          `${name}.md already exists with different content.`,
-          'Choose another name, or confirm replacing it.',
-          'CONFLICT',
-        );
       await mkdir(join(repo, '.mypi', 'research'), { recursive: true });
       await writeFile(path, given);
       text = given;
-    } else {
-      if (!existsSync(path))
-        throw new UserError(`No spec ${name}.md in ${repo}.`, undefined, 'NOT_FOUND');
-      text = readFileSync(path, 'utf8');
-    }
+    } else text = readFileSync(path, 'utf8');
     return startTask({
       repo,
       path,
