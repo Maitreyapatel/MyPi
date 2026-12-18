@@ -26,6 +26,10 @@
 - **Finished runs say what to do next.** A run that kept a change shows its branch and the line to
   merge it, and "Watch this". A run that kept nothing says so, and offers another goal or a longer
   run.
+- **A run whose agent cannot run stops at once and says why,** such as an expired sign-in or a model
+  not on your account, with the fix and "Run again". A run that measured nothing says so.
+- **`mypi try --model REF`** picks the model, and so the agent: `codex/gpt-6-luna`,
+  `claude-code/sonnet` or a Pi model.
 - **A run can use MyPi's own Node.** A run's commands find it last on their PATH, so a tool written
   in Node works even when the computer has no Node of its own.
 - **Starting a run never writes over a file of yours unasked.** A spec or helper file with other

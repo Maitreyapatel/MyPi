@@ -14,7 +14,7 @@ The agents are Pi by default. Claude Code or Codex can do the experiments instea
 claude-code`), with the same tools, sandbox and measuring: [runs with other
 agents](other-agents.md#runs-with-claude-code-or-codex). `mypi try` and the first-run page take the
 agent your research-model setting names. Without one, they take Claude Code or Codex when one is
-signed in, else Pi.
+signed in, else Pi. `mypi try --model codex/gpt-6-luna` picks a model, and so its agent.
 
 ## Your first run
 
@@ -24,6 +24,11 @@ and finds goals it can measure in the repository, each with its value and noise.
 small run starts in Auto mode: up to 10 attempts or 30 minutes, with 2 agents. From the page, the
 run opens with a short note on what happens. See
 [Get started](get-started.md#3-pick-a-repository-and-a-goal).
+
+When the agent cannot run at all, the run stops at once and says why. This happens when its sign-in
+expired, or its model is not on your account. The error names the fix, such as `codex login`. Fix
+it, then **Run again** on the run's page, or `mypi try` again. A run whose attempts all broke for
+other reasons says that no attempt got as far as a measurement.
 
 To set up a run yourself, in the browser: `mypi ui` → **Work → New run**. The form is one page, top
 to bottom:
