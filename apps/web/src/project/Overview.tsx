@@ -9,9 +9,9 @@ import { useStore } from '../store.js';
 import { inProject } from '../today/feed.js';
 import { NeedsYou, RunningNow } from '../today/parts.js';
 import { act } from '../today/Today.js';
-import { ago, fmt, pct } from '../util.js';
+import { ago } from '../util.js';
 import { runState } from '../words.js';
-import { rowInProject, sessionRow, type WorkRow } from '../work/list.js';
+import { metricProgress, rowInProject, sessionRow, type WorkRow } from '../work/list.js';
 import { WorkRows } from '../work/parts.js';
 import { useSessions } from '../work/Work.js';
 import { useTried } from './KnowledgeTab.js';
@@ -21,11 +21,11 @@ import { Suggestions } from './Suggestions.js';
 const FEW = 5;
 const KINDS: readonly string[] = ['optimize', 'build', 'explore'] satisfies ResearchKind[];
 /**
- * A run as the project keeps it: its metric from the start to the best, or when it began. Its
- * state is the one the Work list says (`listed`: a run that asked a question needs you).
+ * A run as the project keeps it: its metric from the start to the best, read side by side (0.32),
+ * or when it began. Its state is the one the Work list says (`listed`: a run that asked a question
+ * needs you).
  */
 function runRow(run: ProjectHub['research'][number], listed?: TaskView): WorkRow {
-  const gain = pct(run.baseline, run.best);
   return {
     id: `run:${run.id}`,
     kind: KINDS.includes(run.kind) ? (run.kind as ResearchKind) : 'run',
@@ -34,7 +34,7 @@ function runRow(run: ProjectHub['research'][number], listed?: TaskView): WorkRow
     word: runState(listed ?? run),
     progress:
       run.metricName && run.best !== null
-        ? `${run.metricName} ${fmt(run.baseline)} → ${fmt(run.best)}${gain && ` (${gain})`}`
+        ? metricProgress(run.metricName, run.baseline, run.best)
         : `started ${ago(run.created)}`,
     at: run.created,
   };

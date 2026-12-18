@@ -3,8 +3,8 @@ import { api } from '../api.js';
 import { Markdown } from '../markdown.js';
 import { href } from '../routes.js';
 import { onEvent } from '../store.js';
-import { ago, fmt } from '../util.js';
-import { runState } from '../words.js';
+import { ago } from '../util.js';
+import { runState, startToBest } from '../words.js';
 
 interface Run {
   uid: string;
@@ -89,7 +89,7 @@ export function TeamRun({ uid }: { uid: string }) {
       {run.metric && (
         <p className="card">
           <strong>
-            {run.metric}: {fmt(run.baseline)} → {fmt(run.best)}
+            {run.metric}: {startToBest(run.baseline, run.best)}
           </strong>
           {run.verdict ? ` · ${run.verdict}` : ''}
         </p>

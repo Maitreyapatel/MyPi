@@ -15,12 +15,13 @@ import {
   runState,
   sessionState,
   STATE_WORDS,
+  startToBest,
   watchState,
   type Word,
 } from '../../../../packages/shared/src/words.js';
 import { AGENT_NAME, agentOf } from '../sessions/agents.js';
 import { RUN_KIND, runProgress, sessionProgress } from '../today/feed.js';
-import { fmt, pct } from '../util.js';
+import { pct } from '../util.js';
 import { watchProgress } from '../watch/model.js';
 
 /** A row's project: its name, and its id and folder on the computer that has it, when known. */
@@ -196,6 +197,18 @@ export interface TeamWork {
   }[];
   projects?: { id: string; name: string }[];
 }
+/**
+ * A metric from a run's start to its best, and the change: "score 1.1968 → 1.1966 (-0.0%)". The two
+ * read side by side (0.32), so a best never reads as a different start.
+ */
+export function metricProgress(
+  metric: string,
+  baseline: number | null,
+  best: number | null,
+): string {
+  const gain = pct(baseline, best);
+  return `${metric} ${startToBest(baseline, best)}${gain && ` (${gain})`}`;
+}
 /** A teammate's numbers in a line: the tries, then the metric from its start to its best. */
 function teamProgress(run: {
   metric: string | null;
@@ -203,12 +216,9 @@ function teamProgress(run: {
   best: number | null;
   experiments?: number;
 }): string {
-  const gain = pct(run.baseline, run.best);
   return [
     run.experiments === undefined ? '' : `${run.experiments} tries`,
-    run.metric && run.best !== null
-      ? `${run.metric} ${fmt(run.baseline)} → ${fmt(run.best)}${gain && ` (${gain})`}`
-      : '',
+    run.metric && run.best !== null ? metricProgress(run.metric, run.baseline, run.best) : '',
   ]
     .filter(Boolean)
     .join(' · ');

@@ -1,15 +1,11 @@
 // What was tried in a project (0.30, ADR 0009): its findings, dead ends first, then the changes
 // that were kept, each with its attempts. Everything comes as props (no host, no store, no
 // routes), so MyPi Cloud can draw the same list from the records it keeps.
-import {
-  triedComparedWith,
-  type SessionAgent,
-  type TriedFinding,
-  type TriedRow,
-} from '@mypi/shared';
+import type { SessionAgent, TriedFinding, TriedRow } from '@mypi/shared';
 import { AGENT_NAME } from '../sessions/agents.js';
-import { ago, fmt } from '../util.js';
+import { ago } from '../util.js';
 import { attemptResult, WordBadge } from '../words.js';
+import { triedNumbers } from './tried-numbers.js';
 
 /** A finding shows this many of its attempts, newest first. */
 const SHOWN = 3;
@@ -48,20 +44,6 @@ export function narrowTried(
     ];
   });
 }
-/**
- * What an attempt expected and measured, against the version it was built on (as its result word
- * is), or the run's baseline when the record has no gain.
- */
-function numbers(row: TriedRow): string {
-  const against = triedComparedWith(row);
-  const fromGain = row.gain !== null && row.measured !== null && row.direction !== null;
-  const parts = [
-    ...(row.expected !== null ? [`expected ${fmt(row.expected)}`] : []),
-    row.measured !== null ? `measured ${fmt(row.measured)}` : 'not measured',
-    ...(against !== null ? [`${fromGain ? 'against' : 'baseline'} ${fmt(against)}`] : []),
-  ];
-  return `${row.metric ? `${row.metric}: ` : ''}${parts.join(', ')}`;
-}
 function Attempt({
   row,
   cause,
@@ -81,7 +63,7 @@ function Attempt({
       />
       <span className="tried-what">
         {row.change !== cause && <span className="tried-change">{row.change}</span>}
-        <span className="small">{numbers(row)}</span>
+        <span className="small">{triedNumbers(row)}</span>
         <span className="small muted">
           {run ? <a href={run}>{name}</a> : name}
           {[whoRanIt(row), agent, ago(row.at)]
