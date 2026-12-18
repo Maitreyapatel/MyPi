@@ -1,11 +1,13 @@
 import { expect, test } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { forgetDetected } from '@mypi/harness';
 import { Memory } from '@mypi/memory';
 import { TaskStore } from '@mypi/research';
 import { getStarted, todayFeed } from '../../apps/mypi/src/daemon/home.js';
 import { startShown } from '../../apps/web/src/today/feed.js';
 import { helpLink, slug } from '../../apps/web/src/util.js';
+import { fakeAgents } from '../helpers/fake-agents.js';
 import { tempDir } from '../helpers/tmp.js';
 
 test('help links stay inside the app and anchors match GitHub headings', () => {
@@ -27,8 +29,14 @@ test('help links stay inside the app and anchors match GitHub headings', () => {
   expect(slug('Pi packages & settings')).toBe('pi-packages--settings');
 });
 
-test('Get started has the six steps, ticks them off from real data, can be hidden, and goes once a first run has finished', async () => {
+test('Get started has the three steps, ticks them off from real data, can be hidden, and goes once a first run has finished', async () => {
   const dir = await tempDir('mypi-start-');
+  // Which agents can run comes from PATH: none at first, then a stand-in Claude Code, signed in.
+  const path = process.env.PATH;
+  const empty = join(dir.path, 'empty');
+  await mkdir(empty, { recursive: true });
+  process.env.PATH = empty;
+  forgetDetected();
   try {
     const agent = join(dir.path, 'pi');
     const state = join(dir.path, 'state');
@@ -55,32 +63,55 @@ test('Get started has the six steps, ticks them off from real data, can be hidde
       routes,
     } as never;
     const ids = async () => (await getStarted(d)).steps.filter((s) => s.done).map((s) => s.id);
+    const more = async () =>
+      Object.fromEntries(((await getStarted(d)).more ?? []).map((m) => [m.id, m.done]));
     const start = await getStarted(d);
-    expect(start.steps.map((s) => s.id)).toEqual([
-      'install',
+    expect(start.steps.map((s) => s.id)).toEqual(['install', 'connect', 'research']);
+    // Every step but the install has a command to copy as it is.
+    for (const step of start.steps) expect(step.commands?.length).toBeGreaterThan(0);
+    // The research step opens the first-run page.
+    expect(start.steps.find((s) => s.id === 'research')?.href).toBe('#/start');
+    // What the six steps until 0.31 also asked is worth doing later.
+    expect(start.more?.map((m) => m.id)).toEqual([
       'session',
       'learn',
       'cloud',
-      'connect',
-      'research',
+      'search',
+      'alerts',
+      'remote',
     ]);
-    // Every step but the install has a command to copy as it is.
-    for (const step of start.steps) expect(step.commands?.length).toBeGreaterThan(0);
+    expect(start.more?.find((m) => m.id === 'learn')).toMatchObject({
+      label: 'Remember something',
+      command: 'mypi remember "…"',
+      href: '#/memories',
+    });
+    // No model in Pi and no agent that can run: only the install is done.
     expect(await ids()).toEqual(['install']);
+    expect(reports.at(-1)).toEqual({ done: ['install'], hidden: false });
+    // Claude Code, signed in, does the work: the agent step is done without Pi.
+    process.env.PATH = fakeAgents(dir.path, { claude: {} });
+    forgetDetected();
+    expect(await ids()).toEqual(['install', 'connect']);
+    // Too old a version cannot run.
+    process.env.PATH = fakeAgents(join(dir.path, 'old'), { claude: { version: '0.1.0' } });
+    forgetDetected();
+    expect(await ids()).toEqual(['install']);
+    // Pi with a model is an agent to do the work too.
     await writeFile(join(agent, 'auth.json'), JSON.stringify({ openai: {} }));
     llm = { label: 'x' };
     memory.items.add(
       { kind: 'profile', type: 'fact', project: null, text: 'Likes tea', source: 'user' },
       't',
     );
-    memory.updateSettings({ ntfyTopic: 'mine', learnClaudeCode: true } as never);
-    expect(await ids()).toEqual(['install', 'learn', 'connect']);
-    expect((await getStarted(d)).more?.find((m) => m.id === 'alerts')?.done).toBe(true);
-    // It tells the server what it saw.
+    memory.updateSettings({ ntfyTopic: 'mine' } as never);
+    expect(await ids()).toEqual(['install', 'connect']);
+    expect(await more()).toMatchObject({ learn: true, alerts: true, session: false, cloud: false });
+    // It still tells the server all it saw, the old steps too.
     expect(reports.at(-1)).toEqual({ done: ['install', 'learn', 'connect'], hidden: false });
     // What the person did on another computer, or the server saw (a teammate), ticks here too.
     everywhere = { done: ['cloud', 'research'], hidden: false };
-    expect(await ids()).toEqual(['install', 'learn', 'cloud', 'connect', 'research']);
+    expect(await ids()).toEqual(['install', 'connect', 'research']);
+    expect((await more()).cloud).toBe(true);
     // Hidden on the dashboard: hidden here too.
     everywhere = { done: [], hidden: true };
     expect((await getStarted(d)).dismissed).toBe(true);
@@ -94,7 +125,7 @@ test('Get started has the six steps, ticks them off from real data, can be hidde
     expect(startShown(await getStarted(d))).toBe(true);
     expect(startShown({ ...(await getStarted(d)), steps: [] })).toBe(false);
     // Today's feed has it until a first run has finished; then never again.
-    expect((await todayFeed(d, 0)).start?.steps).toHaveLength(6);
+    expect((await todayFeed(d, 0)).start?.steps).toHaveLength(3);
     const store = new TaskStore(memory.db);
     store.create({
       id: 't1',
@@ -113,6 +144,8 @@ test('Get started has the six steps, ticks them off from real data, can be hidde
     expect((await todayFeed(d, 0)).start).toBeNull();
     memory.close();
   } finally {
+    process.env.PATH = path;
+    forgetDetected();
     await dir.cleanup();
   }
 });

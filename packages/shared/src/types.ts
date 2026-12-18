@@ -411,7 +411,10 @@ export interface HomeRun {
 /** The Get started steps on Today (they tick off on their own). */
 export interface GetStarted {
   dismissed: boolean;
-  /** Since 0.17.4: the six steps of quickstart(), with commands to copy (older: no commands). */
+  /**
+   * Since 0.17.4: the steps of quickstart(), with commands to copy (older: no commands). Six until
+   * 0.31, three since 0.32.
+   */
   steps: {
     id: string;
     done: boolean;
@@ -421,7 +424,7 @@ export interface GetStarted {
     commands?: { command: string; where?: string }[];
     doc?: string;
   }[];
-  /** Worth doing later, not part of the six steps. */
+  /** Worth doing later, not part of the steps. */
   more?: { id: string; done: boolean; label: string; command?: string; href?: string }[];
 }
 export interface HomeView {

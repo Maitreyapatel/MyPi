@@ -297,9 +297,11 @@ test('check and launch from the browser, replay missed events, tell the agents, 
   const home = await post('home');
   expect(home.status).toBe(200);
   expect(home.body).toMatchObject({ questions: [], memory: { forgot: 0 } });
-  expect((home.body.start as { steps: { id: string }[] }).steps.map((x) => x.id)).toContain(
-    'session',
-  );
+  expect((home.body.start as { steps: { id: string }[] }).steps.map((x) => x.id)).toEqual([
+    'install',
+    'connect',
+    'research',
+  ]);
   // One folder, one project: two folders named app get told apart, merge, and split again.
   for (const parent of ['x', 'y']) {
     const app = await gitRepo(join(env.HOME, parent, 'app'), { 'a.txt': parent });

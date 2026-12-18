@@ -1,5 +1,6 @@
-// Get started: the six first steps with commands to copy, ticked off as MyPi sees them done. One
-// component for the local page and MyPi Cloud: it draws what it is given and calls nothing.
+// Get started: the first steps with commands to copy (three since 0.32), ticked off as MyPi sees
+// them done. One component for the local page and MyPi Cloud: it draws what it is given and calls
+// nothing.
 import type { ReactNode } from 'react';
 import type { GetStarted } from '@mypi/shared';
 import { CopyButton, CopyLine } from '../ui/Copy.js';

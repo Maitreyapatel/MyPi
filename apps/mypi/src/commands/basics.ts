@@ -94,7 +94,11 @@ export async function status(contexts: Contexts, args: string[]) {
     for (const a of agents) lines.push(`${a.text}.`);
     lines.push(...cloudSummary(cloud));
     if (next) {
-      lines.push('', `Next: ${next.label.toLowerCase()}. ${next.how}`);
+      // "Next step: pick a repository and a goal.", then how, then the commands (0.32 wording).
+      lines.push(
+        '',
+        `Next step: ${next.label[0]!.toLowerCase()}${next.label.slice(1)}. ${next.how}`,
+      );
       for (const c of next.commands ?? [])
         lines.push(`  ${c.command}${c.where ? `   # ${c.where}` : ''}`);
     }

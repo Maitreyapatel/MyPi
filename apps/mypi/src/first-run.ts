@@ -43,11 +43,15 @@ export async function firstRun(contexts: Contexts) {
     1,
   );
   await saveChoice(picked === 0 ? 'cloud' : 'local');
-  if (picked !== 0) return out('Staying local. Nothing leaves this computer.\n');
-  const { teamCommand } = await import('./commands/team.js');
-  await teamCommand(contexts, ['login']).catch((error: unknown) =>
-    out(
-      `Sign-in did not finish (${(error as Error).message}). Try later with \`${COMMAND} login\`.\n`,
-    ),
-  );
+  if (picked !== 0) out('Staying local. Nothing leaves this computer.');
+  else {
+    const { teamCommand } = await import('./commands/team.js');
+    await teamCommand(contexts, ['login']).catch((error: unknown) =>
+      out(
+        `Sign-in did not finish (${(error as Error).message}). Try later with \`${COMMAND} login\`.`,
+      ),
+    );
+  }
+  // 0.32: one next step, whichever was chosen.
+  out(`Next: in a repository, run \`${COMMAND} try\`.\n`);
 }

@@ -305,11 +305,11 @@ describe('on this computer', () => {
     expect(todaySince(now - HOUR, now)).toBe(now - DAY);
     expect(todaySince(0, now)).toBe(now - DAY);
     expect(todaySince(now - 90 * DAY, now)).toBe(now - 30 * DAY);
-    // A run has finished: Get started is gone. Without one it shows its six steps.
+    // A run has finished: Get started is gone. Without one it shows its three steps.
     expect(today.start).toBeNull();
     memory.db.prepare(`UPDATE tasks SET state = 'stopped', experiments = 0`).run();
     today = await feed();
-    expect(today.start?.steps).toHaveLength(6);
+    expect(today.start?.steps).toHaveLength(3);
     // No team here: no team items, and nothing went wrong asking for them.
     expect(today.needs).toEqual([]);
   });

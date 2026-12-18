@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { quickstart } from '@mypi/shared';
 
-// The six first steps are worded once (packages/shared/src/quickstart.ts). The guide and the
+// The three first steps are worded once (packages/shared/src/quickstart.ts). The guide and the
 // installer say them too; these checks keep the commands the same in all three.
 const ROOT = join(import.meta.dirname, '..', '..');
 const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
@@ -11,17 +11,16 @@ const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
 const shellLines = (text: string) =>
   [...text.matchAll(/```sh\n([\s\S]*?)```/g)].flatMap((m) => m[1]!.trim().split('\n'));
 
-describe('the six first steps', () => {
+describe('the three first steps', () => {
   const steps = quickstart('mypi', 'https://cloud.orqira.dev/install.sh');
-  it('are the six the guide is built around, in order', () => {
+  it('are the three the guide is built around, in order', () => {
     expect(steps.map((s) => s.label)).toEqual([
       'Install',
-      'Start a session',
-      'Learn something',
-      'Set up the cloud and invite a teammate',
-      'Connect Claude Code or Codex',
-      'Try a run',
+      'An agent to do the work',
+      'Pick a repository and a goal',
     ]);
+    // The protocol's ids: no new ones (0.32).
+    expect(steps.map((s) => s.id)).toEqual(['install', 'connect', 'research']);
     const guide = read('docs/user/get-started.md');
     const headings = [...guide.matchAll(/^## (\d)\. (.+)$/gm)].map((m) => m[2]);
     expect(headings).toEqual(steps.map((s) => s.label));
@@ -33,12 +32,13 @@ describe('the six first steps', () => {
       for (const { command } of step.commands) expect(lines, step.id).toContain(command);
   });
 
-  it('end the installer with a command for each step after the install', () => {
+  it('end the installer with the next step, the browser view and the check', () => {
     const tail = read('scripts/install.sh')
       .split('Next steps')[1]!
       .replace(/\$command_name/g, 'mypi');
-    for (const step of steps.filter((s) => s.id !== 'install' && s.id !== 'cloud'))
+    // The agent's sign-in is its own program's: the installer points at `mypi try`, which says it.
+    for (const step of steps.filter((s) => s.id === 'research'))
       expect(tail, step.id).toContain(step.commands[0]!.command);
-    expect(tail).toContain('mypi login');
+    for (const command of ['mypi ui', 'mypi doctor']) expect(tail).toContain(command);
   });
 });

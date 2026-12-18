@@ -30,6 +30,7 @@ import {
   type TodayProject,
   type TodayRunning,
 } from '@mypi/shared';
+import { codingAgents } from './agents.js';
 import type { DaemonContext } from './main.js';
 
 type Row = Record<string, unknown>;
@@ -154,15 +155,16 @@ export function summaryText(view: HomeView, experiments: number, runs: number): 
   return parts.length ? parts.join(' ') : 'A quiet day: nothing new in research or memory.';
 }
 const day = (at: number) => new Date(at).toDateString();
-/** What a new user still has to do: the six steps of quickstart(), ticked from MyPi's own data. */
+/**
+ * What a new user still has to do: the three steps of quickstart(), ticked from MyPi's own data.
+ * The other progress ids (session, learn, cloud) are still told to the server, and are "Later".
+ */
 export async function getStarted(d: DaemonContext): Promise<GetStarted> {
   const { db } = d.memory;
   const count = (sql: string) => Number((db.prepare(sql).get() as Row).n);
   const settings = d.memory.settings() as {
     getStarted?: boolean;
     ntfyTopic?: string;
-    learnClaudeCode?: boolean;
-    learnCodex?: boolean;
   };
   let logins = 0;
   try {
@@ -174,13 +176,14 @@ export async function getStarted(d: DaemonContext): Promise<GetStarted> {
   }
   const model = Boolean(await d.llm().catch(() => null));
   const c = commandName();
-  // What this computer saw. `cloud` (a teammate) only the server can see.
+  // What this computer saw. `cloud` (a teammate) only the server can see. Since 0.32 `connect` is
+  // "an agent to do the work": Pi has a model, or Claude Code or Codex can run here.
   const here: Record<QuickStepId, boolean> = {
     install: true,
     session: (logins > 0 || model) && count('SELECT count(*) AS n FROM sessions') > 0,
     learn: count(`SELECT count(*) AS n FROM items WHERE status IN ('active','pinned')`) > 0,
     cloud: false,
-    connect: settings.learnClaudeCode === true || settings.learnCodex === true,
+    connect: model || (await codingAgents().catch(() => [])).some((a) => a.ready),
     research: count(`SELECT count(*) AS n FROM tasks`) > 0,
   };
   // Signed in: tell the server, and tick what the person did anywhere, as the dashboard does.
@@ -193,10 +196,8 @@ export async function getStarted(d: DaemonContext): Promise<GetStarted> {
     }),
   ).catch(() => null)) as ProgressResponse | null | undefined;
   const done = (id: QuickStepId) => here[id] || !!everywhere?.done.includes(id);
-  const href: Partial<Record<QuickStepId, string>> = {
-    learn: '#/memories',
-    research: '#/research/new',
-  };
+  // 0.32: the first-run page picks the agent, the repository and a measured goal.
+  const href: Partial<Record<QuickStepId, string>> = { research: '#/start' };
   return {
     dismissed: settings.getStarted === false || everywhere?.hidden === true,
     steps: quickstart(c, `${cloudUrl() || CLOUD_URL}/install.sh`).map((step) => ({
@@ -204,7 +205,17 @@ export async function getStarted(d: DaemonContext): Promise<GetStarted> {
       done: done(step.id),
       ...(href[step.id] ? { href: href[step.id] } : {}),
     })),
+    // What the six steps until 0.31 also asked: worth doing later.
     more: [
+      { id: 'session', done: done('session'), label: 'Start a session', command: c },
+      {
+        id: 'learn',
+        done: done('learn'),
+        label: 'Remember something',
+        command: `${c} remember "…"`,
+        href: '#/memories',
+      },
+      { id: 'cloud', done: done('cloud'), label: 'MyPi Cloud and teams', command: `${c} login` },
       {
         id: 'search',
         done: Boolean(d.memory.embedder),
