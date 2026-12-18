@@ -33,19 +33,19 @@
 
 ## Packages
 
-| Package              | Role                                                                                                                                                                                                                                                                                           |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/shared`    | Paths (including the shared Pi folder), socket client, streaming JSONL reader, agents, redaction, DTO types, the settings table, `UserError`                                                                                                                                                   |
-| `packages/memory`    | SQLite schema, notes with journal/undo, session sources (Pi, Claude Code, Codex), indexer, hybrid retrieval, windowed learning, tidy, topics and summaries                                                                                                                                     |
-| `packages/mcp`       | `mypi hook` (recall on each prompt in other agents) and `mypi mcp-server` (a hand-written stdio MCP server and its tools)                                                                                                                                                                      |
-| `packages/harness`   | Claude Code and Codex for MyPi (0.23): detect, models, drivers, the tool bridge and relay, one-shot answers, research agents, chats ([ADR 0005](../adr/0005-other-agents-run-mypis-work.md))                                                                                                   |
-| `packages/research`  | Spec, git (CAS), sandbox, hosts, tools, Pi SDK agent, metric and rigor, coordinator, lanes, planner, lead, playbook, the setup prompt                                                                                                                                                          |
-| `packages/assistant` | Browser chats run in the daemon: tools, chart sources, undoable actions, lead and setup chats                                                                                                                                                                                                  |
-| `packages/extension` | Loaded by Pi via `--extension`; talks only to the daemon socket                                                                                                                                                                                                                                |
-| `packages/team`      | Team client: sign-in, token storage, the sharing guard, sync (outbox, push, pull, apply), team research, views, `mypi team`                                                                                                                                                                    |
-| `packages/protocol`  | The contract with sync servers: wire types, limits, the field table, the secret scanner, version constants, the merge rules, the scenario table                                                                                                                                                |
-| `apps/mypi`          | CLI (one command table), Pi pass-through, launcher, daemon (routes, jobs, watchdog, notifier, home, web server)                                                                                                                                                                                |
-| `apps/web`           | React UI: shell (a rail on the left, a bar along the bottom of a phone), Ask rail, Today, Work (runs and sessions, mine or the team's, and this computer's watches), project pages, a run's page, a watch's page, Knowledge (with the team handbook), Team, Settings, Help (bundled user docs) |
+| Package              | Role                                                                                                                                                                                                                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/shared`    | Paths (including the shared Pi folder), socket client, streaming JSONL reader, agents, redaction, DTO types, the settings table, `UserError`                                                                                                                                                                                   |
+| `packages/memory`    | SQLite schema, notes with journal/undo, session sources (Pi, Claude Code, Codex), indexer, hybrid retrieval, windowed learning, tidy, topics and summaries                                                                                                                                                                     |
+| `packages/mcp`       | `mypi hook` (recall on each prompt in other agents) and `mypi mcp-server` (a hand-written stdio MCP server and its tools)                                                                                                                                                                                                      |
+| `packages/harness`   | Claude Code and Codex for MyPi (0.23): detect, models, drivers, the tool bridge and relay, one-shot answers, research agents, chats ([ADR 0005](../adr/0005-other-agents-run-mypis-work.md))                                                                                                                                   |
+| `packages/research`  | Spec, git (CAS), sandbox, hosts, tools, Pi SDK agent, metric and rigor, coordinator, lanes, planner, lead, playbook, the setup prompt, the goal finder (`goals.ts`, `goal-scripts.ts`) and the sample (`sample.ts`)                                                                                                            |
+| `packages/assistant` | Browser chats run in the daemon: tools, chart sources, undoable actions, lead and setup chats                                                                                                                                                                                                                                  |
+| `packages/extension` | Loaded by Pi via `--extension`; talks only to the daemon socket                                                                                                                                                                                                                                                                |
+| `packages/team`      | Team client: sign-in, token storage, the sharing guard, sync (outbox, push, pull, apply), team research, views, `mypi team`                                                                                                                                                                                                    |
+| `packages/protocol`  | The contract with sync servers: wire types, limits, the field table, the secret scanner, version constants, the merge rules, the scenario table                                                                                                                                                                                |
+| `apps/mypi`          | CLI (one command table, and `mypi try` in `commands/try.ts`), Pi pass-through, launcher, daemon (routes, jobs, watchdog, notifier, home, web server)                                                                                                                                                                           |
+| `apps/web`           | React UI: shell (a rail on the left, a bar along the bottom of a phone), Ask rail, Today, the first-run page (`#/start`), Work (runs and sessions, mine or the team's, and this computer's watches), project pages, a run's page, a watch's page, Knowledge (with the team handbook), Team, Settings, Help (bundled user docs) |
 
 There is no server in this repository. Sync servers (MyPi Cloud, the team edition) are separate
 products that follow `packages/protocol`. See [ADR 0001](../adr/0001-open-client-closed-platform.md).
@@ -138,6 +138,20 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
   topic `session` (`daemon/watch.ts`) sends the rest. Typed text reaches Pi through
   `sendUserMessage` in the extension. Sessions started from a browser run under a session host
   (`apps/mypi/src/session-host.ts`, Pi in RPC mode) that the leading service starts and watches.
+- **A first run with no model call (0.32, [ADR 0011](../adr/0011-first-run.md)).**
+  - `findGoals` (`packages/research/src/goals.ts`) reads a repository's own tooling: Node, Python,
+    Rust, Go or a Makefile. Each goal is a ready spec plus helper scripts from `goal-scripts.ts`.
+  - It measures them in one fresh copy of HEAD, in the sandbox a run gets, and keeps at most three.
+    A goal that fails, prints no number, is too slow or too noisy is dropped with the reason.
+  - The route `research/goals` (class `run`) answers when done, like `research/check`.
+    `research/sample` makes `~/mypi-sample` from `sample.ts`. Both are in `EXPOSED_ROUTES` and
+    `OPS`. A goal starts with an ordinary `research/launch`.
+  - `mypi try` and the page `#/start` (`apps/web/src/start/`) pick the agent by the same rule. They
+    word a goal and find its free name with `packages/shared/src/research-types.ts`.
+  - Get started's three steps (`packages/shared/src/quickstart.ts`) keep the protocol's progress
+    ids `install`, `connect` and `research`.
+  - The helper scripts run with `node`. So `sandboxEnv` puts MyPi's own Node folder last on a
+    run's PATH (`withOwnNode`), and the person's own tools still win.
 - **Subscription-friendly model calls.** One `contextLlm()` uses the context's Pi login via
   `ModelRuntime.completeSimple`, omitting `maxTokens` for subscription routes. Budgets are calls per
   day, experiments and time, not provider-side caps.
@@ -210,6 +224,10 @@ Schema changes go in `MIGRATIONS` in `packages/memory/src/db.ts`.
 - Watches (ADR 0010): `tests/research/watch.test.ts` covers the decision rules, schedules and the
   store; `tests/app/watch-daemon.test.ts` who starts a worker; `tests/e2e/research-watch.test.ts`
   quiet commits, a trip, its alert, Investigate it and It's fine on a toy repo.
+- The first run (ADR 0011): `tests/research/goals.test.ts` covers the detectors, the helper
+  scripts, measuring in a copy and the sample. `tests/e2e/research-cli.test.ts` runs `mypi try`, and
+  `tests/app/first-run.test.ts` the page's choices and What next. `evals/first-run` times a
+  newcomer's first run from a fresh home ([its README](../../evals/first-run/README.md)).
 - `tests/memory/recall-full.test.ts` runs prompts through `recall()` in one folder holding ten
   unrelated tasks and dated sessions (`tests/fixtures/memory-recall.ts`): precision, wrong notes, stale
   "Next:" lines, the brief setting and recall reasons. `tests/memory/review.test.ts` covers the
