@@ -22,13 +22,23 @@ const entropy = (s: string) => {
 export const isRandomToken = (token: string) =>
   token.length >= 32 && /[A-Za-z]/.test(token) && /\d/.test(token) && entropy(token) > 4.2;
 /**
+ * A path or a git branch, judged one folder name at a time (0.32.1): it starts with a slash, or it
+ * has one and no capital, `+` or `=` (`mypi/research/speed-why-467b705-ad0811`). A key with
+ * slashes in it (base64) has those, so it is judged whole.
+ */
+export const isPathLike = (token: string) =>
+  token.startsWith('/') || (token.includes('/') && !/[A-Z+=]/.test(token));
+/** A long random token, or a path or branch with a random folder name in it. */
+export const hasRandomPart = (token: string) =>
+  isPathLike(token) ? token.split('/').some(isRandomToken) : isRandomToken(token);
+/**
  * What kind of secret the text seems to contain, or null. Known formats first, then long random
  * strings (hex hashes such as commit ids stay below the entropy bar).
  */
 export function findSecret(text: string): string | null {
   for (const [kind, pattern] of CHECKS) if (pattern.test(text)) return kind;
   for (const token of text.match(/[A-Za-z0-9+/=_-]{32,}/g) ?? [])
-    if (isRandomToken(token)) return 'a long random string';
+    if (hasRandomPart(token)) return 'a long random string';
   return null;
 }
 /** Make a note fit to share: personal home folders become ~. */

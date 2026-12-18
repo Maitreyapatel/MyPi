@@ -1,4 +1,4 @@
-import { isRandomToken, KEY_PATTERN } from './secrets.js';
+import { isPathLike, isRandomToken, KEY_PATTERN } from './secrets.js';
 
 /** Remove obvious secrets before text is stored, indexed or sent to a model. */
 export function redact(text: string): string {
@@ -32,11 +32,11 @@ export function redactLive(text: string): string {
     .replace(/[A-Za-z0-9+/=_-]{32,}/g, maskRandom);
 }
 /**
- * A long random string becomes a mark. A path (it starts with a slash) is judged one folder name
+ * A long random string becomes a mark. A path or a branch (isPathLike) is judged one folder name
  * at a time: `/Users/ann/Documents/GitHub/app-v2` stays readable, a random folder name does not.
  */
 const maskRandom = (token: string) =>
-  token.startsWith('/')
+  isPathLike(token)
     ? token.replace(/[^/]+/g, (part) => (isRandomToken(part) ? '[REDACTED]' : part))
     : isRandomToken(token)
       ? '[REDACTED]'

@@ -78,6 +78,24 @@ describe('what may go to the team', () => {
     expect(forTeam('logs are in /home/alice/work/api/logs')).toBe('logs are in ~/work/api/logs');
   });
 
+  it('judges a branch or a path one folder name at a time (0.32.1)', () => {
+    // Whole, these looked random; an Investigate run's record was refused for its branch.
+    for (const branch of [
+      'mypi/research/speed-why-467b705-ad0811',
+      'mypi/research/bundle-size-a1b2c3',
+      'origin/mypi/research/speed-why-467b705-ad0811',
+      '/tmp/claude-1000/-home-ann-work-app/0ad89d5d-af26-4eaf-8be1-ac28bef279ce/x/beta',
+    ])
+      expect(findSecret(`git merge ${branch}`)).toBeNull();
+    // A random folder name in one is still a secret.
+    expect(findSecret('feat/k3j9x7q2m8w4z6r1t5y0p3n7b2v8c4h6d9')).toBe('a long random string');
+    expect(findSecret('/srv/reset/K7gN2pQ9xWv4Lm8RtY3zBc6Hd1Jf5Sa0/done')).toBe(
+      'a long random string',
+    );
+    // So is a key with slashes in it: it has capitals, so it is judged whole.
+    expect(findSecret('key K7gN2pQ9xWv4Lm8/Ab9xY2qqRtY3zBc6/Hd1Jf5')).toBe('a long random string');
+  });
+
   it('labels where a note came from', () => {
     expect(sourceKind('research:abc')).toBe('research');
     expect(sourceKind('session:s1')).toBe('session');
