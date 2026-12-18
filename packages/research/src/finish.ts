@@ -4,7 +4,7 @@ import { counted, type Lane, type TaskRecord } from './store.js';
 import type { CoordinatorDeps } from './coordinator.js';
 import {
   errorMessage,
-  readableNumber,
+  readableNumbers,
   type ConfirmationView,
   type OpinionRound,
 } from '@mypi/shared';
@@ -217,8 +217,9 @@ export async function finish(
     final.baseline !== null && final.best !== null && final.baseline !== 0
       ? ` (${(((final.best - final.baseline) / Math.abs(final.baseline)) * 100).toFixed(1)}%)`
       : '';
-  // The headline is for people (0.32): "62,907 → 52,820", not "62906.6 → 52820.1".
-  const num = (v: number | null) => (v === null ? '—' : readableNumber(v));
+  // The headline is for people (0.32): "62,907 → 52,820", not "62906.6 → 52820.1", and a best
+  // never reads as a different start.
+  const [from, to] = readableNumbers([final.baseline, final.best]).map((text) => text ?? '—');
   // No attempt measured (0.32): say why, not "X → X (0.0%)" after "no improvement".
   const why = unmeasured(final, experiments);
   const tried = experiments.filter(counted).length;
@@ -226,7 +227,7 @@ export async function finish(
     focus: {
       headline: why
         ? nothingMeasured(why)
-        : `${state === 'done' ? 'Done' : 'Stopped'}: ${final.metricName ?? 'metric'} ${num(final.baseline)} → ${num(final.best)}${change}`,
+        : `${state === 'done' ? 'Done' : 'Stopped'}: ${final.metricName ?? 'metric'} ${from} → ${to}${change}`,
       narrative: why
         ? `${tried === 1 ? 'The attempt' : `All ${tried} attempts`} ended before MyPi could measure a change (${endReason(final.stopReason ?? state, why)}).`
         : `${final.kept} of ${tried} experiments kept (${final.stopReason ?? state}). The result is on branch ${final.branch}.`,

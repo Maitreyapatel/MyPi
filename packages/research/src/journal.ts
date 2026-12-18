@@ -8,6 +8,7 @@ import {
   movedWords,
   noteWords,
   readableNumber,
+  readableNumbers,
   resultCounts,
   runState,
   truncate,
@@ -30,6 +31,9 @@ const num = (value: number | null | undefined) =>
   value === null || value === undefined ? '—' : readableNumber(value);
 const signed = (value: number | null | undefined) =>
   value === null || value === undefined ? '' : `${value > 0 ? '+' : ''}${num(value)}`;
+/** Numbers read side by side (0.32): a best never reads as a different start. Missing: "—". */
+const nums = (...values: (number | null | undefined)[]) =>
+  readableNumbers(values).map((text) => text ?? '—');
 /** An attempt's result word, and what it tried or why it stopped, as people read them (0.32). */
 const resultWord = (e: ExperimentView, direction: string | null) =>
   attemptResult(e, direction).label;
@@ -140,12 +144,13 @@ export function noiseLine(task: TaskRecord): string {
   const cal = task.calibration!;
   const runs = cal.repeat === 1 ? '1 run' : `${cal.repeat} runs`;
   const most = task.spec ? maxRunsOf(task.spec) : cal.repeat;
+  const [sd, threshold, detectable] = nums(cal.sd, cal.threshold, cal.detectable);
   return [
-    `Noise: ±${num(cal.sd)} between identical runs (${cal.runs.length} baseline runs).`,
-    `Each change got ${runs} up front${most > cal.repeat ? ` and up to ${most} when it looked promising` : ''}; a gain counted when it beat the noise${cal.threshold > 0 ? ` and your minimum of ${num(cal.threshold)}` : ''}.`,
+    `Noise: ±${sd} between identical runs (${cal.runs.length} baseline runs).`,
+    `Each change got ${runs} up front${most > cal.repeat ? ` and up to ${most} when it looked promising` : ''}; a gain counted when it beat the noise${cal.threshold > 0 ? ` and your minimum of ${threshold}` : ''}.`,
     ...(cal.detectable !== undefined && cal.sd > 0
       ? [
-          `The run finds a true gain of about ${num(cal.detectable)} 4 times in 5; smaller gains are often missed.`,
+          `The run finds a true gain of about ${detectable} 4 times in 5; smaller gains are often missed.`,
         ]
       : []),
   ].join(' ');
@@ -166,6 +171,8 @@ export function reportMarkdown(
       : '';
   // In people's words (0.32): "1 kept, 4 no real gain, 1 broke".
   const counts = resultCounts(experiments, task.direction);
+  const [start, best] = nums(task.baseline, task.best);
+  const [pooled, used] = nums(task.noise?.sd, task.noise?.used);
   const fence = '```';
   // No attempt measured (0.32): the result says why, not "X → X (0.0%)".
   const why = unmeasured(task, all);
@@ -182,10 +189,10 @@ export function reportMarkdown(
       : confirmedResult(task)
         ? [
             `**Result:** ${confirmedResult(task)}`,
-            `Best during the run: ${task.metricName} ${num(task.baseline)} → ${num(task.best)}${change} after ${experiments.length} experiments (${counts || 'none'}). A best picked from noisy runs tends to overstate the gain; the paired runs above are the measure.`,
+            `Best during the run: ${task.metricName} ${start} → ${best}${change} after ${experiments.length} experiments (${counts || 'none'}). A best picked from noisy runs tends to overstate the gain; the paired runs above are the measure.`,
           ]
         : [
-            `**Result:** ${task.metricName} ${num(task.baseline)} → ${num(task.best)}${change} after ${experiments.length} experiments (${counts || 'none'}).${saying}`,
+            `**Result:** ${task.metricName} ${start} → ${best}${change} after ${experiments.length} experiments (${counts || 'none'}).${saying}`,
           ]),
     `${task.state === 'stopped' ? 'Stopped' : 'Ended'} because: ${endReason(task.stopReason ?? task.state, why).replace(/\.+$/, '')}. Branch: \`${task.branch ?? '—'}\`. Tokens: ${(task.tokensIn + task.tokensOut).toLocaleString('en-US')}${task.cost ? `, est. API cost $${task.cost.toFixed(2)}` : ''}.${cancelled ? ` ${cancelled} attempts stopped early, at a provider limit or by you, and are not counted.` : ''}${withdrawn.length ? ` ${withdrawn.length} were stopped by their agents and are not counted.` : ''}`,
     '',
@@ -203,7 +210,7 @@ export function reportMarkdown(
           noiseLine(task),
           ...(task.noise && task.noise.df > task.calibration.runs.length - 1
             ? [
-                `Measured during the run: ±${num(task.noise.sd)} from ${task.noise.runs} runs on ${task.noise.versions} versions; the keep rule used ±${num(task.noise.used)}${task.noise.source === 'tasks' ? ', estimated task by task' : ''}.`,
+                `Measured during the run: ±${pooled} from ${task.noise.runs} runs on ${task.noise.versions} versions; the keep rule used ±${used}${task.noise.source === 'tasks' ? ', estimated task by task' : ''}.`,
               ]
             : []),
           '',
@@ -271,12 +278,10 @@ function itemSection(items: ItemRow[]): string[] {
       ? [
           '| item | baseline | best | range | runs |',
           '|---|---|---|---|---|',
-          ...moved
-            .slice(0, 60)
-            .map(
-              (i) =>
-                `| ${i.name.replace(/\|/g, '/')} | ${num(i.baseline)} | ${num(i.best)} | ${num(i.min)}–${num(i.max)} | ${i.runs} |`,
-            ),
+          ...moved.slice(0, 60).map((i) => {
+            const [baseline, best, min, max] = nums(i.baseline, i.best, i.min, i.max);
+            return `| ${i.name.replace(/\|/g, '/')} | ${baseline} | ${best} | ${min}–${max} | ${i.runs} |`;
+          }),
           '',
         ]
       : []),
@@ -380,6 +385,13 @@ export function describeEvent(
   const s = (v: unknown) => (v === null || v === undefined ? '' : String(v));
   const value = (v: unknown) =>
     typeof v === 'number' ? (reader.people ? readableNumber(v) : fmt(v)) : s(v);
+  // Two numbers read side by side: for people, a different one never reads the same (0.32).
+  const values = (a: unknown, b: unknown): [string, string] => {
+    if (!reader.people || typeof a !== 'number' || typeof b !== 'number')
+      return [value(a), value(b)];
+    const [x, y] = readableNumbers([a, b]);
+    return [x!, y!];
+  };
   const n = (v: unknown) => (typeof v === 'number' ? v : null);
   switch (type) {
     case 'research.state':
@@ -403,8 +415,10 @@ export function describeEvent(
         : s(d.state);
       return `#${s(d.n)} ${result}${d.metric !== null && d.metric !== undefined ? ` ${value(d.metric)}` : ''}${d.hypothesis ? `: ${truncate(s(d.hypothesis), 100)}` : note ? ` (${truncate(note, 100)})` : ''}`;
     }
-    case 'research.kept':
-      return `#${s(d.n)} kept: ${value(d.previous)} → ${value(d.value)}${d.hypothesis ? ` · ${truncate(s(d.hypothesis), 100)}` : ''}`;
+    case 'research.kept': {
+      const [from, to] = values(d.previous, d.value);
+      return `#${s(d.n)} kept: ${from} → ${to}${d.hypothesis ? ` · ${truncate(s(d.hypothesis), 100)}` : ''}`;
+    }
     case 'research.note':
       return `note to ${s(d.target) === 'task' ? 'the team' : s(d.target)}: ${truncate(s(d.text), 140)}`;
     case 'research.paused':
@@ -420,8 +434,10 @@ export function describeEvent(
     }
     case 'research.failed':
       return `failed: ${s(d.error)}${d.resume ? ` Fix it, then continue: \`${s(d.resume)}\`.` : ''}`;
-    case 'research.done':
-      return `${reader.people ? runState({ state: s(d.state) }).label : s(d.state)}: ${value(d.baseline)} → ${value(d.best)}, ${s(d.kept)} kept of ${s(d.experiments)}`;
+    case 'research.done': {
+      const [from, to] = values(d.baseline, d.best);
+      return `${reader.people ? runState({ state: s(d.state) }).label : s(d.state)}: ${from} → ${to}, ${s(d.kept)} kept of ${s(d.experiments)}`;
+    }
     case 'research.question':
       return `question #${s(d.id)}: ${truncate(s(d.text), 140)}`;
     case 'research.question.closed':
@@ -462,14 +478,20 @@ export function describeEvent(
       return `calibrated: noise ±${value(d.sd)} over ${s(d.runs)} runs; each change measured ${s(d.repeat)}×`;
     case 'research.confirmed':
       return `checked again: ${s(d.line)}`;
-    case 'research.firmed':
-      return `#${s(d.n)} kept; measured again, the new best is ${value(d.again)} (it was chosen at ${value(d.selected)})`;
+    case 'research.firmed': {
+      const [again, selected] = values(d.again, d.selected);
+      return `#${s(d.n)} kept; measured again, the new best is ${again} (it was chosen at ${selected})`;
+    }
     case 'research.restarted':
       return 'restarted from the beginning with the current spec and commit';
-    case 'research.recheck':
-      return `#${s(d.n)} measured again: ${value(d.first)} then ${value(d.second)}, ${d.keep ? 'still better' : 'not better after all'}`;
-    case 'research.noise':
-      return `noise is higher than calibrated: ±${value(d.before)} → ±${value(d.after)} (${s(d.runs)} runs on ${s(d.versions)} versions)`;
+    case 'research.recheck': {
+      const [first, second] = values(d.first, d.second);
+      return `#${s(d.n)} measured again: ${first} then ${second}, ${d.keep ? 'still better' : 'not better after all'}`;
+    }
+    case 'research.noise': {
+      const [before, after] = values(d.before, d.after);
+      return `noise is higher than calibrated: ±${before} → ±${after} (${s(d.runs)} runs on ${s(d.versions)} versions)`;
+    }
     case 'research.supervisor':
       return d.kind === 'environment'
         ? `paused: the metric fails on the best version too (${truncate(s(d.notes), 120)})`

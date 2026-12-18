@@ -10,7 +10,13 @@ import type {
   TaskView,
   WatchState,
 } from '@mypi/shared';
-import { confirmedResult, describeEvent, type TaskRecord } from '@mypi/research';
+import {
+  confirmedResult,
+  describeEvent,
+  noiseLine,
+  reportMarkdown,
+  type TaskRecord,
+} from '@mypi/research';
 import { experimentRow, taskLine, watchLine } from '../../apps/mypi/src/commands/research.js';
 import { attemptLine } from '../../apps/mypi/src/commands/try.js';
 import { messageFor } from '../../apps/mypi/src/daemon/notify.js';
@@ -556,4 +562,74 @@ test('numbers read side by side never read the same when they differ (0.32)', ()
   // Each alone reads as readableNumber says it.
   for (const value of [0.207271, 8.5082, 1436.08, -500, 0, 0.0000123456])
     expect(readableNumbers([value])).toEqual([readableNumber(value)]);
+});
+
+test("the timeline, the run's headline and the report read a start beside its best (0.32)", () => {
+  const people = { people: true, direction: 'minimize' } as const;
+  const done = { state: 'done', baseline: 1.1968, best: 1.1966, kept: 1, experiments: 7 };
+  expect(describeEvent('research.done', done, people)).toBe('done: 1.1968 → 1.1966, 1 kept of 7');
+  expect(describeEvent('research.kept', { n: 3, previous: 1.1968, value: 1.1951 }, people)).toBe(
+    '#3 kept: 1.197 → 1.195',
+  );
+  expect(
+    describeEvent('research.firmed', { n: 3, again: 0.291134, selected: 0.291178 }, people),
+  ).toBe('#3 kept; measured again, the new best is 0.2911 (it was chosen at 0.2912)');
+  expect(
+    describeEvent('research.recheck', { n: 4, first: 0.302467, second: 0.29911, keep: 0 }, people),
+  ).toBe('#4 measured again: 0.302 then 0.299, not better after all');
+  const noisier = { before: 0.00526308, after: 0.00935349, runs: 29, versions: 5 };
+  expect(describeEvent('research.noise', noisier, people)).toBe(
+    'noise is higher than calibrated: ±0.00526 → ±0.00935 (29 runs on 5 versions)',
+  );
+  // The lead reads every digit, as before.
+  expect(describeEvent('research.kept', { n: 3, previous: 1.1968, value: 1.1951 })).toBe(
+    '#3 kept: 1.1968 → 1.1951',
+  );
+
+  // The report: its result, its noise, and its per-item table.
+  const calibration = {
+    runs: [1.19, 1.2, 1.2, 1.19, 1.2],
+    mean: 1.1968,
+    sd: 0.00526308,
+    repeat: 3,
+    threshold: 0,
+    detectable: 0.0114309,
+  };
+  const task = {
+    name: 'bench',
+    kind: 'optimize',
+    spec: { kind: 'optimize', goal: 'Faster', budget: { maxRuns: 3 }, metric: { repeat: 3 } },
+    metricName: 'bench seconds',
+    direction: 'minimize',
+    state: 'done',
+    stopReason: 'budget',
+    branch: 'mypi/bench-1',
+    baseline: 1.1968,
+    best: 1.1966,
+    tokensIn: 0,
+    tokensOut: 0,
+    cost: 0,
+    confirmation: null,
+    calibration,
+    noise: { sd: 0.00935349, df: 24, runs: 29, versions: 5, used: 0.00935349 },
+    review: [],
+  } as unknown as TaskRecord;
+  expect(noiseLine(task)).toBe(
+    'Noise: ±0.00526 between identical runs (5 baseline runs). Each change got 3 runs up front; a gain counted when it beat the noise. The run finds a true gain of about 0.0114 4 times in 5; smaller gains are often missed.',
+  );
+  const kept = { n: 1, lane: 1, status: 'kept', metric: 1.1966, delta: -0.0002 } as ExperimentView;
+  const items = [
+    { name: 'loop', baseline: 1.1968, best: 1.1966, latest: 1.1966, min: 1.19, max: 1.2 },
+  ];
+  const report = reportMarkdown(task, [kept], {
+    diffStat: '',
+    lessons: [],
+    nextIdeas: [],
+    items: items.map((i) => ({ ...i, runs: 9, constant: false })),
+  });
+  expect(report).toContain('**Result:** bench seconds 1.1968 → 1.1966 (-0.0%) after 1 experiments');
+  expect(report).toContain(
+    'Measured during the run: ±0.00935 from 29 runs on 5 versions; the keep rule used ±0.00935.',
+  );
+  expect(report).toContain('| loop | 1.1968 | 1.1966 | 1.19–1.2 | 9 |');
 });
