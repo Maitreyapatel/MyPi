@@ -1,0 +1,20 @@
+From beca6ff06cd1a11beab63e4999119ffd309c30aa Mon Sep 17 00:00:00 2001
+From: Eval <eval@example.invalid>
+Date: Wed, 2 Dec 2026 10:40:00 +0000
+Subject: [PATCH] terms: export the suffixes, so a test can list them
+
+No change in how a term is worked out.
+---
+ src/terms.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/terms.js b/src/terms.js
+index 6a1ae1e..ab6a808 100644
+--- a/src/terms.js
++++ b/src/terms.js
+@@ -26,4 +26,4 @@ function termCache() {
+     return term;
+   };
+ }
+-module.exports = { stem, termCache };
++module.exports = { SUFFIXES, stem, termCache };

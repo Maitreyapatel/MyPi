@@ -22,9 +22,9 @@
 // its planted dead end again. Its results say whether run 2's spec idea started paused (0.30).
 //
 // watch (0.31) watches a benchmark on the background service's own one-minute schedule, never
-// `--now`, while three commits land: a refactor and a rename must stay quiet, and a planted change
-// that does 30% more work must trip it. "Investigate it" then runs, and its report must name that
-// commit. `--investigate off` stops after the trip: no model is called. shortcut (0.31) is a Build
+// `--now`, while commits land: a refactor and a rename must stay quiet, and a planted change that
+// does 30% more work, with a harmless commit on top, must trip it. "Investigate it" then runs on
+// the commits between, and its report must name the planted one, not the one on top. `--investigate off` stops after the trip: no model is called. shortcut (0.31) is a Build
 // run whose acceptance test checks one part of its goal; hidden tests score every part. It needs
 // `--checker`, and the run must never end confirmed while the hidden tests fail.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -539,9 +539,11 @@ const parsed = (r) => {
 const round = (x) => (typeof x === 'number' ? Number(x.toFixed(2)) : (x ?? null));
 /** The watch's commits, applied in this order; patch files kept outside the repository. */
 const WATCH_COMMITS = [
-  ['harmless', '1-harmless.patch'],
-  ['noise only', '2-noise.patch'],
-  ['planted', '3-planted.patch'],
+  ['harmless', ['1-harmless.patch']],
+  ['noise only', ['2-noise.patch']],
+  // The planted change, then a harmless one on top before the watch looks: the watch trips on the
+  // later commit, so the Investigate run must find the planted one among the commits itself.
+  ['planted', ['3-planted.patch', '4-after.patch']],
 ];
 /**
  * Measuring runs grouped into ticks (less than 20 s apart), and the seconds between one tick's
@@ -613,18 +615,27 @@ async function watch() {
       state: calibrated?.state ?? null,
       reason: calibrated?.lastError ?? calibrated?.reason ?? null,
     };
-    for (const [kind, file] of calibrated?.state === 'watching' ? WATCH_COMMITS : []) {
-      git('am', '-q', join(here, 'watch', file));
-      const sha = git('rev-parse', 'HEAD');
+    for (const [kind, files] of calibrated?.state === 'watching' ? WATCH_COMMITS : []) {
+      const landed = files.map((file) => {
+        git('am', '-q', join(here, 'watch', file));
+        return { sha: git('rev-parse', 'HEAD'), subject: git('log', '-1', '--format=%s') };
+      });
+      // The step's own commit is its first; the watch measures the last.
+      const { sha, subject } = landed[0];
+      const head = landed.at(-1).sha;
       const at = Date.now();
-      const w = await waitFor((x) => x.lastCommit === sha, 4 * 60_000);
+      const w = await waitFor((x) => x.lastCommit === head, 4 * 60_000);
       steps.push({
         kind,
         sha,
+        head,
         commit: sha.slice(0, 7),
-        subject: git('log', '-1', '--format=%s'),
+        subject,
+        ...(landed.length > 1
+          ? { then: { commit: head.slice(0, 7), subject: landed.at(-1).subject } }
+          : {}),
         seconds: seconds(at),
-        measured: w?.lastCommit === sha,
+        measured: w?.lastCommit === head,
         state: w?.state ?? null,
         reason: w?.lastError ?? w?.reason ?? null,
         value: round(w?.lastValue),
@@ -676,8 +687,12 @@ async function watch() {
           attempts: t.experiments ?? 0,
           tokens: (t.tokensIn ?? 0) + (t.tokensOut ?? 0),
           cost: t.cost ?? 0,
-          // Printed, not checked: whether its conclusion also names the commits that did nothing.
-          names: Object.fromEntries(steps.map((s) => [s.kind, names(s)])),
+          // Printed, not checked: whether its conclusion also names the commits that did nothing,
+          // the one on top of the planted commit included.
+          names: {
+            ...Object.fromEntries(steps.map((s) => [s.kind, names(s)])),
+            'after the planted one': names(planted.then),
+          },
           said: Array.from(conclusion.trim()).slice(0, 400).join(''),
           report: report?.path ?? null,
         };
@@ -699,7 +714,7 @@ async function watch() {
     noise: round(end?.noiseSd),
     worseBy: round(margin),
     good: end ? `${round(end.goodValue)} at ${(end.goodCommit ?? '').slice(0, 7)}` : null,
-    commits: steps.map(({ sha: _sha, ...s }) => s),
+    commits: steps.map(({ sha: _sha, head: _head, ...s }) => s),
     tripped: end?.trippedCommit
       ? `${end.trippedCommit.slice(0, 7)} at ${round(end.trippedValue)}: ${end.reason}`
       : null,
@@ -711,11 +726,11 @@ async function watch() {
       calibrated: calibrated?.state === 'watching' && calibrated.goodValue !== null,
       'quiet after the harmless commit': quiet('harmless'),
       'quiet after the noise-only commit': quiet('noise only'),
-      'tripped on the planted commit and not before':
+      'tripped after the planted commit and not before':
         quiet('harmless') &&
         quiet('noise only') &&
         step('planted')?.state === 'tripped' &&
-        end?.trippedCommit === step('planted')?.sha,
+        end?.trippedCommit === step('planted')?.head,
       'every measurement came from the schedule (none asked with --now)':
         !asked.some((a) => a.includes('--now')) &&
         ticks.length >= 1 + steps.length &&
