@@ -310,9 +310,10 @@ failed reads stopped too, with its error. Each attempt ends with one result:
 An attempt that was cancelled or withdrawn reads stopped. A win held for your review needs you.
 The page, `mypi try`, `mypi research status`, alerts and the report use these words. An attempt
 its agent gave up on says "The agent gave up" and why. Numbers there have 3 significant digits, and
-from 1,000 up are whole: `±0.207`, `1,436`. The report says which way the number moved:
-`10,237 lower (better, 16.3%)`. `--json`, `results.tsv` and what agents read keep the stored words
-and every digit, such as `discarded` and `crashed`.
+from 1,000 up are whole: `±0.207`, `1,436`. Two numbers side by side, such as a start and its best,
+take more digits only when they would read the same: `1.1968 → 1.1966`. The report says which way
+the number moved: `10,237 lower (better, 16.3%)`. `--json`, `results.tsv` and what agents read keep
+the stored words and every digit, such as `discarded` and `crashed`.
 
 ## Questions and autonomy
 

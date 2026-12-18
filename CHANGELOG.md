@@ -75,6 +75,8 @@
   broke.** An attempt its agent gave up on says "The agent gave up" and why.
 - **Numbers people read have 3 significant digits:** `±0.207` and `1,436`. The report says which way
   the number moved, as in "10,237 lower (better, 16.3%)", not "improved by +10237.1".
+- **A run's page and a watch's page read numbers the same way,** in the chart's tips and table too.
+  A start and its best take more digits only when they would otherwise read the same.
 
 ## 0.31.0
 
