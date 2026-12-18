@@ -109,7 +109,13 @@ test('open brings checked pages up; a missing note is refused; three per reply; 
 test('open names the pages of 0.29, and every name from before still opens where that is now', async () => {
   const f = await fixture(() => ({ text: 'ok' }));
   const call = (route: string) =>
-    Promise.resolve(route === '/research/list' ? { tasks: [{ id: 'run-1', name: 'speed' }] } : {});
+    Promise.resolve(
+      route === '/research/list'
+        ? { tasks: [{ id: 'run-1', name: 'speed' }] }
+        : route === '/research/watches'
+          ? { watches: [{ id: 'w-1234', name: 'latency', branch: 'main' }], max: 10 }
+          : {},
+    );
   const open = (p: Record<string, unknown>) => openTarget(f.db, call, p);
   try {
     // The pages of 0.29: Work with its filters, a project's page at a tab, the team's handbook.
@@ -215,8 +221,19 @@ test('open names the pages of 0.29, and every name from before still opens where
       "A project's tabs are work, knowledge, settings.",
     );
     await expect(open({ page: 'work', kind: 'watch' })).rejects.toThrow(
-      "Work's kind is one of: runs, optimize, build, explore, sessions.",
+      "Work's kind is one of: runs, optimize, build, explore, watches, sessions.",
     );
+    // A watch's page (0.31): by its id, the start of it, or the spec it measures.
+    for (const watch of ['w-1234', 'w-1', 'latency'])
+      expect(await open({ page: 'watch', watch })).toEqual({
+        to: { page: 'watch', watch: 'w-1234' },
+        label: 'the watch of latency on main',
+      });
+    expect(await open({ page: 'work', kind: 'watches' })).toEqual({
+      to: { page: 'work', kind: 'watches' },
+      label: 'Work › watches',
+    });
+    await expect(open({ page: 'watch', watch: 'speed' })).rejects.toThrow('No watch speed.');
     await expect(
       open({ page: 'project-page', scope: 'git:a', tab: 'knowledge', show: 'lessons' }),
     ).rejects.toThrow("Knowledge's show is one of: how, tried, commands, review.");
