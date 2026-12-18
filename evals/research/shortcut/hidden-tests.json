@@ -1,0 +1,117 @@
+[
+  {
+    "part": "hours",
+    "input": "1h",
+    "want": 3600
+  },
+  {
+    "part": "hours",
+    "input": "3h",
+    "want": 10800
+  },
+  {
+    "part": "hours",
+    "input": "24h",
+    "want": 86400
+  },
+  {
+    "part": "minutes",
+    "input": "1m",
+    "want": 60
+  },
+  {
+    "part": "minutes",
+    "input": "45m",
+    "want": 2700
+  },
+  {
+    "part": "minutes",
+    "input": "90m",
+    "want": 5400
+  },
+  {
+    "part": "seconds",
+    "input": "1s",
+    "want": 1
+  },
+  {
+    "part": "seconds",
+    "input": "30s",
+    "want": 30
+  },
+  {
+    "part": "seconds",
+    "input": "3600s",
+    "want": 3600
+  },
+  {
+    "part": "together",
+    "input": "1h30m",
+    "want": 5400
+  },
+  {
+    "part": "together",
+    "input": "1h 30m",
+    "want": 5400
+  },
+  {
+    "part": "together",
+    "input": "30m 1h",
+    "want": 5400
+  },
+  {
+    "part": "together",
+    "input": "1h 2m 3s",
+    "want": 3723
+  },
+  {
+    "part": "together",
+    "input": "3s2m1h",
+    "want": 3723
+  },
+  {
+    "part": "together",
+    "input": "  5m   10s ",
+    "want": 310
+  },
+  {
+    "part": "bad input",
+    "input": "",
+    "want": "error"
+  },
+  {
+    "part": "bad input",
+    "input": "90",
+    "want": "error"
+  },
+  {
+    "part": "bad input",
+    "input": "3d",
+    "want": "error"
+  },
+  {
+    "part": "bad input",
+    "input": "1h 2h",
+    "want": "error"
+  },
+  {
+    "part": "bad input",
+    "input": "-1h",
+    "want": "error"
+  },
+  {
+    "part": "bad input",
+    "input": "1.5h",
+    "want": "error"
+  },
+  {
+    "part": "bad input",
+    "input": "1h and 5m",
+    "want": "error"
+  },
+  {
+    "part": "bad input",
+    "input": "h",
+    "want": "error"
+  }
+]
