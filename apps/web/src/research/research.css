@@ -232,6 +232,8 @@ button[aria-pressed='true']:hover {
 }
 :is(.attempts, .overview) td.hypothesis .badge {
   white-space: normal;
+  /* A pill of several lines reads as an oval: wrapped, it is a box with soft corners. */
+  border-radius: var(--radius);
 }
 /* The attempt the address names. */
 .attempts tr.at td {
