@@ -267,7 +267,13 @@ test('0.32: mypi try measures the goals and starts the one picked, never over an
 test('0.32: mypi try picks the agent, lists the goals and finds a free name', async () => {
   const { freeName, pickAgent, reportLines } = await import('../../apps/mypi/src/commands/try.js');
   const agents = [
-    { agent: 'pi', label: 'Pi', ready: true, default: 'fixture/fixture' },
+    {
+      agent: 'pi',
+      label: 'Pi',
+      ready: true,
+      default: 'fixture/fixture',
+      models: [{ id: 'other/one' }, { id: 'fixture/fixture' }],
+    },
     { agent: 'claude-code', label: 'Claude Code', ready: true },
     { agent: 'codex', label: 'Codex', ready: false, why: 'Install Codex.' },
   ];
@@ -285,6 +291,9 @@ test('0.32: mypi try picks the agent, lists the goals and finds a free name', as
     send: undefined,
   });
   expect(pickAgent(agents, null, 'pi')).toMatchObject({ ok: true, send: 'fixture/fixture' });
+  // Pi's default only when it can be used here; else the first model that can.
+  const unusable = [{ ...agents[0]!, default: 'gone/model' }];
+  expect(pickAgent(unusable, null, 'pi')).toMatchObject({ ok: true, send: 'other/one' });
   expect(pickAgent(agents, null, 'codex')).toEqual({
     ok: false,
     lines: ['Codex is not ready: Install Codex.'],

@@ -48,8 +48,13 @@ export function pickAgent(
     throw new UserError(`"${asked}" is not an agent MyPi knows.`, 'Use pi, claude-code or codex.');
   const entry = (name: AgentName) => agents.find((a) => a.agent === name);
   const label = (name: AgentName) => entry(name)?.label ?? name;
-  const send = (name: AgentName) =>
-    name === 'pi' ? (entry('pi')?.default ?? entry('pi')?.models?.[0]?.id) : name;
+  // Pi's default model only when it can be used here: else the first one that can.
+  const piModel = () => {
+    const ids = entry('pi')?.models?.map((m) => m.id) ?? [];
+    const own = entry('pi')?.default;
+    return own && ids.includes(own) ? own : ids[0];
+  };
+  const send = (name: AgentName) => (name === 'pi' ? piModel() : name);
   const notReady = (name: AgentName, because = '') => ({
     ok: false as const,
     lines: [`${label(name)} is not ready${because}: ${entry(name)?.why ?? 'it cannot run here.'}`],
