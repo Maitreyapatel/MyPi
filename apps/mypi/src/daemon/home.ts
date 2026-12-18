@@ -60,6 +60,8 @@ function homeRun(store: TaskStore, t: TaskRecord): HomeRun {
     verdict: t.confirmation?.verdict ?? null,
     focus: t.focus?.headline ?? null,
     spark: spark.slice(-60),
+    // A run that waits for its provider reads running, and says until when (0.32).
+    ...(t.state === 'paused' && t.resumeAt !== null ? { resumeAt: t.resumeAt } : {}),
   };
 }
 /** Everything Home shows, from data only (no model calls). */

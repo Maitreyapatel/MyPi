@@ -4,7 +4,13 @@ import { href, replacePage } from '../routes.js';
 import { useStore } from '../store.js';
 import { Chart } from '../ui/Chart.js';
 import { ago, metricTitle } from '../util.js';
-import { attemptResult, readableNumbers, runState, WordBadge } from '../words.js';
+import {
+  attemptResult,
+  readableNumbers,
+  runState,
+  waitsForProvider,
+  WordBadge,
+} from '../words.js';
 import { Playbook } from './Playbook.js';
 import { RigorCard } from './Rigor.js';
 import { isLive } from './run.js';
@@ -62,6 +68,8 @@ function Focus({ snap }: { snap: ResearchSnapshot }) {
     .map((a) => ({ ...a, ...(activity[a.id] ?? {}) }))
     .filter((a) => a.ended === null);
   const idea = (id: number | null) => snap.ideas.find((i) => i.id === id)?.title;
+  // Paused by its provider's limit (0.32): until when, and that it goes on by itself.
+  const waits = waitsForProvider(task);
   return (
     <section
       className={task.state === 'failed' ? 'focus failed' : 'focus'}
@@ -69,8 +77,10 @@ function Focus({ snap }: { snap: ResearchSnapshot }) {
     >
       <div className="row spread">
         <h2>
-          {task.focus?.headline ??
-            (isLive(task) ? 'Starting…' : (task.stopReason ?? runState(task).label))}
+          {waits
+            ? runState(task).reason
+            : (task.focus?.headline ??
+              (isLive(task) ? 'Starting…' : (task.stopReason ?? runState(task).label)))}
         </h2>
         {task.focus && (
           <span className="muted small">
@@ -101,7 +111,7 @@ function Focus({ snap }: { snap: ResearchSnapshot }) {
       )}
       {/* A failed run's error is in What next, with what to do (0.32). */}
       {task.error && task.state !== 'failed' && <p className="notice error">{task.error}</p>}
-      {snap.pace.cooldownUntil > Date.now() && (
+      {snap.pace.cooldownUntil > Date.now() && !waits && (
         <p className="notice">
           The model provider asked us to slow down. New agents start after{' '}
           {new Date(snap.pace.cooldownUntil).toLocaleTimeString()}.

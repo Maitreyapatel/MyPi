@@ -146,6 +146,11 @@ export interface TaskView {
   review: ReviewItem[];
   stopReason: string | null;
   error: string | null;
+  /**
+   * A run paused by its provider's limit (0.32): when the background service resumes it. Null or
+   * absent otherwise, and from a service before 0.32.
+   */
+  resumeAt?: number | null;
   created: number;
   started: number | null;
   ended: number | null;

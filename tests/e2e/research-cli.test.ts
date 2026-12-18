@@ -147,7 +147,9 @@ test('mypi research run: background worker finishes, reports, and saves what it 
   expect(detail?.task.reportPath && existsSync(detail.task.reportPath)).toBeTruthy();
   const human = await mypi(env, repo, 'research', 'status');
   // Numbers for people (0.32): "1,000". The notes agents recall below keep "1000".
-  expect(human).toMatch(/speed\s+done\s+2\/2 experiments, 1 kept · score 1,000 → 500 \(-50.0%\)/);
+  expect(human).toMatch(
+    /speed\s+done\s+2 of 2 attempts done, 1 kept · score 1,000 → 500 \(-50.0%\)/,
+  );
   // For people, the attempts read in the shared words: the second raised a score that should
   // fall, so it is "worse". `--json` above keeps the stored `discarded`.
   const rows = await mypi(env, repo, 'research', 'status', 'speed');

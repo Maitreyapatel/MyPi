@@ -411,6 +411,8 @@ export interface HomeRun {
   focus: string | null;
   /** Best value after each experiment, for a sparkline. */
   spark: number[];
+  /** Paused by its provider's limit, it goes on by itself then (0.32). */
+  resumeAt?: number | null;
 }
 /** The Get started steps on Today (they tick off on their own). */
 export interface GetStarted {

@@ -115,6 +115,19 @@ test('counts and chips: questions waiting, runs at work, the connection, learnin
   expect(worse.asking).toBe(true);
 });
 
+test('a run that waits for its provider counts as at work, and its project has a dot (0.32)', () => {
+  const waiting = { ...task('t1', 'git:api', 'paused'), resumeAt: Date.now() + 60_000 };
+  const model = localModel(
+    parts({ state: { ...parts().state, tasks: [waiting, task('t2', 'git:web', 'paused')] } }),
+  );
+  expect(model.chips).toEqual({ running: 1 });
+  // Paused by the person, a run is stopped: no dot.
+  expect(model.projects.slice(0, 2)).toEqual([
+    { name: 'api', href: '#/p/git%3Aapi', state: 'running' },
+    { name: 'web', href: '#/p/git%3Aweb' },
+  ]);
+});
+
 test("once Today has loaded, its list is what waits; its sessions count as at work, and its items' projects need you", () => {
   const need = (id: string, project?: TodayItem['project']): TodayItem => ({
     id,

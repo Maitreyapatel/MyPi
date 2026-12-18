@@ -37,6 +37,7 @@ import {
   toneOf,
   WATCH_WORDS,
   watchState,
+  waitsForProvider,
   type Tone,
 } from '../../packages/shared/src/words.js';
 import { ROOT } from '../helpers/cli.js';
@@ -51,6 +52,26 @@ test('a run reads running, needs you, done or stopped', () => {
   expect(said(runState({ state: 'stopped' }))).toBe('stopped (muted)');
   // A run that failed is stopped too, in the bad colour.
   expect(said(runState({ state: 'failed' }))).toBe('stopped (bad)');
+});
+
+test('a run that waits for its provider reads running, and says until when (0.32)', () => {
+  const at = new Date(2026, 11, 18, 8, 51).getTime();
+  const waiting = runState({ state: 'paused', resumeAt: at });
+  expect(said(waiting)).toBe('running (warn)');
+  // The time in the person's clock: "8:51 AM" in English.
+  expect(waiting.reason).toMatch(
+    /^Waiting for the provider until 8:51\sAM; it goes on by itself\.$/,
+  );
+  expect(waitsForProvider({ state: 'paused', resumeAt: at })).toBe(true);
+  // Paused by the person: no time to go on, so stopped.
+  expect(said(runState({ state: 'paused', resumeAt: null }))).toBe('stopped (muted)');
+  expect(waitsForProvider({ state: 'paused', resumeAt: null })).toBe(false);
+  expect(waitsForProvider({ state: 'running', resumeAt: at })).toBe(false);
+  // A question still wins, and the reason still says until when.
+  expect(runState({ state: 'paused', resumeAt: at, openQuestions: 1 })).toMatchObject({
+    label: 'needs you',
+    reason: waiting.reason,
+  });
 });
 
 test('a run with a question that waits needs you, in any state', () => {
@@ -344,10 +365,22 @@ test('the terminal says a run and its attempts in the same words', () => {
     stopReason: null,
     created: Date.now(),
   } as TaskView;
-  const rest = '2/15 experiments, 1 kept · score 1,000 → 500 (-50.0%)';
+  const rest = '2 of 15 attempts done, 1 kept · score 1,000 → 500 (-50.0%)';
   expect(taskLine(task)).toBe(`${'speed'.padEnd(20)} done      ${rest} · just now`);
-  expect(taskLine({ ...task, state: 'baseline' })).toContain(' running   2/15');
-  expect(taskLine({ ...task, state: 'paused' })).toContain(' stopped   2/15');
+  expect(taskLine({ ...task, state: 'baseline' })).toContain(' running   2 of 15');
+  expect(taskLine({ ...task, state: 'paused' })).toContain(' stopped   2 of 15');
+  // Waiting for its provider (0.32): running, and the list says until when.
+  const at = new Date(2026, 11, 18, 8, 51).getTime();
+  const waiting = { ...task, state: 'paused', resumeAt: at } as const;
+  expect(taskLine(waiting)).toContain(' running   2 of 15');
+  expect(taskLine(waiting, true)).toMatch(/ · waiting for the provider until 8:51\sAM$/);
+  // A kept attempt measured again is kept before it is done: it counts as done (0.32).
+  expect(taskLine({ ...task, state: 'running', experiments: 0, kept: 1 })).toContain(
+    ' 1 of 15 attempts done, 1 kept ',
+  );
+  expect(taskLine({ ...task, maxExperiments: null, experiments: 1 })).toContain(
+    ' 1 attempt done, 1 kept ',
+  );
   expect(taskLine({ ...task, state: 'paused', openQuestions: 1 })).toBe(
     `${'speed'.padEnd(20)} needs you ${rest} · 1 question · just now`,
   );

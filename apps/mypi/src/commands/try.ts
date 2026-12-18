@@ -15,6 +15,7 @@ import {
   runState,
   truncate,
   UserError,
+  waitsForProvider,
   type ExperimentView,
   type TaskView,
 } from '@mypi/shared';
@@ -232,7 +233,9 @@ async function follow(context: Parameters<typeof call>[0], task: TaskView) {
       task: task.id,
     });
     const state = runState(t);
-    const now = `${state.label}${t.focus?.headline ? `: ${t.focus.headline}` : ''}`;
+    // Waiting for the provider (0.32): "running: Waiting for the provider until 8:51 AM; …".
+    const said = waitsForProvider(t) ? state.reason : t.focus?.headline;
+    const now = `${state.label}${said ? `: ${said}` : ''}`;
     if (now !== last) {
       out(`${clock()}  ${now}`);
       if (state.label === 'needs you')

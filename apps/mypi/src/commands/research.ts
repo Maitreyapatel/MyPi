@@ -20,10 +20,13 @@ import {
   attemptResult,
   ipcStream,
   noteWords,
+  providerWaitLine,
+  providerWaitWords,
   readableNumber,
   runState,
   truncate,
   UserError,
+  waitsForProvider,
   watchState,
   type DaemonEvent,
   type ExperimentView,
@@ -48,17 +51,25 @@ const pct = (t: TaskView) =>
     ? ` (${(((t.best - t.baseline) / Math.abs(t.baseline)) * 100).toFixed(1)}%)`
     : '';
 /**
+ * "1 of 10 attempts done, 1 kept" (0.32). A kept attempt is measured again before its row ends,
+ * so for a while it is kept but not yet done: it counts as done.
+ */
+export function attemptsDone(t: Pick<TaskView, 'experiments' | 'kept' | 'maxExperiments'>) {
+  const done = Math.max(t.experiments, t.kept);
+  const of = t.maxExperiments
+    ? ` of ${t.maxExperiments} attempts`
+    : ` attempt${done === 1 ? '' : 's'}`;
+  return `${done}${of} done, ${t.kept} kept`;
+}
+/**
  * One line for a run, its state in the words people read (running, needs you, done, stopped).
- * A run that failed reads "stopped" too, so with `why` its error follows.
+ * A run that failed reads "stopped" too, so with `why` its error follows. A run that waits for its
+ * provider (0.32) reads "running", and with `why` says until when.
  */
 export function taskLine(t: TaskView, why = false) {
   const state = runState(t);
   const progress =
-    t.kind === 'optimize'
-      ? `${t.experiments}/${t.maxExperiments ?? '?'} experiments, ${t.kept} kept`
-      : t.kind === 'explore'
-        ? 'investigation'
-        : t.kind;
+    t.kind === 'optimize' ? attemptsDone(t) : t.kind === 'explore' ? 'investigation' : t.kind;
   const metric =
     t.best !== null ? ` · ${t.metricName} ${fmt(t.baseline)} → ${fmt(t.best)}${pct(t)}` : '';
   const agents = t.agentsBusy ? ` · ${t.agentsBusy} working` : '';
@@ -68,7 +79,9 @@ export function taskLine(t: TaskView, why = false) {
   const error =
     why && t.state === 'failed' && state.reason
       ? ` · error: ${truncate(state.reason.replace(/\s+/g, ' '), 80)}`
-      : '';
+      : why && waitsForProvider(t)
+        ? ` · ${providerWaitWords(t.resumeAt!)}`
+        : '';
   return `${t.name.padEnd(20)} ${state.label.padEnd(9)} ${progress}${metric}${agents}${questions} · ${ago(t.created)}${error}`;
 }
 /** One mark per word of an attempt's result (or its state, while it has none). */
@@ -430,7 +443,12 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       if (!flags.values.has('follow') || flags.json)
         emit(flags, detail, () => [
           taskLine(detail.task),
-          ...(detail.task.focus ? [`  ${detail.task.focus.headline}`] : []),
+          // Waiting for the provider (0.32): until when, and that it goes on by itself.
+          ...(waitsForProvider(detail.task)
+            ? [`  ${providerWaitLine(detail.task.resumeAt!)}`]
+            : detail.task.focus
+              ? [`  ${detail.task.focus.headline}`]
+              : []),
           ...(detail.task.error ? [`  Error: ${detail.task.error}`] : []),
           ...(detail.task.stopReason
             ? [

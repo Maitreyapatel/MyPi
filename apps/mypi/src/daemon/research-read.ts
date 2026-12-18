@@ -44,7 +44,6 @@ export const view = (task: TaskRecord): TaskView => {
     bestRuns: _r,
     stopRequested: _s,
     pauseRequested: _q,
-    resumeAt: _a,
     heartbeat: _hb,
     pid: _pid,
     question: _qq,

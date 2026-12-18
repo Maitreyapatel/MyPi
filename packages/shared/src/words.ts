@@ -45,7 +45,24 @@ export interface RunLike {
   openQuestions?: number | null;
   error?: string | null;
   stopReason?: string | null;
+  /** When a run paused by its provider's limit goes on by itself (0.32); null when paused by you. */
+  resumeAt?: number | null;
 }
+/**
+ * A run that waits for its provider's limit to pass (0.32): stored `paused` with the time it goes
+ * on, which the background service keeps. A run paused by the person has no such time.
+ */
+export const waitsForProvider = (run: Pick<RunLike, 'state' | 'resumeAt'>): boolean =>
+  run.state === 'paused' && typeof run.resumeAt === 'number';
+/** "8:51 AM": the time a waiting run goes on, in the person's own clock. */
+const clockTime = (at: number) =>
+  new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+/** "waiting for the provider until 8:51 AM": a waiting run, in a list. */
+export const providerWaitWords = (resumeAt: number) =>
+  `waiting for the provider until ${clockTime(resumeAt)}`;
+/** Why a waiting run reads running (0.32): "Waiting for the provider until 8:51 AM; …". */
+export const providerWaitLine = (resumeAt: number) =>
+  `Waiting for the provider until ${clockTime(resumeAt)}; it goes on by itself.`;
 const RUN: Record<string, StateWord> = {
   created: 'running',
   preparing: 'running',
@@ -60,15 +77,19 @@ const RUN: Record<string, StateWord> = {
 /**
  * A run's state. A question that waits wins over every state: the run needs you. A run that failed
  * reads "stopped" in the bad colour. `reason` is a failed run's error, or why a stopped run stopped.
+ * A run that waits for its provider (0.32) reads "running", and its reason says until when.
  */
 export function runState(run: RunLike): Word & { reason: string | null } {
-  const reason =
-    run.state === 'failed'
+  const waits = waitsForProvider(run);
+  const reason = waits
+    ? providerWaitLine(run.resumeAt!)
+    : run.state === 'failed'
       ? (run.error ?? run.stopReason ?? null)
       : run.state === 'stopped'
         ? (run.stopReason ?? null)
         : null;
   if ((run.openQuestions ?? 0) > 0) return { ...known('needs you'), reason };
+  if (waits) return { ...known('running'), reason };
   const label = RUN[run.state];
   if (!label) return { ...unknown(run.state), reason };
   return { ...known(label, run.state === 'failed' ? 'bad' : TONE[label]), reason };

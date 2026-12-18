@@ -126,8 +126,9 @@ export function localModel({
   const shown = [...all.filter((p) => kept(p) || recent.has(p)), ...aside.filter(kept)];
   // Runs at work, and the live sessions at work or waiting (from Today).
   const running =
-    state.tasks.filter((t) => runState({ state: t.state }).label === 'running').length +
-    sessionsAtWork(state.today);
+    state.tasks.filter(
+      (t) => runState({ state: t.state, resumeAt: t.resumeAt ?? null }).label === 'running',
+    ).length + sessionsAtWork(state.today);
   const page = route.page;
   const link = (label: string, at: string, on: boolean): ShellLink => ({
     label,

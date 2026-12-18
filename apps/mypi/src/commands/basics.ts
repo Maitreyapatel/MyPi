@@ -25,6 +25,7 @@ import { modelStatus, readSettings } from '../models.js';
 import { saveChoice } from '../first-run.js';
 import { emit, flag, out, parseFlags } from '../output.js';
 import { BUILD, COMMAND, VERSION } from '../version.js';
+import { attemptsDone } from './research.js';
 
 export async function setup(contexts: Contexts, args: string[]) {
   const flags = parseFlags(args, ['json', 'cloud', 'local']);
@@ -55,8 +56,11 @@ interface ResearchSummary {
     name: string;
     state: string;
     openQuestions?: number;
+    /** Paused by its provider's limit: it reads running (0.32). */
+    resumeAt?: number | null;
     experiments: number;
     kept: number;
+    maxExperiments: number | null;
     best: number | null;
     baseline: number | null;
   }[];
@@ -107,7 +111,7 @@ export async function status(contexts: Contexts, args: string[]) {
       lines.push('', 'Research:');
       for (const t of research.tasks.slice(0, 8))
         lines.push(
-          `  ${t.name.padEnd(24)} ${runState(t).label.padEnd(9)} ${t.experiments} experiments, ${t.kept} kept${t.best !== null ? `, best ${t.best} (baseline ${t.baseline})` : ''}`,
+          `  ${t.name.padEnd(24)} ${runState(t).label.padEnd(9)} ${attemptsDone(t)}${t.best !== null ? `, best ${t.best} (baseline ${t.baseline})` : ''}`,
         );
     }
     return lines;
