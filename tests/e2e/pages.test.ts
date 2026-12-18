@@ -1154,10 +1154,14 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(await texts(results)).toEqual(['worse']);
     await choose('broke');
     await chrome.waitFor(says('No attempts here yet.'));
-    // The agent that made each attempt ended with its attempt's result.
+    // The agent that made each attempt ended with its attempt's result. So did the reviewer that
+    // read the kept change: its cost counts since 0.31, on a row of its own.
     await open(pageHash(entry('run-agents'), ids));
     await shown('run-agents');
-    expect((await texts('main ul.finished .badge')).sort()).toEqual(['kept', 'worse']);
+    expect((await texts('main ul.finished .badge')).sort()).toEqual(['kept', 'kept', 'worse']);
+    expect((await texts('main ul.finished > li > a')).filter((a) => a === 'Reviewer')).toEqual([
+      'Reviewer',
+    ]);
     // The run says its state the same way on Today's card and in the Work list.
     await open(pageHash(entry('home'), ids));
     await shown('home');
@@ -1816,6 +1820,147 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       'Check, then start',
     ]);
   }, 180_000);
+
+  it('Second opinion in the form: off unless chosen, says when it is the same agent, and suggests one for an exit-code Build', async () => {
+    await chrome.resize(SIZES[0]!);
+    await chrome.setScheme('light');
+    await open('#/research/new');
+    await shown('research-new');
+    await chrome.waitFor(has(`main ol.steps button[title="${repo}"]`));
+    await chrome.evaluate(
+      `document.querySelector(${JSON.stringify(`main ol.steps button[title="${repo}"]`)}).click()`,
+    );
+    const select = "main ol.steps select[aria-label='Second opinion']";
+    const hint = "main ol.steps label:has(> select[aria-label='Second opinion']) > .muted";
+    const value = () => chrome.evaluate<string>(`document.querySelector("${select}").value`);
+    const said = () =>
+      chrome.evaluate<string>(`document.querySelector("${hint}").innerText.trim()`);
+    // The Improve spec the repository has: Off, as nothing chose one.
+    await chrome.waitFor(has(select));
+    expect((await texts(`${select} option`)).slice(0, 2)).toEqual(['Off', 'Pi']);
+    expect(await value()).toBe('');
+    expect(await said()).toBe('');
+    // Pi checks Pi's work: a different agent would catch more.
+    await pick(select, 'pi');
+    await chrome.waitFor(
+      `document.querySelector("${hint}").innerText.includes('A different agent')`,
+    );
+    expect(await said()).toBe('A different agent catches more.');
+    if (SHOTS) {
+      await chrome.evaluate(
+        `document.querySelector("${select}").scrollIntoView({ block: 'center' })`,
+      );
+      await chrome.evaluate(PAINTED);
+      await writeFile(join(SHOTS, 'new-second-opinion-light-1280.png'), await chrome.screenshot());
+    }
+    // A Build scored by its exit code only, with the second opinion off: the form suggests one.
+    await press('Write a spec');
+    const spec = "main textarea[aria-label='The spec']";
+    await chrome.waitFor(has(spec));
+    await type(spec, SMOKE);
+    await chrome.waitFor(has(select));
+    await pick(select, '');
+    const SUGGEST = 'A second opinion can catch a change that passes the test but misses the goal.';
+    await chrome.waitFor(says(SUGGEST));
+    expect(await said()).toBe(SUGGEST);
+    if (SHOTS) {
+      await chrome.evaluate(
+        `document.querySelector("${select}").scrollIntoView({ block: 'center' })`,
+      );
+      await chrome.evaluate(PAINTED);
+      await writeFile(
+        join(SHOTS, 'new-second-opinion-build-light-1280.png'),
+        await chrome.screenshot(),
+      );
+    }
+    // An investigation makes no change to read: no second opinion to choose.
+    await type(spec, `# Goal\nFind out why the loop is slow.\n`);
+    await chrome.waitFor(`!document.querySelector("${select}")`);
+    // Nothing was started.
+    expect(((await post('research/list')).body.tasks as unknown[]).length).toBe(2);
+  }, 90_000);
+
+  it('How sure on a Build run with a second opinion: who reads, and each of its rounds', async () => {
+    await chrome.resize(SIZES[0]!);
+    await chrome.setScheme('light');
+    const id = 'build-opinion-1';
+    const db = openDb(join(env.HOME, 'MyPi', 'Personal', 'mypi.sqlite'));
+    const store = new TaskStore(db);
+    try {
+      const at = Date.now() - 3_600_000;
+      store.create({
+        id,
+        name: 'smoke',
+        project: ids.project,
+        repo,
+        specPath: join(repo, '.mypi', 'research', 'smoke.md'),
+        specHash: 'seeded',
+        spec: { goal: 'The metric script runs.', acceptance: 'node metric.js' },
+        kind: 'build',
+        isolation: 'worktree',
+        direction: 'maximize',
+        checker: 'claude-code/default',
+      });
+      const head = git(repo, 'rev-parse', 'main');
+      for (const [n, verdict, reasons] of [
+        [1, 'fail', ['It only prints the score; the goal asks that the script runs on its own.']],
+        [2, 'pass', []],
+      ] as const)
+        store.addOpinion(id, {
+          at: at + n * 600_000,
+          experiment: n,
+          commit: head,
+          verdict,
+          reasons: [...reasons],
+          model: 'claude-code/default',
+        });
+      db.prepare(
+        `UPDATE tasks SET state = 'done', stop_reason = 'the acceptance command passes',
+           confirmation = ?, created = ?, started = ?, ended = ? WHERE id = ?`,
+      ).run(
+        JSON.stringify({
+          verdict: 'confirmed',
+          line: 'The acceptance command passed 3 of 3 times: confirmed.',
+        }),
+        at,
+        at,
+        at + 1_800_000,
+        id,
+      );
+    } finally {
+      db.close();
+    }
+    try {
+      await open(`#/research/${id}`);
+      await chrome.waitFor(h1('smoke'));
+      const rounds = "main .overview .rigor ol[aria-label='Second opinion rounds'] > li";
+      await chrome.waitFor(has(rounds));
+      expect(await texts('main .overview .rigor .opinion > p')).toEqual([
+        'Second opinion: Claude Code. It read each change that made the acceptance command pass.',
+      ]);
+      expect(await texts(`${rounds} .badge`)).toEqual(['Disagrees', 'Agrees']);
+      expect((await texts(rounds))[0]).toContain('#1');
+      expect((await texts(rounds))[0]).toContain('It only prints the score');
+      if (SHOTS) {
+        await chrome.evaluate(
+          `document.querySelector('main .overview .rigor').scrollIntoView({ block: 'center' })`,
+        );
+        await chrome.evaluate(PAINTED);
+        await writeFile(
+          join(SHOTS, 'run-second-opinion-light-1280.png'),
+          await chrome.screenshot(),
+        );
+      }
+    } finally {
+      // The other tests count the runs: this one goes again.
+      const again = openDb(join(env.HOME, 'MyPi', 'Personal', 'mypi.sqlite'));
+      try {
+        again.prepare('DELETE FROM tasks WHERE id = ?').run(id);
+      } finally {
+        again.close();
+      }
+    }
+  }, 60_000);
 
   /** A commit of the first project by its short hash, as the pages show it. */
   const short = (ref: string) => git(repo, 'rev-parse', '--short=7', ref);

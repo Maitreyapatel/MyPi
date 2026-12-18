@@ -11,7 +11,10 @@ const label = (a: AgentView) =>
     ? 'Lead'
     : a.role === 'experiment'
       ? `Agent ${a.lane ?? '?'}`
-      : `${a.role} ${a.lane ?? ''}`;
+      : // The critic and the second opinion (0.31): one model call each, no lane.
+        a.role === 'critic'
+        ? 'Reviewer'
+        : `${a.role} ${a.lane ?? ''}`;
 function Transcript({ task, agent, ended }: { task: string; agent: AgentView; ended: Word }) {
   const [entries, setEntries] = useState<TranscriptEntry[]>([]);
   const [text, setText] = useState('');

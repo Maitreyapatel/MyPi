@@ -95,6 +95,14 @@ button[aria-pressed='true']:hover {
 :is(.rigor, .focus) p {
   margin: 0.3rem 0;
 }
+/* A Build run's second opinion (0.31): one line per round. */
+.opinion-rounds {
+  margin: 0.3rem 0;
+  padding-left: 1.4rem;
+}
+.opinion-rounds li {
+  margin: 0.2rem 0;
+}
 .question {
   margin: 0.75rem 0;
   border-color: var(--warn-line);
