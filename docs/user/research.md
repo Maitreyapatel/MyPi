@@ -12,11 +12,21 @@ A run is a small team working on one goal while you do something else:
 
 The agents are Pi by default. Claude Code or Codex can do the experiments instead (`--with
 claude-code`), with the same tools, sandbox and measuring: [runs with other
-agents](other-agents.md#runs-with-claude-code-or-codex).
+agents](other-agents.md#runs-with-claude-code-or-codex). `mypi try` and the first-run page take the
+agent your research-model setting names. Without one, they take Claude Code or Codex when one is
+signed in, else Pi.
 
 ## Your first run
 
-In the browser: `mypi ui` → **Work → New run**. The form is one page, top to bottom:
+The quickest start is `mypi try` in a repository. In the browser, **Find a goal for me** on Today
+opens the first-run page (`#/start`), which does the same. MyPi says which agent will do the work,
+and finds goals it can measure in the repository, each with its value and noise. Pick one, and a
+small run starts in Auto mode: up to 10 attempts or 30 minutes, with 2 agents. From the page, the
+run opens with a short note on what happens. See
+[Get started](get-started.md#3-pick-a-repository-and-a-goal).
+
+To set up a run yourself, in the browser: `mypi ui` → **Work → New run**. The form is one page, top
+to bottom:
 
 1. Pick the kind of run: **Improve a number**, **Build to a check** or **Investigate a question**
    (see [Three kinds of run](#three-kinds-of-run)).
@@ -28,8 +38,8 @@ In the browser: `mypi ui` → **Work → New run**. The form is one page, top to
    **Start** card with the check's result and MyPi's review notes. Press **Start**; the chat
    continues as your chat with the run's lead (see [assistant](assistant.md)).
 4. Or pick an existing spec, or **Write a spec** from the template. Under **How it runs**, choose
-   the mode, the number of agents and which agent does the work. Then **Check setup** and
-   **Start the run**.
+   the mode, the number of agents and which agent does the work. A Build can also get a
+   [second opinion](#a-second-opinion). Then **Check setup** and **Start the run**.
 
 From a terminal, in the repo:
 
@@ -40,6 +50,16 @@ mypi research report loader                         # the report when it is done
 ```
 
 With a spec you already have, `mypi research run NAME` starts it (`--agents 3 --lead --mode auto`).
+
+**When an Improve or Build run ends,** its Overview starts with **What next**:
+
+- **A kept change:** its branch, the line to merge it, **Watch this** (see
+  [Watch a result](#watch-a-result)) and **Find another goal**.
+- **Nothing kept, or nothing confirmed:** the run's own line on why, from its check again or its
+  report. Then **Try another goal**, and **Run longer** while the spec is still in the repository.
+  Run longer starts the same spec again; a stopped run goes on where it stopped.
+- **A Build its second opinion did not confirm:** **Find another goal**. "How sure", below it,
+  lists what the second opinion said.
 
 ## Before a run starts
 
@@ -66,8 +86,10 @@ checks for these before anything is spent:
   is checked when the run starts instead.
 
 Run copies are git worktrees of your repository: they share its remotes, branches and git config.
-The metric must print its number on every run; when the service it calls is busy, it should exit
-with code 75 (MyPi waits and tries again).
+They hold only committed files and installed packages, with the few extras listed above. If your
+build writes source files that git ignores (`_version.py` from hatch-vcs or setuptools-scm), add
+the command that makes them to the spec's Setup. The metric must print its number on every
+run; when the service it calls is busy, it should exit with code 75 (MyPi waits and tries again).
 
 After fixing the cause, `mypi research resume NAME` (or **Resume**). A run that stopped before its
 first experiment starts again from your current commit and spec.
@@ -363,6 +385,12 @@ without a password prompt; `mypi research hosts test gpu1` checks it.
   copy is writable. Without bubblewrap, commands run in the copy with secrets removed from the
   environment, and MyPi says so. bubblewrap is a Linux tool: on macOS there is no sandbox, so runs
   there always work this way.
+- **Toolchains in the sandbox,** all read-only: the system folders, Nix and Linuxbrew. In your
+  home: conda, pyenv, uv, nvm, fnm, Volta, mise, asdf, pnpm, rustup and cargo, Go, Bun, Deno,
+  rbenv, SDKMAN and `~/.local/bin`. Folders of your home on the PATH MyPi runs with are readable
+  too. A folder that holds credentials, such as `.ssh`, is never one of them.
+- **MyPi's own Node comes last on a run's PATH,** so `node` works in a run even on a computer with
+  no Node of its own. Your own tools come first and win.
 - All agents share your model login. When the provider limits you, MyPi lowers the number of agents,
   waits for the reset time, and continues. Waiting does not count against the `hours` budget.
   Claude Code and Codex use their own sign-ins, so each has a pace of its own.
@@ -437,5 +465,6 @@ agents: 3 max agents: 6 metric slots: 1 recheck: on max runs: 3
 - `metric slots` limits how many measurements run at once (keep 1 for timing benchmarks).
 - `max runs` is the most runs one promising change may get (default 3, or one more than `repeat`).
 - Each command is one line (join steps with `&&`); ` #` starts a comment.
-- Commands run in a sandbox that hides your home folder. Tools come from the system, the copy, or
-  the folders listed under `path:`; agents are told the check command and those folders.
+- Commands run in a sandbox that hides your home folder. Tools come from the system, your
+  toolchains (see [Safety and cost](#safety-and-cost)), the copy, or the folders listed under
+  `path:`. Agents are told the check command and those folders.
