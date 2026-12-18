@@ -3,8 +3,12 @@
 // relative path, as work/list.ts is: the Work list builds its rows with it, and MyPi Cloud compiles
 // it with the rest of the page.
 import type { ChartSeries, ChartSpec, WatchMeasurement, WatchView } from '@mypi/shared';
-import type { Word } from '../../../../packages/shared/src/words.js';
-import { fmt, metricTitle } from '../util.js';
+import {
+  readableNumber,
+  readableNumbers,
+  type Word,
+} from '../../../../packages/shared/src/words.js';
+import { metricTitle } from '../util.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -58,22 +62,31 @@ export function unitOf(metric: string | null | undefined): string {
   if (lower === 'sec' || lower === 'seconds') return 's';
   return ['kb', 'mb', 'gb'].includes(lower) ? lower.toUpperCase() : lower;
 }
-/** A watched value: "640 ms", "12%", or passes and fails for a Build's acceptance. */
-export function valueText(w: Pick<WatchView, 'kind' | 'metric'>, value: number | null): string {
+/**
+ * A watched value: "640 ms", "12%", or passes and fails for a Build's acceptance. Its number reads
+ * as people read it (0.32), and never the same as a different value read `beside` it.
+ */
+export function valueText(
+  w: Pick<WatchView, 'kind' | 'metric'>,
+  value: number | null,
+  beside: number | null = null,
+): string {
   if (value === null) return '—';
   if (w.kind === 'build') return value >= 1 ? 'passes' : 'fails';
   const unit = unitOf(w.metric);
-  return `${fmt(value)}${unit === '%' ? '%' : unit ? ` ${unit}` : ''}`;
+  return `${readableNumbers([value, beside])[0]}${unit === '%' ? '%' : unit ? ` ${unit}` : ''}`;
 }
 /** A watch's values and schedule in one line: "main · good 512 ms · last 640 ms · every day". */
 export function watchProgress(w: WatchView): string {
   const last =
     w.lastValue !== null && w.lastCommit !== w.goodCommit
-      ? `last ${valueText(w, w.lastValue)}`
+      ? `last ${valueText(w, w.lastValue, w.goodValue)}`
       : '';
   return [
     w.branch,
-    w.goodValue === null ? 'not measured yet' : `good ${valueText(w, w.goodValue)}`,
+    w.goodValue === null
+      ? 'not measured yet'
+      : `good ${valueText(w, w.goodValue, last ? w.lastValue : null)}`,
     last,
     scheduleWords(w),
   ]
@@ -145,7 +158,7 @@ export function watchChart(w: WatchView, history: WatchMeasurement[]): ChartSpec
     series: series.filter((s) => s.points.length),
     band:
       good !== null && margin > 0
-        ? { lo: good - margin, hi: good + margin, label: `good ± ${fmt(margin)}` }
+        ? { lo: good - margin, hi: good + margin, label: `good ± ${readableNumber(margin)}` }
         : null,
   };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChartSeries, ChartSpec } from '@mypi/shared';
 import { fmt, roundStep } from '../util.js';
+import { readableNumber, readableNumbers } from '../words.js';
 
 const H = 260;
 const PAD = { l: 64, r: 16, t: 12, b: 36 };
@@ -81,8 +82,9 @@ export function Chart({ spec, height: tall = H }: { spec: ChartSpec; height?: nu
   const slot = bars ? plotW / Math.max(1, n) : 0;
   const barW = groups.length ? Math.max(3, (slot * 0.8) / groups.length - 2) : 0;
   const label = (v: number) => (spec.labels ? (spec.labels[Math.round(v)] ?? '') : fmt(v));
+  // Values in a tip and in the table read as people read them (0.32); the axis keeps its labels.
   const tip = (s: ChartSeries, i: number) => [
-    `${s.name}: ${fmt(s.points[i]![1])}`,
+    `${s.name}: ${readableNumber(s.points[i]![1])}`,
     `${spec.x} ${label(s.points[i]![0])}`,
     ...(s.tips?.[i] ? [s.tips[i]!] : []),
   ];
@@ -100,11 +102,12 @@ export function Chart({ spec, height: tall = H }: { spec: ChartSpec; height?: nu
     if (!best) return;
     const { s, i } = best as { s: ChartSeries; i: number };
     const at = s.points[i]![0];
-    const lines = spec.series.flatMap((ser) => {
-      const k = ser.points.findIndex((p) => p[0] === at);
-      return k < 0
-        ? []
-        : [`${ser.name}: ${fmt(ser.points[k]![1])}${ser.tips?.[k] ? ` · ${ser.tips[k]}` : ''}`];
+    // The series at one x read side by side: none reads the same as a different one.
+    const found = spec.series.map((ser) => ser.points.findIndex((p) => p[0] === at));
+    const values = readableNumbers(found.map((k, j) => spec.series[j]!.points[k]?.[1]));
+    const lines = spec.series.flatMap((ser, j) => {
+      const k = found[j]!;
+      return k < 0 ? [] : [`${ser.name}: ${values[j]}${ser.tips?.[k] ? ` · ${ser.tips[k]}` : ''}`];
     });
     setHover({ x: x(at), y: y(s.points[i]![1]), lines: [`${spec.x} ${label(at)}`, ...lines] });
   };
@@ -125,15 +128,20 @@ export function Chart({ spec, height: tall = H }: { spec: ChartSpec; height?: nu
             <tbody>
               {[...new Set(spec.series.flatMap((s) => s.points.map((p) => p[0])))]
                 .sort((a, b) => a - b)
-                .map((at) => (
-                  <tr key={at}>
-                    <td>{label(at)}</td>
-                    {spec.series.map((s) => {
-                      const p = s.points.find((q) => q[0] === at);
-                      return <td key={s.name}>{p ? fmt(p[1]) : ''}</td>;
-                    })}
-                  </tr>
-                ))}
+                .map((at) => {
+                  // A row's values read side by side, as the tip says them.
+                  const values = readableNumbers(
+                    spec.series.map((s) => s.points.find((q) => q[0] === at)?.[1]),
+                  );
+                  return (
+                    <tr key={at}>
+                      <td>{label(at)}</td>
+                      {spec.series.map((s, j) => (
+                        <td key={s.name}>{values[j] ?? ''}</td>
+                      ))}
+                    </tr>
+                  );
+                })}
             </tbody>
           </table>
         </div>
@@ -306,7 +314,11 @@ function Sideways({
   const row = 22 * spec.series.length;
   const left = Math.min(200, Math.round(W * 0.38));
   const right = 48;
-  const max = Math.max(0, ...spec.series.flatMap((s) => s.points.map((p) => p[1])));
+  const values = spec.series.flatMap((s) => s.points.map((p) => p[1]));
+  const max = Math.max(0, ...values);
+  // Each bar's value as people read it (0.32), the bars side by side: its label and its tip agree.
+  const words = readableNumbers(values);
+  const said = (v: number) => words[values.indexOf(v)] ?? '';
   const x = (v: number) => left + (Math.max(0, v) / (max || 1)) * (W - left - right);
   const height = labels.length * row + 8;
   const chars = Math.floor((left - 12) / 7.4);
@@ -339,7 +351,7 @@ function Sideways({
                     setHover({
                       x: end,
                       y,
-                      lines: [`${labels[Math.round(p[0])] ?? ''}`, `${s.name}: ${fmt(p[1])}`],
+                      lines: [`${labels[Math.round(p[0])] ?? ''}`, `${s.name}: ${said(p[1])}`],
                     })
                   }
                   onMouseLeave={() => setHover(null)}
@@ -351,7 +363,7 @@ function Sideways({
                     style={{ color: `var(--s-${(si % 8) + 1})` }}
                   />
                   <text x={end + 6} y={y + 14} className="tick">
-                    {fmt(p[1])}
+                    {said(p[1])}
                   </text>
                 </g>
               );

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { OpinionVerdict, TaskView } from '@mypi/shared';
-import { ago, fmt } from '../util.js';
+import { ago } from '../util.js';
+import { readableNumbers } from '../words.js';
 import { checkerLabel } from './checker.js';
 import { act } from './Workspace.js';
 
@@ -65,6 +66,15 @@ export function RigorCard({ task }: { task: TaskView }) {
   const firmed = task.kind === 'optimize' && task.kept > 0 && Boolean(cal) && !noise?.exact;
   // A Build run with a checker says so, and shows its rounds (0.31).
   const opinion = task.kind === 'build' && Boolean(task.checker);
+  // Its numbers read side by side (0.32): the noise, the gain the run finds, and the bar to clear.
+  const [sd, mean, threshold, detectable, pooledSd, used] = readableNumbers([
+    cal?.sd,
+    cal?.mean,
+    cal?.threshold,
+    cal?.detectable,
+    pooled?.sd,
+    pooled?.used,
+  ]);
   if (!cal && !conf && !warnings.length && !opinion) return null;
   return (
     <section className="rigor" aria-labelledby="run-sure">
@@ -97,13 +107,12 @@ export function RigorCard({ task }: { task: TaskView }) {
       )}
       {cal && (
         <p className="small">
-          <strong>Noise:</strong> ±{fmt(cal.sd)} between identical runs ({cal.runs.length} baseline
-          runs, mean {fmt(cal.mean)}). Each change gets {cal.repeat}{' '}
-          {cal.repeat === 1 ? 'run' : 'runs'} first, and more when it looks promising. A gain counts
-          when it beats the noise
-          {cal.threshold > 0 ? ` and your minimum of ${fmt(cal.threshold)}` : ''}.
+          <strong>Noise:</strong> ±{sd} between identical runs ({cal.runs.length} baseline runs,
+          mean {mean}). Each change gets {cal.repeat} {cal.repeat === 1 ? 'run' : 'runs'} first, and
+          more when it looks promising. A gain counts when it beats the noise
+          {cal.threshold > 0 ? ` and your minimum of ${threshold}` : ''}.
           {cal.detectable !== undefined && cal.sd > 0 && (
-            <> The run finds a gain of about {fmt(cal.detectable)} 4 times in 5.</>
+            <> The run finds a gain of about {detectable} 4 times in 5.</>
           )}
         </p>
       )}
@@ -115,8 +124,8 @@ export function RigorCard({ task }: { task: TaskView }) {
       )}
       {pooled && (
         <p className="small">
-          <strong>Measured since:</strong> ±{fmt(pooled.sd)} from {pooled.runs} runs on{' '}
-          {pooled.versions} versions. Changes must clear ±{fmt(pooled.used)}
+          <strong>Measured since:</strong> ±{pooledSd} from {pooled.runs} runs on {pooled.versions}{' '}
+          versions. Changes must clear ±{used}
           {pooled.source === 'tasks' ? ', estimated task by task' : ''}.
         </p>
       )}

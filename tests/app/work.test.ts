@@ -262,6 +262,25 @@ test('a watch becomes a row: its spec, its own state word, its values and schedu
   );
   expect(tripped.word).toEqual({ label: 'got worse', tone: 'bad' });
   expect(tripped.progress).toBe('main · good 512 ms · last 640 ms · every day');
+  // As people read them (0.32), and a last value never reads as a different good one.
+  const close = watchRow(
+    watch('w7', {
+      metric: 'bench_seconds',
+      goodValue: 1.1968,
+      lastCommit: 'b'.repeat(40),
+      lastValue: 1.1971,
+    }),
+  );
+  expect(close.progress).toBe('main · good 1.1968 s · last 1.1971 s · every day at 02:00');
+  const far = watchRow(
+    watch('w8', {
+      metric: 'bench_seconds',
+      goodValue: 1.1968,
+      lastCommit: 'b'.repeat(40),
+      lastValue: 1.4436,
+    }),
+  );
+  expect(far.progress).toBe('main · good 1.2 s · last 1.44 s · every day at 02:00');
   const failing = watchRow(watch('w3', { state: 'failing', lastError: 'The metric exited 1.' }));
   expect(failing.word).toEqual({ label: 'could not measure', tone: 'warn' });
   const paused = watchRow(watch('w4', { state: 'paused', everyMs: 21_600_000, atMinute: null }));

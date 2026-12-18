@@ -10,8 +10,8 @@ import { onEvent, refreshTasks, useStore } from '../store.js';
 import { RUN_KIND } from '../today/feed.js';
 import { Chart } from '../ui/Chart.js';
 import { toast } from '../ui/Toast.js';
-import { ago, fmt } from '../util.js';
-import { runState, watchState, WordBadge } from '../words.js';
+import { ago } from '../util.js';
+import { readableNumber, runState, watchState, WordBadge } from '../words.js';
 import {
   buildCommits,
   errorLines,
@@ -357,12 +357,13 @@ function Tiles({ w, data }: { w: WatchView; data: WatchesView }) {
   const tiles = [
     {
       label: 'Good',
-      value: valueText(w, w.goodValue),
+      // Good and last read side by side (0.32): a last value never reads as a different good one.
+      value: valueText(w, w.goodValue, w.lastValue),
       detail: w.goodCommit ? `at ${shortSha(w.goodCommit)}` : 'not measured yet',
     },
     {
       label: 'Last',
-      value: valueText(w, w.lastValue),
+      value: valueText(w, w.lastValue, w.goodValue),
       detail: w.lastAt
         ? `${w.lastCommit ? `at ${shortSha(w.lastCommit)} · ` : ''}${ago(w.lastAt)}`
         : 'not measured yet',
@@ -375,7 +376,7 @@ function Tiles({ w, data }: { w: WatchView; data: WatchesView }) {
             detail:
               (w.threshold ?? 0) > 0
                 ? 'your minimum change'
-                : `twice the noise (±${fmt(w.noiseSd ?? 0)})`,
+                : `twice the noise (±${readableNumber(w.noiseSd ?? 0)})`,
           },
         ]
       : []),

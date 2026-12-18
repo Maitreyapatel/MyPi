@@ -1299,7 +1299,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       'Budget',
     ]);
     expect((await texts('main dl.stat-tiles dd:not(.detail)')).slice(0, 3)).toEqual([
-      '1000',
+      '1,000',
       '500',
       '2',
     ]);
@@ -1839,7 +1839,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       'Range',
       'Runs',
     ]);
-    expect(await items()).toEqual([['loop', '1000', '500', '500–1000']]);
+    expect(await items()).toEqual([['loop', '1,000', '500', '500–1,000']]);
     expect(
       await chrome.evaluate<boolean>(says('1 of 2 items gave the same result in every run')),
     ).toBe(true);
@@ -1848,7 +1848,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       `document.querySelectorAll(${JSON.stringify(`${section} tbody tr`)}).length === 2`,
     );
     expect(await items()).toEqual([
-      ['loop', '1000', '500', '500–1000'],
+      ['loop', '1,000', '500', '500–1,000'],
       ['startup', '12', '12', '12–12'],
     ]);
     await press('Hide them', section);

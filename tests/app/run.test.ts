@@ -70,7 +70,7 @@ const snap = (change: Partial<Tiles> = {}): Tiles => ({
 
 test('a run in four figures: its start, the best it kept, its attempts and its budget', () => {
   expect(runTiles(snap({ maxCost: 10 }))).toEqual([
-    { label: 'Started at', value: '1000', detail: 'score · noise ±4 over 5 runs' },
+    { label: 'Started at', value: '1,000', detail: 'score · noise ±4 over 5 runs' },
     { label: 'Best kept', value: '500', detail: '-50.0% · measured 3 times' },
     { label: 'Attempts', value: '14', detail: 'of 20 · 4 kept · 1 running' },
     { label: 'Budget', value: '2 h 10 min', detail: 'of 6 h · $3.40 of $10 · 480k tokens' },
@@ -107,6 +107,29 @@ test('a run in four figures: its start, the best it kept, its attempts and its b
     detail: '+9.3% · measured 2 times',
   });
   expect(runTiles(snap({ experiments: [attempt(1, 'kept')] }))[1]!.detail).toBe('-50.0%');
+});
+
+test("a run's figures read as people read them, and a best never reads as its start (0.32)", () => {
+  // The newcomer's run: "1.1968 / bench seconds · noise ±0.00526308 over 5 runs".
+  const calibration = { runs: [1.19, 1.2, 1.2, 1.19, 1.2], mean: 1.1968, sd: 0.00526308 };
+  const bench = (best: number) =>
+    runTiles(
+      snap({
+        task: task({ baseline: 1.1968, best, metricName: 'bench seconds', calibration } as never),
+        experiments: [attempt(1, 'kept', { metric: best, runs: [best] })],
+      }),
+    ).slice(0, 2);
+  expect(bench(0.291134)).toEqual([
+    {
+      label: 'Started at',
+      value: '1.2',
+      detail: 'bench seconds · noise ±0.00526 over 5 runs',
+    },
+    { label: 'Best kept', value: '0.291', detail: '-75.7% · measured 1 time' },
+  ]);
+  // A best close to its start: both take the digits that tell them apart, and no more.
+  expect(bench(1.1951).map((tile) => tile.value)).toEqual(['1.197', '1.195']);
+  expect(bench(1.1966).map((tile) => tile.value)).toEqual(['1.1968', '1.1966']);
 });
 
 test('a run that investigates counts findings in place of a number', () => {

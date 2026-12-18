@@ -3,8 +3,8 @@ import type { ChartSpec, ExperimentView, ResearchSnapshot, TaskView } from '@myp
 import { href, replacePage } from '../routes.js';
 import { useStore } from '../store.js';
 import { Chart } from '../ui/Chart.js';
-import { ago, fmt, metricTitle } from '../util.js';
-import { attemptResult, runState, WordBadge } from '../words.js';
+import { ago, metricTitle } from '../util.js';
+import { attemptResult, readableNumbers, runState, WordBadge } from '../words.js';
 import { Playbook } from './Playbook.js';
 import { RigorCard } from './Rigor.js';
 import { isLive } from './run.js';
@@ -110,6 +110,18 @@ function Focus({ snap }: { snap: ResearchSnapshot }) {
     </section>
   );
 }
+/**
+ * What an attempt's agent expected, and what MyPi measured: two cells, read side by side (0.32).
+ */
+function Measures({ e }: { e: ExperimentView }) {
+  const [expected, measured] = readableNumbers([e.expected, e.metric]);
+  return (
+    <>
+      <td className="muted">{expected ?? ''}</td>
+      <td>{measured ?? ''}</td>
+    </>
+  );
+}
 /** The five latest attempts: what was tried, what was expected, what MyPi measured. */
 function Latest({ snap }: { snap: ResearchSnapshot }) {
   const { task } = snap;
@@ -146,12 +158,7 @@ function Latest({ snap }: { snap: ResearchSnapshot }) {
                     <a href={attempt(e.n)}>{e.n}</a>
                   </td>
                   <td className="hypothesis">{e.hypothesis ?? ''}</td>
-                  {measures && (
-                    <td className="muted">
-                      {typeof e.expected === 'number' ? fmt(e.expected) : ''}
-                    </td>
-                  )}
-                  {measures && <td>{e.metric === null ? '' : fmt(e.metric)}</td>}
+                  {measures && <Measures e={e} />}
                   <td>
                     <WordBadge word={attemptResult(e, task.direction)} />
                   </td>
