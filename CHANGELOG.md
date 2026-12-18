@@ -62,6 +62,8 @@
   no change since, it shows that report at once; `mypi try --fresh` measures again.
 - `mypi --help` opens with the README's pitch: "Give agents a goal. MyPi checks their work and keeps
   what was learned."
+- **A run's questions offer only what it can do.** An answer cannot open a read-only file or widen
+  the scope, so agents and the lead never offer that, and a question that does is refused.
 
 ## 0.31.0
 

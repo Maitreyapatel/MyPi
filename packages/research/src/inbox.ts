@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { UserError, type Autonomy, type QuestionView } from '@mypi/shared';
+import { globMatcher } from './spec.js';
 
 type Row = Record<string, unknown>;
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -55,6 +56,33 @@ export function questionPolicy(
   return { notify: false, hold: false, deadlineMs: null, immediate: true };
 }
 
+/**
+ * The first option of a question that names a file the spec keeps read-only (0.32), with that
+ * file. An answer cannot open such a file: the tools refuse the edit, whatever the owner chose.
+ * Words that look like paths (`src/a.spec.ts`, `package.json`) are matched against the read-only
+ * globs; null when no option names one.
+ */
+export function readOnlyOption(
+  options: readonly string[],
+  readOnly: readonly string[],
+): { option: string; path: string } | null {
+  if (!readOnly.length) return null;
+  let matches: (path: string) => boolean;
+  try {
+    matches = globMatcher([...readOnly]);
+  } catch {
+    return null;
+  }
+  for (const option of options)
+    for (const word of option.split(/\s+/)) {
+      const path = word.replace(/^[`'"(“‘\[]+|[`'")”’\],;:!?.]+$/g, '').replace(/^\.\//, '');
+      if ((path.includes('/') || /\.\w+$/.test(path)) && matches(path)) return { option, path };
+    }
+  return null;
+}
+/** What an agent is told when its question offers to open a read-only file (0.32). */
+export const readOnlyRefusal = (found: { option: string; path: string }) =>
+  `Not asked: the option "${found.option}" opens ${found.path}, which the spec keeps read-only. An answer cannot change the spec's scope or its read-only files; only the owner can, by editing the spec. Ask again without that option, or go on within the scope.`;
 /** Questions agents (and MyPi itself) ask the owner. First answer wins, from any surface. */
 export class Inbox {
   constructor(readonly db: DatabaseSync) {}

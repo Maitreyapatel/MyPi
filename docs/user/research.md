@@ -306,7 +306,9 @@ keep the stored ones, such as `discarded` and `crashed`.
 
 ## Questions and autonomy
 
-Agents and the lead can ask you questions; each comes with a default.
+Agents and the lead can ask you questions; each comes with a default. A question never offers to
+open a read-only file or to widen the scope: an answer cannot change the spec. To widen it, edit
+the spec and start a new run.
 
 | Mode      | Questions                                                                       |
 | --------- | ------------------------------------------------------------------------------- |

@@ -5,7 +5,7 @@ import { truncate, type IdeaView, type OpinionRound, type QuestionView } from '@
 import type { Board } from './board.js';
 import type { Planner } from './coordinator.js';
 import { ideasFromSpec, type Ideas } from './ideas.js';
-import { Inbox, questionPolicy } from './inbox.js';
+import { Inbox, questionPolicy, readOnlyOption, readOnlyRefusal } from './inbox.js';
 import type { Outcome, RunContext, Work } from './lane.js';
 import { Playbook } from './playbook.js';
 import { failedRounds, OPINION_FIX, OPINION_MAX_FAILS } from './opinion.js';
@@ -275,13 +275,21 @@ export function createPlanner(options: PlannerOptions): Planner {
       name: 'ask_owner',
       label: 'Ask the owner',
       description:
-        'Ask the project owner a short question when their answer would change your next step (a preference, a constraint, or access to something). Give your default answer. Usually you keep working with the default while they decide; their answer reaches you as a note.',
+        "Ask the project owner a short question when their answer would change your next step (a preference or a constraint). Give your default answer. Usually you keep working with the default while they decide; their answer reaches you as a note. Every option must fit the spec: an answer cannot make a read-only file editable or widen the spec's scope, so never offer that.",
+
       parameters: Type.Object({
         question: Type.String({ description: 'One clear question.' }),
         options: Type.Optional(Type.Array(Type.String(), { maxItems: 5 })),
         default: Type.String({ description: 'What you will do if nobody answers.' }),
       }),
       async execute(_id, params, signal) {
+        const reply = (text: string) => ({
+          content: [{ type: 'text' as const, text }],
+          details: undefined,
+        });
+        // An option the run cannot carry out is not offered to the owner (0.32).
+        const closed = readOnlyOption(params.options ?? [], run.spec.scope.readOnly);
+        if (closed) return reply(readOnlyRefusal(closed));
         const mode = store.get(run.id)!.autonomy;
         const question = ask(run, {
           agent,
@@ -290,10 +298,6 @@ export function createPlanner(options: PlannerOptions): Planner {
           text: params.question,
           options: params.options ?? [],
           defaultAnswer: params.default,
-        });
-        const reply = (text: string) => ({
-          content: [{ type: 'text' as const, text }],
-          details: undefined,
         });
         if (mode === 'full')
           return reply(
