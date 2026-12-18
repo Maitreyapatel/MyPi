@@ -11,7 +11,7 @@ import { refreshTasks } from '../store.js';
 import { withCode } from '../today/GetStarted.js';
 import { CopyLine } from '../ui/Copy.js';
 import { WatchThis } from '../watch/Watch.js';
-import { agentsSaid, agentsSaidLine, mostlyWithdrawn } from '../words.js';
+import { agentsSaid, agentsSaidLine, confirmedLine, mostlyWithdrawn } from '../words.js';
 import { endingOf, whatWorked } from './ending.js';
 
 /** Whether the run's spec is still in its repository, of the run's kind. A run has its spec's name. */
@@ -142,7 +142,7 @@ export function WhatNext({
       </section>
     );
   if (!ending) return null;
-  const honest = task.confirmation?.line ?? whatWorked(report);
+  const honest = (task.confirmation && confirmedLine(task.confirmation)) ?? whatWorked(report);
   const said = ending === 'none' && task.kept === 0 ? agentsSaid(experiments) : null;
   // The agents said the number cannot move here (0.32): more of the same would not help.
   const stuck = ending === 'none' && task.kept === 0 && mostlyWithdrawn(experiments);

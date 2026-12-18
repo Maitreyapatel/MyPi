@@ -334,6 +334,37 @@ export function startToBest(
   const [from, to] = readableNumbers([start, best]);
   return `${from ?? '—'} → ${to ?? '—'}`;
 }
+const COMPACT = new Intl.NumberFormat('en', { notation: 'compact', maximumSignificantDigits: 3 });
+/**
+ * A chart's value axis as people read it (0.32): "18M", not "18000000", where values are large, as
+ * the axis is narrow; else as readableNumbers says them. Ticks are read together, so two never read
+ * the same.
+ */
+export function axisNumbers(values: readonly number[]): string[] {
+  if (values.some((v) => Math.abs(v) >= 100_000)) {
+    const short = values.map((v) => COMPACT.format(v));
+    if (new Set(short).size === short.length) return short;
+  }
+  return readableNumbers(values).map((text) => text ?? '');
+}
+/**
+ * A confirmation's line as people read it (0.32). The stored line keeps 4 digits for the lead and
+ * the journal; its start and best are said again from the measured pairs, as startToBest says them.
+ * Beside a badge (`badge`), the line drops the verdict the badge already says.
+ */
+export function confirmedLine(
+  conf: { line: string; pairs: readonly (readonly [number, number])[] },
+  badge = false,
+): string {
+  const line = badge
+    ? conf.line
+        .replace(/: (confirmed|not confirmed|worse|flaky)\.?$/, '')
+        .replace(': incomplete, ', ': ')
+    : conf.line;
+  if (!conf.pairs.length) return line;
+  const mean = (i: 0 | 1) => conf.pairs.reduce((sum, p) => sum + p[i], 0) / conf.pairs.length;
+  return line.replace(/^\S+ → [^\s:]+/, startToBest(mean(0), mean(1)));
+}
 /** A number at this many significant digits, but never fewer than its whole part has. */
 function readableAt(value: number, digits: number): string {
   if (!Number.isFinite(value)) return String(value);

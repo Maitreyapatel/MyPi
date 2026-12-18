@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChartSeries, ChartSpec } from '@mypi/shared';
 import { fmt, roundStep } from '../util.js';
-import { readableNumber, readableNumbers } from '../words.js';
+import { axisNumbers, readableNumber, readableNumbers } from '../words.js';
 
 const H = 260;
 const PAD = { l: 64, r: 16, t: 12, b: 36 };
@@ -82,7 +82,9 @@ export function Chart({ spec, height: tall = H }: { spec: ChartSpec; height?: nu
   const slot = bars ? plotW / Math.max(1, n) : 0;
   const barW = groups.length ? Math.max(3, (slot * 0.8) / groups.length - 2) : 0;
   const label = (v: number) => (spec.labels ? (spec.labels[Math.round(v)] ?? '') : fmt(v));
-  // Values in a tip and in the table read as people read them (0.32); the axis keeps its labels.
+  const yTicks = ticks(geo.lo, geo.hi, geo.step);
+  const yText = axisNumbers(yTicks);
+  // Values in a tip, in the table and on the value axis read as people read them (0.32).
   const tip = (s: ChartSeries, i: number) => [
     `${s.name}: ${readableNumber(s.points[i]![1])}`,
     `${spec.x} ${label(s.points[i]![0])}`,
@@ -154,11 +156,11 @@ export function Chart({ spec, height: tall = H }: { spec: ChartSpec; height?: nu
             onMouseMove={onMove}
             onMouseLeave={() => setHover(null)}
           >
-            {ticks(geo.lo, geo.hi, geo.step).map((v) => (
+            {yTicks.map((v, i) => (
               <g key={v}>
                 <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} className="grid" />
                 <text x={PAD.l - 6} y={y(v) + 4} className="tick" textAnchor="end">
-                  {fmt(v)}
+                  {yText[i]}
                 </text>
               </g>
             ))}

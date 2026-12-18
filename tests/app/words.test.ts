@@ -24,6 +24,8 @@ import {
   agentsSaid,
   agentsSaidLine,
   attemptResult,
+  axisNumbers,
+  confirmedLine,
   mostlyWithdrawn,
   movedWords,
   noteWords,
@@ -600,6 +602,37 @@ test('numbers read side by side never read the same when they differ (0.32)', ()
   // Each alone reads as readableNumber says it.
   for (const value of [0.207271, 8.5082, 1436.08, -500, 0, 0.0000123456])
     expect(readableNumbers([value])).toEqual([readableNumber(value)]);
+});
+
+test("How sure's line and a chart's value axis read as people read numbers (0.32)", () => {
+  // The stored line keeps 4 digits and no separators; the page says the pairs' means.
+  const pairs: [number, number][] = [
+    [14_040_100, 17_098_900],
+    [14_039_900, 17_101_100],
+  ];
+  const line = '1.404e+7 → 1.71e+7 (+21.8% ± 2.5%, 95% CI, 2 pairs): confirmed';
+  expect(confirmedLine({ line, pairs }, true)).toBe(
+    '14,040,000 → 17,100,000 (+21.8% ± 2.5%, 95% CI, 2 pairs)',
+  );
+  expect(confirmedLine({ line: '14040000 → 17100000: not confirmed (within noise)', pairs })).toBe(
+    '14,040,000 → 17,100,000: not confirmed (within noise)',
+  );
+  // An incomplete check says why, after its numbers; with no pairs, the line as stored.
+  expect(
+    confirmedLine(
+      { line: '1.213 → 0.2913: incomplete, the tests failed', pairs: [[1.2126, 0.2913]] },
+      true,
+    ),
+  ).toBe('1.21 → 0.291: the tests failed');
+  expect(confirmedLine({ line: '1.213 → 0.2913: confirmed', pairs: [] }, true)).toBe(
+    '1.213 → 0.2913',
+  );
+  // Large values say millions, as the axis is narrow; small ones as readableNumbers says them.
+  expect(axisNumbers([14_000_000, 15_000_000, 17_500_000])).toEqual(['14M', '15M', '17.5M']);
+  expect(axisNumbers([62_000, 63_000])).toEqual(['62,000', '63,000']);
+  expect(axisNumbers([0.29, 0.3, 1.2])).toEqual(['0.29', '0.3', '1.2']);
+  // Close ticks that would read the same keep their digits.
+  expect(axisNumbers([14_000_000, 14_000_500])).toEqual(['14,000,000', '14,000,500']);
 });
 
 test('a start beside its best, and good beside last, never read the same in the terminal (0.32)', () => {

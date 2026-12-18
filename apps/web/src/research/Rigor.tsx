@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { OpinionVerdict, ReviewItem, TaskView } from '@mypi/shared';
 import { ago } from '../util.js';
-import { readableNumbers } from '../words.js';
+import { confirmedLine, readableNumbers } from '../words.js';
 import { checkerLabel } from './checker.js';
 import { act } from './Workspace.js';
 
@@ -84,9 +84,7 @@ export function RigorCard({ task }: { task: TaskView }) {
           <span className={`badge verdict ${conf.verdict.replace(' ', '-')}`}>
             {VERDICT[conf.verdict]}
           </span>{' '}
-          {conf.line
-            .replace(/: (confirmed|not confirmed|worse|flaky)\.?$/, '')
-            .replace(': incomplete, ', ': ')}
+          {confirmedLine(conf, true)}
         </p>
       )}
       {opinion && <Opinion task={task} />}

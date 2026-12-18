@@ -2942,9 +2942,16 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
         'bench seconds · noise ±0.00526 over 5 runs',
         '-75.7% · measured 3 times',
       ]);
-      // How sure: the confirmed line as stored (4 digits), then the noise and the bar to clear.
+      // How sure: the check's start and best as people read them (the stored line keeps 4
+      // digits), then the noise and the bar to clear.
       const sure = await texts('main .overview .rigor p');
-      expect(sure[0]).toMatch(/^Confirmed 1\.213 → 0\.2913 \(-76\.0% ± /);
+      expect(sure[0]).toMatch(/^Confirmed 1\.21 → 0\.291 \(-76\.0% ± /);
+      // The chart's value axis (its ticks sit left of the plot), read as people read numbers.
+      const axis = await chrome.evaluate<string[]>(
+        `[...document.querySelectorAll('main figure.viz svg text.tick[x="58"]')].map((t) => t.textContent)`,
+      );
+      expect(axis.length).toBeGreaterThan(2);
+      for (const tick of axis) expect(tick).toMatch(/^\d(\.\d+)?$/);
       expect(sure).toContain(
         'Noise: ±0.00526 between identical runs (5 baseline runs, mean 1.2). Each change gets 3 runs first, and more when it looks promising. A gain counts when it beats the noise. The run finds a gain of about 0.0114 4 times in 5.',
       );
