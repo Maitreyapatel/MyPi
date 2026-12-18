@@ -92,6 +92,24 @@ export interface ReviewItem {
   text: string;
   source: 'lint' | 'critic' | 'preflight';
 }
+/**
+ * What a Build run's second opinion said of one change (0.31): it agrees (`pass`), it disagrees
+ * (`fail`), its call failed (`error`, never agreement), or you kept the change over its objection.
+ */
+export type OpinionVerdict = 'pass' | 'fail' | 'error' | 'kept';
+/** One reading of a Build run's change by its checker (0.31), as `tasks.opinion` keeps it. */
+export interface OpinionRound {
+  at: number;
+  /** The attempt whose kept change made acceptance pass; null for the reading at the end. */
+  experiment: number | null;
+  /** The best commit it read, from the run's base. */
+  commit: string | null;
+  verdict: OpinionVerdict;
+  /** Why it disagrees, or what went wrong; empty when it agrees. */
+  reasons: string[];
+  /** The model that answered (`claude-code/default`, `openai/gpt-6.1-sol`), when one did. */
+  model: string | null;
+}
 export interface TaskView {
   id: string;
   name: string;
@@ -136,6 +154,13 @@ export interface TaskView {
   private?: boolean;
   /** The model chosen for this run (`claude-code/opus`); null: the research-model setting (0.23). */
   model?: string | null;
+  /**
+   * Its second opinion (0.31): `claude-code/default`, `codex/default`, `pi` (Pi's model) or a
+   * model, fixed when the run was created. Null or absent: none.
+   */
+  checker?: string | null;
+  /** What the second opinion said of a Build run's changes, oldest first (0.31). */
+  opinion?: OpinionRound[];
   /** Its project by the name its page has (0.29). Only `research/list` fills it. */
   projectName?: string;
   /**
