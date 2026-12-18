@@ -175,3 +175,50 @@ export function attemptResult(attempt: AttemptLike, direction?: string | null): 
           : 0;
   return known(gain < 0 ? 'worse' : 'no real gain');
 }
+
+/** A withdrawn attempt's note: "withdrawn: …", or "withdrawn (counted: …): …" past the cap. */
+const WITHDRAWN = /^withdrawn(?: \([^)]*\))?: (\S[\s\S]*)$/;
+/** A reason's first sentence, without its full stop, cut at a word when it is long. */
+function firstSentence(text: string, max = 100): string {
+  const first =
+    text
+      .replace(/\s+/g, ' ')
+      .trim()
+      .split(/(?<=[.!?])\s/)[0] ?? '';
+  const said = first.replace(/[.!?\s]+$/, '');
+  if (said.length <= max) return said;
+  const cut = said.slice(0, max - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max / 2)).replace(/[\s,;:]+$/, '')}…`;
+}
+const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+/** How alike two reasons are: the words they share, over all their words. */
+function alike(a: Set<string>, b: Set<string>): number {
+  let shared = 0;
+  for (const word of a) if (b.has(word)) shared++;
+  const all = a.size + b.size - shared;
+  return all ? shared / all : 1;
+}
+/**
+ * What the agents said when they withdrew their attempts (0.32), short: the reason most like the
+ * others, which for reasons said the same way is the most common one; the first on a tie. Null
+ * when no attempt was withdrawn with a reason.
+ */
+export function agentsSaid(attempts: readonly Pick<AttemptLike, 'note'>[]): string | null {
+  const reasons = attempts
+    .map((a) => WITHDRAWN.exec(a.note?.trim() ?? '')?.[1])
+    .filter((reason): reason is string => !!reason)
+    .map((reason) => firstSentence(reason))
+    .filter(Boolean);
+  if (!reasons.length) return null;
+  const words = reasons.map(wordsOf);
+  let best = 0;
+  let most = -1;
+  words.forEach((mine, i) => {
+    const score = words.reduce((sum, theirs) => sum + alike(mine, theirs), 0);
+    if (score > most) [best, most] = [i, score];
+  });
+  return reasons[best]!;
+}
+/** "Agents said: the metric cannot respond to faster code." */
+export const agentsSaidLine = (reason: string) =>
+  `Agents said: ${reason}${/[.!?…]$/.test(reason) ? '' : '.'}`;

@@ -3,6 +3,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createSample, repoRoot, type FoundGoal, type GoalReport } from '@mypi/research';
 import {
+  agentsSaid,
+  agentsSaidLine,
   attemptResult,
   freeGoalName,
   goalLine,
@@ -168,12 +170,16 @@ const gain = (t: TaskView) => {
 /**
  * What `mypi try` says once the run has ended: its headline, why it stopped, and where to read what
  * was tried. A run that failed (0.32) ends with its error and what to do, and `mypi try` exits 1.
+ * A run that kept nothing (0.32) also says why its agents withdrew their attempts, when they did.
  */
-export function endLines(t: TaskView): string[] {
+export function endLines(t: TaskView, experiments: readonly ExperimentView[] = []): string[] {
   const state = runState(t);
   if (t.state === 'failed') return [t.error ?? `"${t.name}" failed.`];
+  const headline = t.focus?.headline ?? `${state.label}: ${t.name}`;
+  const said = t.kept === 0 ? agentsSaid(experiments) : null;
   return [
-    t.focus?.headline ?? `${state.label}: ${t.name}`,
+    headline,
+    ...(said && !headline.includes(said) ? [agentsSaidLine(said)] : []),
     ...(state.reason ? [`  ${truncate(state.reason.replace(/\s+/g, ' '), 200)}`] : []),
     `What was tried: \`${COMMAND} research report ${t.name}\`.`,
   ];
@@ -214,7 +220,7 @@ async function follow(context: Parameters<typeof call>[0], task: TaskView) {
       return;
     }
     if (['done', 'failed', 'stopped'].includes(t.state)) {
-      out(endLines(t).join('\n'));
+      out(endLines(t, experiments).join('\n'));
       if (t.state === 'failed') process.exitCode = 1;
       return;
     }

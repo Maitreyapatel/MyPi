@@ -2,7 +2,7 @@
 // every such run, and for a run that failed. And "Watch this" (0.31), which "What next" shows for a
 // run that kept a change.
 import { useEffect, useState, type ReactNode } from 'react';
-import type { TaskView } from '@mypi/shared';
+import type { ExperimentView, TaskView } from '@mypi/shared';
 import { api, type ApiError } from '../api.js';
 import { host } from '../host.js';
 import { href } from '../routes.js';
@@ -10,6 +10,7 @@ import { refreshTasks } from '../store.js';
 import { withCode } from '../today/GetStarted.js';
 import { CopyLine } from '../ui/Copy.js';
 import { WatchThis } from '../watch/Watch.js';
+import { agentsSaid, agentsSaidLine } from '../words.js';
 import { endingOf, whatWorked } from './ending.js';
 
 /** Whether the run's spec is still in its repository, of the run's kind. A run has its spec's name. */
@@ -97,8 +98,17 @@ function RunLonger({ task, again = false }: { task: TaskView; again?: boolean })
     </>
   );
 }
-/** What to do now that the run has ended: keep its change, or try another goal. */
-export function WhatNext({ task }: { task: TaskView }) {
+/**
+ * What to do now that the run has ended: keep its change, or try another goal. With nothing kept
+ * (0.32), it says why the agents withdrew their attempts, from `experiments`, when they did.
+ */
+export function WhatNext({
+  task,
+  experiments = [],
+}: {
+  task: TaskView;
+  experiments?: readonly ExperimentView[];
+}) {
   const ending = endingOf(task);
   const [report, setReport] = useState<string | null>(null);
   // The line the run itself wrote: its check again, or the report's "What worked".
@@ -128,6 +138,10 @@ export function WhatNext({ task }: { task: TaskView }) {
     );
   if (!ending) return null;
   const honest = task.confirmation?.line ?? whatWorked(report);
+  const said = ending === 'none' && task.kept === 0 ? agentsSaid(experiments) : null;
+  const ended = [honest, said && !honest?.includes(said) ? agentsSaidLine(said) : null]
+    .filter(Boolean)
+    .join(' ');
   // A browser that may only look cannot measure goals, so it is not offered another.
   const start = host().can('research/goals') ? href({ page: 'start', repo: task.repo }) : null;
   const another = start && (
@@ -150,7 +164,7 @@ export function WhatNext({ task }: { task: TaskView }) {
       {/* One row of equal buttons (0.32): Watch this and another goal, or another goal and Run
           longer. */}
       {ending === 'gain' && <RunWatch task={task} beside={another} />}
-      {ending === 'none' && honest && <p>{honest}</p>}
+      {ending === 'none' && ended && <p>{ended}</p>}
       {ending !== 'gain' && (another || (ending === 'none' && longer)) && (
         <div className="next-pair">
           {another}

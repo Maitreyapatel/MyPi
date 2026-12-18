@@ -13,6 +13,8 @@ import type {
 import { experimentRow, taskLine, watchLine } from '../../apps/mypi/src/commands/research.js';
 import { messageFor } from '../../apps/mypi/src/daemon/notify.js';
 import {
+  agentsSaid,
+  agentsSaidLine,
   attemptResult,
   RESULT_WORDS,
   runState,
@@ -165,6 +167,55 @@ test('a stored decision decides: a negative gain is worse, whatever the delta sa
   expect(
     said(attemptResult({ status: 'kept', delta: 12, decision: { gain: -12 } }, 'minimize')),
   ).toBe('kept (good)');
+});
+
+// 0.32: escape-html's and mime-types' first runs kept nothing; their agents withdrew, saying why.
+test('what the agents said when they withdrew: the reason most like the others, short', () => {
+  const withdrawn = (reason: string, counted = false) => ({
+    status: counted ? 'discarded' : 'withdrawn',
+    note: `withdrawn${counted ? ' (counted: too many withdrawals)' : ''}: ${reason}`,
+  });
+  const escape = [
+    { status: 'discarded', note: null },
+    withdrawn(
+      'The metric cannot respond to faster code. I temporarily replaced escapeHtml with a no-op and the time stayed at 32.6 s.',
+    ),
+    withdrawn('The metric cannot be moved by making escapeHtml faster, so I made no change.'),
+    withdrawn('The metric cannot be moved by legitimate speedups of the code in scope.', true),
+  ];
+  // The one most like the others, its first sentence only, without its full stop.
+  expect(agentsSaid(escape)).toBe(
+    'The metric cannot be moved by legitimate speedups of the code in scope',
+  );
+  const mime = [
+    withdrawn('Measured the ceiling for this idea and it is below the success threshold.'),
+    withdrawn('No in-scope change can reach the ~0.03s noise threshold. Measured here: 0.41 s.'),
+    withdrawn('No change within scope can reach the noise threshold.', true),
+    withdrawn('No new in-scope change can beat the noise threshold.', true),
+  ];
+  expect(agentsSaid(mime)).toBe('No in-scope change can reach the ~0.03s noise threshold');
+  // Said the same way, the most common wins; on a tie, the first.
+  expect(
+    agentsSaid([
+      withdrawn('Covered by #2.'),
+      withdrawn('Tests are read-only.'),
+      withdrawn('Covered by #2.'),
+    ]),
+  ).toBe('Covered by #2');
+  expect(agentsSaid([withdrawn('Covered.'), withdrawn('Out of scope.')])).toBe('Covered');
+  // A long reason is cut at a word.
+  const long = agentsSaid([
+    withdrawn(`Nothing helps ${'because the benchmark is fixed '.repeat(6)}`),
+  ]);
+  expect(long!.length).toBeLessThanOrEqual(100);
+  expect(long).toBe(
+    'Nothing helps because the benchmark is fixed because the benchmark is fixed because the benchmark…',
+  );
+  // No withdrawal, or none with a reason: nothing to say.
+  expect(agentsSaid([])).toBeNull();
+  expect(agentsSaid([{ status: 'discarded', note: 'no changes' }, withdrawn(' ')])).toBeNull();
+  expect(agentsSaidLine('Covered by #2')).toBe('Agents said: Covered by #2.');
+  expect(agentsSaidLine('Nothing helps because…')).toBe('Agents said: Nothing helps because…');
 });
 
 test('a watch reads watching, got worse, could not measure or paused: words of its own', () => {

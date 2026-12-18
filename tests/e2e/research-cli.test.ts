@@ -12,7 +12,14 @@ import {
 } from '../helpers/fake-openai.js';
 import { execFile } from 'node:child_process';
 import { MYPI, mypi, testEnv, type Env, piDir } from '../helpers/cli.js';
-import { contextDirs, ipc, mypiPaths, pickContext, type TriedFinding } from '@mypi/shared';
+import {
+  contextDirs,
+  ipc,
+  mypiPaths,
+  pickContext,
+  type ExperimentView,
+  type TriedFinding,
+} from '@mypi/shared';
 
 const SPEC = `# Goal
 Lower the iteration count.
@@ -476,4 +483,22 @@ test('0.32: mypi try --model names the model, and so the agent; its ending says 
   ]);
   const error = 'Codex could not run: The model is gone. Run `codex login`, then run it again.';
   expect(endLines({ ...task, state: 'failed', error })).toEqual([error]);
+  // Nothing kept, and the agents withdrew (0.32): what they said, under the headline.
+  const attempts = [
+    { n: 1, status: 'discarded', note: null },
+    { n: 2, status: 'withdrawn', note: 'withdrawn: The metric cannot respond to faster code.' },
+  ] as unknown as ExperimentView[];
+  const done = {
+    ...task,
+    kept: 0,
+    focus: { headline: 'Done: bench seconds 32.55 → 32.55 (0.0%)' },
+  } as unknown as Parameters<typeof endLines>[0];
+  expect(endLines(done, attempts)).toEqual([
+    'Done: bench seconds 32.55 → 32.55 (0.0%)',
+    'Agents said: The metric cannot respond to faster code.',
+    'What was tried: `mypi research report bench-time`.',
+  ]);
+  // Not when it kept a change, nor when nothing was withdrawn.
+  expect(endLines({ ...done, kept: 1 }, attempts)).toHaveLength(2);
+  expect(endLines(done, attempts.slice(0, 1))).toHaveLength(2);
 });

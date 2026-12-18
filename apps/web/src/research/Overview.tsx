@@ -238,7 +238,7 @@ export function OverviewTab({
   return (
     <div className="overview">
       {first && <FirstNote task={task} />}
-      <WhatNext task={task} />
+      <WhatNext task={task} experiments={snap.experiments} />
       {task.kind !== 'explore' && <RunChart task={task} experiments={snap.experiments} />}
       <RigorCard task={task} />
       <Focus snap={snap} />

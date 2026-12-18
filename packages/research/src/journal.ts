@@ -1,7 +1,14 @@
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { truncate, type ExperimentView, type FindingView, type ItemRow } from '@mypi/shared';
+import {
+  agentsSaid,
+  agentsSaidLine,
+  truncate,
+  type ExperimentView,
+  type FindingView,
+  type ItemRow,
+} from '@mypi/shared';
 import { constantItems } from './per-item.js';
 import { maxRunsOf } from './policy.js';
 import { exploreReport } from './explore.js';
@@ -135,20 +142,23 @@ export function reportMarkdown(
   const fence = '```';
   // No attempt measured (0.32): the result says why, not "X → X (0.0%)".
   const why = unmeasured(task, all);
+  // Nothing kept (0.32): what the agents said when they withdrew, after the result.
+  const said = kept.length ? null : agentsSaid(all);
+  const saying = said && !why?.includes(said) ? ` ${agentsSaidLine(said)}` : '';
   const lines = [
     `# Research report: ${task.name}`,
     '',
     `**Goal:** ${task.spec?.goal ?? ''}`,
     '',
     ...(why
-      ? [`**Result:** ${nothingMeasured(why)} ${experiments.length} attempts (${counts}).`]
+      ? [`**Result:** ${nothingMeasured(why)} ${experiments.length} attempts (${counts}).${saying}`]
       : confirmedResult(task)
         ? [
             `**Result:** ${confirmedResult(task)}`,
             `Best during the run: ${task.metricName} ${fmt(task.baseline)} → ${fmt(task.best)}${change} after ${experiments.length} experiments (${counts || 'none'}). A best picked from noisy runs tends to overstate the gain; the paired runs above are the measure.`,
           ]
         : [
-            `**Result:** ${task.metricName} ${fmt(task.baseline)} → ${fmt(task.best)}${change} after ${experiments.length} experiments (${counts || 'none'}).`,
+            `**Result:** ${task.metricName} ${fmt(task.baseline)} → ${fmt(task.best)}${change} after ${experiments.length} experiments (${counts || 'none'}).${saying}`,
           ]),
     `${task.state === 'stopped' ? 'Stopped' : 'Ended'} because: ${endReason(task.stopReason ?? task.state, why).replace(/\.+$/, '')}. Branch: \`${task.branch ?? '—'}\`. Tokens: ${task.tokensIn + task.tokensOut}${task.cost ? `, est. API cost $${task.cost.toFixed(2)}` : ''}.${cancelled ? ` ${cancelled} attempts were cancelled (provider limits or stops) and are not counted.` : ''}${withdrawn.length ? ` ${withdrawn.length} were withdrawn by their agents and are not counted.` : ''}`,
     '',

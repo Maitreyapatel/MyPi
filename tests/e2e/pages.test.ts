@@ -285,6 +285,8 @@ const NOTHING_KEPT = `# speed
 
 - #1 discarded: Set iterations to 900 (900)
 `;
+/** What the agents said when they withdrew their attempts in escape-html's first run (0.32). */
+const WITHDRAWN_REASON = 'The metric cannot respond to faster code';
 /** Codex's own error when its config names a model the account cannot use (0.32). */
 const CODEX_MODEL_ERROR =
   '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The \'gpt-6.1-sol\' model is not supported when using Codex with a ChatGPT account.","code":"model_not_found"}}';
@@ -844,6 +846,15 @@ function shows(name: string): string | undefined {
         `!${has('main .what-next .watch-this')}`,
         `document.querySelector("main .what-next a[href^='#/start?repo=']")?.innerText === 'Try another goal'`,
         `[...document.querySelectorAll('main .what-next button')].some((b) => b.innerText === 'Run longer')`,
+        pair(['Try another goal', 'Run longer']),
+      ),
+    ),
+    // Nothing kept, and the agents withdrew attempts (0.32): the report's line, then what they
+    // said; another goal still first.
+    'run-nothing-kept-withdrawn': run(
+      both(
+        `document.querySelector('main .what-next p')?.innerText === ${JSON.stringify(`Nothing beat the baseline. Agents said: ${WITHDRAWN_REASON}.`)}`,
+        `document.querySelector("main .what-next a[href^='#/start?repo=']")?.innerText === 'Try another goal'`,
         pair(['Try another goal', 'Run longer']),
       ),
     ),
@@ -2379,6 +2390,22 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
         e.status === 'kept' ? { ...e, status: 'discarded' } : e,
       ),
     };
+    // The same, with two attempts its agents withdrew, saying why (0.32).
+    const withdrawn: ResearchSnapshot = {
+      ...none,
+      experiments: [
+        ...none.experiments,
+        ...[3, 4].map((n) => ({
+          ...none.experiments[0]!,
+          n,
+          status: 'withdrawn' as const,
+          metric: null,
+          delta: null,
+          decision: null,
+          note: `withdrawn: ${WITHDRAWN_REASON}. I replaced the code with a no-op and the time stayed the same.`,
+        })),
+      ],
+    };
     // A run that failed at once: Codex could not run, and both attempts broke (0.32).
     const failed: ResearchSnapshot = {
       ...none,
@@ -2430,6 +2457,13 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
         entry: at('run-nothing-kept', runAt()),
         answers: {
           'research/snapshot': none,
+          'research/report': { text: NOTHING_KEPT, path: null, dir: null },
+        },
+      },
+      {
+        entry: at('run-nothing-kept-withdrawn', runAt()),
+        answers: {
+          'research/snapshot': withdrawn,
           'research/report': { text: NOTHING_KEPT, path: null, dir: null },
         },
       },

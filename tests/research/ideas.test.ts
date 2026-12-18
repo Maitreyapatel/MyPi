@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import {
   experimentPrompt,
@@ -119,6 +121,44 @@ test('the lead reopens a closed idea only with a new brief; prompts list earlier
     await dir.cleanup();
   }
 });
+
+// 0.32: a run that kept nothing says, after its result, why its agents withdrew.
+test('a run that kept nothing: its report says what the agents said when they withdrew', async () => {
+  const { dir, db, store, task, deps, planner } = await setup(
+    'experiments: 2   agents: 1',
+    'auto',
+    '- halve x',
+  );
+  try {
+    const withdraw = (reason: string) => ({
+      calls: [{ tool: 'withdraw_experiment', args: { reason } }],
+    });
+    const agent = fakeAgent(
+      {
+        1: withdraw('The metric cannot respond to faster code. It stayed at 200.'),
+        2: withdraw('The metric cannot respond to any change in scope.'),
+        3: withdraw('Out of ideas.'),
+        4: { files: { 'a.json': '{"x": 150}\n' }, submit: 'raise x' },
+      },
+      new Map(),
+    );
+    const final = await runCoordinator(task.id, { ...deps, agent, plan: planner() });
+    expect(final).toMatchObject({ state: 'done', kept: 0 });
+    const report = readFileSync(join(deps.artifacts, task.id, 'report.md'), 'utf8');
+    expect(report).toMatch(
+      /^\*\*Result:\*\* score 200 → 200 \(0\.0%\) after 2 experiments \(2 discarded\)\. Agents said: The metric cannot respond to faster code\.$/m,
+    );
+    expect(store.experiments(task.id).map((e) => e.status)).toEqual([
+      'withdrawn',
+      'withdrawn',
+      'discarded',
+      'discarded',
+    ]);
+    db.close();
+  } finally {
+    await dir.cleanup();
+  }
+}, 60_000);
 
 test('withdrawn experiments do not count, pause their idea, and are capped', async () => {
   // Budget 2: the cap is 2 withdrawals; the third counts as discarded.
