@@ -133,8 +133,7 @@ describe('detecting goals from the repository’s own files', () => {
       const spec = specs(found)[names(found).indexOf('coverage')];
       return spec?.metric.command;
     };
-    const wrapped = (command: string) =>
-      `node .mypi/research/coverage/coverage.mjs -- ${command}`;
+    const wrapped = (command: string) => `node .mypi/research/coverage/coverage.mjs -- ${command}`;
     expect(await coverage({ test: 'mocha test/' }, 'nyc')).toBe(
       wrapped('node_modules/.bin/nyc --reporter=text npm test'),
     );
