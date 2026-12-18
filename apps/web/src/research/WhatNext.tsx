@@ -156,7 +156,11 @@ export function WhatNext({
   const own = stuck && host().can('research/launch') && (
     <a
       className="button"
-      href={href({ page: 'new', kind: task.kind === 'build' ? 'build' : 'optimize' })}
+      href={href({
+        page: 'new',
+        kind: task.kind === 'build' ? 'build' : 'optimize',
+        repo: task.repo,
+      })}
     >
       Write your own goal
     </a>

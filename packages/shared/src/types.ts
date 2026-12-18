@@ -282,9 +282,10 @@ export interface KnowledgeFilter {
  */
 export type PageTarget =
   | { page: 'home' | 'knowledge' | 'handbook' | 'team' | 'settings' | 'kit' }
-  // 0.28: only the notes flagged for a look; a new run of one kind (Today's start box).
+  // 0.28: only the notes flagged for a look; a new run of one kind (Today's start box), from 0.32
+  // in a repository already chosen (a finished run's "Write your own goal").
   | { page: 'all'; review?: boolean }
-  | { page: 'new'; kind?: ResearchKind }
+  | { page: 'new'; kind?: ResearchKind; repo?: string }
   // 0.29: every project in a list; one project's page (its Overview, or a tab; `topic` is one
   // topic of its Knowledge, and the filters are those of its Work, or from 0.30 its Knowledge);
   // one list of runs and sessions.

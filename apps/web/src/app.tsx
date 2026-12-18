@@ -77,7 +77,14 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
     case 'work':
       return <WorkPage route={route} />;
     case 'new':
-      return <NewResearch key={`new:${route.kind ?? ''}`} chat={null} kind={route.kind ?? null} />;
+      return (
+        <NewResearch
+          key={`new:${route.kind ?? ''}:${route.repo ?? ''}`}
+          chat={null}
+          kind={route.kind ?? null}
+          repo={route.repo ?? null}
+        />
+      );
     case 'setup':
       return <NewResearch key="setup" chat={route.chat} kind={null} />;
     case 'start':

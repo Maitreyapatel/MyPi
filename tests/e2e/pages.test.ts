@@ -873,7 +873,7 @@ function shows(name: string): string | undefined {
       both(
         `document.querySelector('main .what-next p')?.innerText === ${JSON.stringify(`Nothing beat the baseline. Agents said: ${WITHDRAWN_REASON}.`)}`,
         `![...document.querySelectorAll('main .what-next button')].some((b) => b.innerText === 'Run longer')`,
-        `document.querySelector("main .what-next a[href='#/research/new?kind=optimize']")?.innerText === 'Write your own goal'`,
+        `document.querySelector("main .what-next a[href^='#/research/new?kind=optimize&repo=']")?.innerText === 'Write your own goal'`,
         pair(['Try another goal', 'Write your own goal']),
       ),
     ),

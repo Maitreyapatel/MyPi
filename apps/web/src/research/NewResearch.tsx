@@ -221,8 +221,17 @@ function CheckResult({ check }: { check: SetupCheck }) {
 /**
  * The form for a new run: its kind, its repository, its spec, how it runs, then the setup check
  * and Start. `kind` (from Today) is the kind to begin with; `chat` is a setup chat's own page.
+ * `repo` (0.32) is the repository to begin in: a finished run's "Write your own goal" names its own.
  */
-export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind: Kind | null }) {
+export function NewResearch({
+  chat,
+  kind: chosen,
+  repo: named = null,
+}: {
+  chat: string | null;
+  kind: Kind | null;
+  repo?: string | null;
+}) {
   const [repos, setRepos] = useState<Repo[]>([]);
   const [kind, setKind] = useState<Kind>(chosen ?? 'optimize');
   // Whether the person chose the kind (on Today, or here), or it is only the first of the three.
@@ -296,6 +305,8 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
         (d) => d.chat.ref && void useRepo(d.chat.ref),
         (e: Error) => setRefused(e.message),
       );
+    // The repository the address names (0.32).
+    else if (named) void useRepo(named);
     // Back at a check that was left to run: the spec it checks, as it was.
     else if (!chosen && latest) void useRepo(latest.repo, latest);
   }, []);

@@ -37,6 +37,8 @@ test('every page has one address that leads back to it', () => {
     { page: 'new' },
     { page: 'new', kind: 'build' },
     { page: 'new', kind: 'explore' },
+    { page: 'new', kind: 'optimize', repo: '/home/ann/code/api' },
+    { page: 'new', repo: '/tmp/a b+c/d?e#f&kind=build' },
     { page: 'setup', chat: 'c_1' },
     { page: 'run', run: 't1' },
     { page: 'run', run: 't1', tab: 'attempts' },
@@ -262,6 +264,10 @@ test('deep addresses parse; unknown ones go home', () => {
   expect(parse('#/research/new?kind=build&x=1')).toEqual({ page: 'new', kind: 'build' });
   expect(parse('#/research/new?kind=watch')).toEqual({ page: 'new' });
   expect(parse('#/research/new')).toEqual({ page: 'new' });
+  // 0.32: a finished run's "Write your own goal" opens the form in the run's repository.
+  expect(href({ page: 'new', kind: 'optimize', repo: '/home/ann/my api' })).toBe(
+    '#/research/new?kind=optimize&repo=%2Fhome%2Fann%2Fmy%20api',
+  );
   expect(parse('#/research/new/c_1')).toEqual({ page: 'setup', chat: 'c_1' });
   // 0.32: the first-run page, with the repository to start with, and a first run's page.
   expect(href({ page: 'start' })).toBe('#/start');
