@@ -4,13 +4,7 @@
 import { useState, type ReactNode } from 'react';
 import type { HomeRun, TodayAction, TodayItem, TodayRunning, TodaySince } from '@mypi/shared';
 import { ago, fmt, pct } from '../util.js';
-import {
-  providerWaitWords,
-  runState,
-  sessionState,
-  waitsForProvider,
-  WordBadge,
-} from '../words.js';
+import { providerWaitLine, runState, sessionState, waitsForProvider, WordBadge } from '../words.js';
 import {
   actionsFor,
   kindLabel,
@@ -149,15 +143,12 @@ export function RunningNow({
                 <span className="running-main">
                   <strong>{r.title}</strong>
                   <span className="small muted">
-                    {[
-                      !inProject && r.project?.name,
-                      progress(r),
-                      // Paused by its provider's limit (0.32): it reads running, until when.
-                      r.run && waitsForProvider(r.run) && providerWaitWords(r.run.resumeAt!),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+                    {[!inProject && r.project?.name, progress(r)].filter(Boolean).join(' · ')}
                   </span>
+                  {/* Paused by its provider's limit (0.32): it reads running, and says until when. */}
+                  {r.run && waitsForProvider(r.run) && (
+                    <span className="small muted wait">{providerWaitLine(r.run.resumeAt!)}</span>
+                  )}
                 </span>
                 <WordBadge word={r.run ? runState(r.run) : sessionState(r)} />
                 {r.run?.maxExperiments ? (

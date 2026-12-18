@@ -152,6 +152,10 @@
 .running-main strong {
   color: var(--ink);
 }
+/* Until when a run waits for its provider (0.32): it wraps, so the time is never cut off. */
+.running-main > .wait {
+  white-space: normal;
+}
 @container page (max-width: 36rem) {
   .running-row {
     grid-template-columns: minmax(0, 1fr) auto;
