@@ -18,6 +18,7 @@ import {
 } from './goal-scripts.js';
 import { copySupport, freshWorktree } from './lanes.js';
 import { measure } from './metric.js';
+import { nativeModule, skippedNative } from './native.js';
 import { classifyFailure, nodeRunner, runScript, type NodeRunner } from './preflight.js';
 import { calibrate, mean } from './rigor.js';
 import { runIsolated, sandboxEnv, withOwnNode, type SandboxConfig } from './sandbox.js';
@@ -840,13 +841,17 @@ export function notStarted(
   };
 }
 
-/** What a failed first test run means: something missing (a problem), or failing tests (null). */
+/**
+ * What a failed first test run means: something missing (a problem), or failing tests (null).
+ * `node` is the version of the `node` a run uses, asked when a native module would not load.
+ */
 function missing(
   result: { code: number | null; output: string; timedOut: boolean },
   spec: Spec,
   copy: string,
   found: Found,
   repo: string,
+  node: string | null = null,
 ): GoalProblem | null {
   const problem = classifyFailure(
     'metric',
@@ -903,6 +908,17 @@ function missing(
       message: `The repository needs a newer Rust than the one MyPi found (${cargo[1]}).`,
       fix: 'Update Rust with `rustup update`, or put a newer `cargo` first on your PATH, then try again.',
     };
+  // A native package npm skipped (0.32): installing again changes nothing, a newer Node does.
+  const native = found.tool === 'node' ? nativeModule(result.output) : null;
+  if (native)
+    return skippedNative({
+      binding: native,
+      output: result.output,
+      repo,
+      copy,
+      node,
+      runner: nodeRunner(repo),
+    });
   if (imported)
     return {
       message: `The tests could not load \`${imported}\`.`,
@@ -1027,6 +1043,13 @@ export async function findGoals(options: {
     const testMs = Date.now() - at;
     if (tested.code !== 0) {
       const output = `${tested.stdout}\n${tested.stderr}`;
+      // A native module that would not load: which Node the tests ran on decides what to say.
+      const node =
+        found.tool === 'node' && nativeModule(output)
+          ? await runIsolated(sandboxFor(buildSpec), 'node --version', { timeout: 15_000, signal })
+              .then((r) => /(\d+\.\d+\.\d+)/.exec(r.stdout)?.[1] ?? null)
+              .catch(() => null)
+          : null;
       // Something missing is a problem; so is a runner that crashed before any test ran.
       const problem =
         missing(
@@ -1035,6 +1058,7 @@ export async function findGoals(options: {
           path,
           found,
           repo,
+          node,
         ) ?? (testsFailed(output) ? null : notStarted(output, found.test, tested.code, path));
       if (problem) problems.push(problem);
       else {

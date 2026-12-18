@@ -48,6 +48,8 @@
 - **Runs no longer see credentials kept in toolchain folders,** such as cargo's.
 - **"Write it now" on Today writes the summary at once,** also before the summary hour.
 - The guides lead with a first run; a new guide to Today.
+- **A native package npm skipped names the Node it needs.** When the tests cannot load one, such as
+  rolldown's, `mypi try` says which Node its package wants instead of `npm install` again.
 
 ## 0.31.0
 

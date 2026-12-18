@@ -15,10 +15,13 @@ import {
   findGoals,
   goalsLine,
   lastError,
+  nativeModule,
+  nodeFits,
   notStarted,
   OPS_SCRIPT,
   parseSpec,
   SAMPLE_FILES,
+  skippedNative,
   testsFailed,
   TIME_SCRIPT,
   type Detected,
@@ -838,6 +841,37 @@ describe('measuring the goals in a copy', () => {
     );
   }, 60_000);
 
+  // 0.32: on jshttp/cookie, npm skipped rolldown's binding on a Node older than rolldown wants,
+  // and MyPi said "npm install" again and again.
+  it('a native package npm skipped names the Node it needs, not npm install again', async () => {
+    const repo = await toy({
+      '.gitignore': 'node_modules\n',
+      'package.json': JSON.stringify({
+        type: 'module',
+        scripts: { test: `node -e "require('fakebundler')"` },
+      }),
+    });
+    const pkg = join(repo, 'node_modules', 'fakebundler');
+    await mkdir(pkg, { recursive: true });
+    await writeFile(
+      join(pkg, 'package.json'),
+      JSON.stringify({
+        name: 'fakebundler',
+        main: 'index.cjs',
+        engines: { node: '>=999' },
+        optionalDependencies: { '@fakebundler/binding-linux-x64-gnu': '1.0.0' },
+      }),
+    );
+    await writeFile(join(pkg, 'index.cjs'), "require('@fakebundler/binding-linux-x64-gnu');\n");
+    const report = await find(repo);
+    expect(report.goals).toEqual([]);
+    expect(report.problems).toHaveLength(1);
+    expect(report.problems[0]!.message).toMatch(
+      /^npm skipped `@fakebundler\/binding-linux-x64-gnu`: this Node \(\d+\.\d+\.\d+\) is older than `fakebundler` needs \(>=999\)\.$/,
+    );
+    expect(report.problems[0]!.fix).toBe('Install a newer Node, then run `npm install` again.');
+  }, 60_000);
+
   it('no tests, no goal: the line says what to do instead', async () => {
     const repo = await repoWith({ 'notes.txt': 'hello\n' });
     const report = await find(repo);
@@ -966,6 +1000,145 @@ describe('did the tests run and fail, or not start?', () => {
     expect(lastError('error[E0432]: unresolved import `foo`\n   --> src/lib.rs:1:5')).toBe(
       'error[E0432]: unresolved import `foo`',
     );
+  });
+});
+
+describe('a native package the tests could not load (0.32)', () => {
+  /** What `npm test` printed on jshttp/cookie with Node 20.17, trimmed: rolldown's binding. */
+  const rolldown = (copy: string) =>
+    [
+      'Error: Cannot find native binding. npm has a bug related to optional dependencies (https://github.com/npm/cli/issues/4828).',
+      `    at ${copy}/node_modules/rolldown/dist/shared/binding-Dh6LYCIB.mjs:509:34`,
+      "  cause: Error: Cannot find module '@rolldown/binding-linux-x64-gnu'",
+      '  Require stack:',
+      `  - ${copy}/node_modules/rolldown/dist/shared/binding-Dh6LYCIB.mjs`,
+      '      at Module._resolveFilename (node:internal/modules/cjs/loader:1225:15)',
+      "    cause: Error: Cannot find module '../rolldown-binding.linux-x64-gnu.node'",
+      '    Require stack:',
+      `    - ${copy}/node_modules/rolldown/dist/shared/binding-Dh6LYCIB.mjs`,
+      '      code: MODULE_NOT_FOUND',
+    ].join('\n');
+  /** A repository whose node_modules holds these packages (name → package.json). */
+  const installed = async (packages: Record<string, object>) => {
+    const repo = join(dir.path, `native-${++n}`);
+    for (const [name, pkg] of Object.entries(packages)) {
+      await mkdir(join(repo, 'node_modules', name), { recursive: true });
+      await writeFile(
+        join(repo, 'node_modules', name, 'package.json'),
+        JSON.stringify({ name, ...pkg }),
+      );
+    }
+    return repo;
+  };
+  const binding = '@rolldown/binding-linux-x64-gnu';
+  const wants = { optionalDependencies: { [binding]: '1.1.3' } };
+
+  it('finds the native module: a package built for a system, else a .node file', () => {
+    expect(nativeModule(rolldown('/copy'))).toBe(binding);
+    expect(nativeModule("Error: Cannot find module '@esbuild/darwin-arm64'")).toBe(
+      '@esbuild/darwin-arm64',
+    );
+    expect(nativeModule("Error: Cannot find module '../build/Release/addon.node'")).toBe(
+      'addon.node',
+    );
+    // Not native: a plain package, or a file of the project.
+    expect(nativeModule("Error: Cannot find module 'left-pad'")).toBeNull();
+    expect(nativeModule("Error: Cannot find module './linux-x64.js'")).toBeNull();
+  });
+
+  it('compares this Node with engines.node as npm reads it', () => {
+    const range = '^20.19.0 || >=22.12.0';
+    expect(nodeFits('20.17.0', range)).toBe('older');
+    expect(nodeFits('20.19.0', range)).toBe('fits');
+    expect(nodeFits('21.1.0', range)).toBe('older');
+    expect(nodeFits('24.22.0', range)).toBe('fits');
+    expect(nodeFits('20.17.0', '>=22')).toBe('older');
+    expect(nodeFits('v22.0.0', '>= 22')).toBe('fits');
+    expect(nodeFits('18.20.0', '18.x || 20.x')).toBe('fits');
+    expect(nodeFits('19.0.0', '18.x || 20.x')).toBe('older');
+    expect(nodeFits('24.0.0', '>=18 <23')).toBe('newer');
+    expect(nodeFits('16.3.0', '~16.2')).toBe('newer');
+    expect(nodeFits('16.2.9', '~16.2')).toBe('fits');
+    expect(nodeFits('14.0.0', '14 - 16')).toBe('fits');
+    expect(nodeFits('17.0.0', '14 - 16')).toBe('newer');
+    expect(nodeFits('20.0.0', '*')).toBe('fits');
+    // Not understood: no answer rather than a wrong one.
+    expect(nodeFits('20.0.0', 'lts')).toBeNull();
+    expect(nodeFits('20', '>=18')).toBeNull();
+  });
+
+  it('a Node older than the package wants: install a newer Node', async () => {
+    const repo = await installed({
+      rolldown: { ...wants, engines: { node: '^20.19.0 || >=22.12.0' } },
+    });
+    const copy = join(dir.path, 'worktrees', 'goals-1a2b3c4d');
+    const said = skippedNative({
+      binding,
+      output: rolldown(copy),
+      repo,
+      copy,
+      node: '20.17.0',
+      runner: 'npm',
+    });
+    expect(said).toEqual({
+      message:
+        'npm skipped `@rolldown/binding-linux-x64-gnu`: this Node (20.17.0) is older than `rolldown` needs (^20.19.0 || >=22.12.0).',
+      fix: 'Install a newer Node, then run `npm install` again.',
+    });
+    // The package that wants it, found by the require stack when none lists it.
+    const stacked = await installed({ rolldown: { engines: { node: '>=22' } } });
+    expect(
+      skippedNative({
+        binding,
+        output: rolldown(copy),
+        repo: stacked,
+        copy,
+        node: '20.17.0',
+        runner: 'pnpm',
+      }).message,
+    ).toBe(
+      'pnpm skipped `@rolldown/binding-linux-x64-gnu`: this Node (20.17.0) is older than `rolldown` needs (>=22).',
+    );
+  });
+
+  it('a Node that fits, or a range that is unknown, says what else to do', async () => {
+    const repo = await installed({ rolldown: { ...wants, engines: { node: '>=20' } } });
+    expect(
+      skippedNative({ binding, output: rolldown('/c'), repo, node: '20.17.0', runner: 'npm' }),
+    ).toEqual({
+      message:
+        'npm did not install `@rolldown/binding-linux-x64-gnu`, the native part of `rolldown`.',
+      fix: 'Remove `node_modules` and the lockfile, then run `npm install` again.',
+    });
+    const unknown = {
+      message:
+        'npm skipped the native package `@rolldown/binding-linux-x64-gnu`, often because this Node is too old.',
+      fix: 'Update Node, then run `npm install` again.',
+    };
+    // No engines field, no package that wants it, or no Node version to compare.
+    const bare = await installed({ rolldown: wants });
+    expect(
+      skippedNative({
+        binding,
+        output: rolldown('/c'),
+        repo: bare,
+        node: '20.17.0',
+        runner: 'npm',
+      }),
+    ).toEqual(unknown);
+    const empty = await installed({});
+    expect(
+      skippedNative({
+        binding,
+        output: rolldown('/c'),
+        repo: empty,
+        node: '20.17.0',
+        runner: 'npm',
+      }),
+    ).toEqual(unknown);
+    expect(
+      skippedNative({ binding, output: rolldown('/c'), repo, node: null, runner: 'npm' }),
+    ).toEqual(unknown);
   });
 });
 
