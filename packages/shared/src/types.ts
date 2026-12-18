@@ -241,8 +241,11 @@ export interface DaemonEvent {
 export type ChatScope = 'global' | 'run' | 'setup';
 /** A tab of a project's page (0.29). Its Overview has no name: it is the page itself. */
 export type ProjectTab = 'work' | 'knowledge' | 'settings';
-/** What the Work list shows (0.29): every run, the runs of one kind, or the sessions. */
-export type WorkKind = 'runs' | ResearchKind | 'sessions';
+/**
+ * What the Work list shows (0.29): every run, the runs of one kind, or the sessions. From 0.31
+ * also the watches, which "All runs" leaves out.
+ */
+export type WorkKind = 'runs' | ResearchKind | 'sessions' | 'watches';
 /**
  * The Work list's filters (0.29), as its address holds them. One that is left out filters
  * nothing. `state` is one of the words of `words.ts`: running, needs you, done or stopped.
@@ -296,6 +299,8 @@ export type PageTarget =
   | { page: 'search'; query: string }
   | { page: 'history'; tab?: string }
   | { page: 'run'; run: string; tab?: string; item?: string }
+  // 0.31: a watch of this computer, by its id.
+  | { page: 'watch'; watch: string }
   | { page: 'setup'; chat: string }
   | { page: 'team-run'; uid: string }
   | { page: 'help'; doc?: string; anchor?: string }

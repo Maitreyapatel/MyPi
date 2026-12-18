@@ -1,0 +1,109 @@
+/* A watch's page (0.31): a run's header and figures, then what happened, its values and recent
+   commits. "Watch this" on a spec and on a finished run. */
+.watch-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  max-width: 68rem;
+}
+.watch-page > .stat-tiles {
+  margin: 0;
+}
+.watch-page h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1.05rem;
+}
+.watch-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.6rem;
+  align-items: center;
+  margin: 0.25rem 0 0;
+  color: var(--ink-dim);
+  font-size: 0.9rem;
+}
+/* The schedule menu, and the time of day beside it. */
+.schedule {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+.schedule select {
+  width: auto;
+}
+.watch-controls {
+  justify-content: flex-end;
+}
+/* What happened: got worse in the bad colour, could not measure in the warn colour. */
+.watch-alert {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--bad);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.watch-alert.warn {
+  border-left-color: var(--warn);
+}
+.watch-alert :is(h2, p) {
+  margin: 0;
+}
+.watch-error {
+  max-height: 12rem;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.watch-ask span {
+  flex: 1 1 14rem;
+}
+.watch-investigation {
+  margin: 0;
+}
+/* Commits, newest first: the hash, the first line of its message, and its mark. */
+.watch-commits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.watch-commits li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  align-items: center;
+  padding: 0.4rem 0.2rem;
+  border-bottom: 1px solid var(--line);
+}
+.watch-commits li.worse {
+  box-shadow: inset 3px 0 var(--bad);
+}
+.watch-subject {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* "Watch this": a button and a line, or the chooser with its note. */
+.watch-this {
+  margin: 0;
+}
+.watch-chooser {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.watch-chooser p {
+  margin: 0;
+}
+@container page (max-width: 30rem) {
+  .watch-controls {
+    justify-content: flex-start;
+  }
+}

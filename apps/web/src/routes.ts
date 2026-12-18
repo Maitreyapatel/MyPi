@@ -13,7 +13,12 @@ import { STATE_WORDS, type StateWord } from '../../../packages/shared/src/words.
 const enc = encodeURIComponent;
 const RUN_KINDS = ['optimize', 'build', 'explore'] satisfies ResearchKind[];
 const KINDS: readonly string[] = RUN_KINDS;
-const WORK_KINDS: readonly string[] = ['runs', ...RUN_KINDS, 'sessions'] satisfies WorkKind[];
+const WORK_KINDS: readonly string[] = [
+  'runs',
+  ...RUN_KINDS,
+  'sessions',
+  'watches',
+] satisfies WorkKind[];
 const AGENTS: readonly string[] = ['pi', 'claude-code', 'codex'] satisfies SessionAgent[];
 const PROJECT_TABS: readonly string[] = ['work', 'knowledge', 'settings'] satisfies ProjectTab[];
 const SHOWS: readonly string[] = ['how', 'tried', 'commands', 'review'] satisfies KnowledgeShow[];
@@ -133,6 +138,8 @@ export function parse(hash: string): PageTarget {
     return { page: 'new', ...(KINDS.includes(kind) ? { kind: kind as ResearchKind } : {}) };
   }
   if (a === 'research' && b) return { page: 'run', run: b, ...runPlace(c, d) };
+  // 0.31: a watch's page. Today's items and alerts have linked here since item 1 of 0.31.
+  if (a === 'watch' && b) return { page: 'watch', watch: b };
   if (a === 'team' && b === 'run' && c) return { page: 'team-run', uid: c };
   if (a === 'sessions' && b === 'new') return { page: 'new-session' };
   if (a === 'sessions' && b) return { page: 'session', id: b };
@@ -199,6 +206,8 @@ export function href(t: PageTarget): string {
       const { tab, item } = runPlace(t.tab, t.item);
       return `#/research/${enc(t.run)}${tab ? `/${enc(tab)}` : ''}${item ? `/${enc(item)}` : ''}`;
     }
+    case 'watch':
+      return `#/watch/${enc(t.watch)}`;
     case 'team-run':
       return `#/team/run/${enc(t.uid)}`;
     case 'help':
@@ -252,6 +261,8 @@ export interface PageIds {
   session: string;
   /** A run shared with the team. */
   teamRun: string;
+  /** A watch of this computer (0.31). */
+  watch: string;
 }
 export interface PageEntry {
   /** A short name of its own, fit for a file name. */
@@ -318,6 +329,7 @@ export const PAGES: readonly PageEntry[] = [
   { name: 'run-agents', page: 'run', hash: '#/research/:run/agents' },
   { name: 'run-agent', page: 'run', hash: '#/research/:run/agents/:agent' },
   { name: 'run-report', page: 'run', hash: '#/research/:run/report' },
+  { name: 'watch', page: 'watch', hash: '#/watch/:watch' },
   { name: 'session-new', page: 'new-session', hash: '#/sessions/new' },
   { name: 'session', page: 'session', hash: '#/sessions/:session' },
   { name: 'team', page: 'team', hash: '#/team' },

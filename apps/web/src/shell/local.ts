@@ -44,11 +44,16 @@ export function currentOf(route: PageTarget): ShellCurrent {
     case 'history':
       return { place: 'knowledge' };
     case 'work':
-      // The list of both, or of the runs (of any kind) or the sessions alone.
+      // The list of both, or of the runs (of any kind) or the sessions alone. The watches (0.31)
+      // have no line of their own under Work.
       return {
         place: 'work',
-        ...(route.kind && { work: route.kind === 'sessions' ? 'sessions' : 'runs' }),
+        ...(route.kind &&
+          route.kind !== 'watches' && { work: route.kind === 'sessions' ? 'sessions' : 'runs' }),
       };
+    // A watch (0.31): Work lists it.
+    case 'watch':
+      return { place: 'work' };
     case 'new':
     case 'setup':
     case 'run':
