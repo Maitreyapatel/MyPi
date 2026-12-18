@@ -60,6 +60,8 @@
   both ways forward: sign in to a model, or write the spec with `mypi research init NAME`.
 - **`mypi try` shows each goal as it measures it.** For a commit it measured in the last hour, with
   no change since, it shows that report at once; `mypi try --fresh` measures again.
+- `mypi --help` opens with the README's pitch: "Give agents a goal. MyPi checks their work and keeps
+  what was learned."
 
 ## 0.31.0
 

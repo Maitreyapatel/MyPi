@@ -371,7 +371,7 @@ export const helpText = (scope = 'short') =>
   renderHelp(
     scope,
     COMMAND,
-    `MyPi ${VERSION}: Pi that remembers how you work and runs experiments while you sleep.`,
+    `MyPi ${VERSION}: Give agents a goal. MyPi checks their work and keeps what was learned.`,
   );
 /** The error for an unknown subcommand, with a suggestion. */
 export function unknown(group: string, sub: string) {

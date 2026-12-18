@@ -7,6 +7,7 @@ import {
   COMMANDS,
   findCommand,
   GLOBAL_FLAGS,
+  helpText,
   renderMarkdown,
   suggest,
 } from '../../apps/mypi/src/commands/registry.js';
@@ -23,6 +24,14 @@ test('docs/user/commands.md is generated from the registry (run pnpm docs:comman
     parser: 'markdown',
   });
   expect(await readFile(file, 'utf8')).toBe(expected);
+});
+
+test("`mypi --help` starts with the README's pitch (0.32)", async () => {
+  const pitch = /^\*\*(.+)\*\*$/m.exec(await src('README.md'))?.[1];
+  expect(pitch).toBe('Give agents a goal. MyPi checks their work and keeps what was learned.');
+  const first = helpText().split('\n')[0]!;
+  expect(first.startsWith('MyPi ')).toBe(true);
+  expect(first.endsWith(`: ${pitch}`)).toBe(true);
 });
 
 test('every command in the registry has a handler', async () => {
