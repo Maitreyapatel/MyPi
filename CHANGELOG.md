@@ -64,6 +64,8 @@
   what was learned."
 - **A run's questions offer only what it can do.** An answer cannot open a read-only file or widen
   the scope, so agents and the lead never offer that, and a question that does is refused.
+- **When the agents say the number cannot move,** a run's What next offers "Try another goal" and
+  "Write your own goal", not "Run longer". They say so by withdrawing most of the attempts.
 
 ## 0.31.0
 

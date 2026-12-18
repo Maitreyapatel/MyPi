@@ -16,6 +16,7 @@ import {
   agentsSaid,
   agentsSaidLine,
   attemptResult,
+  mostlyWithdrawn,
   RESULT_WORDS,
   runState,
   sessionState,
@@ -216,6 +217,38 @@ test('what the agents said when they withdrew: the reason most like the others, 
   expect(agentsSaid([{ status: 'discarded', note: 'no changes' }, withdrawn(' ')])).toBeNull();
   expect(agentsSaidLine('Covered by #2')).toBe('Agents said: Covered by #2.');
   expect(agentsSaidLine('Nothing helps because…')).toBe('Agents said: Nothing helps because…');
+});
+
+test('the agents said the number cannot move when they withdrew most of the attempts (0.32)', () => {
+  const withdrawn = (counted = false) => ({
+    status: counted ? 'discarded' : 'withdrawn',
+    note: `withdrawn${counted ? ' (counted: too many withdrawals)' : ''}: No src change can move it.`,
+  });
+  const measured = { status: 'discarded', note: null };
+  // Cookie's second run: 6 of its 8 attempts withdrawn, 4 of them past the cap.
+  const cookie = [
+    withdrawn(),
+    withdrawn(),
+    withdrawn(true),
+    withdrawn(true),
+    withdrawn(true),
+    measured,
+    { status: 'discarded', note: 'no changes' },
+    withdrawn(true),
+  ];
+  expect(mostlyWithdrawn(cookie)).toBe(true);
+  // Half is not most; attempts still running or cancelled do not count either way.
+  expect(mostlyWithdrawn([withdrawn(), measured])).toBe(false);
+  expect(
+    mostlyWithdrawn([
+      withdrawn(),
+      measured,
+      { status: 'running', note: null },
+      { status: 'cancelled', note: 'provider limit: 429' },
+    ]),
+  ).toBe(false);
+  expect(mostlyWithdrawn([withdrawn(), withdrawn(true), measured])).toBe(true);
+  expect(mostlyWithdrawn([])).toBe(false);
 });
 
 test('a watch reads watching, got worse, could not measure or paused: words of its own', () => {

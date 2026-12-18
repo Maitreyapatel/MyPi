@@ -862,6 +862,16 @@ function shows(name: string): string | undefined {
         pair(['Try another goal', 'Run longer']),
       ),
     ),
+    // Most attempts withdrawn (0.32): the agents said the number cannot move within the spec, so
+    // Run longer gives way to writing your own goal, which opens the New run form.
+    'run-cannot-move': run(
+      both(
+        `document.querySelector('main .what-next p')?.innerText === ${JSON.stringify(`Nothing beat the baseline. Agents said: ${WITHDRAWN_REASON}.`)}`,
+        `![...document.querySelectorAll('main .what-next button')].some((b) => b.innerText === 'Run longer')`,
+        `document.querySelector("main .what-next a[href='#/research/new?kind=optimize']")?.innerText === 'Write your own goal'`,
+        pair(['Try another goal', 'Write your own goal']),
+      ),
+    ),
     // Attempts: what was measured, then what is still to try, then the results item by item.
     'run-attempts': run(both(tab('Attempts'), has("main .attempts tr[id^='attempt-']"))),
     'run-attempt': run(has(`main .attempts tr#attempt-${ids.experiment}.discarded.at`)),
@@ -2410,6 +2420,19 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
         })),
       ],
     };
+    // Most of its attempts withdrawn, two of them past the cap (0.32): the number cannot move.
+    const stuck: ResearchSnapshot = {
+      ...withdrawn,
+      experiments: [
+        ...withdrawn.experiments,
+        ...[5, 6].map((n) => ({
+          ...withdrawn.experiments.at(-1)!,
+          n,
+          status: 'discarded' as const,
+          note: `withdrawn (counted: too many withdrawals): ${WITHDRAWN_REASON}.`,
+        })),
+      ],
+    };
     // A run that failed at once: Codex could not run, and both attempts broke (0.32).
     const failed: ResearchSnapshot = {
       ...none,
@@ -2468,6 +2491,13 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
         entry: at('run-nothing-kept-withdrawn', runAt()),
         answers: {
           'research/snapshot': withdrawn,
+          'research/report': { text: NOTHING_KEPT, path: null, dir: null },
+        },
+      },
+      {
+        entry: at('run-cannot-move', runAt()),
+        answers: {
+          'research/snapshot': stuck,
           'research/report': { text: NOTHING_KEPT, path: null, dir: null },
         },
       },

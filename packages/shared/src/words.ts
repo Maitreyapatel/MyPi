@@ -219,6 +219,21 @@ export function agentsSaid(attempts: readonly Pick<AttemptLike, 'note'>[]): stri
   });
   return reasons[best]!;
 }
+/**
+ * Whether the agents said the number cannot move within the spec's scope (0.32): they withdrew
+ * most of the attempts, as cookie's agents did when only read-only files could move `npm test`.
+ * A withdrawal past the run's cap is stored as discarded with a "withdrawn (counted: …)" note.
+ * Running longer would meet the same wall.
+ */
+export function mostlyWithdrawn(
+  attempts: readonly Pick<AttemptLike, 'status' | 'note'>[],
+): boolean {
+  const ended = attempts.filter((a) => a.status !== 'running' && a.status !== 'cancelled');
+  const withdrawn = ended.filter(
+    (a) => a.status === 'withdrawn' || WITHDRAWN.test(a.note?.trim() ?? ''),
+  ).length;
+  return withdrawn * 2 > ended.length;
+}
 /** "Agents said: the metric cannot respond to faster code." */
 export const agentsSaidLine = (reason: string) =>
   `Agents said: ${reason}${/[.!?…]$/.test(reason) ? '' : '.'}`;

@@ -10,7 +10,7 @@ import { refreshTasks } from '../store.js';
 import { withCode } from '../today/GetStarted.js';
 import { CopyLine } from '../ui/Copy.js';
 import { WatchThis } from '../watch/Watch.js';
-import { agentsSaid, agentsSaidLine } from '../words.js';
+import { agentsSaid, agentsSaidLine, mostlyWithdrawn } from '../words.js';
 import { endingOf, whatWorked } from './ending.js';
 
 /** Whether the run's spec is still in its repository, of the run's kind. A run has its spec's name. */
@@ -100,7 +100,9 @@ function RunLonger({ task, again = false }: { task: TaskView; again?: boolean })
 }
 /**
  * What to do now that the run has ended: keep its change, or try another goal. With nothing kept
- * (0.32), it says why the agents withdrew their attempts, from `experiments`, when they did.
+ * (0.32), it says why the agents withdrew their attempts, from `experiments`, when they did. When
+ * they withdrew most of them, the number cannot move within the spec: Run longer gives way to
+ * writing your own goal.
  */
 export function WhatNext({
   task,
@@ -139,6 +141,8 @@ export function WhatNext({
   if (!ending) return null;
   const honest = task.confirmation?.line ?? whatWorked(report);
   const said = ending === 'none' && task.kept === 0 ? agentsSaid(experiments) : null;
+  // The agents said the number cannot move here (0.32): more of the same would not help.
+  const stuck = ending === 'none' && task.kept === 0 && mostlyWithdrawn(experiments);
   const ended = [honest, said && !honest?.includes(said) ? agentsSaidLine(said) : null]
     .filter(Boolean)
     .join(' ');
@@ -147,6 +151,14 @@ export function WhatNext({
   const another = start && (
     <a className="button" href={start}>
       {ending === 'none' ? 'Try another goal' : 'Find another goal'}
+    </a>
+  );
+  const own = stuck && host().can('research/launch') && (
+    <a
+      className="button"
+      href={href({ page: 'new', kind: task.kind === 'build' ? 'build' : 'optimize' })}
+    >
+      Write your own goal
     </a>
   );
   return (
@@ -162,13 +174,13 @@ export function WhatNext({
         </>
       )}
       {/* One row of equal buttons (0.32): Watch this and another goal, or another goal and Run
-          longer. */}
+          longer, or another goal and your own. */}
       {ending === 'gain' && <RunWatch task={task} beside={another} />}
       {ending === 'none' && ended && <p>{ended}</p>}
-      {ending !== 'gain' && (another || (ending === 'none' && longer)) && (
+      {ending !== 'gain' && (another || own || (ending === 'none' && longer)) && (
         <div className="next-pair">
           {another}
-          {ending === 'none' && longer && <RunLonger task={task} />}
+          {stuck ? own : ending === 'none' && longer && <RunLonger task={task} />}
         </div>
       )}
     </section>

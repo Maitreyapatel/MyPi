@@ -70,6 +70,9 @@ With a spec you already have, `mypi research run NAME` starts it (`--agents 3 --
 - **Nothing kept, or nothing confirmed:** the run's own line on why, from its check again or its
   report. Then **Try another goal**, and **Run longer** while the spec is still in the repository.
   Run longer starts the same spec again; a stopped run goes on where it stopped.
+- **The agents withdrew most attempts:** they said the number cannot move within the files they
+  may edit, and What next says what they said. Running longer would not help, so it offers **Try
+  another goal** and **Write your own goal**, which opens the New run form.
 - **A Build its second opinion did not confirm:** **Find another goal**. "How sure", below it,
   lists what the second opinion said.
 
