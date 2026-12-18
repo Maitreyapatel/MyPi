@@ -7,6 +7,7 @@ import {
   type OpenSpec,
   type ShowSpec,
 } from '@mypi/shared';
+import { chatErrorLine } from './no-model.js';
 
 type Part = { type?: string; text?: string; name?: string; arguments?: Record<string, unknown> };
 const CONTEXT = /^<mypi-context>[\s\S]*?<\/mypi-context>\s*/;
@@ -19,8 +20,11 @@ const argText = (a: Record<string, unknown> = {}) =>
       .join(' '),
     160,
   );
-/** A chat's messages from its Pi session file (context blocks hidden, charts kept). */
-export async function readChat(path: string | null): Promise<ChatMessage[]> {
+/**
+ * A chat's messages from its Pi session file (context blocks hidden, charts kept). A setup chat
+ * (`drafting`) that met a Pi with no model says so in drafting's words (0.32).
+ */
+export async function readChat(path: string | null, drafting = false): Promise<ChatMessage[]> {
   if (!path) return [];
   const raw = await readFile(path, 'utf8').catch(() => '');
   const out: ChatMessage[] = [];
@@ -61,7 +65,7 @@ export async function readChat(path: string | null): Promise<ChatMessage[]> {
           at,
           turn,
           role: 'error',
-          text: redact(String(m.errorMessage ?? 'model error')),
+          text: redact(chatErrorLine(String(m.errorMessage ?? 'model error'), drafting)),
         });
     } else if (m.role === 'toolResult') {
       const details = m.details as (ShowSpec & { open?: OpenSpec }) | undefined;

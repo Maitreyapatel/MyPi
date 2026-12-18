@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChatScope, ChatView, OpenSpec, PageContext, PageTarget } from '@mypi/shared';
-import { api } from '../api.js';
+import { api, errorText } from '../api.js';
 import { host } from '../host.js';
 import { directions, runVoices } from '../research/run.js';
 import { href } from '../routes.js';
 import { onEvent, openChat, refreshSnapshot, setRail, toggleRail, useStore } from '../store.js';
+import { withCode } from '../today/GetStarted.js';
 import { toast } from '../ui/Toast.js';
 import { ago } from '../util.js';
 import { Chat } from './Chat.js';
@@ -188,7 +189,8 @@ export function Rail({ page }: { page: PageTarget }) {
     );
   const ask = (text?: string) => {
     setAway(true);
-    return askNew(text, here.current).catch((e: Error) => setError(e.message));
+    // Its fix too (0.32): a Pi with no model says how to give it one.
+    return askNew(text, here.current).catch((e: unknown) => setError(errorText(e)));
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -306,7 +308,7 @@ export function Rail({ page }: { page: PageTarget }) {
           </button>
         </div>
       )}
-      {error && <p className="notice error small">{error}</p>}
+      {error && <p className="notice error small">{withCode(error)}</p>}
       {selection && (
         <p className="chip warn small">
           Using your selection: «{selection.slice(0, 60)}

@@ -67,6 +67,8 @@
 - **When the agents say the number cannot move,** a run's What next offers "Try another goal" and
   "Write your own goal", not "Run longer". They say so by withdrawing most of the attempts.
 - The Attempts table wraps a long idea or reason, so nothing is cut off at its right edge.
+- **When Pi has no model, New run uses Claude Code or Codex,** whichever is signed in. Drafting and
+  Ask MyPi say plainly that they run on Pi and how to give it a model, not "Not logged in to openai."
 
 ## 0.31.0
 

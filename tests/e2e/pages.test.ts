@@ -185,6 +185,21 @@ const AGENTS_NONE = {
     CODEX_MISSING,
   ],
 };
+/** Pi has no model here, and Claude Code is ready (0.32): as the newcomer's computer had it. */
+const AGENTS_CLAUDE_ONLY = {
+  ...AGENTS_NONE,
+  models: [CLAUDE_DEFAULT],
+  agents: AGENTS_NONE.agents.map((a) =>
+    a.agent === 'claude-code' ? { ...AGENTS_READY.agents[1]! } : a,
+  ),
+};
+/** What `agents/status` says on such a computer: Claude Code can run, Codex is not installed. */
+const STATUS_CLAUDE_ONLY = {
+  agents: [
+    { agent: 'claude-code', label: 'Claude Code', canRun: true, signedIn: true },
+    { agent: 'codex', label: 'Codex', canRun: false, signedIn: null },
+  ],
+};
 /** A goal as the finder writes it: its spec, its helper script, and what it measured. */
 function found(
   name: string,
@@ -762,6 +777,18 @@ function shows(name: string): string | undefined {
       h1('New run'),
       `document.querySelectorAll("main [role='radiogroup'][aria-label='Kind of run'] [role='radio']").length === 3`,
       has('main ol.steps'),
+    ),
+    // Pi has no model and Claude Code is ready (0.32): Claude Code does the experiments, and
+    // drafting says plainly why it cannot run, with the spec to write below.
+    'research-new-no-pi': both(
+      h1('New run'),
+      says(
+        'Drafting runs on Pi, which has no model here: run mypi and type /login. Or write the spec below yourself.',
+      ),
+      `[...document.querySelectorAll("main [aria-label='How to write the spec'] button")].find((b) => b.innerText === 'Talk it through')?.disabled === true`,
+      `document.querySelector("main [aria-label='How to write the spec'] button[aria-pressed='true']")?.innerText === 'Write a spec'`,
+      has('main textarea.spec-editor'),
+      `document.querySelector("main select[aria-label='Agents are']")?.value === 'claude-code'`,
     ),
     // A setup chat's page continues that chat in the Ask panel, at any width.
     'research-setup': both(h1('New run'), has('aside.rail')),
@@ -2498,7 +2525,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     };
     const at = (name: string, hash: string): PageEntry => ({
       name,
-      page: name.startsWith('run') ? 'run' : 'start',
+      page: name.startsWith('run') ? 'run' : name.startsWith('research-new') ? 'new' : 'start',
       hash,
     });
     const states: { entry: PageEntry; answers: Record<string, unknown> }[] = [
@@ -2548,6 +2575,10 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       {
         entry: at('run-attempts-long', runAt('/attempts')),
         answers: { 'research/snapshot': long },
+      },
+      {
+        entry: at('research-new-no-pi', href({ page: 'new', kind: 'optimize', repo })),
+        answers: { 'sessions/models': AGENTS_CLAUDE_ONLY, 'agents/status': STATUS_CLAUDE_ONLY },
       },
     ];
     const problems: string[] = [];

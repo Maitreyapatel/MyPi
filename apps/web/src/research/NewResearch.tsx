@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { Autonomy, TaskView } from '@mypi/shared';
-import { api, ApiError } from '../api.js';
+import type { Autonomy, SessionAgentChoice, TaskView } from '@mypi/shared';
+import { api, ApiError, errorText } from '../api.js';
 import { href } from '../routes.js';
 import { host as host_ } from '../host.js';
+import { draftsHere, formAgent, NO_PI_DRAFT } from '../start/first.js';
 import { refreshTasks } from '../store.js';
+import { withCode } from '../today/GetStarted.js';
 import { toast } from '../ui/Toast.js';
 import { WatchThis } from '../watch/Watch.js';
 import { checkerChoice, checkerHint, checkerOptions } from './checker.js';
@@ -152,7 +154,7 @@ export function TalkItThrough({
             await api('chat/send', { chat: created.id, text });
             location.hash = href({ page: 'setup', chat: created.id });
           })
-          .catch((err: Error) => setError(err.message));
+          .catch((err: unknown) => setError(errorText(err)));
       }}
     >
       <input
@@ -166,7 +168,7 @@ export function TalkItThrough({
       <button className="primary" disabled={!goal.trim()}>
         Talk it through
       </button>
-      {error && <p className="notice error small">{error}</p>}
+      {error && <p className="notice error small">{withCode(error)}</p>}
     </form>
   );
 }
@@ -256,12 +258,17 @@ export function NewResearch({
   // Which agent does the experiments (0.23): '' is the research-model setting (Pi by default).
   const [doer, setDoer] = useState('');
   const [doers, setDoers] = useState<{ agent: string; label: string }[]>([]);
+  // Whether the person chose it: until then, a ready agent stands in for a Pi with no model (0.32).
+  const chosenDoer = useRef(false);
+  // Which agents can run here (0.32): null until known, or where this browser cannot ask.
+  const [ready, setReady] = useState<SessionAgentChoice[] | null>(null);
   // Its second opinion (0.31): '' is off. It starts at the checker-model setting.
   const [checker, setChecker] = useState('');
   const [settings, setSettings] = useState<{
     researchCheckerModel?: string | null;
     researchModel?: string | null;
-  }>({});
+    chatModel?: string | null;
+  } | null>(null);
   const [hosts, setHosts] = useState<{ id: string; target: string }[]>([]);
   const [sandbox, setSandbox] = useState(true);
   const [error, setError] = useState('');
@@ -282,15 +289,21 @@ export function NewResearch({
         (r) => setDoers(r.agents.filter((a) => a.canRun)),
         () => {},
       );
-    api<{ researchCheckerModel?: string | null; researchModel?: string | null }>(
-      'memory/settings',
-      {},
-    ).then(
+    if (host_().can('sessions/models'))
+      api<{ agents?: SessionAgentChoice[] }>('sessions/models').then(
+        (r) => r.agents && setReady(r.agents),
+        () => {},
+      );
+    api<{
+      researchCheckerModel?: string | null;
+      researchModel?: string | null;
+      chatModel?: string | null;
+    }>('memory/settings', {}).then(
       (r) => {
         setSettings(r);
         setChecker(checkerChoice(r.researchCheckerModel));
       },
-      () => {},
+      () => setSettings({}),
     );
     api<{ hosts: { id: string; target: string }[]; sandbox?: boolean }>('research/hosts/list').then(
       (r) => {
@@ -310,6 +323,17 @@ export function NewResearch({
     // Back at a check that was left to run: the spec it checks, as it was.
     else if (!chosen && latest) void useRepo(latest.repo, latest);
   }, []);
+  // Pi has no model here (0.32): drafting, which runs on it, cannot start. A setup chat's own page
+  // keeps its chat.
+  const noDraft = !chat && ready !== null && settings !== null && !draftsHere(ready, settings);
+  useEffect(() => {
+    if (!ready || !settings || chosenDoer.current) return;
+    setDoer(formAgent(ready, settings.researchModel));
+  }, [ready, settings]);
+  // Without drafting, the spec is written here (`choosePath` is defined below; this runs later).
+  useEffect(() => {
+    if (noDraft && repo && path === 'chat') choosePath('new');
+  }, [noDraft, repo, path]);
   /** Choose the repository. `left` is a check the person left: its spec comes back as it was. */
   const useRepo = async (root: string, left?: SetupCheck) => {
     setError('');
@@ -416,7 +440,7 @@ export function NewResearch({
         host,
         ...(doer ? { model: doer } : {}),
         // Only a choice other than the setting is sent: the computer applies the setting itself.
-        ...(checker !== checkerChoice(settings.researchCheckerModel)
+        ...(checker !== checkerChoice(settings?.researchCheckerModel)
           ? { checker: checker || 'off' }
           : {}),
       });
@@ -439,7 +463,7 @@ export function NewResearch({
   const checkerLine = checkerHint({
     checker,
     doer,
-    model: settings.researchModel,
+    model: settings?.researchModel,
     exitCode:
       parsed?.summary?.kind === 'build' && parsed.summary.metric.parse?.kind === 'exit-code',
   });
@@ -480,7 +504,12 @@ export function NewResearch({
           <li>
             <h2>{kindOf(kind).step}</h2>
             <div className="row" role="group" aria-label="How to write the spec">
-              <button aria-pressed={path === 'chat'} onClick={() => choosePath('chat')}>
+              <button
+                aria-pressed={path === 'chat'}
+                disabled={noDraft}
+                title={noDraft ? 'Drafting runs on Pi, which has no model here.' : undefined}
+                onClick={() => choosePath('chat')}
+              >
                 Talk it through
               </button>
               {specs.length > 0 && (
@@ -492,6 +521,11 @@ export function NewResearch({
                 Write a spec
               </button>
             </div>
+            {noDraft && (
+              <p className="notice small no-draft">
+                {withCode(NO_PI_DRAFT)} Or write the spec below yourself.
+              </p>
+            )}
             {path === 'chat' && (
               <>
                 {!chat && (
@@ -602,7 +636,14 @@ export function NewResearch({
             {doers.length > 0 && (
               <label className="field inline">
                 <span>Agents are</span>
-                <select value={doer} onChange={(e) => setDoer(e.target.value)}>
+                <select
+                  aria-label="Agents are"
+                  value={doer}
+                  onChange={(e) => {
+                    chosenDoer.current = true;
+                    setDoer(e.target.value);
+                  }}
+                >
                   <option value="">your model for runs (Pi by default)</option>
                   {doers.map((d) => (
                     <option key={d.agent} value={d.agent}>

@@ -53,6 +53,10 @@ to bottom:
    the mode, the number of agents and which agent does the work. A Build can also get a
    [second opinion](#a-second-opinion). Then **Check setup** and **Start the run**.
 
+Talking it through runs where Ask MyPi runs: on Pi, unless the chat-model or research-model
+setting names Claude Code or Codex. When Pi has no model, the form says so and opens on **Write a
+spec**. The agent that does the work is then Claude Code or Codex, whichever is signed in.
+
 From a terminal, in the repo:
 
 ```sh

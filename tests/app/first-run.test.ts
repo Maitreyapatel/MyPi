@@ -5,6 +5,8 @@ import { endingOf, whatWorked } from '../../apps/web/src/research/ending.js';
 import {
   agentToSend,
   budgetWords,
+  draftsHere,
+  formAgent,
   goalName,
   preselect,
   settingAgent,
@@ -47,6 +49,31 @@ test('the agent: the setting names it when it is ready, else the first ready of 
   expect(agentToSend([agent('pi', true, ['openai/gpt'], 'gone/model')], 'pi', null)).toBe(
     'openai/gpt',
   );
+});
+
+test('New run with no Pi model: a ready Claude Code or Codex does the work, and drafting cannot run (0.32)', () => {
+  const pi = agent('pi', true, ['openai/gpt'], 'openai/gpt');
+  const noPi = agent('pi', false);
+  const claude = agent('claude-code', true, ['claude-code/default']);
+  const codex = agent('codex', true, ['codex/default']);
+  // Pi has a model: the research-model setting decides, as before.
+  expect(formAgent([pi, claude, codex], null)).toBe('');
+  // No Pi model: the first ready, in the order `mypi try` uses.
+  expect(formAgent([noPi, claude, codex], null)).toBe('claude-code');
+  expect(formAgent([noPi, agent('claude-code', false), codex], null)).toBe('codex');
+  expect(formAgent([noPi, claude, codex], 'openai/gpt')).toBe('claude-code');
+  // The setting names a ready agent: it decides ('' sends nothing).
+  expect(formAgent([noPi, claude, codex], 'codex/default')).toBe('');
+  // Nobody can run: the setting, and the check says why.
+  expect(formAgent([noPi, agent('claude-code', false)], null)).toBe('');
+  // Drafting runs on the chat model's agent, else the research model's, else Pi.
+  expect(draftsHere([noPi, claude], {})).toBe(false);
+  expect(draftsHere([pi, claude], { chatModel: null, researchModel: null })).toBe(true);
+  expect(draftsHere([noPi, claude], { chatModel: 'claude-code/default' })).toBe(true);
+  expect(draftsHere([noPi, claude], { chatModel: '', researchModel: 'claude-code/opus' })).toBe(
+    true,
+  );
+  expect(draftsHere([pi, agent('codex', false)], { chatModel: 'codex/default' })).toBe(false);
 });
 
 test("the first budget in words, from the goal's spec", () => {

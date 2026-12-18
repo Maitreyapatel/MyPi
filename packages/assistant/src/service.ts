@@ -6,6 +6,7 @@ import { createSession, type ModelChoice, type SessionOptions } from '@mypi/rese
 import {
   commandName,
   errorMessage,
+  isOtherAgent,
   truncate,
   UserError,
   type ChatDetail,
@@ -20,6 +21,7 @@ import { applyResearch, researchTool, showTool, type Call } from './tools-resear
 import { sessionsTool } from './tools-sessions.js';
 import { describePage, openTool } from './tools-open.js';
 import { readChat, withContext } from './transcript.js';
+import { asksDraft, chatErrorLine, noModelError, saysNoModel } from './no-model.js';
 import { findScope, mapSummary } from './sources.js';
 import type { ScopeExtras } from './scopes.js';
 
@@ -158,7 +160,10 @@ export class ChatService {
     const live = this.live.get(id);
     return {
       chat: toView(row),
-      messages: await readChat(row.session_path ? String(row.session_path) : null),
+      messages: await readChat(
+        row.session_path ? String(row.session_path) : null,
+        row.scope === 'setup',
+      ),
       actions: this.actions.list(id).map(actionView),
       live: live?.running ? { turn: live.env.turn, text: live.text, tools: live.tools } : null,
       queued: live?.queue.length ?? 0,
@@ -180,7 +185,15 @@ export class ChatService {
         'Raise it in Settings or try tomorrow.',
       );
     if (!text.trim()) throw new UserError('Type a message.');
-    const live = this.live.get(id) ?? (await this.open(chat));
+    let live = this.live.get(id);
+    if (!live)
+      try {
+        live = await this.open(chat);
+      } catch (e) {
+        // Pi has no model or login for it (0.32): say so plainly, not in the provider's words.
+        if (isOtherAgent(this.deps.model()?.provider) || !saysNoModel(errorMessage(e))) throw e;
+        throw noModelError(chat.scope === 'setup' || asksDraft(text));
+      }
     live.queue.push({ text: truncate(text, 8000), page });
     if (live.running) {
       this.setState(id, 'queued');
@@ -352,7 +365,10 @@ export class ChatService {
         usage.output += event.message.usage.output;
         usage.cost += event.message.usage.cost.total;
         if (event.message.stopReason === 'error')
-          error = event.message.errorMessage ?? 'model error';
+          error = chatErrorLine(
+            event.message.errorMessage ?? 'model error',
+            chat.scope === 'setup' || asksDraft(text),
+          );
       }
     });
     try {

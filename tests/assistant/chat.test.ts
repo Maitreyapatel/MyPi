@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { join } from 'node:path';
 import { ChatService, type ChatServiceDeps } from '@mypi/assistant';
 import { Items, openDb } from '@mypi/memory';
+import { UserError } from '@mypi/shared';
 import {
   configureAgent,
   fakeOpenAI,
@@ -224,3 +225,49 @@ test('a message sent mid-turn queues; stop aborts; a new service reopens the cha
     await f.cleanup();
   }
 }, 60_000);
+
+test('a chat on a Pi with no model says so plainly, not in the provider words (0.32)', async () => {
+  // As the newcomer met it: Pi's default model is OpenAI's, with no login.
+  const notLoggedIn = async (): Promise<never> => {
+    throw new UserError('Not logged in to openai.', 'Start mypi and type /login.');
+  };
+  const f = await fixture(() => ({ chunks: ['unused'] }), { session: notLoggedIn });
+  try {
+    const said = async (scope: 'global' | 'setup', text: string) => {
+      const error = await f.service.send(f.service.create(scope).id, text).then(
+        () => null,
+        (e: UserError) => e,
+      );
+      return error && `${error.message}${error.fix ? ` ${error.fix}` : ''}`;
+    };
+    const login = 'Pi, which has no model here: run `mypi` and type /login.';
+    expect(await said('global', 'What do I know about this project?')).toBe(
+      `Ask MyPi runs on ${login}`,
+    );
+    // Today's "Ask MyPi to draft it", and the setup chat, are drafting.
+    expect(await said('global', 'Draft this for me: make parse faster')).toBe(
+      `Drafting runs on ${login} Or write the spec yourself: New run, then Write a spec.`,
+    );
+    expect(await said('setup', 'make parse faster')).toBe(
+      `Drafting runs on ${login} Or write the spec yourself: New run, then Write a spec.`,
+    );
+    // No model chosen at all says the same.
+    f.service.dispose();
+    const none = new ChatService({ ...f.deps, model: () => null });
+    await expect(none.send(none.create().id, 'hello')).rejects.toThrow(`Ask MyPi runs on ${login}`);
+    none.dispose();
+    // Another error keeps its own words.
+    const other = new ChatService({
+      ...f.deps,
+      session: async () => {
+        throw new UserError('Claude Code could not run: its sign-in expired.');
+      },
+    });
+    await expect(other.send(other.create().id, 'hello')).rejects.toThrow(
+      'Claude Code could not run: its sign-in expired.',
+    );
+    other.dispose();
+  } finally {
+    await f.cleanup();
+  }
+});
