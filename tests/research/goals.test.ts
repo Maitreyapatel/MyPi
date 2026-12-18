@@ -202,10 +202,13 @@ describe('detecting goals from the repository’s own files', () => {
       'toy/core.py': 'def one():\n    return 1\n',
       'tests/test_core.py': 'from toy.core import one\n\ndef test_one():\n    assert one() == 1\n',
     });
-    // The project's virtual environment (not committed, as usual): its folder goes on PATH.
+    // The project's virtual environment (not committed, as usual): its folder goes on PATH. Its
+    // Python imports pytest-cov, and Ruff is installed there.
     await mkdir(join(repo, '.venv', 'bin'), { recursive: true });
-    await writeFile(join(repo, '.venv', 'bin', 'pytest'), '#!/bin/sh\nexit 0\n');
-    await chmod(join(repo, '.venv', 'bin', 'pytest'), 0o755);
+    for (const name of ['pytest', 'python3', 'ruff']) {
+      await writeFile(join(repo, '.venv', 'bin', name), '#!/bin/sh\nexit 0\n');
+      await chmod(join(repo, '.venv', 'bin', name), 0o755);
+    }
     const found = await detectGoals(repo);
     expect(found).toMatchObject({ tool: 'python', test: 'python3 -m pytest', problems: [] });
     expect(names(found)).toEqual(['tests-pass', 'bench', 'test-time', 'coverage', 'lint']);
@@ -251,6 +254,53 @@ describe('detecting goals from the repository’s own files', () => {
       },
       scope: { editable: ['src/**'] },
     });
+  });
+
+  // 0.32: proposed without them, each failed to measure ("exited 127", "exited 4").
+  it('Ruff and pytest-cov are proposed only when installed, and left out quietly', async () => {
+    const repo = await repoWith({
+      'pyproject.toml': [
+        '[project]',
+        'name = "toy"',
+        '[project.optional-dependencies]',
+        'test = ["pytest", "pytest-cov"]',
+        '[tool.ruff]',
+        'line-length = 100',
+        '',
+      ].join('\n'),
+      'toy/__init__.py': '',
+      'tests/test_toy.py': 'import toy\n\ndef test_toy():\n    assert toy\n',
+    });
+    const venv = join(repo, '.venv', 'bin');
+    await mkdir(venv, { recursive: true });
+    const program = async (path: string, script: string) => {
+      await writeFile(path, `#!/bin/sh\n${script}\n`);
+      await chmod(path, 0o755);
+    };
+    // The project's Python cannot import pytest_cov, and no ruff anywhere.
+    await program(join(venv, 'python3'), '[ "$2" = "import pytest_cov" ] && exit 1; exit 0');
+    const path = process.env.PATH ?? '';
+    const empty = join(dir.path, 'no-ruff');
+    await mkdir(empty, { recursive: true });
+    vi.stubEnv('PATH', empty);
+    try {
+      const none = await detectGoals(repo);
+      expect(names(none)).toEqual(['tests-pass', 'test-time']);
+      expect(none.problems).toEqual([]);
+      // Ruff on the PATH a run gets.
+      await program(join(empty, 'ruff'), 'exit 0');
+      expect(names(await detectGoals(repo))).toEqual(['tests-pass', 'test-time', 'lint']);
+      // And pytest-cov in the .venv's Python.
+      await program(join(venv, 'python3'), 'exit 0');
+      expect(names(await detectGoals(repo))).toEqual([
+        'tests-pass',
+        'test-time',
+        'coverage',
+        'lint',
+      ]);
+    } finally {
+      vi.stubEnv('PATH', path);
+    }
   });
 
   it('cargo and go: the tests, and a benchmark where the repository has one', async () => {

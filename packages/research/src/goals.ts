@@ -1,7 +1,10 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { goalValue } from '@mypi/shared';
 import { git, removeWorktree } from './git.js';
 import {
@@ -15,7 +18,7 @@ import { copySupport, freshWorktree } from './lanes.js';
 import { measure } from './metric.js';
 import { classifyFailure, nodeRunner, runScript, type NodeRunner } from './preflight.js';
 import { calibrate, mean } from './rigor.js';
-import { runIsolated, withOwnNode, type SandboxConfig } from './sandbox.js';
+import { runIsolated, sandboxEnv, withOwnNode, type SandboxConfig } from './sandbox.js';
 import { globMatcher, parseSpec, type Spec } from './spec.js';
 
 /**
@@ -440,20 +443,38 @@ const GET_RUNNER: Record<Exclude<NodeRunner, 'npm'>, string> = {
   bun: 'Install bun (see bun.sh)',
 };
 const needs = (tool: string) => `The tests need \`${tool}\`, which MyPi could not find.`;
+/** A program file that can be started. */
+const runnable = (file: string) => {
+  try {
+    accessSync(file, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
 /** A program on the PATH a run gets. */
 const onPath = (name: string) =>
   withOwnNode(process.env.PATH)
     .split(':')
-    .some((dir) => {
-      try {
-        accessSync(join(dir || '.', name), constants.X_OK);
-        return true;
-      } catch {
-        return false;
-      }
-    });
+    .some((dir) => runnable(join(dir || '.', name)));
+/**
+ * Whether a module imports with the project's Python, as a run starts it: the `python3` of its
+ * .venv, else the one on the PATH a run gets (0.32).
+ */
+async function imports(repo: string, module: string, venv: boolean): Promise<boolean> {
+  const env = sandboxEnv(process.env.HOME ?? homedir());
+  if (venv) env.PATH = `${join(repo, '.venv', 'bin')}:${env.PATH}`;
+  return promisify(execFile)('python3', ['-c', `import ${module}`], {
+    cwd: repo,
+    env,
+    timeout: 20_000,
+  }).then(
+    () => true,
+    () => false,
+  );
+}
 
-function python(repo: string): Found | null {
+async function python(repo: string): Promise<Found | null> {
   const pyproject = read(repo, 'pyproject.toml');
   const text = [
     pyproject,
@@ -505,7 +526,8 @@ function python(repo: string): Found | null {
       files: [file('bench', 'bench.mjs', PYTEST_BENCH_SCRIPT)],
     });
   plans.push(testTimePlan(b));
-  if (/\bpytest-cov\b/.test(text))
+  // Coverage and Ruff only when installed: proposed without them, each would fail to measure.
+  if (/\bpytest-cov\b/.test(text) && (await imports(repo, 'pytest_cov', venv)))
     plans.push(
       coveragePlan(
         b,
@@ -514,7 +536,9 @@ function python(repo: string): Found | null {
         [],
       ),
     );
-  if (/^\[tool\.ruff/m.test(pyproject) || has(repo, 'ruff.toml') || has(repo, '.ruff.toml'))
+  const ruff =
+    /^\[tool\.ruff/m.test(pyproject) || has(repo, 'ruff.toml') || has(repo, '.ruff.toml');
+  if (ruff && (onPath('ruff') || (venv && runnable(join(repo, '.venv', 'bin', 'ruff')))))
     plans.push(lintPlan(b, 'Ruff', 'ruff check --ignore-noqa --output-format json .'));
   return { tool: 'python', test: run, plans, problems: [] };
 }
@@ -615,8 +639,10 @@ function make(repo: string): Found | null {
 }
 
 /** Read the repository's tooling: the first detector with a test command wins. */
-function detect(repo: string): Found | null {
-  const found = [node, python, rust, go].map((d) => d(repo)).filter((f): f is Found => f !== null);
+async function detect(repo: string): Promise<Found | null> {
+  const found = (await Promise.all([node, python, rust, go].map((d) => d(repo)))).filter(
+    (f): f is Found => f !== null,
+  );
   const tested = found.find((f) => f.test !== null);
   if (tested) return tested;
   // A Makefile counts when nothing above has tests.
@@ -668,14 +694,17 @@ function candidate(p: Plan): GoalCandidate {
     files: p.files,
   };
 }
-function plansOf(repo: string): { found: Found | null; plans: Plan[] } {
-  const found = detect(repo);
+async function plansOf(repo: string): Promise<{ found: Found | null; plans: Plan[] }> {
+  const found = await detect(repo);
   return { found, plans: found?.plans ?? [] };
 }
 
-/** Goals this repository's own tooling can measure, read from its files: no command runs. */
+/**
+ * Goals this repository's own tooling can measure, read from its files. The one command it runs
+ * asks the project's Python whether pytest-cov is installed.
+ */
 export async function detectGoals(repo: string): Promise<Detected> {
-  const { found, plans } = plansOf(repo);
+  const { found, plans } = await plansOf(repo);
   return {
     tool: found?.tool ?? null,
     test: found?.test ?? null,
@@ -911,7 +940,7 @@ export async function findGoals(options: {
           : 'Found no goal MyPi can measure here. Describe your goal, or try the sample.',
     };
   };
-  const { found, plans } = plansOf(repo);
+  const { found, plans } = await plansOf(repo);
   if (!found || !found.test || !plans.length) return done();
   if (found.problems.length) {
     problems.push(...found.problems);
