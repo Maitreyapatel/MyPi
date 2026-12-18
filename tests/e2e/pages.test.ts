@@ -12,7 +12,14 @@ import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { flagMissingPaths, openDb } from '@mypi/memory';
 import { confirm, describeEvent, Inbox, TaskStore, WatchStore } from '@mypi/research';
-import type { GoalReportView, GoalView, ResearchSnapshot, WatchView } from '@mypi/shared';
+import type {
+  GoalReportView,
+  GoalView,
+  ResearchSnapshot,
+  ReviewItem,
+  TodayFeed,
+  WatchView,
+} from '@mypi/shared';
 import { href, PAGES, pageHash, type PageEntry, type PageIds } from '../../apps/web/src/routes.js';
 import { chromePath, HOLD, openChrome, type Chrome, type Scheme } from '../helpers/chrome.js';
 import { mypi, piDir, PiRpc, ROOT, testEnv, type Env } from '../helpers/cli.js';
@@ -288,6 +295,29 @@ const PROBLEM = (at: string): GoalReportView => ({
   ],
   line: 'Found no goal yet: fix the problem below, then try again.',
 });
+/**
+ * What a reviewer said of the measure before a run (0.32), as escape-html's run had it: notes that
+ * stopped nothing, and one that a failed run's error repeats.
+ */
+const REVIEW: ReviewItem[] = [
+  {
+    severity: 'high',
+    source: 'critic',
+    text: 'The benchmark likely runs fixed inputs, so an agent could memoize results for them; fix by having the benchmark use randomized inputs.',
+  },
+  {
+    severity: 'medium',
+    source: 'critic',
+    text: '`npm test` is the only correctness gate; fix by adding output checks to the benchmark.',
+  },
+  {
+    severity: 'medium',
+    source: 'lint',
+    text: 'Nothing is read-only. List the evaluation code and data under read-only so agents cannot change them.',
+  },
+];
+const STOPPING_NOTE =
+  'Agents may edit metric.js, which the metric command runs. Mark it read-only so the measurement cannot be changed.';
 const NOTHING_KEPT = `# speed
 
 **Result:** no change beat the starting point.
@@ -875,6 +905,9 @@ function shows(name: string): string | undefined {
         `document.querySelector("main .what-next a[href^='#/start?repo=']")?.innerText === 'Find another goal'`,
         // Watch this and another goal share a row; Watch's line is under it.
         pair(['Watch this', 'Find another goal']),
+        // What to do with the spec MyPi leaves in the repository (0.32).
+        `document.querySelector('main .what-next .spec-kept')?.innerText === ${JSON.stringify("MyPi keeps this run's spec in .mypi/research/speed.md. Commit .mypi/ to run it again later, or add .mypi/ to .gitignore.")}`,
+        `document.querySelectorAll('main .what-next .spec-kept code').length === 3`,
         `document.querySelector('main .what-next .watch-this > p')?.innerText === 'Measure it again on a schedule, and hear when it slips.'`,
       ),
     ),
@@ -904,6 +937,7 @@ function shows(name: string): string | undefined {
         `document.querySelector("main .what-next a[href^='#/start?repo=']")?.innerText === 'Try another goal'`,
         `[...document.querySelectorAll('main .what-next button')].some((b) => b.innerText === 'Run longer')`,
         pair(['Try another goal', 'Run longer']),
+        has('main .what-next .spec-kept'),
       ),
     ),
     // Nothing kept, and the agents withdrew attempts (0.32): the report's line, then what they
@@ -924,6 +958,34 @@ function shows(name: string): string | undefined {
         `document.querySelector("main .what-next a[href^='#/research/new?kind=optimize&repo=']")?.innerText === 'Write your own goal'`,
         pair(['Try another goal', 'Write your own goal']),
       ),
+    ),
+    // Paused for its provider's limit (0.32): running, until when, and no Resume, which would only
+    // wait again. The reviewer's notes stopped nothing: plain notes, under a line that says so.
+    'run-waiting': run(
+      both(
+        `document.querySelector('main .ws-head h1 .badge')?.innerText === 'running'`,
+        `/^Waiting for the provider until .+; it goes on by itself\\.$/.test(document.querySelector('main .ws-head .notice.waiting')?.innerText ?? '')`,
+        `![...document.querySelectorAll('main .ws-head button')].some((b) => b.innerText === 'Resume')`,
+        `[...document.querySelectorAll('main .ws-head button')].some((b) => b.innerText === 'Stop')`,
+        `document.querySelector('main .focus h2')?.innerText === document.querySelector('main .ws-head .notice.waiting')?.innerText`,
+        `document.querySelector('main .rigor .review-notes > p')?.innerText === 'A reviewer checked the measure before the run. These notes did not stop it.'`,
+        `document.querySelectorAll('main .rigor .review-notes .notice').length === 3`,
+        `!${has('main .rigor .notice.error')}`,
+        `!${has('main .rigor .notice.warn')}`,
+      ),
+    ),
+    // A note the failed run's error repeats stopped it: the warning colour, apart from the rest.
+    'run-review-stopped': run(
+      both(
+        `document.querySelector('main .rigor .notice.error')?.innerText === ${JSON.stringify(STOPPING_NOTE)}`,
+        `document.querySelectorAll('main .rigor .notice.error').length === 1`,
+        `document.querySelectorAll('main .rigor .review-notes .notice').length === 1`,
+      ),
+    ),
+    // Today (0.32): the waiting run is running now, and says until when.
+    'home-waiting': both(
+      h1('Today'),
+      `[...document.querySelectorAll('main ul.running a.running-row')].some((a) => a.querySelector('.badge')?.innerText === 'running' && /^Waiting for the provider until .+; it goes on by itself\\.$/.test(a.querySelector('.running-main .wait')?.innerText ?? ''))`,
     ),
     // Attempts: what was measured, then what is still to try, then the results item by item.
     'run-attempts': run(both(tab('Attempts'), has("main .attempts tr[id^='attempt-']"))),
@@ -2918,6 +2980,106 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
           `[...document.querySelectorAll('main .attempts #run-items tbody tr')].map((tr) => [...tr.cells].slice(0, 4).map((td) => td.innerText.trim()))`,
         ),
       ).toEqual([['loop', '1.197', '0.2911', '0.2909–1.205']]);
+    } finally {
+      await open('#/');
+      await chrome.answer({});
+    }
+  }, 120_000);
+
+  it('a run that waits for its provider reads running, on its page and on Today; review notes that did not stop a run are plain (0.32)', async () => {
+    const real = await runNow();
+    const resumeAt = Date.now() + 90 * 60_000;
+    // Paused for its provider's limit, as escape-html's run was, with its reviewer's notes.
+    const waiting: ResearchSnapshot = {
+      ...real,
+      task: {
+        ...real.task,
+        state: 'paused',
+        resumeAt,
+        ended: null,
+        confirmation: null,
+        review: REVIEW,
+        focus: {
+          headline: `Paused until ${new Date(resumeAt).toLocaleTimeString()} (provider limit)`,
+          narrative: '',
+          next: [],
+          by: 'auto',
+          at: Date.now(),
+        },
+      },
+      pace: { ...real.pace, cooldownUntil: resumeAt },
+    };
+    // A run that failed, and whose error repeats one of its notes: that note stopped it.
+    const blocked: ResearchSnapshot = {
+      ...real,
+      task: {
+        ...real.task,
+        state: 'failed',
+        kept: 0,
+        best: real.task.baseline,
+        confirmation: null,
+        error: `The check fails on the unchanged code, so no change could be kept. See check.log. Also: ${STOPPING_NOTE}`,
+        review: [{ severity: 'high', source: 'lint', text: STOPPING_NOTE }, REVIEW[0]!],
+        focus: { headline: 'Checking the setup', narrative: '', next: [], by: 'auto', at: 0 },
+      },
+      experiments: [],
+    };
+    // Today with that run under Running now.
+    const feed = (await post('today', {})).body as unknown as TodayFeed;
+    const today: TodayFeed = {
+      ...feed,
+      running: [
+        {
+          id: `run:${ids.run}`,
+          kind: 'run',
+          title: 'speed',
+          project: { name: 'toy', scope: ids.project },
+          state: 'paused',
+          at: Date.now() - 10 * 60_000,
+          href: `#/research/${ids.run}`,
+          run: {
+            id: ids.run,
+            name: 'speed',
+            kind: 'optimize',
+            state: 'paused',
+            metricName: 'score',
+            direction: 'minimize',
+            baseline: 1000,
+            best: 500,
+            experiments: 1,
+            kept: 1,
+            maxExperiments: 2,
+            openQuestions: 0,
+            verdict: null,
+            focus: null,
+            spark: [1000, 500],
+            resumeAt,
+          },
+        },
+        ...feed.running.filter((r) => r.kind === 'session'),
+      ],
+    };
+    const states: { entry: PageEntry; answers: Record<string, unknown> }[] = [
+      {
+        entry: { name: 'run-waiting', page: 'run', hash: runAt() },
+        answers: { 'research/snapshot': waiting },
+      },
+      {
+        entry: { name: 'run-review-stopped', page: 'run', hash: runAt() },
+        answers: { 'research/snapshot': blocked },
+      },
+      { entry: { name: 'home-waiting', page: 'home', hash: '#/' }, answers: { today } },
+    ];
+    const problems: string[] = [];
+    try {
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        for (const { entry, answers } of states) {
+          await chrome.answer(answers);
+          problems.push(...(await visit(entry, size)));
+        }
+      }
+      expect(problems).toEqual([]);
     } finally {
       await open('#/');
       await chrome.answer({});
