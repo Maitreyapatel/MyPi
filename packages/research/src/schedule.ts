@@ -1,5 +1,6 @@
 import { truncate, type ExperimentView, type Focus } from '@mypi/shared';
 import { fmt } from './lane.js';
+import { opinionStop } from './opinion.js';
 import { counted, type TaskRecord } from './store.js';
 
 /** Why a run should stop now (budget, plateau, cost, a passing build), or null. */
@@ -13,6 +14,9 @@ export function budgetReason(
     if (task.stopReason === 'the acceptance command already passes') return task.stopReason;
     if (history.some((e) => e.status === 'kept' && e.note === 'acceptance passes'))
       return 'the acceptance command passes';
+    // With a second opinion (0.31): you kept a change over its objection, or it disagreed 3 times.
+    const opinion = opinionStop(task);
+    if (opinion) return opinion;
   }
   // A met goal ends like a spent budget: running experiments finish, then the end-of-run check.
   if (task.stopReason?.startsWith('the lead finished')) return task.stopReason;

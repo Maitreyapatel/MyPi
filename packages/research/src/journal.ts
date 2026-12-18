@@ -5,6 +5,7 @@ import { truncate, type ExperimentView, type FindingView, type ItemRow } from '@
 import { constantItems } from './per-item.js';
 import { maxRunsOf } from './policy.js';
 import { exploreReport } from './explore.js';
+import { firstReason, opinionSentence } from './opinion.js';
 import type { TaskRecord } from './store.js';
 
 const fmt = (value: number | null | undefined) =>
@@ -146,7 +147,15 @@ export function reportMarkdown(
         ]),
     `${task.state === 'stopped' ? 'Stopped' : 'Ended'} because: ${(task.stopReason ?? task.state).replace(/\.+$/, '')}. Branch: \`${task.branch ?? '—'}\`. Tokens: ${task.tokensIn + task.tokensOut}${task.cost ? `, est. API cost $${task.cost.toFixed(2)}` : ''}.${cancelled ? ` ${cancelled} attempts were cancelled (provider limits or stops) and are not counted.` : ''}${withdrawn.length ? ` ${withdrawn.length} were withdrawn by their agents and are not counted.` : ''}`,
     '',
-    ...(task.confirmation ? [`**Checked again:** ${task.confirmation.line}`, ''] : []),
+    // A Build run's second opinion (0.31) has its word after the check line, or alone without one.
+    ...(task.confirmation
+      ? [
+          `**Checked again:** ${[task.confirmation.line, opinionSentence(task)].filter(Boolean).join(' ')}`,
+          '',
+        ]
+      : opinionSentence(task)
+        ? [`**${opinionSentence(task)}**`, '']
+        : []),
     ...(task.calibration
       ? [
           noiseLine(task),
@@ -351,6 +360,18 @@ export function describeEvent(type: string, d: Record<string, unknown>): string 
       return `plan: ${s(d.summary)}`;
     case 'research.chat':
       return `you talked with the lead: “${truncate(s(d.owner), 160)}”${d.reply ? ` → ${truncate(s(d.reply), 200)}` : ''}${d.wake ? ' (asked for a re-plan)' : ''}`;
+    case 'research.opinion': {
+      const n = d.n === null || d.n === undefined ? 'the result' : `#${s(d.n)}`;
+      const reasons = Array.isArray(d.reasons) ? (d.reasons as unknown[]).map(String) : [];
+      const why = reasons[0] ? truncate(firstReason({ reasons }), 160) : '';
+      return d.verdict === 'pass'
+        ? `the second opinion agrees with ${n}`
+        : d.verdict === 'fail'
+          ? `the second opinion says ${n} misses the goal: ${why}`
+          : d.verdict === 'kept'
+            ? `you kept ${n} over the second opinion`
+            : `the second opinion could not read ${n}: ${why}`;
+    }
     case 'research.flag':
       return `#${s(d.n)} flagged by the reviewer${d.held ? ' and held for you' : ''}: ${truncate(s(d.reason), 160)}`;
     case 'research.lead':
