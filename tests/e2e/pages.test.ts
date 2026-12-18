@@ -636,6 +636,9 @@ function shows(name: string): string | undefined {
       `[...document.querySelectorAll('main .tried-list .finding-cause strong')].map((s) => s.innerText).join('|') === ${JSON.stringify(causes.join('|'))}`,
     );
   const run = (part: string) => both(h1('speed'), part);
+  /** What next's actions (0.32): one row of two buttons as wide as each other, these labels. */
+  const pair = (labels: string[]) =>
+    `(() => { const b = [...document.querySelectorAll('main .what-next .next-pair > :is(a, button)')]; const r = b.map((e) => e.getBoundingClientRect()); return b.map((e) => e.innerText).join('|') === ${JSON.stringify(labels.join('|'))} && Math.abs(r[0].width - r[1].width) < 1 && Math.abs(r[0].top - r[1].top) < 1; })()`;
   const guide = (doc: string) => has(`.help-nav a[aria-current='page'][href='#/help/${doc}']`);
   const all: Record<string, string> = {
     // Today: its start box, and under Needs you the notes to review and (until it is answered
@@ -810,6 +813,9 @@ function shows(name: string): string | undefined {
         has('main .what-next .watch-this'),
         `document.querySelectorAll('main .watch-this').length === 1`,
         `document.querySelector("main .what-next a[href^='#/start?repo=']")?.innerText === 'Find another goal'`,
+        // Watch this and another goal share a row; Watch's line is under it.
+        pair(['Watch this', 'Find another goal']),
+        `document.querySelector('main .what-next .watch-this > p')?.innerText === 'Measure it again on a schedule, and hear when it slips.'`,
       ),
     ),
     'run-nothing-kept': run(
@@ -820,6 +826,7 @@ function shows(name: string): string | undefined {
         `!${has('main .what-next .watch-this')}`,
         `document.querySelector("main .what-next a[href^='#/start?repo=']")?.innerText === 'Try another goal'`,
         `[...document.querySelectorAll('main .what-next button')].some((b) => b.innerText === 'Run longer')`,
+        pair(['Try another goal', 'Run longer']),
       ),
     ),
     // Attempts: what was measured, then what is still to try, then the results item by item.
@@ -2523,15 +2530,15 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(await listed()).toEqual([
       expect.objectContaining({ id, branch: 'main', everyMs: 21_600_000 }),
     ]);
-    // The run's page reads Watched now, and leads to it.
+    // The run's page reads Watched now, and leads to it. Another goal shares its row (0.32).
     await open(runAt());
     await shown('run');
-    await chrome.waitFor(`!!document.querySelector('${at} a')`);
+    await chrome.waitFor(`!!document.querySelector("${at} a[href^='#/watch/']")`);
     expect(
       await chrome.evaluate<string[]>(
-        `[...document.querySelectorAll('${at} a')].map((a) => a.innerText + ' ' + a.getAttribute('href'))`,
+        `[...document.querySelectorAll('${at} a')].map((a) => a.innerText + ' ' + a.getAttribute('href').split('?')[0])`,
       ),
-    ).toEqual([`Watched #/watch/${encodeURIComponent(id)}`]);
+    ).toEqual([`Watched #/watch/${encodeURIComponent(id)}`, 'Find another goal #/start']);
     expect(await texts(`${at} .muted`)).toEqual(['on main · every 6 hours']);
     // Stop watching asks first, then Work opens and the watch is gone with its measurements.
     await open(watchAt(id));

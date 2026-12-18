@@ -101,10 +101,16 @@ export function WatchThis({
   repo,
   name,
   opens = false,
+  beside,
 }: {
   repo: string;
   name: string;
   opens?: boolean;
+  /**
+   * Given (null for none), "What next" (0.32): Watch this and this action are one row of equal
+   * buttons, with Watch's line under the row and the chooser under that.
+   */
+  beside?: ReactNode;
 }) {
   const [watched, setWatched] = useState<WatchView[] | null>(null);
   const [choosing, setChoosing] = useState(false);
@@ -123,28 +129,9 @@ export function WatchThis({
       () => setWatched([]),
     );
   }, [repo, name, can]);
-  if (!can || !watched) return null;
+  const paired = beside !== undefined;
+  if (!can || !watched) return paired && beside ? <div className="next-pair">{beside}</div> : null;
   const first = watched[0];
-  if (first)
-    return (
-      <p className="watch-this">
-        <a className="button small" href={href({ page: 'watch', watch: first.id })}>
-          Watched
-        </a>{' '}
-        <span className="muted small">
-          on {first.branch} · {scheduleWords(first)}
-        </span>
-      </p>
-    );
-  if (!choosing)
-    return (
-      <p className="watch-this">
-        <button className="small" onClick={() => setChoosing(true)}>
-          Watch this
-        </button>{' '}
-        <span className="muted small">Measure it again on a schedule, and hear when it slips.</span>
-      </p>
-    );
   const start = async () => {
     setBusy(true);
     setError('');
@@ -163,8 +150,12 @@ export function WatchThis({
       setBusy(false);
     }
   };
-  return (
-    <div className="watch-this watch-chooser" role="group" aria-label="Watch this">
+  const chooser = (
+    <div
+      className={paired ? 'watch-chooser' : 'watch-this watch-chooser'}
+      role="group"
+      aria-label="Watch this"
+    >
       <div className="row">
         <ScheduleSelect value={choice} onChange={setChoice} disabled={busy} />
         <button className="primary small" disabled={busy} onClick={() => void start()}>
@@ -178,6 +169,46 @@ export function WatchThis({
       {error && <p className="notice error small">{error}</p>}
     </div>
   );
+  const line = first
+    ? `on ${first.branch} · ${scheduleWords(first)}`
+    : 'Measure it again on a schedule, and hear when it slips.';
+  if (paired)
+    return (
+      <div className="watch-this">
+        <div className="next-pair">
+          {first ? (
+            <a className="button" href={href({ page: 'watch', watch: first.id })}>
+              Watched
+            </a>
+          ) : (
+            <button aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
+              Watch this
+            </button>
+          )}
+          {beside}
+        </div>
+        {choosing && !first ? chooser : <p className="muted small">{line}</p>}
+      </div>
+    );
+  if (first)
+    return (
+      <p className="watch-this">
+        <a className="button small" href={href({ page: 'watch', watch: first.id })}>
+          Watched
+        </a>{' '}
+        <span className="muted small">{line}</span>
+      </p>
+    );
+  if (!choosing)
+    return (
+      <p className="watch-this">
+        <button className="small" onClick={() => setChoosing(true)}>
+          Watch this
+        </button>{' '}
+        <span className="muted small">{line}</span>
+      </p>
+    );
+  return chooser;
 }
 
 /** An action of the page: its route and body, what to ask first, and what to say when done. */

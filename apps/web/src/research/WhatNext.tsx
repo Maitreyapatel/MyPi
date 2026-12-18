@@ -1,6 +1,6 @@
 // The end of a finished Improve or Build run (0.32, STEP6 R6): "What next" on its Overview, for
 // every such run. And "Watch this" (0.31), which "What next" shows for a run that kept a change.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { TaskView } from '@mypi/shared';
 import { api, type ApiError } from '../api.js';
 import { host } from '../host.js';
@@ -39,12 +39,13 @@ function useSpecHere(task: TaskView, ask: boolean): boolean {
 }
 /**
  * "Watch this" on a finished Improve or Build run (0.31), while its spec is still in the
- * repository.
+ * repository. In "What next", `beside` shares its row (0.32), and stays when there is no watch.
  */
-export function RunWatch({ task }: { task: TaskView }) {
+export function RunWatch({ task, beside }: { task: TaskView; beside?: ReactNode }) {
   const finished = task.state === 'done' && (task.kind === 'optimize' || task.kind === 'build');
   const spec = useSpecHere(task, finished && host().can('research/watch'));
-  return finished && spec ? <WatchThis repo={task.repo} name={task.name} /> : null;
+  if (finished && spec) return <WatchThis repo={task.repo} name={task.name} beside={beside} />;
+  return beside ? <div className="next-pair">{beside}</div> : null;
 }
 /**
  * Run longer: the same spec through `research/launch`. A stopped run goes on where it stopped; a
@@ -88,7 +89,7 @@ function RunLonger({ task }: { task: TaskView }) {
       >
         {busy ? 'Starting…' : 'Run longer'}
       </button>
-      {error && <span className="notice error small">{error}</span>}
+      {error && <span className="notice error small span-row">{error}</span>}
     </>
   );
 }
@@ -109,7 +110,12 @@ export function WhatNext({ task }: { task: TaskView }) {
   if (!ending) return null;
   const honest = task.confirmation?.line ?? whatWorked(report);
   // A browser that may only look cannot measure goals, so it is not offered another.
-  const another = host().can('research/goals') ? href({ page: 'start', repo: task.repo }) : null;
+  const start = host().can('research/goals') ? href({ page: 'start', repo: task.repo }) : null;
+  const another = start && (
+    <a className="button" href={start}>
+      {ending === 'none' ? 'Try another goal' : 'Find another goal'}
+    </a>
+  );
   return (
     <section className="what-next" aria-labelledby="run-what-next">
       <h3 id="run-what-next">What next</h3>
@@ -122,15 +128,13 @@ export function WhatNext({ task }: { task: TaskView }) {
           <CopyLine command={`git merge ${task.branch}`} where={`in ${task.repo}`} />
         </>
       )}
-      {ending === 'gain' && <RunWatch task={task} />}
+      {/* One row of equal buttons (0.32): Watch this and another goal, or another goal and Run
+          longer. */}
+      {ending === 'gain' && <RunWatch task={task} beside={another} />}
       {ending === 'none' && honest && <p>{honest}</p>}
-      {(another || (ending === 'none' && longer)) && (
-        <div className="row">
-          {another && (
-            <a className="button" href={another}>
-              {ending === 'none' ? 'Try another goal' : 'Find another goal'}
-            </a>
-          )}
+      {ending !== 'gain' && (another || (ending === 'none' && longer)) && (
+        <div className="next-pair">
+          {another}
           {ending === 'none' && longer && <RunLonger task={task} />}
         </div>
       )}
