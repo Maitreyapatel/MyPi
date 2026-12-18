@@ -10,6 +10,7 @@
     says what to run first.
   - It offers "Make the tests pass" only when tests ran and failed. A test runner that crashes
     first is a problem, with its last error line.
+  - When pnpm, yarn or bun is missing, it says how to get it, such as `corepack enable`.
   - Pick a goal and it starts a small run in Auto mode, then follows it to its first kept change.
     It never writes over a spec of yours. Ctrl-C leaves the run going.
 - **A sample to try it on.** `mypi try --sample` makes a small Node project in ~/mypi-sample with a

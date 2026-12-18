@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { goalValue } from '@mypi/shared';
@@ -15,7 +15,7 @@ import { copySupport, freshWorktree } from './lanes.js';
 import { measure } from './metric.js';
 import { classifyFailure, nodeRunner, runScript, type NodeRunner } from './preflight.js';
 import { calibrate, mean } from './rigor.js';
-import { runIsolated, type SandboxConfig } from './sandbox.js';
+import { runIsolated, withOwnNode, type SandboxConfig } from './sandbox.js';
 import { globMatcher, parseSpec, type Spec } from './spec.js';
 
 /**
@@ -398,9 +398,17 @@ function node(repo: string): Found | null {
   const runner = nodeRunner(repo);
   const test = real('test') ? runScript(runner, 'test') : null;
   const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
+  // Packages not installed: install them, with the package manager first when it is missing.
   const problems: GoalProblem[] =
     test && Object.keys(deps).length && !isDir(join(repo, 'node_modules'))
-      ? [{ message: 'Its packages are not installed.', fix: installFix(runner) }]
+      ? [
+          runner !== 'npm' && !onPath(runner)
+            ? {
+                message: needs(runner),
+                fix: `${GET_RUNNER[runner]}, then install its packages: \`${runner} install\`.`,
+              }
+            : { message: 'Its packages are not installed.', fix: installFix(runner) },
+        ]
       : [];
   if (!test) return { tool: 'node', test, plans: [], problems: [] };
   const b: Base = { tool: 'node', test, source: sourceGlobs(repo, 'node'), path: [] };
@@ -425,6 +433,25 @@ function node(repo: string): Found | null {
   return { tool: 'node', test, plans, problems };
 }
 const installFix = (runner: NodeRunner) => `Install its packages first: \`${runner} install\`.`;
+/** How to get the package manager a lockfile names (0.32). */
+const GET_RUNNER: Record<Exclude<NodeRunner, 'npm'>, string> = {
+  pnpm: 'Install pnpm with `corepack enable`, or `npm install -g pnpm`',
+  yarn: 'Install yarn with `corepack enable`',
+  bun: 'Install bun (see bun.sh)',
+};
+const needs = (tool: string) => `The tests need \`${tool}\`, which MyPi could not find.`;
+/** A program on the PATH a run gets. */
+const onPath = (name: string) =>
+  withOwnNode(process.env.PATH)
+    .split(':')
+    .some((dir) => {
+      try {
+        accessSync(join(dir || '.', name), constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
 
 function python(repo: string): Found | null {
   const pyproject = read(repo, 'pyproject.toml');
@@ -797,10 +824,16 @@ function missing(
     };
   if (problem.cause === 'missing-tool') {
     const pkg = found.tool === 'node' ? nodePackages(repo) : [];
+    // The package manager the test command runs: say how to get it.
+    const runner =
+      named && Object.hasOwn(GET_RUNNER, named) && found.test?.split(' ')[0] === named
+        ? GET_RUNNER[named as keyof typeof GET_RUNNER]
+        : null;
     return {
-      message: `The tests need \`${named ?? 'a program'}\`, which MyPi could not find.`,
-      fix:
-        named && pkg.includes(named) && install
+      message: needs(named ?? 'a program'),
+      fix: runner
+        ? `${runner}, then try again.`
+        : named && pkg.includes(named) && install
           ? install
           : 'Install it, or put its folder on your PATH, then try again.',
     };

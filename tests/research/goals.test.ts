@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import {
   CARGO_BENCH_SCRIPT,
@@ -111,6 +111,12 @@ describe('detecting goals from the repository’s own files', () => {
   });
 
   it('pnpm and yarn run their own way; packages listed but not installed are a problem', async () => {
+    // A pnpm on PATH: only the packages are missing.
+    const path = process.env.PATH ?? '';
+    const bin = join(dir.path, 'pnpm-bin');
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, 'pnpm'), '#!/bin/sh\n', { mode: 0o755 });
+    vi.stubEnv('PATH', `${bin}:/usr/bin:/bin`);
     const pnpm = await repoWith({
       'package.json': JSON.stringify({
         scripts: { test: 'vitest run', benchmark: 'node bench.js' },
@@ -118,7 +124,7 @@ describe('detecting goals from the repository’s own files', () => {
       }),
       'pnpm-lock.yaml': 'lockfileVersion: 9.0\n',
     });
-    const found = await detectGoals(pnpm);
+    const found = await detectGoals(pnpm).finally(() => vi.stubEnv('PATH', path));
     expect(found.test).toBe('pnpm test');
     expect(names(found)).toEqual(['tests-pass', 'bench-time', 'test-time']);
     expect(specs(found)[1]!.metric.command).toContain('-- pnpm benchmark');
@@ -141,6 +147,29 @@ describe('detecting goals from the repository’s own files', () => {
     expect(specs(y)[2]!.metric.command).toContain('-- yarn test:coverage');
     expect(specs(y)[1]!.scope.editable).toEqual(['lib/**']);
   });
+
+  // A run's PATH ends with MyPi's own Node folder, where `corepack enable` may have put a pnpm.
+  it.skipIf(existsSync(join(dirname(process.execPath), 'pnpm')))(
+    'no pnpm either: the fix says how to get it before installing (0.32)',
+    async () => {
+      const repo = await repoWith({
+        'package.json': JSON.stringify({
+          scripts: { test: 'vitest run' },
+          devDependencies: { vitest: '^4.0.0' },
+        }),
+        'pnpm-lock.yaml': 'lockfileVersion: 9.0\n',
+      });
+      const path = process.env.PATH ?? '';
+      vi.stubEnv('PATH', join(dir.path, 'empty'));
+      const found = await detectGoals(repo).finally(() => vi.stubEnv('PATH', path));
+      expect(found.problems).toEqual([
+        {
+          message: 'The tests need `pnpm`, which MyPi could not find.',
+          fix: 'Install pnpm with `corepack enable`, or `npm install -g pnpm`, then install its packages: `pnpm install`.',
+        },
+      ]);
+    },
+  );
 
   it('the placeholder test script of npm init is no test at all', async () => {
     const repo = await repoWith({
@@ -501,6 +530,26 @@ describe('measuring the goals in a copy', () => {
     expect(failing.problems).toEqual([]);
     expect(failing.goals.map((g) => g.name)).toEqual(['tests-pass']);
   }, 60_000);
+
+  // The package manager the lockfile names is not installed: say how to get it.
+  const lacking = (name: string) =>
+    ['/usr/bin', '/bin', dirname(process.execPath)].some((d) => existsSync(join(d, name)));
+  it.skipIf(lacking('bun'))(
+    'a missing bun, pnpm or yarn: the fix says how to get it',
+    async () => {
+      const repo = await toy({ 'bun.lock': '{}\n' });
+      const path = process.env.PATH ?? '';
+      vi.stubEnv('PATH', '/usr/bin:/bin');
+      const report = await find(repo).finally(() => vi.stubEnv('PATH', path));
+      expect(report.problems).toEqual([
+        {
+          message: 'The tests need `bun`, which MyPi could not find.',
+          fix: 'Install bun (see bun.sh), then try again.',
+        },
+      ]);
+    },
+    60_000,
+  );
 
   it('a metric too noisy to see a gain is dropped, with the reason', async () => {
     // Each run sleeps longer or shorter than the one before: 0.3, 0.9, 0.2 and 1.0 seconds.
