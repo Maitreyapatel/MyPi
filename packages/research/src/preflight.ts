@@ -154,15 +154,29 @@ const readJson = (file: string): { scripts?: Record<string, unknown> } | null =>
     return null;
   }
 };
+export type NodeRunner = 'pnpm' | 'yarn' | 'bun' | 'npm';
+/** The package manager a Node repository uses, from its lockfile: npm when it has none. */
+export function nodeRunner(repo: string): NodeRunner {
+  const has = (name: string) => existsSync(join(repo, name));
+  if (has('pnpm-lock.yaml')) return 'pnpm';
+  if (has('yarn.lock')) return 'yarn';
+  if (has('bun.lock') || has('bun.lockb')) return 'bun';
+  return 'npm';
+}
+/** The command that runs a package.json script: `pnpm build`, `bun run build`, `npm test`. */
+export const runScript = (runner: NodeRunner, script: string) =>
+  runner === 'npm'
+    ? script === 'test'
+      ? 'npm test'
+      : `npm run ${script}`
+    : runner === 'bun'
+      ? `bun run ${script}`
+      : `${runner} ${script}`;
 /** The command that builds this repository, read from its own files, or null. */
 export function buildCommand(repo: string, file = ''): string | null {
   const has = (name: string) => existsSync(join(repo, name));
-  if (readJson(join(repo, 'package.json'))?.scripts?.build) {
-    if (has('pnpm-lock.yaml')) return 'pnpm build';
-    if (has('yarn.lock')) return 'yarn build';
-    if (has('bun.lock') || has('bun.lockb')) return 'bun run build';
-    return 'npm run build';
-  }
+  if (readJson(join(repo, 'package.json'))?.scripts?.build)
+    return runScript(nodeRunner(repo), 'build');
   if (has('Cargo.toml'))
     return /(?:^|\/)target\/debug\//.test(file) ? 'cargo build' : 'cargo build --release';
   try {

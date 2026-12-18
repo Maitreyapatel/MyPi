@@ -7,6 +7,8 @@ export * from './baseline.js';
 export * from './board.js';
 export * from './coordinator.js';
 export * from './explore.js';
+export * from './goal-scripts.js';
+export * from './goals.js';
 export * from './ideas.js';
 export * from './inbox.js';
 export * from './lead.js';
