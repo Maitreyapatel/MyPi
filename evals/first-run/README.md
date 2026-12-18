@@ -26,6 +26,12 @@ repository at a time, each for up to six minutes. It uses this checkout's `bin/m
 what was left out and why, the problems with their fixes, and the seconds it took. `--out` writes
 it all as JSON.
 
+A run's sandbox hides the home folder, except the toolchains inside it. In a scratch home, Rust
+from rustup, Node from nvm or Python from conda installed in your own home cannot be seen, and a
+Rust repository reports that `cargo` cannot run. `--direct` calls the goal finder in the eval's own
+process instead, with your home: no background service starts and nothing is written there. It
+needs `pnpm build` first.
+
 ## A whole first run
 
 ```sh
@@ -43,5 +49,8 @@ It prints one line and writes JSON: the minutes, from the start, at which MyPi w
 goals were shown, the first change was kept and the run ended, with the run's headline. Only the
 agent's sign-in is shared with the scratch home: `--agent-dir` for Pi (default `~/.pi/agent`),
 Claude Code's or Codex's own folder otherwise.
+
+The fresh home hides toolchains installed in your own home, as it would for a newcomer who has
+none; system-wide ones (in /usr or /opt) stay visible.
 
 The helpers in `lib.mjs` are tested by `tests/repository/first-run.test.mjs`.

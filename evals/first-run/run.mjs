@@ -1,7 +1,8 @@
 // A newcomer's first run, measured (0.32, STEP6 R11). Manual: neither mode runs in `pnpm check`,
 // and both need the network.
 //
-//   node evals/first-run/run.mjs goals --repos FILE [--install] [--out FILE] [--mypi PATH] [--work DIR]
+//   node evals/first-run/run.mjs goals --repos FILE [--install] [--direct] [--out FILE]
+//                                      [--mypi PATH] [--work DIR]
 //   node evals/first-run/run.mjs first --home DIR --download DIR --repo PATH|URL --agent AGENT
 //                                      [--minutes 90] [--out FILE] [--agent-dir DIR]
 //
@@ -10,7 +11,9 @@
 // its commit; with `--install` its packages are installed its usual way first. A background
 // service in a scratch home measures the goals (`research/goals`). It prints a table (goals found,
 // what was left out and why, problems, seconds) and writes JSON with `--out`. `--mypi` is the
-// command to use (default: this checkout's bin/mypi-dev).
+// command to use (default: this checkout's bin/mypi-dev). A run's sandbox hides the home folder
+// but for toolchains inside it, so a scratch home hides rustup, nvm or conda installed in yours:
+// `--direct` calls the goal finder in this process instead, with your home, and starts no service.
 //
 // `first` times the whole path from a fresh home. It installs MyPi with the release installer
 // from the download folder (install.sh and this platform's archive, as `pnpm release:pack` makes
@@ -81,6 +84,8 @@ function route(socket, path, body, timeout = 15 * 60_000) {
     const req = request(
       {
         socketPath: socket,
+        // A fresh connection each time: a kept-alive one may be closed while a repository installs.
+        agent: false,
         path,
         method: 'POST',
         headers: { 'content-type': 'application/json', 'content-length': payload.length },
@@ -103,21 +108,61 @@ function route(socket, path, body, timeout = 15 * 60_000) {
   });
 }
 
+/**
+ * The goal finder in this process, with the real home (`--direct`): toolchains installed in the
+ * home folder (rustup, nvm, pyenv, conda) stay visible to the sandbox, which a scratch home hides.
+ * No background service starts, and nothing is written to the home. It needs `pnpm build` first.
+ */
+async function directFinder(work) {
+  const research = await import('../../packages/research/dist/index.js');
+  return async (repo) => {
+    const cache = join(work, 'cache');
+    try {
+      return await research.findGoals({
+        repo,
+        worktrees: join(work, 'worktrees'),
+        sandbox: (copy, spec) => ({
+          isolation: research.bwrapAvailable() ? 'bwrap' : 'worktree',
+          worktree: copy,
+          readOnly: [],
+          data: spec.scope.data,
+          path: spec.scope.path,
+          network: spec.scope.network,
+          cache,
+          protect: [],
+          gitCommonDir: join(repo, '.git'),
+        }),
+      });
+    } finally {
+      rmSync(cache, { recursive: true, force: true });
+    }
+  };
+}
+
 async function goalsMode() {
   const list = opt('repos');
   if (!list)
-    die('Usage: run.mjs goals --repos FILE [--install] [--out FILE] [--mypi PATH] [--work DIR]');
+    die(
+      'Usage: run.mjs goals --repos FILE [--install] [--direct] [--out FILE] [--mypi PATH] [--work DIR]',
+    );
   const repos = parseRepos(readFileSync(list, 'utf8'));
   const work = resolve(opt('work', join(tmpdir(), `mypi-goals-eval-${Date.now()}`)));
   const mypi = resolve(opt('mypi', join(here, '..', '..', 'bin', 'mypi-dev')));
   const env = scratchEnv(join(work, 'home'));
   mkdirSync(work, { recursive: true });
-  // A memory of its own, then any call starts its background service.
-  run(mypi, ['setup', '--local'], { env, cwd: work });
-  const status = run(mypi, ['research', 'list'], { env, cwd: work });
-  const socket = socketIn(env.MYPI_DATA_DIR);
-  if (status.status !== 0 || !socket)
-    die(`The background service did not start:\n${status.stdout}${status.stderr}`);
+  const direct = has('direct');
+  let socket = null;
+  if (!direct) {
+    // A memory of its own, then any call starts its background service.
+    run(mypi, ['setup', '--local'], { env, cwd: work });
+    const status = run(mypi, ['research', 'list'], { env, cwd: work });
+    socket = socketIn(env.MYPI_DATA_DIR);
+    if (status.status !== 0 || !socket)
+      die(`The background service did not start:\n${status.stdout}${status.stderr}`);
+  }
+  const findGoals = direct
+    ? await directFinder(work)
+    : (repo) => route(socket, '/research/goals', { repo });
   const rows = [];
   try {
     for (const repo of repos) {
@@ -145,7 +190,7 @@ async function goalsMode() {
         }
       const started = Date.now();
       try {
-        const report = await route(socket, '/research/goals', { repo: dir });
+        const report = await findGoals(dir);
         rows.push({
           ...row,
           ...report,
@@ -169,7 +214,7 @@ async function goalsMode() {
       console.error(`${repo.name}: ${rows.at(-1).line ?? rows.at(-1).error}`);
     }
   } finally {
-    run(mypi, ['daemon', 'stop'], { env, cwd: work });
+    if (!direct) run(mypi, ['daemon', 'stop'], { env, cwd: work });
   }
   console.log(goalsTable(rows));
   if (opt('out')) writeFileSync(opt('out'), `${JSON.stringify(rows, null, 2)}\n`);
