@@ -15,6 +15,7 @@ const TABLE = `
     --pick N                    Start goal N without asking
     --sample                    Use a small sample project (made in ~/mypi-sample)
     --agent AGENT               Who does the work: pi, claude-code or codex (default: the first ready)
+    --model REF                 The model, which names the agent: codex/MODEL, claude-code/MODEL or a Pi model
     --no-follow                 Start the run and return
 * doctor                        Check the install and show how to fix problems
 * upgrade                       Install the newest MyPi (its signature and files are checked first)

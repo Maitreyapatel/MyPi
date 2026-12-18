@@ -36,15 +36,20 @@ export interface AgentReady {
 export type AgentPick =
   | { ok: true; agent: AgentName; label: string; send: string | undefined }
   | { ok: false; lines: string[] };
+/** The agent a model reference names: `codex/…`, `claude-code/…`, else a Pi model. */
+const agentOf = (ref: string): AgentName =>
+  ref.startsWith('claude-code/') ? 'claude-code' : ref.startsWith('codex/') ? 'codex' : 'pi';
 /**
- * Who does the work: the agent asked for, else the research-model setting's, else the first that
- * is ready of Claude Code, Codex and Pi with a model. `send` is what the launch names: Pi by its
- * model, so a setting for another agent does not take over; nothing when the setting decides.
+ * Who does the work: the model asked for (0.32), which names its agent; else the agent asked for;
+ * else the research-model setting's; else the first that is ready of Claude Code, Codex and Pi
+ * with a model. `send` is what the launch names: the model asked for, or Pi by its model so a
+ * setting for another agent does not take over; nothing when the setting decides.
  */
 export function pickAgent(
   agents: AgentReady[],
   setting: string | null | undefined,
   asked?: string,
+  model?: string,
 ): AgentPick {
   if (asked !== undefined && !AGENTS.includes(asked as AgentName))
     throw new UserError(`"${asked}" is not an agent MyPi knows.`, 'Use pi, claude-code or codex.');
@@ -61,6 +66,24 @@ export function pickAgent(
     ok: false as const,
     lines: [`${label(name)} is not ready${because}: ${entry(name)?.why ?? 'it cannot run here.'}`],
   });
+  if (model !== undefined) {
+    // A bare agent is its own default model, as the launch takes it.
+    const ref = model === 'claude-code' || model === 'codex' ? `${model}/default` : model;
+    const name = agentOf(ref);
+    if (asked !== undefined && asked !== name)
+      throw new UserError(
+        `${ref} is a model for ${label(name)}, not ${label(asked as AgentName)}.`,
+        'Leave out --agent: the model names its agent.',
+      );
+    if (!entry(name)?.ready) return notReady(name);
+    const ids = entry(name)?.models?.map((m) => m.id) ?? [];
+    if (!ids.includes(ref))
+      throw new UserError(
+        `${label(name)} has no model ${ref} here.`,
+        ids.length ? `Use one of: ${ids.slice(0, 8).join(', ')}.` : undefined,
+      );
+    return { ok: true, agent: name, label: label(name), send: ref };
+  }
   if (asked) {
     const name = asked as AgentName;
     return entry(name)?.ready
@@ -68,11 +91,7 @@ export function pickAgent(
       : notReady(name);
   }
   if (setting) {
-    const name: AgentName = setting.startsWith('claude-code/')
-      ? 'claude-code'
-      : setting.startsWith('codex/')
-        ? 'codex'
-        : 'pi';
+    const name = agentOf(setting);
     return entry(name)?.ready
       ? { ok: true, agent: name, label: label(name), send: undefined }
       : notReady(name, ' (the research-model setting names it)');
@@ -233,7 +252,10 @@ export async function tryCommand(contexts: Contexts, args: string[]) {
   const asked = flag(flags, 'agent');
   if (flags.values.get('agent') === true)
     throw new UserError('Name the agent: --agent pi, claude-code or codex.');
-  const agent = pickAgent(models.agents, settings.researchModel, asked);
+  const model = flag(flags, 'model');
+  if (flags.values.get('model') === true)
+    throw new UserError('Name the model: --model codex/MODEL, claude-code/MODEL or a Pi model.');
+  const agent = pickAgent(models.agents, settings.researchModel, asked, model);
   if (!agent.ok)
     throw new UserError(
       'No agent is ready to do the work, so nothing ran.',

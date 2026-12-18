@@ -402,3 +402,78 @@ test('0.32: mypi try ends a run whose agent cannot run with its error and fix, a
     refuse = false;
   }
 }, 180_000);
+
+test('0.32: mypi try --model names the model, and so the agent; its ending says why', async () => {
+  const { endLines, pickAgent } = await import('../../apps/mypi/src/commands/try.js');
+  const agents = [
+    {
+      agent: 'pi',
+      label: 'Pi',
+      ready: true,
+      default: 'fixture/fixture',
+      models: [{ id: 'other/one' }, { id: 'fixture/fixture' }],
+    },
+    {
+      agent: 'claude-code',
+      label: 'Claude Code',
+      ready: true,
+      models: [{ id: 'claude-code/default' }, { id: 'claude-code/sonnet' }],
+    },
+    {
+      agent: 'codex',
+      label: 'Codex',
+      ready: true,
+      models: [{ id: 'codex/default' }, { id: 'codex/gpt-6-luna' }],
+    },
+  ];
+  // The model names its agent, and the launch gets the model.
+  expect(pickAgent(agents, null, undefined, 'codex/gpt-6-luna')).toEqual({
+    ok: true,
+    agent: 'codex',
+    label: 'Codex',
+    send: 'codex/gpt-6-luna',
+  });
+  expect(pickAgent(agents, 'openai/gpt-6', undefined, 'claude-code/sonnet')).toMatchObject({
+    agent: 'claude-code',
+    send: 'claude-code/sonnet',
+  });
+  expect(pickAgent(agents, null, undefined, 'other/one')).toMatchObject({
+    agent: 'pi',
+    send: 'other/one',
+  });
+  expect(pickAgent(agents, null, undefined, 'codex')).toMatchObject({ send: 'codex/default' });
+  // --agent must agree with it.
+  expect(pickAgent(agents, null, 'codex', 'codex/gpt-6-luna')).toMatchObject({ ok: true });
+  expect(() => pickAgent(agents, null, 'pi', 'codex/gpt-6-luna')).toThrow(
+    'codex/gpt-6-luna is a model for Codex, not Pi.',
+  );
+  // Only a model its agent lists here, and only an agent that is ready.
+  expect(() => pickAgent(agents, null, undefined, 'codex/gpt-9')).toThrow(
+    'Codex has no model codex/gpt-9 here.',
+  );
+  expect(() => pickAgent(agents, null, undefined, 'gone/model')).toThrow(
+    'Pi has no model gone/model here.',
+  );
+  const notReady = agents.map((a) =>
+    a.agent === 'codex' ? { ...a, ready: false, why: 'Install Codex.' } : a,
+  );
+  expect(pickAgent(notReady, null, undefined, 'codex/gpt-6-luna')).toEqual({
+    ok: false,
+    lines: ['Codex is not ready: Install Codex.'],
+  });
+
+  // How it ends: the headline and the report; a failed run's error and fix, alone.
+  const task = {
+    name: 'bench-time',
+    state: 'done',
+    error: null,
+    stopReason: 'no improvement in 6 experiments',
+    focus: { headline: 'No attempt got as far as a measurement: agent ran out of time.' },
+  } as unknown as Parameters<typeof endLines>[0];
+  expect(endLines(task)).toEqual([
+    'No attempt got as far as a measurement: agent ran out of time.',
+    'What was tried: `mypi research report bench-time`.',
+  ]);
+  const error = 'Codex could not run: The model is gone. Run `codex login`, then run it again.';
+  expect(endLines({ ...task, state: 'failed', error })).toEqual([error]);
+});
