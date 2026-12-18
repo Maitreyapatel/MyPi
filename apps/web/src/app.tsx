@@ -8,6 +8,7 @@ import { SettingsPage } from './Settings.js';
 import { TodayPage } from './today/Today.js';
 import { Workspace } from './research/Workspace.js';
 import { NewResearch } from './research/NewResearch.js';
+import { StartPage } from './start/Start.js';
 import { KnowledgePage } from './memories/Knowledge.js';
 import { MemoriesPage } from './memories/Memories.js';
 import { ProjectPage } from './project/Project.js';
@@ -35,6 +36,7 @@ import './work/work.css';
 import './project/project.css';
 import './memories/memories.css';
 import './research/research.css';
+import './start/start.css';
 import './watch/watch.css';
 import './team/team.css';
 import './chat/chat.css';
@@ -78,8 +80,18 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
       return <NewResearch key={`new:${route.kind ?? ''}`} chat={null} kind={route.kind ?? null} />;
     case 'setup':
       return <NewResearch key="setup" chat={route.chat} kind={null} />;
+    case 'start':
+      return <StartPage key={`start:${route.repo ?? ''}`} repo={route.repo ?? null} />;
     case 'run':
-      return <Workspace key={route.run} id={route.run} tab={route.tab} item={route.item} />;
+      return (
+        <Workspace
+          key={route.run}
+          id={route.run}
+          tab={route.tab}
+          item={route.item}
+          first={route.first === true}
+        />
+      );
     case 'watch':
       return <WatchPage key={route.watch} id={route.watch} />;
     case 'team':

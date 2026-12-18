@@ -46,6 +46,10 @@ test('every page has one address that leads back to it', () => {
     { page: 'run', run: 't1', tab: 'overview', item: 'playbook' },
     { page: 'run', run: 't1', tab: 'agents', item: 't1-2' },
     { page: 'run', run: 't1', tab: 'report' },
+    { page: 'run', run: 't1', first: true },
+    { page: 'start' },
+    { page: 'start', repo: '/home/ann/code/api' },
+    { page: 'start', repo: '/tmp/a b+c/d?e#f' },
     { page: 'watch', watch: '5f0c2a9e-1b7d-4c3e-9a51-0d2b6e8f4a17' },
     { page: 'watch', watch: 'a b/c' },
     { page: 'team' },
@@ -259,6 +263,23 @@ test('deep addresses parse; unknown ones go home', () => {
   expect(parse('#/research/new?kind=watch')).toEqual({ page: 'new' });
   expect(parse('#/research/new')).toEqual({ page: 'new' });
   expect(parse('#/research/new/c_1')).toEqual({ page: 'setup', chat: 'c_1' });
+  // 0.32: the first-run page, with the repository to start with, and a first run's page.
+  expect(href({ page: 'start' })).toBe('#/start');
+  expect(href({ page: 'start', repo: '/home/ann/my api' })).toBe(
+    '#/start?repo=%2Fhome%2Fann%2Fmy%20api',
+  );
+  expect(parse('#/start?repo=%2Fhome%2Fann%2Fapi')).toEqual({
+    page: 'start',
+    repo: '/home/ann/api',
+  });
+  expect(parse('#/start?repo=')).toEqual({ page: 'start' });
+  expect(parse('#/start/more?x=1')).toEqual({ page: 'start' });
+  expect(href({ page: 'run', run: 't1', first: true })).toBe('#/research/t1?first=1');
+  expect(parse('#/research/t1?first=1')).toEqual({ page: 'run', run: 't1', first: true });
+  expect(parse('#/research/t1?first=0')).toEqual({ page: 'run', run: 't1' });
+  // Neither is an old address to rewrite.
+  expect(movedTo('#/research/t1?first=1')).toBeNull();
+  expect(movedTo('#/start?repo=%2Fa')).toBeNull();
   expect(href({ page: 'all', review: true })).toBe('#/memories/all/review');
 });
 
@@ -285,6 +306,8 @@ test("each page belongs to one of the shell's places, or to the foot of its rail
     work: 'sessions',
   });
   expect(currentOf({ page: 'setup', chat: 'c' })).toEqual({ place: 'work', work: 'runs' });
+  // The first-run page starts a run (0.32).
+  expect(currentOf({ page: 'start', repo: '/a' })).toEqual({ place: 'work', work: 'runs' });
   expect(currentOf({ page: 'run', run: 't1', tab: 'attempts' })).toEqual({
     place: 'work',
     work: 'runs',
@@ -365,6 +388,7 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
     'new-session': true,
     session: true,
     watch: true,
+    start: true,
     kit: true,
   };
   expect([...new Set(PAGES.map((e) => e.page))].sort()).toEqual(Object.keys(kinds).sort());

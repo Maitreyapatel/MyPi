@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ChartSpec, ExperimentView, ResearchSnapshot, TaskView } from '@mypi/shared';
-import { href } from '../routes.js';
+import { href, replacePage } from '../routes.js';
 import { useStore } from '../store.js';
 import { Chart } from '../ui/Chart.js';
 import { ago, fmt, metricTitle } from '../util.js';
@@ -198,10 +198,36 @@ function Timeline({ snap, limit = 30 }: { snap: ResearchSnapshot; limit?: number
   );
 }
 /**
- * A run at a glance: the chart, how sure the result is, where the run is, its latest attempts, what
- * it learned, and the playbook its agents read. `item` is `playbook` to open at the playbook.
+ * A first run, opened from the first-run page (0.32): what happens now, until it is hidden. Hiding
+ * takes `?first=1` out of the address, so it stays hidden.
  */
-export function OverviewTab({ snap, item }: { snap: ResearchSnapshot; item?: string | undefined }) {
+function FirstNote({ task }: { task: TaskView }) {
+  return (
+    <div className="notice first-note" role="note">
+      <p>
+        MyPi measures the starting point first. Then agents try changes, each in its own copy. A
+        change is kept only when it beats the noise.
+      </p>
+      <button className="link small" onClick={() => replacePage({ page: 'run', run: task.id })}>
+        Hide
+      </button>
+    </div>
+  );
+}
+/**
+ * A run at a glance: the chart, how sure the result is, where the run is, its latest attempts, what
+ * it learned, and the playbook its agents read. `item` is `playbook` to open at the playbook;
+ * `first` is a first run, with a note on what happens.
+ */
+export function OverviewTab({
+  snap,
+  item,
+  first = false,
+}: {
+  snap: ResearchSnapshot;
+  item?: string | undefined;
+  first?: boolean;
+}) {
   const { task } = snap;
   useEffect(() => {
     if (item === 'playbook')
@@ -209,6 +235,7 @@ export function OverviewTab({ snap, item }: { snap: ResearchSnapshot; item?: str
   }, [item]);
   return (
     <div className="overview">
+      {first && <FirstNote task={task} />}
       {task.kind !== 'explore' && <RunChart task={task} experiments={snap.experiments} />}
       <RigorCard task={task} />
       <Focus snap={snap} />

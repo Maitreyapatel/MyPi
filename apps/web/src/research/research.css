@@ -401,3 +401,16 @@ button.kind-card[aria-checked='true']:hover {
     padding-inline: 0.6rem;
   }
 }
+/* A first run's note on what happens now (0.32). */
+.first-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+.first-note p {
+  flex: 1 1 20rem;
+  margin: 0;
+}

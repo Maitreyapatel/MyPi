@@ -7,6 +7,7 @@ import { refreshTasks } from '../store.js';
 import { toast } from '../ui/Toast.js';
 import { WatchThis } from '../watch/Watch.js';
 import { checkerChoice, checkerHint, checkerOptions } from './checker.js';
+import { RepoPicker, type Repo } from './RepoPicker.js';
 import {
   beginCheck,
   checkOf,
@@ -16,11 +17,6 @@ import {
   type SetupCheck,
 } from './check.js';
 
-interface Repo {
-  root: string;
-  name: string;
-  specs: string[];
-}
 interface SpecFile {
   name: string;
   goal: string;
@@ -118,8 +114,11 @@ function runCheck(repo: string, name: string, text: string) {
   );
 }
 
-/** Talk it through: an agent looks at the repo with you in the rail and ends with a Start card. */
-function TalkItThrough({
+/**
+ * Talk it through: an agent looks at the repo with you in the rail and ends with a Start card. The
+ * first-run page (0.32) offers it when no goal could be measured.
+ */
+export function TalkItThrough({
   repo,
   chat,
   kind,
@@ -231,7 +230,6 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
   const [hint, setHint] = useState('');
   // One template for each kind (0.28); a computer before that has the first only.
   const [templates, setTemplates] = useState<Partial<Record<Kind, string>>>({});
-  const [folder, setFolder] = useState('');
   const [repo, setRepo] = useState<string | null>(null);
   const [specs, setSpecs] = useState<SpecFile[]>([]);
   const [template, setTemplate] = useState('');
@@ -460,38 +458,12 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
       <ol className="steps">
         <li>
           <h2>Repository</h2>
-          <div className="row">
-            {repos.map((r) => (
-              <button
-                key={r.root}
-                aria-pressed={repo === r.root}
-                onClick={() => void useRepo(r.root)}
-                title={r.root}
-              >
-                {r.name}
-                {r.specs.length ? <span className="count">{r.specs.length}</span> : null}
-              </button>
-            ))}
-          </div>
-          <form
-            className="row"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (folder.trim()) void useRepo(folder.trim());
-            }}
-          >
-            <input
-              type="text"
-              className="grow"
-              aria-label="A folder with a git repository"
-              placeholder="/path/to/a/git/repo"
-              value={folder}
-              onChange={(e) => setFolder(e.target.value)}
-            />
-            <button>Use this folder</button>
-          </form>
-          {repo && <p className="muted small">Using {repo}</p>}
-          {refused && <p className="notice error small">{refused}</p>}
+          <RepoPicker
+            repos={repos}
+            chosen={repo}
+            onPick={(root) => void useRepo(root)}
+            refused={refused}
+          />
         </li>
         {repo && (
           <li>

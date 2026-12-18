@@ -162,12 +162,14 @@ const TABS = [
 ] as const;
 /**
  * A run's page: what it is, its four figures, the questions that wait for the person, then its
- * four tabs. `item` is a part of the tab: an attempt, an agent, or a section to open at.
+ * four tabs. `item` is a part of the tab: an attempt, an agent, or a section to open at. `first`
+ * (0.32): a first run, started from the first-run page.
  */
 export function Workspace(props: {
   id: string;
   tab?: string | undefined;
   item?: string | undefined;
+  first?: boolean;
 }) {
   const { id, item } = props;
   const snap = useSnapshot(id);
@@ -235,7 +237,7 @@ export function Workspace(props: {
           </a>
         ))}
       </nav>
-      {tab === 'overview' && <OverviewTab snap={snap} item={item} />}
+      {tab === 'overview' && <OverviewTab snap={snap} item={item} first={props.first === true} />}
       {tab === 'attempts' && <AttemptsTab snap={snap} item={item} />}
       {tab === 'agents' && <AgentsTab snap={snap} selected={item ?? null} />}
       {tab === 'report' && <ReportTab snap={snap} />}
