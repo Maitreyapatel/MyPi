@@ -1,40 +1,58 @@
 # Welcome to MyPi
 
-MyPi is the Pi coding agent with a memory and a team of agents for runs. It does three things:
+MyPi is where you give agents a goal, their work gets checked, and what was learned is kept.
 
-- **It remembers what your coding agent learns.** Conventions, decisions, lessons and useful
-  commands from one session come back in the next, in every repository you work in.
-- **It runs experiments while you sleep.** Give it a goal and a number to improve. Agents try
-  changes in private copies of your repository, and MyPi keeps only the ones that measurably help.
-- **It shares what a project needs with your team.** Project notes and the results of runs reach
-  your teammates' agents. Notes about you and your session summaries never reach a team.
+One loop: **Goal → Try → Check → Keep → Learn.** Two rules: nothing counts until it is checked, and
+nothing checked is forgotten.
+
+- **Goal.** Most often a number to move: test time, a benchmark, a size, a score. MyPi finds goals
+  it can measure in your repository, or you describe your own. A check to pass, or a question,
+  works too.
+- **Try.** A run gives the goal to a few agents. Each tries one change in a private copy of your
+  repository.
+- **Check.** MyPi, not the agents, measures every change and compares it with the noise.
+- **Keep.** Only changes that beat the noise are kept, on one branch you can merge.
+- **Learn.** Every attempt stays with its project, with what was expected and what was measured.
+  The next run there starts from it.
+
+It works with the agent you already use: Claude Code, Codex, or Pi, which comes with MyPi. MyPi
+does not replace it.
+
+MyPi also remembers what your coding agent learns. Conventions, decisions, lessons and useful
+commands from one session come back in the next, in every repository you work in. Each note keeps
+a track record: how often it was recalled, used and confirmed.
 
 MyPi works without an account. Signing in to MyPi Cloud adds your notes on every computer, a web
-dashboard and teams.
+dashboard and teams. Project notes and the results of runs can reach your teammates' agents. Notes
+about you and your session summaries never reach a team.
 
 ## Where things are
 
-| You want to                                        | Go to                                                                                       |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Work with the coding agent                         | `mypi` in a terminal, inside your repository. Or Claude Code and Codex after `mypi connect` |
-| See what needs you, and what ran                   | `mypi ui` → **Today**                                                                       |
-| See, correct or forget what MyPi remembers         | `mypi ui` → **Knowledge**, or `/memory` inside a session                                    |
-| Start or watch a run, or see your sessions         | `mypi ui` → **Work**, or `mypi research setup "goal"` in a repository                       |
-| See one project: its work, notes and settings      | `mypi ui` → the project, under **Projects**                                                 |
-| Answer a question a run asks                       | `mypi ui` → **Today**, or a phone alert ([get started](get-started.md))                     |
-| See synced notes and results, and work with a team | The cloud dashboard: [cloud.orqira.dev/app](https://cloud.orqira.dev/app)                   |
-| Read these guides                                  | [cloud.orqira.dev/docs](https://cloud.orqira.dev/docs), or `mypi ui` → **Help**             |
+| You want to                                        | Go to                                                                                             |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Start a first run                                  | `mypi try` in a repository. Or `mypi ui` → **Find a goal for me** on Today, which opens `#/start` |
+| See what needs you, what runs and what changed     | `mypi ui` → **Today** ([Today](today.md))                                                         |
+| Start or watch a run, or see your sessions         | `mypi ui` → **Work**, or `mypi research setup "goal"` in a repository                             |
+| See what was tried, and your notes                 | `mypi ui` → **Knowledge**                                                                         |
+| Correct or forget what MyPi remembers              | `mypi ui` → **Knowledge**, or `/memory` inside a session                                          |
+| Work with the coding agent                         | `mypi` in a terminal, inside your repository. Or Claude Code and Codex after `mypi connect`       |
+| See one project: its work, notes and settings      | `mypi ui` → the project, under **Projects**                                                       |
+| Answer a question a run asks                       | `mypi ui` → **Today**, or a phone alert ([get started](get-started.md))                           |
+| See synced notes and results, and work with a team | The cloud dashboard: [cloud.orqira.dev/app](https://cloud.orqira.dev/app)                         |
+| Read these guides                                  | [cloud.orqira.dev/docs](https://cloud.orqira.dev/docs), or `mypi ui` → **Help**                   |
 
 ## Where your data is
 
-| What                                                   | Where                                                            |
-| ------------------------------------------------------ | ---------------------------------------------------------------- |
-| Your notes, about you and about each project           | Your computer                                                    |
-| Your conversations with coding agents, and the archive | Your computer only                                               |
-| Runs: reports, charts, agents' logs, patches           | Your computer, and a result branch in your repository            |
-| Your notes and session summaries, once you sign in     | Also in your private workspace in MyPi Cloud, which only you see |
-| Project notes and run results of shared projects       | Also in the team you share the project with                      |
-| The progress of a run at work, once signed in          | MyPi Cloud shows it while the run works, then removes it         |
+| What                                                   | Where                                                             |
+| ------------------------------------------------------ | ----------------------------------------------------------------- |
+| Your notes, about you and about each project           | Your computer                                                     |
+| Your conversations with coding agents, and the archive | Your computer only                                                |
+| Runs: reports, charts, agents' logs, patches           | Your computer, and a result branch in your repository             |
+| What was tried: each attempt a run measured            | Your computer, and with the run's results where its project syncs |
+| A goal you start from `mypi try` or `#/start`          | Its spec and scripts, in `.mypi/research/` in your repository     |
+| Your notes and session summaries, once you sign in     | Also in your private workspace in MyPi Cloud, which only you see  |
+| Project notes and run results of shared projects       | Also in the team you share the project with                       |
+| The progress of a run at work, once signed in          | MyPi Cloud shows it while the run works, then removes it          |
 
 Your conversations, your source code, your model logins and notes with a key or token never leave
 your computer. Notes about you and your summaries never reach a team. A run's report can quote
@@ -60,16 +78,19 @@ You can use the full private experience and never create or join a team.
 ## Your first hour
 
 1. **Install:** `curl -fsSL https://cloud.orqira.dev/install.sh | sh`, then `mypi doctor`.
-2. **Start:** in a repository, run `mypi`. The first start asks once: sign in to MyPi Cloud, or stay
-   local. Then type `/login` to connect a model.
-3. **Work as usual.** When a session goes quiet, MyPi saves what is worth remembering. The next
-   session starts with it.
-4. **Look:** `mypi ui` shows the notes. Correct anything that is wrong.
-5. **A run:** `mypi research setup "make the tests faster"` in a repository, or **Work → New run**.
-6. **Signed in?** The dashboard shows the project and its notes. Working with others is
+2. **An agent:** sign in to Claude Code (`claude auth login`) or Codex (`codex login`). Or start Pi
+   with `mypi` and type `/login` to connect a model. The first start of `mypi` asks once: sign in
+   to MyPi Cloud, or stay local.
+3. **A first run:** `mypi try` in a repository. It finds goals it can measure, shows their noise,
+   and starts a small run of the one you pick. No repository? `mypi try --sample`.
+4. **Look:** `mypi ui` → **Today** shows the run at work. When it ends, its page says what next:
+   merge the kept change and watch it, or try another goal.
+5. **Work as usual.** When a session goes quiet, MyPi saves what is worth remembering. The next
+   session starts with it. **Knowledge** shows the notes; correct anything that is wrong.
+6. **Signed in?** The dashboard shows the project, its notes and its runs. Working with others is
    optional: create a team there and invite someone when you want to.
 
-[Get started](get-started.md) walks through each step.
+[Get started](get-started.md) walks through the first three steps.
 
 ## If someone sent you an invite link
 
@@ -82,13 +103,14 @@ computer in.
 
 ## Words
 
-| Word              | Meaning                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------ |
-| Note              | One thing MyPi remembers about you or about a project                                |
-| Project           | A git repository or a folder. Clones of the same repository share notes              |
-| Run               | One job that tries to improve a number in one repository, with its own result branch |
-| Dashboard         | The web pages of MyPi Cloud. `mypi ui` is the same idea on your own computer         |
-| Private workspace | Your space in MyPi Cloud. Projects you work in sync there; only you see them         |
-| Team              | A shared workspace. Everyone in it sees its projects                                 |
+| Word              | Meaning                                                                                               |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| Note              | One thing MyPi remembers about you or about a project                                                 |
+| Project           | A git repository or a folder. Clones of the same repository share notes                               |
+| Run               | One job of agents on one goal in one repository. Kept changes go on its own result branch             |
+| Goal              | What a run works on: a number to move (Improve), a check to pass (Build), or a question (Investigate) |
+| Dashboard         | The web pages of MyPi Cloud. `mypi ui` is the same idea on your own computer                          |
+| Private workspace | Your space in MyPi Cloud. Projects you work in sync there; only you see them                          |
+| Team              | A shared workspace. Everyone in it sees its projects                                                  |
 
 More words: [get started](get-started.md#words-used-in-these-guides).
