@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **`mypi try` finds goals and starts a first run.** It reads the repository's own tooling: tests,
+  benchmarks, coverage and lint, in Node, Python, Rust, Go or a Makefile.
+  - It measures each goal three times in a copy, and shows its value, its noise and how long one
+    measure takes. A goal too noisy or too slow to measure is left out, with the reason.
+  - When something is missing, such as packages not installed, it says what to run first.
+  - Pick a goal and it starts a small run in Auto mode, then follows it to its first kept change.
+    It never writes over a spec of yours. Ctrl-C leaves the run going.
+- **A sample to try it on.** `mypi try --sample` makes a small Node project in ~/mypi-sample with a
+  slow function and its tests. A run makes it much faster in a few minutes.
+- **A run can use MyPi's own Node.** A run's commands find it last on their PATH, so a tool written
+  in Node works even when the computer has no Node of its own.
+
 ## 0.31.0
 
 - **Watch a result.** `mypi research watch NAME` measures a run spec's result again every day, or
