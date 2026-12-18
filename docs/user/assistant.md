@@ -38,7 +38,7 @@ Changes happen right away and show under the reply with an **Undo** button (or *
 reply with several changes):
 
 - save, correct, pin, forget, restore or move notes;
-- merge two projects or rename one (see [Memory](memory.md#projects-and-topics));
+- merge two projects or rename one (see [Knowledge](memory.md#projects-and-topics));
 - tell a run's team something, add or reprioritize ideas, change the mode or the number of agents,
   pause or resume a run.
 
