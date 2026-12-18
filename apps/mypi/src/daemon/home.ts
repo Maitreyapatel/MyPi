@@ -760,28 +760,32 @@ export function homePlugin(d: DaemonContext) {
   }));
   // 0.28: Today. `home` stays for pages of older releases.
   routes.set('/today', (b) => todayFeed(d, Number(b.since)));
-  /** Once a day after the configured hour (default 8), write and announce the summary. */
-  const summarize = (now = Date.now()) => {
+  /**
+   * Once a day after the configured hour (default 8), write and announce the summary. Asked for
+   * ("Write it now" on Today), it is written at once, whatever the hour (0.32).
+   */
+  const summarize = (at = Date.now(), asked = false) => {
     const hour = (memory.settings() as { summaryHour?: number }).summaryHour ?? 8;
     const last = getMeta<{ at: number }>(memory.db, 'summary');
-    if (hour < 0 || new Date(now).getHours() < hour || (last && day(last.at) === day(now)))
+    if (
+      !asked &&
+      (hour < 0 || new Date(at).getHours() < hour || (last && day(last.at) === day(at)))
+    )
       return null;
-    const since = now - 86_400_000;
+    const since = at - 86_400_000;
     const view = homeView(d, since);
     const row = memory.db
       .prepare(
         `SELECT count(*) AS n, count(DISTINCT task) AS runs FROM experiments WHERE started > ?`,
       )
       .get(since) as Row;
-    const summary = { text: summaryText(view, Number(row.n), Number(row.runs)), at: now };
+    const summary = { text: summaryText(view, Number(row.n), Number(row.runs)), at };
     setMeta(memory.db, 'summary', summary);
     events.emit('mypi.summary', summary);
     return summary;
   };
-  routes.set('/home/summary', () => {
-    setMeta(memory.db, 'summary', null);
-    return summarize(Date.now() + 0) ?? getMeta(memory.db, 'summary');
-  });
+  // Before 0.32 it waited for the hour, after clearing the last one: Today then had none.
+  routes.set('/home/summary', () => summarize(Date.now(), true));
   const tick = () => {
     try {
       summarize();
