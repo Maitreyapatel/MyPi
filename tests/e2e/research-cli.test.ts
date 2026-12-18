@@ -512,3 +512,25 @@ test('0.32: mypi try --model names the model, and so the agent; its ending says 
   expect(endLines({ ...done, kept: 1 }, attempts)).toHaveLength(2);
   expect(endLines(done, attempts.slice(0, 1))).toHaveLength(2);
 });
+
+// 0.32: drafting a spec runs on Pi; without a model it failed with "No API key found for openai".
+test('0.32: research setup without a Pi model says so first, and how to write the spec instead', async () => {
+  const own = join(dir.path, 'no-model');
+  const bare = testEnv(own);
+  await mkdir(bare.HOME, { recursive: true });
+  const toy = await gitRepo(join(own, 'toy'), { 'README.md': 'A toy.\n' });
+  const { code, stdout } = await new Promise<{ code: number | null; stdout: string }>((resolve) =>
+    execFile(
+      MYPI,
+      ['research', 'setup', 'make the parser faster'],
+      { env: bare, cwd: toy, timeout: 60_000 },
+      (error, out) => resolve({ code: error ? ((error.code as number) ?? null) : 0, stdout: out }),
+    ),
+  );
+  expect(code).toBe(1);
+  expect(stdout.trim().split('\n')).toEqual([
+    'Drafting a spec runs on Pi, which has no model here: run `mypi` and type /login.',
+    'Or write the spec yourself: `mypi research init NAME` writes a template to .mypi/research/NAME.md.',
+  ]);
+  await mypi(bare, toy, 'daemon', 'stop').catch(() => {});
+}, 90_000);

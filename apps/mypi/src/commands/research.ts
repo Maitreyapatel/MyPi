@@ -32,6 +32,7 @@ import {
 import type { Contexts } from '../context.js';
 import { call, ensureDaemon } from '../daemon/client.js';
 import { launchPi } from '../launch.js';
+import { modelStatus } from '../models.js';
 import { emit, flag, out, parseFlags } from '../output.js';
 import { researchWorker } from '../research-worker.js';
 import { COMMAND } from '../version.js';
@@ -114,6 +115,14 @@ function questionLines(questions: QuestionView[]) {
     return `  #${q.id} ${q.taskName ?? ''} (${q.askedBy})${due}\n      ${q.text}${options}${fallback}`;
   });
 }
+/**
+ * `research setup` when Pi has no model (0.32): it says so first, with both ways forward. Claude
+ * Code and Codex can run a spec, but drafting one runs on Pi.
+ */
+export const setupWithoutModel = () => [
+  `Drafting a spec runs on Pi, which has no model here: run \`${COMMAND}\` and type /login.`,
+  `Or write the spec yourself: \`${COMMAND} research init NAME\` writes a template to .mypi/research/NAME.md.`,
+];
 /** Flags that never take a value (so `run --lead loader` keeps loader as the name). */
 /** `claude-code/opus` → `Claude Code · opus`; a Pi model as it is. */
 const modelLabel = (ref: string) => {
@@ -337,6 +346,12 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
     case 'setup': {
       await repoRoot(process.cwd());
       const goal = flags.positionals.join(' ').trim();
+      // Drafting runs on Pi (0.32): with no model it stopped at "No API key found for openai".
+      if (!(await modelStatus(context.dirs.agent)).ok) {
+        out(setupWithoutModel().join('\n'));
+        process.exitCode = 1;
+        return;
+      }
       const socket = await ensureDaemon(context);
       process.exitCode = await launchPi(context, socket, [setupPrompt('pi', goal || undefined)]);
       return;

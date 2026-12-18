@@ -56,6 +56,8 @@
   each ready or with its fix. One is enough, so Pi without a model is only a note.
 - **The run link `mypi try` prints opens the run.** It now carries its one-time ticket, good for 15
   minutes; it had none, so the page said the link had expired.
+- **`mypi research setup` without a Pi model says so first:** drafting a spec runs on Pi. It names
+  both ways forward: sign in to a model, or write the spec with `mypi research init NAME`.
 
 ## 0.31.0
 
