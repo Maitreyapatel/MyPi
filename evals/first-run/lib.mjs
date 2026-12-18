@@ -43,7 +43,9 @@ export function installSteps(files) {
       `${pip} pytest`,
     ];
   }
-  // Rust and Go fetch what they need when they build.
+  // A run's sandbox reads ~/.cargo and ~/go but cannot write them: fetch the packages first.
+  if (has('Cargo.toml')) return ['cargo fetch'];
+  if (has('go.mod')) return ['go mod download'];
   return [];
 }
 

@@ -442,6 +442,45 @@ describe('measuring the goals in a copy', () => {
     ]);
   }, 60_000);
 
+  it('crates not downloaded yet are a problem; a failing cargo test is still a Build', async () => {
+    // What `cargo test` printed in a run of a crate whose packages were not fetched.
+    const notFetched = [
+      '    Updating crates.io index',
+      'warning: failed to write cache, path: /home/me/.cargo/registry/index/index.crates.io-1949cf8c6b5b557f/.cache/nu/m_/num_cpus, error: Read-only file system (os error 30)',
+      '     Locking 62 packages to latest compatible versions',
+      ' Downloading crates ...',
+      '  Downloaded getrandom v0.4.4',
+      'error: failed to open `/home/me/.cargo/registry/cache/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4.crate`',
+      '',
+      'Caused by:',
+      '  Read-only file system (os error 30)',
+    ];
+    const printing = (lines: string[], code: number) =>
+      toy({
+        'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node cargo.mjs' } }),
+        'cargo.mjs': `console.error(${JSON.stringify(lines.join('\n'))});\nprocess.exit(${code});\n`,
+      });
+    expect((await find(await printing(notFetched, 101))).problems).toEqual([
+      {
+        message: 'Its Rust packages are not downloaded yet.',
+        fix: 'Run `cargo fetch` in the repository, then try again.',
+      },
+    ]);
+    // The index's cache warning alone, then a test that fails: the tests ran.
+    const failing = await find(
+      await printing(
+        [
+          ...notFetched.slice(0, 3),
+          'test tests::one ... FAILED',
+          'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out',
+        ],
+        101,
+      ),
+    );
+    expect(failing.problems).toEqual([]);
+    expect(failing.goals.map((g) => g.name)).toEqual(['tests-pass']);
+  }, 60_000);
+
   it('a metric too noisy to see a gain is dropped, with the reason', async () => {
     // Each run sleeps longer or shorter than the one before: 0.3, 0.9, 0.2 and 1.0 seconds.
     const repo = await toy({

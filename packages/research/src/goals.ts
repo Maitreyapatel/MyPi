@@ -692,6 +692,22 @@ function missing(
       message: `The tests took longer than ${took(TEST_CAP_MS)}, so MyPi could not check them.`,
       fix: 'Describe a goal with a faster check in a setup chat instead.',
     };
+  const lines = result.output.split('\n');
+  // A run reads ~/.cargo but cannot write it: crates not downloaded yet cannot be fetched there.
+  if (
+    /^error: failed to download\b/m.test(result.output) ||
+    lines.some((line) => /^\s*(?:error: )?failed to \w+.*\.cargo\/(?:registry|git)\//.test(line))
+  )
+    return {
+      message: 'Its Rust packages are not downloaded yet.',
+      fix: 'Run `cargo fetch` in the repository, then try again.',
+    };
+  // Go's module cache (~/go/pkg/mod) is read-only in a run too.
+  if (lines.some((line) => /\/pkg\/mod\//.test(line) && /read-only file system/i.test(line)))
+    return {
+      message: 'Its Go modules are not downloaded yet.',
+      fix: 'Run `go mod download` in the repository, then try again.',
+    };
   // rustup is installed, but no Rust is chosen for this account.
   if (/rustup could not choose a version|no default (toolchain )?is configured/.test(result.output))
     return {
@@ -734,7 +750,11 @@ function missing(
       message: problem.message.replace("in the run's sandbox ", ''),
       fix: 'Put a newer one first on your PATH, then try again.',
     };
-  if (problem.cause === 'busy' || problem.cause === 'read-only')
+  // cargo warns when it cannot cache the crates index in a run: a warning alone stops nothing.
+  const readOnly = lines.some(
+    (line) => /Read-only file system|EROFS/.test(line) && !/^\s*warning:/.test(line),
+  );
+  if (problem.cause === 'busy' || (problem.cause === 'read-only' && readOnly))
     return { message: problem.message, fix: problem.fix };
   return null;
 }

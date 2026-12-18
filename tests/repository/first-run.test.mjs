@@ -32,7 +32,9 @@ test('it installs a repository the usual way, from the files at its top', () => 
   assert.equal(python[0], 'python3 -m venv .venv');
   assert.match(python[1], /-r requirements-dev\.txt$/);
   assert.match(python[2], /-e '\.\[test\]'/);
-  assert.deepEqual(installSteps(['Cargo.toml']), []);
+  assert.deepEqual(installSteps(['Cargo.toml']), ['cargo fetch']);
+  assert.deepEqual(installSteps(['go.mod', 'go.sum']), ['go mod download']);
+  assert.deepEqual(installSteps(['Makefile']), []);
 });
 
 test('it prints the goals found as a table, and times a first run from its lines', () => {

@@ -6,7 +6,8 @@
   benchmarks, coverage and lint, in Node, Python, Rust, Go or a Makefile.
   - It measures each goal three times in a copy, and shows its value, its noise and how long one
     measure takes. A goal too noisy or too slow to measure is left out, with the reason.
-  - When something is missing, such as packages not installed, it says what to run first.
+  - When something is missing, such as packages not installed or Rust crates not downloaded, it
+    says what to run first.
   - Pick a goal and it starts a small run in Auto mode, then follows it to its first kept change.
     It never writes over a spec of yours. Ctrl-C leaves the run going.
 - **A sample to try it on.** `mypi try --sample` makes a small Node project in ~/mypi-sample with a

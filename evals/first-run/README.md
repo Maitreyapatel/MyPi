@@ -17,8 +17,9 @@ node evals/first-run/run.mjs goals --repos repos.json --install --out goals.json
 
 Each is cloned into a scratch folder outside this repository (`--work DIR`, default a new folder
 under the system's temporary folder) and checked out at its commit. With `--install`, its packages
-are installed its usual way first: from its lockfile for Node, into `.venv` for Python. Rust and Go
-fetch their own when they build.
+are installed its usual way first: from its lockfile for Node, into `.venv` for Python, with
+`cargo fetch` for Rust and `go mod download` for Go. A run can read the downloaded packages but
+cannot download them itself.
 
 A background service in a scratch home then measures the goals (`research/goals`), one
 repository at a time, each for up to six minutes. It uses this checkout's `bin/mypi-dev` unless
