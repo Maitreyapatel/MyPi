@@ -50,6 +50,8 @@
 - The guides lead with a first run; a new guide to Today.
 - **A native package npm skipped names the Node it needs.** When the tests cannot load one, such as
   rolldown's, `mypi try` says which Node its package wants instead of `npm install` again.
+- **A result branch merges as the page says.** Runs no longer commit the spec's helper files, so
+  `git merge` works beside your own copy of them and brings no `.mypi/` file.
 
 ## 0.31.0
 

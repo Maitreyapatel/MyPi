@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { cp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { addDetachedWorktree, git, removeWorktree } from './git.js';
+import { addDetachedWorktree, git, removeWorktree, resetTo } from './git.js';
 import { Measurements } from './measurements.js';
 import type { RunResult } from './process.js';
 import { runIsolated, type SandboxConfig } from './sandbox.js';
@@ -40,6 +40,21 @@ export async function copySupport(repo: string, copy: string, name: string): Pro
   if (!existsSync(support)) return false;
   await cp(support, join(copy, '.mypi', 'research', name), { recursive: true });
   return true;
+}
+/**
+ * A run's own copy of its spec's helper files (0.32), taken when it starts: the folder holds
+ * `.mypi/research/<name>/`. They are never committed, so each lane gets them from here.
+ */
+export const runInputs = (dir: string) => join(dir, 'inputs');
+/** Take the run's copy of the helper files from the repository, as they are now. */
+export async function takeInputs(repo: string, dir: string, name: string) {
+  await rm(runInputs(dir), { recursive: true, force: true });
+  await copySupport(repo, runInputs(dir), name);
+}
+/** Reset a lane to `commit`, then put the run's helper files back as they were taken (0.32). */
+export async function resetLane(path: string, commit: string, dir: string, name: string) {
+  await resetTo(path, commit);
+  await copySupport(runInputs(dir), path, name);
 }
 /** Run the spec's setup command in a copy; its output goes to `log`. Throws a SetupFailure. */
 export async function runSetup(

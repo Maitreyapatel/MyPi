@@ -1,5 +1,6 @@
 import { truncate, type ExperimentDecision, type ExperimentStatus } from '@mypi/shared';
-import { commitAll, commitOnto, diff, moveRef, resetTo } from './git.js';
+import { commitAll, commitOnto, diff, moveRef } from './git.js';
+import { resetLane } from './lanes.js';
 import type { RunContext } from './lane.js';
 import { measure, type Measurement } from './metric.js';
 import { Measurements, type MeasureWhere } from './measurements.js';
@@ -182,7 +183,7 @@ export function integrate(
       const onTop = `exp ${n}: ${truncate(hypothesis, 72)} (on top of ${label})`;
       commit = await commitOnto(lane.path, parent, patch, onTop);
       if (!commit) return { ok: false, note: `did not apply on top of ${label}` };
-      await resetTo(lane.path, commit);
+      await resetLane(lane.path, commit, ctx.dir, ctx.spec.name);
       const {
         m: again,
         verdict,

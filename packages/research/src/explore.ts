@@ -11,7 +11,7 @@ import {
   promptFile,
 } from '@mypi/shared';
 import { agentCannotRun, type AgentResult } from './agent.js';
-import { resetTo } from './git.js';
+import { resetLane } from './lanes.js';
 import { similarity } from './ideas.js';
 import type { Outcome, RunContext, Work } from './lane.js';
 import type { SandboxConfig } from './sandbox.js';
@@ -227,7 +227,7 @@ export async function runExploration(ctx: RunContext, lane: Lane, work: Work): P
   let asking = false;
   let result: Partial<AgentResult> = {};
   try {
-    await resetTo(lane.path, base);
+    await resetLane(lane.path, base, ctx.dir, spec.name);
     const known = ctx.findings.list(ctx.id).filter((f) => f.status === 'active');
     const prompt = [
       `# Question\n${spec.goal}`,
@@ -317,7 +317,7 @@ export async function runExploration(ctx: RunContext, lane: Lane, work: Work): P
     outcome.infraError = !ctx.signal.aborted && !outcome.cannotRun;
   } finally {
     ctx.live.delete(agentId);
-    await resetTo(lane.path, base).catch(() => {});
+    await resetLane(lane.path, base, ctx.dir, spec.name).catch(() => {});
   }
   const text = (report as string | null) ?? '';
   store.finishExperiment(ctx.id, n, {

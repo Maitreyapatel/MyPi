@@ -131,20 +131,36 @@ export async function commitOnto(
   }
 }
 export const head = (cwd: string) => git(cwd, 'rev-parse', 'HEAD');
-/** Files changed (tracked or new) relative to `base`, as repo-relative paths. */
+/**
+ * Everything but the spec's folder (0.32). The spec and its helper files under `.mypi/` are a
+ * run's inputs, read-only in it: MyPi never stages or commits them, so merging a result branch
+ * brings none, and never meets the person's own untracked copy.
+ */
+const NO_INPUTS = ['--', '.', ':(exclude).mypi'];
+/** Files changed (tracked or new) relative to `base`, as repo-relative paths; `.mypi/` aside. */
 export async function changedFiles(cwd: string, base: string): Promise<string[]> {
-  const tracked = (await git(cwd, 'diff', '--name-only', base)).split('\n');
-  const untracked = (await git(cwd, 'ls-files', '--others', '--exclude-standard')).split('\n');
+  const tracked = (await git(cwd, 'diff', '--name-only', base, ...NO_INPUTS)).split('\n');
+  const untracked = (
+    await git(cwd, 'ls-files', '--others', '--exclude-standard', ...NO_INPUTS)
+  ).split('\n');
   return [...new Set([...tracked, ...untracked].filter(Boolean))];
 }
+/** The change since `base`, `.mypi/` aside. */
 export async function diff(cwd: string, base: string): Promise<string> {
-  await git(cwd, 'add', '-A', '-N');
-  return git(cwd, 'diff', '--binary', base);
+  await git(cwd, 'add', '-A', '-N', ...NO_INPUTS);
+  return git(cwd, 'diff', '--binary', base, ...NO_INPUTS);
 }
+/** Commit everything but `.mypi/`. */
 export async function commitAll(cwd: string, message: string): Promise<string> {
-  await git(cwd, 'add', '-A');
+  await git(cwd, 'add', '-A', ...NO_INPUTS);
   await git(cwd, 'commit', '-q', '--allow-empty', '-m', message);
   return head(cwd);
+}
+/** Tracked files, and the run's inputs under `.mypi/`, which are never committed (0.32). */
+export async function runFiles(cwd: string): Promise<string[]> {
+  const tracked = (await git(cwd, 'ls-files')).split('\n');
+  const inputs = (await git(cwd, 'ls-files', '--others', '--', '.mypi')).split('\n');
+  return [...new Set([...tracked, ...inputs].filter(Boolean))];
 }
 export async function resetTo(cwd: string, commit: string) {
   await git(cwd, 'reset', '-q', '--hard', commit);
@@ -153,7 +169,7 @@ export async function resetTo(cwd: string, commit: string) {
 /** Hash files matching the read-only globs, to detect tampering with the evaluation. */
 export async function checksums(cwd: string, globs: string[]): Promise<Map<string, string>> {
   const match = globMatcher(globs);
-  const files = (await git(cwd, 'ls-files')).split('\n').filter((f) => f && match(f));
+  const files = (await runFiles(cwd)).filter((f) => match(f));
   const sums = new Map<string, string>();
   for (const file of files) {
     try {

@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { git } from './git.js';
+import { git, runFiles } from './git.js';
 import type { MeasureKind, MeasureRow, MeasureWhere } from './measurements.js';
 import { measure, type Measurement, type MeasureOptions, type MetricRun } from './metric.js';
 import { calibrate, calibrationRuns, mean, type Calibration } from './rigor.js';
@@ -42,9 +42,10 @@ export async function runBaseline(
 ): Promise<{ error: string; printed: string } | null> {
   const { task, spec, dir, store, lanePath, signal, emit } = env;
   const sb = env.sandbox;
-  const tracked = (await git(lanePath, 'ls-files')).split('\n').filter(Boolean);
+  // The spec's helper files too, though never committed (0.32).
+  const files = await runFiles(lanePath);
   const ro = globMatcher(spec.scope.readOnly);
-  sb.readOnly = tracked.filter((f) => ro(f)).map((f) => join(lanePath, f));
+  sb.readOnly = files.filter((f) => ro(f)).map((f) => join(lanePath, f));
   const first = task.baseline === null;
   const once = { ...spec, metric: { ...spec.metric, repeat: 1 } };
   const commit = await git(lanePath, 'rev-parse', 'HEAD');

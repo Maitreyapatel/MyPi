@@ -21,7 +21,8 @@ import {
   type ProviderLimit,
 } from './agent.js';
 import type { Board } from './board.js';
-import { changedFiles, checksums, diff, git, resetTo, sameChecksums } from './git.js';
+import { changedFiles, checksums, diff, runFiles, sameChecksums } from './git.js';
+import { resetLane } from './lanes.js';
 import { appendResult } from './journal.js';
 import { runExploration, type Findings } from './explore.js';
 import type { Measurement, MeasureOptions, MetricRun } from './metric.js';
@@ -211,15 +212,16 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
       result.patchPath = join(ctx.dir, `exp-${n}.patch`);
       await writeFile(result.patchPath, patch, { mode: 0o600 });
     }
-    await resetTo(lane.path, base).catch(() => {});
+    await resetLane(lane.path, base, ctx.dir, spec.name).catch(() => {});
     Object.assign(result, { status, note });
   };
   try {
-    await resetTo(lane.path, base);
+    await resetLane(lane.path, base, ctx.dir, spec.name);
     const readOnly = globMatcher(spec.scope.readOnly);
     const editable = globMatcher(spec.scope.editable);
-    const tracked = (await git(lane.path, 'ls-files')).split('\n').filter(Boolean);
-    sandbox.readOnly = tracked.filter((f) => readOnly(f)).map((f) => join(lane.path, f));
+    // The spec's helper files too, though never committed (0.32).
+    const files = await runFiles(lane.path);
+    sandbox.readOnly = files.filter((f) => readOnly(f)).map((f) => join(lane.path, f));
     const sums = await checksums(lane.path, spec.scope.readOnly);
     const history = store.experiments(ctx.id).filter((e) => e.n !== n);
     const lessons = ctx.memorySearch

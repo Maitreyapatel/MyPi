@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { counted, type Lane, type TaskRecord } from './store.js';
 import type { CoordinatorDeps } from './coordinator.js';
 import { errorMessage, type ConfirmationView, type OpinionRound } from '@mypi/shared';
-import { git, removeWorktree, resetTo } from './git.js';
+import { git, removeWorktree } from './git.js';
+import { resetLane } from './lanes.js';
 import { writeExploreReport, writeReport } from './journal.js';
 import { fmt, type RunContext } from './lane.js';
 import { measure } from './metric.js';
@@ -40,7 +41,7 @@ async function confirmResult(id: string, deps: CoordinatorDeps, ctx: RunContext,
   const runMs = cal?.runMs ?? 60_000;
   const n = confirmationPairs(task.maxHours ?? spec.budget.hours, runMs);
   const run = async (commit: string) => {
-    await resetTo(lane.path, commit);
+    await resetLane(lane.path, commit, ctx.dir, spec.name);
     return measure(once, sandbox, ctx.signal, {
       ...ctx.retry,
       trusted: true,
@@ -80,7 +81,7 @@ async function confirmResult(id: string, deps: CoordinatorDeps, ctx: RunContext,
  * measurement (after one retry) stops early: the pairs so far are kept with the error.
  */
 export async function runPairs(
-  ctx: Pick<RunContext, 'sandbox' | 'record' | 'retry' | 'signal'>,
+  ctx: Pick<RunContext, 'sandbox' | 'record' | 'retry' | 'signal' | 'dir'>,
   lane: Lane,
   task: TaskRecord,
   n: number,
@@ -100,7 +101,7 @@ export async function runPairs(
     const order = (earlier.length + i) % 2 ? [best, cal.commit] : [cal.commit, best];
     const results: Record<string, number> = {};
     for (const commit of order) {
-      await resetTo(lane.path, commit);
+      await resetLane(lane.path, commit, ctx.dir, spec.name);
       const m = await measure(once, sandbox, ctx.signal, {
         ...ctx.retry,
         trusted: true,

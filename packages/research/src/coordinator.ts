@@ -22,8 +22,16 @@ import {
   type ModelChoice,
 } from './agent.js';
 import type { Board } from './board.js';
-import { changedFiles, commitAll, git, moveRef, readRef, resetTo } from './git.js';
-import { copySupport, freshWorktree, runSetup, SetupFailure } from './lanes.js';
+import { changedFiles, commitAll, git, moveRef, readRef, runFiles } from './git.js';
+import {
+  copySupport,
+  freshWorktree,
+  resetLane,
+  runInputs,
+  runSetup,
+  SetupFailure,
+  takeInputs,
+} from './lanes.js';
 import { classifyFailure, noEditable, staticChecks, unmatchedEditable } from './preflight.js';
 import { Findings } from './explore.js';
 import {
@@ -247,7 +255,11 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       const base = await readRef(task.repo, branch);
       store.update(task.id, { branch, baseCommit: base, bestCommit: base });
       task = store.get(task.id)!;
+      // A start, or a start again: the spec's helper files as they are now (0.32).
+      await takeInputs(task.repo, dir, spec.name);
     }
+    // A run from before 0.32, resumed, takes them now.
+    if (!existsSync(runInputs(dir))) await takeInputs(task.repo, dir, spec.name);
     const branch = task.branch!;
     // The branch ref is the truth: adopt a commit that landed just before a crash.
     const ref = await readRef(task.repo, branch);
@@ -260,20 +272,15 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       const known = lanes.get(k);
       const best = store.get(task.id)!.bestCommit!;
       if (known && existsSync(known.path)) {
-        await resetTo(known.path, best);
+        await resetLane(known.path, best, dir, spec.name);
         return known;
       }
       const lane = { k, path: join(deps.worktrees, task.id, `l${k}`) };
       await mkdir(join(deps.worktrees, task.id), { recursive: true, mode: 0o700 });
       await freshWorktree(task.repo, lane.path, best);
-      // Files kept with the spec (e.g. a metric script) join the result branch once.
-      if (commitSetup && (await copySupport(task.repo, lane.path, spec.name))) {
-        if ((await changedFiles(lane.path, best)).length) {
-          const commit = await commitAll(lane.path, 'mypi: research files');
-          if (await moveRef(lane.path, branch, commit, best))
-            store.update(task.id, { bestCommit: commit });
-        }
-      }
+      // Files kept with the spec (e.g. a metric script): the run's copy, never committed (0.32),
+      // so merging the result branch brings none and never meets the person's own copy.
+      await copySupport(runInputs(dir), lane.path, spec.name);
       if (spec.setup) {
         await runSetup(spec, sandbox(lane.path), join(dir, `setup-l${k}.log`), hard, `lane ${k}`);
         const current = store.get(task.id)!.bestCommit!;
@@ -282,7 +289,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
           if (await moveRef(lane.path, branch, commit, current))
             store.update(task.id, { bestCommit: commit });
         }
-        await resetTo(lane.path, store.get(task.id)!.bestCommit!);
+        await resetLane(lane.path, store.get(task.id)!.bestCommit!, dir, spec.name);
       }
       lanes.set(k, lane);
       saveLanes();
@@ -374,8 +381,8 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       const lane = lanes.get(1)!;
       const sb = sandbox(lane.path);
       const ro = globMatcher(spec.scope.readOnly);
-      const tracked = (await git(lane.path, 'ls-files')).split('\n').filter(Boolean);
-      sb.readOnly = tracked.filter((f) => ro(f)).map((f) => join(lane.path, f));
+      const files = await runFiles(lane.path);
+      sb.readOnly = files.filter((f) => ro(f)).map((f) => join(lane.path, f));
       const check = await runIsolated(sb, spec.check, {
         timeout: spec.budget.metricTimeoutMs,
         signal: hard,
