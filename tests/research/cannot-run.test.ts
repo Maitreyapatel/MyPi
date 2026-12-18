@@ -9,7 +9,7 @@ import {
   type AgentOptions,
   type AgentResult,
 } from '@mypi/research';
-import { UserError } from '@mypi/shared';
+import { AGENT_LABEL, agentCouldNotRun, UserError } from '@mypi/shared';
 import { empty, setup } from '../helpers/research.js';
 
 // What the first timed first runs (0.32) printed: Pi's sign-in had expired, and Codex's config
@@ -128,6 +128,23 @@ test('the error says which agent could not run, in its words, then the one thing
   expect(Array.from(long)).toHaveLength(200);
   expect(long.endsWith('…')).toBe(true);
   expect(cannotRunError('codex', { kind: 'login', message: long })).toContain('x… Run `codex');
+});
+
+// 0.32: the run page offers only Run again for such a run, and no Resume in its header.
+test('the page tells such a failure apart from its error, for every agent', () => {
+  for (const provider of ['openai-codex', 'claude-code', 'codex']) {
+    const error = cannotRunError(provider, agentCannotRun(PI_OAUTH)!);
+    expect(agentCouldNotRun({ state: 'failed', error }), error).toBe(true);
+    expect(agentCouldNotRun({ state: 'running', error })).toBe(false);
+  }
+  expect(Object.values(AGENT_LABEL).sort()).toEqual(['Claude Code', 'Codex', 'Pi']);
+  for (const error of [
+    'Three experiments in a row failed inside MyPi. See coordinator.log.',
+    'The baseline failed: metric command exited 1',
+    'keeps crashing',
+    null,
+  ])
+    expect(agentCouldNotRun({ state: 'failed', error })).toBe(false);
 });
 
 /** A stand-in agent whose every attempt fails with this error, or throws it. */

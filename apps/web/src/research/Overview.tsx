@@ -63,7 +63,10 @@ function Focus({ snap }: { snap: ResearchSnapshot }) {
     .filter((a) => a.ended === null);
   const idea = (id: number | null) => snap.ideas.find((i) => i.id === id)?.title;
   return (
-    <section className="focus" aria-label="Where it is">
+    <section
+      className={task.state === 'failed' ? 'focus failed' : 'focus'}
+      aria-label="Where it is"
+    >
       <div className="row spread">
         <h2>
           {task.focus?.headline ??

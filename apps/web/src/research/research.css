@@ -89,6 +89,10 @@ button[aria-pressed='true']:hover {
 .focus {
   border-left: 4px solid var(--good);
 }
+/* A run that failed (0.32): the failure colour, as its state says. */
+.focus.failed {
+  border-left-color: var(--bad);
+}
 .focus h2 {
   font-size: 1.1rem;
 }

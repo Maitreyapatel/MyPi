@@ -836,6 +836,10 @@ function shows(name: string): string | undefined {
         `[...document.querySelectorAll('main .what-next button')].map((b) => b.innerText).join('|') === 'Run again'`,
         `!${has('main .what-next .copy-line')}`,
         `!${has('main .focus .notice.error')}`,
+        // One way forward (0.32): no Resume in the header, which would meet the same error.
+        `![...document.querySelectorAll('main .ws-head button')].some((b) => b.innerText === 'Resume')`,
+        // Where it is: its edge in the failure colour, as its state's.
+        `getComputedStyle(document.querySelector('main .focus.failed')).borderLeftColor === getComputedStyle(document.querySelector('main .ws-head h1 .badge.bad')).color`,
       ),
     ),
     'run-nothing-kept': run(

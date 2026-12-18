@@ -222,3 +222,16 @@ export function agentsSaid(attempts: readonly Pick<AttemptLike, 'note'>[]): stri
 /** "Agents said: the metric cannot respond to faster code." */
 export const agentsSaidLine = (reason: string) =>
   `Agents said: ${reason}${/[.!?…]$/.test(reason) ? '' : '.'}`;
+
+/** The agents' names, as a run's error names the one that could not run (AGENT_LABEL's). */
+const AGENT_NAMES = ['Pi', 'Claude Code', 'Codex'];
+/**
+ * A run that failed because its agent could not run (0.32): its sign-in or its model, as its error
+ * says ("Codex could not run: …"). Resuming it would meet the same error: it is run again instead.
+ */
+export function agentCouldNotRun(run: { state: string; error?: string | null }): boolean {
+  return (
+    run.state === 'failed' &&
+    AGENT_NAMES.some((name) => (run.error ?? '').startsWith(`${name} could not run: `))
+  );
+}
