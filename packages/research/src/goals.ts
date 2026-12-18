@@ -751,6 +751,14 @@ const took = (ms: number) => {
   const s = Math.round(ms / 1000);
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
 };
+/** The report's one sentence: "Found 2 goals in 3 min 10 s.", or what to do when none was found. */
+export function goalsLine(n: number, ms: number, problems: boolean): string {
+  // "in 0 s" read oddly (0.32).
+  if (n) return `Found ${n} goal${n > 1 ? 's' : ''} in ${ms < 1000 ? 'under a second' : took(ms)}.`;
+  return problems
+    ? 'Found no goal yet: fix the problem below, then try again.'
+    : 'Found no goal MyPi can measure here. Describe your goal, or try the sample.';
+}
 // A value with its unit ("12.3 s", "71%"): shared with the page and `mypi try` since 0.32.
 export { goalValue };
 /** Minutes a metric run may take: three times the slowest seen, at least two. */
@@ -974,11 +982,7 @@ export async function findGoals(options: {
       dropped,
       problems,
       ms,
-      line: n
-        ? `Found ${n} goal${n > 1 ? 's' : ''} in ${took(ms)}.`
-        : problems.length
-          ? 'Found no goal yet: fix the problem below, then try again.'
-          : 'Found no goal MyPi can measure here. Describe your goal, or try the sample.',
+      line: goalsLine(n, ms, problems.length > 0),
     };
   };
   const { found, plans } = await plansOf(repo);

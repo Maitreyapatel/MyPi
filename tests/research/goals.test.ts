@@ -13,6 +13,7 @@ import {
   createSample,
   detectGoals,
   findGoals,
+  goalsLine,
   lastError,
   notStarted,
   OPS_SCRIPT,
@@ -842,6 +843,21 @@ describe('measuring the goals in a copy', () => {
     const report = await find(repo);
     expect(report).toMatchObject({ goals: [], dropped: [], problems: [] });
     expect(report.line).toBe(
+      'Found no goal MyPi can measure here. Describe your goal, or try the sample.',
+    );
+  });
+});
+
+describe('the report’s one line', () => {
+  it('counts the goals and the time, under a second in words (0.32)', () => {
+    expect(goalsLine(1, 400, false)).toBe('Found 1 goal in under a second.');
+    expect(goalsLine(2, 999, false)).toBe('Found 2 goals in under a second.');
+    expect(goalsLine(2, 1000, false)).toBe('Found 2 goals in 1 s.');
+    expect(goalsLine(3, 190_000, false)).toBe('Found 3 goals in 3 min 10 s.');
+    expect(goalsLine(0, 400, true)).toBe(
+      'Found no goal yet: fix the problem below, then try again.',
+    );
+    expect(goalsLine(0, 400, false)).toBe(
       'Found no goal MyPi can measure here. Describe your goal, or try the sample.',
     );
   });
