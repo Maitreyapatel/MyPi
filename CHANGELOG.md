@@ -32,6 +32,7 @@
   content is replaced only when you confirm, and nothing is written before that.
 - **Runs see more toolchains.** A run's commands now find Pythons from uv, and toolchains from mise,
   Volta, fnm, Bun, Deno, asdf, rbenv, SDKMAN, Nix and Homebrew on Linux, read-only as before.
+- **Runs no longer see credentials kept in toolchain folders,** such as cargo's.
 - The guides lead with a first run; a new guide to Today.
 
 ## 0.31.0
