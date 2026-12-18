@@ -505,3 +505,85 @@ export interface ResearchSnapshot {
   pace: { limit: number; cooldownUntil: number };
   seq: number;
 }
+
+// Goals MyPi can measure in a repository (0.32, STEP6 R2 to R7): what `research/goals` answers, as
+// `mypi try` and the first-run page show it. Pure, so the page in MyPi Cloud says it the same way.
+
+/** One goal the finder measured: a ready spec and its helper files, with its value and noise. */
+export interface GoalView {
+  name: string;
+  kind: 'optimize' | 'build';
+  /** A short goal: "Make the tests faster". */
+  title: string;
+  /** One line on why it is worth doing. */
+  why: string;
+  text: string;
+  files: { path: string; content: string }[];
+  /** The mean of the measured runs (a Build: 0, it fails now). */
+  value: number;
+  sd: number;
+  /** Seconds per measure. */
+  seconds: number;
+  runs: number[];
+  unit: string;
+  direction: 'minimize' | 'maximize';
+}
+export interface GoalReportView {
+  repo: string;
+  /** At most three, best first. */
+  goals: GoalView[];
+  dropped: { title: string; reason: string }[];
+  /** Why the repository cannot be measured as it is, each with a fix. */
+  problems: { message: string; fix: string }[];
+  /** One sentence: "Found 2 goals in 3 min 10 s." */
+  line: string;
+  ms: number;
+}
+const goalNumber = (x: number) => Number(x.toPrecision(3)).toString();
+/** A value with its unit, as the goal's why says it: "12.3 s", "71%", "42 problems". */
+export function goalValue(value: number, unit: string): string {
+  if (unit === '%') return `${goalNumber(value)}%`;
+  if (unit === 'problems')
+    return `${Math.round(value)} problem${Math.round(value) === 1 ? '' : 's'}`;
+  return unit ? `${goalNumber(value)} ${unit}` : goalNumber(value);
+}
+/** "1.87 s, noise ± 0.004 s, 2 s per measure" or "fails now, 0.4 s per run". */
+export function goalLine(goal: Pick<GoalView, 'kind' | 'value' | 'sd' | 'seconds' | 'unit'>) {
+  const per = `${goalNumber(goal.seconds)} s per ${goal.kind === 'build' ? 'run' : 'measure'}`;
+  if (goal.kind === 'build') return `fails now, ${per}`;
+  const noise =
+    goal.sd > 0
+      ? `noise ± ${goal.unit === '%' ? `${goalNumber(goal.sd)}%` : goalValue(goal.sd, goal.unit === 'problems' ? '' : goal.unit)}`
+      : 'no noise';
+  return `${goalValue(goal.value, goal.unit)}, ${noise}, ${per}`;
+}
+type Goal = Pick<GoalView, 'name' | 'text' | 'files'>;
+/** The goal under another name: its spec and its helper files move to that name's folder. */
+function renameGoal(goal: Goal, name: string): Goal {
+  const from = `.mypi/research/${goal.name}/`;
+  const to = `.mypi/research/${name}/`;
+  return {
+    name,
+    text: goal.text.split(from).join(to),
+    files: goal.files.map((f) => ({ path: f.path.replace(from, to), content: f.content })),
+  };
+}
+/**
+ * The name to start a goal under: its own, or with `-2`, `-3` when a file it would write already
+ * says something else (`differs`). A spec or a helper file is never written over. Null: no free
+ * name in 99 tries.
+ */
+export function freeGoalName(
+  goal: Goal,
+  differs: (path: string, content: string) => boolean,
+): Goal | null {
+  for (let i = 1; i < 100; i++) {
+    const renamed = renameGoal(goal, i === 1 ? goal.name : `${goal.name}-${i}`);
+    if (
+      !differs(`.mypi/research/${renamed.name}.md`, renamed.text) &&
+      renamed.files.every((f) => !differs(f.path, f.content))
+    )
+      return renamed;
+  }
+  return null;
+}
