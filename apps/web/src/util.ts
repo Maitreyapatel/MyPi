@@ -42,3 +42,10 @@ export function viaAgent(ref: string | null | undefined): string | null {
   if (id.startsWith('codex:') || ref === 'tool:codex') return 'Codex';
   return null;
 }
+/** A round step for about five labels between lo and hi: 1, 2, 2.5 or 5 times a power of ten. */
+export function roundStep(lo: number, hi: number): number {
+  const raw = (hi - lo) / 5;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const norm = raw / mag;
+  return (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
+}

@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChartSeries, ChartSpec } from '@mypi/shared';
-import { fmt } from '../util.js';
+import { fmt, roundStep } from '../util.js';
 
 const H = 260;
 const PAD = { l: 64, r: 16, t: 12, b: 36 };
 type Hover = { x: number; y: number; lines: string[] } | null;
-const ticks = (lo: number, hi: number, n = 4) =>
-  Array.from({ length: n + 1 }, (_, i) => lo + ((hi - lo) * i) / n);
+const ticks = (lo: number, hi: number, step: number | null, n = 4) =>
+  step
+    ? Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) =>
+        Number((lo + i * step).toPrecision(12)),
+      )
+    : Array.from({ length: n + 1 }, (_, i) => lo + ((hi - lo) * i) / n);
 /** Rounded data end at the top, square at the baseline. */
 function barPath(x: number, y: number, w: number, h: number) {
   const r = Math.min(4, w / 2, h);
@@ -52,6 +56,9 @@ export function Chart({ spec, height: tall = H }: { spec: ChartSpec; height?: nu
     const log = !bars && (spec.log ?? (lo > 0 && hi / lo > 50));
     const t = (v: number) => (log ? Math.log10(Math.max(v, 1e-12)) : v);
     if (lo === hi) [lo, hi] = [lo - 1, hi + 1];
+    // A linear axis runs between round values, so its labels read 500, 550, 600, not 503.2.
+    const step = log ? null : roundStep(lo, hi);
+    if (step) [lo, hi] = [Math.floor(lo / step) * step, Math.ceil(hi / step) * step];
     const span = t(hi) - t(lo) || 1;
     const x0 = Math.min(...xs);
     const x1 = Math.max(...xs);
@@ -62,7 +69,7 @@ export function Chart({ spec, height: tall = H }: { spec: ChartSpec; height?: nu
         ? PAD.l + ((v + 0.5) / Math.max(1, n)) * plotW
         : PAD.l + ((v - x0) / (x1 - x0 || 1)) * plotW;
     const y = (v: number) => height - PAD.b - ((t(v) - t(lo)) / span) * (height - PAD.t - PAD.b);
-    return { lo, hi, log, x, y, bars, n, x0, x1, plotW };
+    return { lo, hi, step, log, x, y, bars, n, x0, x1, plotW };
   }, [spec, height, W]);
   if (!spec.series.some((s) => s.points.length))
     return <p className="muted small chart-empty">Nothing to chart yet.</p>;
@@ -139,7 +146,7 @@ export function Chart({ spec, height: tall = H }: { spec: ChartSpec; height?: nu
             onMouseMove={onMove}
             onMouseLeave={() => setHover(null)}
           >
-            {ticks(geo.lo, geo.hi).map((v) => (
+            {ticks(geo.lo, geo.hi, geo.step).map((v) => (
               <g key={v}>
                 <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} className="grid" />
                 <text x={PAD.l - 6} y={y(v) + 4} className="tick" textAnchor="end">
