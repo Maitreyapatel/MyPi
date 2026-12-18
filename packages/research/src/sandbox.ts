@@ -124,10 +124,18 @@ export function toolchainDirs(
     add(join(homeReal, name));
   return [...found].sort();
 }
+/**
+ * PATH with MyPi's own Node folder last, unless it is on it already: someone whose only Node is
+ * MyPi's runtime still has `node` in a run. Their own tools come first and win.
+ */
+export function withOwnNode(path = '', own = dirname(process.execPath)): string {
+  const entries = path.split(':').filter(Boolean);
+  return entries.includes(own) ? path : [...entries, own].join(':');
+}
 /** Environment for experiment commands: no tokens, keys or agent sockets. */
 export function sandboxEnv(home: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
-    PATH: process.env.PATH,
+    PATH: withOwnNode(process.env.PATH),
     HOME: home,
     // macOS has no C.UTF-8 locale.
     LANG: process.env.LANG ?? (process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8'),
