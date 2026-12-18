@@ -545,6 +545,8 @@ export function goalValue(value: number, unit: string): string {
   if (unit === '%') return `${goalNumber(value)}%`;
   if (unit === 'problems')
     return `${Math.round(value)} problem${Math.round(value) === 1 ? '' : 's'}`;
+  // A benchmark's throughput (0.32): "14,100,000 ops/sec".
+  if (unit === 'ops/sec') return `${Number(value.toPrecision(3)).toLocaleString('en-US')} ops/sec`;
   return unit ? `${goalNumber(value)} ${unit}` : goalNumber(value);
 }
 /** "1.87 s, noise ± 0.004 s, 2 s per measure" or "fails now, 0.4 s per run". */

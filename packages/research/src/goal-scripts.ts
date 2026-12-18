@@ -138,6 +138,74 @@ if (typeof mean !== 'number') console.error('pytest-benchmark wrote no result.')
 else console.log(Number((mean * 1000).toPrecision(6)));
 `;
 
+/** What the throughput script says, and exits 1 with, when the benchmark printed none. */
+export const NO_OPS = 'No operations per second were found.';
+/**
+ * Runs a benchmark that runs each case for a set time, and prints the geometric mean of its
+ * operations per second over the cases (0.32): its total time cannot show a gain. It reads
+ * benchmark.js's "NAME x 1,234,567 ops/sec ±0.50% (90 runs sampled)" (beautify-benchmark's
+ * layout too), a table with an ops/sec column (tinybench's), vitest bench's rows and mitata's
+ * time per iteration. A case printed twice counts once, with its last value. When it finds none,
+ * it says so and exits 1.
+ */
+export const OPS_SCRIPT = String.raw`${PRELUDE}
+const result = await run();
+const text = result.stdout + '\n' + result.stderr;
+echo(text);
+if (result.code !== 0) process.exit(result.code);
+const NS = { ps: 1e-3, ns: 1, us: 1e3, 'µs': 1e3, 'μs': 1e3, ms: 1e6, s: 1e9 };
+const number = (cell) => {
+  const match = /[\d,]+(?:\.\d+)?/.exec(cell);
+  return match ? Number(match[0].replace(/,/g, '')) : NaN;
+};
+const cases = new Map();
+const add = (name, ops) => {
+  if (Number.isFinite(ops) && ops > 0) cases.set(name.trim(), ops);
+};
+let column = -1;
+let named = -1;
+const ESC = String.fromCharCode(27);
+const lines = text
+  .replace(new RegExp(ESC + '\\[[\\d;]*[A-Za-z]', 'g'), '')
+  .split(/\r\n|\r|\n/);
+for (const line of lines) {
+  const js = /^\s*(.*?)\s+x\s+([\d,]+(?:\.\d+)?)\s+ops\/sec\b/.exec(line);
+  if (js) {
+    add(js[1], number(js[2]));
+    continue;
+  }
+  const vitest = /^\s*[·•]\s+(.*?)\s+([\d,]+(?:\.\d+)?)(?:\s+[\d.,]+){7}\s+±[\d.]+%/.exec(line);
+  if (vitest) {
+    add(vitest[1], number(vitest[2]));
+    continue;
+  }
+  const mitata = /^(\S.*?)\s+([\d.]+)\s*(ps|ns|µs|μs|us|ms|s)\/iter\b/.exec(line);
+  if (mitata) {
+    add(mitata[1], 1e9 / (Number(mitata[2]) * NS[mitata[3]]));
+    continue;
+  }
+  // A table: its header names the ops/sec column and the name column, its rows follow.
+  const cells = line.split(/[│|]/).map((cell) => cell.trim().replace(/^'(.*)'$/, '$1'));
+  if (cells.length < 4) continue;
+  const ops = cells.findIndex((cell) => /^(?:ops\/sec|throughput avg \(ops\/s\))$/i.test(cell));
+  if (ops >= 0) {
+    column = ops;
+    named = cells.findIndex((cell) => /^(?:task ?name|name)$/i.test(cell));
+  } else if (column >= 0 && cells[column]) {
+    add((named >= 0 && cells[named]) || 'row ' + cases.size, number(cells[column]));
+  }
+}
+// None: a failure, so a stray number in what the benchmark printed is never read as the result.
+if (!cases.size) {
+  console.error(${JSON.stringify(NO_OPS)});
+  process.exit(1);
+} else {
+  const logs = [...cases.values()].map((ops) => Math.log(ops));
+  const mean = Math.exp(logs.reduce((a, b) => a + b, 0) / logs.length);
+  console.log(Number(mean.toPrecision(6)));
+}
+`;
+
 /**
  * Runs cargo bench and prints the first benchmark's time in nanoseconds: Criterion's middle
  * estimate ("time: [26.0 µs 26.2 µs 26.5 µs]"), else libtest's "1,234 ns/iter".

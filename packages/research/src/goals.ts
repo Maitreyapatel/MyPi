@@ -11,6 +11,8 @@ import {
   CARGO_BENCH_SCRIPT,
   COUNT_SCRIPT,
   COVERAGE_SCRIPT,
+  NO_OPS,
+  OPS_SCRIPT,
   PYTEST_BENCH_SCRIPT,
   TIME_SCRIPT,
 } from './goal-scripts.js';
@@ -148,6 +150,8 @@ interface Plan {
   path: string[];
   ideas: string[];
   files: GoalFile[];
+  /** Why it is left out when its helper script finds no number in what the command printed. */
+  unreadable?: string;
 }
 interface Found {
   tool: GoalTool;
@@ -288,6 +292,29 @@ function benchTimePlan(b: Base, bench: string): Plan {
     files: [file(name, 'time.mjs', TIME_SCRIPT)],
   };
 }
+/**
+ * Benchmark harnesses that run each case for a set time (0.32): the total time stays the same
+ * however fast the code is, so the throughput they print is the speed to raise.
+ */
+const FIXED_TIME = ['benchmark', 'tinybench', 'mitata'];
+/** The operations per second the repository's own benchmark prints, over its cases. */
+function benchOpsPlan(b: Base, bench: string): Plan {
+  const name = 'bench-ops';
+  return {
+    ...benchCommon(b, name, bench),
+    why: (v) =>
+      v
+        ? `\`${bench}\` measures about ${v}; it is the speed your repository already measures.`
+        : 'It is the speed your repository already measures.',
+    unit: 'ops/sec',
+    direction: 'maximize',
+    command: wrap(name, 'ops.mjs', bench),
+    parse: 'last-number',
+    metricName: 'bench ops/sec',
+    files: [file(name, 'ops.mjs', OPS_SCRIPT)],
+    unreadable: 'Its benchmark runs for a set time, so its total time cannot show a gain.',
+  };
+}
 function benchCommon(b: Base, name: string, bench: string) {
   return {
     name,
@@ -417,7 +444,14 @@ function node(repo: string): Found | null {
   const b: Base = { tool: 'node', test, source: sourceGlobs(repo, 'node'), path: [] };
   const plans = [buildPlan(b)];
   const bench = ['bench', 'benchmark'].find(real);
-  if (bench) plans.push(benchTimePlan(b, runScript(runner, bench)));
+  // A harness that runs for a set time: its throughput, not its time (0.32).
+  if (bench)
+    plans.push(
+      FIXED_TIME.some((name) => name in deps) ||
+        ('vitest' in deps && /\bvitest\s+bench\b/.test(scripts[bench] as string))
+        ? benchOpsPlan(b, runScript(runner, bench))
+        : benchTimePlan(b, runScript(runner, bench)),
+    );
   plans.push(testTimePlan(b));
   const coverage = ['coverage', 'test:coverage'].find(real);
   if (coverage)
@@ -1047,13 +1081,15 @@ export async function findGoals(options: {
       const m =
         warm && !warm.ok ? warm : await once(3, Math.min(RUN_CAP_MS, deadline - Date.now()));
       const reason = !m.ok
-        ? m.timedOut
-          ? deadline - Date.now() < 1000
-            ? 'There was no time left to measure it.'
-            : `It takes over ${took(RUN_CAP_MS)} per measure.`
-          : /could not find the metric/.test(m.error ?? '')
-            ? 'It printed no number.'
-            : `It failed: ${(m.error ?? 'it exited').replace(/^metric command /, '')}.`
+        ? plan.unreadable && m.output.includes(NO_OPS)
+          ? plan.unreadable
+          : m.timedOut
+            ? deadline - Date.now() < 1000
+              ? 'There was no time left to measure it.'
+              : `It takes over ${took(RUN_CAP_MS)} per measure.`
+            : /could not find the metric/.test(m.error ?? '')
+              ? 'It printed no number.'
+              : `It failed: ${(m.error ?? 'it exited').replace(/^metric command /, '')}.`
         : null;
       if (reason) {
         dropped.push({ title: plan.title, reason });
@@ -1066,7 +1102,9 @@ export async function findGoals(options: {
       }
       const runMs = mean(ms);
       const noise = calibrate(m.runs, { value: 0, percent: false }, runMs, head);
-      if (timed && noise.mean > 0 && noise.sd > 0.1 * noise.mean) {
+      // A speed, as a time or a throughput, too noisy to see a gain.
+      const speed = timed || plan.unit === 'ops/sec';
+      if (speed && noise.mean > 0 && noise.sd > 0.1 * noise.mean) {
         dropped.push({
           title: plan.title,
           reason: `It varies by ${Math.round((noise.sd / noise.mean) * 100)}% between identical runs, too much to see a gain.`,

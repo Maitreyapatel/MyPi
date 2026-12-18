@@ -15,6 +15,7 @@ import {
   findGoals,
   lastError,
   notStarted,
+  OPS_SCRIPT,
   parseSpec,
   SAMPLE_FILES,
   testsFailed,
@@ -332,6 +333,44 @@ describe('detecting goals from the repository’s own files', () => {
     expect(specs(g)[2]!.scope.editable).toEqual(['**']);
   });
 
+  // 0.32: escape-html's benchmark.js ran 32.6 s however fast its code was.
+  it('a benchmark that runs for a set time is measured by its throughput, not its time', async () => {
+    const bench = async (script: string, devDependencies: Record<string, string>) => {
+      const repo = await repoWith({
+        'package.json': JSON.stringify({
+          scripts: { test: 'node --test', bench: script },
+          devDependencies,
+        }),
+        'src/index.js': 'export const one = 1;\n',
+      });
+      await mkdir(join(repo, 'node_modules'), { recursive: true });
+      return detectGoals(repo);
+    };
+    for (const [script, deps] of [
+      ['node benchmark/index.js', { benchmark: '2.1.4', 'beautify-benchmark': '0.2.4' }],
+      ['node bench.mjs', { tinybench: '^2.9.0' }],
+      ['node bench.mjs', { mitata: '^1.0.0' }],
+      ['vitest bench --run', { vitest: '^4.0.0' }],
+    ] as const) {
+      const found = await bench(script, deps);
+      expect(names(found), script).toEqual(['tests-pass', 'bench-ops', 'test-time']);
+      expect(found.candidates[1]).toMatchObject({
+        title: 'Make the benchmark faster',
+        metric: { unit: 'ops/sec', direction: 'maximize' },
+        files: [{ path: '.mypi/research/bench-ops/ops.mjs', content: OPS_SCRIPT }],
+      });
+      expect(specs(found)[1]!.metric).toMatchObject({
+        command: `node .mypi/research/bench-ops/ops.mjs -- npm run bench`,
+        direction: 'maximize',
+        name: 'bench ops/sec',
+      });
+      expect(specs(found)[1]!.scope.readOnly).toEqual(expect.arrayContaining(['benchmark/**']));
+    }
+    // Vitest as the test runner only, and a bench of no known harness: timed as before.
+    expect(names(await bench('node bench.mjs', { vitest: '^4.0.0' }))).toContain('bench-time');
+    expect(names(await bench('node bench.mjs', {}))).toContain('bench-time');
+  });
+
   it('a Makefile counts when nothing else has tests; an empty repository has no goal', async () => {
     const make = await repoWith({
       Makefile: 'test:\n\t./run-tests.sh\n\nbench:\n\t./bench.sh\n',
@@ -412,6 +451,54 @@ describe('the helper scripts', () => {
       '71.5',
     );
     expect((await node(coverage, 'echo nothing')).stdout.trim()).toBe('');
+  });
+  it('the throughput script prints the geometric mean of ops/sec over the cases', async () => {
+    const ops = await script('ops.mjs', OPS_SCRIPT);
+    /** Real output (tests/fixtures/bench-runs), printed again by `cat`. */
+    const printed = (name: string) =>
+      node(ops, 'cat', join(import.meta.dirname, '..', 'fixtures', 'bench-runs', `${name}.txt`));
+    const geomean = (...values: number[]) =>
+      String(
+        Number(
+          Math.exp(values.reduce((a, v) => a + Math.log(v), 0) / values.length).toPrecision(6),
+        ),
+      );
+    // escape-html's benchmark.js, in beautify-benchmark's coloured layout.
+    const escape = await printed('escape-html');
+    expect(escape.code).toBe(0);
+    expect(escape.stdout.trim()).toBe(geomean(39_391_887, 12_917_741, 5_521_226));
+    expect(escape.stdout.trim()).toBe('14110500');
+    expect(escape.stderr).toContain('ops/sec');
+    // Vitest 4's bench rows (hz), and tinybench 2's table (ops/sec).
+    expect((await printed('vitest-bench')).stdout.trim()).toBe(geomean(6_523_031.31, 1_094_593.79));
+    expect((await printed('tinybench')).stdout.trim()).toBe(geomean(6_445_644, 1_111_887));
+    // benchmark.js's own line, a case printed twice counted once with its last value, and
+    // mitata's time per iteration.
+    const lines = (...text: string[]) => `printf '%s\\n' ${text.map((l) => `'${l}'`).join(' ')}`;
+    expect(
+      (
+        await node(
+          ops,
+          lines(
+            'fast x 1,000 ops/sec ±0.50% (90 runs sampled)',
+            'slow x 10 ops/sec ±1.20% (12 runs sampled)',
+            'fast x 4,000 ops/sec ±0.50% (90 runs sampled)',
+          ),
+        )
+      ).stdout.trim(),
+    ).toBe('200');
+    expect(
+      (
+        await node(ops, lines('fib 20     2.00 µs/iter  1.90 µs  …', 'noop       500 ns/iter'))
+      ).stdout.trim(),
+    ).toBe(geomean(500_000, 2_000_000));
+    // No throughput: no number, and a failure that says why, so a stray number in what the
+    // benchmark printed is never read; a failure passes its exit code through.
+    const none = await node(ops, 'echo 3 tests completed.');
+    expect(none.code).toBe(1);
+    expect(none.stdout).toBe('');
+    expect(none.stderr).toContain('No operations per second were found.');
+    expect((await node(ops, 'exit 3')).code).toBe(3);
   });
   it('the cargo bench script reads Criterion’s estimate in nanoseconds', async () => {
     const bench = await script('cargo.mjs', CARGO_BENCH_SCRIPT);
@@ -678,6 +765,49 @@ describe('measuring the goals in a copy', () => {
       {
         title: 'Make the benchmark faster',
         reason: expect.stringMatching(/^It varies by \d+% between identical runs/),
+      },
+    ]);
+  }, 60_000);
+
+  // 0.32: a harness that runs for a set time is measured by its throughput, or left out.
+  it('a benchmark that runs for a set time: its ops/sec, or left out when it prints none', async () => {
+    const harness = async (bench: string) => {
+      const repo = await toy({
+        'package.json': JSON.stringify({
+          type: 'module',
+          scripts: { test: 'node --test', bench: 'node bench.mjs' },
+          devDependencies: { benchmark: '2.1.4' },
+        }),
+        '.gitignore': 'node_modules/\n',
+        'bench.mjs': bench,
+      });
+      await mkdir(join(repo, 'node_modules'), { recursive: true });
+      return find(repo);
+    };
+    const said = await harness(
+      [
+        "console.log('  fast x 4,000,000 ops/sec ±0.50% (90 runs sampled)');",
+        "console.log('  slow x 1,000,000 ops/sec ±0.80% (88 runs sampled)');",
+        '',
+      ].join('\n'),
+    );
+    expect(said.problems).toEqual([]);
+    expect(said.goals.map((g) => g.name)).toEqual(['bench-ops', 'test-time']);
+    expect(said.goals[0]).toMatchObject({
+      title: 'Make the benchmark faster',
+      value: 2_000_000,
+      sd: 0,
+      unit: 'ops/sec',
+      direction: 'maximize',
+      why: '`npm run bench` measures about 2,000,000 ops/sec; it is the speed your repository already measures.',
+    });
+    expect(said.goals[0]!.runs).toHaveLength(3);
+    const silent = await harness("console.log('3 tests completed.');\n");
+    expect(silent.goals.map((g) => g.name)).toEqual(['test-time']);
+    expect(silent.dropped).toEqual([
+      {
+        title: 'Make the benchmark faster',
+        reason: 'Its benchmark runs for a set time, so its total time cannot show a gain.',
       },
     ]);
   }, 60_000);
