@@ -80,6 +80,7 @@ test('the first mode takes a repository or the sample, and --install', () => {
     repo: 'https://example.com/a/x.git',
     sample: false,
     agent: 'pi',
+    model: null,
     install: true,
     minutes: 90,
     out: null,
@@ -91,11 +92,32 @@ test('the first mode takes a repository or the sample, and --install', () => {
   assert.equal(sample.install, false);
   assert.equal(sample.minutes, 30);
   assert.equal(sample.out, 'r.json');
+  // A model (0.32) names its agent, and is passed through; --agent, if given, agrees with it.
+  const home = ['--home', '/h', '--download', '/d', '--sample'];
+  for (const [model, agent] of [
+    ['codex/gpt-6-luna', 'codex'],
+    ['claude-code/sonnet', 'claude-code'],
+    ['openai/gpt-6', 'pi'],
+    ['codex', 'codex'],
+  ])
+    assert.deepEqual(
+      [
+        firstOptions([...home, '--model', model]).agent,
+        firstOptions([...home, '--model', model]).model,
+      ],
+      [agent, model],
+    );
+  assert.equal(
+    firstOptions([...home, '--agent', 'codex', '--model', 'codex/gpt-6-luna']).agent,
+    'codex',
+  );
   // One of --repo and --sample, a known agent, and the folders.
   for (const bad of [
     base,
     [...base, '--repo', 'x', '--sample'],
     ['--home', '/h', '--download', '/d', '--agent', 'gpt', '--sample'],
+    [...home, '--agent', 'pi', '--model', 'codex/gpt-6-luna'],
+    ['--home', '/h', '--download', '/d', '--sample'],
     ['--download', '/d', '--agent', 'pi', '--sample'],
     [...base, '--sample', '--minutes', 'soon'],
   ])
@@ -121,6 +143,7 @@ test("the first mode's result: the minutes of each step, the packages and the go
   const result = firstResult(o, 'mypi-0.32.0-linux-x64.tar.gz');
   assert.deepEqual(result, {
     agent: 'claude-code',
+    model: null,
     repo: 'https://example.com/a/left-pad.git',
     archive: 'mypi-0.32.0-linux-x64.tar.gz',
     minutes: { installed: null, packages: null, goals: null, kept: null, end: null },
@@ -157,4 +180,10 @@ test("the first mode's result: the minutes of each step, the packages and the go
     firstLine(plain),
     'pi on the sample: installed - min, goals - min (0 shown), first kept - min, end - min (no run)',
   );
+  const model = firstResult(
+    firstOptions(['--home', '/h', '--download', '/d', '--model', 'codex/gpt-6-luna', '--sample']),
+    'a.tar.gz',
+  );
+  assert.equal(model.agent, 'codex');
+  assert.match(firstLine(model), /^codex\/gpt-6-luna on the sample: /);
 });

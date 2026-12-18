@@ -15,16 +15,21 @@ export function options(args) {
 }
 
 export const FIRST_USAGE =
-  'Usage: run.mjs first --home DIR --download DIR (--repo PATH|URL | --sample) --agent pi|claude-code|codex [--install] [--minutes 90] [--out FILE] [--agent-dir DIR]';
+  'Usage: run.mjs first --home DIR --download DIR (--repo PATH|URL | --sample) (--agent pi|claude-code|codex | --model REF) [--install] [--minutes 90] [--out FILE] [--agent-dir DIR]';
+/** The agent a model reference names, as `mypi try --model` reads it: Codex's, Claude Code's or Pi's. */
+export const agentOfModel = (ref) => /^(claude-code|codex)(\/|$)/.exec(ref)?.[1] ?? 'pi';
 /** The `first` mode's options; it throws the usage line when they do not fit. */
 export function firstOptions(args) {
   const { opt, has } = options(args);
+  // A model (0.32) names its agent; --agent, if given too, must agree.
+  const model = opt('model', null);
   const o = {
     home: opt('home', null),
     download: opt('download', null),
     repo: opt('repo', null),
     sample: has('sample'),
-    agent: opt('agent', null),
+    agent: opt('agent', null) ?? (model ? agentOfModel(model) : null),
+    model,
     install: has('install'),
     minutes: Number(opt('minutes', '90')),
     out: opt('out', null),
@@ -36,6 +41,7 @@ export function firstOptions(args) {
     !o.download ||
     Boolean(o.repo) === o.sample ||
     !['pi', 'claude-code', 'codex'].includes(o.agent ?? '') ||
+    (o.model !== null && agentOfModel(o.model) !== o.agent) ||
     !(o.minutes > 0)
   )
     throw new Error(FIRST_USAGE);
@@ -45,6 +51,7 @@ export function firstOptions(args) {
 export function firstResult(o, archive) {
   return {
     agent: o.agent,
+    model: o.model,
     repo: o.sample ? 'sample' : o.repo,
     archive,
     // Minutes from the start at which each step ended; packages only with --install.
@@ -66,7 +73,7 @@ export function firstLine(r) {
   const m = r.minutes;
   const at = (v) => (v === null || v === undefined ? '-' : v);
   return [
-    `${r.agent} on ${r.repo === 'sample' ? 'the sample' : basename(String(r.repo)).replace(/\.git$/, '')}: installed ${at(m.installed)} min`,
+    `${r.model ?? r.agent} on ${r.repo === 'sample' ? 'the sample' : basename(String(r.repo)).replace(/\.git$/, '')}: installed ${at(m.installed)} min`,
     ...(r.packages ? [`packages ${at(m.packages)} min`] : []),
     `goals ${at(m.goals)} min (${r.goalsShown.length} shown)`,
     `first kept ${at(m.kept)} min`,

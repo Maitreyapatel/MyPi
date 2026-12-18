@@ -4,8 +4,8 @@
 //   node evals/first-run/run.mjs goals --repos FILE [--install] [--direct] [--out FILE]
 //                                      [--mypi PATH] [--work DIR]
 //   node evals/first-run/run.mjs first --home DIR --download DIR (--repo PATH|URL | --sample)
-//                                      --agent AGENT [--install] [--minutes 90] [--out FILE]
-//                                      [--agent-dir DIR]
+//                                      (--agent AGENT | --model REF) [--install] [--minutes 90]
+//                                      [--out FILE] [--agent-dir DIR]
 //
 // `goals` runs the goal finder alone over a list of public repositories: FILE is a JSON list of
 // `{url, commit}`. Each is cloned into a scratch folder outside this repository and checked out at
@@ -26,6 +26,8 @@
 // were shown, the first change was kept and the run ended, and the goal lines `mypi try` showed.
 // AGENT is pi, claude-code or codex; only its sign-in is shared with the scratch home
 // (`--agent-dir` is Pi's folder, default ~/.pi/agent; Claude Code's and Codex's own otherwise).
+// `--model REF` (`codex/gpt-6-luna`, `claude-code/sonnet` or a Pi model) is passed to `mypi try`
+// instead, and names the agent; `--agent`, if given too, must agree.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -295,7 +297,13 @@ async function firstMode() {
   const code = await new Promise((done) => {
     const child = spawn(
       mypi,
-      ['try', ...(o.sample ? ['--sample'] : []), '--pick', '1', '--agent', agent],
+      [
+        'try',
+        ...(o.sample ? ['--sample'] : []),
+        '--pick',
+        '1',
+        ...(o.model ? ['--model', o.model] : ['--agent', agent]),
+      ],
       { cwd: o.sample ? env.HOME : repo, env },
     );
     let buffer = '';

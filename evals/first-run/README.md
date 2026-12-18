@@ -48,6 +48,10 @@ be new or empty. The eval installs MyPi into it with the release's installer, cl
 repository inside it, and runs `mypi try --pick 1 --agent AGENT` there. It follows the run to its
 end, for up to `--minutes` (default 90).
 
+`--model REF` picks the model instead, as `mypi try --model` takes it: `codex/gpt-6-luna`,
+`claude-code/sonnet` or a Pi model. It names the agent, so `--agent` can be left out; if given, it
+must agree. The eval passes it to `mypi try`, and the JSON and the line name it.
+
 With `--install`, the repository's packages are installed after the clone, its usual way (as in
 the goals mode), in the fresh home and outside any sandbox, as a person would. Without it, nothing
 is installed. `--sample` replaces `--repo`: the eval runs `mypi try --sample --pick 1` from the
