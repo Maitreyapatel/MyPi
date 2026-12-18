@@ -490,9 +490,11 @@ function node(repo: string): Found | null {
       lintPlan(
         b,
         'ESLint',
-        'node_modules/.bin/eslint --no-inline-config --format json .',
+        // MyPi's own helper scripts under .mypi/ are not the repository's code (ESLint 9 lints
+        // dot folders), so neither the count nor the check sees them.
+        'node_modules/.bin/eslint --no-inline-config --ignore-pattern .mypi/ --format json .',
         // A warning counts as a problem, as the count script counts it.
-        'node_modules/.bin/eslint --no-inline-config --max-warnings 0 .',
+        'node_modules/.bin/eslint --no-inline-config --ignore-pattern .mypi/ --max-warnings 0 .',
       ),
     );
   return { tool: 'node', test, plans, problems };
@@ -605,8 +607,8 @@ async function python(repo: string): Promise<Found | null> {
       lintPlan(
         b,
         'Ruff',
-        'ruff check --ignore-noqa --output-format json .',
-        'ruff check --ignore-noqa .',
+        'ruff check --ignore-noqa --extend-exclude .mypi --output-format json .',
+        'ruff check --ignore-noqa --extend-exclude .mypi .',
       ),
     );
   return { tool: 'python', test: run, plans, problems: [] };

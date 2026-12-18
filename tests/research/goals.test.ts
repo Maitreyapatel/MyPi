@@ -111,7 +111,7 @@ describe('detecting goals from the repository’s own files', () => {
     });
     expect(coverage!.scope.editable).toContain('test/**');
     expect(lint!.metric.command).toBe(
-      'node .mypi/research/lint/count.mjs -- node_modules/.bin/eslint --no-inline-config --format json .',
+      'node .mypi/research/lint/count.mjs -- node_modules/.bin/eslint --no-inline-config --ignore-pattern .mypi/ --format json .',
     );
     expect(found.candidates[1]).toMatchObject({
       title: 'Make the benchmark faster',
@@ -268,7 +268,9 @@ describe('detecting goals from the repository’s own files', () => {
       parse: { kind: 'regex' },
       direction: 'maximize',
     });
-    expect(lint!.metric.command).toContain('ruff check --ignore-noqa --output-format json .');
+    expect(lint!.metric.command).toContain(
+      'ruff check --ignore-noqa --extend-exclude .mypi --output-format json .',
+    );
     // Without a .venv it runs the pytest module of python3.
     const plain = await repoWith({
       'pytest.ini': '[pytest]\n',
@@ -820,9 +822,11 @@ describe('measuring the goals in a copy', () => {
           },
           devDependencies: { benchmark: '2.1.4', eslint: '9.0.0', nyc: '13.1.0' },
         }),
-        // A flat config ignores no dot folder: MyPi's helper files are not this repository's code.
-        'eslint.config.js':
-          "export default [{ ignores: ['.mypi/'] }, { rules: { 'no-unused-vars': 'error' } }];\n",
+        // A flat config ignores no dot folder, and this one does not ignore .mypi/: MyPi leaves its
+        // helper files out of the count and the check itself.
+        'eslint.config.js': "export default [{ rules: { 'no-unused-vars': 'error' } }];\n",
+        // A helper file of an earlier run, with a name it never uses: not this repository's code.
+        '.mypi/research/old/helper.mjs': "import { join } from 'node:path';\nconsole.log(1);\n",
         'index.js':
           "const matchHtmlRegExp = /[\"'&<>]/;\nexport const escape = (s) => (matchHtmlRegExp.test(s) ? s.replace(/&/g, '&amp;') : s);\n",
         'test/index.test.js':
@@ -877,7 +881,8 @@ describe('measuring the goals in a copy', () => {
     ]);
     const coverage = report.goals[1]!;
     expect(coverage).toMatchObject({ value: 85, unit: '%' });
-    const gate = 'npm test && node_modules/.bin/eslint --no-inline-config --max-warnings 0 .';
+    const gate =
+      'npm test && node_modules/.bin/eslint --no-inline-config --ignore-pattern .mypi/ --max-warnings 0 .';
     for (const goal of report.goals) {
       const spec = parseSpec(goal.text, `${goal.name}.md`);
       expect(spec.check).toBe(gate);
