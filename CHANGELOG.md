@@ -44,6 +44,8 @@ run|start|ask --checker`). The resolved value is stored in `tasks.checker` when 
     question of kind `opinion`.
   - Each critic and second-opinion call adds its usage to the run and a board row of role
     `critic`. `research/list` leaves those rows out of a run's agent.
+  - `evals/research/run.mjs` adds the scenarios `watch` and `shortcut`, and `--checker`, which
+    gives every run it starts a second opinion. `--investigate off` runs `watch` with no model.
 
 ## 0.30.0
 
