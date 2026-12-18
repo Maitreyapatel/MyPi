@@ -35,7 +35,7 @@ test('it installs a repository the usual way, from the files at its top', () => 
   assert.deepEqual(installSteps(['package.json', 'package-lock.json']), ['npm ci']);
   assert.deepEqual(installSteps(['package.json']), ['npm install']);
   const python = installSteps(['pyproject.toml', 'requirements-dev.txt', 'README.md']);
-  assert.equal(python[0], 'python3 -m venv .venv');
+  assert.match(python[0], /^"\$\(python3 -c .*realpath\(sys\.executable\).*\)" -m venv \.venv$/);
   assert.match(python[1], /-r requirements-dev\.txt$/);
   assert.match(python[2], /-e '\.\[test\]'/);
   assert.deepEqual(installSteps(['Cargo.toml']), ['cargo fetch']);

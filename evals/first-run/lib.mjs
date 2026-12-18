@@ -103,7 +103,9 @@ export function installSteps(files) {
   if (has('pyproject.toml') || has('setup.py') || has('requirements.txt')) {
     const pip = '.venv/bin/python -m pip install -q';
     return [
-      'python3 -m venv .venv',
+      // From the interpreter's real file: a venv links to the python3 it was made with, and a
+      // link on PATH outside the home and system folders is not in a run's sandbox.
+      `"$(python3 -c 'import os, sys; print(os.path.realpath(sys.executable))')" -m venv .venv`,
       ...files
         .filter((f) => /^(dev-)?requirements[\w-]*\.txt$/.test(f))
         .sort()
