@@ -15,6 +15,11 @@
   starts one.
 - **An alert opens its own item.** Tapping a phone push about a run opens the run's page, and one
   about a watch opens the watch.
+- **A second opinion for runs.** Choose another agent in New run or Settings → Runs, and it reads
+  each change that makes a Build pass against the goal. It is off unless you choose one.
+  - When it disagrees, a fix goes first in line, or in Ask the run asks you first. After three
+    disagreements the run stops, not confirmed. "How sure" and the report say what it said.
+  - The reviewer's model calls now count in a run's cost.
 - For developers: memory schema 21 adds the table `watches`, and the columns `tasks.checker` and
   `tasks.opinion` for the second opinion. The step is additive; `SCHEMA_COMPAT` stays 14. See
   [ADR 0010](docs/adr/0010-watch.md).
@@ -31,6 +36,14 @@
     leading service only. It emits `research.watch`, which the notifier sends.
   - `Message.url` is set for a run's question, end and failure, and for a watch.
     `MYPI_WATCH_FLOOR_MS` lowers the one-hour floor for tests.
+  - The second opinion: the setting `researchCheckerModel` (`checker-model`), and the optional
+    field `checker` on `research/start`, `research/launch` and `research/ask` (`mypi research
+run|start|ask --checker`). The resolved value is stored in `tasks.checker` when a run is made.
+  - `TaskView` gains optional `checker` and `opinion` (its rounds, `OpinionRound[]`, from
+    `tasks.opinion`). The event `research.opinion` says each round; a Build run in Ask asks a
+    question of kind `opinion`.
+  - Each critic and second-opinion call adds its usage to the run and a board row of role
+    `critic`. `research/list` leaves those rows out of a run's agent.
 
 ## 0.30.0
 
