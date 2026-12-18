@@ -19,6 +19,8 @@ import {
   ago,
   attemptResult,
   ipcStream,
+  noteWords,
+  readableNumber,
   runState,
   truncate,
   UserError,
@@ -38,8 +40,9 @@ import { researchWorker } from '../research-worker.js';
 import { COMMAND } from '../version.js';
 import { watchWorker } from '../watch-worker.js';
 
+/** A number as people read it (0.32): "1,436", "±0.207". `--json` keeps every digit. */
 const fmt = (v: number | null | undefined) =>
-  v === null || v === undefined ? '—' : Number(v.toPrecision(6)).toString();
+  v === null || v === undefined ? '—' : readableNumber(v);
 const pct = (t: TaskView) =>
   t.baseline !== null && t.best !== null && t.baseline !== 0
     ? ` (${(((t.best - t.baseline) / Math.abs(t.baseline)) * 100).toFixed(1)}%)`
@@ -85,9 +88,11 @@ export function experimentRow(e: ExperimentView, direction: TaskView['direction'
     e.metric !== null
       ? `${fmt(e.metric)}${e.delta !== null ? ` (${e.delta > 0 ? '+' : ''}${fmt(e.delta)})` : ''}`
       : '';
-  return `  ${ICON[result] ?? ''} #${String(e.n).padEnd(3)} a${e.lane} ${result.padEnd(12)} ${metric.padEnd(20)} ${(e.hypothesis ?? e.note ?? '').slice(0, 90)}`;
+  return `  ${ICON[result] ?? ''} #${String(e.n).padEnd(3)} a${e.lane} ${result.padEnd(12)} ${metric.padEnd(20)} ${(e.hypothesis ?? noteWords(e.note ?? '')).slice(0, 90)}`;
 }
-async function follow(socket: string, taskId: string) {
+/** Follow a run's events as lines for people (0.32: its words, and readable numbers). */
+async function follow(socket: string, task: Pick<TaskView, 'id' | 'direction'>) {
+  const taskId = task.id;
   const controller = new AbortController();
   process.once('SIGINT', () => {
     out('\nStopped watching. The run continues in the background.');
@@ -99,7 +104,7 @@ async function follow(socket: string, taskId: string) {
     (raw) => {
       const e = raw as DaemonEvent;
       if (e.task !== taskId || e.type === 'research.activity') return;
-      const line = describeEvent(e.type, e);
+      const line = describeEvent(e.type, e, { people: true, direction: task.direction });
       if (line) out(`${new Date(e.at).toLocaleTimeString()}  ${line}`);
       if (e.type === 'research.done' || e.type === 'research.failed') controller.abort();
     },
@@ -398,7 +403,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
             ]
           : []),
       ]);
-      if (flags.values.has('follow')) await follow(await ensureDaemon(context), t.id);
+      if (flags.values.has('follow')) await follow(await ensureDaemon(context), t);
       return;
     }
     case 'status':
@@ -446,7 +451,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
           ),
           ...(detail.task.reportPath ? [`  Report: ${detail.task.reportPath}`] : []),
         ]);
-      if (flags.values.has('follow')) await follow(await ensureDaemon(context), detail.task.id);
+      if (flags.values.has('follow')) await follow(await ensureDaemon(context), detail.task);
       return;
     }
     case 'steer':
@@ -690,7 +695,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       out(
         `Investigating in the background as "${task.name}". See \`${COMMAND} research report ${task.name}\` when it is done.`,
       );
-      if (flags.values.has('follow')) await follow(await ensureDaemon(context), task.id);
+      if (flags.values.has('follow')) await follow(await ensureDaemon(context), task);
       return;
     }
     default:

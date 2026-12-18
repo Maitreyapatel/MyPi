@@ -907,11 +907,14 @@ function shows(name: string): string | undefined {
     // Attempts: what was measured, then what is still to try, then the results item by item.
     'run-attempts': run(both(tab('Attempts'), has("main .attempts tr[id^='attempt-']"))),
     // A long idea and a long reason with a path wrap in their cell (0.32): nothing runs past the
-    // cell, and on a wide window the table does not scroll sideways. On a phone it may.
+    // cell, and on a wide window the table does not scroll sideways. On a phone it may. The reason
+    // reads "The agent gave up: …", not the stored "withdrawn: …".
     'run-attempts-long': run(
       both(
         tab('Attempts'),
         says(LONG_REASON.slice(-40)),
+        says('The agent gave up: Nothing in the editable scope'),
+        `![...document.querySelectorAll('main .attempts td.hypothesis')].some((td) => td.innerText.includes('withdrawn:'))`,
         `[...document.querySelectorAll('main .attempts td.hypothesis')].every((td) => td.scrollWidth <= td.clientWidth + 1 && [...td.querySelectorAll('.badge')].every((b) => b.getBoundingClientRect().right <= td.getBoundingClientRect().right + 0.5))`,
         `innerWidth < 1000 || ((w) => w.scrollWidth <= w.clientWidth)(document.querySelector('main .attempts .table-wrap'))`,
       ),

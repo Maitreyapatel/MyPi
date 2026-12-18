@@ -308,8 +308,11 @@ failed reads stopped too, with its error. Each attempt ends with one result:
 | broke        | It crashed, ran out of time, changed files it may not, or failed the `# Check`. |
 
 An attempt that was cancelled or withdrawn reads stopped. A win held for your review needs you.
-The page, `mypi research status` and alerts use these words. `--json`, `results.tsv` and the report
-keep the stored ones, such as `discarded` and `crashed`.
+The page, `mypi try`, `mypi research status`, alerts and the report use these words. An attempt
+its agent gave up on says "The agent gave up" and why. Numbers there have 3 significant digits, and
+from 1,000 up are whole: `±0.207`, `1,436`. The report says which way the number moved:
+`10,237 lower (better, 16.3%)`. `--json`, `results.tsv` and what agents read keep the stored words
+and every digit, such as `discarded` and `crashed`.
 
 ## Questions and autonomy
 
@@ -413,7 +416,8 @@ without a password prompt; `mypi research hosts test gpu1` checks it.
 - **MyPi's own Node comes last on a run's PATH,** so `node` works in a run even on a computer with
   no Node of its own. Your own tools come first and win.
 - All agents share your model login. When the provider limits you, MyPi lowers the number of agents,
-  waits for the reset time, and continues. Waiting does not count against the `hours` budget.
+  waits for the reset time, and continues. The run says "The provider asked MyPi to slow down: 1
+  agent at a time for now." Waiting does not count against the `hours` budget.
   Claude Code and Codex use their own sign-ins, so each has a pace of its own.
 - With Claude Code or Codex, their own tools are off: every read, edit and command goes through
   MyPi's tools and sandbox, as for Pi. Their programs hold their sign-in and run outside the

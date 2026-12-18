@@ -10,6 +10,8 @@ import {
   goalLine,
   measuredAgo,
   measuringLine,
+  noteWords,
+  readableNumber,
   runState,
   truncate,
   UserError,
@@ -108,7 +110,8 @@ export function pickAgent(
   };
 }
 
-const fmt = (x: number) => Number(x.toPrecision(3)).toString();
+/** "1,436", "0.207": three significant digits, whole from 1,000 up (0.32). */
+const fmt = readableNumber;
 // "1.87 s, noise ± 0.004 s, 2 s per measure": worded once, for the first-run page too (0.32).
 export { goalLine };
 /** The goals found, numbered, then what was dropped and any problem with its fix. */
@@ -196,6 +199,9 @@ const gain = (t: TaskView) => {
     : '';
   return `${t.metricName ?? 'metric'} ${fmt(t.baseline)} → ${fmt(t.best)}${pct}`;
 };
+/** "attempt 3: no real gain 1,436 · The agent gave up: …": an attempt as people read it (0.32). */
+export const attemptLine = (e: ExperimentView, direction: TaskView['direction']) =>
+  `attempt ${e.n}: ${attemptResult(e, direction).label}${e.metric !== null ? ` ${fmt(e.metric)}` : ''} · ${truncate(e.hypothesis ?? noteWords(e.note ?? ''), 80)}`;
 /**
  * What `mypi try` says once the run has ended: its headline, why it stopped, and where to read what
  * was tried. A run that failed (0.32) ends with its error and what to do, and `mypi try` exits 1.
@@ -235,10 +241,7 @@ async function follow(context: Parameters<typeof call>[0], task: TaskView) {
     }
     for (const e of experiments.filter((x) => x.status !== 'running' && !shown.has(x.n))) {
       shown.add(e.n);
-      const value = e.metric !== null ? ` ${fmt(e.metric)}` : '';
-      out(
-        `${clock()}  attempt ${e.n}: ${attemptResult(e, t.direction).label}${value} · ${truncate(e.hypothesis ?? e.note ?? '', 80)}`,
-      );
+      out(`${clock()}  ${attemptLine(e, t.direction)}`);
     }
     if (t.kept > 0) {
       out(t.kind === 'build' ? 'Kept a change: the tests pass now.' : `Kept a change: ${gain(t)}.`);

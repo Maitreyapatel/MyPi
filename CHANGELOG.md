@@ -69,6 +69,12 @@
 - The Attempts table wraps a long idea or reason, so nothing is cut off at its right edge.
 - **When Pi has no model, New run uses Claude Code or Codex,** whichever is signed in. Drafting and
   Ask MyPi say plainly that they run on Pi and how to give it a model, not "Not logged in to openai."
+- **A provider limit reads plainly:** "The provider asked MyPi to slow down: 1 agent at a time for
+  now.", not "provider limit: 1 agents allowed".
+- **`mypi try`, `mypi research status`, the timeline and the report say kept, no real gain, worse or
+  broke.** An attempt its agent gave up on says "The agent gave up" and why.
+- **Numbers people read have 3 significant digits:** `±0.207` and `1,436`. The report says which way
+  the number moved, as in "10,237 lower (better, 16.3%)", not "improved by +10237.1".
 
 ## 0.31.0
 

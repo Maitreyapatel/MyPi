@@ -5,7 +5,7 @@ import { host } from '../host.js';
 import { href, replacePage } from '../routes.js';
 import { useStore } from '../store.js';
 import { ago, fmt } from '../util.js';
-import { attemptResult, WordBadge } from '../words.js';
+import { attemptResult, noteWords, WordBadge } from '../words.js';
 import { AT_ITEMS, AT_NEXT, attemptFilters, ideaGroups, ideaLine, MOVES, UP_NEXT } from './run.js';
 import { act } from './Workspace.js';
 
@@ -329,7 +329,7 @@ export function AttemptsTab({ snap, item }: { snap: ResearchSnapshot; item?: str
                   {e.cause && <div className="muted small">Cause: {e.cause}</div>}
                   {(gained(e) || e.note) && (
                     <div className="muted small">
-                      {[gained(e), e.note].filter(Boolean).join(' · ')}
+                      {[gained(e), e.note && noteWords(e.note)].filter(Boolean).join(' · ')}
                     </div>
                   )}
                 </td>

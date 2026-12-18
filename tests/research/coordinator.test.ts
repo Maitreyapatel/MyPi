@@ -215,7 +215,16 @@ test('one agent: keeps improvements, reverts the rest, rejects tampering, and re
     const artifacts = join(dir.path, 'research', task.id);
     expect(readFileSync(join(artifacts, 'results.tsv'), 'utf8').trim().split('\n')).toHaveLength(6);
     const report = readFileSync(join(artifacts, 'report.md'), 'utf8');
-    expect(report).toContain('1000 → 500 (-50.0%)');
+    expect(report).toContain('1,000 → 500 (-50.0%)');
+    // The report's text in people's words and numbers (0.32); results.tsv keeps the stored ones.
+    expect(report).toContain('(1 kept, 1 worse, 3 broke)');
+    expect(report).toContain('- #2 worse: Try 800 (800)');
+    expect(report).toContain('| 3 | 1 | broke | — |  | Edit the metric |');
+    expect(report).toMatch(/Tokens: \d{1,3}(,\d{3})+/);
+    expect(report).not.toMatch(/\b(discarded|crashed|rejected)\b/);
+    expect(readFileSync(join(artifacts, 'results.tsv'), 'utf8')).toMatch(
+      /^2\t1\tdiscarded\t800\t/m,
+    );
     expect(report).toContain('Fewer iterations lowers the score.');
     expect(readFileSync(join(artifacts, 'chart.svg'), 'utf8')).toContain('<svg');
     // Notes for recall come from what the run measured (0.30), each with its numbers, marked

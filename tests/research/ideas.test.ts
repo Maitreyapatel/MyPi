@@ -146,7 +146,7 @@ test('a run that kept nothing: its report says what the agents said when they wi
     expect(final).toMatchObject({ state: 'done', kept: 0 });
     const report = readFileSync(join(deps.artifacts, task.id, 'report.md'), 'utf8');
     expect(report).toMatch(
-      /^\*\*Result:\*\* score 200 → 200 \(0\.0%\) after 2 experiments \(2 discarded\)\. Agents said: The metric cannot respond to faster code\.$/m,
+      /^\*\*Result:\*\* score 200 → 200 \(0\.0%\) after 2 experiments \(1 no real gain, 1 worse\)\. Agents said: The metric cannot respond to faster code\.$/m,
     );
     expect(store.experiments(task.id).map((e) => e.status)).toEqual([
       'withdrawn',

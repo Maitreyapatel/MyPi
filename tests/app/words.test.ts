@@ -10,14 +10,20 @@ import type {
   TaskView,
   WatchState,
 } from '@mypi/shared';
+import { confirmedResult, describeEvent, type TaskRecord } from '@mypi/research';
 import { experimentRow, taskLine, watchLine } from '../../apps/mypi/src/commands/research.js';
+import { attemptLine } from '../../apps/mypi/src/commands/try.js';
 import { messageFor } from '../../apps/mypi/src/daemon/notify.js';
 import {
   agentsSaid,
   agentsSaidLine,
   attemptResult,
   mostlyWithdrawn,
+  movedWords,
+  noteWords,
+  readableNumber,
   RESULT_WORDS,
+  resultCounts,
   runState,
   sessionState,
   STATE_WORDS,
@@ -331,7 +337,7 @@ test('the terminal says a run and its attempts in the same words', () => {
     stopReason: null,
     created: Date.now(),
   } as TaskView;
-  const rest = '2/15 experiments, 1 kept · score 1000 → 500 (-50.0%)';
+  const rest = '2/15 experiments, 1 kept · score 1,000 → 500 (-50.0%)';
   expect(taskLine(task)).toBe(`${'speed'.padEnd(20)} done      ${rest} · just now`);
   expect(taskLine({ ...task, state: 'baseline' })).toContain(' running   2/15');
   expect(taskLine({ ...task, state: 'paused' })).toContain(' stopped   2/15');
@@ -412,4 +418,115 @@ test('alerts say the same words in their titles', () => {
     detail: '#3 crashed',
     priority: 'high',
   });
+});
+
+test('people read 3 significant digits, which way a number moved, and no raw result word (0.32)', () => {
+  // The newcomer's numbers: "±0.207271", "8.5082", "±1436.08", "baseline 62906.6".
+  expect(
+    [0.207271, 0.38986, 8.5082, 1436.08, 62906.6, -500, 0, 0.0000123456].map(readableNumber),
+  ).toEqual(['0.207', '0.39', '8.51', '1,436', '62,907', '-500', '0', '0.0000123']);
+  // A whole number from 1,000 up keeps its digits, so two close values never read the same.
+  expect(readableNumber(62906.6)).not.toBe(readableNumber(62941.2));
+  expect(movedWords(10237.1, 'minimize')).toBe('10,237 lower');
+  expect(movedWords(-120, 'minimize')).toBe('120 higher');
+  expect(movedWords(3.2, 'maximize')).toBe('3.2 higher');
+  expect(movedWords(0, 'minimize')).toBe('no change');
+
+  const counted = 'withdrawn (counted: too many withdrawals): The metric cannot move.';
+  expect(noteWords(counted)).toBe('The agent gave up: The metric cannot move.');
+  expect(noteWords('withdrawn: Out of ideas.')).toBe('The agent gave up: Out of ideas.');
+  expect(noteWords('no changes')).toBe('no changes');
+  expect(
+    resultCounts(
+      [
+        { status: 'crashed' },
+        { status: 'withdrawn', note: 'withdrawn: Out of ideas.' },
+        { status: 'discarded', delta: 5 },
+        { status: 'kept' },
+        { status: 'discarded', delta: -5 },
+      ],
+      'minimize',
+    ),
+  ).toBe('1 kept, 1 no real gain, 1 worse, 1 broke, 1 stopped');
+
+  // `mypi try` and `mypi research status --follow`, and the page's timeline, read people's lines;
+  // the lead and Ask MyPi read the raw ones.
+  const people = { people: true, direction: 'minimize' } as const;
+  const calibrated = { sd: 1436.08, runs: 5, repeat: 5 };
+  expect(describeEvent('research.calibrated', calibrated, people)).toBe(
+    'calibrated: noise ±1,436 over 5 runs; each change measured 5×',
+  );
+  expect(describeEvent('research.calibrated', calibrated)).toBe(
+    'calibrated: noise ±1436.08 over 5 runs; each change measured 5×',
+  );
+  expect(describeEvent('research.baseline', { value: 62906.6 }, people)).toBe('baseline 62,907');
+  const withdrew = { n: 3, lane: 1, state: 'discarded', metric: null, note: counted };
+  expect(describeEvent('research.experiment', withdrew, people)).toBe(
+    '#3 no real gain (The agent gave up: The metric cannot move.)',
+  );
+  expect(describeEvent('research.experiment', withdrew)).toBe(`#3 discarded (${counted})`);
+  const broke = { n: 4, lane: 1, state: 'crashed', metric: null, note: 'model error' };
+  expect(describeEvent('research.experiment', broke, people)).toBe('#4 broke (model error)');
+  const worse = { n: 5, state: 'discarded', metric: 63100.4, delta: 193.8, hypothesis: 'Inline' };
+  expect(describeEvent('research.experiment', worse, people)).toBe('#5 worse 63,100: Inline');
+  const done = { state: 'done', baseline: 62906.6, best: 52820.1, kept: 1, experiments: 7 };
+  expect(describeEvent('research.done', done, people)).toBe('done: 62,907 → 52,820, 1 kept of 7');
+  expect(describeEvent('research.done', done)).toBe('done: 62906.6 → 52820.1, 1 kept of 7');
+  // Not "provider limit: 1 agents allowed", for people and agents alike.
+  for (const reader of [people, {}])
+    expect(describeEvent('research.limit', { limit: 1, cooldownUntil: 0 }, reader)).toBe(
+      'The provider asked MyPi to slow down: 1 agent at a time for now.',
+    );
+  expect(describeEvent('research.limit', { limit: 2 })).toBe(
+    'The provider asked MyPi to slow down: 2 agents at a time for now.',
+  );
+
+  // `mypi try`'s line and `mypi research status`'s row.
+  const attempt = (e: Partial<ExperimentView>) =>
+    ({ n: 3, lane: 1, metric: null, delta: null, hypothesis: null, ...e }) as ExperimentView;
+  expect(attemptLine(attempt({ status: 'discarded', note: counted }), 'minimize')).toBe(
+    'attempt 3: no real gain · The agent gave up: The metric cannot move.',
+  );
+  expect(
+    attemptLine(
+      attempt({ status: 'discarded', metric: 1436.08, hypothesis: 'Try 900' }),
+      'minimize',
+    ),
+  ).toBe('attempt 3: no real gain 1,436 · Try 900');
+  expect(
+    experimentRow(attempt({ status: 'withdrawn', note: 'withdrawn: Out of ideas.' }), 'minimize'),
+  ).toMatch(/ a1 stopped {6}.* The agent gave up: Out of ideas\.$/);
+  expect(
+    experimentRow(attempt({ status: 'discarded', metric: 62906.6, delta: 1436.08 }), 'minimize'),
+  ).toContain(' worse        62,907 (+1,436) ');
+
+  // The report's result: which way the number moved, not "improved by +10237.1" (cookie's third run).
+  const confirmed = (direction: string, c: Partial<TaskRecord['confirmation'] & object>) =>
+    confirmedResult({
+      spec: { kind: 'optimize' },
+      metricName: 'test ops',
+      direction,
+      confirmation: { pairs: Array(8).fill([1, 1]), note: null, line: '', ...c },
+    } as unknown as TaskRecord);
+  expect(
+    confirmed('minimize', {
+      effect: 10237.1,
+      relative: 16.27,
+      ci: [9605.15, 10869],
+      verdict: 'confirmed',
+    }),
+  ).toBe(
+    'test ops 10,237 lower (better, 16.3%; 95% interval 9,605 to 10,869 lower; 8 paired runs): confirmed.',
+  );
+  expect(
+    confirmed('maximize', { effect: 3.2, relative: 4, ci: [3.2, 3.2], verdict: 'confirmed' }),
+  ).toBe('test ops 3.2 higher (better, 4%; 95% interval 3.2 higher; 8 paired runs): confirmed.');
+  expect(
+    confirmed('minimize', { effect: -120, relative: -2.13, ci: [-200, -40], verdict: 'worse' }),
+  ).toBe('test ops 120 higher (worse, 2.13%; 95% interval 40 to 200 higher; 8 paired runs).');
+  expect(
+    confirmed('minimize', { effect: 12, relative: 0.5, ci: [-30, 54], verdict: 'not confirmed' }),
+  ).toBe(
+    'no confirmed gain. Measured side by side, it was 12 lower (95% interval 30 higher to 54 lower; 8 paired runs): within noise.',
+  );
 });

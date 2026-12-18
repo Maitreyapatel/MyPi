@@ -226,7 +226,7 @@ test('an attempt that breaks for another reason goes on as before; the ending sa
     );
     const report = readFileSync(join(deps.artifacts, task.id, 'report.md'), 'utf8');
     expect(report).toContain(
-      '**Result:** No attempt got as far as a measurement: model error. 3 attempts (3 crashed).',
+      '**Result:** No attempt got as far as a measurement: model error. 3 attempts (3 broke).',
     );
     expect(report).toContain('Ended because: 3 attempts in a row ended before a measurement.');
     expect(report).toContain(

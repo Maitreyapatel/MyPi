@@ -2,11 +2,16 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { counted, type Lane, type TaskRecord } from './store.js';
 import type { CoordinatorDeps } from './coordinator.js';
-import { errorMessage, type ConfirmationView, type OpinionRound } from '@mypi/shared';
+import {
+  errorMessage,
+  readableNumber,
+  type ConfirmationView,
+  type OpinionRound,
+} from '@mypi/shared';
 import { git, removeWorktree } from './git.js';
 import { resetLane } from './lanes.js';
 import { writeExploreReport, writeReport } from './journal.js';
-import { fmt, type RunContext } from './lane.js';
+import type { RunContext } from './lane.js';
 import { measure } from './metric.js';
 import { confirm, confirmationPairs, incomplete } from './rigor.js';
 import { Measurements } from './measurements.js';
@@ -212,6 +217,8 @@ export async function finish(
     final.baseline !== null && final.best !== null && final.baseline !== 0
       ? ` (${(((final.best - final.baseline) / Math.abs(final.baseline)) * 100).toFixed(1)}%)`
       : '';
+  // The headline is for people (0.32): "62,907 → 52,820", not "62906.6 → 52820.1".
+  const num = (v: number | null) => (v === null ? '—' : readableNumber(v));
   // No attempt measured (0.32): say why, not "X → X (0.0%)" after "no improvement".
   const why = unmeasured(final, experiments);
   const tried = experiments.filter(counted).length;
@@ -219,7 +226,7 @@ export async function finish(
     focus: {
       headline: why
         ? nothingMeasured(why)
-        : `${state === 'done' ? 'Done' : 'Stopped'}: ${final.metricName ?? 'metric'} ${fmt(final.baseline)} → ${fmt(final.best)}${change}`,
+        : `${state === 'done' ? 'Done' : 'Stopped'}: ${final.metricName ?? 'metric'} ${num(final.baseline)} → ${num(final.best)}${change}`,
       narrative: why
         ? `${tried === 1 ? 'The attempt' : `All ${tried} attempts`} ended before MyPi could measure a change (${endReason(final.stopReason ?? state, why)}).`
         : `${final.kept} of ${tried} experiments kept (${final.stopReason ?? state}). The result is on branch ${final.branch}.`,

@@ -123,7 +123,10 @@ console.log(JSON.stringify({ score: a.x + b.y + (n % 2 ? 1 : -1) }));
     expect(final.review.length).toBeGreaterThan(0);
     // The report leads with what the paired runs measured, not the best of the noisy ones.
     const report = readFileSync(join(deps.artifacts, task.id, 'report.md'), 'utf8');
-    expect(report).toMatch(/\*\*Result:\*\* score improved by \+[\d.]+ \(95% interval/);
+    // Which way it moved, in words (0.32): not "improved by +50" for a lower-is-better score.
+    expect(report).toMatch(
+      /\*\*Result:\*\* score [\d.,]+ lower \(better, [\d.]+%; 95% interval [\d.,]+ to [\d.,]+ lower; 8 paired runs\): confirmed\./,
+    );
     expect(report).toContain('Best during the run:');
     expect(report).toContain('when it looked promising');
     db.close();

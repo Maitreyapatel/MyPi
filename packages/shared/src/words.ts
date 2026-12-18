@@ -1,6 +1,7 @@
 // The words people read for a run's state and an attempt's result, said the same way in the
-// browser, the terminal and alerts. Stored values, `--json`, results.tsv, reports and everything an
-// agent reads keep the raw words: this file only names them for people.
+// browser, the terminal, alerts and (0.32) the report. Stored values, `--json`, results.tsv and
+// everything an agent reads keep the raw words: this file only names them for people. So it does
+// for numbers (0.32): three significant digits for people, every digit for the rest.
 //
 // Pure, with no imports: MyPi Cloud compiles a copy of this file beside the page's source. Inputs
 // are typed by their shape, and every field but the first is optional. A row from an older computer
@@ -178,6 +179,30 @@ export function attemptResult(attempt: AttemptLike, direction?: string | null): 
 
 /** A withdrawn attempt's note: "withdrawn: …", or "withdrawn (counted: …): …" past the cap. */
 const WITHDRAWN = /^withdrawn(?: \([^)]*\))?: (\S[\s\S]*)$/;
+/**
+ * An attempt's note as people read it (0.32): "The agent gave up: …", not "withdrawn (counted: too
+ * many withdrawals): …". Past the cap its result says "no real gain", so the note says who stopped.
+ * Other notes as they are.
+ */
+export function noteWords(note: string): string {
+  const reason = WITHDRAWN.exec(note.trim())?.[1];
+  return reason === undefined ? note : `The agent gave up: ${reason}`;
+}
+/**
+ * The results of these attempts, counted in people's words (0.32), in their order:
+ * "1 kept, 4 no real gain, 1 broke". Empty when there are none.
+ */
+export function resultCounts(attempts: readonly AttemptLike[], direction?: string | null): string {
+  const counts = new Map<string, number>();
+  for (const attempt of attempts) {
+    const label = attemptResult(attempt, direction).label;
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const known: string[] = RESULT_WORDS.filter((w) => counts.has(w));
+  return [...known, ...[...counts.keys()].filter((w) => !known.includes(w))]
+    .map((w) => `${counts.get(w)} ${w}`)
+    .join(', ');
+}
 /** A reason's first sentence, without its full stop, cut at a word when it is long. */
 function firstSentence(text: string, max = 100): string {
   const first =
@@ -249,4 +274,25 @@ export function agentCouldNotRun(run: { state: string; error?: string | null }):
     run.state === 'failed' &&
     AGENT_NAMES.some((name) => (run.error ?? '').startsWith(`${name} could not run: `))
   );
+}
+
+/**
+ * A number as people read it (0.32): three significant digits, and from 1,000 up a whole number
+ * with its thousands marked. "±0.207", not "±0.207271"; "1,436", not "1436.08". A whole number keeps
+ * all its digits, so two close values never read the same.
+ */
+export function readableNumber(value: number): string {
+  if (!Number.isFinite(value)) return String(value);
+  const rounded = Math.abs(value) >= 1000 ? Math.round(value) : Number(value.toPrecision(3));
+  return rounded.toLocaleString('en-US', { maximumFractionDigits: 20 });
+}
+/**
+ * How far a value moved, and which way, as people read it (0.32): "10,237 lower" or "3.2 higher".
+ * `gain` is positive when better, as a run's check again measures it; `direction` is the run's.
+ */
+export function movedWords(gain: number, direction?: string | null): string {
+  if (gain === 0) return 'no change';
+  const better = direction === 'maximize' ? 'higher' : 'lower';
+  const worse = better === 'lower' ? 'higher' : 'lower';
+  return `${readableNumber(Math.abs(gain))} ${gain > 0 ? better : worse}`;
 }

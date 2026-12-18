@@ -454,6 +454,9 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
     agent: agentId,
     state: finished.status,
     metric: finished.metric,
+    // 0.32: so a line for people can say worse or no real gain, as the attempt's page does.
+    delta: finished.delta,
+    decision: finished.decision,
     hypothesis: finished.hypothesis,
     note: finished.note,
   });
