@@ -3,13 +3,14 @@ import { join } from 'node:path';
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import {
+  errorMessage,
   truncate,
   type ExperimentView,
   type FindingView,
   type IdeaView,
   promptFile,
 } from '@mypi/shared';
-import type { AgentResult } from './agent.js';
+import { agentCannotRun, type AgentResult } from './agent.js';
 import { resetTo } from './git.js';
 import { similarity } from './ideas.js';
 import type { Outcome, RunContext, Work } from './lane.js';
@@ -222,6 +223,8 @@ export async function runExploration(ctx: RunContext, lane: Lane, work: Work): P
   };
   let report: string | null = null;
   let fresh = 0;
+  /** The agent is being called: a throw now is the agent's, not MyPi's. */
+  let asking = false;
   let result: Partial<AgentResult> = {};
   try {
     await resetTo(lane.path, base);
@@ -253,6 +256,7 @@ export async function runExploration(ctx: RunContext, lane: Lane, work: Work): P
       .filter(Boolean)
       .join('\n\n');
     let lastWrite = 0;
+    asking = true;
     result = await ctx.agent({
       agentDir: ctx.agentDir,
       scratch: join(ctx.dir, 'agent', `l${lane.k}`),
@@ -294,6 +298,7 @@ export async function runExploration(ctx: RunContext, lane: Lane, work: Work): P
         board.activity(agentId, a.text, a.kind === 'tool' ? 'running' : 'thinking');
       },
     });
+    asking = false;
     store.addUsage(ctx.id, result.usage ?? { input: 0, output: 0, cost: 0 });
     outcome.softLimits = result.softLimits ?? 0;
     if (result.rateLimited) {
@@ -303,9 +308,13 @@ export async function runExploration(ctx: RunContext, lane: Lane, work: Work): P
     else if (fresh > 0) outcome.status = 'kept';
     else if (report) outcome.status = 'discarded';
     else outcome.status = result.timedOut ? 'timeout' : 'crashed';
+    // Its sign-in or its model failed (0.32): the run ends at once.
+    if (outcome.status === 'crashed' && result.error)
+      outcome.cannotRun = agentCannotRun(result.error);
   } catch (error) {
-    outcome.infraError = !ctx.signal.aborted;
     result.error = String(error);
+    if (asking && !ctx.signal.aborted) outcome.cannotRun = agentCannotRun(errorMessage(error));
+    outcome.infraError = !ctx.signal.aborted && !outcome.cannotRun;
   } finally {
     ctx.live.delete(agentId);
     await resetTo(lane.path, base).catch(() => {});

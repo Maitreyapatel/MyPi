@@ -9,7 +9,15 @@ import {
   type ResourceLoader,
   type ToolDefinition,
 } from '@earendil-works/pi-coding-agent';
-import { commandName, redact, truncate, UserError } from '@mypi/shared';
+import {
+  AGENT_LABEL,
+  commandName,
+  isOtherAgent,
+  redact,
+  truncate,
+  UserError,
+  type Agent,
+} from '@mypi/shared';
 
 export interface ModelChoice {
   provider: string;
@@ -41,6 +49,97 @@ export function providerLimit(message: string, now = Date.now()): ProviderLimit 
     resetAt = now + n * (unit.startsWith('h') ? 3_600_000 : unit.startsWith('s') ? 1000 : 60_000);
   }
   return { hard: true, resetAt, message: message.slice(0, 300) };
+}
+/** The agent cannot run here at all (0.32): its sign-in or its model, whatever the attempt does. */
+export interface CannotRun {
+  /** `model`: the model cannot be used; `login`: the sign-in, the key or the account. */
+  kind: 'login' | 'model';
+  /** The provider's own words, short: a JSON body unwrapped to its `message`. */
+  message: string;
+}
+// A model's name as providers quote it: 'gpt-6.1-sol', `gpt-5`, or provider/model.
+const MODEL_NAME = String.raw`(?:['"\`][^'"\`\n]{1,80}['"\`]|[\w.-]+\/[\w.:/-]+)`;
+const UNUSABLE = String.raw`(?:is\s+)?(?:not\s+supported|not\s+available|does\s+not\s+exist)`;
+const MODEL_ERRORS = [
+  /\bmodel_not_found\b/i,
+  new RegExp(String.raw`\bmodel\s+${MODEL_NAME}\s+${UNUSABLE}`, 'i'),
+  new RegExp(String.raw`${MODEL_NAME}\s+model\s+${UNUSABLE}`, 'i'),
+  /\bno model is selected\b/i,
+  /\bissue with the selected model\b/i,
+];
+const LOGIN_ERRORS = [
+  /\boauth\b.{0,60}\b(?:refresh|token)\b.{0,60}\b(?:failed|expired|revoked)\b/i,
+  /^\W*not (?:logged|signed) in\b/i,
+  /\b(?:run|type)\s+\/login\b/i,
+  /\b(?:login|log-?in|sign-?in|authentication)\s+(?:is\s+)?required\b/i,
+  /\b(?:invalid|incorrect)\s+(?:x-)?api[\s_-]?key\b/i,
+  /\bauthentication[_ ]error\b/i,
+  /\bfailed to authenticate\b/i,
+  /^\W*unauthori[sz]ed\b/i,
+  /\b401\W{0,3}unauthori[sz]ed\b/i,
+  /(?:^|\b(?:HTTP\S*|status(?:\s*code)?|code|error))\W{0,5}401\b/i,
+  /\(401\)/,
+  /\bcredit balance is too low\b/i,
+];
+// A network hiccup passes (a sign-in that could not be refreshed for it is not refused), and so
+// does a model that is busy for now.
+const NETWORK =
+  /\b(?:fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|network error|timed out)\b/i;
+const BUSY = /\b(?:temporar\w*|overloaded|try again|high demand|capacity)\b/i;
+/** Where a provider's JSON error keeps its words: `message`, `error.message`, … */
+function messageIn(body: unknown, depth = 0): string | null {
+  if (!body || typeof body !== 'object' || depth > 3) return null;
+  const b = body as Record<string, unknown>;
+  for (const key of ['message', 'error_description'])
+    if (typeof b[key] === 'string' && (b[key] as string).trim()) return b[key] as string;
+  return messageIn(b.error, depth + 1);
+}
+/** A provider's error in its own words, on one line: a JSON body unwrapped to its `message`. */
+export function providerMessage(text: string, max = 200): string {
+  let words = text;
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start >= 0 && end > start)
+    try {
+      words = messageIn(JSON.parse(text.slice(start, end + 1))) ?? text;
+    } catch {
+      /* not JSON */
+    }
+  return truncate(words.replace(/\s+/g, ' ').trim(), max);
+}
+/**
+ * Recognise an agent's error that no attempt can get past (0.32): an expired or refused sign-in, a
+ * bad key, an account out of credit, or a model the account cannot use. Only the agent's own error
+ * is read; a test that failed or a crash in the repository says none of these.
+ */
+export function agentCannotRun(message: string): CannotRun | null {
+  if (!message || NETWORK.test(message)) return null;
+  const kind =
+    !BUSY.test(message) && MODEL_ERRORS.some((re) => re.test(message))
+      ? 'model'
+      : LOGIN_ERRORS.some((re) => re.test(message))
+        ? 'login'
+        : null;
+  return kind && { kind, message: providerMessage(message) };
+}
+/** The people-facing name of the agent behind a run's model: Pi, Claude Code or Codex. */
+export const agentOfModel = (provider: string): Agent => (isOtherAgent(provider) ? provider : 'pi');
+/**
+ * Why a run ended at once (0.32): "<Agent> could not run:", the provider's words, then the one
+ * thing to do. `command` is how the person starts MyPi.
+ */
+export function cannotRunError(provider: string, problem: CannotRun, command = 'mypi'): string {
+  const agent = agentOfModel(provider);
+  const fix =
+    agent === 'pi'
+      ? `Run \`${command}\`, type /login and sign in again, then run it again.`
+      : agent === 'claude-code'
+        ? 'Run `claude auth login`, then run it again.'
+        : problem.kind === 'model'
+          ? "Codex's model is not available to your account: change `model` in ~/.codex/config.toml, or pick another model when you start, then run it again."
+          : 'Run `codex login`, then run it again.';
+  const said = problem.message.trim();
+  return `${AGENT_LABEL[agent]} could not run: ${said}${/[.!?…]$/.test(said) ? '' : '.'} ${fix}`;
 }
 export interface AgentActivity {
   kind: 'tool' | 'writing' | 'thinking' | 'said' | 'retry' | 'compacting' | 'quiet';

@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import {
+  AGENT_LABEL,
   errorMessage,
   type ExperimentView,
   type FindingView,
@@ -12,6 +13,8 @@ import {
   type ReviewItem,
 } from '@mypi/shared';
 import {
+  agentOfModel,
+  cannotRunError,
   runAgent,
   type AgentHandle,
   type AgentOptions,
@@ -414,6 +417,9 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
 
     const live = new Map<string, AgentHandle>();
     const stopped = new Set<string>();
+    // The agent cannot run here (0.32): every lane stops at once, and the run fails with why.
+    const halt = new AbortController();
+    let cannotRun: string | null = null;
     const integrateLock = new Mutex();
     const metricSlots = new Semaphore(Math.max(1, spec.budget.metricSlots ?? 1));
     const busy = new Map<number, Work>();
@@ -428,7 +434,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       board,
       agentDir: deps.agentDir,
       model: deps.model,
-      signal: hard,
+      signal: AbortSignal.any([hard, halt.signal]),
       emit,
       live,
       stopped,
@@ -538,6 +544,11 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
         try {
           const lane = await ensureLane(k, false);
           const outcome = await runExperiment(ctx, lane, work);
+          if (outcome.cannotRun && !cannotRun) {
+            cannotRun = cannotRunError(deps.model.provider, outcome.cannotRun, deps.command);
+            halt.abort();
+            for (const handle of live.values()) handle.abort();
+          }
           if (outcome.limit) {
             const pace = hardLimit(
               board.db,
@@ -570,6 +581,20 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     };
     const cap = () => Math.max(1, Math.min(deps.maxAgents ?? 16, spec.budget.maxAgents ?? 16));
     for (;;) {
+      if (cannotRun) {
+        // No attempt can get past it, so none more starts: the run fails now with what to do.
+        await Promise.allSettled(running.values());
+        const focus = {
+          headline: `${AGENT_LABEL[agentOfModel(deps.model.provider)]} could not run`,
+          narrative: '',
+          next: [],
+          by: 'auto' as const,
+          at: Date.now(),
+        };
+        store.update(task.id, { focus });
+        emit('research.focus', { focus });
+        return fail(cannotRun);
+      }
       const now = Date.now();
       const cooling = readPace(board.db, now, paceKey(deps.model.provider)).cooldownUntil;
       deliverNotes();
@@ -612,7 +637,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
         let free = allowance(board.db, now, paceKey(deps.model.provider));
         const max = t.maxExperiments ?? spec.budget.experiments;
         let left = max - store.experiments(task.id).filter(counted).length - busy.size;
-        for (let k = 1; k <= target && free > 0 && left > 0; k++) {
+        for (let k = 1; k <= target && free > 0 && left > 0 && !cannotRun; k++) {
           if (busy.has(k)) continue;
           const work = deps.plan ? deps.plan.next(ctx, busy) : { idea: null };
           if (!work) break;
