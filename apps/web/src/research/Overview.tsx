@@ -4,13 +4,7 @@ import { href, replacePage } from '../routes.js';
 import { useStore } from '../store.js';
 import { Chart } from '../ui/Chart.js';
 import { ago, metricTitle } from '../util.js';
-import {
-  attemptResult,
-  readableNumbers,
-  runState,
-  waitsForProvider,
-  WordBadge,
-} from '../words.js';
+import { attemptResult, readableNumbers, runState, waitsForProvider, WordBadge } from '../words.js';
 import { Playbook } from './Playbook.js';
 import { RigorCard } from './Rigor.js';
 import { isLive } from './run.js';
