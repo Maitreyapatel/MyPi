@@ -2,6 +2,7 @@ import { existsSync, accessSync, constants, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { detectAll } from '@mypi/harness';
 import { verifyEmbeddingModel } from '@mypi/memory';
 import { bwrapAvailable, sandboxSupported } from '@mypi/research';
 import {
@@ -263,6 +264,40 @@ export function sandboxLine(platform: NodeJS.Platform, available: boolean, insta
       : 'Install it with `sudo apt install bubblewrap`; meanwhile experiments use git worktrees only.',
   };
 }
+/** An agent as doctor reads it: whether it can do the work here, and if not its one fix. */
+export interface AgentReadiness {
+  label: string;
+  version?: string | null;
+  ready: boolean;
+  why?: string | null;
+}
+/**
+ * Doctor's "An agent to do the work" (0.32): Pi with its model, Claude Code and Codex, each ready
+ * or with its one fix. It passes when any can run, so Pi without a model is then only a note.
+ */
+export function agentCheck(
+  pi: { ok: boolean; label: string; fix: string },
+  others: AgentReadiness[],
+): { state: 'ok' | 'bad'; lines: string[] } {
+  const agents: AgentReadiness[] = [
+    pi.ok
+      ? { label: `Pi with ${pi.label.replace(/^Model:\s*/, '')}`, ready: true }
+      : { label: 'Pi', ready: false, why: pi.fix },
+    ...others,
+  ];
+  const any = agents.some((a) => a.ready);
+  return {
+    state: any ? 'ok' : 'bad',
+    lines: [
+      `${any ? '✓' : '✗'} An agent to do the work${any ? '' : ': none can run yet, so fix one below'}`,
+      ...agents.map((a) =>
+        a.ready
+          ? `    ✓ ${a.label}${a.version ? ` ${a.version}` : ''}`
+          : `    ○ ${a.label}: ${a.why ?? 'it cannot run here.'}`,
+      ),
+    ],
+  };
+}
 const newer = (a: string, b: string) => {
   const [x, y] = [a, b].map((v) => v.split('.').map(Number));
   for (let i = 0; i < 3; i++) if ((x![i] ?? 0) !== (y![i] ?? 0)) return (x![i] ?? 0) > (y![i] ?? 0);
@@ -419,8 +454,18 @@ export async function doctor(contexts: Contexts) {
     `Pi folder ${agentDir.replace(process.env.HOME ?? '', '~')} (shared with pi) · ${packages} package${packages === 1 ? '' : 's'}`,
     `Not installed yet: ${missing.join(', ')}. They install on the next \`${COMMAND}\` start, or run \`${COMMAND} install SOURCE\`.`,
   );
-  const model = await modelStatus(agentDir);
-  healthy = line(model.ok ? 'ok' : 'bad', model.label, model.fix) && healthy;
+  // Pi with a model, Claude Code or Codex (0.32): one that can run is enough.
+  const agents = agentCheck(
+    await modelStatus(agentDir),
+    (await detectAll().catch(() => [])).map((a) => ({
+      label: a.label,
+      version: a.version,
+      ready: a.can.run,
+      why: a.why,
+    })),
+  );
+  out(agents.lines.join('\n'));
+  healthy = agents.state === 'ok' && healthy;
   let search = true;
   try {
     await verifyEmbeddingModel(join(contexts.paths.data, 'models'));

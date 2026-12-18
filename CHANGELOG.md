@@ -52,6 +52,8 @@
   rolldown's, `mypi try` says which Node its package wants instead of `npm install` again.
 - **A result branch merges as the page says.** Runs no longer commit the spec's helper files, so
   `git merge` works beside your own copy of them and brings no `.mypi/` file.
+- **`mypi doctor` checks for an agent to do the work:** Pi with its model, Claude Code and Codex,
+  each ready or with its fix. One is enough, so Pi without a model is only a note.
 
 ## 0.31.0
 
