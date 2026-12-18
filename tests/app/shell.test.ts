@@ -15,8 +15,8 @@ import { localModel, type LocalParts } from '../../apps/web/src/shell/local.js';
 const task = (id: string, project: string | null, state: string, openQuestions = 0) =>
   ({ id, project, state, openQuestions, error: null, stopReason: null }) as TaskView;
 const projects = (...names: string[]) => names.map((name) => ({ scope: `git:${name}`, name }));
-const learning = (model: string | null) =>
-  ({ extraction: { enabled: true, model } }) as unknown as MemoryStatus;
+const learning = (model: string | null, pending = 0) =>
+  ({ extraction: { enabled: true, model, pending } }) as unknown as MemoryStatus;
 function parts(change: Partial<LocalParts> = {}): LocalParts {
   return {
     state: {
@@ -107,12 +107,14 @@ test('counts and chips: questions waiting, runs at work, the connection, learnin
         connected: false,
         rail: { open: true, chat: null, back: null },
       },
-      status: learning(null),
+      status: learning(null, 3),
     }),
   );
   expect(worse.places.today.needs).toBe(0);
   expect(worse.chips).toEqual({ reconnecting: true, noModel: { href: '#/settings' } });
   expect(worse.asking).toBe(true);
+  // No model for learning, and nothing to learn from yet (0.32): a fresh install says nothing.
+  expect(localModel(parts({ status: learning(null) })).chips).toEqual({ running: 4 });
 });
 
 test('a run that waits for its provider counts as at work, and its project has a dot (0.32)', () => {

@@ -65,6 +65,16 @@ interface ResearchSummary {
     baseline: number | null;
   }[];
 }
+/**
+ * Learning with no model for it (0.32): optional, since Claude Code or Codex can do the work. Only
+ * sessions that wait to be learned from say how to give Pi a model.
+ */
+export function learningWithoutModel(pending: number): string {
+  const off = 'Learning: off until Pi has a model (optional).';
+  return pending
+    ? `${off} ${pending} session${pending === 1 ? ' waits' : 's wait'} to be learned from: start \`${COMMAND}\` and type /login.`
+    : off;
+}
 export async function status(contexts: Contexts, args: string[]) {
   const flags = parseFlags(args, ['json']);
   const context = await contexts.current(flag(flags, 'context'));
@@ -89,7 +99,7 @@ export async function status(contexts: Contexts, args: string[]) {
       memory.extraction.enabled
         ? memory.extraction.model
           ? `Learning: on, using ${memory.extraction.model} (${memory.extraction.callsToday}/${memory.extraction.dailyLimit} calls today${memory.extraction.pending ? `, ${memory.extraction.pending} sessions waiting` : ''}).`
-          : `Learning: waiting for a model. Start \`${COMMAND}\` and type /login.`
+          : learningWithoutModel(memory.extraction.pending)
         : `Learning: off (turn on with \`${COMMAND} settings learning on\`).`,
       `Search: ${memory.embeddings === 'on' ? 'keywords + meaning' : `keywords only (run \`${COMMAND} memory install-search\` for better matching)`}.`,
       memory.lastRecall

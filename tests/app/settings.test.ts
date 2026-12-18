@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { execFile } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { findSetting, parseSettingArg, SETTINGS, validatePatch } from '@mypi/shared';
-import { agentCheck } from '../../apps/mypi/src/commands/basics.js';
+import { agentCheck, learningWithoutModel } from '../../apps/mypi/src/commands/basics.js';
 import { MYPI, mypi, testEnv } from '../helpers/cli.js';
 import { fakeAgents } from '../helpers/fake-agents.js';
 import { tempDir } from '../helpers/tmp.js';
@@ -132,6 +132,15 @@ test('doctor: one agent to do the work is enough, and lists each with its fix', 
     '    ✓ Pi with openai/gpt-6.1-sol',
     '    ○ Claude Code: Sign in to Claude Code: `claude auth login`.',
   ]);
+});
+
+// 0.32: a newcomer whose Claude Code did the run read "Learning: waiting for a model" as a fault.
+test('status: learning without a model is optional, and says how only when sessions wait', () => {
+  expect(learningWithoutModel(0)).toBe('Learning: off until Pi has a model (optional).');
+  expect(learningWithoutModel(1)).toBe(
+    'Learning: off until Pi has a model (optional). 1 session waits to be learned from: start `mypi` and type /login.',
+  );
+  expect(learningWithoutModel(3)).toContain(' 3 sessions wait to be learned from: ');
 });
 
 test('doctor passes with Claude Code signed in and Pi without a model', async () => {
