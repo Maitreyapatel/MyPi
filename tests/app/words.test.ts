@@ -518,6 +518,17 @@ test('people read 3 significant digits, which way a number moved, and no raw res
   expect(describeEvent('research.experiment', worse, people)).toBe('#5 worse 63,100: Inline');
   const done = { state: 'done', baseline: 62906.6, best: 52820.1, kept: 1, experiments: 7 };
   expect(describeEvent('research.done', done, people)).toBe('done: 62,907 → 52,820, 1 kept of 7');
+  // A check again's stored line keeps 4 digits; people read its numbers as elsewhere.
+  const checked = { verdict: 'confirmed', line: '14040000 → 17100000 (+21.8% ± 2.5%): confirmed' };
+  expect(describeEvent('research.confirmed', checked, people)).toBe(
+    'checked again: 14,040,000 → 17,100,000 (+21.8% ± 2.5%): confirmed',
+  );
+  expect(describeEvent('research.confirmed', checked)).toBe(`checked again: ${checked.line}`);
+  const build = {
+    verdict: 'confirmed',
+    line: 'The acceptance command passed 3 of 3 times: confirmed.',
+  };
+  expect(describeEvent('research.confirmed', build, people)).toBe(`checked again: ${build.line}`);
   expect(describeEvent('research.done', done)).toBe('done: 62906.6 → 52820.1, 1 kept of 7');
   // Not "provider limit: 1 agents allowed", for people and agents alike.
   for (const reader of [people, {}])
@@ -627,6 +638,10 @@ test("How sure's line and a chart's value axis read as people read numbers (0.32
   expect(confirmedLine({ line: '1.213 → 0.2913: confirmed', pairs: [] }, true)).toBe(
     '1.213 → 0.2913',
   );
+  // A Build run's check has no pairs.
+  expect(
+    confirmedLine({ line: 'The acceptance command passed 3 of 3 times: confirmed.' }, true),
+  ).toBe('The acceptance command passed 3 of 3 times');
   // Large values say millions, as the axis is narrow; small ones as readableNumbers says them.
   expect(axisNumbers([14_000_000, 15_000_000, 17_500_000])).toEqual(['14M', '15M', '17.5M']);
   expect(axisNumbers([62_000, 63_000])).toEqual(['62,000', '63,000']);

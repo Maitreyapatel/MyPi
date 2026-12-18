@@ -350,10 +350,11 @@ export function axisNumbers(values: readonly number[]): string[] {
 /**
  * A confirmation's line as people read it (0.32). The stored line keeps 4 digits for the lead and
  * the journal; its start and best are said again from the measured pairs, as startToBest says them.
- * Beside a badge (`badge`), the line drops the verdict the badge already says.
+ * Beside a badge (`badge`), the line drops the verdict the badge already says. A Build run's check
+ * has no pairs, so its line reads as stored.
  */
 export function confirmedLine(
-  conf: { line: string; pairs: readonly (readonly [number, number])[] },
+  conf: { line: string; pairs?: readonly (readonly [number, number])[] | null },
   badge = false,
 ): string {
   const line = badge
@@ -361,8 +362,10 @@ export function confirmedLine(
         .replace(/: (confirmed|not confirmed|worse|flaky)\.?$/, '')
         .replace(': incomplete, ', ': ')
     : conf.line;
-  if (!conf.pairs.length) return line;
-  const mean = (i: 0 | 1) => conf.pairs.reduce((sum, p) => sum + p[i], 0) / conf.pairs.length;
+  // A Build run's check has no pairs, only its line.
+  const pairs = conf.pairs ?? [];
+  if (!pairs.length) return line;
+  const mean = (i: 0 | 1) => pairs.reduce((sum, p) => sum + p[i], 0) / pairs.length;
   return line.replace(/^\S+ → [^\s:]+/, startToBest(mean(0), mean(1)));
 }
 /** A number at this many significant digits, but never fewer than its whole part has. */

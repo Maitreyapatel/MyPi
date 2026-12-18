@@ -476,8 +476,15 @@ export function describeEvent(
       return `update: ${truncate(s(d.text), 200)}`;
     case 'research.calibrated':
       return `calibrated: noise ±${value(d.sd)} over ${s(d.runs)} runs; each change measured ${s(d.repeat)}×`;
-    case 'research.confirmed':
-      return `checked again: ${s(d.line)}`;
+    case 'research.confirmed': {
+      // The stored line keeps 4 digits; people read its start and best as elsewhere (0.32).
+      const line = s(d.line);
+      const said = reader.people ? /^(\S+) → ([^\s:]+)/.exec(line) : null;
+      if (!said || !Number.isFinite(Number(said[1])) || !Number.isFinite(Number(said[2])))
+        return `checked again: ${line}`;
+      const [start, best] = values(Number(said[1]), Number(said[2]));
+      return `checked again: ${start} → ${best}${line.slice(said[0].length)}`;
+    }
     case 'research.firmed': {
       const [again, selected] = values(d.again, d.selected);
       return `#${s(d.n)} kept; measured again, the new best is ${again} (it was chosen at ${selected})`;
