@@ -1052,6 +1052,8 @@ export async function findGoals(options: {
       }
       return done();
     }
+    /** A test-time goal under a second, shown only when it is the only one (0.32). */
+    let quick: FoundGoal | null = null;
     for (const plan of rest) {
       if (goals.length >= 3) break;
       const left = deadline - Date.now();
@@ -1111,7 +1113,7 @@ export async function findGoals(options: {
         });
         continue;
       }
-      goals.push({
+      const goal: FoundGoal = {
         name: plan.name,
         kind: plan.kind,
         title: plan.title,
@@ -1124,8 +1126,21 @@ export async function findGoals(options: {
         runs: m.runs,
         unit: plan.unit,
         direction: plan.direction,
-      });
+      };
+      // Tests under a second are mostly startup (0.32): kept aside, for when nothing else is found.
+      if (plan.name === 'test-time' && noise.mean < 1) quick = goal;
+      else goals.push(goal);
     }
+    if (quick && goals.length)
+      dropped.push({
+        title: quick.title,
+        reason: 'Its tests already take under a second: little time to win.',
+      });
+    else if (quick)
+      goals.push({
+        ...quick,
+        why: `Your tests already take under a second (about ${goalValue(quick.value, quick.unit)}): little time to win, but it is the only goal found.`,
+      });
     return done();
   } finally {
     await removeWorktree(repo, path);

@@ -812,6 +812,31 @@ describe('measuring the goals in a copy', () => {
     ]);
   }, 60_000);
 
+  // 0.32: mime-types' tests took 0.4 s, mostly Node starting; every attempt was withdrawn.
+  it('tests under a second are left out beside another goal, and kept, saying so, when alone', async () => {
+    const quick = "import { test } from 'node:test';\ntest('one', () => {});\n";
+    const beside = await find(await toy({ 'test/sum.test.js': quick }));
+    expect(beside.goals.map((g) => g.name)).toEqual(['bench-time']);
+    expect(beside.dropped).toEqual([
+      {
+        title: 'Make the tests faster',
+        reason: 'Its tests already take under a second: little time to win.',
+      },
+    ]);
+    const alone = await find(
+      await toy({
+        'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }),
+        'test/sum.test.js': quick,
+      }),
+    );
+    expect(alone.dropped).toEqual([]);
+    expect(alone.goals).toMatchObject([{ name: 'test-time', unit: 's' }]);
+    expect(alone.goals[0]!.value).toBeLessThan(1);
+    expect(alone.goals[0]!.why).toMatch(
+      /^Your tests already take under a second \(about [\d.]+ s\): little time to win, but it is the only goal found\.$/,
+    );
+  }, 60_000);
+
   it('no tests, no goal: the line says what to do instead', async () => {
     const repo = await repoWith({ 'notes.txt': 'hello\n' });
     const report = await find(repo);
