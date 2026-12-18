@@ -188,6 +188,18 @@ describe('refusals', () => {
     );
     expect(opTime('research/goals')).toBe(opTime('research/check'));
   });
+
+  it('making the sample writes a folder of its own: a run, offered in full, with no folder to ask for (0.32)', () => {
+    expect(classOf('research/sample', {})).toBe('run');
+    expect(offeredOps('full')).toContain('research/sample');
+    expect(offeredOps('view')).not.toContain('research/sample');
+    // It takes no path: the sample is always ~/mypi-sample.
+    expect(refusal('research/sample', {}, 'full', roots)).toBeNull();
+    expect(refusal('research/sample', {}, 'view', roots)).toBe(
+      'This computer allows viewing only.',
+    );
+    expect(opTime('research/sample')).toBe(opTime('research/list'));
+  });
 });
 
 describe('masking', () => {

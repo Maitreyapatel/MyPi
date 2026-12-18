@@ -103,6 +103,8 @@ export const EXPOSED_ROUTES = [
     'launch',
     // 0.32: goals MyPi can measure in a repository, measured in a copy (mypi try, the first run).
     'goals',
+    // 0.32: the sample project in ~/mypi-sample, for a first run with no repository at hand.
+    'sample',
     'plan',
     'hosts/list',
     'hosts/test',

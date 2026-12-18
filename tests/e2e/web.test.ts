@@ -422,6 +422,21 @@ test('0.20: the page reads what syncs, answers link questions and keeps notes he
   expect(JSON.stringify(book.body)).toContain('not in a team');
 }, 60_000);
 
+test('0.32: the first-run page makes the sample once, in the home folder, and knows it as a repository', async () => {
+  const { post } = await login(env, dir.path);
+  const repo = join(env.HOME, 'mypi-sample');
+  const made = await post('research/sample', {});
+  expect(made.status, JSON.stringify(made.body)).toBe(200);
+  expect(made.body).toEqual({ repo, created: true });
+  expect(existsSync(join(repo, '.git'))).toBe(true);
+  // Asked again, it is the same sample, not a second one.
+  expect((await post('research/sample', {})).body).toEqual({ repo, created: false });
+  // The page goes on with it as with any repository: it has its own spec.
+  const specs = await post('research/specs', { repo });
+  expect(specs.status, JSON.stringify(specs.body)).toBe(200);
+  expect(specs.body).toMatchObject({ repo, specs: [{ name: 'speed', error: null }] });
+}, 60_000);
+
 test('0.32: goals are found through the browser API, measured in a copy of the repository', async () => {
   const { post } = await login(env, dir.path);
   const repo = await gitRepo(join(env.HOME, 'code', 'goals'), {

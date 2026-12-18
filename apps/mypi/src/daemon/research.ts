@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
 import { readdir, readFile, rm, rmdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
   Board,
   bwrapAvailable,
   checkCopy,
+  createSample,
   describeProblem,
   findGoals,
   git,
@@ -424,6 +426,14 @@ export function researchPlugin(
     } finally {
       await rm(cache, { recursive: true, force: true });
     }
+  });
+  // The sample project (0.32, STEP6 R8) for the first-run page's "Try a sample instead": made in
+  // ~/mypi-sample once, then used again. It takes no folder: a browser cannot name where it goes.
+  routes.set('/research/sample', async () => {
+    const made = await createSample(join(process.env.HOME || homedir(), 'mypi-sample'));
+    // A project this memory knows, so a paired browser may measure and start it there.
+    memory.project(made.dir);
+    return { repo: made.dir, created: made.created };
   });
   routes.set('/research/start', async (b) => {
     const { repo, path, text } = await findSpec(str(b, 'cwd'), optStr(b, 'name'));
