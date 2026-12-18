@@ -581,13 +581,19 @@ export function goalValue(value: number, unit: string): string {
   if (unit === 'ops/sec') return `${Number(value.toPrecision(3)).toLocaleString('en-US')} ops/sec`;
   return unit ? `${goalNumber(value)} ${unit}` : goalNumber(value);
 }
-/** "1.87 s, noise ± 0.004 s, 2 s per measure" or "fails now, 0.4 s per run". */
-export function goalLine(goal: Pick<GoalView, 'kind' | 'value' | 'sd' | 'seconds' | 'unit'>) {
+/**
+ * "1.87 s, noise ± 0.004 s over 3 runs, 2 s per measure" or "fails now, 0.4 s per run". The noise
+ * names its runs (0.32): a run measures its own over more, so the two can be compared.
+ */
+export function goalLine(
+  goal: Pick<GoalView, 'kind' | 'value' | 'sd' | 'seconds' | 'unit'> & { runs?: number[] },
+) {
   const per = `${goalNumber(goal.seconds)} s per ${goal.kind === 'build' ? 'run' : 'measure'}`;
   if (goal.kind === 'build') return `fails now, ${per}`;
+  const over = goal.runs && goal.runs.length > 1 ? ` over ${goal.runs.length} runs` : '';
   const noise =
     goal.sd > 0
-      ? `noise ± ${goal.unit === '%' ? `${goalNumber(goal.sd)}%` : goalValue(goal.sd, goal.unit === 'problems' ? '' : goal.unit)}`
+      ? `noise ± ${goal.unit === '%' ? `${goalNumber(goal.sd)}%` : goalValue(goal.sd, goal.unit === 'problems' ? '' : goal.unit)}${over}`
       : 'no noise';
   return `${goalValue(goal.value, goal.unit)}, ${noise}, ${per}`;
 }

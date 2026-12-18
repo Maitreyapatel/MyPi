@@ -369,7 +369,8 @@ export async function tryCommand(contexts: Contexts, args: string[]) {
       specKeptLine(task.name),
       ...(page
         ? [
-            `Its page: ${page} (it opens once, within 15 minutes; after that, run \`${COMMAND} ui\`).`,
+            // "Opens once" read as a browser that would open by itself (0.32).
+            `Its page: ${page} (this link signs this browser in once, within 15 minutes; later, run \`${COMMAND} ui\`).`,
           ]
         : []),
       `Watch it: \`${COMMAND} research status ${task.name} --follow\`, or in the browser with \`${COMMAND} ui\`.`,
