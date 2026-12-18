@@ -30,6 +30,12 @@ A benchmark that runs each case for a set time, such as benchmark.js, tinybench,
 per second, higher is better. Tests that already take under a second are a goal only when nothing
 else is found: there is little time to win.
 
+Every goal MyPi measured is offered or listed under "Left out", with the reason. Coverage is a goal
+when the repository has a coverage script, or nyc or c8 installed. When its lint is already clean,
+every goal's check runs the linter after the tests: a change that adds a lint problem is not kept.
+MyPi keeps the run's spec in `.mypi/research/`. Commit `.mypi/` to run it again later, or add
+`.mypi/` to .gitignore.
+
 When the agent cannot run at all, the run stops at once and says why. This happens when its sign-in
 expired, or its model is not on your account. The error names the fix, such as `codex login`. Fix
 it, then **Run again** on the run's page, or `mypi try` again. A run whose attempts all broke for
@@ -298,7 +304,8 @@ The same from a terminal: `mypi research steer NAME "note"` (add `--agent 2` for
 ### What the words mean
 
 A run is **running**, **needs you** (a question waits for you), **done** or **stopped**. A run that
-failed reads stopped too, with its error. Each attempt ends with one result:
+failed reads stopped too, with its error. A run that waits for its provider's limit reads running,
+and says until when: it goes on by itself. Each attempt ends with one result:
 
 | Result       | What happened                                                                   |
 | ------------ | ------------------------------------------------------------------------------- |
@@ -418,7 +425,8 @@ without a password prompt; `mypi research hosts test gpu1` checks it.
   no Node of its own. Your own tools come first and win.
 - All agents share your model login. When the provider limits you, MyPi lowers the number of agents,
   waits for the reset time, and continues. The run says "The provider asked MyPi to slow down: 1
-  agent at a time for now." Waiting does not count against the `hours` budget.
+  agent at a time for now." Waiting does not count against the `hours` budget. A long wait reads
+  "Waiting for the provider until 8:51 AM; it goes on by itself.", and there is nothing to resume.
   Claude Code and Codex use their own sign-ins, so each has a pace of its own.
 - With Claude Code or Codex, their own tools are off: every read, edit and command goes through
   MyPi's tools and sandbox, as for Pi. Their programs hold their sign-in and run outside the

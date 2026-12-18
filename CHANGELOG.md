@@ -77,6 +77,20 @@
   the number moved, as in "10,237 lower (better, 16.3%)", not "improved by +10237.1".
 - **A run's page and a watch's page read numbers the same way,** in the chart's tips and table too.
   A start and its best take more digits only when they would otherwise read the same.
+- **A kept change keeps clean lint clean.** When `mypi try` measures the linter at no problems,
+  every goal's check runs it after the tests, so a change that adds a lint problem is not kept.
+- **Every goal `mypi try` measured is offered or left out with why,** "Make the tests pass" too.
+  nyc or c8 in the packages gives a coverage goal; coverage at 100% is left out.
+- **A run waiting for its provider reads running,** with "Waiting for the provider until 8:51 AM;
+  it goes on by itself." Its page shows no Resume. A run you paused still reads stopped.
+- **The reviewer's notes on a run's page are plain notes,** under a line that says they did not
+  stop it. A note that stopped the run keeps the warning colour.
+- **What to do with `.mypi/`:** a finished run and `mypi try` say to commit it to run the goal
+  again later, or add it to .gitignore.
+- **Learning without a model is optional.** `mypi status` says so, and the "no model for learning"
+  chip shows only while sessions wait to be learned from.
+- **Small words:** `mypi try`'s run link "signs this browser in once"; a goal's noise says "over 3
+  runs"; status lines read "1 of 10 attempts done, 1 kept".
 
 ## 0.31.0
 
