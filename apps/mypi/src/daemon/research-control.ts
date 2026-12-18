@@ -241,6 +241,8 @@ export function controlRoutes({
             text,
             error: null,
             agents: spec.budget.agents,
+            // 0.31: the page offers "Watch this" on an Improve or Build spec.
+            kind: spec.kind ?? 'optimize',
           };
         } catch (error) {
           return {

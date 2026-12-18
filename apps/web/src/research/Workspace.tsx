@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Autonomy, ResearchSnapshot, TaskView } from '@mypi/shared';
 import { api } from '../api.js';
 import { host } from '../host.js';
@@ -6,6 +6,7 @@ import { href } from '../routes.js';
 import { refreshSnapshot, setRail, useSnapshot, useStore } from '../store.js';
 import { RUN_KIND } from '../today/feed.js';
 import { ago } from '../util.js';
+import { WatchThis } from '../watch/Watch.js';
 import { runState, WordBadge } from '../words.js';
 import { AgentsTab } from './Agents.js';
 import { AttemptsTab } from './Attempts.js';
@@ -130,6 +131,29 @@ function Tiles({ snap }: { snap: ResearchSnapshot }) {
     </dl>
   );
 }
+/**
+ * "Watch this" on a finished Improve or Build run (0.31), while its spec is still in the
+ * repository. A run is named after its spec.
+ */
+function RunWatch({ task }: { task: TaskView }) {
+  const [spec, setSpec] = useState(false);
+  const finished = task.state === 'done' && (task.kind === 'optimize' || task.kind === 'build');
+  useEffect(() => {
+    if (!finished || !host().can('research/specs') || !host().can('research/watch')) return;
+    api<{ specs: { name: string; error: string | null; kind?: string }[] }>('research/specs', {
+      repo: task.repo,
+    }).then(
+      (r) =>
+        setSpec(
+          r.specs.some(
+            (s) => s.name === task.name && !s.error && (s.kind ?? task.kind) === task.kind,
+          ),
+        ),
+      () => setSpec(false),
+    );
+  }, [finished, task.repo, task.name, task.kind]);
+  return finished && spec ? <WatchThis repo={task.repo} name={task.name} /> : null;
+}
 const TABS = [
   ['overview', 'Overview'],
   ['attempts', 'Attempts'],
@@ -193,6 +217,7 @@ export function Workspace(props: {
         </div>
       </header>
       <Tiles snap={snap} />
+      <RunWatch task={task} />
       {open.map((q) => (
         <QuestionCard key={q.id} question={q} />
       ))}
