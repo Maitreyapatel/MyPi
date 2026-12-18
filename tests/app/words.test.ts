@@ -22,6 +22,7 @@ import {
   movedWords,
   noteWords,
   readableNumber,
+  readableNumbers,
   RESULT_WORDS,
   resultCounts,
   runState,
@@ -529,4 +530,30 @@ test('people read 3 significant digits, which way a number moved, and no raw res
   ).toBe(
     'no confirmed gain. Measured side by side, it was 12 lower (95% interval 30 higher to 54 lower; 8 paired runs): within noise.',
   );
+});
+
+test('numbers read side by side never read the same when they differ (0.32)', () => {
+  // The run page's How sure: the noise and the bar to clear differ at 3 digits already.
+  expect(readableNumbers([0.00526308, 0.00935349, 0.0114309])).toEqual([
+    '0.00526',
+    '0.00935',
+    '0.0114',
+  ]);
+  // A best close to its start takes the digits that tell them apart, and only those.
+  expect(readableNumbers([1.1968, 1.1971])).toEqual(['1.1968', '1.1971']);
+  expect(readableNumbers([1.1968, 1.1971, 0.2911])).toEqual(['1.1968', '1.1971', '0.291']);
+  expect(readableNumbers([1.2, 1.20001])).toEqual(['1.2', '1.20001']);
+  // From 1,000 up the whole number first, then tenths where they differ only in those.
+  expect(readableNumbers([1436.08, 1436.4, 62906.6])).toEqual(['1,436.1', '1,436.4', '62,907']);
+  // The same value reads the same; a missing one stays null and counts for nothing.
+  expect(readableNumbers([0.00935349, 0.00935349, null, undefined])).toEqual([
+    '0.00935',
+    '0.00935',
+    null,
+    null,
+  ]);
+  expect(readableNumbers([Number.NaN, 1.1968])).toEqual(['NaN', '1.2']);
+  // Each alone reads as readableNumber says it.
+  for (const value of [0.207271, 8.5082, 1436.08, -500, 0, 0.0000123456])
+    expect(readableNumbers([value])).toEqual([readableNumber(value)]);
 });

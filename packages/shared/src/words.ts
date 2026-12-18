@@ -279,11 +279,38 @@ export function agentCouldNotRun(run: { state: string; error?: string | null }):
 /**
  * A number as people read it (0.32): three significant digits, and from 1,000 up a whole number
  * with its thousands marked. "±0.207", not "±0.207271"; "1,436", not "1436.08". A whole number keeps
- * all its digits, so two close values never read the same.
+ * all its digits. Numbers read side by side take readableNumbers, so close ones never read the same.
  */
 export function readableNumber(value: number): string {
+  return readableAt(value, 3);
+}
+/**
+ * Numbers people compare by eye (0.32), such as a baseline and a best: each as readableNumber says
+ * it, with more digits only where two different ones would read the same. 1.1968 and 1.1971 read
+ * "1.1968" and "1.1971", not "1.2" twice. A missing one stays null.
+ */
+export function readableNumbers(values: readonly (number | null | undefined)[]): (string | null)[] {
+  const known = values.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  return values.map((value) => {
+    if (value === null || value === undefined) return null;
+    const alike = (digits: number) =>
+      known.some(
+        (other) => other !== value && readableAt(other, digits) === readableAt(value, digits),
+      );
+    let digits = 3;
+    while (digits < 17 && alike(digits)) digits++;
+    return readableAt(value, digits);
+  });
+}
+/** A number at this many significant digits, but never fewer than its whole part has. */
+function readableAt(value: number, digits: number): string {
   if (!Number.isFinite(value)) return String(value);
-  const rounded = Math.abs(value) >= 1000 ? Math.round(value) : Number(value.toPrecision(3));
+  const whole = Math.abs(value) >= 1000 ? Math.floor(Math.log10(Math.abs(value))) + 1 : 0;
+  const rounded = !whole
+    ? Number(value.toPrecision(digits))
+    : digits > whole
+      ? Number(value.toFixed(digits - whole))
+      : Math.round(value);
   return rounded.toLocaleString('en-US', { maximumFractionDigits: 20 });
 }
 /**
