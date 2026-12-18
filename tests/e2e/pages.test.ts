@@ -11,7 +11,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { flagMissingPaths, openDb } from '@mypi/memory';
-import { Inbox, TaskStore, WatchStore } from '@mypi/research';
+import { confirm, describeEvent, Inbox, TaskStore, WatchStore } from '@mypi/research';
 import type { GoalReportView, GoalView, ResearchSnapshot, WatchView } from '@mypi/shared';
 import { href, PAGES, pageHash, type PageEntry, type PageIds } from '../../apps/web/src/routes.js';
 import { chromePath, HOLD, openChrome, type Chrome, type Scheme } from '../helpers/chrome.js';
@@ -629,6 +629,27 @@ const h1 = (text: string) =>
 const says = (text: string) =>
   `!!document.querySelector('main')?.innerText.includes(${JSON.stringify(text)})`;
 const both = (...all: string[]) => all.map((one) => `(${one})`).join(' && ');
+/**
+ * The numbers in the page's text with more than 4 significant digits (0.32): "1.1968" or
+ * "±0.00526308", the newcomer's. Code and branch names are names, not numbers. From 1,000 up a
+ * whole number keeps its digits, its thousands marked, as readableNumber says it: "62,907".
+ */
+const LONG_NUMBERS = `(() => {
+  const long = [];
+  const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement?.closest('code, pre')) continue;
+    const words = node.data.split(/\\s+/).filter((word) => !word.includes('/')).join(' ');
+    for (const number of words.match(/(?<![\\w.,])\\d[\\d,]*(?:\\.\\d+)?(?!\\w)/g) ?? []) {
+      const [whole, part] = number.replace(/,$/, '').split('.');
+      const digits = (whole.replace(/,/g, '') + (part ?? '')).replace(/^0+/, '');
+      const marked = part === undefined && whole.includes(',');
+      if (!marked && (part === undefined ? digits.replace(/0+$/, '') : digits).length > 4)
+        long.push(number);
+    }
+  }
+  return long;
+})()`;
 /** The Work list has this many rows, and the kind filter is set to this. */
 const workRows = (n: number) =>
   `document.querySelectorAll('main ul.work-rows a.work-row').length === ${n}`;
@@ -920,6 +941,11 @@ function shows(name: string): string | undefined {
       ),
     ),
     'run-attempt': run(has(`main .attempts tr#attempt-${ids.experiment}.discarded.at`)),
+    // The newcomer's numbers (0.32): a run measured in seconds, with every digit its metric gave.
+    'run-numbers': run(both(tab('Overview'), says('bench seconds'), has('main .overview .rigor'))),
+    'run-numbers-attempts': run(
+      both(tab('Attempts'), says('bench seconds'), has('main .attempts #run-items table')),
+    ),
     'run-next': run(
       both(
         tab('Attempts'),
@@ -1074,6 +1100,11 @@ async function visit(entry: PageEntry, size: (typeof SIZES)[number]) {
         await chrome.screenshot(true),
       );
     }
+  }
+  // A run's page says no number with more than 4 significant digits (0.32).
+  if (entry.page === 'run') {
+    const long = await chrome.evaluate<string[]>(LONG_NUMBERS);
+    if (long.length) problems.push(`${where}: more than 4 significant digits: ${long.join(', ')}`);
   }
   // Uncaught errors and failed requests, and what the page itself logged as an error.
   const errors = [
@@ -2659,6 +2690,239 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       await chrome.answer({});
     }
   }, 240_000);
+
+  it("a run's numbers read as people read them, and the chart's tips and table too (0.32)", async () => {
+    const real = await runNow();
+    const people = { people: true, direction: 'minimize' } as const;
+    // The newcomer's run: a benchmark in seconds, every digit as the metric gave it. Its check
+    // again ran the start and the best in turn.
+    const confirmation = confirm(
+      [
+        [1.21345, 0.291134],
+        [1.20987, 0.290871],
+        [1.21612, 0.292011],
+      ],
+      'minimize',
+      0,
+    );
+    const events: [string, Record<string, unknown>][] = [
+      ['research.baseline', { value: 1.19682 }],
+      ['research.calibrated', { sd: 0.00526308, runs: 5, repeat: 3 }],
+      [
+        'research.kept',
+        { n: 1, previous: 1.19682, value: 0.291134, hypothesis: 'Set iterations to 500' },
+      ],
+      [
+        'research.experiment',
+        {
+          n: 2,
+          lane: 2,
+          state: 'discarded',
+          metric: 0.302467,
+          delta: 0.011333,
+          hypothesis: 'Set iterations to 900',
+        },
+      ],
+      ['research.confirmed', { line: confirmation.line }],
+      [
+        'research.done',
+        { state: 'done', baseline: 1.19682, best: 0.291134, kept: 1, experiments: 2 },
+      ],
+    ];
+    const numbers: ResearchSnapshot = {
+      ...real,
+      task: {
+        ...real.task,
+        metricName: 'bench seconds',
+        baseline: 1.19682,
+        best: 0.291134,
+        calibration: {
+          ...real.task.calibration!,
+          runs: [1.19123, 1.20456, 1.19789, 1.18934, 1.20108],
+          mean: 1.19682,
+          sd: 0.00526308,
+          repeat: 3,
+          threshold: 0,
+          detectable: 0.0114309,
+        },
+        noise: {
+          sd: 0.00935349,
+          df: 24,
+          runs: 29,
+          versions: 5,
+          calibrationSd: 0.00526308,
+          used: 0.00935349,
+          source: 'pooled',
+        },
+        confirmation,
+        focus: {
+          headline: 'Done: bench seconds 1.2 → 0.291 (-75.7%)',
+          narrative: real.task.focus?.narrative ?? '',
+          next: [],
+          by: 'auto',
+          at: real.task.focus?.at ?? 0,
+        },
+      },
+      experiments: real.experiments.map((e) =>
+        e.status === 'kept'
+          ? {
+              ...e,
+              metric: 0.291134,
+              runs: [0.291134, 0.290871, 0.292011],
+              expected: 0.291387,
+              delta: -0.905686,
+              decision: {
+                step: 'keep',
+                gain: 0.905686,
+                bar: 0.0187069,
+                delta: -0.905686,
+                runs: 3,
+                baseRuns: 5,
+              },
+            }
+          : {
+              ...e,
+              metric: 0.302467,
+              runs: [0.302467],
+              expected: null,
+              delta: 0.011333,
+              decision: {
+                step: 'discard',
+                gain: -0.011333,
+                bar: 0.0187069,
+                delta: 0.011333,
+                runs: 1,
+                baseRuns: 3,
+              },
+            },
+      ),
+      items: [
+        {
+          name: 'loop',
+          baseline: 1.19682,
+          best: 0.291134,
+          latest: 0.302467,
+          min: 0.290871,
+          max: 1.20456,
+          runs: 9,
+          constant: false,
+        },
+        {
+          name: 'startup',
+          baseline: 0.0123456,
+          best: 0.0123456,
+          latest: 0.0123456,
+          min: 0.0123456,
+          max: 0.0123456,
+          runs: 9,
+          constant: true,
+        },
+      ],
+      metricNotes: [],
+      timeline: events.map(([type, data], i) => ({
+        seq: i + 1,
+        at: real.task.created + i * 60_000,
+        type,
+        text: describeEvent(type, data, people)!,
+      })),
+    };
+    const at = (name: string, part = ''): PageEntry => ({ name, page: 'run', hash: runAt(part) });
+    try {
+      await chrome.answer({ 'research/snapshot': numbers });
+      // Each at both widths, light and dark: no number there has more than 4 significant digits.
+      const problems: string[] = [];
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        problems.push(...(await visit(at('run-numbers'), size)));
+        problems.push(...(await visit(at('run-numbers-attempts', '/attempts/items'), size)));
+      }
+      expect(problems).toEqual([]);
+
+      await chrome.resize(SIZES[0]!);
+      await chrome.setScheme('light');
+      await open(runAt());
+      await shown('run-numbers');
+      // The four figures: the start and the best, the noise in 3 significant digits.
+      expect((await texts('main dl.stat-tiles dd:not(.detail)')).slice(0, 2)).toEqual([
+        '1.2',
+        '0.291',
+      ]);
+      expect((await texts('main dl.stat-tiles dd.detail')).slice(0, 2)).toEqual([
+        'bench seconds · noise ±0.00526 over 5 runs',
+        '-75.7% · measured 3 times',
+      ]);
+      // How sure: the confirmed line as stored (4 digits), then the noise and the bar to clear.
+      const sure = await texts('main .overview .rigor p');
+      expect(sure[0]).toMatch(/^Confirmed 1\.213 → 0\.2913 \(-76\.0% ± /);
+      expect(sure).toContain(
+        'Noise: ±0.00526 between identical runs (5 baseline runs, mean 1.2). Each change gets 3 runs first, and more when it looks promising. A gain counts when it beats the noise. The run finds a gain of about 0.0114 4 times in 5.',
+      );
+      expect(sure).toContain(
+        'Measured since: ±0.00935 from 29 runs on 5 versions. Changes must clear ±0.00935.',
+      );
+      // Expected beside measured: 0.291 twice would read the same, so each takes a digit more.
+      const rows = () =>
+        chrome.evaluate<string[][]>(
+          `[...document.querySelectorAll('main .overview table.latest tbody tr')].map((tr) => [...tr.cells].slice(2, 4).map((td) => td.innerText.trim()))`,
+        );
+      expect(await rows()).toEqual([
+        ['', '0.302'],
+        ['0.2914', '0.2911'],
+      ]);
+      // The chart's tip for the kept attempt, and its table: each row's values side by side.
+      const chart = `document.querySelector('main figure.viz').scrollIntoView({ block: 'center' })`;
+      await chrome.evaluate(chart);
+      await chrome.evaluate(
+        `document.querySelectorAll('main figure.viz svg circle.hit')[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`,
+      );
+      await chrome.waitFor(has('main figure.viz .viz-tip'));
+      expect(await texts('main figure.viz .viz-tip div')).toEqual([
+        'kept: 0.291',
+        'experiment 1',
+        '#1 agent 1: Set iterations to 500',
+      ]);
+      if (SHOTS)
+        await writeFile(join(SHOTS, 'run-numbers-tip-light-1280.png'), await chrome.screenshot());
+      await press('Table', 'main figure.viz');
+      await chrome.waitFor(has('main figure.viz .viz-table'));
+      await chrome.evaluate(chart);
+      expect(
+        await chrome.evaluate<string[][]>(
+          `[...document.querySelectorAll('main figure.viz .viz-table tr')].map((tr) => [...tr.cells].map((td) => td.innerText.trim()))`,
+        ),
+      ).toEqual([
+        ['experiment', 'best so far', 'kept', 'not kept'],
+        ['0', '1.2', '', ''],
+        ['1', '0.291', '0.291', ''],
+        ['2', '0.291', '', '0.302'],
+      ]);
+      expect(await chrome.evaluate<string[]>(LONG_NUMBERS)).toEqual([]);
+      if (SHOTS)
+        await writeFile(join(SHOTS, 'run-numbers-table-light-1280.png'), await chrome.screenshot());
+
+      // Attempts: measured, expected, the change and what the keep rule needed; then per item.
+      await open(runAt('/attempts/items'));
+      await shown('run-numbers-attempts');
+      expect(
+        await chrome.evaluate<string[][]>(
+          `[...document.querySelectorAll("main .attempts tr[id^='attempt-']")].map((tr) => [...tr.cells].slice(3, 6).map((td) => td.innerText.trim()))`,
+        ),
+      ).toEqual([
+        ['0.302', '', '+0.0113'],
+        ['0.2911', '0.2914', '-0.906'],
+      ]);
+      expect(await chrome.evaluate<boolean>(says('gain +0.906, needed +0.0187'))).toBe(true);
+      // An item's start beside its best and its range: none reads as another it is not.
+      expect(
+        await chrome.evaluate<string[][]>(
+          `[...document.querySelectorAll('main .attempts #run-items tbody tr')].map((tr) => [...tr.cells].slice(0, 4).map((td) => td.innerText.trim()))`,
+        ),
+      ).toEqual([['loop', '1.197', '0.2911', '0.2909–1.205']]);
+    } finally {
+      await open('#/');
+      await chrome.answer({});
+    }
+  }, 120_000);
 
   it('Watch this: on a finished run and on a spec of the form, which opens the new watch; Stop watching asks first', async () => {
     await chrome.resize(SIZES[0]!);
