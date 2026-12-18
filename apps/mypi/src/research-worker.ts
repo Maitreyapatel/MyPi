@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { completeJson, memoryProblem, openDb } from '@mypi/memory';
+import { completeJson, memoryProblem, openDb, type Llm, type LlmUsage } from '@mypi/memory';
 import {
   Board,
   createLead,
@@ -12,7 +12,11 @@ import {
   trackProcessGroups,
   writeFailedReport,
   type AgentOptions,
+  type CriticInput,
   type ModelChoice,
+  type OpinionAnswer,
+  type OpinionInput,
+  type Spent,
   type TaskRecord,
 } from '@mypi/research';
 import { runCliAgent } from '@mypi/harness';
@@ -37,6 +41,11 @@ Decide whether the improvement is real, or whether it likely games the measureme
 the benchmark's inputs, caching results between runs, skipping work the metric does not check,
 weakening correctness, or changing what is measured. Be fair: most changes are real. Return only JSON:
 {"suspicious": true|false, "reason": "one short sentence"}`;
+const OPINION_PROMPT = `You give a second opinion on a code change made by other agents. Its acceptance command passes.
+Decide whether the change does what the goal asks, not only what the test checks. Look for code that
+special-cases the test's inputs or expected outputs, fakes or hard-codes results, skips work the test does
+not check, or leaves part of the goal undone. Be fair: a plain change that meets the goal passes. Return only JSON:
+{"verdict": "pass"|"fail", "reasons": ["one short sentence each: what is wrong or missing; empty for a pass"]}`;
 const REVIEW_PROMPT = `You review the setup of an automated experiment before agents start changing code to
 improve a metric. Look for loopholes: ways to raise the number without a real improvement (editable files
 that affect measurement, cacheable or input-specific benchmarks, missing correctness checks, leaking test
@@ -51,6 +60,91 @@ worth remembering for future work on this project. Return only JSON:
 {"lessons":["3-8 short, durable lessons (what helped, what hurt, with numbers)"],
  "next":["3-5 concrete next ideas to try"]}`;
 
+/** An Llm that adds up what its calls spend, also when the answer is not usable. */
+function metered(llm: Llm) {
+  const usage: LlmUsage = { input: 0, output: 0, cost: 0 };
+  const counted: Llm = {
+    label: llm.label,
+    async complete(system, user, signal) {
+      const response = await llm.complete(system, user, signal);
+      usage.input += response.usage.input;
+      usage.output += response.usage.output;
+      usage.cost += response.usage.cost;
+      return response;
+    },
+  };
+  return { llm: counted, usage };
+}
+/** A checker's JSON answer, or a throw so completeJson asks once more. */
+export function parseOpinion(raw: unknown): OpinionAnswer {
+  const r = raw as { verdict?: unknown; reasons?: unknown };
+  if (r.verdict !== 'pass' && r.verdict !== 'fail')
+    throw new Error('The checker did not say pass or fail.');
+  const reasons = (Array.isArray(r.reasons) ? r.reasons : [])
+    .filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+    .slice(0, 5)
+    .map((x) => truncate(x.trim(), 300));
+  return {
+    verdict: r.verdict,
+    reasons: r.verdict === 'fail' && !reasons.length ? ['It gave no reason.'] : reasons,
+  };
+}
+/**
+ * Who reads a run's changes (0.31). The per-change critic runs on the checker when the run has
+ * one, else on the doers' model, as before. The second opinion runs on the checker. Each call
+ * reports what it spent. `llmFor` is `contextLlm`; tests pass a stand-in.
+ */
+export function reviewers(
+  agentDir: string,
+  run: { checker: string | null; model: string | null },
+  llmFor: typeof contextLlm = contextLlm,
+) {
+  /** One JSON call on `ref`'s model, its spending reported however it ends. */
+  const call = async <T>(
+    ref: string | null,
+    spent: Spent,
+    prompt: string,
+    user: string,
+    check: (raw: unknown) => T,
+    signal?: AbortSignal,
+  ): Promise<T | null> => {
+    const llm = await llmFor(agentDir, ref);
+    if (!llm) return null;
+    const meter = metered(llm);
+    try {
+      return (await completeJson(meter.llm, prompt, user, check, signal)).value;
+    } finally {
+      spent(meter.usage, llm.label);
+    }
+  };
+  return {
+    critic: (input: CriticInput, spent: Spent) =>
+      call(
+        run.checker ?? run.model,
+        spent,
+        CRITIC_PROMPT,
+        `GOAL: ${input.goal}\nMETRIC: ${input.metric}\nBEFORE → AFTER: ${input.before} → ${input.after}\nHYPOTHESIS: ${input.hypothesis}\nDIFF:\n${input.diff}`,
+        (raw) => {
+          const r = raw as { suspicious?: unknown; reason?: unknown };
+          return r.suspicious === true
+            ? truncate(String(r.reason ?? 'possible metric gaming'), 300)
+            : null;
+        },
+      ),
+    secondOpinion: async (input: OpinionInput, spent: Spent, signal?: AbortSignal) => {
+      const answer = await call(
+        run.checker,
+        spent,
+        OPINION_PROMPT,
+        `GOAL: ${input.goal}\nACCEPTANCE COMMAND: ${input.acceptance}\nEND OF ITS OUTPUT:\n${input.output}\nDIFF FROM THE START OF THE RUN:\n${input.diff}`,
+        parseOpinion,
+        signal,
+      );
+      if (!answer) throw new Error(`no model answers for ${run.checker ?? 'the checker'} here`);
+      return answer;
+    },
+  };
+}
 /**
  * The coordinator process for one research run. It runs detached from the daemon and talks to
  * everyone through mypi.sqlite (events, agents, notes, questions).
@@ -226,22 +320,8 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
         );
         return value;
       },
-      critic: async (input) => {
-        const llm = await contextLlm(context.dirs.agent, override ?? null);
-        if (!llm) return null;
-        const { value } = await completeJson(
-          llm,
-          CRITIC_PROMPT,
-          `GOAL: ${input.goal}\nMETRIC: ${input.metric}\nBEFORE → AFTER: ${input.before} → ${input.after}\nHYPOTHESIS: ${input.hypothesis}\nDIFF:\n${input.diff}`,
-          (raw) => {
-            const r = raw as { suspicious?: unknown; reason?: unknown };
-            return r.suspicious === true
-              ? truncate(String(r.reason ?? 'possible metric gaming'), 300)
-              : null;
-          },
-        );
-        return value;
-      },
+      // The critic, on the checker when the run has one (0.31), and the second opinion.
+      ...reviewers(context.dirs.agent, { checker: task.checker ?? null, model: override ?? null }),
       summarize: async (
         t: TaskRecord,
         experiments: ExperimentView[],

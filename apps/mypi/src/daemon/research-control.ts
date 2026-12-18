@@ -42,6 +42,7 @@ interface Control {
     lead?: boolean | undefined;
     host?: string | undefined;
     model?: unknown;
+    checker?: unknown;
   }) => Promise<{ task: TaskView; resumed: boolean; sandboxed?: boolean }>;
   autonomy: (body: Record<string, unknown>) => Autonomy | undefined;
   spawn: (task: TaskRecord) => void;
@@ -383,6 +384,8 @@ export function controlRoutes({
       host: optStr(b, 'host', 40),
       // Which agent does the experiments (0.23): an agent, a model, or the setting.
       model: b.model ?? b.agent,
+      // Its second opinion (0.31): an agent, a model or off; absent, the setting.
+      checker: b.checker,
     });
   });
 }

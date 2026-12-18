@@ -78,7 +78,7 @@ export function readRoutes(deps: {
     const labels = projectLabelMap(db);
     const setting = getMeta<{ researchModel?: string }>(db, 'settings')?.researchModel;
     const ran = db.prepare(
-      `SELECT model FROM agents WHERE task = ? AND model IS NOT NULL AND role != 'lead'
+      `SELECT model FROM agents WHERE task = ? AND model IS NOT NULL AND role NOT IN ('lead', 'critic')
        ORDER BY started DESC LIMIT 1`,
     );
     return {

@@ -103,4 +103,64 @@ test('an agent that cannot run here says the one thing to do', async () => {
   await expect(
     mypi(env, repo, 'research', 'start', 'speed', '--model', 'not a model'),
   ).rejects.toThrow('is not a model');
+  // A second opinion (0.31) is refused in the same words, and must be named.
+  await expect(
+    mypi(env, repo, 'research', 'start', 'speed', '--checker', 'codex', '--fresh'),
+  ).rejects.toThrow('Install Codex.');
+  await expect(
+    mypi(env, repo, 'research', 'start', 'speed', '--checker', 'not a model', '--fresh'),
+  ).rejects.toThrow('is not a model');
+  await expect(
+    mypi(env, repo, 'research', 'start', 'speed', '--fresh', '--checker'),
+  ).rejects.toThrow('Name the second opinion');
+  await expect(mypi(env, repo, 'settings', 'checker-model', 'gpt')).rejects.toThrow(
+    'checker-model is claude-code, codex, pi or provider/model, or off.',
+  );
 });
+
+test('a run with a second opinion says which, and --checker off leaves the setting out', async () => {
+  expect(await mypi(env, repo, 'settings', 'checker-model', 'claude-code')).toContain('Saved.');
+  try {
+    const db = () => openDb(join(env.HOME, 'MyPi', 'Personal', 'mypi.sqlite'));
+    const checker = () => {
+      const memory = db();
+      try {
+        return (
+          memory.prepare(`SELECT checker FROM tasks ORDER BY created DESC LIMIT 1`).get() as {
+            checker: string | null;
+          }
+        ).checker;
+      } finally {
+        memory.close();
+      }
+    };
+    const started = await mypi(
+      env,
+      repo,
+      'research',
+      'start',
+      'speed',
+      '--fresh',
+      '--worktree-only',
+    );
+    expect(started).toContain('Second opinion: Claude Code.');
+    expect(checker()).toBe('claude-code/default');
+    await mypi(env, repo, 'research', 'stop', 'speed');
+    const off = await mypi(
+      env,
+      repo,
+      'research',
+      'start',
+      'speed',
+      '--fresh',
+      '--worktree-only',
+      '--checker',
+      'off',
+    );
+    expect(off).not.toContain('Second opinion');
+    expect(checker()).toBeNull();
+    await mypi(env, repo, 'research', 'stop', 'speed');
+  } finally {
+    await mypi(env, repo, 'settings', 'checker-model', 'default');
+  }
+}, 120_000);

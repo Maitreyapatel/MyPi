@@ -78,8 +78,8 @@ export async function findSpec(cwd: string, name?: string) {
 }
 export function researchPlugin(
   d: DaemonContext,
-  /** Tests start no watch worker: they count the starts. */
-  options: { spawnWatch?: WatchDeps['spawn'] } = {},
+  /** Tests start no watch worker and no run's worker: they count the starts. */
+  options: { spawnWatch?: WatchDeps['spawn']; spawnRun?: (task: TaskRecord) => void } = {},
 ) {
   const { memory, routes, events, context, log } = d;
   const artifacts = context.dirs.research;
@@ -95,6 +95,7 @@ export function researchPlugin(
 
   /** Start the detached coordinator for a run. It owns the run until it exits. */
   const spawnCoordinator = (task: TaskRecord) => {
+    if (options.spawnRun) return options.spawnRun(task);
     if (task.pid && alive(task.pid) && task.heartbeat && Date.now() - task.heartbeat < STALE_MS)
       return;
     const dir = join(artifacts, task.id);
@@ -211,9 +212,12 @@ export function researchPlugin(
     private?: boolean;
     /** The model for this run (an agent's or Pi's, as sent); undefined: research-model. */
     model?: unknown;
+    /** Its second opinion (0.31), as sent: an agent, a model or `off`; undefined: the setting. */
+    checker?: unknown;
   }) => {
     const spec = parseSpec(input.text, input.path);
     const model = await runModel({ model: input.model });
+    const checker = await runChecker({ checker: input.checker });
     const host = input.host && input.host !== 'local' ? input.host : 'local';
     if (host !== 'local' && !listHosts(memory.db).some((h) => h.id === host))
       throw new UserError(
@@ -245,6 +249,8 @@ export function researchPlugin(
         pauseRequested: false,
         resumeAt: null,
         ...(model ? { model } : {}),
+        // A resumed run keeps its checker, unless this start names one (or off).
+        ...(checker !== undefined ? { checker } : {}),
         state:
           previous.state === 'stopped' || previous.state === 'paused' ? 'running' : previous.state,
       });
@@ -268,6 +274,7 @@ export function researchPlugin(
       direction: spec.kind === 'optimize' ? spec.metric.direction : null,
       host,
       model: model ?? null,
+      checker: checker === undefined ? settingChecker() : checker,
     });
     if (input.private) store.update(task.id, { private: true });
     record(task, 'research.state', { state: 'created' });
@@ -286,6 +293,23 @@ export function researchPlugin(
   const runModel = async (b: Record<string, unknown>) => {
     const raw = optStr(b, 'model', 120);
     if (!raw || raw === 'pi') return undefined;
+    return agentRef(raw);
+  };
+  /**
+   * A run's checker (0.31), resolved as its model is; `pi` is Pi's model. `off` is null, none.
+   * Undefined (not sent, or empty): the checker-model setting decides.
+   */
+  const runChecker = async (b: Record<string, unknown>) => {
+    const raw = optStr(b, 'checker', 120);
+    if (raw === undefined) return undefined;
+    if (raw === 'off') return null;
+    return raw === 'pi' ? raw : agentRef(raw);
+  };
+  /** The checker-model setting: what a run gets when it names none (0.31). */
+  const settingChecker = () =>
+    (memory.settings() as { researchCheckerModel?: string | null }).researchCheckerModel ?? null;
+  /** An agent or a model as a run stores it, refused with the one thing to do if it cannot run. */
+  const agentRef = async (raw: string) => {
     const ref = isOtherAgent(raw) ? `${raw}/default` : raw;
     if (!/^[\w.-]+\/[\w.:[\]-]+$/.test(ref))
       throw new UserError(
@@ -384,6 +408,7 @@ export function researchPlugin(
       host: optStr(b, 'host', 40),
       private: bool(b, 'private'),
       model: b.model ?? b.agent,
+      checker: b.checker,
     });
   });
   /** Socket only: Pi's /research setup asks for the shared setup prompt. */
@@ -402,6 +427,7 @@ export function researchPlugin(
         .filter(Boolean)
         .slice(0, 4)
         .join('-') || 'ask';
+    const checker = await runChecker(b);
     const task = store.create({
       id: randomUUID(),
       name: `ask-${slug}`,
@@ -413,6 +439,7 @@ export function researchPlugin(
       kind: 'explore',
       isolation: bwrapAvailable() ? 'bwrap' : 'worktree',
       direction: null,
+      checker: checker === undefined ? settingChecker() : checker,
     });
     spawnCoordinator(task);
     return { task: view(task) };
