@@ -87,7 +87,7 @@ pre code {
   align-items: center;
   justify-content: start;
 }
-.copy-line code {
+.copy-line :is(code, span) {
   overflow-wrap: anywhere;
 }
 @media (max-width: 600px) {

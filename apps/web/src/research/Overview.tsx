@@ -8,6 +8,7 @@ import { attemptResult, runState, WordBadge } from '../words.js';
 import { Playbook } from './Playbook.js';
 import { RigorCard } from './Rigor.js';
 import { isLive } from './run.js';
+import { WhatNext } from './WhatNext.js';
 
 const shown = (e: ExperimentView) =>
   e.status !== 'running' && e.status !== 'cancelled' && e.status !== 'withdrawn';
@@ -215,9 +216,9 @@ function FirstNote({ task }: { task: TaskView }) {
   );
 }
 /**
- * A run at a glance: the chart, how sure the result is, where the run is, its latest attempts, what
- * it learned, and the playbook its agents read. `item` is `playbook` to open at the playbook;
- * `first` is a first run, with a note on what happens.
+ * A run at a glance: what next once it has ended, the chart, how sure the result is, where the run
+ * is, its latest attempts, what it learned, and the playbook its agents read. `item` is `playbook`
+ * to open at the playbook; `first` is a first run, with a note on what happens.
  */
 export function OverviewTab({
   snap,
@@ -236,6 +237,7 @@ export function OverviewTab({
   return (
     <div className="overview">
       {first && <FirstNote task={task} />}
+      <WhatNext task={task} />
       {task.kind !== 'explore' && <RunChart task={task} experiments={snap.experiments} />}
       <RigorCard task={task} />
       <Focus snap={snap} />

@@ -401,6 +401,26 @@ button.kind-card[aria-checked='true']:hover {
     padding-inline: 0.6rem;
   }
 }
+/* A finished run's "What next" (0.32): its own panel above the chart. */
+.what-next {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--good-line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.what-next h3 {
+  margin: 0;
+}
+.what-next p {
+  margin: 0;
+}
+.what-next code {
+  overflow-wrap: anywhere;
+}
 /* A first run's note on what happens now (0.32). */
 .first-note {
   display: flex;

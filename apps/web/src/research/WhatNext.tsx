@@ -1,0 +1,139 @@
+// The end of a finished Improve or Build run (0.32, STEP6 R6): "What next" on its Overview, for
+// every such run. And "Watch this" (0.31), which "What next" shows for a run that kept a change.
+import { useEffect, useState } from 'react';
+import type { TaskView } from '@mypi/shared';
+import { api, type ApiError } from '../api.js';
+import { host } from '../host.js';
+import { href } from '../routes.js';
+import { refreshTasks } from '../store.js';
+import { CopyLine } from '../ui/Copy.js';
+import { WatchThis } from '../watch/Watch.js';
+import { endingOf, whatWorked } from './ending.js';
+
+/** Whether the run's spec is still in its repository, of the run's kind. A run has its spec's name. */
+function useSpecHere(task: TaskView, ask: boolean): boolean {
+  const [here, setHere] = useState(false);
+  useEffect(() => {
+    if (!ask || !host().can('research/specs')) {
+      setHere(false);
+      return;
+    }
+    let live = true;
+    api<{ specs: { name: string; error: string | null; kind?: string }[] }>('research/specs', {
+      repo: task.repo,
+    }).then(
+      (r) =>
+        live &&
+        setHere(
+          r.specs.some(
+            (s) => s.name === task.name && !s.error && (s.kind ?? task.kind) === task.kind,
+          ),
+        ),
+      () => live && setHere(false),
+    );
+    return () => {
+      live = false;
+    };
+  }, [ask, task.repo, task.name, task.kind]);
+  return here;
+}
+/**
+ * "Watch this" on a finished Improve or Build run (0.31), while its spec is still in the
+ * repository.
+ */
+export function RunWatch({ task }: { task: TaskView }) {
+  const finished = task.state === 'done' && (task.kind === 'optimize' || task.kind === 'build');
+  const spec = useSpecHere(task, finished && host().can('research/watch'));
+  return finished && spec ? <WatchThis repo={task.repo} name={task.name} /> : null;
+}
+/**
+ * Run longer: the same spec through `research/launch`. A stopped run goes on where it stopped; a
+ * finished one starts again with a new budget. Same agent, mode, number of agents and second
+ * opinion.
+ */
+function RunLonger({ task }: { task: TaskView }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const go = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const { task: next } = await api<{ task: TaskView }>('research/launch', {
+        repo: task.repo,
+        name: task.name,
+        autonomy: task.autonomy,
+        agents: task.agentsTarget,
+        ...(task.model ? { model: task.model } : {}),
+        ...(task.checker ? { checker: task.checker } : {}),
+      });
+      void refreshTasks();
+      location.hash = href({ page: 'run', run: next.id });
+    } catch (e) {
+      const err = e as ApiError;
+      setError(`${err.message}${err.fix ? ` ${err.fix}` : ''}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button
+        disabled={busy}
+        title={
+          task.state === 'stopped'
+            ? 'Go on from where it stopped.'
+            : 'Start this goal again, with a new budget.'
+        }
+        onClick={() => void go()}
+      >
+        {busy ? 'Starting…' : 'Run longer'}
+      </button>
+      {error && <span className="notice error small">{error}</span>}
+    </>
+  );
+}
+/** What to do now that the run has ended: keep its change, or try another goal. */
+export function WhatNext({ task }: { task: TaskView }) {
+  const ending = endingOf(task);
+  const [report, setReport] = useState<string | null>(null);
+  // The line the run itself wrote: its check again, or the report's "What worked".
+  const asks = ending === 'none' && !task.confirmation;
+  useEffect(() => {
+    if (!asks) return;
+    api<{ text: string | null }>('research/report', { task: task.id }).then(
+      (r) => setReport(r.text),
+      () => setReport(null),
+    );
+  }, [asks, task.id, task.state]);
+  const longer = useSpecHere(task, ending === 'none' && host().can('research/launch'));
+  if (!ending) return null;
+  const honest = task.confirmation?.line ?? whatWorked(report);
+  // A browser that may only look cannot measure goals, so it is not offered another.
+  const another = host().can('research/goals') ? href({ page: 'start', repo: task.repo }) : null;
+  return (
+    <section className="what-next" aria-labelledby="run-what-next">
+      <h3 id="run-what-next">What next</h3>
+      {ending === 'gain' && task.branch && (
+        <>
+          <p>
+            The kept change is on branch <code>{task.branch}</code>. To keep it, merge it into your
+            branch:
+          </p>
+          <CopyLine command={`git merge ${task.branch}`} where={`in ${task.repo}`} />
+        </>
+      )}
+      {ending === 'gain' && <RunWatch task={task} />}
+      {ending === 'none' && honest && <p>{honest}</p>}
+      {(another || (ending === 'none' && longer)) && (
+        <div className="row">
+          {another && (
+            <a className="button" href={another}>
+              {ending === 'none' ? 'Try another goal' : 'Find another goal'}
+            </a>
+          )}
+          {ending === 'none' && longer && <RunLonger task={task} />}
+        </div>
+      )}
+    </section>
+  );
+}
