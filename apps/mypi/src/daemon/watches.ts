@@ -8,6 +8,7 @@ import {
   git,
   investigateSpec,
   MAX_WATCHES,
+  Measurements,
   nextAt,
   parseAt,
   parseEvery,
@@ -24,7 +25,15 @@ import {
   type WatchPatch,
   type WatchRecord,
 } from '@mypi/research';
-import { ACTIVE_STATES, UserError, type TaskView, type WatchView } from '@mypi/shared';
+import {
+  ACTIVE_STATES,
+  UserError,
+  type TaskView,
+  type WatchCommit,
+  type WatchesView,
+  type WatchMeasurement,
+  type WatchView,
+} from '@mypi/shared';
 import { contextDefaultModel, readSettings } from '../models.js';
 import { COMMAND } from '../version.js';
 import { optStr, str } from './body.js';
@@ -32,6 +41,9 @@ import type { DaemonContext } from './main.js';
 
 /** A run that waits in a repository holds its watches back this long. */
 const RUN_WAIT_MS = 10 * 60_000;
+/** A watch's page charts at most this many measurements, and lists this many commits. */
+const HISTORY = 300;
+const COMMITS = 20;
 function alive(pid: number) {
   try {
     process.kill(pid, 0);
@@ -199,12 +211,52 @@ export function watchPlugin(d: DaemonContext, deps: WatchDeps) {
     if (leading) startDue();
   };
 
-  routes.set('/research/watches', async (b) => {
+  /** A watch's measurements, newest last, as its page charts them. */
+  const history = (id: string): WatchMeasurement[] =>
+    new Measurements(memory.db)
+      .list(id)
+      .filter((m) => m.kind === 'watch')
+      .slice(-HISTORY)
+      .map((m) => ({ at: m.at, commit: m.commit, value: m.value, error: m.error }));
+  /** The commits after the good one up to the branch head, newest first, then the good one. */
+  const commits = async (w: WatchRecord): Promise<WatchCommit[]> => {
+    if (!w.goodCommit) return [];
+    const log = (...args: string[]) =>
+      git(w.repo, 'log', '--format=%H %s', ...args).then((text) =>
+        text
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => {
+            const space = line.indexOf(' ');
+            return space < 0
+              ? { sha: line, subject: '' }
+              : { sha: line.slice(0, space), subject: line.slice(space + 1) };
+          }),
+      );
+    try {
+      return [
+        ...(await log('-n', String(COMMITS), `${w.goodCommit}..refs/heads/${w.branch}`)),
+        ...(await log('-n', '1', w.goodCommit)),
+      ];
+    } catch {
+      return [];
+    }
+  };
+
+  // With `id` (0.31, the watch's page): that watch alone, its measurements and recent commits.
+  routes.set('/research/watches', async (b): Promise<WatchesView> => {
     const repo = optStr(b, 'repo', 4096);
     const root = repo ? await repoRoot(resolve(repo)).catch(() => resolve(repo)) : undefined;
+    const listed = watches.list({ repo: root, project: optStr(b, 'project', 200) });
+    const id = optStr(b, 'id', 100);
+    if (id === undefined) return { watches: listed.map(shown), max: MAX_WATCHES };
+    const watch = listed.find((w) => w.id === id);
+    if (!watch) return { watches: [], max: MAX_WATCHES, history: [], commits: [] };
     return {
-      watches: watches.list({ repo: root, project: optStr(b, 'project', 200) }).map(shown),
+      watches: [shown(watch)],
       max: MAX_WATCHES,
+      history: history(watch.id),
+      commits: await commits(watch),
     };
   });
   // Add a watch, or change its schedule or pause it: one per spec, repository and branch.
