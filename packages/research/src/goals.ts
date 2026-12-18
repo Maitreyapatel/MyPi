@@ -160,6 +160,11 @@ interface Plan {
   files: GoalFile[];
   /** Why it is left out when its helper script finds no number in what the command printed. */
   unreadable?: string;
+  /**
+   * A lint goal's command that fails on any problem (0.32). When lint is already clean, every
+   * other goal's check runs it after the tests, so a kept change cannot add a lint problem.
+   */
+  gate?: string;
 }
 interface Found {
   tool: GoalTool;
@@ -369,9 +374,10 @@ function coveragePlan(b: Base, command: string, parse: string, files: GoalFile[]
     files,
   };
 }
-function lintPlan(b: Base, linter: string, command: string): Plan {
+function lintPlan(b: Base, linter: string, command: string, gate: string): Plan {
   const name = 'lint';
   return {
+    gate,
     name,
     kind: 'optimize',
     title: 'Fix lint problems',
@@ -462,18 +468,32 @@ function node(repo: string): Found | null {
     );
   plans.push(testTimePlan(b));
   const coverage = ['coverage', 'test:coverage'].find(real);
-  if (coverage)
+  // No coverage script, but nyc or c8 installed (0.32): it runs the tests with a text table,
+  // which the coverage script reads as it reads a script's. Tests that already run it print one.
+  const istanbul = ['nyc', 'c8'].find((name) => name in deps);
+  const covered = /\b(?:nyc|c8)\b/.test(scripts.test as string);
+  const measured = coverage
+    ? runScript(runner, coverage)
+    : istanbul
+      ? covered
+        ? test
+        : `node_modules/.bin/${istanbul} --reporter=text ${test}`
+      : null;
+  if (measured)
     plans.push(
-      coveragePlan(
-        b,
-        wrap('coverage', 'coverage.mjs', runScript(runner, coverage)),
-        'last-number',
-        [file('coverage', 'coverage.mjs', COVERAGE_SCRIPT)],
-      ),
+      coveragePlan(b, wrap('coverage', 'coverage.mjs', measured), 'last-number', [
+        file('coverage', 'coverage.mjs', COVERAGE_SCRIPT),
+      ]),
     );
   if ('eslint' in deps && (ESLINT_CONFIGS.some((f) => has(repo, f)) || pkg.eslintConfig))
     plans.push(
-      lintPlan(b, 'ESLint', 'node_modules/.bin/eslint --no-inline-config --format json .'),
+      lintPlan(
+        b,
+        'ESLint',
+        'node_modules/.bin/eslint --no-inline-config --format json .',
+        // A warning counts as a problem, as the count script counts it.
+        'node_modules/.bin/eslint --no-inline-config --max-warnings 0 .',
+      ),
     );
   return { tool: 'node', test, plans, problems };
 }
@@ -581,7 +601,14 @@ async function python(repo: string): Promise<Found | null> {
   const ruff =
     /^\[tool\.ruff/m.test(pyproject) || has(repo, 'ruff.toml') || has(repo, '.ruff.toml');
   if (ruff && (onPath('ruff') || (venv && runnable(join(repo, '.venv', 'bin', 'ruff')))))
-    plans.push(lintPlan(b, 'Ruff', 'ruff check --ignore-noqa --output-format json .'));
+    plans.push(
+      lintPlan(
+        b,
+        'Ruff',
+        'ruff check --ignore-noqa --output-format json .',
+        'ruff check --ignore-noqa .',
+      ),
+    );
   return { tool: 'python', test: run, plans, problems: [] };
 }
 
@@ -725,6 +752,17 @@ function specText(p: Plan, timeouts = { metric: 5, experiment: 15 }): string {
   );
   return lines.join('\n');
 }
+/** What a goal's spec says when lint is already clean (0.32). */
+export const LINT_CLEAN = 'Lint must stay clean.';
+/**
+ * The plan with lint in its check, after the tests (0.32): a change that adds a lint problem is
+ * not kept. Its goal says so.
+ */
+const withLint = (p: Plan, gate: string): Plan => ({
+  ...p,
+  check: `${p.check} && ${gate}`,
+  goal: `${p.goal} ${LINT_CLEAN}`,
+});
 function candidate(p: Plan): GoalCandidate {
   return {
     name: p.name,
@@ -1093,10 +1131,16 @@ export async function findGoals(options: {
       }
       return done();
     }
+    // Measured first, so listed first (0.32): a goal measured is offered or left out with why.
+    dropped.push({ title: build!.title, reason: 'Its tests already pass.' });
     /** A test-time goal under a second, shown only when it is the only one (0.32). */
     let quick: FoundGoal | null = null;
     /** Why that goal is too noisy to keep, even alone. */
     let quickNoise: string | null = null;
+    /** Each goal's plan, and the slowest of its measures with the tests' run, by its name. */
+    const planned = new Map<string, { plan: Plan; slowest: number }>();
+    /** Lint measured with no problem (0.32): the command that fails on one, and how long it took. */
+    let clean: { gate: string; ms: number } | null = null;
     for (const plan of rest) {
       if (goals.length >= 3) break;
       const left = deadline - Date.now();
@@ -1142,8 +1186,13 @@ export async function findGoals(options: {
         continue;
       }
       // Nothing to fix: a run could not lower it (0.32).
+      if (plan.name === 'coverage' && m.runs.every((v) => v >= 100)) {
+        dropped.push({ title: plan.title, reason: 'Its tests already run every line.' });
+        continue;
+      }
       if (plan.name === 'lint' && m.runs.every((v) => v === 0)) {
         dropped.push({ title: plan.title, reason: 'It already has no lint problems.' });
+        if (plan.gate) clean = { gate: plan.gate, ms: Math.max(...ms) };
         continue;
       }
       const runMs = mean(ms);
@@ -1161,12 +1210,14 @@ export async function findGoals(options: {
         dropped.push({ title: plan.title, reason: noisy });
         continue;
       }
+      const slowest = Math.max(testMs, warmMs, ...ms);
+      planned.set(plan.name, { plan, slowest });
       const goal: FoundGoal = {
         name: plan.name,
         kind: plan.kind,
         title: plan.title,
         why: plan.why(goalValue(noise.mean, plan.unit)),
-        text: withTimeouts(plan, Math.max(testMs, warmMs, ...ms)),
+        text: withTimeouts(plan, slowest),
         files: plan.files,
         value: noise.mean,
         sd: noise.sd,
@@ -1191,6 +1242,13 @@ export async function findGoals(options: {
         ...quick,
         why: `Your tests already take under a second (about ${goalValue(quick.value, quick.unit)}): little time to win, but it is the only goal found.`,
       });
+    // Lint is clean now (0.32): each goal's check keeps it so, after the tests, in the time both take.
+    if (clean)
+      for (const goal of goals) {
+        const { plan, slowest } = planned.get(goal.name)!;
+        goal.text = withTimeouts(withLint(plan, clean.gate), Math.max(slowest, testMs + clean.ms));
+        goal.why = `${goal.why} ${LINT_CLEAN}`;
+      }
     return done();
   } finally {
     await removeWorktree(repo, path);

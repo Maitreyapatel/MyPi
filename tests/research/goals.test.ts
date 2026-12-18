@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
   CARGO_BENCH_SCRIPT,
@@ -32,6 +33,8 @@ import {
 import { gitRepo, tempDir } from '../helpers/tmp.js';
 
 const exec = promisify(execFile);
+/** This checkout: its own ESLint stands in for a repository's. */
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 let dir: Awaited<ReturnType<typeof tempDir>>;
 let n = 0;
 const repoWith = (files: Record<string, string>) => gitRepo(join(dir.path, `r${++n}`), files);
@@ -46,6 +49,8 @@ afterAll(async () => {
   await dir.cleanup();
 });
 const names = (d: Detected) => d.candidates.map((c) => c.name);
+/** Tests that pass: "Make the tests pass" is measured, so it is left out with why (0.32). */
+const PASSING = { title: 'Make the tests pass', reason: 'Its tests already pass.' };
 /** Every candidate's spec reads, under its own name. */
 const specs = (d: Detected) =>
   d.candidates.map((c) => parseSpec(c.text, `/r/.mypi/research/${c.name}.md`));
@@ -114,6 +119,36 @@ describe('detecting goals from the repository’s own files', () => {
       files: [{ path: '.mypi/research/bench-time/time.mjs', content: TIME_SCRIPT }],
     });
     expect(found.candidates.map((c) => c.why).every((w) => w.length > 0)).toBe(true);
+  });
+
+  // 0.32: escape-html has nyc and no coverage script.
+  it('coverage through nyc or c8 when there is no coverage script, as istanbul prints it', async () => {
+    const coverage = async (scripts: Record<string, string>, tool: string) => {
+      const repo = await repoWith({
+        'package.json': JSON.stringify({ scripts, devDependencies: { [tool]: '1.0.0' } }),
+        'index.js': 'module.exports = 1;\n',
+      });
+      await mkdir(join(repo, 'node_modules'), { recursive: true });
+      const found = await detectGoals(repo);
+      const spec = specs(found)[names(found).indexOf('coverage')];
+      return spec?.metric.command;
+    };
+    const wrapped = (command: string) =>
+      `node .mypi/research/coverage/coverage.mjs -- ${command}`;
+    expect(await coverage({ test: 'mocha test/' }, 'nyc')).toBe(
+      wrapped('node_modules/.bin/nyc --reporter=text npm test'),
+    );
+    expect(await coverage({ test: 'node --test' }, 'c8')).toBe(
+      wrapped('node_modules/.bin/c8 --reporter=text npm test'),
+    );
+    // Tests that already run under c8 print its table themselves.
+    expect(await coverage({ test: 'c8 node --test' }, 'c8')).toBe(wrapped('npm test'));
+    // A coverage script of the repository's own wins.
+    expect(await coverage({ test: 'mocha', coverage: 'nyc mocha' }, 'nyc')).toBe(
+      wrapped('npm run coverage'),
+    );
+    // Neither installed: no coverage goal.
+    expect(await coverage({ test: 'mocha' }, 'mocha')).toBeUndefined();
   });
 
   it('pnpm and yarn run their own way; packages listed but not installed are a problem', async () => {
@@ -570,7 +605,8 @@ describe('measuring the goals in a copy', () => {
       { title: 'Make the tests faster', n: 3, of: 3 },
     ]);
     expect(report.problems).toEqual([]);
-    expect(report.dropped).toEqual([]);
+    // The tests pass: their goal was measured, so it is listed with why (0.32).
+    expect(report.dropped).toEqual([PASSING]);
     expect(report.goals.map((g) => g.name)).toEqual(['bench-time', 'test-time']);
     for (const goal of report.goals) {
       expect(goal).toMatchObject({ kind: 'optimize', unit: 's', direction: 'minimize' });
@@ -762,7 +798,117 @@ describe('measuring the goals in a copy', () => {
       unit: 'problems',
     });
     expect(messy.dropped.map((d) => d.title)).not.toContain('Fix lint problems');
+    // Lint with problems is a goal of its own, and no other goal's check runs it.
+    for (const goal of messy.goals) {
+      expect(parseSpec(goal.text, `${goal.name}.md`).check).toBe('npm test');
+      expect(goal.why).not.toContain('Lint must stay clean.');
+    }
   }, 60_000);
+
+  // 0.32: on escape-html, a kept change failed the repository's own ESLint, which the goal finder
+  // had just measured clean; and nyc was installed, yet coverage was never measured.
+  it('escape-html: with lint clean, every goal keeps it so; coverage through nyc', async () => {
+    const layout = async (lines: number) => {
+      const repo = await repoWith({
+        '.gitignore': 'node_modules/\n.nyc_output\ncoverage\n',
+        'package.json': JSON.stringify({
+          type: 'module',
+          scripts: {
+            bench: 'node benchmark/index.js',
+            lint: 'eslint .',
+            test: 'node --test',
+            'test-cov': 'nyc --reporter=html --reporter=text npm test',
+          },
+          devDependencies: { benchmark: '2.1.4', eslint: '9.0.0', nyc: '13.1.0' },
+        }),
+        // A flat config ignores no dot folder: MyPi's helper files are not this repository's code.
+        'eslint.config.js':
+          "export default [{ ignores: ['.mypi/'] }, { rules: { 'no-unused-vars': 'error' } }];\n",
+        'index.js':
+          "const matchHtmlRegExp = /[\"'&<>]/;\nexport const escape = (s) => (matchHtmlRegExp.test(s) ? s.replace(/&/g, '&amp;') : s);\n",
+        'test/index.test.js':
+          "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { escape } from '../index.js';\ntest('escapes', () => assert.equal(escape('&'), '&amp;'));\n",
+        'benchmark/index.js':
+          "console.log('  no special characters x 14,000,000 ops/sec ±0.50% (90 runs sampled)');\n",
+      });
+      const bin = join(repo, 'node_modules', '.bin');
+      await mkdir(bin, { recursive: true });
+      // The real ESLint, as the repository installs its own.
+      await writeFile(
+        join(bin, 'eslint'),
+        `#!/bin/sh\nexec '${process.execPath}' '${join(ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js')}' "$@"\n`,
+        { mode: 0o755 },
+      );
+      // nyc runs the tests, then prints istanbul's text table.
+      const table = [
+        '----------|---------|----------|---------|---------|-------------------',
+        'File      | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s ',
+        '----------|---------|----------|---------|---------|-------------------',
+        `All files |     ${lines} |      100 |     100 |     ${lines} |                   `,
+        ` index.js |     ${lines} |      100 |     100 |     ${lines} | 2                 `,
+        '----------|---------|----------|---------|---------|-------------------',
+      ].join('\n');
+      await writeFile(
+        join(bin, 'nyc'),
+        `#!/bin/sh\n[ "$1" = --reporter=text ] || exit 9\nshift\n"$@" || exit $?\ncat <<'TABLE'\n${table}\nTABLE\n`,
+        { mode: 0o755 },
+      );
+      return repo;
+    };
+    const repo = await layout(85);
+    const progress: GoalProgress[] = [];
+    const report = await find(repo, (p) => progress.push(p));
+    expect(report.problems).toEqual([]);
+    expect(progress.map((p) => p.title)).toEqual([
+      'Make the tests pass',
+      'Make the benchmark faster',
+      'Make the tests faster',
+      'Raise test coverage',
+      'Fix lint problems',
+    ]);
+    // Every measured goal is offered or left out, with why.
+    expect(report.goals.map((g) => g.name)).toEqual(['bench-ops', 'coverage']);
+    expect(report.dropped).toEqual([
+      PASSING,
+      { title: 'Fix lint problems', reason: 'It already has no lint problems.' },
+      {
+        title: 'Make the tests faster',
+        reason: 'Its tests already take under a second: little time to win.',
+      },
+    ]);
+    const coverage = report.goals[1]!;
+    expect(coverage).toMatchObject({ value: 85, unit: '%' });
+    const gate = 'npm test && node_modules/.bin/eslint --no-inline-config --max-warnings 0 .';
+    for (const goal of report.goals) {
+      const spec = parseSpec(goal.text, `${goal.name}.md`);
+      expect(spec.check).toBe(gate);
+      expect(spec.goal.endsWith(' Lint must stay clean.')).toBe(true);
+      expect(goal.why.endsWith(' Lint must stay clean.')).toBe(true);
+    }
+    expect(parseSpec(coverage.text, 'coverage.md').metric.command).toBe(
+      'node .mypi/research/coverage/coverage.mjs -- node_modules/.bin/nyc --reporter=text npm test',
+    );
+    // The check passes on the code as it is, and fails once a change adds a lint problem: such a
+    // change is not kept.
+    const check = (cwd: string) =>
+      exec('/bin/bash', ['-c', gate], { cwd }).then(
+        () => 0,
+        (e: { code?: number }) => e.code ?? 1,
+      );
+    expect(await check(repo)).toBe(0);
+    await writeFile(
+      join(repo, 'index.js'),
+      "const matchHtmlRegExp = /[\"'&<>]/;\nexport const escape = (s) => s.replace(/&/g, '&amp;');\n",
+    );
+    expect(await check(repo)).toBe(1);
+    // Every line already run: coverage is left out, with why.
+    const full = await find(await layout(100));
+    expect(full.goals.map((g) => g.name)).toEqual(['bench-ops']);
+    expect(full.dropped).toContainEqual({
+      title: 'Raise test coverage',
+      reason: 'Its tests already run every line.',
+    });
+  }, 90_000);
 
   it('a metric too noisy to see a gain is dropped, with the reason', async () => {
     // Each run sleeps longer or shorter than the one before: 0.3, 0.9, 0.2 and 1.0 seconds.
@@ -779,6 +925,7 @@ describe('measuring the goals in a copy', () => {
     const report = await find(repo);
     expect(report.goals.map((g) => g.name)).toEqual(['test-time']);
     expect(report.dropped).toEqual([
+      PASSING,
       {
         title: 'Make the benchmark faster',
         reason: expect.stringMatching(/^It varies by \d+% between identical runs/),
@@ -822,6 +969,7 @@ describe('measuring the goals in a copy', () => {
     const silent = await harness("console.log('3 tests completed.');\n");
     expect(silent.goals.map((g) => g.name)).toEqual(['test-time']);
     expect(silent.dropped).toEqual([
+      PASSING,
       {
         title: 'Make the benchmark faster',
         reason: 'Its benchmark runs for a set time, so its total time cannot show a gain.',
@@ -835,6 +983,7 @@ describe('measuring the goals in a copy', () => {
     const beside = await find(await toy({ 'test/sum.test.js': quick }));
     expect(beside.goals.map((g) => g.name)).toEqual(['bench-time']);
     expect(beside.dropped).toEqual([
+      PASSING,
       {
         title: 'Make the tests faster',
         reason: 'Its tests already take under a second: little time to win.',
@@ -849,7 +998,7 @@ describe('measuring the goals in a copy', () => {
     // Alone, it is kept with that warning; on a busy machine a test this short can vary by more
     // than a tenth, and then it is left out as too noisy, which is right too.
     if (alone.goals.length) {
-      expect(alone.dropped).toEqual([]);
+      expect(alone.dropped).toEqual([PASSING]);
       expect(alone.goals).toMatchObject([{ name: 'test-time', unit: 's' }]);
       expect(alone.goals[0]!.value).toBeLessThan(1);
       expect(alone.goals[0]!.why).toMatch(
@@ -857,6 +1006,7 @@ describe('measuring the goals in a copy', () => {
       );
     } else
       expect(alone.dropped).toEqual([
+        PASSING,
         {
           title: 'Make the tests faster',
           reason: expect.stringMatching(
