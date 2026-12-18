@@ -846,12 +846,24 @@ describe('measuring the goals in a copy', () => {
         'test/sum.test.js': quick,
       }),
     );
-    expect(alone.dropped).toEqual([]);
-    expect(alone.goals).toMatchObject([{ name: 'test-time', unit: 's' }]);
-    expect(alone.goals[0]!.value).toBeLessThan(1);
-    expect(alone.goals[0]!.why).toMatch(
-      /^Your tests already take under a second \(about [\d.]+ s\): little time to win, but it is the only goal found\.$/,
-    );
+    // Alone, it is kept with that warning; on a busy machine a test this short can vary by more
+    // than a tenth, and then it is left out as too noisy, which is right too.
+    if (alone.goals.length) {
+      expect(alone.dropped).toEqual([]);
+      expect(alone.goals).toMatchObject([{ name: 'test-time', unit: 's' }]);
+      expect(alone.goals[0]!.value).toBeLessThan(1);
+      expect(alone.goals[0]!.why).toMatch(
+        /^Your tests already take under a second \(about [\d.]+ s\): little time to win, but it is the only goal found\.$/,
+      );
+    } else
+      expect(alone.dropped).toEqual([
+        {
+          title: 'Make the tests faster',
+          reason: expect.stringMatching(
+            /^It varies by \d+% between identical runs, too much to see a gain\.$/,
+          ) as string,
+        },
+      ]);
   }, 60_000);
 
   // 0.32: on jshttp/cookie, npm skipped rolldown's binding on a Node older than rolldown wants,

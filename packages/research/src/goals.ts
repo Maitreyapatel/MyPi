@@ -1095,6 +1095,8 @@ export async function findGoals(options: {
     }
     /** A test-time goal under a second, shown only when it is the only one (0.32). */
     let quick: FoundGoal | null = null;
+    /** Why that goal is too noisy to keep, even alone. */
+    let quickNoise: string | null = null;
     for (const plan of rest) {
       if (goals.length >= 3) break;
       const left = deadline - Date.now();
@@ -1148,11 +1150,15 @@ export async function findGoals(options: {
       const noise = calibrate(m.runs, { value: 0, percent: false }, runMs, head);
       // A speed, as a time or a throughput, too noisy to see a gain.
       const speed = timed || plan.unit === 'ops/sec';
-      if (speed && noise.mean > 0 && noise.sd > 0.1 * noise.mean) {
-        dropped.push({
-          title: plan.title,
-          reason: `It varies by ${Math.round((noise.sd / noise.mean) * 100)}% between identical runs, too much to see a gain.`,
-        });
+      const noisy =
+        speed && noise.mean > 0 && noise.sd > 0.1 * noise.mean
+          ? `It varies by ${Math.round((noise.sd / noise.mean) * 100)}% between identical runs, too much to see a gain.`
+          : null;
+      // Tests under a second are mostly startup (0.32): set aside, for when nothing else is found.
+      // Beside another goal, being quick is the reason to leave them out, however much they vary.
+      const quickTests = plan.name === 'test-time' && noise.mean < 1;
+      if (noisy && !quickTests) {
+        dropped.push({ title: plan.title, reason: noisy });
         continue;
       }
       const goal: FoundGoal = {
@@ -1169,15 +1175,17 @@ export async function findGoals(options: {
         unit: plan.unit,
         direction: plan.direction,
       };
-      // Tests under a second are mostly startup (0.32): kept aside, for when nothing else is found.
-      if (plan.name === 'test-time' && noise.mean < 1) quick = goal;
-      else goals.push(goal);
+      if (quickTests) {
+        quick = goal;
+        quickNoise = noisy;
+      } else goals.push(goal);
     }
     if (quick && goals.length)
       dropped.push({
         title: quick.title,
         reason: 'Its tests already take under a second: little time to win.',
       });
+    else if (quick && quickNoise) dropped.push({ title: quick.title, reason: quickNoise });
     else if (quick)
       goals.push({
         ...quick,
