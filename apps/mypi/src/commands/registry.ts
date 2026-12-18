@@ -11,6 +11,11 @@ const TABLE = `
 # Start
 * [PROMPT]                      Start Pi with memory; every Pi option works
 * status                        What MyPi knows and is doing, and what to do next
+* try                           Find goals MyPi can measure in this repository and start a first run
+    --pick N                    Start goal N without asking
+    --sample                    Use a small sample project (made in ~/mypi-sample)
+    --agent AGENT               Who does the work: pi, claude-code or codex (default: the first ready)
+    --no-follow                 Start the run and return
 * doctor                        Check the install and show how to fix problems
 * upgrade                       Install the newest MyPi (its signature and files are checked first)
     --check                     Only say whether a newer MyPi is out, and what changed
