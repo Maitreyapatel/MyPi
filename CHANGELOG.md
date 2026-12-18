@@ -54,6 +54,8 @@
   `git merge` works beside your own copy of them and brings no `.mypi/` file.
 - **`mypi doctor` checks for an agent to do the work:** Pi with its model, Claude Code and Codex,
   each ready or with its fix. One is enough, so Pi without a model is only a note.
+- **The run link `mypi try` prints opens the run.** It now carries its one-time ticket, good for 15
+  minutes; it had none, so the page said the link had expired.
 
 ## 0.31.0
 

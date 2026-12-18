@@ -174,6 +174,29 @@ const EXPOSED = new Set(EXPOSED_ROUTES.map((route) => `/${route}`));
 const body = (req: IncomingMessage) => readJson(req);
 const json = (res: ServerResponse, status: number, value: unknown) =>
   sendJson(res, status, value, { 'content-security-policy': SECURITY['content-security-policy'] });
+/**
+ * One-time links to the browser UI. A link is printed in a terminal or handed to the browser,
+ * and the session it opens lasts 7 days: so each ticket works once, and only for a few minutes
+ * (at most 15, the link `mypi try` prints, 0.32). It sits in the fragment, never sent in a request.
+ */
+export class Tickets {
+  private readonly expires = new Map<string, number>();
+  constructor(private readonly now = () => Date.now()) {}
+  /** A new ticket that works for `minutes` (1 to 15, default 5). */
+  add(minutes = 5): string {
+    const ticket = randomBytes(24).toString('base64url');
+    const ms = Math.min(15, Math.max(1, Math.round(minutes))) * 60_000;
+    this.expires.set(ticket, this.now() + ms);
+    setTimeout(() => this.expires.delete(ticket), ms).unref();
+    return ticket;
+  }
+  /** Whether a ticket is good now. It is used up either way. */
+  take(ticket: string): boolean {
+    const until = this.expires.get(ticket);
+    this.expires.delete(ticket);
+    return until !== undefined && until > this.now();
+  }
+}
 /** The browser UI on 127.0.0.1: one-time ticket → HttpOnly session cookie + CSRF header. */
 /** Secrets a page never needs: the phone-alert token is shown as set or not, never its value. */
 export function forBrowser(route: string, result: unknown): unknown {
@@ -184,7 +207,7 @@ export function forBrowser(route: string, result: unknown): unknown {
 export function webServer(d: DaemonContext) {
   let server: Server | undefined;
   let port = 0;
-  const tickets = new Set<string>();
+  const tickets = new Tickets();
   // Browser sessions survive restarts (hashed on disk, 7 days from the last visit), and the address
   // stays the same, so a bookmarked tab keeps working while MyPi runs.
   const where = join(d.context.dirs.state, 'web.json');
@@ -235,7 +258,7 @@ export function webServer(d: DaemonContext) {
         return json(res, 200, { csrf: existing });
       }
       const ticket = typeof input.ticket === 'string' ? input.ticket : '';
-      if (!tickets.delete(ticket))
+      if (!tickets.take(ticket))
         return json(res, 401, { error: { message: 'This link has expired. Run mypi ui again.' } });
       const id = randomBytes(24).toString('base64url');
       const csrf = randomBytes(24).toString('base64url');
@@ -433,12 +456,15 @@ export function webServer(d: DaemonContext) {
   // Once leading: during a hand-over the old daemon still holds the port.
   if (existsSync(where))
     d.lead(() => void start().catch((error) => d.log(`web: ${errorMessage(error)}`)));
-  /** Start (once) and return a fresh one-time URL. */
-  return async function open(): Promise<string> {
+  /**
+   * Start (once) and return a fresh one-time URL: to Today, or to one page (`/research/ID`, 0.32),
+   * which keeps the ticket after it so the page opens there.
+   */
+  return async function open(options: { page?: string; minutes?: number } = {}): Promise<string> {
     await start();
-    const ticket = randomBytes(24).toString('base64url');
-    tickets.add(ticket);
-    setTimeout(() => tickets.delete(ticket), 5 * 60_000).unref();
-    return `http://127.0.0.1:${port}/#ticket=${ticket}`;
+    const ticket = tickets.add(options.minutes);
+    return options.page
+      ? `http://127.0.0.1:${port}/#${options.page}?ticket=${ticket}`
+      : `http://127.0.0.1:${port}/#ticket=${ticket}`;
   };
 }

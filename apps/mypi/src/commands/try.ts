@@ -315,9 +315,12 @@ export async function tryCommand(contexts: Contexts, args: string[]) {
     ...(agent.send ? { agent: agent.send } : {}),
   });
   const task = started.task;
-  // 6. Where to see it.
-  const page = await call<{ url: string }>(context, '/ui/open')
-    .then(({ url }) => `${url.split('#')[0]}#/research/${encodeURIComponent(task.id)}`)
+  // 6. Where to see it: a link with its one-time ticket, good for 15 minutes (0.32). It used to
+  // leave the ticket out, so a browser not yet signed in said "expired" at once.
+  const run = `/research/${encodeURIComponent(task.id)}`;
+  const page = await call<{ url: string }>(context, '/ui/open', { page: run, minutes: 15 })
+    // A service from before 0.32 makes a link to Today: the run's page as before, without a ticket.
+    .then(({ url }) => (url.includes(`#${run}`) ? url : `${url.split('#')[0]}#${run}`))
     .catch(() => null);
   if (flags.json) {
     out(JSON.stringify({ report, task, page }, null, 2));
@@ -327,7 +330,11 @@ export async function tryCommand(contexts: Contexts, args: string[]) {
     [
       `${started.resumed ? 'Resumed' : 'Started'} "${task.name}": ${report.goals[n - 1]!.title.toLowerCase()}, with ${agent.label}.`,
       `It writes .mypi/research/${task.name}.md and tries up to ${task.maxExperiments ?? 10} changes in about 30 minutes.`,
-      ...(page ? [`Its page: ${page} (if the browser asks, run \`${COMMAND} ui\` once).`] : []),
+      ...(page
+        ? [
+            `Its page: ${page} (it opens once, within 15 minutes; after that, run \`${COMMAND} ui\`).`,
+          ]
+        : []),
       `Watch it: \`${COMMAND} research status ${task.name} --follow\`, or in the browser with \`${COMMAND} ui\`.`,
     ].join('\n'),
   );

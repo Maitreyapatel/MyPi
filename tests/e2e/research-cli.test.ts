@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
+import { http } from '../helpers/web.js';
 import {
   configureAgent,
   fakeOpenAI,
@@ -253,7 +254,16 @@ test('0.32: mypi try measures the goals and starts the one picked, never over an
     / {2}1\. Make the tests faster: [\d.]+ s, (noise ± [\d.]+ s|no noise), [\d.]+ s per measure/,
   );
   expect(said).toContain('Started "test-time-2": make the tests faster, with Pi.');
-  expect(said).toMatch(/Its page: http:\/\/127\.0\.0\.1:\d+\/#\/research\/[\w-]+ /);
+  // 0.32: the link carries its one-time ticket, so it opens the run's page once, signed in.
+  const link =
+    /Its page: (http:\/\/127\.0\.0\.1:\d+)\/#\/research\/[\w-]+\?ticket=([\w-]+) \(it opens once, within 15 minutes; after that, run `mypi ui`\)\./.exec(
+      said,
+    );
+  expect(link).toBeTruthy();
+  const opened = await http(`${link![1]}/session`, { method: 'POST', body: { ticket: link![2] } });
+  expect(opened.status).toBe(200);
+  const again = await http(`${link![1]}/session`, { method: 'POST', body: { ticket: link![2] } });
+  expect(again.status).toBe(401);
   expect(said).toContain('`mypi research status test-time-2 --follow`');
   expect(readFileSync(join(toy, '.mypi', 'research', 'test-time.md'), 'utf8')).toBe(
     '# Goal\nMy own.\n',
