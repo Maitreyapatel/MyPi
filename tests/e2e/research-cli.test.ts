@@ -257,6 +257,10 @@ test('0.32: mypi try measures the goals and starts the one picked, never over an
     / {2}1\. Make the tests faster: [\d.]+ s, (noise ± [\d.]+ s|no noise), [\d.]+ s per measure/,
   );
   expect(said).toContain('Started "test-time-2": make the tests faster, with Pi.');
+  // 0.32: what to do with the spec MyPi leaves in the repository.
+  expect(said).toContain(
+    "MyPi keeps this run's spec in `.mypi/research/test-time-2.md`. Commit `.mypi/` to run it again later, or add `.mypi/` to .gitignore.",
+  );
   // 0.32: the link carries its one-time ticket, so it opens the run's page once, signed in.
   const link =
     /Its page: (http:\/\/127\.0\.0\.1:\d+)\/#\/research\/[\w-]+\?ticket=([\w-]+) \(it opens once, within 15 minutes; after that, run `mypi ui`\)\./.exec(

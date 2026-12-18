@@ -3,6 +3,7 @@
 // run that kept a change.
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ExperimentView, TaskView } from '@mypi/shared';
+import { specKeptLine } from '../../../../packages/shared/src/research-types.js';
 import { api, type ApiError } from '../api.js';
 import { host } from '../host.js';
 import { href } from '../routes.js';
@@ -123,7 +124,9 @@ export function WhatNext({
     );
   }, [asks, task.id, task.state]);
   const failed = task.state === 'failed';
-  const longer = useSpecHere(task, (ending === 'none' || failed) && host().can('research/launch'));
+  // Its spec still in the repository: it can run longer, and What next says where it is kept.
+  const here = useSpecHere(task, ending !== null || failed);
+  const longer = here && (ending === 'none' || failed) && host().can('research/launch');
   // A run that failed (0.32), as when its agent could not run: the error with its fix, and Run
   // again once it is fixed.
   if (failed)
@@ -187,6 +190,8 @@ export function WhatNext({
           {stuck ? own : ending === 'none' && longer && <RunLonger task={task} />}
         </div>
       )}
+      {/* MyPi leaves .mypi/ untracked (0.32): say what to do with it. */}
+      {here && <p className="small spec-kept">{withCode(specKeptLine(task.name))}</p>}
     </section>
   );
 }

@@ -591,6 +591,12 @@ export function goalLine(goal: Pick<GoalView, 'kind' | 'value' | 'sd' | 'seconds
       : 'no noise';
   return `${goalValue(goal.value, goal.unit)}, ${noise}, ${per}`;
 }
+/**
+ * Where a run's spec stays, and what to do with it (0.32): MyPi leaves `.mypi/` in the repository,
+ * untracked. Said by `mypi try` when a run starts, and by What next when it has finished.
+ */
+export const specKeptLine = (name: string) =>
+  `MyPi keeps this run's spec in \`.mypi/research/${name}.md\`. Commit \`.mypi/\` to run it again later, or add \`.mypi/\` to .gitignore.`;
 type Goal = Pick<GoalView, 'name' | 'text' | 'files'>;
 /** The goal under another name: its spec and its helper files move to that name's folder. */
 function renameGoal(goal: Goal, name: string): Goal {

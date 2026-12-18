@@ -13,6 +13,7 @@ import {
   noteWords,
   readableNumber,
   runState,
+  specKeptLine,
   truncate,
   UserError,
   waitsForProvider,
@@ -363,7 +364,9 @@ export async function tryCommand(contexts: Contexts, args: string[]) {
   out(
     [
       `${started.resumed ? 'Resumed' : 'Started'} "${task.name}": ${report.goals[n - 1]!.title.toLowerCase()}, with ${agent.label}.`,
-      `It writes .mypi/research/${task.name}.md and tries up to ${task.maxExperiments ?? 10} changes in about 30 minutes.`,
+      `It tries up to ${task.maxExperiments ?? 10} changes in about 30 minutes.`,
+      // MyPi leaves .mypi/ untracked (0.32): what to do with it, as What next says it.
+      specKeptLine(task.name),
       ...(page
         ? [
             `Its page: ${page} (it opens once, within 15 minutes; after that, run \`${COMMAND} ui\`).`,
