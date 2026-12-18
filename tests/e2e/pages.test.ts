@@ -15,9 +15,13 @@ import { confirm, describeEvent, Inbox, TaskStore, WatchStore } from '@mypi/rese
 import type {
   GoalReportView,
   GoalView,
+  HomeRun,
+  ProjectHub,
   ResearchSnapshot,
   ReviewItem,
+  TaskView,
   TodayFeed,
+  TriedFinding,
   WatchView,
 } from '@mypi/shared';
 import { href, PAGES, pageHash, type PageEntry, type PageIds } from '../../apps/web/src/routes.js';
@@ -661,15 +665,25 @@ const says = (text: string) =>
 const both = (...all: string[]) => all.map((one) => `(${one})`).join(' && ');
 /**
  * The numbers in the page's text with more than 4 significant digits (0.32): "1.1968" or
- * "±0.00526308", the newcomer's. Code and branch names are names, not numbers. From 1,000 up a
- * whole number keeps its digits, its thousands marked, as readableNumber says it: "62,907".
+ * "±0.00526308", the newcomer's. Code, branch names and the toy repository's commits are names,
+ * not numbers: a commit's short name can be all digits. From 1,000 up a whole number keeps its
+ * digits, its thousands marked, as readableNumber says it: "62,907".
  */
-const LONG_NUMBERS = `(() => {
+const longNumbers = () => `(() => {
+  const commits = new Set(${JSON.stringify(
+    git(repo, 'rev-list', '--all')
+      .split('\n')
+      .filter(Boolean)
+      .map((sha) => sha.slice(0, 7)),
+  )});
   const long = [];
   const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node.parentElement?.closest('code, pre')) continue;
-    const words = node.data.split(/\\s+/).filter((word) => !word.includes('/')).join(' ');
+    const words = node.data
+      .split(/\\s+/)
+      .filter((word) => !word.includes('/') && !commits.has(word.replace(/^\\W+|\\W+$/g, '')))
+      .join(' ');
     for (const number of words.match(/(?<![\\w.,])\\d[\\d,]*(?:\\.\\d+)?(?!\\w)/g) ?? []) {
       const [whole, part] = number.replace(/,$/, '').split('.');
       const digits = (whole.replace(/,/g, '') + (part ?? '')).replace(/^0+/, '');
@@ -680,6 +694,14 @@ const LONG_NUMBERS = `(() => {
   }
   return long;
 })()`;
+/**
+ * The pages that read runs' numbers (0.32): a run's page, Today, Work, a project's Overview and
+ * Work, What was tried, and a run the team shared.
+ */
+const readsRuns = (entry: PageEntry) =>
+  ['run', 'home', 'work', 'team-run'].includes(entry.page) ||
+  (entry.page === 'project-page' &&
+    /^#\/p\/[^/?]+(?:\/work)?(?:$|\/knowledge\?show=tried)/.test(entry.hash));
 /** The Work list has this many rows, and the kind filter is set to this. */
 const workRows = (n: number) =>
   `document.querySelectorAll('main ul.work-rows a.work-row').length === ${n}`;
@@ -776,7 +798,7 @@ function shows(name: string): string | undefined {
       tried('', ['Set iterations to 900', ANN_TRIED, 'Too many iterations']),
       `document.querySelectorAll('main .tried-list .finding.dead-end').length === 2`,
       has('main .tried-list .finding.kept'),
-      says('score: expected 480, measured 500, against 1000'),
+      says('score: expected 480, measured 500, against 1,000'),
       // A dead end reads against the version it was built on, as its result word does.
       says('score: measured 900, against 500'),
       says('by Ann'),
@@ -987,6 +1009,13 @@ function shows(name: string): string | undefined {
       h1('Today'),
       `[...document.querySelectorAll('main ul.running a.running-row')].some((a) => a.querySelector('.badge')?.innerText === 'running' && /^Waiting for the provider until .+; it goes on by itself\\.$/.test(a.querySelector('.running-main .wait')?.innerText ?? ''))`,
     ),
+    // A run measured in seconds, every digit its metric gave (0.32): on Today, in Work, on its
+    // project's Overview, in What was tried and as the team shared it.
+    'home-numbers': both(h1('Today'), has('main a.run-card'), says('bench seconds')),
+    'work-numbers': both(h1('Work'), workRows(7), says(' s · last ')),
+    'project-numbers': both(h1('toy'), tab('Overview'), says('bench seconds')),
+    'project-tried-numbers': both(h1('toy'), tab('Knowledge'), says('bench seconds: ')),
+    'team-run-numbers': both(h1('faster start'), says('bench seconds: ')),
     // Attempts: what was measured, then what is still to try, then the results item by item.
     'run-attempts': run(both(tab('Attempts'), has("main .attempts tr[id^='attempt-']"))),
     // A long idea and a long reason with a path wrap in their cell (0.32): nothing runs past the
@@ -1163,9 +1192,9 @@ async function visit(entry: PageEntry, size: (typeof SIZES)[number]) {
       );
     }
   }
-  // A run's page says no number with more than 4 significant digits (0.32).
-  if (entry.page === 'run') {
-    const long = await chrome.evaluate<string[]>(LONG_NUMBERS);
+  // A page that reads runs says no number with more than 4 significant digits (0.32).
+  if (readsRuns(entry)) {
+    const long = await chrome.evaluate<string[]>(longNumbers());
     if (long.length) problems.push(`${where}: more than 4 significant digits: ${long.join(', ')}`);
   }
   // Uncaught errors and failed requests, and what the page itself logged as an error.
@@ -2958,7 +2987,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
         ['1', '0.291', '0.291', ''],
         ['2', '0.291', '', '0.302'],
       ]);
-      expect(await chrome.evaluate<string[]>(LONG_NUMBERS)).toEqual([]);
+      expect(await chrome.evaluate<string[]>(longNumbers())).toEqual([]);
       if (SHOTS)
         await writeFile(join(SHOTS, 'run-numbers-table-light-1280.png'), await chrome.screenshot());
 
@@ -3085,6 +3114,184 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       await chrome.answer({});
     }
   }, 120_000);
+
+  it("Today, Work, a project's Overview, What was tried and a shared run read a start beside its best (0.32)", async () => {
+    // The finished run in seconds, with every digit its metric gave. At 3 significant digits its
+    // start and its best both read 1.2, so side by side each takes a fourth.
+    const [start, best, worse] = [1.19682, 1.19511, 1.19803];
+    const metric = 'bench seconds';
+    const run: HomeRun = {
+      id: ids.run,
+      name: 'speed',
+      kind: 'optimize',
+      state: 'done',
+      metricName: metric,
+      direction: 'minimize',
+      baseline: start,
+      best,
+      experiments: 2,
+      kept: 1,
+      maxExperiments: 2,
+      openQuestions: 0,
+      verdict: null,
+      focus: null,
+      spark: [start, best, best],
+    };
+    // Today: the run at work under Running now, and finished under Since yesterday.
+    const feed = (await post('today', {})).body as unknown as TodayFeed;
+    const today: TodayFeed = {
+      ...feed,
+      running: [
+        {
+          id: `run:${ids.run}`,
+          kind: 'run',
+          title: 'speed',
+          project: { name: 'toy', scope: ids.project },
+          state: 'running',
+          at: Date.now() - 10 * 60_000,
+          href: `#/research/${ids.run}`,
+          run: { ...run, state: 'running', experiments: 1 },
+        },
+        ...feed.running.filter((r) => r.kind === 'session'),
+      ],
+      since: { ...feed.since, runs: [run] },
+    };
+    const { tasks } = (await post('research/list')).body as unknown as { tasks: TaskView[] };
+    const close = { metricName: metric, baseline: start, best };
+    const list = { tasks: tasks.map((t) => (t.id === ids.run ? { ...t, ...close } : t)) };
+    // Its watches measure seconds too: good beside last.
+    const { watches } = (await post('research/watches', {})).body as unknown as {
+      watches: WatchView[];
+    };
+    const watched = {
+      watches: watches.map((w) =>
+        w.kind === 'build'
+          ? w
+          : {
+              ...w,
+              metric: 'bench_seconds',
+              goodValue: start,
+              lastValue: w.id === WATCH_WORSE ? best : worse,
+            },
+      ),
+    };
+    const hub = (await post('memory/project', { scope: ids.project }))
+      .body as unknown as ProjectHub;
+    const project: ProjectHub = {
+      ...hub,
+      research: hub.research.map((r) => (r.id === ids.run ? { ...r, ...close } : r)),
+    };
+    // What was tried: the kept change, the run's dead end, and Ann's, each against its own base.
+    const { findings } = (await post('research/tried', { project: ids.project }))
+      .body as unknown as {
+      findings: TriedFinding[];
+    };
+    const tried = {
+      findings: findings.map((f) => ({
+        ...f,
+        rows: f.rows.map((r) => ({
+          ...r,
+          metric,
+          base: start,
+          ...(r.result === 'kept'
+            ? { expected: 1.19344, measured: best, gain: start - best }
+            : r.origin
+              ? { expected: 1.19, measured: worse, gain: start - worse }
+              : { expected: null, measured: worse, gain: best - worse }),
+        })),
+      })),
+    };
+    // A teammate's shared run, measured the same way.
+    const shared = {
+      run: {
+        uid: 'u2:t5',
+        by: 'Ann',
+        mine: false,
+        name: 'faster start',
+        goal: 'Start the loop faster.',
+        state: 'done',
+        metric,
+        baseline: start,
+        best,
+        verdict: 'confirmed',
+        branch: 'mypi/faster-start',
+        finished: Date.now() - 3_600_000,
+      },
+      comments: [],
+    };
+    const at = (name: string, page: PageEntry['page'], hash: string): PageEntry => ({
+      name,
+      page,
+      hash,
+    });
+    const scope = `#/p/${encodeURIComponent(ids.project)}`;
+    const states = [
+      at('home-numbers', 'home', '#/'),
+      at('work-numbers', 'work', '#/work'),
+      at('project-numbers', 'project-page', scope),
+      at('project-tried-numbers', 'project-page', `${scope}/knowledge?show=tried`),
+      at('team-run-numbers', 'team-run', `#/team/run/${encodeURIComponent('u2:t5')}`),
+    ];
+    try {
+      await chrome.answer({
+        today,
+        'research/list': list,
+        'research/watches': watched,
+        'memory/project': project,
+        'research/tried': tried,
+        'team/run': shared,
+      });
+      // Each at both widths, light and dark: no number there has more than 4 significant digits.
+      const problems: string[] = [];
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        for (const entry of states) problems.push(...(await visit(entry, size)));
+      }
+      expect(problems).toEqual([]);
+
+      await chrome.resize(SIZES[0]!);
+      await chrome.setScheme('light');
+      // Today: the finished run's start beside its best; the run at work says its best alone.
+      await open('#/');
+      await shown('home-numbers');
+      expect(await texts('main a.run-card .metric-line')).toEqual([
+        'bench seconds 1.197 → 1.195 -0.1%',
+      ]);
+      expect(await chrome.evaluate<boolean>(says('toy · 1 of 2 tries · best 1.2 (-0.1%)'))).toBe(
+        true,
+      );
+      // Work: the run's best alone, and each watch's good beside its last.
+      const lines = () => texts('main ul.work-rows a.work-row .work-main > .small');
+      await open('#/work');
+      await shown('work-numbers');
+      expect(await lines()).toEqual(
+        expect.arrayContaining([
+          '2 of 2 tries · best 1.2 (-0.1%)',
+          'release · good 1.197 s · last 1.195 s · every day',
+          'develop · good 1.197 s · last 1.198 s · every day at 02:00',
+        ]),
+      );
+      // The project's Overview: its run from the start to the best.
+      await open(scope);
+      await shown('project-numbers');
+      expect(await lines()).toContain('bench seconds 1.197 → 1.195 (-0.1%)');
+      // What was tried: what each attempt expected, measured and was measured against.
+      await open(`${scope}/knowledge?show=tried`);
+      await shown('project-tried-numbers');
+      expect(await texts('main .tried-list .tried-what > .small:not(.muted)')).toEqual([
+        'bench seconds: measured 1.198, against 1.195',
+        'bench seconds: expected 1.19, measured 1.198, against 1.197',
+        'bench seconds: expected 1.19, measured 1.195, against 1.197',
+      ]);
+      // A teammate's shared run.
+      await open(`#/team/run/${encodeURIComponent('u2:t5')}`);
+      await shown('team-run-numbers');
+      expect(await texts('main .team-run p.card strong')).toEqual(['bench seconds: 1.197 → 1.195']);
+    } finally {
+      await open('#/');
+      await chrome.answer({});
+    }
+  }, 180_000);
 
   it('Watch this: on a finished run and on a spec of the form, which opens the new watch; Stop watching asks first', async () => {
     await chrome.resize(SIZES[0]!);
