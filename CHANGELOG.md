@@ -66,6 +66,7 @@
   the scope, so agents and the lead never offer that, and a question that does is refused.
 - **When the agents say the number cannot move,** a run's What next offers "Try another goal" and
   "Write your own goal", not "Run longer". They say so by withdrawing most of the attempts.
+- The Attempts table wraps a long idea or reason, so nothing is cut off at its right edge.
 
 ## 0.31.0
 

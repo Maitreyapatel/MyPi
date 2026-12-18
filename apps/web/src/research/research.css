@@ -222,9 +222,16 @@ button[aria-pressed='true']:hover {
 .attempts .filters {
   margin-bottom: 0;
 }
-/* A hypothesis keeps room to read in: with less, the table scrolls sideways. */
+/*
+ * A hypothesis keeps room to read in: with less, the table scrolls sideways. It wraps, a long path
+ * too, and so does its idea's badge (0.32): one long idea pushed the agents' reasons past the edge.
+ */
 :is(.attempts, .overview) td.hypothesis {
   min-width: 9rem;
+  overflow-wrap: anywhere;
+}
+:is(.attempts, .overview) td.hypothesis .badge {
+  white-space: normal;
 }
 /* The attempt the address names. */
 .attempts tr.at td {

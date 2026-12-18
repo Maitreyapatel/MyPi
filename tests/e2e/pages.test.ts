@@ -285,6 +285,11 @@ const NOTHING_KEPT = `# speed
 
 - #1 discarded: Set iterations to 900 (900)
 `;
+/** An idea and a reason as long as cookie's second run had (0.32), the reason with a long path. */
+const LONG_IDEA =
+  'Look for needless waits, sleeps, retries and timers in src/** that the slowest tests sit through';
+const LONG_REASON =
+  'withdrawn: Nothing in the editable scope can move the metric: src/index.ts has no setTimeout, sleep or retry, and the slowest file, src/stringify-cookie-bmp-encoding-cases.spec.ts, registers 63,488 cases through it.each(bmpEncodingCases), which is read-only.';
 /** What the agents said when they withdrew their attempts in escape-html's first run (0.32). */
 const WITHDRAWN_REASON = 'The metric cannot respond to faster code';
 /** Codex's own error when its config names a model the account cannot use (0.32). */
@@ -874,6 +879,16 @@ function shows(name: string): string | undefined {
     ),
     // Attempts: what was measured, then what is still to try, then the results item by item.
     'run-attempts': run(both(tab('Attempts'), has("main .attempts tr[id^='attempt-']"))),
+    // A long idea and a long reason with a path wrap in their cell (0.32): nothing runs past the
+    // cell, and on a wide window the table does not scroll sideways. On a phone it may.
+    'run-attempts-long': run(
+      both(
+        tab('Attempts'),
+        says(LONG_REASON.slice(-40)),
+        `[...document.querySelectorAll('main .attempts td.hypothesis')].every((td) => td.scrollWidth <= td.clientWidth + 1 && [...td.querySelectorAll('.badge')].every((b) => b.getBoundingClientRect().right <= td.getBoundingClientRect().right + 0.5))`,
+        `innerWidth < 1000 || ((w) => w.scrollWidth <= w.clientWidth)(document.querySelector('main .attempts .table-wrap'))`,
+      ),
+    ),
     'run-attempt': run(has(`main .attempts tr#attempt-${ids.experiment}.discarded.at`)),
     'run-next': run(
       both(
@@ -2433,6 +2448,34 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
         })),
       ],
     };
+    // A long idea and a long withdrawn reason in the Attempts table (0.32).
+    const long: ResearchSnapshot = {
+      ...withdrawn,
+      ideas: [
+        {
+          id: 99,
+          task: real.task.id,
+          parent: null,
+          kind: 'optimize',
+          title: LONG_IDEA,
+          brief: '',
+          status: 'abandoned',
+          priority: 2,
+          maxAgents: 1,
+          createdBy: 'lead',
+          experiments: 1,
+          kept: 0,
+          bestDelta: null,
+          failures: 1,
+          summary: null,
+          created: 0,
+          updated: 0,
+        },
+      ],
+      experiments: withdrawn.experiments.map((e) =>
+        e.n === 4 ? { ...e, idea: 99, hypothesis: null, note: LONG_REASON } : e,
+      ),
+    };
     // A run that failed at once: Codex could not run, and both attempts broke (0.32).
     const failed: ResearchSnapshot = {
       ...none,
@@ -2502,6 +2545,10 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
         },
       },
       { entry: at('run-agent-failed', runAt()), answers: { 'research/snapshot': failed } },
+      {
+        entry: at('run-attempts-long', runAt('/attempts')),
+        answers: { 'research/snapshot': long },
+      },
     ];
     const problems: string[] = [];
     try {
