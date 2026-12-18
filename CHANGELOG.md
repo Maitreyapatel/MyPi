@@ -77,6 +77,8 @@
   the number moved, as in "10,237 lower (better, 16.3%)", not "improved by +10237.1".
 - **A run's page and a watch's page read numbers the same way,** in the chart's tips and table too.
   A start and its best take more digits only when they would otherwise read the same.
+- **Today, Work, a project's page, What was tried and `mypi research status` read numbers that way
+  too.** So do `mypi research watches` and `mypi try` once a change is kept.
 - **A kept change keeps clean lint clean.** When `mypi try` measures the linter at no problems,
   every goal's check runs it after the tests, so a change that adds a lint problem is not kept.
 - **Every goal `mypi try` measured is offered or left out with why,** "Make the tests pass" too.
