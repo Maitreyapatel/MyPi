@@ -1,5 +1,5 @@
-// The Work list, drawn from rows (0.29): its filters in one row, then a row for each run or
-// session. Everything comes as props (no host, no store, no routes), so MyPi Cloud can draw the
+// The Work list, drawn from rows (0.29): its filters in one row, then a row for each run, session
+// or watch. Everything comes as props (no host, no store, no routes), so MyPi Cloud can draw the
 // same list around its own rows.
 import type { ReactNode } from 'react';
 import type { SessionAgent, WorkFilter, WorkKind } from '@mypi/shared';
@@ -19,6 +19,7 @@ export function WorkFilters({
   agents,
   projects,
   team = false,
+  watches = false,
 }: {
   choice: WorkChoice;
   onChange: (next: WorkChoice) => void;
@@ -28,6 +29,8 @@ export function WorkFilters({
   projects?: { scope: string; name: string }[];
   /** Offer "Mine / Team": for a person in a team. */
   team?: boolean;
+  /** The list has watches (0.31): offer them as a kind. A list without (MyPi Cloud's) leaves it out. */
+  watches?: boolean;
 }) {
   // A filter set to nothing leaves the choice (and so the address) without it.
   const set = (patch: Partial<Record<keyof WorkChoice, string>>) => {
@@ -44,7 +47,9 @@ export function WorkFilters({
         onChange={(e) => set({ kind: e.target.value as WorkKind })}
       >
         <option value="">All kinds</option>
-        {WORK_KINDS.map(([kind, label]) => (
+        {WORK_KINDS.filter(
+          ([kind]) => kind !== 'watches' || watches || choice.kind === 'watches',
+        ).map(([kind, label]) => (
           <option key={kind} value={kind}>
             {label}
           </option>

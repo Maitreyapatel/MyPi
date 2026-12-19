@@ -21,6 +21,7 @@ import {
   runState,
   truncate,
   UserError,
+  watchState,
   type DaemonEvent,
   type ExperimentView,
   type QuestionView,
@@ -140,13 +141,6 @@ export const RESEARCH_SWITCHES = [
   'fine',
   'investigate',
 ];
-/** A watch's state in words: watching, got worse, could not measure, paused. */
-const WATCH_STATE: Record<WatchView['state'], string> = {
-  watching: 'watching',
-  tripped: 'got worse',
-  failing: 'could not measure',
-  paused: 'paused',
-};
 /** A watched value with its unit, or Pass and Fail for a Build's acceptance. */
 const watchValue = (w: WatchView, value: number | null) =>
   value === null
@@ -172,7 +166,7 @@ export function watchLine(w: WatchView) {
       ? ` · last ${watchValue(w, w.lastValue)} (${shortSha(w.lastCommit)})`
       : '';
   const next = w.state === 'paused' ? '' : ` · next ${w.measuring ? 'now' : when(w.nextAt)}`;
-  return `${w.name.padEnd(16)} ${(w.projectName ?? '').padEnd(12)} ${w.branch.padEnd(12)} ${scheduleText(w).padEnd(15)} ${WATCH_STATE[w.state].padEnd(17)} ${good}${last}${next}`;
+  return `${w.name.padEnd(16)} ${(w.projectName ?? '').padEnd(12)} ${w.branch.padEnd(12)} ${scheduleText(w).padEnd(15)} ${watchState(w).label.padEnd(17)} ${good}${last}${next}`;
 }
 export async function researchCommand(contexts: Contexts, args: string[]) {
   const [sub = 'status', ...rest] = args;

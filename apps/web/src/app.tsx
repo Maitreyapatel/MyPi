@@ -17,6 +17,7 @@ import { TeamRun } from './team/TeamRun.js';
 import { NewSession } from './sessions/NewSession.js';
 import { SessionPage } from './sessions/Session.js';
 import { WorkPage } from './work/Work.js';
+import { WatchPage } from './watch/Watch.js';
 import { Rail } from './chat/Rail.js';
 import { Shell, type ShellFrame } from './shell/Shell.js';
 import { pageFrame, setFrame, useLocalModel } from './shell/local.js';
@@ -34,6 +35,7 @@ import './work/work.css';
 import './project/project.css';
 import './memories/memories.css';
 import './research/research.css';
+import './watch/watch.css';
 import './team/team.css';
 import './chat/chat.css';
 import './sessions/sessions.css';
@@ -78,6 +80,8 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
       return <NewResearch key="setup" chat={route.chat} kind={null} />;
     case 'run':
       return <Workspace key={route.run} id={route.run} tab={route.tab} item={route.item} />;
+    case 'watch':
+      return <WatchPage key={route.watch} id={route.watch} />;
     case 'team':
       return <TeamPage />;
     case 'team-run':

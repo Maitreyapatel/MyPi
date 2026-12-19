@@ -1,12 +1,14 @@
 // Watches in the background service (0.31, ADR 0010): only the leading service starts them, one at
 // a time, never while a run works in the same repository; a stale worker is replaced; each trip
 // is alerted once; and adding one keeps to the floor, the cap and the kinds that can be watched.
+// A watch's page reads one watch with its measurements and recent commits.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Memory } from '@mypi/memory';
-import { TaskStore, WatchStore, type WatchRecord } from '@mypi/research';
+import { Measurements, TaskStore, WatchStore, type WatchRecord } from '@mypi/research';
+import type { WatchesView } from '@mypi/shared';
 import type { DaemonContext } from '../../apps/mypi/src/daemon/main.js';
 import { researchPlugin } from '../../apps/mypi/src/daemon/research.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
@@ -271,5 +273,92 @@ describe('adding a watch', () => {
     expect(started).toEqual(['main']);
     await call('/research/watch/remove', { id: watch.id.slice(0, 8) });
     expect(new WatchStore(memory.db).list()).toEqual([]);
+  });
+});
+
+describe("a watch's page", () => {
+  it('reads one watch, its measurements and the commits since its good one; without id nothing changes', async () => {
+    service(false);
+    const { watch } = (await call('/research/watch', { repo, name: 'speed', state: 'paused' })) as {
+      watch: WatchRecord;
+    };
+    const good = git(repo, 'rev-parse', 'HEAD');
+    for (const n of [1, 2, 3]) {
+      await writeFile(join(repo, 'value.txt'), `${100 + n}\n`);
+      git(repo, 'commit', '-qam', `Change ${n}`);
+    }
+    const head = git(repo, 'rev-parse', 'HEAD');
+    const watches = new WatchStore(memory.db);
+    watches.update(watch.id, { goodCommit: good, goodValue: 100, lastCommit: head });
+    const measurements = new Measurements(memory.db);
+    const run = (value: number | null) => ({
+      value,
+      ms: 5,
+      error: value === null ? 'metric command exited 1' : null,
+      output: '',
+    });
+    measurements.record(watch.id, 'watch', { commit: good }, run(100));
+    measurements.record(watch.id, 'watch', { commit: good }, run(101));
+    measurements.record(watch.id, 'watch', { commit: head }, run(null));
+    // Another watch's runs, and runs of another kind, are not this watch's.
+    measurements.record('another', 'watch', { commit: good }, run(7));
+    measurements.record(watch.id, 'calibration', { commit: good }, run(9));
+
+    // Without an id the answer is what it was: every watch, and the most a computer keeps.
+    const plain = (await call('/research/watches', {})) as WatchesView;
+    expect(Object.keys(plain).sort()).toEqual(['max', 'watches']);
+    expect(plain.watches.map((w) => w.id)).toEqual([watch.id]);
+
+    const one = (await call('/research/watches', { id: watch.id })) as WatchesView;
+    expect(one.watches.map((w) => w.id)).toEqual([watch.id]);
+    expect(one.max).toBe(10);
+    // Its measurements, newest last; one that failed says why.
+    expect(one.history).toEqual([
+      { at: expect.any(Number), commit: good, value: 100, error: null },
+      { at: expect.any(Number), commit: good, value: 101, error: null },
+      { at: expect.any(Number), commit: head, value: null, error: 'metric command exited 1' },
+    ]);
+    // The commits after the good one up to the branch head, newest first, then the good one.
+    expect(one.commits!.map((c) => c.subject)).toEqual([
+      'Change 3',
+      'Change 2',
+      'Change 1',
+      'initial',
+    ]);
+    expect(one.commits![0]!.sha).toBe(head);
+    expect(one.commits!.at(-1)!.sha).toBe(good);
+    // Filters still apply: the watch of another repository is not there.
+    expect(
+      ((await call('/research/watches', { id: watch.id, repo: dir.path })) as WatchesView).watches,
+    ).toEqual([]);
+
+    // At most 300 measurements, the newest; at most 20 commits after the good one.
+    for (let i = 0; i < 310; i++) measurements.record(watch.id, 'watch', { commit: head }, run(i));
+    for (let n = 4; n < 30; n++) {
+      await writeFile(join(repo, 'value.txt'), `${100 + n}\n`);
+      git(repo, 'commit', '-qam', `Change ${n}`);
+    }
+    const many = (await call('/research/watches', { id: watch.id })) as WatchesView;
+    expect(many.history).toHaveLength(300);
+    expect(many.history!.at(-1)!.value).toBe(309);
+    expect(many.commits).toHaveLength(21);
+    expect(many.commits![0]!.subject).toBe('Change 29');
+
+    // No good commit yet, or a repository git cannot read: no commits, and no error.
+    watches.update(watch.id, { goodCommit: null });
+    expect(((await call('/research/watches', { id: watch.id })) as WatchesView).commits).toEqual(
+      [],
+    );
+    watches.update(watch.id, { goodCommit: 'f'.repeat(40) });
+    expect(((await call('/research/watches', { id: watch.id })) as WatchesView).commits).toEqual(
+      [],
+    );
+    // A watch that is not there: nothing, never an error.
+    expect(await call('/research/watches', { id: 'gone' })).toEqual({
+      watches: [],
+      max: 10,
+      history: [],
+      commits: [],
+    });
   });
 });

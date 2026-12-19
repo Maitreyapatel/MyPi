@@ -97,6 +97,29 @@ export function sessionState(session: SessionLike): Word {
   return known(label, session.state === 'failed' ? 'bad' : TONE[label]);
 }
 
+/**
+ * What a watch is doing (0.31), as a person reads it. These are not run states: the Work list's
+ * state filter never offers them.
+ */
+export type WatchWord = 'watching' | 'got worse' | 'could not measure' | 'paused';
+export const WATCH_WORDS: readonly WatchWord[] = [
+  'watching',
+  'got worse',
+  'could not measure',
+  'paused',
+];
+const WATCH: Record<string, Word> = {
+  watching: { label: 'watching', tone: 'muted' },
+  tripped: { label: 'got worse', tone: 'bad' },
+  failing: { label: 'could not measure', tone: 'warn' },
+  paused: { label: 'paused', tone: 'muted' },
+};
+/** A watch's state (a `WatchView`'s): watching and paused are quiet, the other two are not. */
+export function watchState(watch: { state: string }): Word {
+  const word = WATCH[watch.state];
+  return word ? { ...word } : unknown(watch.state);
+}
+
 /** One attempt, as far as its result needs (an `ExperimentView`). */
 export interface AttemptLike {
   status: string;

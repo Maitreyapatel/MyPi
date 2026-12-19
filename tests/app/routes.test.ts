@@ -28,6 +28,8 @@ test('every page has one address that leads back to it', () => {
     { page: 'work', kind: 'sessions', agent: 'claude-code', state: 'running' },
     { page: 'work', kind: 'explore', project: 'git:26e8e86382e0920d' },
     { page: 'work', who: 'team' },
+    { page: 'work', kind: 'watches' },
+    { page: 'project-page', scope: 'path:1f44', tab: 'work', kind: 'watches' },
     { page: 'note', id: 40 },
     { page: 'search', query: 'release / deploy' },
     { page: 'history' },
@@ -44,6 +46,8 @@ test('every page has one address that leads back to it', () => {
     { page: 'run', run: 't1', tab: 'overview', item: 'playbook' },
     { page: 'run', run: 't1', tab: 'agents', item: 't1-2' },
     { page: 'run', run: 't1', tab: 'report' },
+    { page: 'watch', watch: '5f0c2a9e-1b7d-4c3e-9a51-0d2b6e8f4a17' },
+    { page: 'watch', watch: 'a b/c' },
     { page: 'team' },
     { page: 'team-run', uid: 'u1:t1' },
     { page: 'settings' },
@@ -54,6 +58,10 @@ test('every page has one address that leads back to it', () => {
   expect(href({ page: 'project', scope: 'profile' })).toBe('#/memories/you');
   expect(href({ page: 'note', id: 40 })).toBe('#/memories/note/40');
   expect(href({ page: 'kit' })).toBe('#/kit');
+  // A watch's page (0.31): the address Today's items and alerts have used since item 1.
+  expect(href({ page: 'watch', watch: 'w-1' })).toBe('#/watch/w-1');
+  expect(href({ page: 'watch', watch: 'a b/c' })).toBe('#/watch/a%20b%2Fc');
+  expect(href({ page: 'work', kind: 'watches' })).toBe('#/work?kind=watches');
   // The team's handbook and "Who knows about…" are part of Knowledge (0.29).
   expect(href({ page: 'handbook' })).toBe('#/memories/handbook');
   expect(href({ page: 'project-page', scope: 'git:abc' })).toBe('#/p/git%3Aabc');
@@ -241,6 +249,10 @@ test('deep addresses parse; unknown ones go home', () => {
   for (const hash of ['', '#', '#/', '#/nowhere', '#/projects', '#note-45', '#/%E0%A4%A'])
     expect(parse(hash)).toEqual({ page: 'home' });
   expect(parse('#/kit')).toEqual({ page: 'kit' });
+  // A watch's page needs its id; an address of a watch with no id goes home.
+  expect(parse('#/watch/w-1')).toEqual({ page: 'watch', watch: 'w-1' });
+  expect(parse('#/watch/w-1/more')).toEqual({ page: 'watch', watch: 'w-1' });
+  expect(parse('#/watch')).toEqual({ page: 'home' });
   // Today's start box opens the new-run form with a kind; a kind it does not know is left out.
   expect(href({ page: 'new', kind: 'optimize' })).toBe('#/research/new?kind=optimize');
   expect(parse('#/research/new?kind=build&x=1')).toEqual({ page: 'new', kind: 'build' });
@@ -278,6 +290,9 @@ test("each page belongs to one of the shell's places, or to the foot of its rail
     work: 'runs',
   });
   expect(currentOf({ page: 'session', id: 's1' })).toEqual({ place: 'work', work: 'sessions' });
+  // The watches (0.31) are in Work, with no line of their own under it.
+  expect(currentOf({ page: 'work', kind: 'watches' })).toEqual({ place: 'work' });
+  expect(currentOf({ page: 'watch', watch: 'w-1' })).toEqual({ place: 'work' });
   // A result the team shared is one of the team's runs in Work (0.29).
   expect(currentOf({ page: 'team-run', uid: 'u' })).toEqual({ place: 'work', work: 'runs' });
   // Team, Settings and Help are at the foot, and their links say so themselves. The kit belongs
@@ -303,6 +318,7 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
     chat: 'c_1',
     session: 's 1',
     teamRun: 'u1:t1',
+    watch: 'w 1',
   };
   for (const entry of PAGES) {
     // Every `:name` is one of the ids, so nothing is left to fill in.
@@ -348,6 +364,7 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
     help: true,
     'new-session': true,
     session: true,
+    watch: true,
     kit: true,
   };
   expect([...new Set(PAGES.map((e) => e.page))].sort()).toEqual(Object.keys(kinds).sort());

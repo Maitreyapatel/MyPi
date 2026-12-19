@@ -5,6 +5,7 @@ import { href } from '../routes.js';
 import { host as host_ } from '../host.js';
 import { refreshTasks } from '../store.js';
 import { toast } from '../ui/Toast.js';
+import { WatchThis } from '../watch/Watch.js';
 import {
   beginCheck,
   checkOf,
@@ -25,6 +26,8 @@ interface SpecFile {
   text: string;
   error: string | null;
   agents: number;
+  /** Its kind (0.31), for "Watch this"; a computer before says nothing. */
+  kind?: Kind;
 }
 interface Parsed {
   ok: boolean;
@@ -402,6 +405,8 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
   const checks = starts && host_().can('research/check');
   const check = checkOf(stored, repo, name, text);
   const reads = parsed?.ok === true;
+  const pickedSpec = specs.find((s) => s.name === picked && !s.error);
+  const watchable = pickedSpec?.kind === 'optimize' || pickedSpec?.kind === 'build';
   return (
     <section className="new-research">
       <h1>New run</h1>
@@ -507,6 +512,10 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
                   </button>
                 ))}
               </div>
+            )}
+            {/* An Improve or Build spec can be watched as it is (0.31). */}
+            {path === 'pick' && watchable && (
+              <WatchThis key={`${repo}:${picked}`} repo={repo} name={picked} opens />
             )}
             {path !== 'chat' && (
               <>

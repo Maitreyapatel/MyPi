@@ -278,6 +278,15 @@ mypi research watch speed --every 6h     # or --at 02:00 for once a day at that 
 mypi research watches                    # every watch: state, good and last values, next time
 ```
 
+In the app, **Watch this** is on an Improve or Build spec in **New run**, and on a finished run
+whose spec is still in the repository. Choose how often (every day at 02:00 unless you change it),
+then **Watch**.
+
+Each watch has its own page, and Work lists the watches with the runs (the kind **Watches**). The
+page shows the good and last values, a chart of each measurement with the band it stays quiet
+in, and the commits since the good one. A Build's watch lists the commits it measured, and whether
+each passed. From there you can measure now, pause, change how often, or stop watching.
+
 The first measurement runs at once. It measures a few times to learn the noise, and that commit
 becomes the good one. Later, if the branch has new commits, it measures the newest in a clean
 copy. A commit that is not clearly worse than the noise stays quiet. One that looks worse is

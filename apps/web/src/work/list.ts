@@ -1,11 +1,13 @@
 // The Work list's rows (0.29): runs and sessions as one list, newest activity first, and its
-// filters. Pure, with no host and no store, so MyPi Cloud can build the same list from its own
-// data. Types only from @mypi/shared, and the words by relative path, as in shell/model.ts.
+// filters. From 0.31 the watches of this computer too. Pure, with no host and no store, so MyPi
+// Cloud can build the same list from its own data. Types only from @mypi/shared, and the words by
+// relative path, as in shell/model.ts.
 import type {
   ResearchKind,
   SessionAgent,
   SessionView,
   TaskView,
+  WatchView,
   WorkFilter,
   WorkKind,
 } from '@mypi/shared';
@@ -13,11 +15,13 @@ import {
   runState,
   sessionState,
   STATE_WORDS,
+  watchState,
   type Word,
 } from '../../../../packages/shared/src/words.js';
 import { AGENT_NAME, agentOf } from '../sessions/agents.js';
 import { RUN_KIND, runProgress, sessionProgress } from '../today/feed.js';
 import { fmt, pct } from '../util.js';
+import { watchProgress } from '../watch/model.js';
 
 /** A row's project: its name, and its id and folder on the computer that has it, when known. */
 export interface WorkProject {
@@ -25,11 +29,13 @@ export interface WorkProject {
   scope?: string;
   root?: string | null;
 }
-/** One run or session in the list. `run` is a run whose kind is not known (a teammate's). */
+/**
+ * One run, session or watch in the list. `run` is a run whose kind is not known (a teammate's).
+ */
 export interface WorkRow {
-  /** `run:<task>`, `session:<id>`, or `team:<uid>` for a teammate's run. */
+  /** `run:<task>`, `session:<id>`, `watch:<id>` (0.31), or `team:<uid>` for a teammate's run. */
   id: string;
-  kind: ResearchKind | 'run' | 'session';
+  kind: ResearchKind | 'run' | 'session' | 'watch';
   title: string;
   /** The page that has it. A teammate's run at work has none: its row has what you can do. */
   href?: string;
@@ -40,7 +46,7 @@ export interface WorkRow {
   by?: string;
   /** Its state, in the words of words.ts. */
   word: Word & { reason?: string | null };
-  /** One line: how far a run got, or what a session last did. */
+  /** One line: how far a run got, what a session last did, or a watch's values. */
   progress: string;
   /** When it was last active. A run at work, or one that waits for the person, is active now. */
   at: number;
@@ -50,13 +56,18 @@ export const ROW_KIND: Record<WorkRow['kind'], string> = {
   ...RUN_KIND,
   run: 'Run',
   session: 'Session',
+  watch: 'Watch',
 };
-/** The kind filter's choices, in the order the page lists them. */
+/**
+ * The kind filter's choices, in the order the page lists them. "All runs" and the run kinds leave
+ * the watches out; the list with no kind chosen has them.
+ */
 export const WORK_KINDS: readonly [WorkKind, string][] = [
   ['runs', 'All runs'],
   ['optimize', RUN_KIND.optimize],
   ['build', RUN_KIND.build],
   ['explore', RUN_KIND.explore],
+  ['watches', 'Watches'],
   ['sessions', 'Sessions'],
 ];
 export { AGENT_NAME, STATE_WORDS };
@@ -122,6 +133,25 @@ export function sessionRow(s: SessionView): WorkRow {
     word: sessionState(s),
     progress: [last, VIA[s.via]].filter(Boolean).join(' · '),
     at: s.activity,
+  };
+}
+/**
+ * A watch of this computer (0.31): the spec it measures, its state, its values and schedule. It
+ * is as recent as its last measurement.
+ */
+export function watchRow(w: WatchView): WorkRow {
+  const name = w.projectName ?? w.repo.split('/').filter(Boolean).pop();
+  return {
+    id: `watch:${w.id}`,
+    kind: 'watch',
+    title: w.name,
+    href: `#/watch/${enc(w.id)}`,
+    ...(name && {
+      project: { name, ...(w.project && { scope: w.project }), root: w.repo },
+    }),
+    word: watchState(w),
+    progress: watchProgress(w),
+    at: w.lastAt ?? w.created,
   };
 }
 /** A run at work that the team sees: its uid (`<person>:<task>`), whose, and its team project. */
@@ -227,13 +257,15 @@ export function teamRows(view: TeamWork, now = Date.now()): WorkRow[] {
     });
   return [...live, ...results];
 }
-/** Whether a row is of the kind asked for: every run, one kind of run, or the sessions. */
+/** Whether a row is of the kind asked for: every run, one kind of run, the sessions or watches. */
 const ofKind = (row: WorkRow, kind: WorkKind) =>
   kind === 'runs'
-    ? row.kind !== 'session'
+    ? row.kind !== 'session' && row.kind !== 'watch'
     : kind === 'sessions'
       ? row.kind === 'session'
-      : row.kind === kind;
+      : kind === 'watches'
+        ? row.kind === 'watch'
+        : row.kind === kind;
 /**
  * Whether a row is in a project: by its id, or by its folder for a row that names no id (a
  * session of a computer before 0.29).

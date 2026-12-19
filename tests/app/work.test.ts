@@ -1,7 +1,7 @@
-// The Work list (apps/web/src/work/list.ts): runs and sessions as rows of one list, its filters,
-// and what a project's page says about how it syncs (apps/web/src/sync.ts).
+// The Work list (apps/web/src/work/list.ts): runs, sessions and (0.31) watches as rows of one
+// list, its filters, and what a project's page says about how it syncs (apps/web/src/sync.ts).
 import { expect, test } from 'vitest';
-import type { SessionView, TaskView } from '@mypi/shared';
+import type { SessionView, TaskView, WatchView } from '@mypi/shared';
 import { projectSync, type CloudStatus } from '../../apps/web/src/sync.js';
 import { inProject } from '../../apps/web/src/today/feed.js';
 import {
@@ -13,6 +13,8 @@ import {
   runRow,
   sessionRow,
   teamRows,
+  watchRow,
+  WORK_KINDS,
 } from '../../apps/web/src/work/list.js';
 
 const NOW = 1_800_000_000_000;
@@ -76,6 +78,42 @@ const rows = () => [
   sessionRow(session('claude:s2', { agent: 'claude-code', activity: NOW - 5 * HOUR })),
 ];
 const titles = (list: { title: string }[]) => list.map((row) => row.title);
+/** A watch of `/code/api` on main, measured an hour ago: quiet, and every day at 02:00. */
+const watch = (id: string, change: Change<WatchView> = {}) =>
+  ({
+    id,
+    name: 'latency',
+    repo: '/code/api',
+    project: 'git:api',
+    projectName: 'api',
+    branch: 'main',
+    kind: 'optimize',
+    metric: 'latency_ms',
+    direction: 'minimize',
+    everyMs: null,
+    atMinute: 120,
+    nextAt: NOW + 20 * HOUR,
+    state: 'watching',
+    goodCommit: 'a'.repeat(40),
+    goodValue: 512,
+    noiseSd: 8,
+    noiseDf: 6,
+    threshold: 0,
+    repeat: 3,
+    lastCommit: 'a'.repeat(40),
+    lastValue: 515,
+    lastAt: NOW - HOUR,
+    lastError: null,
+    trippedCommit: null,
+    trippedValue: null,
+    trippedAt: null,
+    reason: 'Within the noise at aaaaaaa: 515 ms against 512 ms',
+    alerted: false,
+    investigation: null,
+    measuring: false,
+    created: NOW - 30 * HOUR,
+    ...change,
+  }) as WatchView;
 
 test('a run and a session become rows: kind, project, agent, state word and one line of progress', () => {
   expect(runRow(task('speed'), NOW)).toEqual({
@@ -197,6 +235,109 @@ test('one project has one name in the list; a session with no project id is foun
     'a',
     'b',
   ]);
+});
+
+test('a watch becomes a row: its spec, its own state word, its values and schedule', () => {
+  expect(watchRow(watch('w1'))).toEqual({
+    id: 'watch:w1',
+    kind: 'watch',
+    title: 'latency',
+    href: '#/watch/w1',
+    project: { name: 'api', scope: 'git:api', root: '/code/api' },
+    word: { label: 'watching', tone: 'muted' },
+    // The last value is said only when another commit was measured after the good one.
+    progress: 'main · good 512 ms · every day at 02:00',
+    at: NOW - HOUR,
+  });
+  // Each state in its word: the two that need a look stand out, the quiet two do not.
+  const tripped = watchRow(
+    watch('w2', {
+      state: 'tripped',
+      lastCommit: 'b'.repeat(40),
+      lastValue: 640,
+      trippedCommit: 'b'.repeat(40),
+      everyMs: 86_400_000,
+      atMinute: null,
+    }),
+  );
+  expect(tripped.word).toEqual({ label: 'got worse', tone: 'bad' });
+  expect(tripped.progress).toBe('main · good 512 ms · last 640 ms · every day');
+  const failing = watchRow(watch('w3', { state: 'failing', lastError: 'The metric exited 1.' }));
+  expect(failing.word).toEqual({ label: 'could not measure', tone: 'warn' });
+  const paused = watchRow(watch('w4', { state: 'paused', everyMs: 21_600_000, atMinute: null }));
+  expect(paused.word).toEqual({ label: 'paused', tone: 'muted' });
+  expect(paused.progress).toBe('main · good 512 ms · every 6 hours');
+  // Never measured: as recent as its creation. A Build reads passes and fails; no page name for
+  // its project leaves the folder's name.
+  const fresh = watchRow(
+    watch('w5', {
+      goodCommit: null,
+      goodValue: null,
+      lastCommit: null,
+      lastValue: null,
+      lastAt: null,
+      everyMs: 3_600_000,
+      atMinute: null,
+    }),
+  );
+  expect(fresh).toMatchObject({
+    at: NOW - 30 * HOUR,
+    progress: 'main · not measured yet · every hour',
+  });
+  const build = watchRow(
+    watch('w6', {
+      kind: 'build',
+      metric: null,
+      goodValue: 1,
+      lastCommit: 'c'.repeat(40),
+      lastValue: 0,
+      projectName: undefined,
+      branch: 'release',
+    }),
+  );
+  expect(build.progress).toBe('release · good passes · last fails · every day at 02:00');
+  expect(build.project).toEqual({ name: 'api', scope: 'git:api', root: '/code/api' });
+});
+
+test('Watches is a kind of its own: the list with no kind has them, All runs and the run kinds do not', () => {
+  const all = [
+    ...rows(),
+    watchRow(watch('w1')),
+    watchRow(watch('w2', { state: 'tripped', lastAt: NOW - 8 * HOUR, project: 'git:web' })),
+  ];
+  expect(WORK_KINDS.map(([kind]) => kind)).toEqual([
+    'runs',
+    'optimize',
+    'build',
+    'explore',
+    'watches',
+    'sessions',
+  ]);
+  expect(titles(filterRows(all, {}))).toEqual([
+    'landing',
+    'asks',
+    'latency',
+    'pi:s1',
+    'claude:s2',
+    'speed',
+    'why',
+    'latency',
+  ]);
+  expect(filterRows(all, { kind: 'watches' }).map((row) => row.id)).toEqual([
+    'watch:w1',
+    'watch:w2',
+  ]);
+  expect(titles(filterRows(all, { kind: 'runs' }))).toEqual(['landing', 'asks', 'speed', 'why']);
+  expect(titles(filterRows(all, { kind: 'optimize' }))).toEqual(['asks', 'speed']);
+  expect(titles(filterRows(all, { kind: 'sessions' }))).toEqual(['pi:s1', 'claude:s2']);
+  // A watch's words are not run states: the state filter leaves the watches out.
+  expect(filterRows(all, { state: 'stopped' }).some((row) => row.kind === 'watch')).toBe(false);
+  // A project's watches, and the agent filter, which no watch has.
+  expect(filterRows(all, { kind: 'watches', project: 'git:web' }).map((row) => row.id)).toEqual([
+    'watch:w2',
+  ]);
+  expect(filterRows(all, { kind: 'watches', agent: 'pi' })).toEqual([]);
+  expect(rowInProject(watchRow(watch('w1')), { scope: 'git:api', root: '/code/api' })).toBe(true);
 });
 
 test("Team: the team's running runs, then the results shared, yours among them", () => {

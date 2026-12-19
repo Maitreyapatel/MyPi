@@ -195,6 +195,30 @@ export interface WatchView {
   measuring: boolean;
   created: number;
 }
+/** One run a watch measured (0.31): its value, or why there is none. A Build's is 1 or 0. */
+export interface WatchMeasurement {
+  at: number;
+  commit: string | null;
+  value: number | null;
+  error: string | null;
+}
+/** A commit on a watched branch, by its full hash and the first line of its message. */
+export interface WatchCommit {
+  sha: string;
+  subject: string;
+}
+/**
+ * What `research/watches` answers. With `id` (0.31, the watch's page) `watches` holds that watch
+ * alone, or none, and two fields come with it: its measurements, newest last (at most 300), and
+ * the commits after its good one, newest first (at most 20), then the good one.
+ */
+export interface WatchesView {
+  watches: WatchView[];
+  /** The most watches a computer keeps. */
+  max: number;
+  history?: WatchMeasurement[];
+  commits?: WatchCommit[];
+}
 export interface ExperimentView {
   task: string;
   n: number;

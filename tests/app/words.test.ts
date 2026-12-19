@@ -2,8 +2,15 @@
 import { expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { DaemonEvent, ExperimentView, HomeRun, SessionView, TaskView } from '@mypi/shared';
-import { experimentRow, taskLine } from '../../apps/mypi/src/commands/research.js';
+import type {
+  DaemonEvent,
+  ExperimentView,
+  HomeRun,
+  SessionView,
+  TaskView,
+  WatchState,
+} from '@mypi/shared';
+import { experimentRow, taskLine, watchLine } from '../../apps/mypi/src/commands/research.js';
 import { messageFor } from '../../apps/mypi/src/daemon/notify.js';
 import {
   attemptResult,
@@ -12,6 +19,8 @@ import {
   sessionState,
   STATE_WORDS,
   toneOf,
+  WATCH_WORDS,
+  watchState,
   type Tone,
 } from '../../packages/shared/src/words.js';
 import { ROOT } from '../helpers/cli.js';
@@ -156,6 +165,37 @@ test('a stored decision decides: a negative gain is worse, whatever the delta sa
   expect(
     said(attemptResult({ status: 'kept', delta: 12, decision: { gain: -12 } }, 'minimize')),
   ).toBe('kept (good)');
+});
+
+test('a watch reads watching, got worse, could not measure or paused: words of its own', () => {
+  const states: WatchState[] = ['watching', 'tripped', 'failing', 'paused'];
+  expect(states.map((state) => said(watchState({ state })))).toEqual([
+    'watching (muted)',
+    'got worse (bad)',
+    'could not measure (warn)',
+    'paused (muted)',
+  ]);
+  expect(states.map((state) => watchState({ state }).label)).toEqual(WATCH_WORDS);
+  // None is a run's state: the Work list's state filter never offers them.
+  expect(WATCH_WORDS.filter((word) => (STATE_WORDS as string[]).includes(word))).toEqual([]);
+  expect(watchState({ state: 'resting' })).toEqual({ label: 'resting', tone: 'muted' });
+  // The terminal says them the same way.
+  const line = watchLine({
+    name: 'latency',
+    branch: 'main',
+    state: 'failing',
+    kind: 'optimize',
+    metric: 'latency_ms',
+    everyMs: 86_400_000,
+    atMinute: null,
+    goodCommit: null,
+    goodValue: null,
+    lastCommit: null,
+    lastValue: null,
+    measuring: false,
+    nextAt: 0,
+  } as Parameters<typeof watchLine>[0]);
+  expect(line).toContain('could not measure');
 });
 
 test('a state from a newer release keeps its own word, in no colour', () => {
