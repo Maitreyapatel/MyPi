@@ -8,6 +8,7 @@ import {
   type ExperimentView,
   type FindingView,
   type IdeaView,
+  type OpinionRound,
   type ReviewItem,
 } from '@mypi/shared';
 import {
@@ -35,6 +36,7 @@ import { confirmAgain, finish } from './finish.js';
 import { writeFailedReport } from './journal.js';
 import { lintSpec } from './review.js';
 import { runBaseline } from './baseline.js';
+import type { OpinionAnswer, OpinionInput, Spent } from './opinion.js';
 import { noiseOf } from './policy.js';
 import { globMatcher, type Spec } from './spec.js';
 import { listHosts } from './hosts.js';
@@ -77,8 +79,20 @@ export interface CoordinatorDeps {
   agent?: (options: AgentOptions) => Promise<AgentResult>;
   /** Reviews the spec for loopholes before agents start (one model call). */
   reviewSpec?: (spec: Spec) => Promise<ReviewItem[]>;
-  /** Reviews winning diffs for metric gaming (one model call per kept change). */
-  critic?: (input: CriticInput) => Promise<string | null>;
+  /**
+   * Reviews winning diffs for metric gaming (one model call per kept change). It reports what it
+   * spent through `spent`: the run counts it, and the board shows a row of role critic (0.31).
+   */
+  critic?: (input: CriticInput, spent: Spent) => Promise<string | null>;
+  /**
+   * The run's checker (0.31), for a run with `checker` set: reads a Build run's change once it
+   * makes acceptance pass, and its best commit at the end.
+   */
+  secondOpinion?: (
+    input: OpinionInput,
+    spent: Spent,
+    signal?: AbortSignal,
+  ) => Promise<OpinionAnswer>;
   /** Hooks for the planning layer (ideas, lead, questions); absent means one free-choice lane. */
   plan?: Planner;
   /** Most agents this run may use, whatever the owner asks for. */
@@ -102,6 +116,8 @@ export interface Planner {
   tools?(run: RunContext, agent: string, idea: IdeaView | null): ToolDefinition[];
   /** A winning change the reviewer flagged was held back (Ask mode). */
   flagged?(run: RunContext, n: number, hypothesis: string, reason: string, patch: string): void;
+  /** The second opinion says a kept change that makes acceptance pass misses the goal (0.31). */
+  disagreed?(run: RunContext, n: number, hypothesis: string, round: OpinionRound): void;
   finish?(run: RunContext): Promise<void>;
 }
 const STOP_NOTE =
@@ -453,6 +469,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       record,
       ...(deps.retry ? { retry: deps.retry } : {}),
       critic: deps.critic,
+      secondOpinion: deps.secondOpinion,
       others: (k) =>
         [...busy.entries()]
           .filter(([lane]) => lane !== k)
@@ -466,6 +483,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     const plan = deps.plan;
     if (plan?.flagged)
       ctx.onFlag = (n, h, reason, patch) => plan.flagged!(ctx, n, h, reason, patch);
+    if (plan?.disagreed) ctx.onOpinion = (n, h, round) => plan.disagreed!(ctx, n, h, round);
     if (plan?.prompt) ctx.extraPrompt = (agent, idea) => plan.prompt!(ctx, agent, idea);
     if (plan?.tools) ctx.extraTools = (agent, idea) => plan.tools!(ctx, agent, idea);
     const tick = deps.tickMs ?? 2000;

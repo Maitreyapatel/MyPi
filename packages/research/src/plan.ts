@@ -1,13 +1,14 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
-import { truncate, type IdeaView, type QuestionView } from '@mypi/shared';
+import { truncate, type IdeaView, type OpinionRound, type QuestionView } from '@mypi/shared';
 import type { Board } from './board.js';
 import type { Planner } from './coordinator.js';
 import { ideasFromSpec, type Ideas } from './ideas.js';
 import { Inbox, questionPolicy } from './inbox.js';
 import type { Outcome, RunContext, Work } from './lane.js';
 import { Playbook } from './playbook.js';
+import { failedRounds, OPINION_FIX, OPINION_MAX_FAILS } from './opinion.js';
 import { counted, type TaskStore } from './store.js';
 import {
   deadEndFor,
@@ -176,6 +177,35 @@ export function createPlanner(options: PlannerOptions): Planner {
     run.emit('research.digest', { text, experiments: done.length, kept: kept.length });
   };
   const held = new Map<number, { hypothesis: string; patch: string }>();
+  /**
+   * The second opinion disagreed with experiment #n (0.31): queue fixing what it found, first in
+   * line. An idea like it already there goes back to the front of the queue instead.
+   */
+  const fixWhatItFound = (run: RunContext, n: number, round: OpinionRound) => {
+    const reasons = truncate(round.reasons.join(' '), 1500);
+    const brief = `${OPINION_FIX}: ${reasons}\nExperiment #${n} makes the acceptance command pass, but a second reader says it misses the goal. Make the change do what the goal asks, not only what the test checks.`;
+    const added = ideas.add({
+      task: run.id,
+      title: truncate(`${OPINION_FIX}: ${reasons}`, 120),
+      brief,
+      priority: 1,
+      createdBy: 'mypi',
+    });
+    const idea =
+      added ??
+      ideas
+        .list(run.id)
+        .filter((i) => i.title.startsWith(OPINION_FIX))
+        .at(-1);
+    if (!idea) return;
+    // Ideas.add keeps 1,200 characters of a brief; this one carries up to 1,500 of reasons.
+    ideas.update(idea.id, { brief, ...(added ? {} : { status: 'queued', priority: 1 }) });
+    run.emit('research.plan', {
+      idea: idea.id,
+      status: 'queued',
+      summary: `queued “${truncate(idea.title, 80)}” after the second opinion disagreed with #${n}`,
+    });
+  };
   const seed = (run: RunContext) => {
     if (seeded) return;
     seeded = true;
@@ -435,6 +465,25 @@ export function createPlanner(options: PlannerOptions): Planner {
               summary: `requeued #${n} after your approval`,
             });
         }
+        // The second opinion's question (0.31): keep the change as it is, or keep working on it.
+        if (q.kind === 'opinion') {
+          const n = Number(/#(\d+)/.exec(q.text)?.[1]);
+          const task = store.get(run.id)!;
+          const round = [...(task.opinion ?? [])]
+            .reverse()
+            .find((r) => r.experiment === n && r.verdict === 'fail');
+          if (/^keep it/i.test(q.answer ?? '')) {
+            store.addOpinion(run.id, {
+              at: Date.now(),
+              experiment: n,
+              commit: round?.commit ?? task.bestCommit,
+              verdict: 'kept',
+              reasons: round?.reasons ?? [],
+              model: round?.model ?? null,
+            });
+            run.emit('research.opinion', { n, verdict: 'kept', reasons: round?.reasons ?? [] });
+          } else if (round) fixWhatItFound(run, n, round);
+        }
         const handle = q.agent ? run.live.get(q.agent) : undefined;
         if (handle) handle.steer(`[Owner answer to #${q.id}] ${q.answer}`);
         if (q.answeredBy === 'owner') options.lead?.wake(`the owner answered #${q.id}`, true);
@@ -451,6 +500,21 @@ export function createPlanner(options: PlannerOptions): Planner {
         defaultAnswer: 'Drop it',
       });
       held.set(n, { hypothesis, patch });
+    },
+    disagreed(run, n, hypothesis, round) {
+      const task = store.get(run.id)!;
+      // A third disagreement ends the run (budgetReason): nothing to ask, nothing to fix.
+      if (failedRounds(task).length >= OPINION_MAX_FAILS) return;
+      if (task.autonomy !== 'ask') return fixWhatItFound(run, n, round);
+      // In Ask mode the run waits for your word: keep the change as it is, or keep working.
+      ask(run, {
+        askedBy: 'system',
+        kind: 'opinion',
+        text: `The second opinion says this misses the goal. Experiment #${n} (${truncate(hypothesis, 120)}) makes acceptance pass, but: ${truncate(round.reasons.join(' '), 900)}`,
+        options: ['Keep working', 'Keep it'],
+        defaultAnswer: 'Keep working',
+        blocking: true,
+      });
     },
     prompt(run, _agent, idea) {
       const notes = idea

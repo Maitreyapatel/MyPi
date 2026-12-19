@@ -19,6 +19,7 @@ export * from './preflight.js';
 export * from './pace.js';
 export * from './policy.js';
 export * from './metric.js';
+export * from './opinion.js';
 export * from './measurements.js';
 export * from './per-item.js';
 export * from './process.js';

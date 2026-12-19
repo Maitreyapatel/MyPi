@@ -54,6 +54,18 @@ export const AGENT_LABEL: Record<Agent, string> = {
 };
 export const isOtherAgent = (value: unknown): value is OtherAgent =>
   OTHER_AGENTS.includes(value as OtherAgent);
+/**
+ * A run's checker or model as people read it (0.31): `claude-code/default` → Claude Code,
+ * `codex/gpt-6.2-sol` → Codex gpt-6.2-sol, `pi` → Pi, a Pi model as it is.
+ */
+export function agentRefLabel(ref: string): string {
+  if (ref === 'pi') return AGENT_LABEL.pi;
+  const [provider, ...rest] = ref.split('/');
+  const model = rest.join('/');
+  return isOtherAgent(provider)
+    ? `${AGENT_LABEL[provider]}${model && model !== 'default' ? ` ${model}` : ''}`
+    : ref;
+}
 /** A session id for another agent's session (`claude:<uuid>`, `codex:<uuid>`). */
 export const agentSessionId = (agent: OtherAgent, id: string) => `${AGENTS[agent].prefix}${id}`;
 /** The agent's own id for one of its sessions in MyPi (`claude:abc` → `abc`). */

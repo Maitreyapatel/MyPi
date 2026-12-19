@@ -5,6 +5,7 @@ import type {
   CalibrationView,
   ConfirmationView,
   NoiseView,
+  OpinionRound,
   ReviewItem,
   ExperimentDecision,
   ExperimentStatus,
@@ -105,6 +106,8 @@ export function toTask(row: Row, reportPath: string | null = null): TaskRecord {
     lead: Boolean(row.lead),
     private: Boolean(row.private),
     model: (row.model as string | null) ?? null,
+    checker: (row.checker as string | null) ?? null,
+    opinion: json<OpinionRound[]>(row.opinion, []),
     focus: json<Focus | null>(row.focus, null),
     openQuestions: 0,
     calibration: json<CalibrationView | null>(row.calibration, null),
@@ -198,6 +201,8 @@ const COLUMNS: Record<string, string> = {
   lead: 'lead',
   private: 'private',
   model: 'model',
+  checker: 'checker',
+  opinion: 'opinion',
   leadState: 'lead_state',
   budgetExtra: 'budget_extra',
   calibration: 'calibration',
@@ -238,12 +243,14 @@ export class TaskStore {
     lead?: boolean;
     host?: string;
     model?: string | null;
+    /** Its second opinion (0.31): an agent or a model; null or absent: none. */
+    checker?: string | null;
   }) {
     this.db
       .prepare(
         `INSERT INTO tasks(id, name, project, repo, spec_path, spec_hash, spec, mode, kind, state, isolation,
-           direction, autonomy, lanes_target, lead, host, created, model)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?)`,
+           direction, autonomy, lanes_target, lead, host, created, model, checker)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -263,6 +270,7 @@ export class TaskStore {
         input.host ?? 'local',
         Date.now(),
         input.model ?? null,
+        input.checker ?? null,
       );
     return this.get(input.id)!;
   }
@@ -330,6 +338,14 @@ export class TaskStore {
     this.db
       .prepare('UPDATE tasks SET pid = NULL, lanes_busy = 0 WHERE id = ? AND pid = ?')
       .run(id, pid);
+  }
+  /** Add one reading of the second opinion to a run's rounds (0.31), in one statement. */
+  addOpinion(id: string, round: OpinionRound) {
+    this.db
+      .prepare(
+        `UPDATE tasks SET opinion = json_insert(coalesce(opinion, '[]'), '$[#]', json(?)) WHERE id = ?`,
+      )
+      .run(JSON.stringify(round), id);
   }
   addUsage(id: string, usage: { input: number; output: number; cost: number }) {
     this.db

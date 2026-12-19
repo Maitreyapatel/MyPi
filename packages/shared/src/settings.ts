@@ -5,7 +5,8 @@ export interface SettingSpec {
   key: string;
   cli: string;
   group: 'Memory' | 'Team' | 'Research' | 'Chat' | 'Summary' | 'Alerts' | 'Browser';
-  kind: 'bool' | 'int' | 'model' | 'text' | 'url';
+  /** `agent` (0.31): `pi`, `claude-code`, `codex` or a model, as `model` takes. */
+  kind: 'bool' | 'int' | 'model' | 'agent' | 'text' | 'url';
   min?: number;
   max?: number;
   default: unknown;
@@ -34,6 +35,7 @@ Team      teamShareRuns      team-share-runs         bool    -        true      
 Team      teamDigestDay      team-digest-day         int     0-7      1                Day of the weekly team digest (1 Monday … 7 Sunday, 0 off)
 Research  researchModel      research-model          model   -        -                Model for experiment agents: Pi's, claude-code/… or codex/… (empty: your Pi model)
 Research  researchLeadModel  lead-model              model   -        -                Model for the lead (empty: the research model)
+Research  researchCheckerModel  checker-model        agent   -        -                Second opinion on each run's changes: claude-code, codex, pi or a model (empty: off)
 Research  researchMaxAgents  max-agents              int     1-16     6                Most agents working at once in one run
 Research  questionMinutes    question-minutes        int     1-1440   30               In Auto mode, minutes before a question takes its default
 Chat      chatModel          chat-model              model   -        -                Model for Ask MyPi and the setup chat: Pi's, claude-code/… or codex/… (empty: research model)
@@ -134,12 +136,25 @@ export function validatePatch(patch: Record<string, unknown>): Record<string, un
       clean[spec.key] = n;
       continue;
     }
+    // An agent setting (0.31) takes Pi or an agent by name, and `off` turns it off.
+    if (spec.kind === 'agent' && typeof value === 'string') {
+      if (value === 'off' || value === '') {
+        clean[spec.key] = null;
+        continue;
+      }
+      if (value === 'pi' || value === 'claude-code' || value === 'codex') {
+        clean[spec.key] = value === 'pi' ? value : `${value}/default`;
+        continue;
+      }
+    }
     if (
-      spec.kind === 'model' &&
+      (spec.kind === 'model' || spec.kind === 'agent') &&
       (typeof value !== 'string' || !/^[\w.-]+\/[\w.:[\]-]+$/.test(value))
     )
       throw new UserError(
-        `${spec.cli} is provider/model, for example openai/gpt-6.1-sol or claude-code/opus.`,
+        spec.kind === 'agent'
+          ? `${spec.cli} is claude-code, codex, pi or provider/model, or off.`
+          : `${spec.cli} is provider/model, for example openai/gpt-6.1-sol or claude-code/opus.`,
       );
     if (spec.kind === 'url' && (typeof value !== 'string' || !/^https?:\/\//.test(value)))
       throw new UserError(`${spec.cli} is a web address starting with https://.`);

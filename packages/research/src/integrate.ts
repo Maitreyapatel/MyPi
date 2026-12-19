@@ -122,6 +122,8 @@ export async function measureCandidate(
 interface Merge {
   ok: boolean;
   passed?: boolean | undefined;
+  /** What the metric printed on its last run of the kept version (0.31: the checker reads it). */
+  output?: string;
   commit?: string;
   metric?: number;
   runs?: number[];
@@ -153,6 +155,7 @@ export function integrate(
     let runs = m.runs;
     let value = m.mean!;
     let passed = m.passed;
+    let output = m.output;
     let commit: string | null;
     let decision: ExperimentDecision | undefined;
     if (parent === base) commit = await commitAll(lane.path, message);
@@ -193,6 +196,7 @@ export function integrate(
       runs = again.runs;
       value = again.mean!;
       passed = again.passed;
+      output = again.output;
     }
     if (!(await moveRef(lane.path, ctx.branch, commit, parent)))
       return { ok: false, note: 'the result branch changed outside MyPi', decision };
@@ -209,6 +213,7 @@ export function integrate(
     return {
       ok: true,
       passed,
+      output,
       commit,
       metric: value,
       runs,

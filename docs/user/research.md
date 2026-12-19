@@ -114,7 +114,8 @@ The spec's sections decide the kind.
    again. If it only helped on its own, it is dropped. If it conflicts, its idea goes back to the
    front of the queue to be redone on the new code.
 6. With a `# Check` command, a kept change must also pass it. An optional reviewer reads each winning
-   diff and flags changes that look like gaming the metric.
+   diff and flags changes that look like gaming the metric. With a
+   [second opinion](#a-second-opinion) chosen, that agent is the reviewer.
 
 Agents can read earlier attempts: `past_experiments` lists the finished experiments and shows any one
 with its diff. An agent given an idea also sees the earlier attempts at it. When an experiment
@@ -162,6 +163,38 @@ cause, `mypi research resume NAME` (or Resume on its page) continues where it st
 
 All of it shows on the run's Overview (the "How sure" card and a noise band on the chart) and in
 the report.
+
+## A second opinion
+
+A Build run's acceptance command can pass with a change that misses the goal, for example a test
+that checks one case and a change that handles only that case. A second opinion is another agent
+that reads the change against the goal. It is off unless you choose one.
+
+- **Choose it** in New run, under "How it runs" ("Second opinion"), or for every run in Settings →
+  Runs. On the command line: `mypi settings checker-model codex`, or for one run
+  `mypi research run NAME --checker claude-code` (`--checker off` turns the setting off for that
+  run). It takes Claude Code, Codex, Pi or a model such as `openai/gpt-6.1-sol`. An agent that
+  cannot run here is refused, as for the agents doing the work.
+- **A different agent catches more.** The form says so when you choose the agent that does the
+  work.
+- **When a kept change makes acceptance pass,** the second opinion reads the goal, the acceptance
+  command, the end of its output and the diff from the start. It agrees, and the run ends as
+  before, or it says what is missing.
+- **When it disagrees,** the change stays kept. In Ask, the run asks you: **Keep working** (the
+  default) or **Keep it**, which ends the run with that change. In Auto and Full auto, or after
+  Keep working, a fix for what it found goes first in Up next and the run goes on.
+- **After three disagreements** the run stops, "not confirmed", with the second opinion's first
+  reason.
+- **If it cannot run** (no model answers, or the call fails), that never counts as agreement. The
+  run ends on the pass as before, and the end check asks it once more. The result is "not
+  confirmed" unless a later round agrees.
+- **The result** is confirmed only when acceptance passes three more times and the last round
+  agrees, or you kept the change. The report's check line says what it said, and "How sure" lists
+  each round.
+
+Its calls count in the run's cost, on a "Reviewer" row in the run's Agents tab. So do the calls of
+the reviewer that reads each kept change. Improve and Investigate runs have no rounds. The setting
+does not change a run already started; a run keeps its second opinion when it resumes.
 
 ## Playbook, supervisor and progress
 

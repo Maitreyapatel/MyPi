@@ -88,6 +88,7 @@ const TABLE = `
     --agents N                  How many agents work at once
     --with AGENT                Who does the experiments: pi, claude-code or codex
     --model PROVIDER/MODEL      Or a model: claude-code/opus, codex/gpt-6.2-sol, a Pi model
+    --checker AGENT             A second opinion on its changes: claude-code, codex, pi or provider/model; off for none
     --mode ask|auto|full        How much the run waits for you
     --lead                      Use a lead agent that plans the work
     --no-lead                   Run without a lead
@@ -118,6 +119,7 @@ const TABLE = `
   research remove NAME          Delete the run's records (its branch and the record of what was tried stay)
     --yes                       Do not ask
   research ask "QUESTION"       A background investigation of the repo and the web with a cited report
+    --checker AGENT             As for run, but an investigation makes no change for it to read
     --follow                    Keep printing progress
   research hosts|machines       Machines that can run experiment commands over ssh
   research hosts add NAME TARGET  Add a machine (TARGET is user@host)

@@ -4,6 +4,7 @@ import type { MemoryStatus } from '@mypi/shared';
 import { api } from './api.js';
 import { host } from './host.js';
 import { ResearchSettings } from './research/ResearchSettings.js';
+import { checkerChoice, checkerOptions, checkerSetting } from './research/checker.js';
 import { AgentUses, OtherAgents } from './OtherAgents.js';
 import { AtComputer } from './ui/AtComputer.js';
 import { ThemeChoice } from './ui/ThemeChoice.js';
@@ -14,6 +15,8 @@ interface Settings {
   recallTokens: number;
   model?: string | null;
   researchModel?: string | null;
+  /** 0.31: the second opinion runs get unless they name one; null is off. */
+  researchCheckerModel?: string | null;
   chatModel?: string | null;
   chatDailyTurns?: number;
   summaryHour?: number;
@@ -24,6 +27,50 @@ interface Settings {
   cloudSyncAll?: boolean;
   /** 0.20: notes about you and session summaries reach your other computers. */
   cloudSyncMe?: boolean;
+}
+/** The second opinion runs get unless they name one (0.31): off, Pi, or an agent that can run. */
+function CheckerSetting({
+  value,
+  save,
+}: {
+  value: string | null | undefined;
+  save: (checker: string | null) => void;
+}) {
+  const [agents, setAgents] = useState<{ agent: string; label: string }[]>([]);
+  useEffect(() => {
+    if (host().can('agents/status'))
+      api<{ agents: { agent: string; label: string; canRun?: boolean }[] }>(
+        'agents/status',
+        {},
+      ).then(
+        (r) => setAgents(r.agents.filter((a) => a.canRun)),
+        () => {},
+      );
+  }, []);
+  const now = checkerChoice(value);
+  return (
+    <label className="setting">
+      <span>
+        <strong>Second opinion</strong>
+        <span className="muted small">
+          Another agent reads each kept change, and checks a Build&apos;s result against its goal.
+          Off unless you choose one. Its model calls count in each run&apos;s cost.
+        </span>
+      </span>
+      <select
+        aria-label="Second opinion"
+        value={now}
+        disabled={!host().canSet('researchCheckerModel')}
+        onChange={(e) => save(checkerSetting(e.target.value))}
+      >
+        {checkerOptions(agents, now).map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 }
 export function SettingsPage({ status }: { status: MemoryStatus | null }) {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -204,6 +251,10 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
           onBlur={(e) => void save({ researchModel: e.target.value.trim() || null })}
         />
       </label>
+      <CheckerSetting
+        value={settings.researchCheckerModel}
+        save={(checker) => void save({ researchCheckerModel: checker })}
+      />
       <ResearchSettings />
       <h2>Assistant</h2>
       <label className="setting">

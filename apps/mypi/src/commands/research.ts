@@ -14,6 +14,7 @@ import {
 } from '@mypi/research';
 import {
   AGENT_LABEL,
+  agentRefLabel,
   isOtherAgent,
   ago,
   attemptResult,
@@ -167,6 +168,19 @@ export function watchLine(w: WatchView) {
       : '';
   const next = w.state === 'paused' ? '' : ` · next ${w.measuring ? 'now' : when(w.nextAt)}`;
   return `${w.name.padEnd(16)} ${(w.projectName ?? '').padEnd(12)} ${w.branch.padEnd(12)} ${scheduleText(w).padEnd(15)} ${watchState(w).label.padEnd(17)} ${good}${last}${next}`;
+}
+/**
+ * `--checker AGENT|PROVIDER/MODEL`, or `--checker off` (0.31): a run's second opinion, sent as the
+ * routes' `checker`. Absent: the checker-model setting decides.
+ */
+function checkerFlag(flags: ReturnType<typeof parseFlags>) {
+  const value = flags.values.get('checker');
+  if (value === undefined) return {};
+  if (value === true)
+    throw new UserError(
+      'Name the second opinion: --checker claude-code, codex, pi or provider/model, or off.',
+    );
+  return { checker: value };
 }
 export async function researchCommand(contexts: Contexts, args: string[]) {
   const [sub = 'status', ...rest] = args;
@@ -348,6 +362,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
           ? { model: flag(flags, 'model') ?? flag(flags, 'with') }
           : {}),
         ...(flag(flags, 'host') ? { host: flag(flags, 'host') } : {}),
+        ...checkerFlag(flags),
         ...(flags.values.has('lead')
           ? { lead: true }
           : flags.values.has('no-lead')
@@ -357,6 +372,10 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       const t = result.task;
       emit(flags, result, () => [
         `${result.resumed ? 'Resumed' : 'Started'} "${t.name}" with ${t.agentsTarget} agent${t.agentsTarget > 1 ? 's' : ''}${t.lead ? ' and a lead' : ''}${t.model ? ` (${modelLabel(t.model)})` : ''} ${t.isolation === 'bwrap' ? 'in a sandbox' : 'in git worktrees (no sandbox)'}, mode ${t.autonomy}.`,
+        // Its second opinion (0.31); an investigation has none to give.
+        ...(t.checker && t.kind !== 'explore'
+          ? [`Second opinion: ${agentRefLabel(t.checker)}.`]
+          : []),
         `Watch: \`${COMMAND} research status ${t.name} --follow\` or \`${COMMAND} ui\` · steer: \`${COMMAND} research steer ${t.name} "…"\``,
         ...(result.resumable
           ? [
@@ -651,6 +670,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       const { task } = await call<{ task: TaskView }>(context, '/research/ask', {
         cwd: process.cwd(),
         question,
+        ...checkerFlag(flags),
       });
       out(
         `Investigating in the background as "${task.name}". See \`${COMMAND} research report ${task.name}\` when it is done.`,

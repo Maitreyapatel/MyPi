@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import type { TaskView } from '@mypi/shared';
-import { fmt } from '../util.js';
+import type { OpinionVerdict, TaskView } from '@mypi/shared';
+import { ago, fmt } from '../util.js';
+import { checkerLabel } from './checker.js';
 import { act } from './Workspace.js';
 
 const VERDICT: Record<string, string> = {
@@ -10,6 +11,45 @@ const VERDICT: Record<string, string> = {
   skipped: 'Not checked',
   incomplete: 'Incomplete',
 };
+/** What the second opinion said of one change, and the badge it wears (0.31). */
+const OPINION: Record<OpinionVerdict, [string, string]> = {
+  pass: ['Agrees', 'good'],
+  fail: ['Disagrees', 'bad'],
+  error: ['Could not run', 'warn'],
+  kept: ['Kept by you', 'warn'],
+};
+/** A Build run's second opinion (0.31): who reads, and each round, oldest first. */
+function Opinion({ task }: { task: TaskView }) {
+  const rounds = task.opinion ?? [];
+  return (
+    <div className="opinion">
+      <p className="small">
+        <strong>Second opinion:</strong> {checkerLabel(task.checker!)}.{' '}
+        {rounds.length
+          ? 'It read each change that made the acceptance command pass.'
+          : 'It reads the change once the acceptance command passes.'}
+      </p>
+      {rounds.length > 0 && (
+        <ol className="opinion-rounds small" aria-label="Second opinion rounds">
+          {rounds.map((r, i) => (
+            <li key={i}>
+              <span className={`badge ${OPINION[r.verdict][1]}`}>{OPINION[r.verdict][0]}</span>{' '}
+              {r.experiment ? `#${r.experiment}` : 'The result'}
+              {r.commit && (
+                <>
+                  {' '}
+                  · <code>{r.commit.slice(0, 7)}</code>
+                </>
+              )}{' '}
+              · <span className="muted">{ago(r.at)}</span>
+              {r.reasons.length > 0 && <span className="reasons"> {r.reasons.join(' ')}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
 /** How trustworthy the result is: measured noise, the confirmation re-run, and setup checks. */
 export function RigorCard({ task }: { task: TaskView }) {
   const { calibration: cal, confirmation: conf, review, noise } = task;
@@ -23,7 +63,9 @@ export function RigorCard({ task }: { task: TaskView }) {
   const warnings = review.filter((r) => r.severity !== 'low');
   // Since 0.21 a kept change is measured again unless the metric has no noise at all.
   const firmed = task.kind === 'optimize' && task.kept > 0 && Boolean(cal) && !noise?.exact;
-  if (!cal && !conf && !warnings.length) return null;
+  // A Build run with a checker says so, and shows its rounds (0.31).
+  const opinion = task.kind === 'build' && Boolean(task.checker);
+  if (!cal && !conf && !warnings.length && !opinion) return null;
   return (
     <section className="rigor" aria-labelledby="run-sure">
       <h3 id="run-sure">How sure</h3>
@@ -37,6 +79,7 @@ export function RigorCard({ task }: { task: TaskView }) {
             .replace(': incomplete, ', ': ')}
         </p>
       )}
+      {opinion && <Opinion task={task} />}
       {again && (
         <p className="small">
           <button

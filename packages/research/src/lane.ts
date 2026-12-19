@@ -7,6 +7,7 @@ import {
   type ExperimentStatus,
   type ExperimentView,
   type IdeaView,
+  type OpinionRound,
   type PlaybookSection,
   promptFile,
 } from '@mypi/shared';
@@ -35,6 +36,14 @@ import { itemChanges, itemTable, metricNotes } from './per-item.js';
 import { Ideas } from './ideas.js';
 import { experimentPrompt } from './prompt.js';
 import { triedSection, TRIED_SHARE } from './tried.js';
+import {
+  askOpinion,
+  OPINION_DISAGREES,
+  spentOn,
+  type OpinionAnswer,
+  type OpinionInput,
+  type Spent,
+} from './opinion.js';
 
 export { experimentPrompt, fmt } from './prompt.js';
 
@@ -83,10 +92,22 @@ export interface RunContext {
   record?: (kind: MeasureKind, where: MeasureWhere) => (run: MetricRun) => void;
   /** Waits for retries (tests shorten them). */
   retry?: Pick<MeasureOptions, 'waits' | 'retryMs'>;
-  /** Reviews a winning diff; returns a reason when it looks like gaming the metric. */
-  critic?: ((input: CriticInput) => Promise<string | null>) | undefined;
+  /**
+   * Reviews a winning diff; returns a reason when it looks like gaming the metric. It reports what
+   * it spent through `spent` (0.31).
+   */
+  critic?: ((input: CriticInput, spent: Spent) => Promise<string | null>) | undefined;
   /** A change held back in Ask mode because the reviewer flagged it. */
   onFlag?: (n: number, hypothesis: string, reason: string, patch: string) => void;
+  /**
+   * The run's checker (0.31): reads a Build run's change once it makes acceptance pass. Called
+   * only for a run with `checker` set; a throw is a round that could not run.
+   */
+  secondOpinion?:
+    | ((input: OpinionInput, spent: Spent, signal?: AbortSignal) => Promise<OpinionAnswer>)
+    | undefined;
+  /** The second opinion disagreed with a kept change that makes acceptance pass (0.31). */
+  onOpinion?: (n: number, hypothesis: string, round: OpinionRound) => void;
 }
 export interface CriticInput {
   goal: string;
@@ -109,19 +130,24 @@ async function reviewChange(
   ctx: RunContext,
   base: string,
   lane: Lane,
+  n: number,
   hypothesis: string,
   m: Measurement,
 ) {
   const patch = await diff(lane.path, base).catch(() => '');
   const task = ctx.store.get(ctx.id)!;
-  return ctx.critic!({
-    goal: ctx.spec.goal,
-    metric: `${ctx.spec.metric.name} (${ctx.spec.metric.direction}) by \`${ctx.spec.metric.command}\``,
-    hypothesis,
-    before: task.best,
-    after: m.mean,
-    diff: truncate(patch, 12_000),
-  }).catch(() => null);
+  return ctx.critic!(
+    {
+      goal: ctx.spec.goal,
+      metric: `${ctx.spec.metric.name} (${ctx.spec.metric.direction}) by \`${ctx.spec.metric.command}\``,
+      hypothesis,
+      before: task.best,
+      after: m.mean,
+      diff: truncate(patch, 12_000),
+    },
+    // Its cost counts in the run's, on a board row of its own (0.31).
+    spentOn(ctx, `${ctx.id.slice(0, 8)}-critic-${n}`, n),
+  ).catch(() => null);
 }
 export interface Work {
   idea: IdeaView | null;
@@ -331,7 +357,7 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
         const check = verdict.keep && spec.check ? await runCheck(ctx, sandbox) : null;
         const review =
           verdict.keep && !check && ctx.critic
-            ? await reviewChange(ctx, base, lane, sub.hypothesis, m)
+            ? await reviewChange(ctx, base, lane, n, sub.hypothesis, m)
             : null;
         const hold = review && store.get(ctx.id)!.autonomy === 'ask';
         if (review) ctx.emit('research.flag', { n, reason: review, held: Boolean(hold) });
@@ -347,15 +373,29 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
           // Measured again on top of a newer best: that decision settled it.
           if (merged.decision) result.decision = merged.decision;
           if (merged.ok) {
+            const passes = spec.kind === 'build' && merged.passed;
+            // A Build run's checker reads the change once it makes acceptance pass (0.31).
+            let round: OpinionRound | null = null;
+            if (passes && store.get(ctx.id)!.checker) {
+              board.activity(agentId, 'a second opinion reads the change', 'checking');
+              round = await askOpinion(ctx, {
+                experiment: n,
+                commit: merged.commit!,
+                output: merged.output ?? '',
+              });
+            }
             Object.assign(result, {
               status: 'kept',
               commit: merged.commit,
               metric: merged.metric,
               runs: merged.runs,
               delta: merged.delta,
+              // Not the exact "acceptance passes" a Build stops on when the checker disagrees.
               note: withTasks(
-                spec.kind === 'build' && merged.passed
-                  ? 'acceptance passes'
+                passes
+                  ? round?.verdict === 'fail'
+                    ? OPINION_DISAGREES
+                    : 'acceptance passes'
                   : review
                     ? `flagged by the reviewer: ${review}`
                     : null,
@@ -368,6 +408,7 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
               previous: merged.previous,
               hypothesis: sub.hypothesis,
             });
+            if (round?.verdict === 'fail') ctx.onOpinion?.(n, sub.hypothesis, round);
           } else {
             if (merged.metric !== undefined) result.metric = merged.metric;
             await discard(merged.status ?? 'discarded', merged.note);

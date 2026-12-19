@@ -6,6 +6,7 @@ import { host as host_ } from '../host.js';
 import { refreshTasks } from '../store.js';
 import { toast } from '../ui/Toast.js';
 import { WatchThis } from '../watch/Watch.js';
+import { checkerChoice, checkerHint, checkerOptions } from './checker.js';
 import {
   beginCheck,
   checkOf,
@@ -36,7 +37,7 @@ interface Parsed {
     review: { severity: string; text: string }[];
     kind: 'optimize' | 'explore' | 'build';
     goal: string;
-    metric: { command: string; direction: string; name: string };
+    metric: { command: string; direction: string; name: string; parse?: { kind: string } };
     scope: { editable: string[]; readOnly: string[] };
     budget: { experiments: number; hours: number; agents: number };
   } | null;
@@ -248,6 +249,12 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
   // Which agent does the experiments (0.23): '' is the research-model setting (Pi by default).
   const [doer, setDoer] = useState('');
   const [doers, setDoers] = useState<{ agent: string; label: string }[]>([]);
+  // Its second opinion (0.31): '' is off. It starts at the checker-model setting.
+  const [checker, setChecker] = useState('');
+  const [settings, setSettings] = useState<{
+    researchCheckerModel?: string | null;
+    researchModel?: string | null;
+  }>({});
   const [hosts, setHosts] = useState<{ id: string; target: string }[]>([]);
   const [sandbox, setSandbox] = useState(true);
   const [error, setError] = useState('');
@@ -268,6 +275,16 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
         (r) => setDoers(r.agents.filter((a) => a.canRun)),
         () => {},
       );
+    api<{ researchCheckerModel?: string | null; researchModel?: string | null }>(
+      'memory/settings',
+      {},
+    ).then(
+      (r) => {
+        setSettings(r);
+        setChecker(checkerChoice(r.researchCheckerModel));
+      },
+      () => {},
+    );
     api<{ hosts: { id: string; target: string }[]; sandbox?: boolean }>('research/hosts/list').then(
       (r) => {
         setHosts(r.hosts);
@@ -389,6 +406,10 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
         overwrite,
         host,
         ...(doer ? { model: doer } : {}),
+        // Only a choice other than the setting is sent: the computer applies the setting itself.
+        ...(checker !== checkerChoice(settings.researchCheckerModel)
+          ? { checker: checker || 'off' }
+          : {}),
       });
       void refreshTasks();
       setLatest(null);
@@ -406,6 +427,13 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
   const check = checkOf(stored, repo, name, text);
   const reads = parsed?.ok === true;
   const pickedSpec = specs.find((s) => s.name === picked && !s.error);
+  const checkerLine = checkerHint({
+    checker,
+    doer,
+    model: settings.researchModel,
+    exitCode:
+      parsed?.summary?.kind === 'build' && parsed.summary.metric.parse?.kind === 'exit-code',
+  });
   const watchable = pickedSpec?.kind === 'optimize' || pickedSpec?.kind === 'build';
   return (
     <section className="new-research">
@@ -604,6 +632,24 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
                     ? 'It thinks; MyPi runs every read, edit and command in its sandbox, and measures.'
                     : ''}
                 </span>
+              </label>
+            )}
+            {/* An investigation makes no change for a second opinion to read. */}
+            {kind !== 'explore' && (
+              <label className="field inline">
+                <span>Second opinion</span>
+                <select
+                  aria-label="Second opinion"
+                  value={checker}
+                  onChange={(e) => setChecker(e.target.value)}
+                >
+                  {checkerOptions(doers, checker).map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="muted small">{checkerLine}</span>
               </label>
             )}
             {hosts.length > 0 && (

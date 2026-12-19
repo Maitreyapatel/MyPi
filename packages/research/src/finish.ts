@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { counted, type Lane, type TaskRecord } from './store.js';
 import type { CoordinatorDeps } from './coordinator.js';
-import { errorMessage, type ConfirmationView } from '@mypi/shared';
+import { errorMessage, type ConfirmationView, type OpinionRound } from '@mypi/shared';
 import { git, removeWorktree, resetTo } from './git.js';
 import { writeExploreReport, writeReport } from './journal.js';
 import { fmt, type RunContext } from './lane.js';
@@ -11,6 +11,7 @@ import { confirm, confirmationPairs, incomplete } from './rigor.js';
 import { Measurements } from './measurements.js';
 import { itemTable } from './per-item.js';
 import { runTried, triedLessons, unsavedLessons } from './tried.js';
+import { askOpinion, buildConfirmation } from './opinion.js';
 
 /**
  * Before reporting, re-run the baseline and the best result alternately and test the difference,
@@ -47,19 +48,24 @@ async function confirmResult(id: string, deps: CoordinatorDeps, ctx: RunContext,
   };
   if (spec.kind === 'build') {
     let passed = 0;
-    for (let i = 0; i < 3; i++) if ((await run(task.bestCommit)).passed) passed++;
-    const confirmation: ConfirmationView = {
-      pairs: [],
-      effect: passed,
-      relative: null,
-      ci: [passed, passed],
-      verdict: passed === 3 ? 'confirmed' : 'not confirmed',
-      note: null,
-      line:
-        passed === 3
-          ? 'The acceptance command passed 3 of 3 times: confirmed.'
-          : `The acceptance command passed ${passed} of 3 times: flaky.`,
-    };
+    let output = '';
+    for (let i = 0; i < 3; i++) {
+      const m = await run(task.bestCommit);
+      if (m.passed) passed++;
+      output = m.output;
+    }
+    // With a checker (0.31), its last word on the best commit counts too. It reads the best
+    // commit now if no round has (acceptance passed at the start, or the run restarted), or if
+    // the last round could not run: only a later round that agrees confirms the result.
+    let round: OpinionRound | undefined;
+    if (task.checker && passed === 3) {
+      const last = store.get(id)!.opinion?.at(-1);
+      round =
+        last && last.commit === task.bestCommit && last.verdict !== 'error'
+          ? last
+          : await askOpinion(ctx, { experiment: null, commit: task.bestCommit, output });
+    }
+    const confirmation: ConfirmationView = buildConfirmation(passed, round);
     store.update(id, { confirmation });
     ctx.emit('research.confirmed', { verdict: confirmation.verdict, line: confirmation.line });
     return;
