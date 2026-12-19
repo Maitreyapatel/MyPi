@@ -348,6 +348,11 @@ describe('0.18 groundwork', () => {
     expect(redactLive(`/srv/reset/${random}/done`)).toBe('/srv/reset/[REDACTED]/done');
     // A key with slashes in it, outside a path, is masked whole as before.
     expect(redactLive(`key ${random}/Ab9+xY2/qq`)).toBe('key [REDACTED]');
+    // A branch is judged a folder name at a time too (0.32.1).
+    expect(redactLive('git merge mypi/research/speed-why-467b705-ad0811')).toBe(
+      'git merge mypi/research/speed-why-467b705-ad0811',
+    );
+    expect(redactLive('feat/k3j9x7q2m8w4z6r1t5y0p3n7b2v8c4h6d9')).toBe('feat/[REDACTED]');
   });
 });
 

@@ -358,6 +358,9 @@ export async function tryCommand(contexts: Contexts, args: string[]) {
     ...(agent.send ? { agent: agent.send } : {}),
   });
   const task = started.task;
+  // Get started's ticks reach the server when Today is read or `mypi status` runs (0.32.1): this
+  // computer now has an agent and a run, so they go for someone who stays in the terminal too.
+  const ticked = call(context, '/home', {}, 15_000).catch(() => null);
   // 6. Where to see it: a link with its one-time ticket, good for 15 minutes (0.32). It used to
   // leave the ticket out, so a browser not yet signed in said "expired" at once.
   const run = `/research/${encodeURIComponent(task.id)}`;
@@ -365,6 +368,7 @@ export async function tryCommand(contexts: Contexts, args: string[]) {
     // A service from before 0.32 makes a link to Today: the run's page as before, without a ticket.
     .then(({ url }) => (url.includes(`#${run}`) ? url : `${url.split('#')[0]}#${run}`))
     .catch(() => null);
+  await ticked;
   if (flags.json) {
     out(JSON.stringify({ report, task, page }, null, 2));
     return;

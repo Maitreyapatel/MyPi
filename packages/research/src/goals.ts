@@ -222,10 +222,22 @@ const helped = (plan: Plan) => plan.command.startsWith('node .mypi/research/');
  * top-level await: before 14.8), else null.
  */
 export function tooOldForHelpers(version: string): string | null {
+  return olderThan(version, 14, 8);
+}
+/**
+ * `node --version`'s answer when that Node is older than 18, which most test runners need now
+ * (`node --test` among them), else null (0.32.1).
+ */
+export function tooOldForTests(version: string): string | null {
+  return olderThan(version, 18, 0);
+}
+function olderThan(version: string, major: number, minor: number): string | null {
   const said = /^v?(\d+)\.(\d+)\.\d+/.exec(version.trim());
   if (!said) return null;
-  const [major, minor] = [Number(said[1]), Number(said[2])];
-  return major < 14 || (major === 14 && minor < 8) ? `v${said[0].replace(/^v/, '')}` : null;
+  const [has, hasMinor] = [Number(said[1]), Number(said[2])];
+  return has < major || (has === major && hasMinor < minor)
+    ? `v${said[0].replace(/^v/, '')}`
+    : null;
 }
 /** `node .mypi/research/NAME/SCRIPT -- COMMAND`: one of the helper scripts around a command. */
 const wrap = (name: string, script: string, command: string) =>
@@ -1116,15 +1128,31 @@ export async function findGoals(options: {
               .catch(() => null)
           : null;
       // Something missing is a problem; so is a runner that crashed before any test ran.
-      const problem =
-        missing(
-          { code: tested.code, output, timedOut: tested.timedOut },
-          buildSpec,
-          path,
-          found,
-          repo,
-          node,
-        ) ?? (testsFailed(output) ? null : notStarted(output, found.test, tested.code, path));
+      const absent = missing(
+        { code: tested.code, output, timedOut: tested.timedOut },
+        buildSpec,
+        path,
+        found,
+        repo,
+        node,
+      );
+      let problem =
+        absent ?? (testsFailed(output) ? null : notStarted(output, found.test, tested.code, path));
+      // Tests that did not start, or could not load a `node:` module, on an old `node` first on
+      // the PATH (Ubuntu's own is 10 or 12): name it, as the runner often says only "bad option".
+      if (problem && found.tool === 'node' && (!absent || /`node:/.test(absent.message))) {
+        const old = await runIsolated(sandboxFor(buildSpec), 'node --version', {
+          timeout: 15_000,
+          signal,
+        })
+          .then((r) => tooOldForTests(r.stdout))
+          .catch(() => null);
+        if (old)
+          problem = {
+            ...problem,
+            fix: `\`node\` first on your PATH is ${old}, older than most tests need: put Node 18 or newer first, then try again.`,
+          };
+      }
       if (problem) problems.push(problem);
       else {
         goals.push({

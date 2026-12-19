@@ -15,6 +15,7 @@ import {
   detectGoals,
   findGoals,
   tooOldForHelpers,
+  tooOldForTests,
   goalsLine,
   lastError,
   nativeModule,
@@ -654,6 +655,47 @@ describe('measuring the goals in a copy', () => {
       PASSING,
       { title: 'Make the benchmark faster', reason: why },
       { title: 'Make the tests faster', reason: why },
+    ]);
+  }, 60_000);
+
+  it('tests that do not start on an old `node` name it in the fix (0.32.1)', async () => {
+    expect(tooOldForTests('v10.19.0\n')).toBe('v10.19.0');
+    expect(tooOldForTests('v12.22.9')).toBe('v12.22.9');
+    expect(tooOldForTests('v18.0.0')).toBeNull();
+    expect(tooOldForTests('nonsense')).toBeNull();
+    // `node --test` on Node 10 says only "bad option": a runner that stops before any test.
+    const repo = await toy({
+      'package.json': JSON.stringify({
+        type: 'module',
+        scripts: { test: 'node --no-such-option' },
+      }),
+    });
+    const newer = await find(repo);
+    expect(newer.problems).toEqual([
+      {
+        message: 'The tests did not start: node: bad option: --no-such-option.',
+        fix: 'Run `npm test` yourself to see why, then try again.',
+      },
+    ]);
+    const bin = join(dir.path, 'old-node-10');
+    await mkdir(bin, { recursive: true });
+    await writeFile(
+      join(bin, 'node'),
+      `#!/bin/sh\n[ "$1" = --version ] && { echo v10.19.0; exit 0; }\nexec '${process.execPath}' "$@"\n`,
+    );
+    await chmod(join(bin, 'node'), 0o755);
+    const path = process.env.PATH ?? '';
+    vi.stubEnv('PATH', `${bin}:${path}`);
+    const old = await find(repo).finally(() => vi.stubEnv('PATH', path));
+    expect(old.goals).toEqual([]);
+    expect(old.problems).toEqual([
+      {
+        // The stand-in runs this Node by its full path.
+        message: expect.stringMatching(
+          /^The tests did not start: \S*node: bad option: --no-such-option\.$/,
+        ),
+        fix: '`node` first on your PATH is v10.19.0, older than most tests need: put Node 18 or newer first, then try again.',
+      },
     ]);
   }, 60_000);
 

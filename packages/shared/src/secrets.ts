@@ -1,1 +1,1 @@
-export { findSecret, forTeam, isRandomToken, KEY_PATTERN } from '@mypi/protocol';
+export { findSecret, forTeam, isPathLike, isRandomToken, KEY_PATTERN } from '@mypi/protocol';
