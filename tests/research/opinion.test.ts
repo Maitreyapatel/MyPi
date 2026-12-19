@@ -146,8 +146,10 @@ describe('a Build run with a second opinion', () => {
       expect(final).toMatchObject({
         state: 'done',
         stopReason: 'the acceptance command passes',
-        confirmation: { verdict: 'confirmed' },
+        // The end check names the commit it ran on (0.33); a Build measures no base.
+        confirmation: { verdict: 'confirmed', commit: final.bestCommit, baseCommit: null },
       });
+      expect(final.bestCommit).toMatch(/^[0-9a-f]{40}$/);
       expect(final.opinion).toEqual([
         expect.objectContaining({
           experiment: 1,
@@ -483,6 +485,8 @@ process.exit(lib.add(1, 2) === 3 ? 0 : 1);
       expect(final.confirmation).toMatchObject({
         verdict: 'confirmed',
         line: 'The acceptance command passed 3 of 3 times: confirmed.',
+        commit: final.bestCommit,
+        baseCommit: null,
       });
       expect(final.cost).toBe(0);
       db.close();

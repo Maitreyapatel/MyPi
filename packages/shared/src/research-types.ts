@@ -86,6 +86,13 @@ export interface ConfirmationView {
   error?: string | null;
   /** Pairs planned; fewer were measured when incomplete (v0.13). */
   planned?: number;
+  /**
+   * The code that was measured (0.33): the commit of the result, and the commit it was measured
+   * against, alternately. A Build's check runs on its result alone, so its `baseCommit` is null.
+   * Absent on a run that ended before 0.33.
+   */
+  commit?: string | null;
+  baseCommit?: string | null;
 }
 export interface ReviewItem {
   severity: 'high' | 'medium' | 'low';
