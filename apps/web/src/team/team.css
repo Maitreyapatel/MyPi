@@ -1,8 +1,24 @@
+/* Team: the server you are signed in to, the shared projects, your private workspace. */
+.team {
+  display: grid;
+  gap: 0.8rem;
+  max-width: 60rem;
+}
+.team h2 {
+  margin: 1rem 0 0;
+}
+.team-head p {
+  margin: 0.2rem 0 0;
+}
 .team .steps li {
   margin: 0.4rem 0;
 }
 .team .card p {
   margin: 0;
+}
+.team-project-name {
+  color: var(--ink);
+  font-weight: 650;
 }
 .team .team-activity {
   list-style: none;
@@ -14,15 +30,22 @@
 .team .team-activity li {
   padding: 0.1rem 0;
 }
-.team .handbook h3 {
+/* Your private workspace: one line per project, its name then where it is from. */
+.team-private {
   margin: 0;
-}
-.team .handbook-notes {
-  list-style: none;
   padding: 0;
-  margin: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
 }
-.team .handbook-notes li {
-  padding: 0.3rem 0;
+.team-private li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0.5rem 0.25rem;
   border-bottom: 1px solid var(--line);
+}
+.team-private .muted {
+  overflow-wrap: anywhere;
 }

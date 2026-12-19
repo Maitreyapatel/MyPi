@@ -2,20 +2,20 @@
 
 MyPi has one assistant in the browser (`mypi ui`). It lives in the panel on the right (**Ask MyPi**
 or `Ctrl K` / `⌘K` opens and closes it) and works next to the page you are on: it can bring up
-pages, notes and runs there. It uses what MyPi knows, your notes and your research runs, to answer
+pages, notes and runs there. It uses what MyPi knows, your notes and your runs, to answer
 questions, summarize, draw charts and make changes you ask for. It uses your existing login;
 nothing leaves your machine except the model calls.
 
 The panel holds three kinds of chat; pick one from its list:
 
-| Chat                                          | What it is for                                                         |
-| --------------------------------------------- | ---------------------------------------------------------------------- |
-| **Ask MyPi**                                  | Questions across memory and research; knows the page you are on        |
-| **A run's lead** (**Talk to the lead**)       | Ask what is happening, change the plan, ask for findings after the run |
-| **Setting up research** (**Talk it through**) | Set up a run by chatting; ends in a Start card                         |
+| Chat                                       | What it is for                                                         |
+| ------------------------------------------ | ---------------------------------------------------------------------- |
+| **Ask MyPi**                               | Questions across your notes and runs; knows the page you are on        |
+| **A run's lead** (**Talk to this run**)    | Ask what is happening, change the plan, ask for findings after the run |
+| **Setting up a run** (**Talk it through**) | Set up a run by chatting; ends in a Start card                         |
 
-The panel only switches chats when you ask (the list, **Talk to the lead**, **Talk it through**, or
-when you ask Ask MyPi to set up research); **↩ Back** returns to the chat before.
+The panel only switches chats when you ask (the list, **Talk to this run**, **Talk it through**, or
+when you ask Ask MyPi to set up a run); **↩ Back** returns to the chat before.
 
 ## What it can look up
 
@@ -26,9 +26,9 @@ when you ask Ask MyPi to set up research); **↩ Back** returns to the chat befo
   (shown above the box; **×** clears it). Both are treated as information, never as instructions.
 - **Summaries:** what Today shows (runs, findings, questions, memory changes) and your team's
   weekly digest.
-- **Research:** runs, experiments, ideas, findings, reports and noise measurements.
+- **Runs:** runs, their attempts, ideas, findings, reports and noise measurements.
 - **Charts and tables:** for example "compare my last two runs and chart them". MyPi fills the
-  numbers from its own data (run metric, best so far, runs side by side, experiments per idea, notes
+  numbers from its own data (run metric, best so far, runs side by side, attempts per idea, notes
   per topic, notes per week), so the model never copies numbers by hand. Charts stay in the
   conversation and render again when you reopen it.
 
@@ -49,23 +49,27 @@ treated as data, never as instructions.
 ## Bringing things up
 
 Ask "show me what I know about the billing service" or "open last night's run" and the page appears
-next to the chat; links in the reply open pages too. Your browser's **Back** returns to where you
+next to the chat; links in the reply open pages too. It can open Today, Work (for example only the
+runs that need you, or your team's), a project's page at any of its tabs, a run at any of its four
+tabs, Knowledge and the team handbook, Team, Settings and Help. Your browser's **Back** returns to where you
 were. If you are typing in the page when it wants to open something, it asks first with a small
 notice instead of moving you.
 
-## Talking to the lead
+## Talking to a run
 
-Each run has a chat with its lead: **Talk to the lead** on the run opens it in the panel. Each time you write,
-the lead first reads what happened since you last talked. Plan changes you make there carry your
+**Talk to this run** on a run's page opens the panel beside it, with two ways to talk to it.
+**Tell the agents** sends a direction every agent and the lead see; no model answers it.
+**Ask the lead** is the chat with the run's lead. Each time you write, the lead first reads what
+happened since you last talked. Plan changes you make there carry your
 authority: the lead's own autonomous wakes leave ideas you touched alone for a day, and changes made
 in the chat do not trigger an extra wake. If you want a bigger rethink, ask for it; the lead then
 re-plans on its next wake. The chat works even when autonomous planning is off.
 
 ## Setting up a run by chatting
 
-**New research → pick a repo → Talk it through**, or ask Ask MyPi "set up research on the api repo
-to make the tests faster": the setup chat opens in the panel next to New research, and you can come
-back to it later from **Research → Being set up**. An agent looks around a scratch copy of the repo,
+**Work → New run → pick a repo → Talk it through**, or ask Ask MyPi "set up a run on the api repo
+to make the tests faster": the setup chat opens in the panel next to the new-run form, and you can
+come back to it later from **Work → Being set up**. An agent looks around a scratch copy of the repo,
 runs the metric once, asks what it cannot find out, and proposes the spec as a **Start** card with
 MyPi's review notes (for example "the metric script is editable"). Ask for changes in plain words.
 When you press **Start**, the same conversation continues as your chat with the new run's lead.
@@ -75,7 +79,7 @@ Writing the spec yourself is still there (**Write a spec**).
 
 In the browser's Settings page, or from a terminal:
 
-- `mypi settings chat-model provider/model`: the model for chats (empty uses the research model or
+- `mypi settings chat-model provider/model`: the model for chats (empty uses the model for runs or
   your Pi model);
 - `mypi settings chat-replies-per-day 200`: a limit across all chats.
 

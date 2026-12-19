@@ -1,4 +1,4 @@
-/* Research: the workspace, its tabs and New research. */
+/* Runs: a run's page, its tabs and the new-run form. */
 /* :where(), so it weighs nothing: a question's colours and the bar beside "where it is", set
    further down, then win. Under :is() they never showed. */
 :where(.stat-tiles > div, .focus, .question, .drawer, .new-research .steps > li, .rigor) {
@@ -263,7 +263,7 @@ button[aria-pressed='true']:hover {
   flex: 1;
   min-width: 12rem;
 }
-/* New research: the three kinds as cards, then the steps. */
+/* The new-run form: the three kinds as cards, then the steps. */
 .new-research {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

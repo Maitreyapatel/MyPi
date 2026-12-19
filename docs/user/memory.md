@@ -49,7 +49,7 @@ planned next step is shown only for the latest, recent session, since older ones
 
 You always see what was used: the status line counts recalled notes, and a collapsed
 `🧠 Recalled 3: …` line appears in the transcript (expand it to read all of them).
-**Memories → History → Last recall** says why each one came: for example "matched the message · 3 of
+**Knowledge → History → Last recall** says why each one came: for example "matched the message · 3 of
 5 words · similarity 0.41 · 12 days old", or "brief: pinned". Recalled text is
 added to the request only, so it does not pile up in your session.
 
@@ -59,10 +59,12 @@ unasked.
 
 ## Projects and topics
 
-`mypi ui` → **Memories** lists **About you** (notes true everywhere), then each project by last
-activity. A project page has a short summary on a sheet of paper, its notes grouped into topics
-("Testing", "Deployment", …), recent sessions, research runs and findings. Every summary line cites
-the notes it comes from; click a number to see the note.
+`mypi ui` → **Knowledge** lists **About you** (notes true everywhere), then each project by last
+activity. A project's notes are on its page, under **Knowledge**: a short summary on a sheet of
+paper, then its notes grouped into topics ("Testing", "Deployment", …). Every summary line cites
+the notes it comes from; click a number to see the note. The page's **Work** tab has the project's
+runs and sessions, and **Settings** how it syncs. In a team, **Knowledge → Team handbook** has the
+notes for the whole team (see [Teams](team.md#team-handbook)).
 
 One folder is one project. When a folder becomes a git repository or gets a remote, its earlier
 notes move to the new project on their own. So do a folder's notes when it moves, for example when
@@ -74,7 +76,7 @@ another disk, or the same name) are suggested at the top: **Merge** them or **Ke
 When both projects sync to MyPi Cloud, the merge happens there too, and your other computers
 follow on their next sync. That kind of merge can't be undone, so MyPi asks first. Into a team's
 project, notes that look personal stay on your own computers. Projects in temporary folders, or
-with only research runs, are hidden until you ask.
+with only runs, are hidden until you ask.
 
 MyPi organizes topics in the background, at most once a day per project and only when notes
 changed. New notes join the closest topic without a model call; a model call is made only when
@@ -102,7 +104,7 @@ different: it uses the model to merge duplicate notes and drop weak ones.)
 | Undo the last change            | `/memory undo`                    | `mypi memory undo`        |
 | Stop learning from this session | `/memory pause`                   |                           |
 | Stop learning everywhere        |                                   | `mypi memory pause`       |
-| Browse and edit everything      |                                   | `mypi ui` → Memories      |
+| Browse and edit everything      |                                   | `mypi ui` → Knowledge     |
 
 **Needs review** (in **All notes**): once a day MyPi flags notes that may need a look. A note is
 flagged when a newer, similar note may contradict it, when it is a fact or decision nobody used

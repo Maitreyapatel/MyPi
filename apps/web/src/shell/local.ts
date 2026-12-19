@@ -36,6 +36,7 @@ export function currentOf(route: PageTarget): ShellCurrent {
       // A project's page, at any of its tabs: its line in the rail is the open one.
       return { project: href({ page: 'project-page', scope: route.scope }) };
     case 'memories':
+    case 'handbook':
     case 'project':
     case 'all':
     case 'note':
@@ -51,6 +52,8 @@ export function currentOf(route: PageTarget): ShellCurrent {
     case 'new':
     case 'setup':
     case 'run':
+    // A result the team shared: Work lists it under Team (0.29).
+    case 'team-run':
       return { place: 'work', work: 'runs' };
     case 'new-session':
     case 'session':
@@ -145,7 +148,7 @@ export function localModel({
     footer: {
       ...(frame.footer?.computers ? { computers: frame.footer.computers } : {}),
       // Where the page around MyPi keeps teams and guides, they open there.
-      team: link('Team', frame.team ?? '#/team', !frame.team && /^team/.test(page)),
+      team: link('Team', frame.team ?? '#/team', !frame.team && page === 'team'),
       settings: link('Settings', '#/settings', page === 'settings'),
       docs: link('Help', frame.docs ?? '#/help', !frame.docs && page === 'help'),
       ...(frame.footer?.other ? { other: frame.footer.other } : {}),

@@ -199,7 +199,7 @@ test('one project has one name in the list; a session with no project id is foun
   ]);
 });
 
-test("Team: teammates' running runs, then the results they shared; your own are left out", () => {
+test("Team: the team's running runs, then the results shared, yours among them", () => {
   const team = teamRows(
     {
       projects: [{ id: 'p_1', name: 'retriever' }],
@@ -254,22 +254,44 @@ test("Team: teammates' running runs, then the results they shared; your own are 
           baseline: null,
           best: null,
         },
-        { uid: 'u1:t0', by: 'You', mine: true, name: 'own', state: 'done' } as never,
+        {
+          uid: 'u1:t0',
+          by: 'Ada',
+          team: 'p_1',
+          mine: true,
+          at: NOW - 2 * HOUR,
+          name: 'own',
+          state: 'done',
+          metric: null,
+          baseline: null,
+          best: null,
+        },
       ],
     },
-    '#/team',
     NOW,
   );
   expect(team).toEqual([
+    // A teammate's run at work has no page here: its row takes a comment instead.
     {
       id: 'team:u2:t9',
       kind: 'run',
       title: 'recall',
-      href: '#/team',
       project: { name: 'retriever' },
       by: 'Dana',
       word: expect.objectContaining({ label: 'running' }),
       progress: '7 tries · recall@10 0.5 → 0.6 (20.0%)',
+      at: NOW,
+    },
+    // Your own opens its page on this computer.
+    {
+      id: 'team:u1:t1',
+      kind: 'run',
+      title: 'mine',
+      href: '#/research/t1',
+      project: { name: 'retriever' },
+      by: 'You',
+      word: expect.objectContaining({ label: 'running' }),
+      progress: '0 tries',
       at: NOW,
     },
     {
@@ -283,11 +305,23 @@ test("Team: teammates' running runs, then the results they shared; your own are 
       progress: 'ms 200 → 150 (-25.0%)',
       at: NOW - HOUR,
     },
+    // A result you shared, as the team sees it, with its comments.
+    {
+      id: 'team:u1:t0',
+      kind: 'run',
+      title: 'own',
+      href: '#/team/run/u1%3At0',
+      project: { name: 'retriever' },
+      by: 'You',
+      word: expect.objectContaining({ label: 'done' }),
+      progress: '',
+      at: NOW - 2 * HOUR,
+    },
   ]);
-  // The kind filter keeps them as runs; nothing of theirs is a session.
-  expect(filterRows(team, { kind: 'runs' })).toHaveLength(2);
+  // The kind filter keeps them as runs; nothing of the team's is a session.
+  expect(filterRows(team, { kind: 'runs' })).toHaveLength(4);
   expect(filterRows(team, { kind: 'sessions' })).toEqual([]);
-  expect(teamRows({}, '#/team')).toEqual([]);
+  expect(teamRows({})).toEqual([]);
 });
 
 test("a project's page says how it syncs, and links to its page on the server", () => {

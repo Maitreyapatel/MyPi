@@ -534,7 +534,7 @@ export class TeamSync {
     const who = this.db.prepare('SELECT name FROM team_users WHERE id = ?').get(r.author) as
       | Row
       | undefined;
-    const message = `${String(who?.name ?? 'A teammate')} commented on your ${note ? 'note' : 'research run'}: ${String(r.data.text).slice(0, 200)}`;
+    const message = `${String(who?.name ?? 'A teammate')} commented on your ${note ? 'note' : 'run'}: ${String(r.data.text).slice(0, 200)}`;
     this.options.emit('notify', { message });
     this.options.emit('team.comment', {
       message,

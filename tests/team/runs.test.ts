@@ -143,7 +143,7 @@ describe('team research', () => {
     });
     await flush();
     expect(alice.emitted.find((e) => e.type === 'notify')?.message).toBe(
-      'Bob commented on your research run: Try sharding the docker suite',
+      'Bob commented on your run: Try sharding the docker suite',
     );
     const { comments } = await alice.route<{ comments: { uid: string; by: string }[] }>(
       '/team/run',

@@ -278,7 +278,7 @@ describe('with a team (the stand-in server)', () => {
     await dir.cleanup();
   });
 
-  it("a teammate's held note, a comment, a conflict and a hand-off, each by its record's uid", async (ctx) => {
+  it("a teammate's held note, comments, a conflict, a hand-off and a note for the handbook, each opening where it is shown", async (ctx) => {
     if (!server.privateWorkspaces || !server.joinTeam) return ctx.skip();
     const [a, b] = [
       await server.person('Alice', 'a@example.com'),
@@ -287,12 +287,23 @@ describe('with a team (the stand-in server)', () => {
     const team = (
       await api<{ id: string }>(server.base, a.token, 'POST', 'teams', { name: 'Acme' }, 3)
     ).body;
+    const shared = (
+      await api<{ id: string }>(
+        server.base,
+        a.token,
+        'POST',
+        'projects',
+        { name: 'api', remote: 'github.com/acme/api', team: team.id },
+        3,
+      )
+    ).body;
+    // A second project of the team: the same note in both may belong in the team's handbook.
     await api(
       server.base,
       a.token,
       'POST',
       'projects',
-      { name: 'api', remote: 'github.com/acme/api', team: team.id },
+      { name: 'web', remote: 'github.com/acme/web', team: team.id },
       3,
     );
     await server.joinTeam(team.id, b.id);
@@ -307,20 +318,53 @@ describe('with a team (the stand-in server)', () => {
     };
     await flush();
     const scope = alice.memory.project(repo).id;
-    const add = (text: string, source: string) =>
-      alice.memory.items.add(
-        { kind: 'project', type: 'lesson', project: scope, text, source },
-        'x',
-      );
+    const add = (text: string, source: string, project = scope) =>
+      alice.memory.items.add({ kind: 'project', type: 'lesson', project, text, source }, 'x');
     // Alice's research learned something: Bob's copy waits for an OK.
     const learned = add('Caching the lockfile hash cut CI time', 'research:t1');
     const note = add('Use yarn for installs', 'user');
+    // The same convention in both of the team's projects.
+    const web = alice.sync.projects().find((p) => p.name === 'web')!.project;
+    const twice = 'Every pull request needs one review before it merges';
+    const [first] = [add(twice, 'user'), add(twice, 'user', web)];
+    // Alice's run is at work (no result shared yet), and another one shared its result.
+    const runs = new TaskStore(alice.memory.db);
+    for (const [id, name] of [
+      ['t1', 'speed'],
+      ['t2', 'flaky tests'],
+    ])
+      runs.create({
+        id: id!,
+        name: name!,
+        project: scope,
+        repo,
+        specPath: `${name}.md`,
+        specHash: 'h',
+        spec: {},
+        kind: 'optimize',
+        isolation: 'worktree',
+        direction: 'minimize',
+      });
+    alice.sync.put('run', `${a.id}:t2`, shared.id, {
+      name: 'flaky tests',
+      goal: 'Fewer flaky tests',
+      state: 'done',
+    });
     await flush();
-    // Bob comments on Alice's note; both correct it at once, which is a conflict.
+    // Bob comments on Alice's note and on both runs; both correct the note at once (a conflict).
     const copy = bob.memory.items.list({ project: scope }).find((n) => n.uid === note.uid)!;
     const comment = await bob.route<{ uid: string }>('/team/comment', {
       on: `note:${note.uid}`,
       text: 'We moved to pnpm last week',
+    });
+    const onLive = await bob.route<{ uid: string }>('/team/comment', {
+      on: `run:${a.id}:t1`,
+      team: shared.id,
+      text: 'Try a smaller batch',
+    });
+    const onResult = await bob.route<{ uid: string }>('/team/comment', {
+      on: `run:${a.id}:t2`,
+      text: 'Did it hold on CI?',
     });
     alice.memory.items.supersede(note.id, 'Use pnpm for installs', 'user correction');
     bob.memory.items.supersede(copy.id, 'Use npm ci for installs', 'user correction');
@@ -337,7 +381,7 @@ describe('with a team (the stand-in server)', () => {
       goal: 'Fix the flaky upload test',
       summary: 'Found that uploads retry without a backoff.',
       decisions: [],
-      openThreads: [],
+      openThreads: ['Is the retry count right?'],
       nextStep: 'Add a backoff and a regression test',
     });
     const handed = await alice.route<{ uid: string }>('/team/handoff', { cwd: repo, to: 'Bob' });
@@ -350,7 +394,8 @@ describe('with a team (the stand-in server)', () => {
       kind: 'held',
       project: { name: 'api' },
       title: 'Caching the lockfile hash cut CI time',
-      detail: "From Alice, learned from research or the web. It waits for a teammate's OK.",
+      detail: "From Alice, learned from a run or the web. It waits for a teammate's OK.",
+      href: `#/memories/note/${bob.memory.items.list({ project: scope }).find((n) => n.uid === learned.uid)!.id}`,
       actions: [
         { label: 'OK it', route: 'memory/ok' },
         { label: 'Wrong', route: 'memory/wrong' },
@@ -360,37 +405,79 @@ describe('with a team (the stand-in server)', () => {
       kind: 'comment',
       title: 'We moved to pnpm last week',
       detail: 'Bob on your note: Use yarn for installs',
+      href: `#/memories/note/${note.id}`,
       actions: [{ label: 'Dismiss', route: 'team/dismiss', body: { uid: comment.uid } }],
     });
+    // A comment on a run opens the run: its own page while it works, its shared result after.
+    expect(byId(forAlice, `comment:${onLive.uid}`)).toMatchObject({
+      kind: 'comment',
+      project: { name: 'api', scope },
+      title: 'Try a smaller batch',
+      detail: 'Bob on your run speed',
+      href: '#/research/t1',
+      actions: [
+        { label: 'Use as direction', route: 'team/direction', body: { uid: onLive.uid } },
+        { label: 'Dismiss', route: 'team/dismiss' },
+      ],
+    });
+    expect(byId(forAlice, `comment:${onResult.uid}`)).toMatchObject({
+      detail: 'Bob on your run flaky tests',
+      href: `#/team/run/${encodeURIComponent(`${a.id}:t2`)}`,
+    });
+    // A conflict opens the note it is about.
     expect(byId(forAlice, `conflict:${note.uid}`)).toMatchObject({
       kind: 'conflict',
       title: 'Use pnpm for installs',
       detail: 'Bob changed it at the same time: Use npm ci for installs',
+      href: `#/memories/note/${note.id}`,
       actions: [
         { label: 'Keep yours', route: 'team/conflict', body: { uid: note.uid, choice: 'keep' } },
         { label: 'Use theirs', body: { choice: 'other' } },
       ],
     });
+    // A hand-off opens its project's page, where its work goes on; it says all it carries.
+    const bobScope = bob.sync.projects().find((p) => p.name === 'api')!.project;
     expect(byId(forBob, `handoff:${handed.uid}`)).toMatchObject({
       kind: 'handoff',
-      project: { name: 'api' },
+      project: { name: 'api', scope: bobScope },
       title: 'Fix the flaky upload test',
-      detail: 'From Alice. Next: Add a backoff and a regression test',
+      detail:
+        'From Alice. Found that uploads retry without a backoff. Next: Add a backoff and a regression test. Open: Is the retry count right?',
+      href: `#/p/${encodeURIComponent(bobScope)}`,
       actions: [{ label: 'Dismiss', route: 'team/handoff/dismiss', body: { uid: handed.uid } }],
     });
-    // The ids are the records' own: MyPi Cloud names the same records the same way.
+    // A note in two of the team's projects: the Team page suggested the handbook, now Today does.
+    const wide = forAlice.needs.find((i) => i.title === twice);
+    expect(wide).toMatchObject({
+      kind: 'review',
+      detail:
+        "The same note is in api and web. In the team's handbook, MyPi recalls it in every project.",
+      href: `#/memories/note/${first.id}`,
+      actions: [
+        { label: 'Move to handbook', route: 'memory/team-wide', body: { id: first.id } },
+        { label: 'Dismiss', route: 'team/dismiss' },
+      ],
+    });
+    expect(wide!.id).toMatch(/^review:teamwide:/);
+    // No item opens the Team page: it keeps members and invites only now.
+    expect([...forBob.needs, ...forAlice.needs].map((i) => i.href)).not.toContain('#/team');
+    // The team records' ids are their own: MyPi Cloud names the same records the same way.
     const uids = new Set(server.records().map((r) => r.uid));
-    for (const item of [...forBob.needs, ...forAlice.needs])
+    for (const item of [...forBob.needs, ...forAlice.needs].filter((i) => i.kind !== 'review'))
       expect(uids, item.id).toContain(item.id.slice(item.id.indexOf(':') + 1));
     onRealRoutes([...forBob.needs, ...forAlice.needs]);
     // Each action is the route's own body: once done, the item is gone.
-    const run = (p: typeof alice, item: TodayItem | undefined) =>
-      p.route(`/${item!.actions[0]!.route}`, item!.actions[0]!.body);
+    const run = (p: typeof alice, item: TodayItem | undefined, which = 0) =>
+      p.route(`/${item!.actions.at(which)!.route}`, item!.actions.at(which)!.body);
     await run(bob, byId(forBob, `held:${learned.uid}`));
     await run(bob, byId(forBob, `handoff:${handed.uid}`));
     await run(alice, byId(forAlice, `comment:${comment.uid}`));
+    await run(alice, byId(forAlice, `comment:${onLive.uid}`), -1);
+    await run(alice, byId(forAlice, `comment:${onResult.uid}`), -1);
     await run(alice, byId(forAlice, `conflict:${note.uid}`));
-    expect((await feedOf(bob)).needs.filter((i) => i.kind !== 'conflict')).toEqual([]);
+    await run(alice, wide, -1);
+    // Bob has the conflict and the note for the handbook too: each computer answers for itself.
+    expect((await feedOf(bob)).needs.map((i) => i.kind).sort()).toEqual(['conflict', 'review']);
     expect((await feedOf(alice)).needs).toEqual([]);
   }, 60_000);
 });

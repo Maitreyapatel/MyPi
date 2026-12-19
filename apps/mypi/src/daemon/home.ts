@@ -257,19 +257,29 @@ interface TeamNeeds {
   }[];
   suggestions: TeamComment[];
   comments: TeamComment[];
+  /** The same note in two projects of one team: it may belong in the handbook (0.29). */
+  teamWide?: { key: string; text: string; ids: number[]; projects: string[]; at: number }[];
 }
 /** What `team/handoffs` answers. */
 interface Handed {
   uid: string;
+  /** The team project's id on the server. */
+  project: string;
   projectName: string;
   fromName: string;
   goal: string | null;
   done: string;
   nextStep: string | null;
+  openThreads?: string[];
   toYou: boolean;
   created: number;
   dismissed: boolean;
 }
+/** Names in a sentence: "api", "api and web", "api, web and docs". */
+const andList = (names: string[]) =>
+  names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+/** A sentence that ends as one. */
+const sentence = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
 const ASKER: Record<string, string> = { worker: 'an agent', lead: 'the lead', system: 'MyPi' };
 const REVIEW: Record<string, [string, string]> = {
   conflict: ['may conflict with a newer note', 'may conflict with a newer note'],
@@ -374,17 +384,22 @@ async function todayNeeds(
       actions: [],
     });
   }
-  needs.push(...(await teamItems(d, project)));
+  needs.push(...(await teamItems(d, project, named)));
   return needs.sort((a, b) => b.at - a.at);
 }
-/** Hand-offs, teammates' notes held for an OK, conflicts and comments: only when in a team. */
+/**
+ * Hand-offs, teammates' notes held for an OK, conflicts, comments, and notes that may belong in a
+ * team's handbook: only when in a team. Each opens where the thing it is about is shown (0.29).
+ */
 async function teamItems(
   d: DaemonContext,
   project: (id: string | null | undefined) => TodayProject | undefined,
+  named: Map<string, TaskRecord>,
 ): Promise<TodayItem[]> {
   const view = await ask<{ needs: TeamNeeds | null }>(d, '/team/view', { needs: true });
   if (!view?.needs) return [];
-  const { held, conflicts, suggestions, comments } = view.needs;
+  const { held, conflicts, suggestions, comments, teamWide = [] } = view.needs;
+  const { db } = d.memory;
   const of = (note: MemoryItem | undefined) => (note?.project ? project(note.project) : undefined);
   const items: TodayItem[] = [];
   const add = (item: Omit<TodayItem, 'project'>, where: TodayProject | undefined) =>
@@ -395,7 +410,7 @@ async function teamItems(
         id: `held:${n.uid || `m${n.id}`}`,
         kind: 'held',
         title: n.text,
-        detail: `From ${n.authorName ?? 'a teammate'}, learned from research or the web. It waits for a teammate's OK.`,
+        detail: `From ${n.authorName ?? 'a teammate'}, learned from a run or the web. It waits for a teammate's OK.`,
         at: n.updated,
         href: `#/memories/note/${n.id}`,
         actions: [
@@ -432,7 +447,8 @@ async function teamItems(
         title: c.current ?? 'A note changed in two places at once.',
         detail: `${c.by} changed it at the same time${c.other ? `: ${c.other}` : '.'}`,
         at: c.note?.updated ?? 0,
-        href: '#/team',
+        // The note itself, where it is shown with its project.
+        href: c.note ? `#/memories/note/${c.note.id}` : '#/memories/all',
         actions: [
           choose('Keep yours', 'keep', 'Keep your version, and drop theirs?'),
           choose('Use theirs', 'other', 'Use their version instead of yours?'),
@@ -450,6 +466,21 @@ async function teamItems(
     body: { uid },
     done: 'Dismissed.',
   });
+  // A comment on one of your runs opens the run: its shared result, which lists the comments,
+  // or its own page while it has none yet. Its uid is `<you>:<task>`.
+  const shared = comments.some((c) => c.on.startsWith('run:'))
+    ? new Set(((await ask<{ uid: string }[]>(d, '/team/runs')) ?? []).map((r) => r.uid))
+    : new Set<string>();
+  const runOf = (on: string) => {
+    const uid = on.slice('run:'.length);
+    const task = named.get(uid.slice(uid.indexOf(':') + 1));
+    return {
+      task,
+      href: shared.has(uid)
+        ? `#/team/run/${encodeURIComponent(uid)}`
+        : `#/research/${encodeURIComponent(uid.slice(uid.indexOf(':') + 1))}`,
+    };
+  };
   for (const c of [...suggestions, ...comments]) {
     const actions: TodayAction[] = [];
     if (c.suggestion)
@@ -468,6 +499,7 @@ async function teamItems(
         confirm: 'Send this to the run as a direction for its agents?',
         done: 'Sent to the run as a direction.',
       });
+    const run = c.on.startsWith('run:') ? runOf(c.on) : null;
     add(
       {
         id: `comment:${c.uid}`,
@@ -475,24 +507,59 @@ async function teamItems(
         title: c.text,
         detail: c.note
           ? `${c.by} ${c.suggestion ? 'suggests a change to' : 'on'} your note: ${c.note.text}`
-          : `${c.by} on your research run`,
+          : `${c.by} on your run${run?.task ? ` ${run.task.name}` : ''}`,
         at: c.at,
-        href: c.note ? `#/memories/note/${c.note.id}` : '#/team',
+        href: c.note ? `#/memories/note/${c.note.id}` : (run?.href ?? '#/work?who=team'),
         actions: [...actions, dismiss(c.uid)],
       },
-      of(c.note),
+      c.note ? of(c.note) : project(run?.task?.project),
     );
   }
+  // Moved to the handbook, MyPi recalls the note in every project of the team.
+  for (const t of teamWide)
+    add(
+      {
+        id: `review:${t.key}`,
+        kind: 'review',
+        title: t.text,
+        detail: `The same note is in ${andList(t.projects)}. In the team's handbook, MyPi recalls it in every project.`,
+        at: t.at,
+        href: `#/memories/note/${t.ids[0]}`,
+        actions: [
+          {
+            label: 'Move to handbook',
+            route: 'memory/team-wide',
+            body: { id: t.ids[0] },
+            confirm: "Move this note to the team's handbook?",
+            done: 'Moved to the handbook.',
+          },
+          dismiss(t.key),
+        ],
+      },
+      undefined,
+    );
   for (const h of (await ask<Handed[]>(d, '/team/handoffs')) ?? []) {
     if (h.dismissed) continue;
+    // The project it is about, by its id here: its page is where the work goes on.
+    const local = db.prepare('SELECT project FROM team_projects WHERE id = ?').get(h.project) as
+      | Row
+      | undefined;
+    const where = local ? project(String(local.project)) : undefined;
     add(
       {
         id: `handoff:${h.uid}`,
         kind: 'handoff',
         title: h.goal ?? h.done,
-        detail: `From ${h.fromName}${h.toYou ? '' : ' to the team'}${h.nextStep ? `. Next: ${h.nextStep}` : ''}`,
+        detail: [
+          sentence(`From ${h.fromName}${h.toYou ? '' : ' to the team'}`),
+          h.goal && h.done ? sentence(h.done) : '',
+          h.nextStep ? sentence(`Next: ${h.nextStep}`) : '',
+          h.openThreads?.length ? sentence(`Open: ${h.openThreads.join(' · ')}`) : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
         at: h.created,
-        href: '#/team',
+        href: where?.scope ? `#/p/${encodeURIComponent(where.scope)}` : '#/p',
         actions: [
           {
             label: 'Dismiss',
@@ -502,7 +569,7 @@ async function teamItems(
           },
         ],
       },
-      { name: h.projectName },
+      where ?? { name: h.projectName },
     );
   }
   return items;

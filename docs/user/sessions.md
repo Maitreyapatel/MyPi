@@ -7,8 +7,9 @@ and Codex's, each with a badge ([what each can do](other-agents.md#sessions-in-c
 
 ## Watch a session
 
-Open **Sessions**. Running sessions come first, the ones waiting for you at the top; recent ones
-follow. A session started with `mypi` in a terminal is listed as soon as it starts.
+Open **Work → Sessions** (or a project's page, under **Work**). Running sessions come first, the
+ones waiting for you at the top; recent ones follow. A session started with `mypi` in a terminal is
+listed as soon as it starts. A session that waits for you is also on **Today**, under **Needs you**.
 
 Open one to see its transcript. The reply appears as it is written. Each tool the agent runs is a
 line such as `bash: npm test`; open it for the arguments and the output. **Show all** loads a long
@@ -42,7 +43,7 @@ can then only watch. The page on this computer (`mypi ui`) can always type.
 
 ## Start a session from a browser
 
-**Sessions → New session**: pick a project, the agent (Pi, or Claude Code or Codex when they are
+**Work → New session**: pick a project, the agent (Pi, or Claude Code or Codex when they are
 installed and signed in) and a model, write a first message, and **Start**.
 
 - It works in the project folder itself, like `mypi` there, and runs commands as you.

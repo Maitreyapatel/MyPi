@@ -95,6 +95,7 @@ export function parse(hash: string): PageTarget {
   }
   if (a === 'memories') {
     if (!b) return { page: 'memories' };
+    if (b === 'handbook') return { page: 'handbook' };
     if (b === 'all') return { page: 'all', ...(c === 'review' ? { review: true } : {}) };
     if (b === 'note' && c) return { page: 'note', id: Number(c) };
     if (b === 'search') return { page: 'search', query: c ?? '' };
@@ -141,6 +142,8 @@ export function href(t: PageTarget): string {
       return '#/';
     case 'all':
       return `#/memories/all${t.review ? '/review' : ''}`;
+    case 'handbook':
+      return '#/memories/handbook';
     case 'projects':
       return '#/p';
     case 'project-page': {
@@ -249,6 +252,7 @@ export const PAGES: readonly PageEntry[] = [
   { name: 'memories', page: 'memories', hash: '#/memories' },
   { name: 'memories-you', page: 'project', hash: '#/memories/you' },
   { name: 'memories-all', page: 'all', hash: '#/memories/all' },
+  { name: 'memories-handbook', page: 'handbook', hash: '#/memories/handbook' },
   { name: 'memories-note', page: 'note', hash: '#/memories/note/:note' },
   { name: 'memories-search', page: 'search', hash: '#/memories/search/:query' },
   { name: 'history', page: 'history', hash: '#/memories/history' },

@@ -16,7 +16,7 @@ const TABLE = `
     --check                     Only say whether a newer MyPi is out, and what changed
     --now                       Install without asking
     --from URL                  Read the release list from another address
-* ui                            Open the browser view (Today, Memories, Research, Team, Help, Ask MyPi)
+* ui                            Open the browser view (Today, Work, Knowledge, Team, Help, Ask MyPi)
     --print                     Print the address instead of opening a browser
     --local                     Open it on this computer, even with remote use on (else the dashboard)
 * help [all|GROUP]              This help; help all lists every command

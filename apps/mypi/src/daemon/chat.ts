@@ -90,7 +90,7 @@ export function chatPlugin(d: DaemonContext) {
       scope === 'setup'
         ? ((await call('/research/specs', { repo: str(b, 'repo', 4096) })) as { repo: string }).repo
         : null;
-    return { chat: service.create(scope, ref, scope === 'setup' ? 'New research' : 'New chat') };
+    return { chat: service.create(scope, ref, scope === 'setup' ? 'New run' : 'New chat') };
   });
   /** The run's chat with its lead (one per run). */
   routes.set('/chat/lead', async (b) => {

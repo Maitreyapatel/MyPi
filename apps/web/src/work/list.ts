@@ -31,8 +31,8 @@ export interface WorkRow {
   id: string;
   kind: ResearchKind | 'run' | 'session';
   title: string;
-  /** The page that has it. */
-  href: string;
+  /** The page that has it. A teammate's run at work has none: its row has what you can do. */
+  href?: string;
   project?: WorkProject;
   /** The coding agent that does the work, when known. */
   agent?: SessionAgent;
@@ -124,26 +124,34 @@ export function sessionRow(s: SessionView): WorkRow {
     at: s.activity,
   };
 }
+/** A run at work that the team sees: its uid (`<person>:<task>`), whose, and its team project. */
+export interface TeamLive {
+  uid: string;
+  /** "You" for your own. */
+  by: string;
+  project: string;
+  card: {
+    name: string;
+    state: string;
+    metric: string | null;
+    baseline: number | null;
+    best: number | null;
+    experiments: number;
+    /** Its owner lets teammates suggest directions (0.26), and the suggestions used so far. */
+    steer?: boolean;
+    used?: string[];
+  };
+}
 /** What `team/view` says of the team's runs, as far as the list uses it. */
 export interface TeamWork {
   /** Runs at work now, each with the team project it is in. */
-  live?: {
-    uid: string;
-    by: string;
-    project: string;
-    card: {
-      name: string;
-      state: string;
-      metric: string | null;
-      baseline: number | null;
-      best: number | null;
-      experiments: number;
-    };
-  }[];
+  live?: TeamLive[];
   /** Results that were shared, newest first. */
   runs?: {
     uid: string;
     by: string;
+    /** The team project it is in. */
+    team?: string;
     mine?: boolean;
     at?: number;
     name: string;
@@ -175,40 +183,43 @@ function teamProgress(run: {
     .filter(Boolean)
     .join(' · ');
 }
+/** The task of a run the team sees: its uid is `<person>:<task>`. */
+export const teamTask = (uid: string) => uid.slice(uid.indexOf(':') + 1);
 /**
- * Teammates' runs: those at work now, then the results they shared. Your own are left out: they
- * are this computer's rows. `teamHref` is where the team's running runs are shown.
+ * The team's runs, as the team sees them: those at work now, then the shared results, yours
+ * among them. A teammate's run at work has no page here; your own opens its page. A shared
+ * result opens its page with the team's comments.
  */
-export function teamRows(view: TeamWork, teamHref: string, now = Date.now()): WorkRow[] {
+export function teamRows(view: TeamWork, now = Date.now()): WorkRow[] {
   const projects = new Map((view.projects ?? []).map((p) => [p.id, p.name]));
-  const live = (view.live ?? [])
-    .filter((c) => c.by !== 'You')
-    .map((c): WorkRow => {
-      const name = projects.get(c.project);
-      return {
-        id: `team:${c.uid}`,
-        kind: 'run',
-        title: c.card.name,
-        href: teamHref,
-        ...(name && { project: { name } }),
-        by: c.by,
-        word: runState(c.card),
-        progress: teamProgress(c.card),
-        at: now,
-      };
-    });
+  const live = (view.live ?? []).map((c): WorkRow => {
+    const name = projects.get(c.project);
+    return {
+      id: `team:${c.uid}`,
+      kind: 'run',
+      title: c.card.name,
+      ...(c.by === 'You' && { href: `#/research/${enc(teamTask(c.uid))}` }),
+      ...(name && { project: { name } }),
+      by: c.by,
+      word: runState(c.card),
+      progress: teamProgress(c.card),
+      at: now,
+    };
+  });
   const at = new Set(live.map((row) => row.id));
   const results = (view.runs ?? [])
-    .filter((r) => !r.mine && !at.has(`team:${r.uid}`))
+    .filter((r) => !at.has(`team:${r.uid}`))
     .map((r): WorkRow => {
       const agent = agentOfModel(r.agent);
+      const name = r.team && projects.get(r.team);
       return {
         id: `team:${r.uid}`,
         kind: 'run',
         title: r.name,
         href: `#/team/run/${enc(r.uid)}`,
+        ...(name && { project: { name } }),
         ...(agent && { agent }),
-        by: r.by,
+        by: r.mine ? 'You' : r.by,
         word: runState(r),
         progress: teamProgress(r),
         at: r.finished ?? r.at ?? 0,

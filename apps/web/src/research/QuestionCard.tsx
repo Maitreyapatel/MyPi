@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { QuestionView } from '@mypi/shared';
 import { api } from '../api.js';
+import { href } from '../routes.js';
 import { refreshInbox, refreshSnapshot } from '../store.js';
 import { ago } from '../util.js';
 
@@ -42,7 +43,8 @@ export function QuestionCard({
       <p className="muted small">
         {showRun && (
           <>
-            <a href={`#/research/${question.task}`}>{question.taskName ?? 'research'}</a> ·{' '}
+            <a href={href({ page: 'run', run: question.task })}>{question.taskName ?? 'its run'}</a>{' '}
+            ·{' '}
           </>
         )}
         #{question.id} from {WHO[question.askedBy] ?? question.askedBy}

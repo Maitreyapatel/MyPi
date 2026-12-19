@@ -258,7 +258,7 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
         .filter((uid) => !told.has(uid) && sync.record('comment', uid)?.author === sync.me);
       if (!mine.length) return;
       setMeta(memory.db, TOLD, [...told, ...mine].slice(-500));
-      const message = `Your suggestion is now a direction for the research run ${String(card.name ?? '')}.`;
+      const message = `Your suggestion is now a direction for the run ${String(card.name ?? '')}.`;
       host.emit('notify', { message });
       host.emit('team.comment', { message });
     }

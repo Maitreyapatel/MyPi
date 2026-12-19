@@ -404,7 +404,7 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
   const reads = parsed?.ok === true;
   return (
     <section className="new-research">
-      <h1>New research</h1>
+      <h1>New run</h1>
       <div className="kind-cards" role="radiogroup" aria-label="Kind of run">
         {KINDS.map((k) => (
           <button
@@ -583,7 +583,7 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
               <label className="field inline">
                 <span>Agents are</span>
                 <select value={doer} onChange={(e) => setDoer(e.target.value)}>
-                  <option value="">your research model (Pi by default)</option>
+                  <option value="">your model for runs (Pi by default)</option>
                   {doers.map((d) => (
                     <option key={d.agent} value={d.agent}>
                       {d.label}
@@ -661,7 +661,7 @@ export function NewResearch({ chat, kind: chosen }: { chat: string | null; kind:
                   disabled={busy || !mayStart({ reads, checks, check, anyway })}
                   onClick={() => void start()}
                 >
-                  {busy ? 'Starting…' : 'Start research'}
+                  {busy ? 'Starting…' : 'Start the run'}
                 </button>
                 {checks && check?.state !== 'passed' && (
                   <label className="small">

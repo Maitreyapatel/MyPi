@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { Markdown } from '../markdown.js';
+import { href } from '../routes.js';
 import { onEvent } from '../store.js';
 import { ago, fmt } from '../util.js';
 import { runState } from '../words.js';
@@ -30,7 +31,7 @@ interface Comment {
   at: number;
   text: string;
 }
-/** One research result a teammate (or you) shared, with comments. */
+/** One run's result a teammate (or you) shared, with comments. Work lists it under Team. */
 export function TeamRun({ uid }: { uid: string }) {
   const [data, setData] = useState<{ run: Run; comments: Comment[] } | null>(null);
   const [text, setText] = useState('');
@@ -46,7 +47,14 @@ export function TeamRun({ uid }: { uid: string }) {
     load();
     return onEvent((e) => e.type === 'team.changed' && load());
   }, [load]);
-  if (!data) return <p className="muted">{note || 'Loading…'}</p>;
+  if (!data)
+    return note ? (
+      <p className="notice warn">
+        {note} <a href={href({ page: 'work', who: 'team' })}>Team runs</a>
+      </p>
+    ) : (
+      <p className="muted">Loading…</p>
+    );
   const { run, comments } = data;
   const send = async () => {
     await api('team/comment', { on: `run:${run.uid}`, text });
@@ -68,9 +76,9 @@ export function TeamRun({ uid }: { uid: string }) {
   };
   return (
     <section className="team team-run">
-      <a href="#/team" className="small">
-        ← Team
-      </a>
+      <p className="muted small">
+        <a href={href({ page: 'work', who: 'team' })}>Team runs</a> · shared result
+      </p>
       <h1>{run.name}</h1>
       <p className="muted small">
         {run.by === 'You' || run.mine ? 'Your run' : `${run.by}'s run`} · {runState(run).label}

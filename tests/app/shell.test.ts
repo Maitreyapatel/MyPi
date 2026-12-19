@@ -174,7 +174,13 @@ test('the places, and the foot with Team, Settings and Help, each open on its ow
       .filter(([, link]) => (link as { current?: boolean }).current)
       .map(([key]) => key);
   expect(open({ page: 'home' })).toEqual([]);
-  expect(open({ page: 'team-run', uid: 'u1:t1' })).toEqual(['team']);
+  expect(open({ page: 'team' })).toEqual(['team']);
+  // A result the team shared is one of the team's runs in Work (0.29), not the Team page.
+  expect(open({ page: 'team-run', uid: 'u1:t1' })).toEqual([]);
+  expect(localModel(parts({ route: { page: 'team-run', uid: 'u1:t1' } })).current).toEqual({
+    place: 'work',
+    work: 'runs',
+  });
   expect(open({ page: 'settings' })).toEqual(['settings']);
   expect(open({ page: 'help', doc: 'memory' })).toEqual(['docs']);
   expect(localModel(parts()).footer).toEqual({

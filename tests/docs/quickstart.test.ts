@@ -20,7 +20,7 @@ describe('the six first steps', () => {
       'Learn something',
       'Set up the cloud and invite a teammate',
       'Connect Claude Code or Codex',
-      'Try a research run',
+      'Try a run',
     ]);
     const guide = read('docs/user/get-started.md');
     const headings = [...guide.matchAll(/^## (\d)\. (.+)$/gm)].map((m) => m[2]);

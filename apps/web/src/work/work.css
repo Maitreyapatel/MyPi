@@ -77,21 +77,46 @@
   list-style: none;
   border-top: 1px solid var(--line);
 }
+.work-rows > li {
+  border-bottom: 1px solid var(--line);
+}
 .work-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 6.5rem minmax(0, 9rem) 6.5rem 6rem;
   gap: 0.35rem 1rem;
   align-items: center;
   padding: 0.6rem 0.25rem;
-  border-bottom: 1px solid var(--line);
   color: inherit;
   text-decoration: none;
 }
 .in-project .work-row {
   grid-template-columns: minmax(0, 1fr) 6.5rem 6.5rem 6rem;
 }
-.work-row:hover {
+a.work-row:hover {
   background: var(--hover);
+}
+/* What can be done with a row, under it: a teammate's run takes a comment. */
+.work-more {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0 0.25rem 0.7rem;
+}
+.work-more form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.work-more input[type='text'] {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.work-more label {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: 0.86rem;
 }
 .work-main {
   display: grid;

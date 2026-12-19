@@ -177,7 +177,7 @@ export function researchPlugin(d: DaemonContext) {
     const task = store.find(ref);
     if (!task)
       throw new UserError(
-        `No research run "${ref}".`,
+        `No run "${ref}".`,
         `List them with \`${COMMAND} research status\`.`,
         'NOT_FOUND',
       );

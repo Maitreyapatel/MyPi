@@ -9,7 +9,7 @@ import { useChat } from './useChat.js';
 
 const TOOL: Record<string, string> = {
   memory: 'looked in memory',
-  research: 'checked research',
+  research: 'checked the runs',
   show: 'drew a chart',
   open: 'opened',
 };
@@ -101,7 +101,7 @@ export function Chat({
   id,
   start,
   page,
-  placeholder = 'Ask about your notes or research…',
+  placeholder = 'Ask about your notes or runs…',
   empty,
   onOpen,
 }: {

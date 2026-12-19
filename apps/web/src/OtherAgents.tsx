@@ -22,9 +22,9 @@ interface AgentRow {
   canRun?: boolean;
   why?: string | null;
 }
-/** Which agent does MyPi's own work: its research, Ask MyPi, and learning (0.23). */
+/** Which agent does MyPi's own work: its runs, Ask MyPi, and learning (0.23). */
 const USES: { key: 'researchModel' | 'chatModel' | 'model'; label: string }[] = [
-  { key: 'researchModel', label: 'Research runs with' },
+  { key: 'researchModel', label: 'Runs use' },
   { key: 'chatModel', label: 'Ask MyPi answers with' },
   { key: 'model', label: 'Learning uses' },
 ];
@@ -68,8 +68,8 @@ export function AgentUses({ settings, save }: { settings: Uses; save: (patch: Us
         );
       })}
       <p className="muted small">
-        Claude Code and Codex use your own sign-in to them. MyPi gives them only its own tools, so
-        research keeps its sandbox.
+        Claude Code and Codex use your own sign-in to them. MyPi gives them only its own tools, so a
+        run keeps its sandbox.
       </p>
     </div>
   );
