@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.29.0
 
 - **A page for each project.** Open a project from the rail to see what needs you there, what is
   running, where you left off, its runs, its findings and its last sessions.
