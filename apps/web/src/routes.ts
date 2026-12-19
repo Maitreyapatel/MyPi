@@ -1,4 +1,6 @@
 import type {
+  KnowledgeFilter,
+  KnowledgeShow,
   PageTarget,
   ProjectTab,
   ResearchKind,
@@ -14,6 +16,7 @@ const KINDS: readonly string[] = RUN_KINDS;
 const WORK_KINDS: readonly string[] = ['runs', ...RUN_KINDS, 'sessions'] satisfies WorkKind[];
 const AGENTS: readonly string[] = ['pi', 'claude-code', 'codex'] satisfies SessionAgent[];
 const PROJECT_TABS: readonly string[] = ['work', 'knowledge', 'settings'] satisfies ProjectTab[];
+const SHOWS: readonly string[] = ['how', 'tried', 'commands', 'review'] satisfies KnowledgeShow[];
 /** The Work list's filters in an address (`?kind=runs&state=needs+you`); what it does not know is left out. */
 function workFilter(query: URLSearchParams): WorkFilter {
   const one = (name: string, known: readonly string[]) => {
@@ -30,16 +33,28 @@ function workFilter(query: URLSearchParams): WorkFilter {
     ...(query.get('who') === 'team' && { who: 'team' as const }),
   };
 }
+/** A project's Knowledge filters in an address (`?show=tried&from=team`), as Work's are (0.30). */
+function knowledgeFilter(query: URLSearchParams): KnowledgeFilter {
+  const show = query.get('show') ?? '';
+  const from = query.get('from') ?? '';
+  return {
+    ...(SHOWS.includes(show) && { show: show as KnowledgeShow }),
+    ...((from === 'you' || from === 'team') && { from }),
+  };
+}
 /** The filters as the end of an address, in one order; nothing when none is set. */
-function workQuery(filter: WorkFilter & { project?: string }): string {
-  const query = new URLSearchParams();
-  for (const name of ['kind', 'agent', 'state', 'project', 'who'] as const) {
+function filterQuery<T extends object>(filter: T, names: readonly (keyof T & string)[]): string {
+  const params = new URLSearchParams();
+  for (const name of names) {
     const value = filter[name];
-    if (value) query.set(name, value);
+    if (typeof value === 'string' && value) params.set(name, value);
   }
-  const text = query.toString();
+  const text = params.toString();
   return text ? `?${text}` : '';
 }
+const workQuery = (filter: WorkFilter & { project?: string }) =>
+  filterQuery(filter, ['kind', 'agent', 'state', 'project', 'who']);
+const knowledgeQuery = (filter: KnowledgeFilter) => filterQuery(filter, ['show', 'from']);
 /**
  * A run's tabs until 0.29, and where each one's content is now. Board, Experiments and Items are in
  * Attempts, and the playbook is a section of Overview. `item` names the part of the tab to open at.
@@ -87,14 +102,18 @@ export function parse(hash: string): PageTarget {
       ...(tab && { tab }),
       ...(topic && { topic }),
       ...(tab === 'work' ? workFilter(query) : {}),
+      ...(tab === 'knowledge' ? knowledgeFilter(query) : {}),
     };
   }
+  // 0.30: the Knowledge place has a page of its own.
+  if (a === 'knowledge') return { page: 'knowledge' };
   if (a === 'work') {
     const project = query.get('project');
     return { page: 'work', ...workFilter(query), ...(project && { project }) };
   }
   if (a === 'memories') {
-    if (!b) return { page: 'memories' };
+    // Until 0.30 Knowledge opened on the notes about you here: it has a page of its own now.
+    if (!b) return { page: 'knowledge' };
     if (b === 'handbook') return { page: 'handbook' };
     if (b === 'all') return { page: 'all', ...(c === 'review' ? { review: true } : {}) };
     if (b === 'note' && c) return { page: 'note', id: Number(c) };
@@ -125,13 +144,14 @@ export function parse(hash: string): PageTarget {
   return { page: 'home' };
 }
 /**
- * Pages of 0.28 that moved in 0.29, by the name they had. A chat from before 0.29 may still link
- * to one, and so may the assistant of a computer on an older release.
+ * Pages that moved, by the name they had: three of 0.28 in 0.29, and `memories` in 0.30. A chat
+ * from before may still link to one, and so may the assistant of a computer on an older release.
  */
 const MOVED: Record<string, PageTarget> = {
   research: { page: 'work', kind: 'runs' },
   sessions: { page: 'work', kind: 'sessions' },
   inbox: { page: 'home' },
+  memories: { page: 'knowledge' },
 };
 /** The address of a page. */
 export function href(t: PageTarget): string {
@@ -149,7 +169,9 @@ export function href(t: PageTarget): string {
     case 'project-page': {
       const tab = t.tab ? `/${t.tab}` : '';
       const topic = t.tab === 'knowledge' && t.topic ? `/${t.topic}` : '';
-      return `#/p/${enc(t.scope)}${tab}${topic}${t.tab === 'work' ? workQuery(t) : ''}`;
+      const filters =
+        t.tab === 'work' ? workQuery(t) : t.tab === 'knowledge' ? knowledgeQuery(t) : '';
+      return `#/p/${enc(t.scope)}${tab}${topic}${filters}`;
     }
     case 'work':
       return `#/work${workQuery(t)}`;
@@ -189,12 +211,16 @@ export function href(t: PageTarget): string {
       return `#/${t.page}`;
   }
 }
-/** The places whose addresses moved in 0.29: only an address there is ever rewritten. */
+/**
+ * The places whose addresses moved in 0.29, and `#/memories` alone in 0.30: only an address there
+ * is ever rewritten.
+ */
 const WAS = new Set(['memories', 'research', 'sessions']);
 const place = (hash: string) => hash.replace(/^#\/?/, '').split(/[/?]/)[0] ?? '';
 /**
- * Where an address of 0.28 leads now (`#/research` to `#/work?kind=runs`), or null when the
- * address is still its page's own. The app puts the new one in the address bar.
+ * Where an older address leads now (`#/research` to `#/work?kind=runs`, `#/memories` to
+ * `#/knowledge`), or null when the address is still its page's own. The app puts the new one in
+ * the address bar.
  */
 export function movedTo(hash: string): string | null {
   if (!WAS.has(place(hash))) return null;
@@ -245,11 +271,34 @@ export const PAGES: readonly PageEntry[] = [
   { name: 'project', page: 'project-page', hash: '#/p/:project' },
   { name: 'project-work', page: 'project-page', hash: '#/p/:project/work' },
   { name: 'project-knowledge', page: 'project-page', hash: '#/p/:project/knowledge' },
+  // Its filters (0.30): each kind, and whose it is.
+  { name: 'project-knowledge-how', page: 'project-page', hash: '#/p/:project/knowledge?show=how' },
+  {
+    name: 'project-knowledge-tried',
+    page: 'project-page',
+    hash: '#/p/:project/knowledge?show=tried',
+  },
+  {
+    name: 'project-knowledge-commands',
+    page: 'project-page',
+    hash: '#/p/:project/knowledge?show=commands',
+  },
+  {
+    name: 'project-knowledge-review',
+    page: 'project-page',
+    hash: '#/p/:project/knowledge?show=review',
+  },
+  { name: 'project-knowledge-you', page: 'project-page', hash: '#/p/:project/knowledge?from=you' },
+  {
+    name: 'project-knowledge-team',
+    page: 'project-page',
+    hash: '#/p/:project/knowledge?show=tried&from=team',
+  },
   { name: 'project-settings', page: 'project-page', hash: '#/p/:project/settings' },
   { name: 'work', page: 'work', hash: '#/work' },
   { name: 'work-runs', page: 'work', hash: '#/work?kind=runs' },
   { name: 'work-sessions', page: 'work', hash: '#/work?kind=sessions' },
-  { name: 'memories', page: 'memories', hash: '#/memories' },
+  { name: 'knowledge', page: 'knowledge', hash: '#/knowledge' },
   { name: 'memories-you', page: 'project', hash: '#/memories/you' },
   { name: 'memories-all', page: 'all', hash: '#/memories/all' },
   { name: 'memories-handbook', page: 'handbook', hash: '#/memories/handbook' },

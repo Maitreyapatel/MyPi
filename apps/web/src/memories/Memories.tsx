@@ -94,7 +94,8 @@ function NotePage({ id }: { id: number }) {
   return <ProjectView scope={item.project ?? 'profile'} highlight={id} />;
 }
 /**
- * Knowledge: the notes about you, every note, search and history. A project's notes are the
+ * The parts of Knowledge: the notes about you, every note, search and history, with a list of them
+ * beside. Knowledge's own page (`#/knowledge`, 0.30) leads here. A project's notes are the
  * Knowledge tab of its own page (0.29); the list here leads to them. In a team, the team's
  * handbook and "Who knows about…" too (until 0.29 they were on the Team page).
  */
@@ -110,7 +111,7 @@ export function MemoriesPage({ route }: { route: PageTarget }) {
     return onEvent((e) => e.type.startsWith('memory.') && load());
   }, [load]);
   if (!map) return <p className="muted">Loading…</p>;
-  const about = route.page === 'memories' || route.page === 'project';
+  const about = route.page === 'project';
   const project = (p: ScopeView) => (
     <a key={p.scope} href={href({ page: 'project-page', scope: p.scope, tab: 'knowledge' })}>
       <span className="grow">{p.name}</span>
@@ -135,6 +136,7 @@ export function MemoriesPage({ route }: { route: PageTarget }) {
           />
         </form>
         <nav aria-label="Knowledge">
+          <a href={href({ page: 'knowledge' })}>Overview</a>
           <a
             href={href({ page: 'project', scope: 'profile' })}
             aria-current={about ? 'page' : undefined}

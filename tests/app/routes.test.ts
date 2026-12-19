@@ -6,7 +6,7 @@ import { currentOf } from '../../apps/web/src/shell/local.js';
 test('every page has one address that leads back to it', () => {
   const pages: PageTarget[] = [
     { page: 'home' },
-    { page: 'memories' },
+    { page: 'knowledge' },
     { page: 'handbook' },
     { page: 'all' },
     { page: 'all', review: true },
@@ -18,6 +18,10 @@ test('every page has one address that leads back to it', () => {
     { page: 'project-page', scope: 'path:1f44', tab: 'work', kind: 'build', state: 'needs you' },
     { page: 'project-page', scope: 'path:1f44', tab: 'knowledge' },
     { page: 'project-page', scope: 'path:1f44', tab: 'knowledge', topic: 12 },
+    { page: 'project-page', scope: 'path:1f44', tab: 'knowledge', show: 'tried', from: 'team' },
+    { page: 'project-page', scope: 'path:1f44', tab: 'knowledge', topic: 3, show: 'commands' },
+    { page: 'project-page', scope: 'path:1f44', tab: 'knowledge', show: 'how' },
+    { page: 'project-page', scope: 'path:1f44', tab: 'knowledge', show: 'review', from: 'you' },
     { page: 'project-page', scope: 'root:a/b', tab: 'settings' },
     { page: 'work' },
     { page: 'work', kind: 'runs' },
@@ -65,6 +69,21 @@ test('every page has one address that leads back to it', () => {
   );
   // Only the Work tab filters: the other tabs take none into their address.
   expect(href({ page: 'project-page', scope: 'git:abc', kind: 'sessions' })).toBe('#/p/git%3Aabc');
+  // Knowledge has a page of its own (0.30), and a project's Knowledge tab has filters of its own.
+  expect(href({ page: 'knowledge' })).toBe('#/knowledge');
+  expect(
+    href({ page: 'project-page', scope: 'git:abc', tab: 'knowledge', from: 'team', show: 'tried' }),
+  ).toBe('#/p/git%3Aabc/knowledge?show=tried&from=team');
+  expect(
+    href({ page: 'project-page', scope: 'git:abc', tab: 'knowledge', topic: 3, show: 'how' }),
+  ).toBe('#/p/git%3Aabc/knowledge/3?show=how');
+  // Each tab takes only its own filters.
+  expect(href({ page: 'project-page', scope: 'git:abc', tab: 'work', show: 'tried' })).toBe(
+    '#/p/git%3Aabc/work',
+  );
+  expect(href({ page: 'project-page', scope: 'git:abc', tab: 'knowledge', kind: 'runs' })).toBe(
+    '#/p/git%3Aabc/knowledge',
+  );
 });
 
 test('an address or a page name from before 0.29 leads to where it moved', () => {
@@ -91,11 +110,25 @@ test('an address or a page name from before 0.29 leads to where it moved', () =>
   expect(movedTo('#/research')).toBe('#/work?kind=runs');
   expect(movedTo('#/sessions')).toBe('#/work?kind=sessions');
   expect(movedTo('#/research/inbox')).toBe('#/');
+  // Knowledge has a page of its own (0.30): `#/memories` alone leads there, and every other
+  // address under it keeps its page.
+  expect(parse('#/memories')).toEqual({ page: 'knowledge' });
+  expect(movedTo('#/memories')).toBe('#/knowledge');
+  expect(movedTo('#/memories/')).toBe('#/knowledge');
+  expect(parse('#/memories/you/3')).toEqual({ page: 'project', scope: 'profile', topic: 3 });
+  expect(parse('#/memories/history/recall')).toEqual({ page: 'history', tab: 'recall' });
   for (const hash of [
-    '#/memories',
+    '#/knowledge',
     '#/memories/you',
+    '#/memories/you/3',
     '#/memories/all',
+    '#/memories/all/review',
+    '#/memories/handbook',
     '#/memories/note/4',
+    '#/memories/search/deploy',
+    '#/memories/history',
+    '#/memories/history/sessions',
+    '#/p/git%3Aabc/knowledge?show=tried&from=team',
     '#/research/t1',
     '#/research/t1/attempts/7',
     '#/research/t1/agents/t1-2',
@@ -117,6 +150,7 @@ test('an address or a page name from before 0.29 leads to where it moved', () =>
   expect(old('research')).toBe('#/work?kind=runs');
   expect(old('sessions')).toBe('#/work?kind=sessions');
   expect(old('inbox')).toBe('#/');
+  expect(old('memories')).toBe('#/knowledge');
   expect(old('project', { scope: 'git:abc' })).toBe('#/p/git%3Aabc/knowledge');
   expect(old('project', { scope: 'git:abc', topic: 3 })).toBe('#/p/git%3Aabc/knowledge/3');
 });
@@ -183,6 +217,21 @@ test('deep addresses parse; unknown ones go home', () => {
     tab: 'work',
     state: 'done',
   });
+  // Knowledge's filters (0.30): what it does not know is left out, and so are Work's.
+  expect(parse('#/p/git%3Aabc/knowledge?show=lessons&from=all&kind=runs')).toEqual({
+    page: 'project-page',
+    scope: 'git:abc',
+    tab: 'knowledge',
+  });
+  expect(parse('#/p/git%3Aabc/knowledge?from=you&show=review')).toEqual({
+    page: 'project-page',
+    scope: 'git:abc',
+    tab: 'knowledge',
+    show: 'review',
+    from: 'you',
+  });
+  expect(parse('#/p/git%3Aabc?show=tried')).toEqual({ page: 'project-page', scope: 'git:abc' });
+  expect(parse('#/knowledge/more')).toEqual({ page: 'knowledge' });
   expect(parse('#/research/abc/agents/a1')).toEqual({
     page: 'run',
     run: 'abc',
@@ -203,6 +252,7 @@ test('deep addresses parse; unknown ones go home', () => {
 
 test("each page belongs to one of the shell's places, or to the foot of its rail", () => {
   expect(currentOf({ page: 'home' })).toEqual({ place: 'today' });
+  expect(currentOf({ page: 'knowledge' })).toEqual({ place: 'knowledge' });
   expect(currentOf({ page: 'note', id: 1 })).toEqual({ place: 'knowledge' });
   expect(currentOf({ page: 'handbook' })).toEqual({ place: 'knowledge' });
   expect(currentOf({ page: 'project', scope: 'profile', topic: 3 })).toEqual({
@@ -279,7 +329,7 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
   // A page added to PageTarget does not compile here until it is listed, and then needs an entry.
   const kinds: Record<PageTarget['page'], true> = {
     home: true,
-    memories: true,
+    knowledge: true,
     handbook: true,
     all: true,
     project: true,

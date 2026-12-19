@@ -166,7 +166,7 @@ test('the places, and the foot with Team, Settings and Help, each open on its ow
     today: { href: '#/', needs: 2 },
     // Work is the one list; Runs and Sessions under it are that list with a filter.
     work: { href: '#/work', runs: '#/work?kind=runs', sessions: '#/work?kind=sessions' },
-    knowledge: { href: '#/memories' },
+    knowledge: { href: '#/knowledge' },
   });
   expect(model.current).toEqual({ place: 'today' });
   const open = (route: PageTarget) =>

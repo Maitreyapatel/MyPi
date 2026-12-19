@@ -313,6 +313,21 @@ export interface TriedRow {
   model: string | null;
   at: number;
   origin: string;
+  /**
+   * Who ran an attempt from another computer (0.30, from `research/tried`): you on another of your
+   * computers, or a teammate, by name where this computer knows it. Absent for this computer's.
+   */
+  by?: { mine: boolean; name: string | null };
+}
+/**
+ * What an attempt was measured against: the version it was built on, worked out from its gain,
+ * else the run's baseline (0.30). The keep rule compares with the former, so its result word does.
+ */
+export function triedComparedWith(
+  r: Pick<TriedRow, 'gain' | 'measured' | 'direction' | 'base'>,
+): number | null {
+  if (r.gain === null || r.measured === null || !r.direction) return r.base;
+  return r.direction === 'minimize' ? r.measured + r.gain : r.measured - r.gain;
 }
 /**
  * A finding: the attempts of a project with the same cause, or the same change when they name no

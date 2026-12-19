@@ -35,7 +35,7 @@ export function currentOf(route: PageTarget): ShellCurrent {
     case 'project-page':
       // A project's page, at any of its tabs: its line in the rail is the open one.
       return { project: href({ page: 'project-page', scope: route.scope }) };
-    case 'memories':
+    case 'knowledge':
     case 'handbook':
     case 'project':
     case 'all':
@@ -137,7 +137,7 @@ export function localModel({
         runs: href({ page: 'work', kind: 'runs' }),
         sessions: href({ page: 'work', kind: 'sessions' }),
       },
-      knowledge: { href: '#/memories' },
+      knowledge: { href: href({ page: 'knowledge' }) },
       ...(frame.places ? { more: frame.places } : {}),
     },
     projects: shown,

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { Memory, upsertProject } from '@mypi/memory';
+import { Memory, projectHub, upsertProject } from '@mypi/memory';
 import { localProjectId } from '@mypi/shared';
 import { resolveConflict, saveToken, TeamApi, TeamSync, teamView, writeLink } from '@mypi/team';
 import { tempDir } from '../helpers/tmp.js';
@@ -90,6 +90,12 @@ describe('team sync', () => {
     await settle(alice, bob);
     const held = bob.memory.items.list({ project }).find((n) => n.text.includes('lockfile'))!;
     expect(held).toMatchObject({ held: true, author: alice.id, authorName: 'Alice' });
+    // A project's page names her too (0.30: its Knowledge tab shows whose a note is).
+    expect(
+      projectHub(bob.memory.db, project)
+        .groups.flatMap((g) => g.notes)
+        .find((n) => n.id === held.id),
+    ).toMatchObject({ author: alice.id, authorName: 'Alice' });
     bob.memory.items.update(held.id, { held: false }, 'ok', 'user');
     expect(bob.sync.pending().count).toBe(1);
     // The background tick sends it (no explicit push).

@@ -172,7 +172,8 @@ the report.
 - **What was tried here:** every attempt MyPi measured stays with its project, even after
   `mypi research remove`. A new run's agents and lead read the project's dead ends first, then the
   changes earlier runs kept, each with what was expected and measured. In a project that syncs,
-  this includes teammates' runs and your runs on other computers, where the server offers it.
+  this includes teammates' runs and your runs on other computers, where the server offers it. The
+  project's page lists it under **Knowledge → What was tried**.
 - **Supervisor:** when failures pile up, MyPi runs the metric once on the best version. If that fails
   too, the environment is broken: the run pauses and asks you (answer **Resume** after fixing it).
   Otherwise the agents are struggling: the lead is woken with a diagnosis.

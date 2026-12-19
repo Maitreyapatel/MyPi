@@ -4,6 +4,7 @@ import {
   isOtherAgent,
   setMeta,
   transaction,
+  triedComparedWith,
   truncate,
   type ExperimentView,
   type TriedFinding,
@@ -186,6 +187,40 @@ export function groupTried(rows: TriedRow[]): TriedFinding[] {
     };
   });
 }
+/**
+ * Say who ran each attempt that came from another computer, for the pages (0.30): you on another
+ * of your computers, or a teammate, by name where this computer knows it. The run record a row came
+ * with names its author; a record gone since leaves the uid, which starts with the author's id.
+ */
+export function whoRan(db: DatabaseSync, findings: TriedFinding[]): TriedFinding[] {
+  const me = getMeta<string>(db, 'team.me') ?? '';
+  const author = db.prepare(`SELECT author FROM team_records WHERE kind = 'run' AND uid = ?`);
+  const names = new Map(
+    (db.prepare('SELECT id, name FROM team_users').all() as Row[]).map((r) => [
+      String(r.id),
+      String(r.name),
+    ]),
+  );
+  const known = new Map<string, NonNullable<TriedRow['by']>>();
+  const by = (origin: string) => {
+    const seen = known.get(origin);
+    if (seen) return seen;
+    const stored = (author.get(origin) as Row | undefined)?.author;
+    const id =
+      stored !== undefined && stored !== null
+        ? String(stored)
+        : ([me, ...names.keys()]
+            .filter((one) => one && origin.startsWith(`${one}:`))
+            .sort((a, b) => b.length - a.length)[0] ?? null);
+    const who = { mine: !!me && id === me, name: id === null ? null : (names.get(id) ?? null) };
+    known.set(origin, who);
+    return who;
+  };
+  return findings.map((f) => ({
+    ...f,
+    rows: f.rows.map((r) => (r.origin ? { ...r, by: by(r.origin) } : r)),
+  }));
+}
 /** One line of the block: what was changed and why, the numbers, the attempts and the run. */
 function findingLine(f: TriedFinding, metric: string | null): string {
   const kept = f.rows.filter((r) => r.result === 'kept');
@@ -263,12 +298,7 @@ export const RECORD_LESSONS = { max: 8, length: 240 } as const;
  * What an attempt was compared with: the version it was built on, from its gain (the keep rule's
  * gain is the measured value's distance from it), else the run's baseline.
  */
-const comparedWith = (r: TriedRow) =>
-  r.gain !== null && r.measured !== null && r.direction
-    ? r.direction === 'minimize'
-      ? r.measured + r.gain
-      : r.measured - r.gain
-    : r.base;
+const comparedWith = triedComparedWith;
 /** One note: what was changed and why, then its numbers, which are never cut. */
 function lessonLine(head: string, r: TriedRow, numbers: string) {
   const what = r.cause ? `${r.cause}: ${r.change}` : r.change;

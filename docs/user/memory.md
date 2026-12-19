@@ -69,12 +69,25 @@ unasked.
 
 ## Projects and topics
 
-`mypi ui` → **Knowledge** lists **About you** (notes true everywhere), then each project by last
-activity. A project's notes are on its page, under **Knowledge**: a short summary on a sheet of
-paper, then its notes grouped into topics ("Testing", "Deployment", …). Every summary line cites
-the notes it comes from; click a number to see the note. The page's **Work** tab has the project's
-runs and sessions, and **Settings** how it syncs. In a team, **Knowledge → Team handbook** has the
-notes for the whole team (see [Teams](team.md#team-handbook)).
+`mypi ui` → **Knowledge** opens on what MyPi knows. **About you** (notes true everywhere) is there
+in a few lines, with a search of every note. **Learned this week** lists the notes added or changed
+in the last seven days, and what runs measured. Each project follows with its number of notes.
+Links lead to **All notes**, **Needs a look**, **History** and, in a team, the **Team handbook**.
+
+A project's notes are on its page, under **Knowledge**: a short summary on a sheet of paper, then
+its notes grouped into topics ("Testing", "Deployment", …). Every summary line cites the notes it
+comes from; click a number to see the note. Its filters show one kind: **How we work**
+(preferences, conventions and decisions), **What was tried**, **Commands** or **Needs a look**. A
+second filter shows only what came from you, or from teammates.
+
+**What was tried** lists every attempt a run measured in the project, also after the run was
+removed. Dead ends come first, then the changes that were kept. Each attempt says what was expected
+and measured, its run and who ran it: you on another computer, or a teammate. The project's
+Overview shows the latest dead end and the latest change that was kept.
+
+The page's **Work** tab has the project's runs and sessions, and **Settings** how it syncs. In a
+team, **Knowledge → Team handbook** has the notes for the whole team (see
+[Teams](team.md#team-handbook)).
 
 One folder is one project. When a folder becomes a git repository or gets a remote, its earlier
 notes move to the new project on their own. So do a folder's notes when it moves, for example when

@@ -1,13 +1,15 @@
 // A project's page (0.29, `#/p/<scope>`): its name, how it syncs, and four tabs. Overview says
 // what goes on, Work lists its runs and sessions, Knowledge has its notes (until 0.29 they were
-// under Memories), and Settings has its name, folder, sync and merging.
+// under Memories) and from 0.30 what its runs tried, and Settings has its name, folder, sync and
+// merging.
 import { useEffect } from 'react';
 import type { PageTarget, ProjectTab } from '@mypi/shared';
-import { ProjectNotes, useHub } from '../memories/ProjectView.js';
+import { useHub } from '../memories/ProjectView.js';
 import { href, replacePage } from '../routes.js';
 import { projectSync } from '../sync.js';
 import { useCloud } from '../today/cloud.js';
 import { BeingSetUp, WorkList } from '../work/Work.js';
+import { KnowledgeTab } from './KnowledgeTab.js';
 import { Overview } from './Overview.js';
 import { useMap } from './Projects.js';
 import { ProjectSettings } from './ProjectSettings.js';
@@ -38,7 +40,7 @@ export function ProjectPage({ route }: { route: Route }) {
     ) : (
       <p className="muted">Loading…</p>
     );
-  const { page: _page, scope: _scope, tab, topic, ...choice } = route;
+  const { page: _page, scope: _scope, tab, topic, show, from, ...choice } = route;
   const sync = projectSync(hub, cloud);
   return (
     <section className="project">
@@ -76,7 +78,23 @@ export function ProjectPage({ route }: { route: Route }) {
           />
         </div>
       )}
-      {tab === 'knowledge' && <ProjectNotes hub={hub} topic={topic} reload={reload} />}
+      {tab === 'knowledge' && (
+        <KnowledgeTab
+          hub={hub}
+          topic={topic}
+          choice={{ ...(show && { show }), ...(from && { from }) }}
+          onChoice={(next) =>
+            replacePage({
+              page: 'project-page',
+              scope: hub.scope,
+              tab: 'knowledge',
+              ...(topic && { topic }),
+              ...next,
+            })
+          }
+          reload={reload}
+        />
+      )}
       {tab === 'settings' && <ProjectSettings hub={hub} map={map} sync={sync} />}
     </section>
   );

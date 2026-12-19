@@ -21,6 +21,14 @@
   used and unchanged for two months gets this flag and ranks lower until you choose Still true or
   Retire.
   - Nothing is deleted. Preferences, conventions and notes about you are never flagged this way.
+- **Knowledge has a page of its own.** The rail's Knowledge opens on the notes about you in a few
+  lines, a search, "Learned this week" and every project with its notes. Every old `#/memories`
+  link still opens its page; `#/memories` alone leads to the new one.
+- **A project's Knowledge tab has filters:** How we work, What was tried, Commands and Needs a
+  look, from anyone, you or teammates. They are in the address, as Work's are.
+- **What was tried, on the page.** A project's Knowledge lists every attempt its runs measured,
+  dead ends first, with what was expected and measured, the run and who ran it. Its Overview shows
+  the latest dead end and the latest change that was kept.
 - **A shared result too large for the server now goes, cut to fit.** Its oldest attempts that were
   not kept go first, then the end of its report; before, the server refused it.
 - For developers: memory schema 20 adds the table `tried`, one row per measured attempt, and the
@@ -45,6 +53,11 @@
     two months", which holds for these notes. `flagForReview` also returns `unused`.
   - `evals/memory/run.mjs --review` runs the daily review as of `--end` before replaying, so a
     change to the review reasons shows in the numbers.
+  - `PageTarget` gains `knowledge` (`#/knowledge`); `memories` leaves the union, and `href` leads
+    that name to the new page. A project's Knowledge tab takes `?show=how|tried|commands|review`
+    and `&from=you|team`. The assistant's `open` names both; `memories` still opens Knowledge.
+  - `research/tried` rows from another computer carry an optional `by`: `mine` for your other
+    computers, and the teammate's `name` where this computer knows it.
 - Protocol (additive): feature `run-tried`; run records may carry `tried`, at most 40 flat rows (n,
   cause, change, expected, measured, base, result, gain, agent, model, at), sent only to servers
   that offer it. No new API number; `findings` stays a list of strings for clients 0.20 to 0.29.

@@ -8,6 +8,7 @@ import { SettingsPage } from './Settings.js';
 import { TodayPage } from './today/Today.js';
 import { Workspace } from './research/Workspace.js';
 import { NewResearch } from './research/NewResearch.js';
+import { KnowledgePage } from './memories/Knowledge.js';
 import { MemoriesPage } from './memories/Memories.js';
 import { ProjectPage } from './project/Project.js';
 import { ProjectsPage } from './project/Projects.js';
@@ -56,7 +57,8 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
   switch (route.page) {
     case 'home':
       return <TodayPage />;
-    case 'memories':
+    case 'knowledge':
+      return <KnowledgePage />;
     case 'handbook':
     case 'project':
     case 'all':
@@ -114,7 +116,7 @@ function App() {
       })
       .catch(() => setReady('denied'));
     const onHash = () => {
-      // An address from before 0.29 that moved: the address bar shows where it leads now.
+      // An older address that moved: the address bar shows where it leads now.
       const moved = movedTo(location.hash);
       if (moved) history.replaceState(null, '', moved);
       setRoute(currentPage());

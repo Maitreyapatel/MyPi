@@ -1,7 +1,7 @@
 // A project's Overview (0.29): what needs you and what is running there (Today's feed, for this
-// project), where you left off, its runs with the best value against the start, the latest
-// findings and the last sessions.
-import type { MemoryMap, ProjectHub, ResearchKind, TaskView } from '@mypi/shared';
+// project), where you left off, its runs with the best value against the start, its latest dead
+// end and kept change (0.30), the latest findings and the last sessions.
+import type { MemoryMap, ProjectHub, ResearchKind, TaskView, TriedFinding } from '@mypi/shared';
 import { host } from '../host.js';
 import { Inline } from '../markdown.js';
 import { href } from '../routes.js';
@@ -14,6 +14,7 @@ import { runState } from '../words.js';
 import { rowInProject, sessionRow, type WorkRow } from '../work/list.js';
 import { WorkRows } from '../work/parts.js';
 import { useSessions } from '../work/Work.js';
+import { useTried } from './KnowledgeTab.js';
 import { Suggestions } from './Suggestions.js';
 
 /** This many runs and sessions: the Work tab has them all. */
@@ -53,6 +54,11 @@ export function Overview({ hub, map }: { hub: ProjectHub; map: MemoryMap | null 
   const last = hub.episodes[0];
   const runName = new Map(hub.research.map((r) => [r.id, r.name]));
   const work = href({ page: 'project-page', scope: hub.scope, tab: 'work' });
+  // What was tried (0.30): the newest dead end and the newest change that was kept.
+  const tried = useTried(hub.scope) ?? [];
+  const latest = [tried.find((f) => f.deadEnd), tried.find((f) => !f.deadEnd && f.kept > 0)].filter(
+    (f): f is TriedFinding => !!f,
+  );
   return (
     <div className="project-overview">
       {map && <Suggestions map={map} only={hub.scope} />}
@@ -101,6 +107,38 @@ export function Overview({ hub, map }: { hub: ProjectHub; map: MemoryMap | null 
               <a href={`${work}?kind=runs`}>All runs in this project</a>
             </p>
           )}
+        </section>
+      )}
+      {latest.length > 0 && (
+        <section className="today-part" aria-labelledby="project-tried">
+          <h2 id="project-tried">What was tried</h2>
+          <ul className="tried-latest">
+            {latest.map((f) => (
+              <li key={f.deadEnd ? 'dead' : 'kept'}>
+                <span className={`badge${f.deadEnd ? '' : ' good'}`}>
+                  {f.deadEnd ? 'dead end' : 'kept'}
+                </span>
+                <span>
+                  {f.cause}{' '}
+                  <span className="small muted">
+                    {f.rows.length} attempt{f.rows.length === 1 ? '' : 's'} · {ago(f.at)}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="small">
+            <a
+              href={href({
+                page: 'project-page',
+                scope: hub.scope,
+                tab: 'knowledge',
+                show: 'tried',
+              })}
+            >
+              All that was tried in this project
+            </a>
+          </p>
         </section>
       )}
       {hub.findings.length > 0 && (
