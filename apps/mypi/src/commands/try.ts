@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { createSample, goalValue, repoRoot, type FoundGoal, type GoalReport } from '@mypi/research';
+import { createSample, repoRoot, type FoundGoal, type GoalReport } from '@mypi/research';
 import {
   attemptResult,
+  freeGoalName,
+  goalLine,
   runState,
   truncate,
   UserError,
@@ -84,16 +86,8 @@ export function pickAgent(
 }
 
 const fmt = (x: number) => Number(x.toPrecision(3)).toString();
-/** "1.87 s, noise ± 0.004 s, 2 s per measure" or "fails now, 0.4 s per run". */
-export function goalLine(goal: FoundGoal): string {
-  const per = `${fmt(goal.seconds)} s per ${goal.kind === 'build' ? 'run' : 'measure'}`;
-  if (goal.kind === 'build') return `fails now, ${per}`;
-  const noise =
-    goal.sd > 0
-      ? `noise ± ${goal.unit === '%' ? `${fmt(goal.sd)}%` : goalValue(goal.sd, goal.unit === 'problems' ? '' : goal.unit)}`
-      : 'no noise';
-  return `${goalValue(goal.value, goal.unit)}, ${noise}, ${per}`;
-}
+// "1.87 s, noise ± 0.004 s, 2 s per measure": worded once, for the first-run page too (0.32).
+export { goalLine };
 /** The goals found, numbered, then what was dropped and any problem with its fix. */
 export function reportLines(report: GoalReport): string[] {
   return [
@@ -113,30 +107,14 @@ export function reportLines(report: GoalReport): string[] {
 
 /**
  * The name to start a goal under: its own, or with `-2`, `-3` when a spec of that name says
- * something else. A spec or a helper file is never written over.
+ * something else. A spec or a helper file is never written over (the page does the same).
  */
 export function freeName(repo: string, goal: Pick<FoundGoal, 'name' | 'text' | 'files'>) {
-  for (let i = 1; i < 100; i++) {
-    const name = i === 1 ? goal.name : `${goal.name}-${i}`;
-    const renamed = renameGoal(goal, name);
-    const same = (path: string, content: string) =>
-      !existsSync(join(repo, path)) || readFileSync(join(repo, path), 'utf8') === content;
-    if (
-      same(`.mypi/research/${name}.md`, renamed.text) &&
-      renamed.files.every((f) => same(f.path, f.content))
-    )
-      return renamed;
-  }
-  throw new UserError(`Too many specs named ${goal.name} in this repository.`);
-}
-function renameGoal(goal: Pick<FoundGoal, 'name' | 'text' | 'files'>, name: string) {
-  const from = `.mypi/research/${goal.name}/`;
-  const to = `.mypi/research/${name}/`;
-  return {
-    name,
-    text: goal.text.split(from).join(to),
-    files: goal.files.map((f) => ({ path: f.path.replace(from, to), content: f.content })),
-  };
+  const differs = (path: string, content: string) =>
+    existsSync(join(repo, path)) && readFileSync(join(repo, path), 'utf8') !== content;
+  const free = freeGoalName(goal, differs);
+  if (!free) throw new UserError(`Too many specs named ${goal.name} in this repository.`);
+  return free;
 }
 
 /** Ask which goal to start; the first unless another number is typed. */

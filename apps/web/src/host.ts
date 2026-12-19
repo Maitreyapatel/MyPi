@@ -7,8 +7,11 @@ export interface WebHost {
   kind: 'local' | 'remote';
   /** Begin: true when the page may go on (local: the one-time link was still good). */
   start(): Promise<boolean>;
-  /** Call a daemon route, e.g. call('memory/list', { all: true }); failures throw ApiError. */
-  call(route: string, body: unknown): Promise<unknown>;
+  /**
+   * Call a daemon route, e.g. call('memory/list', { all: true }); failures throw ApiError.
+   * `signal` (0.32) stops waiting for the answer; a host may leave it out.
+   */
+  call(route: string, body: unknown, signal?: AbortSignal): Promise<unknown>;
   /**
    * Live events, starting after `since` (a sequence number, 0 for now); `onState` says when the
    * page is connected. Returns a function that stops them.

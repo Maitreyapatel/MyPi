@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { detect, forgetDetected } from '@mypi/harness';
+import { agentModels, detect, detectAll, forgetDetected } from '@mypi/harness';
 import {
   agentHomes,
   agentSessionId,
@@ -15,6 +15,7 @@ import {
   UserError,
   type OtherAgent,
   type RecallResponse,
+  type SessionAgentChoice,
 } from '@mypi/shared';
 import { cachedProjectIdentity, previewHistory, SEARCH_ROW, type Row } from '@mypi/memory';
 import { connection } from '../agents/config.js';
@@ -22,6 +23,21 @@ import { applySteps, planConnect } from '../agents/connect.js';
 import { optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
 
+/**
+ * Claude Code and Codex as the pages list them (0.23): whether each can run here, its one fix and
+ * its models. `/sessions/models` answers with them, and Get started ticks its agent step (0.32).
+ */
+export async function codingAgents(): Promise<SessionAgentChoice[]> {
+  return (await detectAll()).map((s) => ({
+    agent: s.agent,
+    label: s.label,
+    ready: s.can.run,
+    ...(s.why ? { why: s.why } : {}),
+    ...(s.version ? { version: s.version } : {}),
+    models: agentModels(s.agent),
+    default: `${s.agent}/default`,
+  }));
+}
 /** What a session in another agent has already been shown, so each note is added once. */
 interface Served {
   refs: Set<string>;

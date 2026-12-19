@@ -22,7 +22,10 @@ const KINDS: [ResearchKind, string][] = [
   ['build', 'Build to a check'],
   ['explore', 'Investigate a question'],
 ];
-/** What do you want done: a run of one of three kinds, a session, or ask MyPi to draft it. */
+/**
+ * What do you want done: a goal MyPi finds, a run of one of three kinds, a session, or ask MyPi to
+ * draft it.
+ */
 function StartBox() {
   const [text, setText] = useState('');
   const runs = can('research/launch');
@@ -57,6 +60,12 @@ function StartBox() {
         </div>
       )}
       <div className="row">
+        {/* 0.32: the first-run page measures goals in a repository and starts one. */}
+        {runs && can('research/goals') && (
+          <a className="button" href={href({ page: 'start' })}>
+            Find a goal for me
+          </a>
+        )}
         {runs &&
           KINDS.map(([kind, label]) => (
             <a key={kind} className="button" href={href({ page: 'new', kind })}>

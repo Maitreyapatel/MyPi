@@ -297,9 +297,11 @@ test('check and launch from the browser, replay missed events, tell the agents, 
   const home = await post('home');
   expect(home.status).toBe(200);
   expect(home.body).toMatchObject({ questions: [], memory: { forgot: 0 } });
-  expect((home.body.start as { steps: { id: string }[] }).steps.map((x) => x.id)).toContain(
-    'session',
-  );
+  expect((home.body.start as { steps: { id: string }[] }).steps.map((x) => x.id)).toEqual([
+    'install',
+    'connect',
+    'research',
+  ]);
   // One folder, one project: two folders named app get told apart, merge, and split again.
   for (const parent of ['x', 'y']) {
     const app = await gitRepo(join(env.HOME, parent, 'app'), { 'a.txt': parent });
@@ -420,6 +422,21 @@ test('0.20: the page reads what syncs, answers link questions and keeps notes he
   const book = await post('team/handbook', {});
   expect(book.status).not.toBe(200);
   expect(JSON.stringify(book.body)).toContain('not in a team');
+}, 60_000);
+
+test('0.32: the first-run page makes the sample once, in the home folder, and knows it as a repository', async () => {
+  const { post } = await login(env, dir.path);
+  const repo = join(env.HOME, 'mypi-sample');
+  const made = await post('research/sample', {});
+  expect(made.status, JSON.stringify(made.body)).toBe(200);
+  expect(made.body).toEqual({ repo, created: true });
+  expect(existsSync(join(repo, '.git'))).toBe(true);
+  // Asked again, it is the same sample, not a second one.
+  expect((await post('research/sample', {})).body).toEqual({ repo, created: false });
+  // The page goes on with it as with any repository: it has its own spec.
+  const specs = await post('research/specs', { repo });
+  expect(specs.status, JSON.stringify(specs.body)).toBe(200);
+  expect(specs.body).toMatchObject({ repo, specs: [{ name: 'speed', error: null }] });
 }, 60_000);
 
 test('0.32: goals are found through the browser API, measured in a copy of the repository', async () => {

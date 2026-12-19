@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
+import { goalValue } from '@mypi/shared';
 import { git, removeWorktree } from './git.js';
 import {
   CARGO_BENCH_SCRIPT,
@@ -652,14 +653,8 @@ const took = (ms: number) => {
   const s = Math.round(ms / 1000);
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
 };
-const fmt = (x: number) => Number(x.toPrecision(3)).toString();
-/** A value with its unit, as the goal's why says it: "12.3 s", "71%", "42 problems". */
-export function goalValue(value: number, unit: string): string {
-  if (unit === '%') return `${fmt(value)}%`;
-  if (unit === 'problems')
-    return `${Math.round(value)} problem${Math.round(value) === 1 ? '' : 's'}`;
-  return unit ? `${fmt(value)} ${unit}` : fmt(value);
-}
+// A value with its unit ("12.3 s", "71%"): shared with the page and `mypi try` since 0.32.
+export { goalValue };
 /** Minutes a metric run may take: three times the slowest seen, at least two. */
 const metricMinutes = (slowestMs: number) => Math.max(2, Math.ceil((3 * slowestMs) / 60_000));
 const withTimeouts = (p: Plan, slowestMs: number) => {

@@ -298,10 +298,13 @@ export type PageTarget =
   | { page: 'note'; id: number }
   | { page: 'search'; query: string }
   | { page: 'history'; tab?: string }
-  | { page: 'run'; run: string; tab?: string; item?: string }
+  // 0.32: `first` is the first run, started from the first-run page; Overview says what happens.
+  | { page: 'run'; run: string; tab?: string; item?: string; first?: boolean }
   // 0.31: a watch of this computer, by its id.
   | { page: 'watch'; watch: string }
   | { page: 'setup'; chat: string }
+  // 0.32: the first-run page: an agent, a repository (`repo` chosen already), a measured goal.
+  | { page: 'start'; repo?: string }
   | { page: 'team-run'; uid: string }
   | { page: 'help'; doc?: string; anchor?: string }
   // 0.18: a coding session on this computer, and the form that starts one.
@@ -411,7 +414,10 @@ export interface HomeRun {
 /** The Get started steps on Today (they tick off on their own). */
 export interface GetStarted {
   dismissed: boolean;
-  /** Since 0.17.4: the six steps of quickstart(), with commands to copy (older: no commands). */
+  /**
+   * Since 0.17.4: the steps of quickstart(), with commands to copy (older: no commands). Six until
+   * 0.31, three since 0.32.
+   */
   steps: {
     id: string;
     done: boolean;
@@ -421,7 +427,7 @@ export interface GetStarted {
     commands?: { command: string; where?: string }[];
     doc?: string;
   }[];
-  /** Worth doing later, not part of the six steps. */
+  /** Worth doing later, not part of the steps. */
   more?: { id: string; done: boolean; label: string; command?: string; href?: string }[];
 }
 export interface HomeView {

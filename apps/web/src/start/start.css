@@ -1,0 +1,189 @@
+/* The first-run page (0.32): one column, three steps; a finished step folds to one line. */
+.start {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+  max-width: 48rem;
+}
+.start > p {
+  margin: 0;
+}
+.start-steps {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.start-steps > li {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.start-steps .step-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+.start-steps > li.done .step-mark {
+  border-color: var(--good-line);
+  color: var(--good);
+}
+.start-steps .step-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  min-width: 0;
+}
+.start-steps .step-body > :is(p, div, ul, form) {
+  margin: 0;
+}
+.start-steps h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.6rem;
+}
+/* Folded: the heading, what was chosen and Change, in one line while it fits. */
+.start-steps .step-body.folded {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+}
+.start-repo {
+  overflow-wrap: anywhere;
+}
+/* The agents: a card each, the ready ones to pick from. */
+.agent-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.6rem;
+}
+.agent-choice {
+  display: grid;
+  gap: 0.2rem;
+  align-content: start;
+  justify-items: start;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+}
+button.agent-choice {
+  justify-content: stretch;
+  background: var(--surface);
+}
+button.agent-choice[aria-checked='true'],
+button.agent-choice[aria-checked='true']:hover {
+  border-color: var(--good);
+  background: var(--good-soft);
+}
+.agent-choice.off {
+  border-style: dashed;
+}
+.agent-choice strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+.start-fixes {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.start-fixes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+}
+/* Measuring: what happens, how long it has taken, and Cancel. */
+.start-measuring {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.9rem;
+  align-items: center;
+  padding: 0.6rem 0.85rem;
+  border-left: 3px solid var(--link);
+  background: var(--surface);
+}
+.start-measuring p {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+.elapsed {
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+/* The goals: a card each, the one picked marked; its spec folds open under it. */
+.goal-cards {
+  display: grid;
+  gap: 0.6rem;
+}
+.goal-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.goal-card.picked {
+  border-color: var(--good);
+  background: var(--good-soft);
+}
+button.goal-pick {
+  display: grid;
+  gap: 0.25rem;
+  justify-content: stretch;
+  justify-items: start;
+  width: 100%;
+  padding: 0.75rem 0.9rem 0.4rem;
+  border: 0;
+  background: transparent;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+}
+button.goal-pick:not(:disabled):hover {
+  background: transparent;
+}
+.goal-pick strong {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 650;
+}
+.goal-numbers {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.goal-card details {
+  padding: 0 0.9rem 0.6rem;
+}
+.goal-card summary {
+  color: var(--link);
+  cursor: pointer;
+}
+.goal-card pre {
+  max-height: 18rem;
+  margin: 0.4rem 0 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.start-go {
+  display: grid;
+  gap: 0.5rem;
+}
+.start-go p {
+  margin: 0;
+}

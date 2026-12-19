@@ -21,9 +21,10 @@ export const localHost: WebHost = {
     csrf = ((await response.json()) as { csrf: string }).csrf;
     return true;
   },
-  async call(route, body) {
+  async call(route, body, signal) {
     const response = await fetch(`/api/${route}`, {
       method: 'POST',
+      ...(signal && { signal }),
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-mypi-csrf': csrf },
       body: JSON.stringify(body),

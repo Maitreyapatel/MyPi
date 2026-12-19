@@ -18,6 +18,8 @@ const CANDIDATES = [
 export const chromePath = () => CANDIDATES.find((p) => existsSync(p)) ?? null;
 /** The system's colour scheme, as a page reads it from `prefers-color-scheme`. */
 export type Scheme = 'light' | 'dark';
+/** A canned answer that never comes (see `answer`). */
+export const HOLD = Symbol('hold');
 export interface Viewport {
   width: number;
   height?: number;
@@ -116,6 +118,40 @@ export async function openChrome(
       if (entry.level === 'error') errors.push(`${entry.text} ${entry.url ?? ''}`);
     }
   });
+  // Canned answers (0.32): routes of the page's API answered from here, as a state of the service
+  // the test cannot make. HOLD keeps the request waiting, as a slow route does.
+  let canned: Record<string, unknown> = {};
+  // What the page sent to the routes answered so, in order.
+  const asked: { route: string; body: unknown }[] = [];
+  listeners.push((m) => {
+    if (m.sessionId !== sessionId || m.method !== 'Fetch.requestPaused') return;
+    const { requestId, request } = m.params as {
+      requestId: string;
+      request: { url: string; postData?: string };
+    };
+    const route = new URL(request.url).pathname.replace(/^\/api\//, '');
+    const answer = canned[route];
+    if (answer !== undefined) {
+      let body: unknown = request.postData ?? null;
+      try {
+        body = JSON.parse(String(body));
+      } catch {
+        /* not JSON */
+      }
+      asked.push({ route, body });
+    }
+    if (answer === HOLD) return;
+    void (
+      answer === undefined
+        ? page('Fetch.continueRequest', { requestId })
+        : page('Fetch.fulfillRequest', {
+            requestId,
+            responseCode: 200,
+            responseHeaders: [{ name: 'content-type', value: 'application/json' }],
+            body: Buffer.from(JSON.stringify(answer)).toString('base64'),
+          })
+    ).catch(() => {});
+  });
   await page('Page.enable');
   await page('Runtime.enable');
   await page('Log.enable');
@@ -152,6 +188,7 @@ export async function openChrome(
   return {
     errors,
     console,
+    asked,
     async goto(url: string) {
       await page('Page.navigate', { url });
     },
@@ -185,6 +222,22 @@ export async function openChrome(
           );
         await sleep(100);
       }
+    },
+    /**
+     * Answer these routes (`research/goals`) with this JSON from now on, instead of the service;
+     * HOLD never answers. With none, the service answers every route again.
+     */
+    async answer(answers: Record<string, unknown>) {
+      canned = answers;
+      const routes = Object.keys(answers);
+      if (!routes.length) await page('Fetch.disable');
+      else
+        await page('Fetch.enable', {
+          patterns: routes.map((route) => ({
+            urlPattern: `*/api/${route}`,
+            requestStage: 'Request',
+          })),
+        });
     },
     /** Put a cookie in the browser (a signed-in session). */
     async cookie(url: string, name: string, value: string) {

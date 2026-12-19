@@ -137,7 +137,19 @@ export function parse(hash: string): PageTarget {
     const kind = query.get('kind') ?? '';
     return { page: 'new', ...(KINDS.includes(kind) ? { kind: kind as ResearchKind } : {}) };
   }
-  if (a === 'research' && b) return { page: 'run', run: b, ...runPlace(c, d) };
+  if (a === 'research' && b)
+    return {
+      page: 'run',
+      run: b,
+      ...runPlace(c, d),
+      // 0.32: a first run, opened from the first-run page.
+      ...(query.get('first') === '1' && { first: true }),
+    };
+  // 0.32: the first-run page; `?repo=` names the repository to start with.
+  if (a === 'start') {
+    const repo = query.get('repo');
+    return { page: 'start', ...(repo && { repo }) };
+  }
   // 0.31: a watch's page. Today's items and alerts have linked here since item 1 of 0.31.
   if (a === 'watch' && b) return { page: 'watch', watch: b };
   if (a === 'team' && b === 'run' && c) return { page: 'team-run', uid: c };
@@ -204,8 +216,10 @@ export function href(t: PageTarget): string {
       return `#/research/new/${enc(t.chat)}`;
     case 'run': {
       const { tab, item } = runPlace(t.tab, t.item);
-      return `#/research/${enc(t.run)}${tab ? `/${enc(tab)}` : ''}${item ? `/${enc(item)}` : ''}`;
+      return `#/research/${enc(t.run)}${tab ? `/${enc(tab)}` : ''}${item ? `/${enc(item)}` : ''}${t.first ? '?first=1' : ''}`;
     }
+    case 'start':
+      return `#/start${t.repo ? `?repo=${enc(t.repo)}` : ''}`;
     case 'watch':
       return `#/watch/${enc(t.watch)}`;
     case 'team-run':
@@ -320,7 +334,10 @@ export const PAGES: readonly PageEntry[] = [
   { name: 'history-sessions', page: 'history', hash: '#/memories/history/sessions' },
   { name: 'research-new', page: 'new', hash: '#/research/new' },
   { name: 'research-setup', page: 'setup', hash: '#/research/new/:chat' },
+  // 0.32: the first-run page, with no repository chosen yet.
+  { name: 'start', page: 'start', hash: '#/start' },
   { name: 'run', page: 'run', hash: '#/research/:run' },
+  { name: 'run-first', page: 'run', hash: '#/research/:run?first=1' },
   { name: 'run-playbook', page: 'run', hash: '#/research/:run/overview/playbook' },
   { name: 'run-attempts', page: 'run', hash: '#/research/:run/attempts' },
   { name: 'run-attempt', page: 'run', hash: '#/research/:run/attempts/:experiment' },

@@ -1,6 +1,7 @@
-// The six first steps with MyPi, worded once for every place that shows them: Home's Get started,
-// `mypi status`, the installer's last lines and the Get started guide (tests check the last two).
-// Also copied into MyPi Cloud (its Get started uses the same words), so it imports only types.
+// The three first steps with MyPi (0.32), worded once for every place that shows them: Today's Get
+// started, `mypi status`, the installer's last lines and the Get started guide (tests check the
+// last two). Also copied into MyPi Cloud (its Get started uses the same words), so it imports only
+// types. The ids are the protocol's: `connect` and `research` took on the new steps' meaning.
 import type { ProgressStep } from '@mypi/protocol';
 
 export type QuickStepId = ProgressStep;
@@ -18,7 +19,7 @@ export interface QuickStep {
   /** The guide page with more (docs/user/NAME.md). */
   doc: string;
 }
-const IN_PROJECT = 'in a project folder';
+const IN_REPO = 'in a repository';
 
 /** The steps, for a MyPi called `command` that installs with `install` (an install.sh address). */
 export function quickstart(command: string, install: string): QuickStep[] {
@@ -32,47 +33,18 @@ export function quickstart(command: string, install: string): QuickStep[] {
       doc: 'install',
     },
     {
-      id: 'session',
-      label: 'Start a session',
-      how: 'The first time, type `/login` and pick OpenAI → Sign in with ChatGPT, or another provider.',
-      commands: [{ command: c, where: IN_PROJECT }],
+      id: 'connect',
+      label: 'An agent to do the work',
+      how: `MyPi uses Claude Code or Codex when you are signed in to one, or Pi with a model. For Pi, run \`${c}\` and type \`/login\`.`,
+      commands: [{ command: 'claude auth login' }, { command: 'codex login' }],
       doc: 'get-started',
     },
     {
-      id: 'learn',
-      label: 'Learn something',
-      how: 'Tell MyPi something worth keeping, then ask for it back. It also learns by itself when a session goes quiet.',
-      commands: [
-        { command: `${c} remember "We deploy on Tuesdays"`, where: IN_PROJECT },
-        { command: `${c} recall "deploy"`, where: IN_PROJECT },
-      ],
-      doc: 'memory',
-    },
-    {
-      id: 'cloud',
-      label: 'Set up the cloud and invite a teammate',
-      how: 'Sign in to MyPi Cloud, make a team, move this project into it, and make an invite link to send.',
-      commands: [
-        { command: `${c} login` },
-        { command: `${c} team create "My team"` },
-        { command: `${c} team share --team "My team"`, where: IN_PROJECT },
-        { command: `${c} team invite`, where: IN_PROJECT },
-      ],
-      doc: 'team',
-    },
-    {
-      id: 'connect',
-      label: 'Connect Claude Code or Codex',
-      how: 'Your notes and MyPi’s tools in Claude Code and Codex, and MyPi learns from their sessions.',
-      commands: [{ command: `${c} connect` }],
-      doc: 'other-agents',
-    },
-    {
       id: 'research',
-      label: 'Try a run',
-      how: 'An agent agrees on a goal and a number with you, then tries changes in its own copies and keeps what helps.',
-      commands: [{ command: `${c} research setup "make the tests faster"`, where: IN_PROJECT }],
-      doc: 'research',
+      label: 'Pick a repository and a goal',
+      how: 'MyPi finds goals it can measure, shows their noise, and starts a small run.',
+      commands: [{ command: `${c} try`, where: IN_REPO }],
+      doc: 'get-started',
     },
   ];
 }

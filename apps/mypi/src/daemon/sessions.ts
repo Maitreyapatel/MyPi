@@ -1,7 +1,7 @@
 // Sessions from anywhere (0.18): the Pi coding sessions on this computer, live and recent, for the
 // local page and paired browsers. Live ones come from their channels (live.ts); recent ones from
 // the memory's own index of session files. Nothing here keeps a session's text.
-import { agentModel, agentModels, detect, detectAll } from '@mypi/harness';
+import { agentModel, detect, forgetDetected } from '@mypi/harness';
 import { resolveProject } from '@mypi/memory';
 import {
   agentHomes,
@@ -35,6 +35,7 @@ import {
 import { basename, join, sep } from 'node:path';
 import { createRuntime, contextDefaultModel, readSettings } from '../models.js';
 import { COMMAND } from '../version.js';
+import { codingAgents } from './agents.js';
 import { SessionHosts } from './hosts.js';
 import { LiveRegistry, type LiveSession } from './live.js';
 import type { DaemonContext } from './main.js';
@@ -783,19 +784,14 @@ export function sessionsPlugin(d: DaemonContext) {
       name: plainText(String(m.name ?? m.id)),
     }));
   };
-  d.routes.set('/sessions/models', async () => {
+  d.routes.set('/sessions/models', async (b) => {
+    // `fresh` (0.32): asked again, not from what was found in the last ten minutes. The first-run
+    // page's "Check again" sends it after a sign-in.
+    if (b?.fresh === true) forgetDetected();
     const choice = contextDefaultModel(readSettings(d.context.dirs.agent));
     const pi = (await availableModels()).slice(0, 200);
     // Claude Code and Codex (0.23): each agent with whether it can run here, and its models.
-    const agents: SessionAgentChoice[] = (await detectAll()).map((s) => ({
-      agent: s.agent,
-      label: s.label,
-      ready: s.can.run,
-      ...(s.why ? { why: s.why } : {}),
-      ...(s.version ? { version: s.version } : {}),
-      models: agentModels(s.agent),
-      default: `${s.agent}/default`,
-    }));
+    const agents: SessionAgentChoice[] = await codingAgents();
     const ready = agents.filter((a) => a.ready);
     return {
       // Pages from before 0.23 show one list: theirs are in it too.

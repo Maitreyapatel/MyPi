@@ -80,6 +80,8 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'research/launch': 'run',
   // 0.32: runs the repository's own tests and benchmarks in a copy, to find goals.
   'research/goals': 'run',
+  // 0.32: writes the sample project to ~/mypi-sample and makes it a git repository.
+  'research/sample': 'run',
   'research/plan': (args) => (args.op === 'add' ? 'run' : 'change'),
   'research/hosts/list': 'read',
   'research/hosts/test': 'never',

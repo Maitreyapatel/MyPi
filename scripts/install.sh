@@ -315,15 +315,13 @@ case ":$PATH:" in
     ;;
 esac
 if [ "$system" = Darwin ]; then echo "Note: on macOS, research commands run without a sandbox."; fi
-# The first steps, as in Get started (docs/user/get-started.md and packages/shared/src/quickstart.ts):
+# The next step, as in Get started (docs/user/get-started.md and packages/shared/src/quickstart.ts):
 # each line can be copied as it is (a shell skips what follows #).
 cat <<EOF
 
-Next steps (copy a line, or run $command_name doctor to check the install):
-  $command_name                                          # start a session in a project folder, then type /login
-  $command_name remember "We deploy on Tuesdays"         # learn something, then: $command_name recall "deploy"
-  $command_name login                                    # MyPi Cloud: your notes everywhere, teams and invites
-  $command_name connect                                  # Claude Code and Codex
-  $command_name research setup "make the tests faster"   # a research run, in a project folder
+Next steps (copy a line):
+  $command_name try      # in a repository: find a goal and start a first run
+  $command_name ui       # the browser view
+  $command_name doctor   # check the install
 Guide: https://cloud.orqira.dev/docs/get-started
 EOF

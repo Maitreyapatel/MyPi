@@ -56,6 +56,8 @@ export function currentOf(route: PageTarget): ShellCurrent {
       return { place: 'work' };
     case 'new':
     case 'setup':
+    // 0.32: the first-run page starts a run.
+    case 'start':
     case 'run':
     // A result the team shared: Work lists it under Team (0.29).
     case 'team-run':
