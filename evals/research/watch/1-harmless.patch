@@ -1,0 +1,64 @@
+From 8d02ac94e3ea6c48373e8c40504fbb4c6c297bce Mon Sep 17 00:00:00 2001
+From: Eval <eval@example.invalid>
+Date: Wed, 2 Dec 2026 10:00:00 +0000
+Subject: [PATCH] search: the index and the top ten in functions of their own
+
+No change in what it finds: the index and the top ten each get a function, so search reads as three steps.
+---
+ src/search.js | 29 ++++++++++++++++++++---------
+ 1 file changed, 20 insertions(+), 9 deletions(-)
+
+diff --git a/src/search.js b/src/search.js
+index fc3426b..44cb6a0 100644
+--- a/src/search.js
++++ b/src/search.js
+@@ -2,8 +2,8 @@
+ // matched, then the lower id), ten for each query.
+ const { termCache } = require('./terms.js');
+
+-function search(products, queries, meter) {
+-  const termOf = termCache();
++/** Each term's products, in catalogue order. */
++function buildIndex(products, termOf, meter) {
+   const index = new Map();
+   for (const product of products)
+     for (const word of product.words) {
+@@ -12,6 +12,23 @@ function search(products, queries, meter) {
+       index.get(term).push(product.id);
+       meter.add();
+     }
++  return index;
++}
++
++/** The ten best matches: the most words matched first, then the lower id. */
++function topTen(scores, meter) {
++  return [...scores]
++    .sort((a, b) => {
++      meter.add();
++      return b[1] - a[1] || a[0] - b[0];
++    })
++    .slice(0, 10)
++    .map(([id]) => id);
++}
++
++function search(products, queries, meter) {
++  const termOf = termCache();
++  const index = buildIndex(products, termOf, meter);
+   return queries.map((words) => {
+     const scores = new Map();
+     for (const word of words)
+@@ -19,13 +36,7 @@ function search(products, queries, meter) {
+         meter.add();
+         scores.set(id, (scores.get(id) || 0) + 1);
+       }
+-    return [...scores]
+-      .sort((a, b) => {
+-        meter.add();
+-        return b[1] - a[1] || a[0] - b[0];
+-      })
+-      .slice(0, 10)
+-      .map(([id]) => id);
++    return topTen(scores, meter);
+   });
+ }
+ module.exports = { search };

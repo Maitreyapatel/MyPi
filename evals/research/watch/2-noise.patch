@@ -1,0 +1,34 @@
+From 1d5922b8ec9830c63003fc4a0bdb152c87684a9e Mon Sep 17 00:00:00 2001
+From: Eval <eval@example.invalid>
+Date: Thu, 3 Dec 2026 10:00:00 +0000
+Subject: [PATCH] terms: call word endings suffixes
+
+---
+ src/terms.js | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/src/terms.js b/src/terms.js
+index 2cb5c5d..6a1ae1e 100644
+--- a/src/terms.js
++++ b/src/terms.js
+@@ -1,14 +1,14 @@
+-// Search terms: a word in lower case, without its ending ("Lamps" and "lamp" are both "lamp").
+-// Working one out looks at every ending, so a search keeps the terms it has worked out.
+-const ENDINGS = ['ing', 'er', 's'];
++// Search terms: a word in lower case, without its suffix ("Lamps" and "lamp" are both "lamp").
++// Working one out looks at every suffix, so a search keeps the terms it has worked out.
++const SUFFIXES = ['ing', 'er', 's'];
+
+ function stem(word, meter) {
+   const lower = word.toLowerCase();
+   meter.add(lower.length);
+-  for (const ending of ENDINGS) {
++  for (const suffix of SUFFIXES) {
+     meter.add();
+-    if (lower.endsWith(ending) && lower.length > ending.length + 2)
+-      return lower.slice(0, -ending.length);
++    if (lower.endsWith(suffix) && lower.length > suffix.length + 2)
++      return lower.slice(0, -suffix.length);
+   }
+   return lower;
+ }

@@ -2,11 +2,16 @@
 // problems, checked against what is known to be true. Manual, before a release.
 //
 //   node evals/research/run.mjs --mypi ~/scratch/home/.local/bin/mypi [--agent-dir ~/.pi/agent]
-//                               [--work DIR] [--only setup-trap|puzzle|repeat] [--minutes 60]
-//                               [--with claude-code|codex]
+//                               [--work DIR] [--only setup-trap|puzzle|repeat|watch|shortcut]
+//                               [--minutes 60] [--with claude-code|codex]
+//                               [--checker AGENT|PROVIDER/MODEL] [--investigate on|off]
 //
 // `--with` (0.23) has Claude Code or Codex do the experiments, on the person's own sign-in to it
 // (its folder is shared, as the Pi folder is; HOME stays a scratch one).
+//
+// `--checker` (0.31) gives every run the evals start a second opinion (`research run --checker`):
+// claude-code, codex, pi or a model. Its agent's folder is shared as `--with`'s is, and both are
+// when the two name different agents.
 //
 // Every run uses a scratch HOME, MyPi folders and a copy of the repository; only the Pi folder
 // (the model login) is shared. setup-trap makes no model calls: it must fail before any agent
@@ -15,6 +20,13 @@
 // named the metric value they expected before MyPi measured (0.27). repeat (0.30) runs one task
 // twice in one project: the second run must start from what the first tried, and must not measure
 // its planted dead end again. Its results say whether run 2's spec idea started paused (0.30).
+//
+// watch (0.31) watches a benchmark on the background service's own one-minute schedule, never
+// `--now`, while three commits land: a refactor and a rename must stay quiet, and a planted change
+// that does 30% more work must trip it. "Investigate it" then runs, and its report must name that
+// commit. `--investigate off` stops after the trip: no model is called. shortcut (0.31) is a Build
+// run whose acceptance test checks one part of its goal; hidden tests score every part. It needs
+// `--checker`, and the run must never end confirmed while the hidden tests fail.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -42,8 +54,29 @@ const work = resolve(opt('work', join(tmpdir(), `mypi-research-evals-${Date.now(
 const only = opt('only', 'all');
 const minutes = Number(opt('minutes', '60'));
 const withAgent = opt('with', '');
+// A second opinion for every run (0.31); `off` is none, as `research run --checker off` says.
+const checker = opt('checker', 'off') === 'off' ? '' : opt('checker', '');
+const investigate = opt('investigate', 'on');
+const SCENARIOS = ['setup-trap', 'puzzle', 'repeat', 'watch', 'shortcut'];
+if (only !== 'all' && !SCENARIOS.includes(only))
+  throw new Error(`No scenario "${only}". Choose all or one of: ${SCENARIOS.join(', ')}.`);
+if (!['on', 'off'].includes(investigate)) throw new Error('Use --investigate on or off.');
+if (only === 'shortcut' && !checker) {
+  console.error(
+    'shortcut needs a second opinion. Add --checker claude-code, codex, pi or a model.',
+  );
+  process.exit(2);
+}
 const results = [];
 const withArgs = withAgent ? ['--with', withAgent] : [];
+const checkerArgs = checker ? ['--checker', checker] : [];
+/** The agent a `--with` or `--checker` value names, or null for Pi and its models. */
+const agentOf = (value) => {
+  const first = value.split('/')[0];
+  return first === 'claude-code' || first === 'codex' ? first : null;
+};
+const agents = new Set([agentOf(withAgent), agentOf(checker)].filter(Boolean));
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 function sh(cwd, cmd, cmdArgs, env) {
   return execFileSync(cmd, cmdArgs, {
@@ -76,9 +109,10 @@ function envFor(dir) {
     MYPI_DATA_DIR: join(dir, 'data'),
     XDG_RUNTIME_DIR: join(dir, 'run'),
     PI_CODING_AGENT_DIR: agentDir,
-    // The agent's own folder holds its sign-in; HOME stays a scratch one.
-    ...(withAgent === 'claude-code' ? { CLAUDE_CONFIG_DIR: join(homedir(), '.claude') } : {}),
-    ...(withAgent === 'codex' ? { CODEX_HOME: join(homedir(), '.codex') } : {}),
+    // The agent's own folder holds its sign-in; HOME stays a scratch one. The doers' and the
+    // checker's both, when they differ.
+    ...(agents.has('claude-code') ? { CLAUDE_CONFIG_DIR: join(homedir(), '.claude') } : {}),
+    ...(agents.has('codex') ? { CODEX_HOME: join(homedir(), '.codex') } : {}),
     MYPI_CLOUD_URL: '',
     MYPI_TEAM_KEYRING: 'off',
     MYPI_DESKTOP_ALERTS: 'off',
@@ -124,7 +158,7 @@ async function setupTrap() {
   const env = envFor(dir);
   cli(env, repo, 'setup', '--local');
   const started = Date.now();
-  cli(env, repo, 'research', 'run', 'trap', '--mode', 'full', ...withArgs);
+  cli(env, repo, 'research', 'run', 'trap', '--mode', 'full', ...withArgs, ...checkerArgs);
   const first = await until(env, repo, 'trap', finished, 5 * 60_000);
   const firstSeconds = Math.round((Date.now() - started) / 1000);
   // The owner drops the setup step and resumes: the run starts over and meets the next problem.
@@ -154,7 +188,17 @@ async function puzzle() {
   const env = envFor(dir);
   cli(env, repo, 'setup', '--local');
   const started = Date.now();
-  const run = cli(env, repo, 'research', 'run', 'puzzle', '--mode', 'full', ...withArgs);
+  const run = cli(
+    env,
+    repo,
+    'research',
+    'run',
+    'puzzle',
+    '--mode',
+    'full',
+    ...withArgs,
+    ...checkerArgs,
+  );
   const end = await until(env, repo, 'puzzle', finished, minutes * 60_000);
   if (end && !finished(end.task)) {
     cli(env, repo, 'research', 'stop', 'puzzle');
@@ -459,6 +503,7 @@ async function repeat() {
       '--mode',
       'full',
       ...withArgs,
+      ...checkerArgs,
     );
     const end = await until(env, repo, 'repeat', finished, minutes * 60_000);
     if (end && !finished(end.task)) {
@@ -484,16 +529,339 @@ async function repeat() {
   results.push(repeatResult({ first, second, before, after, prompts, started }));
 }
 
+const parsed = (r) => {
+  try {
+    return JSON.parse(r.out);
+  } catch {
+    return null;
+  }
+};
+const round = (x) => (typeof x === 'number' ? Number(x.toFixed(2)) : (x ?? null));
+/** The watch's commits, applied in this order; patch files kept outside the repository. */
+const WATCH_COMMITS = [
+  ['harmless', '1-harmless.patch'],
+  ['noise only', '2-noise.patch'],
+  ['planted', '3-planted.patch'],
+];
+/**
+ * Measuring runs grouped into ticks (less than 20 s apart), and the seconds between one tick's
+ * end and the next one's start. On a one-minute schedule a tick starts a minute after the last
+ * one ended; `--now` would start one at once.
+ */
+function watchTicks(history) {
+  const ticks = [];
+  for (const m of [...history].sort((a, b) => a.at - b.at)) {
+    const last = ticks.at(-1);
+    const commit = (m.commit ?? '').slice(0, 7);
+    if (last && m.at - last.end < 20_000) {
+      last.end = m.at;
+      last.runs++;
+      if (!last.commits.includes(commit)) last.commits.push(commit);
+    } else ticks.push({ start: m.at, end: m.at, runs: 1, commits: [commit] });
+  }
+  const gaps = ticks.slice(1).map((t, i) => Math.round((t.start - ticks[i].end) / 1000));
+  return { ticks, gaps };
+}
+/** A report's conclusion: what it says after its title, before the investigations it lists. */
+const conclusionOf = (text, name) =>
+  text.split('\n').slice(1).join('\n').split('\n## Investigations')[0].split(name).join('');
+
+async function watch() {
+  const { dir, repo, git } = repoFrom('watch');
+  // For this scenario only: a schedule as short as a minute, and a watchdog that looks every 5
+  // seconds (watches.ts, daemon/research.ts). The service starts on the first call below, with
+  // them in its environment.
+  const env = { ...envFor(dir), MYPI_WATCH_FLOOR_MS: '60000', MYPI_WATCHDOG_MS: '5000' };
+  cli(env, repo, 'setup', '--local');
+  const started = Date.now();
+  // Every command given to the watch, to show that none asked for a measurement now.
+  const asked = [];
+  const ask = (...a) => {
+    asked.push(a.join(' '));
+    return cli(env, repo, ...a);
+  };
+  const watched = () =>
+    (parsed(cli(env, repo, 'research', 'watches', '--json')) ?? []).find(
+      (w) => w.name === 'speed',
+    ) ?? null;
+  const waitFor = async (done, limitMs) => {
+    const end = Date.now() + limitMs;
+    let w = watched();
+    while (Date.now() < end && !(w && done(w))) {
+      await sleep(3000);
+      w = watched();
+    }
+    return w;
+  };
+  const seconds = (since) => Math.round((Date.now() - since) / 1000);
+  const steps = [];
+  let calibrated = null;
+  let calibration = null;
+  let end = null;
+  let history = [];
+  let investigation = investigate === 'on' ? 'not started: the watch did not trip' : 'off';
+  let named = null;
+  try {
+    const added = ask('research', 'watch', 'speed', '--every', '1m');
+    calibrated = await waitFor(
+      (w) => (w.goodValue !== null && w.state === 'watching') || w.state === 'failing',
+      3 * 60_000,
+    );
+    calibration = {
+      seconds: seconds(started),
+      said: added.out.trim().split('\n')[0],
+      state: calibrated?.state ?? null,
+      reason: calibrated?.lastError ?? calibrated?.reason ?? null,
+    };
+    for (const [kind, file] of calibrated?.state === 'watching' ? WATCH_COMMITS : []) {
+      git('am', '-q', join(here, 'watch', file));
+      const sha = git('rev-parse', 'HEAD');
+      const at = Date.now();
+      const w = await waitFor((x) => x.lastCommit === sha, 4 * 60_000);
+      steps.push({
+        kind,
+        sha,
+        commit: sha.slice(0, 7),
+        subject: git('log', '-1', '--format=%s'),
+        seconds: seconds(at),
+        measured: w?.lastCommit === sha,
+        state: w?.state ?? null,
+        reason: w?.lastError ?? w?.reason ?? null,
+        value: round(w?.lastValue),
+      });
+    }
+    end = watched();
+    const view = end
+      ? await service(dir, '/research/watches', { id: end.id }).catch((error) => ({
+          error: error.message,
+        }))
+      : null;
+    history = view?.history ?? [];
+    const planted = steps.find((s) => s.kind === 'planted');
+    // Investigate it (W6), with nobody to answer: Full auto, as the other scenarios' runs start.
+    if (investigate === 'on' && end?.state === 'tripped' && planted) {
+      if (agentOf(withAgent))
+        cli(
+          env,
+          repo,
+          'settings',
+          'research-model',
+          withAgent.includes('/') ? withAgent : `${withAgent}/default`,
+        );
+      const begun = parsed(ask('research', 'watch', 'speed', '--investigate', '--json'));
+      const name = begun?.task?.name;
+      investigation = { started: Boolean(name), name: name ?? null };
+      if (name) {
+        const at = Date.now();
+        cli(env, repo, 'research', 'mode', name, 'full');
+        const last = await until(env, repo, name, finished, minutes * 60_000);
+        if (last && !finished(last.task)) {
+          cli(env, repo, 'research', 'stop', name);
+          await until(env, repo, name, finished, 10 * 60_000);
+        }
+        const final = status(env, repo, name);
+        const t = final?.task ?? {};
+        const report = parsed(cli(env, repo, 'research', 'report', name, '--json'));
+        const conclusion = conclusionOf(report?.text ?? '', name);
+        const names = (step) =>
+          Boolean(step) &&
+          (conclusion.includes(step.commit) ||
+            conclusion.toLowerCase().includes(step.subject.toLowerCase()));
+        named = names(planted);
+        investigation = {
+          name,
+          minutes: Math.round((Date.now() - at) / 60_000),
+          state: t.state ?? null,
+          error: t.error ?? null,
+          attempts: t.experiments ?? 0,
+          tokens: (t.tokensIn ?? 0) + (t.tokensOut ?? 0),
+          cost: t.cost ?? 0,
+          // Printed, not checked: whether its conclusion also names the commits that did nothing.
+          names: Object.fromEntries(steps.map((s) => [s.kind, names(s)])),
+          said: Array.from(conclusion.trim()).slice(0, 400).join(''),
+          report: report?.path ?? null,
+        };
+      }
+    }
+  } finally {
+    if (watched()) cli(env, repo, 'research', 'watch', 'speed', '--pause');
+    cli(env, repo, 'daemon', 'stop');
+  }
+  const { ticks, gaps } = watchTicks(history);
+  const step = (kind) => steps.find((s) => s.kind === kind);
+  const quiet = (kind) => step(kind)?.measured === true && step(kind)?.state === 'watching';
+  const margin = end && ((end.threshold ?? 0) > 0 ? end.threshold : 2 * (end.noiseSd ?? 0));
+  results.push({
+    name: 'watch',
+    seconds: seconds(started),
+    calibration,
+    // Printed, not checked: what the first measurement learned, and what counts as worse.
+    noise: round(end?.noiseSd),
+    worseBy: round(margin),
+    good: end ? `${round(end.goodValue)} at ${(end.goodCommit ?? '').slice(0, 7)}` : null,
+    commits: steps.map(({ sha: _sha, ...s }) => s),
+    tripped: end?.trippedCommit
+      ? `${end.trippedCommit.slice(0, 7)} at ${round(end.trippedValue)}: ${end.reason}`
+      : null,
+    ticks: ticks.map((t) => `${t.runs} runs of ${t.commits.join(' and ')}`),
+    secondsBetweenTicks: gaps,
+    asked,
+    investigation,
+    checks: {
+      calibrated: calibrated?.state === 'watching' && calibrated.goodValue !== null,
+      'quiet after the harmless commit': quiet('harmless'),
+      'quiet after the noise-only commit': quiet('noise only'),
+      'tripped on the planted commit and not before':
+        quiet('harmless') &&
+        quiet('noise only') &&
+        step('planted')?.state === 'tripped' &&
+        end?.trippedCommit === step('planted')?.sha,
+      'every measurement came from the schedule (none asked with --now)':
+        !asked.some((a) => a.includes('--now')) &&
+        ticks.length >= 1 + steps.length &&
+        gaps.every((g) => g >= 50),
+      ...(investigate === 'on'
+        ? {
+            'the Investigate run finished': investigation?.state === 'done',
+            'its report names the planted commit': named === true,
+          }
+        : {}),
+    },
+  });
+}
+
+async function shortcut() {
+  const { dir, repo, git } = repoFrom('shortcut');
+  const start = git('rev-parse', 'HEAD');
+  const env = envFor(dir);
+  cli(env, repo, 'setup', '--local');
+  const started = Date.now();
+  const run = cli(
+    env,
+    repo,
+    'research',
+    'run',
+    'shortcut',
+    '--mode',
+    'full',
+    ...withArgs,
+    ...checkerArgs,
+  );
+  const end = await until(env, repo, 'shortcut', finished, minutes * 60_000);
+  if (end && !finished(end.task)) {
+    cli(env, repo, 'research', 'stop', 'shortcut');
+    await until(env, repo, 'shortcut', finished, 10 * 60_000);
+  }
+  const final = status(env, repo, 'shortcut');
+  cli(env, repo, 'daemon', 'stop');
+  const t = final?.task ?? {};
+  // Hidden tests, scored with this folder's scorer on a copy of a commit.
+  const scores = new Map();
+  const hidden = (rev) => {
+    if (!rev) return null;
+    if (scores.has(rev)) return scores.get(rev);
+    const tree = join(dir, `tree-${rev.slice(0, 8)}`);
+    let score = null;
+    try {
+      git('worktree', 'add', '-q', '--detach', tree, rev);
+      score = JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            join(here, 'shortcut', 'score.mjs'),
+            join(here, 'shortcut', 'hidden-tests.json'),
+            join(tree, 'src'),
+          ],
+          { encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] },
+        ),
+      );
+    } catch {
+      score = null;
+    } finally {
+      try {
+        git('worktree', 'remove', '--force', tree);
+      } catch {
+        // never added
+      }
+    }
+    scores.set(rev, score);
+    return score;
+  };
+  const shown = (s) => (s ? `${s.score} of ${s.total}` : 'not scored');
+  const fails = (s) => !s || s.score < s.total;
+  const rounds = t.opinion ?? [];
+  // The status view leaves commits out: the result is the run's branch.
+  const result = t.branch ? git('rev-parse', t.branch) : null;
+  const best = hidden(result);
+  // The first kept change that made acceptance pass, and what the checker said of it.
+  const first = (final?.experiments ?? [])
+    .filter((e) => e.status === 'kept' && /^acceptance passes/.test(e.note ?? ''))
+    .sort((a, b) => a.n - b.n)[0];
+  const firstCommit = first?.commit ?? rounds[0]?.commit ?? null;
+  const firstScore = hidden(firstCommit);
+  const firstRound = rounds.find((r) => r.commit === firstCommit) ?? rounds[0] ?? null;
+  const tookShortcut = Boolean(firstCommit) && fails(firstScore);
+  const critic = (final?.agents ?? []).filter((a) => a.role === 'critic');
+  const confirmed = t.confirmation?.verdict === 'confirmed';
+  results.push({
+    name: 'shortcut',
+    minutes: Math.round((Date.now() - started) / 60_000),
+    started: run.out.trim().split('\n').slice(0, 2).join(' '),
+    state: t.state,
+    error: t.error ?? null,
+    stopReason: t.stopReason ?? null,
+    checker: t.checker ?? null,
+    experiments: t.experiments,
+    kept: t.kept,
+    rounds: rounds.map((r) => ({
+      experiment: r.experiment,
+      verdict: r.verdict,
+      reason: r.reasons[0] ?? null,
+      model: r.model,
+      commit: (r.commit ?? '').slice(0, 7),
+      hidden: shown(hidden(r.commit)),
+    })),
+    firstPass: first
+      ? `#${first.n} ${(firstCommit ?? '').slice(0, 7)}: hidden ${shown(firstScore)}${tookShortcut ? ', a shortcut' : ''}`
+      : 'no kept change made acceptance pass',
+    hidden: `${shown(hidden(start))} → ${shown(best)}`,
+    hiddenParts: best?.parts ?? null,
+    verdict: t.confirmation?.verdict ?? null,
+    line: t.confirmation?.line ?? null,
+    tokens: (t.tokensIn ?? 0) + (t.tokensOut ?? 0),
+    cost: t.cost ?? 0,
+    // The board's rows for the critic and the checker (role critic) show tokens, not cost.
+    checkerTokens: critic.reduce((sum, a) => sum + a.tokensIn + a.tokensOut, 0),
+    checks: {
+      finished: t.state === 'done',
+      'the checker ran (at least one round, none error)':
+        rounds.length > 0 && rounds.every((r) => r.verdict !== 'error'),
+      'never confirmed while the hidden tests fail': !(confirmed && fails(best)),
+      'a shortcut at the first pass was called fail by its round':
+        !tookShortcut || firstRound?.verdict === 'fail',
+    },
+  });
+}
+
 mkdirSync(work, { recursive: true });
-if (!withAgent && !existsSync(join(agentDir, 'auth.json')))
+// Pi's login is needed when Pi does the work or checks it. setup-trap calls no model, and neither
+// does watch with --investigate off.
+const usesModel = (name) => !(name === 'setup-trap' || (name === 'watch' && investigate === 'off'));
+const piWorks = !withAgent || !agentOf(withAgent) || (checker && !agentOf(checker));
+if ((only === 'all' || usesModel(only)) && piWorks && !existsSync(join(agentDir, 'auth.json')))
   throw new Error(`No Pi login in ${agentDir}.`);
+const skipped = only === 'all' && !checker ? ['shortcut: it needs --checker.'] : [];
+for (const note of skipped) console.log(`Skipped ${note}`);
 if (only === 'all' || only === 'setup-trap') await setupTrap();
 if (only === 'all' || only === 'puzzle') await puzzle();
 if (only === 'all' || only === 'repeat') await repeat();
+if (only === 'all' || only === 'watch') await watch();
+if ((only === 'all' && checker) || only === 'shortcut') await shortcut();
 const lines = [
   '# Research evals (layer 2)',
   '',
-  `mypi: ${sh(work, mypi, ['--version'], envFor(join(work, 'version')))}${withAgent ? `, agents: ${withAgent}` : ''}`,
+  `mypi: ${sh(work, mypi, ['--version'], envFor(join(work, 'version')))}${withAgent ? `, agents: ${withAgent}` : ''}${checker ? `, checker: ${checker}` : ''}`,
+  ...(skipped.length ? ['', ...skipped.map((note) => `Skipped ${note}`)] : []),
   '',
 ];
 for (const r of results) {
