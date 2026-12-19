@@ -17,8 +17,9 @@ node evals/first-run/run.mjs goals --repos repos.json --install --out goals.json
 
 Each is cloned into a scratch folder outside this repository (`--work DIR`, default a new folder
 under the system's temporary folder) and checked out at its commit. With `--install`, its packages
-are installed its usual way first: from its lockfile for Node, into `.venv` for Python. Rust and Go
-fetch their own when they build.
+are installed its usual way first: from its lockfile for Node, into `.venv` for Python, with
+`cargo fetch` for Rust and `go mod download` for Go. A run can read the downloaded packages but
+cannot download them itself.
 
 A background service in a scratch home then measures the goals (`research/goals`), one
 repository at a time, each for up to six minutes. It uses this checkout's `bin/mypi-dev` unless
@@ -36,7 +37,9 @@ needs `pnpm build` first.
 
 ```sh
 node evals/first-run/run.mjs first --home /tmp/fresh-home --download ./dist \
-  --repo https://github.com/OWNER/REPO --agent claude-code --out first.json
+  --repo https://github.com/OWNER/REPO --install --agent claude-code --out first.json
+node evals/first-run/run.mjs first --home /tmp/fresh-home-2 --download ./dist \
+  --sample --agent claude-code --out sample.json
 ```
 
 `--download` holds what a release offers: `install.sh` and this computer's
@@ -45,9 +48,16 @@ be new or empty. The eval installs MyPi into it with the release's installer, cl
 repository inside it, and runs `mypi try --pick 1 --agent AGENT` there. It follows the run to its
 end, for up to `--minutes` (default 90).
 
+With `--install`, the repository's packages are installed after the clone, its usual way (as in
+the goals mode), in the fresh home and outside any sandbox, as a person would. Without it, nothing
+is installed. `--sample` replaces `--repo`: the eval runs `mypi try --sample --pick 1` from the
+home, and MyPi makes its sample in `HOME/mypi-sample`, which needs no packages.
+
 It prints one line and writes JSON: the minutes, from the start, at which MyPi was installed, the
-goals were shown, the first change was kept and the run ended, with the run's headline. Only the
-agent's sign-in is shared with the scratch home: `--agent-dir` for Pi (default `~/.pi/agent`),
+packages were installed (with `--install`), the goals were shown, the first change was kept and
+the run ended, with the run's headline. The packages' time is part of every later minute. The JSON
+also has the install steps (`packages`) and the goal lines `mypi try` showed (`goalsShown`). Only
+the agent's sign-in is shared with the scratch home: `--agent-dir` for Pi (default `~/.pi/agent`),
 Claude Code's or Codex's own folder otherwise.
 
 The fresh home hides toolchains installed in your own home, as it would for a newcomer who has

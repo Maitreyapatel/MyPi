@@ -6,7 +6,13 @@
   benchmarks, coverage and lint, in Node, Python, Rust, Go or a Makefile.
   - It measures each goal three times in a copy, and shows its value, its noise and how long one
     measure takes. A goal too noisy or too slow to measure is left out, with the reason.
-  - When something is missing, such as packages not installed, it says what to run first.
+  - When something is missing, such as packages not installed or Rust crates not downloaded, it
+    says what to run first.
+  - It offers "Make the tests pass" only when tests ran and failed. A test runner that crashes
+    first is a problem, with its last error line.
+  - When pnpm, yarn or bun is missing, it says how to get it, such as `corepack enable`.
+  - Python goals test the copy's own code, also when `uv sync` or `pip install -e .` installed
+    the project.
   - Pick a goal and it starts a small run in Auto mode, then follows it to its first kept change.
     It never writes over a spec of yours. Ctrl-C leaves the run going.
 - **A sample to try it on.** `mypi try --sample` makes a small Node project in ~/mypi-sample with a
@@ -22,6 +28,11 @@
   run.
 - **A run can use MyPi's own Node.** A run's commands find it last on their PATH, so a tool written
   in Node works even when the computer has no Node of its own.
+- **Starting a run never writes over a file of yours unasked.** A spec or helper file with other
+  content is replaced only when you confirm, and nothing is written before that.
+- **Runs see more toolchains.** A run's commands now find Pythons from uv, and toolchains from mise,
+  Volta, fnm, Bun, Deno, asdf, rbenv, SDKMAN, Nix and Homebrew on Linux, read-only as before.
+- The guides lead with a first run; a new guide to Today.
 
 ## 0.31.0
 

@@ -1,4 +1,17 @@
-# Memory
+# Knowledge
+
+Knowledge is what MyPi keeps from your agents' work, in two parts:
+
+- **What was tried.** Every attempt a run measured, with what was expected and what was measured.
+  The next run in the project starts from it. See [What was tried](#projects-and-topics) below.
+- **Notes with a track record.** Preferences, conventions, decisions, lessons, facts and commands,
+  learned from sessions and runs. Each note shows how often it was recalled, cited, acted on and
+  confirmed.
+
+The notes are also your agents' memory. In every session, MyPi adds the notes that matter to your
+message: in Pi, and in Claude Code and Codex after `mypi connect`. `mypi ui` → **Knowledge** shows
+all of it. The rest of this guide is about memory: how notes get in, how they come out, and how to
+fix them.
 
 MyPi keeps four kinds of memory, each with one job:
 

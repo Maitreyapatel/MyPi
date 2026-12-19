@@ -1,10 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  FIRST_USAGE,
+  firstLine,
+  firstOptions,
+  firstResult,
+  goalsShown,
   goalsTable,
   installSteps,
   milestones,
   minutes,
+  options,
   parseRepos,
 } from '../../evals/first-run/lib.mjs';
 
@@ -29,10 +35,12 @@ test('it installs a repository the usual way, from the files at its top', () => 
   assert.deepEqual(installSteps(['package.json', 'package-lock.json']), ['npm ci']);
   assert.deepEqual(installSteps(['package.json']), ['npm install']);
   const python = installSteps(['pyproject.toml', 'requirements-dev.txt', 'README.md']);
-  assert.equal(python[0], 'python3 -m venv .venv');
+  assert.match(python[0], /^"\$\(python3 -c .*realpath\(sys\.executable\).*\)" -m venv \.venv$/);
   assert.match(python[1], /-r requirements-dev\.txt$/);
-  assert.match(python[2], /-e '\.\[test\]'/);
-  assert.deepEqual(installSteps(['Cargo.toml']), []);
+  assert.match(python[2], /-e '\.\[test,tests,testing,dev\]' \|\| .* -e \.$/);
+  assert.deepEqual(installSteps(['Cargo.toml']), ['cargo fetch']);
+  assert.deepEqual(installSteps(['go.mod', 'go.sum']), ['go mod download']);
+  assert.deepEqual(installSteps(['Makefile']), []);
 });
 
 test('it prints the goals found as a table, and times a first run from its lines', () => {
@@ -62,4 +70,91 @@ test('it prints the goals found as a table, and times a first run from its lines
   assert.deepEqual(seen, { measuring: 2000, goals: 95_000, run: 'test-time', kept: 600_000 });
   assert.equal(minutes(seen.goals), 1.6);
   assert.equal(minutes(null), null);
+});
+
+test('the first mode takes a repository or the sample, and --install', () => {
+  const base = ['--home', '/h', '--download', '/d', '--agent', 'pi'];
+  assert.deepEqual(firstOptions([...base, '--repo', 'https://example.com/a/x.git', '--install']), {
+    home: '/h',
+    download: '/d',
+    repo: 'https://example.com/a/x.git',
+    sample: false,
+    agent: 'pi',
+    install: true,
+    minutes: 90,
+    out: null,
+    agentDir: null,
+  });
+  const sample = firstOptions([...base, '--sample', '--minutes', '30', '--out', 'r.json']);
+  assert.equal(sample.sample, true);
+  assert.equal(sample.repo, null);
+  assert.equal(sample.install, false);
+  assert.equal(sample.minutes, 30);
+  assert.equal(sample.out, 'r.json');
+  // One of --repo and --sample, a known agent, and the folders.
+  for (const bad of [
+    base,
+    [...base, '--repo', 'x', '--sample'],
+    ['--home', '/h', '--download', '/d', '--agent', 'gpt', '--sample'],
+    ['--download', '/d', '--agent', 'pi', '--sample'],
+    [...base, '--sample', '--minutes', 'soon'],
+  ])
+    assert.throws(() => firstOptions(bad), { message: FIRST_USAGE });
+  // A value that looks like a flag is no value.
+  const { opt, has } = options(['--repo', '--sample']);
+  assert.equal(opt('repo', null), null);
+  assert.equal(has('sample'), true);
+});
+
+test("the first mode's result: the minutes of each step, the packages and the goals shown", () => {
+  const o = firstOptions([
+    '--home',
+    '/h',
+    '--download',
+    '/d',
+    '--agent',
+    'claude-code',
+    '--repo',
+    'https://example.com/a/left-pad.git',
+    '--install',
+  ]);
+  const result = firstResult(o, 'mypi-0.32.0-linux-x64.tar.gz');
+  assert.deepEqual(result, {
+    agent: 'claude-code',
+    repo: 'https://example.com/a/left-pad.git',
+    archive: 'mypi-0.32.0-linux-x64.tar.gz',
+    minutes: { installed: null, packages: null, goals: null, kept: null, end: null },
+    packages: null,
+    goalsShown: [],
+    state: null,
+    headline: null,
+  });
+  const lines = [
+    { ms: 1, text: 'Found 2 goals in 1 min 3 s.' },
+    { ms: 2, text: '  1. Make the tests faster: 1.87 s, noise ± 0.004 s, 2 s per measure' },
+    { ms: 3, text: '     Your tests take about 1.87 s; faster tests mean faster work.' },
+    { ms: 4, text: '  2. Fix lint problems: 12 problems, 3 s per measure' },
+    { ms: 5, text: 'Started "test-time": make the tests faster, with Claude Code.' },
+  ];
+  result.goalsShown = goalsShown(lines);
+  assert.deepEqual(result.goalsShown, [
+    '1. Make the tests faster: 1.87 s, noise ± 0.004 s, 2 s per measure',
+    '2. Fix lint problems: 12 problems, 3 s per measure',
+  ]);
+  result.packages = { steps: ['npm ci'], failed: null };
+  Object.assign(result.minutes, { installed: 0.4, packages: 1.1, goals: 2.5, kept: 9, end: 31 });
+  result.state = 'done';
+  assert.equal(
+    firstLine(result),
+    'claude-code on left-pad: installed 0.4 min, packages 1.1 min, goals 2.5 min (2 shown), first kept 9 min, end 31 min (done)',
+  );
+  const plain = firstResult(
+    firstOptions(['--home', '/h', '--download', '/d', '--agent', 'pi', '--sample']),
+    'a.tar.gz',
+  );
+  assert.equal(plain.repo, 'sample');
+  assert.equal(
+    firstLine(plain),
+    'pi on the sample: installed - min, goals - min (0 shown), first kept - min, end - min (no run)',
+  );
 });

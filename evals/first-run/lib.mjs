@@ -3,6 +3,77 @@
 // tests/repository/first-run.test.mjs; nothing here starts a process.
 import { basename } from 'node:path';
 
+/** A mode's options: `--name value`, and flags with no value. */
+export function options(args) {
+  return {
+    opt: (name, fallback) => {
+      const i = args.indexOf(`--${name}`);
+      return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : fallback;
+    },
+    has: (name) => args.includes(`--${name}`),
+  };
+}
+
+export const FIRST_USAGE =
+  'Usage: run.mjs first --home DIR --download DIR (--repo PATH|URL | --sample) --agent pi|claude-code|codex [--install] [--minutes 90] [--out FILE] [--agent-dir DIR]';
+/** The `first` mode's options; it throws the usage line when they do not fit. */
+export function firstOptions(args) {
+  const { opt, has } = options(args);
+  const o = {
+    home: opt('home', null),
+    download: opt('download', null),
+    repo: opt('repo', null),
+    sample: has('sample'),
+    agent: opt('agent', null),
+    install: has('install'),
+    minutes: Number(opt('minutes', '90')),
+    out: opt('out', null),
+    agentDir: opt('agent-dir', null),
+  };
+  // One repository: a path or URL, or MyPi's sample.
+  if (
+    !o.home ||
+    !o.download ||
+    Boolean(o.repo) === o.sample ||
+    !['pi', 'claude-code', 'codex'].includes(o.agent ?? '') ||
+    !(o.minutes > 0)
+  )
+    throw new Error(FIRST_USAGE);
+  return o;
+}
+/** What the `first` mode records, before it starts: filled in as each step ends. */
+export function firstResult(o, archive) {
+  return {
+    agent: o.agent,
+    repo: o.sample ? 'sample' : o.repo,
+    archive,
+    // Minutes from the start at which each step ended; packages only with --install.
+    minutes: { installed: null, packages: null, goals: null, kept: null, end: null },
+    packages: null,
+    goalsShown: [],
+    state: null,
+    headline: null,
+  };
+}
+/** The goals `mypi try` showed: its numbered lines. */
+export const goalsShown = (lines) =>
+  lines
+    .map((l) => (typeof l === 'string' ? l : l.text))
+    .filter((t) => /^\s+\d+\. \S/.test(t))
+    .map((t) => t.trim());
+/** The `first` mode's one line. */
+export function firstLine(r) {
+  const m = r.minutes;
+  const at = (v) => (v === null || v === undefined ? '-' : v);
+  return [
+    `${r.agent} on ${r.repo === 'sample' ? 'the sample' : basename(String(r.repo)).replace(/\.git$/, '')}: installed ${at(m.installed)} min`,
+    ...(r.packages ? [`packages ${at(m.packages)} min`] : []),
+    `goals ${at(m.goals)} min (${r.goalsShown.length} shown)`,
+    `first kept ${at(m.kept)} min`,
+    `end ${at(m.end)} min (${r.state ?? 'no run'}${r.headline ? `: ${r.headline}` : ''})`,
+  ].join(', ');
+}
+
 /** The repositories to try: a JSON list of `{url, commit}`, each named after its URL. */
 export function parseRepos(text) {
   const list = JSON.parse(text);
@@ -32,18 +103,23 @@ export function installSteps(files) {
   if (has('pyproject.toml') || has('setup.py') || has('requirements.txt')) {
     const pip = '.venv/bin/python -m pip install -q';
     return [
-      'python3 -m venv .venv',
+      // From the interpreter's real file: a venv links to the python3 it was made with, and a
+      // link on PATH outside the home and system folders is not in a run's sandbox.
+      `"$(python3 -c 'import os, sys; print(os.path.realpath(sys.executable))')" -m venv .venv`,
       ...files
         .filter((f) => /^(dev-)?requirements[\w-]*\.txt$/.test(f))
         .sort()
         .map((f) => `${pip} -r ${f}`),
       ...(has('pyproject.toml') || has('setup.py')
-        ? [`${pip} -e '.[test]' || ${pip} -e '.[dev]' || ${pip} -e .`]
+        ? // pip only warns about an extra the project lacks: name the usual ones at once.
+          [`${pip} -e '.[test,tests,testing,dev]' || ${pip} -e .`]
         : []),
       `${pip} pytest`,
     ];
   }
-  // Rust and Go fetch what they need when they build.
+  // A run's sandbox reads ~/.cargo and ~/go but cannot write them: fetch the packages first.
+  if (has('Cargo.toml')) return ['cargo fetch'];
+  if (has('go.mod')) return ['go mod download'];
   return [];
 }
 

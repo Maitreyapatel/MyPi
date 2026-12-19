@@ -1,0 +1,21 @@
+> kleur@4.1.5 test
+> uvu -r esm -i utils -i xyz
+
+
+/tmp/mypi-goals/goals-1a2b3c4d/test/colors.js:1
+(function (exports, require, module, __filename, __dirname) { import { test } from 'uvu';
+                                                              ^^^^^^
+
+SyntaxError: Cannot use import statement outside a module
+[90m    at makeContextifyScript (node:internal/vm:194:14)[39m
+[90m    at wrapSafe (node:internal/modules/cjs/loader:1825:20)[39m
+[90m    at Module._compile (node:internal/modules/cjs/loader:1903:20)[39m
+[90m    at Object..js (node:internal/modules/cjs/loader:2060:10)[39m
+[90m    at Module.load (node:internal/modules/cjs/loader:1651:32)[39m
+[90m    at Module._load (node:internal/modules/cjs/loader:1443:12)[39m
+[90m    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)[39m
+[90m    at Module.require (node:internal/modules/cjs/loader:1674:12)[39m
+[90m    at require (node:internal/modules/helpers:157:16)[39m
+    at [90m/tmp/mypi-goals/goals-1a2b3c4d/[39mnode_modules/[4muvu[24m/bin.js:23:4
+
+Node.js v24.22.0

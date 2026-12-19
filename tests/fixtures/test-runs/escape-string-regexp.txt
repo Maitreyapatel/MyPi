@@ -1,0 +1,38 @@
+> escape-string-regexp@5.0.0 test
+> xo && ava && tsd
+
+
+TypeError: util.isDate is not a function
+Occurred while linting /tmp/mypi-goals/goals-1a2b3c4d/index.test-d.ts:1
+    at _deepEqual (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/core-assert/index.js:174:19)
+    at module.exports (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/deep-strict-equal/index.js:5:9)
+    at /tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint-plugin-ava/create-ava-rule.js:191:60
+    at Array.some (<anonymous>)
+    at ImportDeclaration (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint-plugin-ava/create-ava-rule.js:191:48)
+    at /tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/linter/safe-emitter.js:45:58
+    at Array.forEach (<anonymous>)
+    at Object.emit (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/linter/safe-emitter.js:45:38)
+    at NodeEventGenerator.applySelector (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/linter/node-event-generator.js:293:26)
+    at NodeEventGenerator.applySelectors (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/linter/node-event-generator.js:322:22)
+    at NodeEventGenerator.enterNode (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/linter/node-event-generator.js:336:14)
+    at CodePathAnalyzer.enterNode (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/linter/code-path-analysis/code-path-analyzer.js:711:23)
+    at /tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/linter/linter.js:960:32
+    at Array.forEach (<anonymous>)
+    at runRules (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/linter/linter.js:955:15)
+    at Linter._verifyWithoutProcessors (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/linter/linter.js:1181:31)
+    at Linter._verifyWithoutProcessors (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint-plugin-eslint-comments/lib/utils/patch.js:181:42)
+    at Linter._verifyWithConfigArray (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/linter/linter.js:1280:21)
+    at Linter.verify (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/linter/linter.js:1235:25)
+    at Linter.verifyAndFix (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/linter/linter.js:1428:29)
+    at verifyText (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/cli-engine/cli-engine.js:240:48)
+    at CLIEngine.executeOnFiles (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/eslint/lib/cli-engine/cli-engine.js:808:28)
+    at runEslint (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/xo/index.js:47:24)
+    at /tmp/mypi-goals/goals-1a2b3c4d/node_modules/xo/index.js:116:42
+    at Array.map (<anonymous>)
+    at Object.lintFiles (/tmp/mypi-goals/goals-1a2b3c4d/node_modules/xo/index.js:115:86)
+    at async /tmp/mypi-goals/goals-1a2b3c4d/node_modules/xo/cli-main.js:198:18
+npm notice
+npm notice New major version of npm available! 11.8.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

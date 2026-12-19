@@ -3,8 +3,9 @@
 //
 //   node evals/first-run/run.mjs goals --repos FILE [--install] [--direct] [--out FILE]
 //                                      [--mypi PATH] [--work DIR]
-//   node evals/first-run/run.mjs first --home DIR --download DIR --repo PATH|URL --agent AGENT
-//                                      [--minutes 90] [--out FILE] [--agent-dir DIR]
+//   node evals/first-run/run.mjs first --home DIR --download DIR (--repo PATH|URL | --sample)
+//                                      --agent AGENT [--install] [--minutes 90] [--out FILE]
+//                                      [--agent-dir DIR]
 //
 // `goals` runs the goal finder alone over a list of public repositories: FILE is a JSON list of
 // `{url, commit}`. Each is cloned into a scratch folder outside this repository and checked out at
@@ -18,10 +19,13 @@
 // `first` times the whole path from a fresh home. It installs MyPi with the release installer
 // from the download folder (install.sh and this platform's archive, as `pnpm release:pack` makes
 // them), copies the repository into the home, runs `mypi try --pick 1 --agent AGENT` there, and
-// follows the run to its end. It records the minutes, from the start, at which MyPi was installed,
-// the goals were shown, the first change was kept and the run ended. AGENT is pi, claude-code or
-// codex; only its sign-in is shared with the scratch home (`--agent-dir` is Pi's folder, default
-// ~/.pi/agent; Claude Code's and Codex's own folders otherwise).
+// follows the run to its end. With `--install`, the repository's packages are installed its usual
+// way after the copy, outside any sandbox, as a person would. `--sample` instead runs
+// `mypi try --sample` from the home, which makes MyPi's sample in HOME/mypi-sample. It records the
+// minutes, from the start, at which MyPi was installed, the packages were installed, the goals
+// were shown, the first change was kept and the run ended, and the goal lines `mypi try` showed.
+// AGENT is pi, claude-code or codex; only its sign-in is shared with the scratch home
+// (`--agent-dir` is Pi's folder, default ~/.pi/agent; Claude Code's and Codex's own otherwise).
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -29,15 +33,22 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { releasePlatform } from '../../scripts/release-platform.mjs';
-import { goalsTable, installSteps, milestones, minutes, parseRepos } from './lib.mjs';
+import {
+  firstLine,
+  firstOptions,
+  firstResult,
+  goalsShown,
+  goalsTable,
+  installSteps,
+  milestones,
+  minutes,
+  options,
+  parseRepos,
+} from './lib.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const [mode, ...args] = process.argv.slice(2);
-const opt = (name, fallback) => {
-  const i = args.indexOf(`--${name}`);
-  return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : fallback;
-};
-const has = (name) => args.includes(`--${name}`);
+const { opt, has } = options(args);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const die = (message) => {
   console.error(message);
@@ -221,14 +232,13 @@ async function goalsMode() {
 }
 
 async function firstMode() {
-  const home = opt('home');
-  const download = opt('download');
-  const source = opt('repo');
-  const agent = opt('agent');
-  if (!home || !download || !source || !['pi', 'claude-code', 'codex'].includes(agent ?? ''))
-    die(
-      'Usage: run.mjs first --home DIR --download DIR --repo PATH|URL --agent pi|claude-code|codex',
-    );
+  let o;
+  try {
+    o = firstOptions(args);
+  } catch (error) {
+    die(error.message);
+  }
+  const { home, download, agent } = o;
   if (existsSync(home) && readdirSync(home).length) die(`${home} is not empty: use a fresh home.`);
   const platform = releasePlatform();
   const archive = readdirSync(download)
@@ -237,21 +247,18 @@ async function firstMode() {
     .pop();
   if (!archive || !existsSync(join(download, 'install.sh')))
     die(`${download} needs install.sh and a mypi-*-${platform}.tar.gz with its .sha256.`);
-  const limit = Number(opt('minutes', '90')) * 60_000;
+  const limit = o.minutes * 60_000;
   const sign = {
-    pi: { PI_CODING_AGENT_DIR: resolve(opt('agent-dir', join(homedir(), '.pi', 'agent'))) },
+    pi: { PI_CODING_AGENT_DIR: resolve(o.agentDir ?? join(homedir(), '.pi', 'agent')) },
     'claude-code': { CLAUDE_CONFIG_DIR: join(homedir(), '.claude') },
     codex: { CODEX_HOME: join(homedir(), '.codex') },
   }[agent];
   const env = scratchEnv(resolve(home), sign);
   const t0 = Date.now();
-  const result = { agent, repo: source, archive, minutes: {}, state: null, headline: null };
+  const result = firstResult(o, archive);
   const finish = () => {
-    const m = result.minutes;
-    console.log(
-      `${agent} on ${basename(source)}: installed ${m.installed ?? '-'} min, goals ${m.goals ?? '-'} min, first kept ${m.kept ?? '-'} min, end ${m.end ?? '-'} min (${result.state ?? 'no run'}${result.headline ? `: ${result.headline}` : ''})`,
-    );
-    if (opt('out')) writeFileSync(opt('out'), `${JSON.stringify(result, null, 2)}\n`);
+    console.log(firstLine(result));
+    if (o.out) writeFileSync(o.out, `${JSON.stringify(result, null, 2)}\n`);
   };
   // 1. Install, as the release's own installer does it.
   const install = run('sh', [join(download, 'install.sh'), join(download, archive)], {
@@ -265,13 +272,32 @@ async function firstMode() {
   }
   result.minutes.installed = minutes(Date.now() - t0);
   const mypi = join(env.HOME, '.local', 'bin', 'mypi');
-  // 2. The repository, copied into the home so the person's own stays as it is.
-  const repo = join(env.HOME, 'work', basename(source).replace(/\.git$/, ''));
-  execFileSync('git', ['clone', '-q', source, repo]);
+  // 2. The repository, copied into the home so the person's own stays as it is; or the sample,
+  // which `mypi try --sample` makes in the home.
+  const repo = o.sample
+    ? join(env.HOME, 'mypi-sample')
+    : join(env.HOME, 'work', basename(o.repo).replace(/\.git$/, ''));
+  if (!o.sample) execFileSync('git', ['clone', '-q', o.repo, repo]);
+  // Its packages, its usual way, outside any sandbox, as a person would (the sample needs none).
+  if (o.install && !o.sample) {
+    result.packages = { steps: installSteps(readdirSync(repo)), failed: null };
+    for (const step of result.packages.steps) {
+      const done = run('sh', ['-c', step], { cwd: repo, env });
+      if (done.status !== 0) {
+        result.packages.failed = `\`${step}\` failed: ${(done.stderr || done.stdout).trim().split('\n').at(-1) ?? ''}`;
+        break;
+      }
+    }
+    result.minutes.packages = minutes(Date.now() - t0);
+  }
   // 3. mypi try, with its lines timed as they come.
   const lines = [];
   const code = await new Promise((done) => {
-    const child = spawn(mypi, ['try', '--pick', '1', '--agent', agent], { cwd: repo, env });
+    const child = spawn(
+      mypi,
+      ['try', ...(o.sample ? ['--sample'] : []), '--pick', '1', '--agent', agent],
+      { cwd: o.sample ? env.HOME : repo, env },
+    );
     let buffer = '';
     const take = (chunk) => {
       buffer += chunk;
@@ -290,6 +316,7 @@ async function firstMode() {
     });
   });
   result.try = { code, lines: lines.map((l) => l.text) };
+  result.goalsShown = goalsShown(lines);
   const seen = milestones(lines);
   result.minutes.goals = minutes(seen.goals);
   result.minutes.kept = minutes(seen.kept);

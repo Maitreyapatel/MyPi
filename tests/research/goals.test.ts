@@ -3,8 +3,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
-import { existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import {
   CARGO_BENCH_SCRIPT,
@@ -13,8 +13,11 @@ import {
   createSample,
   detectGoals,
   findGoals,
+  lastError,
+  notStarted,
   parseSpec,
   SAMPLE_FILES,
+  testsFailed,
   TIME_SCRIPT,
   type Detected,
   type SandboxConfig,
@@ -108,6 +111,12 @@ describe('detecting goals from the repository’s own files', () => {
   });
 
   it('pnpm and yarn run their own way; packages listed but not installed are a problem', async () => {
+    // A pnpm on PATH: only the packages are missing.
+    const path = process.env.PATH ?? '';
+    const bin = join(dir.path, 'pnpm-bin');
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, 'pnpm'), '#!/bin/sh\n', { mode: 0o755 });
+    vi.stubEnv('PATH', `${bin}:/usr/bin:/bin`);
     const pnpm = await repoWith({
       'package.json': JSON.stringify({
         scripts: { test: 'vitest run', benchmark: 'node bench.js' },
@@ -115,7 +124,7 @@ describe('detecting goals from the repository’s own files', () => {
       }),
       'pnpm-lock.yaml': 'lockfileVersion: 9.0\n',
     });
-    const found = await detectGoals(pnpm);
+    const found = await detectGoals(pnpm).finally(() => vi.stubEnv('PATH', path));
     expect(found.test).toBe('pnpm test');
     expect(names(found)).toEqual(['tests-pass', 'bench-time', 'test-time']);
     expect(specs(found)[1]!.metric.command).toContain('-- pnpm benchmark');
@@ -138,6 +147,29 @@ describe('detecting goals from the repository’s own files', () => {
     expect(specs(y)[2]!.metric.command).toContain('-- yarn test:coverage');
     expect(specs(y)[1]!.scope.editable).toEqual(['lib/**']);
   });
+
+  // A run's PATH ends with MyPi's own Node folder, where `corepack enable` may have put a pnpm.
+  it.skipIf(existsSync(join(dirname(process.execPath), 'pnpm')))(
+    'no pnpm either: the fix says how to get it before installing (0.32)',
+    async () => {
+      const repo = await repoWith({
+        'package.json': JSON.stringify({
+          scripts: { test: 'vitest run' },
+          devDependencies: { vitest: '^4.0.0' },
+        }),
+        'pnpm-lock.yaml': 'lockfileVersion: 9.0\n',
+      });
+      const path = process.env.PATH ?? '';
+      vi.stubEnv('PATH', join(dir.path, 'empty'));
+      const found = await detectGoals(repo).finally(() => vi.stubEnv('PATH', path));
+      expect(found.problems).toEqual([
+        {
+          message: 'The tests need `pnpm`, which MyPi could not find.',
+          fix: 'Install pnpm with `corepack enable`, or `npm install -g pnpm`, then install its packages: `pnpm install`.',
+        },
+      ]);
+    },
+  );
 
   it('the placeholder test script of npm init is no test at all', async () => {
     const repo = await repoWith({
@@ -170,12 +202,12 @@ describe('detecting goals from the repository’s own files', () => {
       'toy/core.py': 'def one():\n    return 1\n',
       'tests/test_core.py': 'from toy.core import one\n\ndef test_one():\n    assert one() == 1\n',
     });
-    // A stand-in pytest in the project's virtual environment (not committed, as usual).
+    // The project's virtual environment (not committed, as usual): its folder goes on PATH.
     await mkdir(join(repo, '.venv', 'bin'), { recursive: true });
     await writeFile(join(repo, '.venv', 'bin', 'pytest'), '#!/bin/sh\nexit 0\n');
     await chmod(join(repo, '.venv', 'bin', 'pytest'), 0o755);
     const found = await detectGoals(repo);
-    expect(found).toMatchObject({ tool: 'python', test: 'pytest', problems: [] });
+    expect(found).toMatchObject({ tool: 'python', test: 'python3 -m pytest', problems: [] });
     expect(names(found)).toEqual(['tests-pass', 'bench', 'test-time', 'coverage', 'lint']);
     const [, bench, tests, coverage, lint] = specs(found) as Spec[];
     expect(tests!.scope).toMatchObject({
@@ -186,10 +218,10 @@ describe('detecting goals from the repository’s own files', () => {
       expect.arrayContaining(['pyproject.toml', '**/conftest.py']),
     );
     expect(bench!.metric.command).toBe(
-      'node .mypi/research/bench/bench.mjs -- pytest --benchmark-only',
+      'node .mypi/research/bench/bench.mjs -- python3 -m pytest --benchmark-only',
     );
     expect(coverage!.metric).toMatchObject({
-      command: 'pytest --cov --cov-report=term',
+      command: 'python3 -m pytest --cov --cov-report=term',
       parse: { kind: 'regex' },
       direction: 'maximize',
     });
@@ -202,6 +234,23 @@ describe('detecting goals from the repository’s own files', () => {
     const p = await detectGoals(plain);
     expect(p.test).toBe('python3 -m pytest');
     expect(specs(p)[1]!.scope).toMatchObject({ editable: ['**'], path: [] });
+    // A src layout: the copy's src folder comes first, before an editable install of the
+    // checkout, which a run cannot see (0.32).
+    const layout = await repoWith({
+      'pyproject.toml':
+        '[project]\nname = "toy"\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n',
+      'src/toy/__init__.py': '',
+      'tests/test_toy.py': 'import toy\n\ndef test_toy():\n    assert toy\n',
+    });
+    const l = await detectGoals(layout);
+    expect(l.test).toBe('PYTHONPATH=src python3 -m pytest');
+    expect(specs(l)[1]).toMatchObject({
+      check: 'PYTHONPATH=src python3 -m pytest',
+      metric: {
+        command: 'node .mypi/research/test-time/time.mjs -- PYTHONPATH=src python3 -m pytest',
+      },
+      scope: { editable: ['src/**'] },
+    });
   });
 
   it('cargo and go: the tests, and a benchmark where the repository has one', async () => {
@@ -442,6 +491,83 @@ describe('measuring the goals in a copy', () => {
     ]);
   }, 60_000);
 
+  // 0.32: the Build only when tests ran and failed; a runner that crashed first is a problem.
+  it('a runner that crashes before any test is a problem, not a Build', async () => {
+    const crash = await toy({
+      'package.json': JSON.stringify({
+        type: 'module',
+        scripts: { test: `node -e "throw new SyntaxError('x')"` },
+      }),
+    });
+    const report = await find(crash);
+    expect(report.goals).toEqual([]);
+    expect(report.problems).toEqual([
+      {
+        message: 'The tests did not start: SyntaxError: x.',
+        fix: 'Run `npm test` yourself to see why, then try again.',
+      },
+    ]);
+  }, 60_000);
+
+  it('crates not downloaded yet are a problem; a failing cargo test is still a Build', async () => {
+    // What `cargo test` printed in a run of a crate whose packages were not fetched.
+    const notFetched = [
+      '    Updating crates.io index',
+      'warning: failed to write cache, path: /home/me/.cargo/registry/index/index.crates.io-1949cf8c6b5b557f/.cache/nu/m_/num_cpus, error: Read-only file system (os error 30)',
+      '     Locking 62 packages to latest compatible versions',
+      ' Downloading crates ...',
+      '  Downloaded getrandom v0.4.4',
+      'error: failed to open `/home/me/.cargo/registry/cache/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4.crate`',
+      '',
+      'Caused by:',
+      '  Read-only file system (os error 30)',
+    ];
+    const printing = (lines: string[], code: number) =>
+      toy({
+        'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node cargo.mjs' } }),
+        'cargo.mjs': `console.error(${JSON.stringify(lines.join('\n'))});\nprocess.exit(${code});\n`,
+      });
+    expect((await find(await printing(notFetched, 101))).problems).toEqual([
+      {
+        message: 'Its Rust packages are not downloaded yet.',
+        fix: 'Run `cargo fetch` in the repository, then try again.',
+      },
+    ]);
+    // The index's cache warning alone, then a test that fails: the tests ran.
+    const failing = await find(
+      await printing(
+        [
+          ...notFetched.slice(0, 3),
+          'test tests::one ... FAILED',
+          'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out',
+        ],
+        101,
+      ),
+    );
+    expect(failing.problems).toEqual([]);
+    expect(failing.goals.map((g) => g.name)).toEqual(['tests-pass']);
+  }, 60_000);
+
+  // The package manager the lockfile names is not installed: say how to get it.
+  const lacking = (name: string) =>
+    ['/usr/bin', '/bin', dirname(process.execPath)].some((d) => existsSync(join(d, name)));
+  it.skipIf(lacking('bun'))(
+    'a missing bun, pnpm or yarn: the fix says how to get it',
+    async () => {
+      const repo = await toy({ 'bun.lock': '{}\n' });
+      const path = process.env.PATH ?? '';
+      vi.stubEnv('PATH', '/usr/bin:/bin');
+      const report = await find(repo).finally(() => vi.stubEnv('PATH', path));
+      expect(report.problems).toEqual([
+        {
+          message: 'The tests need `bun`, which MyPi could not find.',
+          fix: 'Install bun (see bun.sh), then try again.',
+        },
+      ]);
+    },
+    60_000,
+  );
+
   it('a metric too noisy to see a gain is dropped, with the reason', async () => {
     // Each run sleeps longer or shorter than the one before: 0.3, 0.9, 0.2 and 1.0 seconds.
     const repo = await toy({
@@ -470,6 +596,76 @@ describe('measuring the goals in a copy', () => {
     expect(report).toMatchObject({ goals: [], dropped: [], problems: [] });
     expect(report.line).toBe(
       'Found no goal MyPi can measure here. Describe your goal, or try the sample.',
+    );
+  });
+});
+
+describe('did the tests run and fail, or not start?', () => {
+  /** Output a runner printed in a run of a real repository (tests/fixtures/test-runs). */
+  const sample = (name: string) =>
+    readFileSync(join(import.meta.dirname, '..', 'fixtures', 'test-runs', `${name}.txt`), 'utf8');
+  it('runners that crashed before any test: the last error line says why', () => {
+    // kleur's uvu on Node 24, cookie's vitest on Node 16, escape-string-regexp's xo on Node 24.
+    const cases = {
+      kleur: 'SyntaxError: Cannot use import statement outside a module',
+      cookie:
+        "SyntaxError: The requested module 'node:util' does not provide an export named 'styleText'",
+      'escape-string-regexp': 'TypeError: util.isDate is not a function',
+    };
+    for (const [name, line] of Object.entries(cases)) {
+      expect(testsFailed(sample(name)), name).toBe(false);
+      expect(lastError(sample(name)), name).toBe(line);
+      expect(notStarted(sample(name), 'npm test', 1)).toEqual({
+        message: `The tests did not start: ${line}.`,
+        fix: 'Run `npm test` yourself to see why, then try again.',
+      });
+    }
+  });
+  it('tests that ran and failed, as each runner says it', () => {
+    for (const output of [
+      'ℹ tests 2\nℹ pass 1\nℹ fail 1', // node:test, Node 24
+      '# tests 2\n# pass 1\n# fail 1', // node:test, TAP
+      ' Test Files  1 failed (1)\n      Tests  1 failed | 2 passed (3)', // vitest
+      'Test Suites: 1 failed, 1 total\nTests:       1 failed, 1 total', // jest
+      '  3 passing (12ms)\n  2 failing', // mocha
+      '  1 test failed', // ava
+      'FAILED tests/test_a.py::test_one - assert 1 == 2\n==== 1 failed, 4 passed in 0.12s ====', // pytest
+      'test result: FAILED. 0 passed; 1 failed; 0 ignored', // cargo
+      '--- FAIL: TestOne (0.00s)\nFAIL\texample.com/toy\t0.01s', // go
+      'AssertionError [ERR_ASSERTION]: Expected values to be strictly equal',
+      '\u001b[31m✖ 1 test failed\u001b[39m',
+    ])
+      expect(testsFailed(output), output).toBe(true);
+    for (const output of [
+      ' Test Files  1 failed (1)\n      Tests  no tests', // vitest: a test file would not load
+      'Test Suites: 1 failed, 1 total\nTests:       0 total', // jest: the same
+      'ℹ tests 0\nℹ pass 0\nℹ fail 0',
+      '==== 1 error in 0.10s ====', // pytest: collection failed
+      'error: could not compile `toy` (lib test) due to 1 previous error',
+      '',
+    ])
+      expect(testsFailed(output), output).toBe(false);
+  });
+  it('the line is cut to 160 characters, names no copy, and falls back to the exit code', () => {
+    const long = notStarted(`Error: ${'x'.repeat(300)}`, 'npm test', 1);
+    expect(long.message).toHaveLength('The tests did not start: '.length + 160 + 1);
+    expect(long.message).toMatch(/x…\.$/);
+    const copy = '/tmp/mypi-goals/goals-1a2b3c4d';
+    expect(notStarted(sample('escape-string-regexp'), 'npm test', 1, copy).message).not.toContain(
+      copy,
+    );
+    expect(
+      notStarted(`Error: Cannot find module '${copy}/lib/x.js'`, 'npm test', 1, copy).message,
+    ).toBe("The tests did not start: Error: Cannot find module 'lib/x.js'.");
+    expect(notStarted('', 'make test', 2).message).toBe(
+      'The tests did not start: `make test` exited with code 2.',
+    );
+    // pytest's error lines, and Rust's.
+    expect(lastError('E   ImportError: cannot import name x\n==== 1 error ====')).toBe(
+      'ImportError: cannot import name x',
+    );
+    expect(lastError('error[E0432]: unresolved import `foo`\n   --> src/lib.rs:1:5')).toBe(
+      'error[E0432]: unresolved import `foo`',
     );
   });
 });

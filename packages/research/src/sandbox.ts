@@ -89,19 +89,52 @@ export function protectedPaths(
   ];
   return [...names.map((n) => join(home, n)), ...extra].map(real);
 }
-/** Toolchain directories under $HOME that commands need (conda, nvm, cargo, pyenv, user bins). */
+/**
+ * Toolchain folders under $HOME, read-only in a run when they exist: conda, rustup and cargo,
+ * pyenv, nvm, user bins, and since 0.32 uv's Pythons, mise, Volta, fnm, Bun, Deno, asdf, pnpm,
+ * rbenv, SDKMAN and Go's own folder.
+ */
+const TOOLCHAINS = [
+  '.conda',
+  '.cargo',
+  '.rustup',
+  '.pyenv',
+  '.nvm',
+  '.local/lib',
+  '.local/bin',
+  'miniconda3',
+  'anaconda3',
+  '.local/share/uv',
+  '.local/share/mise',
+  '.volta',
+  '.fnm',
+  '.local/share/fnm',
+  '.bun',
+  '.deno',
+  '.asdf',
+  '.local/share/pnpm',
+  '.rbenv',
+  '.sdkman',
+  'go',
+];
+/** Toolchain directories under $HOME that commands need: those on PATH, and TOOLCHAINS. */
 export function toolchainDirs(
   home = process.env.HOME ?? homedir(),
   path = process.env.PATH ?? '',
   protect: string[] = [],
 ): string[] {
   const homeReal = real(home);
+  // A toolchain named above may sit in ~/.local/share, which is hidden as a whole.
+  const shared = real(join(homeReal, '.local', 'share'));
   const found = new Set<string>();
-  const add = (dir: string) => {
+  const add = (dir: string, named = false) => {
     if (!existsSync(dir)) return;
     const resolved = real(dir);
     if (!inside(resolved, homeReal) || resolved === homeReal) return;
-    if (protect.some((p) => inside(resolved, p) || inside(p, resolved))) return;
+    if (
+      protect.some((p) => inside(p, resolved) || (inside(resolved, p) && !(named && p === shared)))
+    )
+      return;
     found.add(resolved);
   };
   for (const entry of [...path.split(':'), dirname(process.execPath)]) {
@@ -110,20 +143,33 @@ export function toolchainDirs(
     const parts = relative(homeReal, resolved).split(sep);
     add(join(homeReal, ...(parts[0] === '.local' ? parts.slice(0, 2) : parts.slice(0, 1))));
   }
-  for (const name of [
-    '.conda',
-    '.cargo',
-    '.rustup',
-    '.pyenv',
-    '.nvm',
-    '.local/lib',
-    '.local/bin',
-    'miniconda3',
-    'anaconda3',
-  ])
-    add(join(homeReal, name));
+  for (const name of TOOLCHAINS) add(join(homeReal, name), true);
   return [...found].sort();
 }
+/** System folders a run reads: the system's own, and the Nix store and Homebrew on Linux. */
+const SYSTEM = [
+  '/usr',
+  '/bin',
+  '/sbin',
+  '/lib',
+  '/lib32',
+  '/lib64',
+  '/etc',
+  '/opt',
+  '/snap',
+  '/nix',
+  '/home/linuxbrew',
+];
+export const systemDirs = (exists: (path: string) => boolean = existsSync) => SYSTEM.filter(exists);
+/**
+ * A run's PATH, each absolute folder by its real path. A link outside what the sandbox mounts
+ * (fnm's in /run, `~/.nix-profile`) is missing there, but the toolchain it leads to is mounted.
+ */
+export const realPathList = (path = '') =>
+  path
+    .split(':')
+    .map((entry) => (entry.startsWith('/') && existsSync(entry) ? real(entry) : entry))
+    .join(':');
 /**
  * PATH with MyPi's own Node folder last, unless it is on it already: someone whose only Node is
  * MyPi's runtime still has `node` in a run. Their own tools come first and win.
@@ -161,8 +207,7 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
     '--die-with-parent',
     '--new-session',
   ];
-  for (const path of ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/etc', '/opt', '/snap'])
-    if (existsSync(path)) args.push('--ro-bind', path, path);
+  for (const path of systemDirs()) args.push('--ro-bind', path, path);
   // /etc/resolv.conf often points into /run (systemd-resolved): without it no name resolves.
   const resolv = real('/etc/resolv.conf');
   if (config.network && !inside(resolv, '/etc'))
@@ -227,7 +272,7 @@ export function runIsolated(
   if (config.isolation === 'bwrap')
     return run(BWRAP, [...bwrapArgs(config, home), '--', '/bin/bash', '-c', command], {
       ...options,
-      env,
+      env: { ...env, PATH: realPathList(env.PATH) },
     });
   return run('/bin/bash', ['-c', command], { ...options, env, cwd: config.worktree });
 }

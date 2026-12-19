@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { goalValue } from '@mypi/shared';
@@ -15,7 +15,7 @@ import { copySupport, freshWorktree } from './lanes.js';
 import { measure } from './metric.js';
 import { classifyFailure, nodeRunner, runScript, type NodeRunner } from './preflight.js';
 import { calibrate, mean } from './rigor.js';
-import { runIsolated, type SandboxConfig } from './sandbox.js';
+import { runIsolated, withOwnNode, type SandboxConfig } from './sandbox.js';
 import { globMatcher, parseSpec, type Spec } from './spec.js';
 
 /**
@@ -398,9 +398,17 @@ function node(repo: string): Found | null {
   const runner = nodeRunner(repo);
   const test = real('test') ? runScript(runner, 'test') : null;
   const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
+  // Packages not installed: install them, with the package manager first when it is missing.
   const problems: GoalProblem[] =
     test && Object.keys(deps).length && !isDir(join(repo, 'node_modules'))
-      ? [{ message: 'Its packages are not installed.', fix: installFix(runner) }]
+      ? [
+          runner !== 'npm' && !onPath(runner)
+            ? {
+                message: needs(runner),
+                fix: `${GET_RUNNER[runner]}, then install its packages: \`${runner} install\`.`,
+              }
+            : { message: 'Its packages are not installed.', fix: installFix(runner) },
+        ]
       : [];
   if (!test) return { tool: 'node', test, plans: [], problems: [] };
   const b: Base = { tool: 'node', test, source: sourceGlobs(repo, 'node'), path: [] };
@@ -425,6 +433,25 @@ function node(repo: string): Found | null {
   return { tool: 'node', test, plans, problems };
 }
 const installFix = (runner: NodeRunner) => `Install its packages first: \`${runner} install\`.`;
+/** How to get the package manager a lockfile names (0.32). */
+const GET_RUNNER: Record<Exclude<NodeRunner, 'npm'>, string> = {
+  pnpm: 'Install pnpm with `corepack enable`, or `npm install -g pnpm`',
+  yarn: 'Install yarn with `corepack enable`',
+  bun: 'Install bun (see bun.sh)',
+};
+const needs = (tool: string) => `The tests need \`${tool}\`, which MyPi could not find.`;
+/** A program on the PATH a run gets. */
+const onPath = (name: string) =>
+  withOwnNode(process.env.PATH)
+    .split(':')
+    .some((dir) => {
+      try {
+        accessSync(join(dir || '.', name), constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
 
 function python(repo: string): Found | null {
   const pyproject = read(repo, 'pyproject.toml');
@@ -448,7 +475,15 @@ function python(repo: string): Found | null {
   if (!pytest) return { tool: 'python', test: null, plans: [], problems: [] };
   // A virtual environment is not copied into the run's copies: its folder is named in full.
   const venv = isDir(join(repo, '.venv', 'bin'));
-  const run = venv && has(repo, '.venv/bin/pytest') ? 'pytest' : 'python3 -m pytest';
+  // The copy's own code is imported first: an editable install (`pip install -e .`, `uv sync`)
+  // points at the checkout, which a run cannot see. `python3 -m` puts the copy on the path, and
+  // PYTHONPATH its `src` folder.
+  const src =
+    isDir(join(repo, 'src')) &&
+    readdirSync(join(repo, 'src')).some(
+      (name) => name.endsWith('.py') || has(repo, join('src', name, '__init__.py')),
+    );
+  const run = `${src ? 'PYTHONPATH=src ' : ''}python3 -m pytest`;
   const b: Base = {
     tool: 'python',
     test: run,
@@ -662,6 +697,71 @@ const withTimeouts = (p: Plan, slowestMs: number) => {
   return specText(p, { metric, experiment: Math.max(10, 2 * metric + 5) });
 };
 
+/** Text without terminal colours. */
+const plain = (text: string) =>
+  text.replace(new RegExp(`${String.fromCharCode(27)}\\[[\\d;]*[A-Za-z]`, 'g'), '');
+/** Lines that show tests that ran and failed, as common runners print them. */
+const FAILED_TESTS = [
+  // "2 failing" (mocha), "Tests  1 failed" (vitest, jest), "1 test failed" (ava), "1 failed" (pytest)
+  /\b[1-9]\d* (?:tests? )?(?:failed|failing)\b/,
+  /AssertionError/,
+  /^FAILED /, // pytest's summary
+  /^test result: FAILED/, // cargo
+  /^--- FAIL/, // go
+  /^[#ℹ] fail [1-9]/, // node:test
+];
+/**
+ * Whether a failed test run shows tests that ran and failed (0.32). Only then is "Make the tests
+ * pass" worth a run: a runner that crashes before any test is a problem to fix first.
+ */
+export function testsFailed(output: string): boolean {
+  return plain(output)
+    .split('\n')
+    .map((line) => line.trim())
+    .some(
+      (line) =>
+        // A test file that would not load counts as a failed file, not a failed test.
+        !/^Test (?:Files|Suites)\b/.test(line) && FAILED_TESTS.some((re) => re.test(line)),
+    );
+}
+/** Lines that are not the error itself: stack frames, npm's and Node's own lines. */
+const NOISE =
+  /^(?:at |❯ |npm (?:notice|error|ERR!|warn)|Node\.js v\d|ELIFECYCLE|Serialized Error:)/;
+/** The last line that names an error, else the last line that says something is missing. */
+export function lastError(output: string): string | null {
+  const lines = plain(output)
+    .split('\n')
+    // pytest marks error lines with `E`.
+    .map((line) => line.trim().replace(/^E\s+/, ''))
+    .filter((line) => line && !NOISE.test(line))
+    .reverse();
+  return (
+    lines.find(
+      (line) =>
+        /(?:^|\s)(?:[\w$]+\.)*(?:[A-Z]\w*)?(?:Error|Exception)(?: \[\w+\])?:\s*\S/.test(line) ||
+        /^(?:error|fatal)(?:\[\w+\])?:/i.test(line),
+    ) ??
+    lines.find((line) => /not found|No such file|[Cc]annot /.test(line)) ??
+    lines[0] ??
+    null
+  );
+}
+/** A failed test run that showed no failed test: the runner did not start (0.32). */
+export function notStarted(
+  output: string,
+  test: string,
+  code: number | null,
+  copy?: string,
+): GoalProblem {
+  let line = lastError(copy ? output.split(`${copy}/`).join('') : output);
+  line = line ? line.replace(/[.:]+$/, '') : `\`${test}\` exited with code ${code ?? '?'}`;
+  if (line.length > 160) line = `${line.slice(0, 159)}…`;
+  return {
+    message: `The tests did not start: ${line}.`,
+    fix: `Run \`${test}\` yourself to see why, then try again.`,
+  };
+}
+
 /** What a failed first test run means: something missing (a problem), or failing tests (null). */
 function missing(
   result: { code: number | null; output: string; timedOut: boolean },
@@ -692,6 +792,22 @@ function missing(
       message: `The tests took longer than ${took(TEST_CAP_MS)}, so MyPi could not check them.`,
       fix: 'Describe a goal with a faster check in a setup chat instead.',
     };
+  const lines = result.output.split('\n');
+  // A run reads ~/.cargo but cannot write it: crates not downloaded yet cannot be fetched there.
+  if (
+    /^error: failed to download\b/m.test(result.output) ||
+    lines.some((line) => /^\s*(?:error: )?failed to \w+.*\.cargo\/(?:registry|git)\//.test(line))
+  )
+    return {
+      message: 'Its Rust packages are not downloaded yet.',
+      fix: 'Run `cargo fetch` in the repository, then try again.',
+    };
+  // Go's module cache (~/go/pkg/mod) is read-only in a run too.
+  if (lines.some((line) => /\/pkg\/mod\//.test(line) && /read-only file system/i.test(line)))
+    return {
+      message: 'Its Go modules are not downloaded yet.',
+      fix: 'Run `go mod download` in the repository, then try again.',
+    };
   // rustup is installed, but no Rust is chosen for this account.
   if (/rustup could not choose a version|no default (toolchain )?is configured/.test(result.output))
     return {
@@ -716,10 +832,16 @@ function missing(
     };
   if (problem.cause === 'missing-tool') {
     const pkg = found.tool === 'node' ? nodePackages(repo) : [];
+    // The package manager the test command runs: say how to get it.
+    const runner =
+      named && Object.hasOwn(GET_RUNNER, named) && found.test?.split(' ')[0] === named
+        ? GET_RUNNER[named as keyof typeof GET_RUNNER]
+        : null;
     return {
-      message: `The tests need \`${named ?? 'a program'}\`, which MyPi could not find.`,
-      fix:
-        named && pkg.includes(named) && install
+      message: needs(named ?? 'a program'),
+      fix: runner
+        ? `${runner}, then try again.`
+        : named && pkg.includes(named) && install
           ? install
           : 'Install it, or put its folder on your PATH, then try again.',
     };
@@ -734,7 +856,11 @@ function missing(
       message: problem.message.replace("in the run's sandbox ", ''),
       fix: 'Put a newer one first on your PATH, then try again.',
     };
-  if (problem.cause === 'busy' || problem.cause === 'read-only')
+  // cargo warns when it cannot cache the crates index in a run: a warning alone stops nothing.
+  const readOnly = lines.some(
+    (line) => /Read-only file system|EROFS/.test(line) && !/^\s*warning:/.test(line),
+  );
+  if (problem.cause === 'busy' || (problem.cause === 'read-only' && readOnly))
     return { message: problem.message, fix: problem.fix };
   return null;
 }
@@ -827,13 +953,15 @@ export async function findGoals(options: {
     const testMs = Date.now() - at;
     if (tested.code !== 0) {
       const output = `${tested.stdout}\n${tested.stderr}`;
-      const problem = missing(
-        { code: tested.code, output, timedOut: tested.timedOut },
-        buildSpec,
-        path,
-        found,
-        repo,
-      );
+      // Something missing is a problem; so is a runner that crashed before any test ran.
+      const problem =
+        missing(
+          { code: tested.code, output, timedOut: tested.timedOut },
+          buildSpec,
+          path,
+          found,
+          repo,
+        ) ?? (testsFailed(output) ? null : notStarted(output, found.test, tested.code, path));
       if (problem) problems.push(problem);
       else {
         goals.push({
