@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
+  currentBranch,
   describeEvent,
   repoRoot,
   scheduleText,
@@ -280,16 +281,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
         repo,
       });
       const named = watches.filter((w) => w.name === spec && (!branch || w.branch === branch));
-      let current: string | null = null;
-      try {
-        current = execFileSync('git', ['symbolic-ref', '--short', 'HEAD'], {
-          cwd: repo,
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'ignore'],
-        }).trim();
-      } catch {
-        // not on a branch
-      }
+      const current = await currentBranch(repo);
       const watch =
         named.length > 1 ? named.find((w) => w.branch === current) : (named[0] ?? undefined);
       if (!watch)

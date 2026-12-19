@@ -5,6 +5,7 @@ import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { projectLabelMap, resolveProject } from '@mypi/memory';
 import {
+  currentBranch,
   git,
   investigateSpec,
   MAX_WATCHES,
@@ -270,9 +271,7 @@ export function watchPlugin(d: DaemonContext, deps: WatchDeps) {
     const name = str(b, 'name', 80).replace(/\.md$/, '');
     if (!/^[\w.-]+$/.test(name) || name.startsWith('.'))
       throw new UserError(`"${name}" is not a spec name.`, undefined, 'BAD_REQUEST');
-    const branch =
-      optStr(b, 'branch', 200) ??
-      (await git(repo, 'symbolic-ref', '--short', 'HEAD').catch(() => null));
+    const branch = optStr(b, 'branch', 200) ?? (await currentBranch(repo));
     if (!branch)
       throw new UserError(
         'This repository is not on a branch.',
