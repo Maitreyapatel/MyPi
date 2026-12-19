@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.31.0
 
 - **Watch a result.** `mypi research watch NAME` measures a run spec's result again every day, or
   on the schedule you choose, and tells you when a commit makes it worse.
