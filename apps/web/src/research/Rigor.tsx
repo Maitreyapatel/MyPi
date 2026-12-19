@@ -25,7 +25,8 @@ export function RigorCard({ task }: { task: TaskView }) {
   const firmed = task.kind === 'optimize' && task.kept > 0 && Boolean(cal) && !noise?.exact;
   if (!cal && !conf && !warnings.length) return null;
   return (
-    <section className="rigor" aria-label="How sure is this">
+    <section className="rigor" aria-labelledby="run-sure">
+      <h3 id="run-sure">How sure</h3>
       {conf && (
         <p>
           <span className={`badge verdict ${conf.verdict.replace(' ', '-')}`}>

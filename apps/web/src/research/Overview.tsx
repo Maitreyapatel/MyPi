@@ -1,12 +1,18 @@
+import { useEffect, useState } from 'react';
 import type { ChartSpec, ExperimentView, ResearchSnapshot, TaskView } from '@mypi/shared';
+import { href } from '../routes.js';
+import { useStore } from '../store.js';
 import { Chart } from '../ui/Chart.js';
-import { fmt } from '../util.js';
+import { ago, fmt } from '../util.js';
+import { attemptResult, runState, WordBadge } from '../words.js';
+import { Playbook } from './Playbook.js';
 import { RigorCard } from './Rigor.js';
+import { isLive } from './run.js';
 
 const shown = (e: ExperimentView) =>
   e.status !== 'running' && e.status !== 'cancelled' && e.status !== 'withdrawn';
 /** Metric per experiment (kept vs not), the best-so-far step line, and the measured noise band. */
-export function RunChart({ task, experiments }: { task: TaskView; experiments: ExperimentView[] }) {
+function RunChart({ task, experiments }: { task: TaskView; experiments: ExperimentView[] }) {
   const list = experiments.filter((e) => shown(e) && e.metric !== null);
   if (!list.length || task.baseline === null)
     return (
@@ -46,7 +52,139 @@ export function RunChart({ task, experiments }: { task: TaskView; experiments: E
   };
   return <Chart spec={spec} />;
 }
-export function Timeline({ snap, limit = 30 }: { snap: ResearchSnapshot; limit?: number }) {
+/** Where the run is: what it does now, what comes next, and the agents at work. */
+function Focus({ snap }: { snap: ResearchSnapshot }) {
+  const activity = useStore((s) => s.activity);
+  const { task } = snap;
+  const working = snap.agents
+    .filter((a) => a.ended === null)
+    .map((a) => ({ ...a, ...(activity[a.id] ?? {}) }))
+    .filter((a) => a.ended === null);
+  const idea = (id: number | null) => snap.ideas.find((i) => i.id === id)?.title;
+  return (
+    <section className="focus" aria-label="Where it is">
+      <div className="row spread">
+        <h2>
+          {task.focus?.headline ??
+            (isLive(task) ? 'Starting…' : (task.stopReason ?? runState(task).label))}
+        </h2>
+        {task.focus && (
+          <span className="muted small">
+            {task.focus.by === 'lead' ? 'lead' : 'auto'} · {ago(task.focus.at)}
+          </span>
+        )}
+      </div>
+      {task.focus?.narrative && <p>{task.focus.narrative}</p>}
+      {!!task.focus?.next.length && (
+        <p className="small">
+          <strong>Next:</strong> {task.focus.next.join(' · ')}
+        </p>
+      )}
+      {working.length > 0 && (
+        <ul className="working">
+          {working.map((a) => (
+            <li key={a.id}>
+              <a href={href({ page: 'run', run: task.id, tab: 'agents', item: a.id })}>
+                <strong>{a.role === 'lead' ? 'Lead' : `Agent ${a.lane ?? '?'}`}</strong>
+              </a>{' '}
+              {a.experiment ? <span className="muted">#{a.experiment}</span> : null}{' '}
+              {idea(a.idea) && <span className="muted">“{idea(a.idea)}”</span>} ·{' '}
+              <span>{a.activity ?? 'starting'}</span>{' '}
+              <span className="muted small">({ago(a.started).replace(' ago', '')})</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {task.error && <p className="notice error">{task.error}</p>}
+      {snap.pace.cooldownUntil > Date.now() && (
+        <p className="notice">
+          The model provider asked us to slow down. New agents start after{' '}
+          {new Date(snap.pace.cooldownUntil).toLocaleTimeString()}.
+        </p>
+      )}
+    </section>
+  );
+}
+/** The five latest attempts: what was tried, what was expected, what MyPi measured. */
+function Latest({ snap }: { snap: ResearchSnapshot }) {
+  const { task } = snap;
+  const latest = snap.experiments.slice(-5).reverse();
+  const measures = task.kind !== 'explore';
+  const attempt = (n?: number) =>
+    href({ page: 'run', run: task.id, tab: 'attempts', ...(n && { item: String(n) }) });
+  return (
+    <section aria-labelledby="run-latest">
+      <div className="row spread">
+        <h3 id="run-latest">Latest attempts</h3>
+        {snap.experiments.length > 0 && (
+          <a className="small" href={attempt()}>
+            All {snap.experiments.length} attempts
+          </a>
+        )}
+      </div>
+      {latest.length ? (
+        <div className="table-wrap">
+          <table className="latest">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Idea</th>
+                {measures && <th>Expected</th>}
+                {measures && <th>Measured</th>}
+                <th>Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {latest.map((e) => (
+                <tr key={e.n} className={e.status}>
+                  <td>
+                    <a href={attempt(e.n)}>{e.n}</a>
+                  </td>
+                  <td className="hypothesis">{e.hypothesis ?? ''}</td>
+                  {measures && (
+                    <td className="muted">
+                      {typeof e.expected === 'number' ? fmt(e.expected) : ''}
+                    </td>
+                  )}
+                  {measures && <td>{e.metric === null ? '' : fmt(e.metric)}</td>}
+                  <td>
+                    <WordBadge word={attemptResult(e, task.direction)} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="muted small">Nothing was tried yet.</p>
+      )}
+    </section>
+  );
+}
+/** What the agents found and wrote down: the newest first. */
+function Learned({ snap }: { snap: ResearchSnapshot }) {
+  const [all, setAll] = useState(false);
+  const learned = snap.findings.filter((f) => f.status === 'active').reverse();
+  if (!learned.length) return null;
+  return (
+    <section aria-labelledby="run-learned">
+      <h3 id="run-learned">
+        What this run learned <span className="count">{learned.length}</span>
+      </h3>
+      <ul className="plain">
+        {(all ? learned : learned.slice(0, 8)).map((f) => (
+          <li key={f.id}>{f.text}</li>
+        ))}
+      </ul>
+      {learned.length > 8 && (
+        <button className="link small" onClick={() => setAll(!all)}>
+          {all ? 'Show the latest 8' : `Show all ${learned.length}`}
+        </button>
+      )}
+    </section>
+  );
+}
+function Timeline({ snap, limit = 30 }: { snap: ResearchSnapshot; limit?: number }) {
   const items = snap.timeline.slice(-limit).reverse();
   if (!items.length) return <p className="muted small">Nothing has happened yet.</p>;
   return (
@@ -59,76 +197,28 @@ export function Timeline({ snap, limit = 30 }: { snap: ResearchSnapshot; limit?:
     </ol>
   );
 }
-export function OverviewTab({ snap }: { snap: ResearchSnapshot }) {
+/**
+ * A run at a glance: the chart, how sure the result is, where the run is, its latest attempts, what
+ * it learned, and the playbook its agents read. `item` is `playbook` to open at the playbook.
+ */
+export function OverviewTab({ snap, item }: { snap: ResearchSnapshot; item?: string | undefined }) {
   const { task } = snap;
-  const kept = snap.experiments.filter((e) => e.status === 'kept');
+  useEffect(() => {
+    if (item === 'playbook')
+      document.getElementById('run-playbook')?.scrollIntoView({ block: 'start' });
+  }, [item]);
   return (
     <div className="overview">
-      <RigorCard task={task} />
       {task.kind !== 'explore' && <RunChart task={task} experiments={snap.experiments} />}
-      <div className="split">
-        <section>
-          {task.kind === 'optimize' && kept.length > 0 && (
-            <>
-              <h3>Leaderboard</h3>
-              <ol className="leaderboard">
-                {[...kept]
-                  .sort(
-                    (a, b) =>
-                      ((a.metric ?? 0) - (b.metric ?? 0)) *
-                      (task.direction === 'minimize' ? 1 : -1),
-                  )
-                  .slice(0, 5)
-                  .map((e, i) => (
-                    <li key={e.n}>
-                      <strong>{fmt(e.metric)}</strong> #{e.n} {e.hypothesis}{' '}
-                      {i === 0 && task.confirmation && (
-                        <span
-                          className={`badge verdict ${task.confirmation.verdict.replace(' ', '-')}`}
-                        >
-                          {task.confirmation.verdict}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-              </ol>
-            </>
-          )}
-          <h3>{task.kind === 'explore' ? 'Investigations with findings' : 'What worked'}</h3>
-          {kept.length ? (
-            <ul className="plain">
-              {kept
-                .slice(-8)
-                .reverse()
-                .map((e) => (
-                  <li key={e.n}>
-                    <strong>#{e.n}</strong> {e.hypothesis}{' '}
-                    <span className="good">{fmt(e.metric)}</span>
-                  </li>
-                ))}
-            </ul>
-          ) : (
-            <p className="muted small">Nothing has beaten the baseline yet.</p>
-          )}
-          {snap.findings.length > 0 && (
-            <>
-              <h3>Findings</h3>
-              <ul className="plain">
-                {snap.findings
-                  .filter((f) => f.status === 'active')
-                  .slice(-8)
-                  .map((f) => (
-                    <li key={f.id}>{f.text}</li>
-                  ))}
-              </ul>
-            </>
-          )}
-        </section>
-        <section>
-          <h3>Timeline</h3>
-          <Timeline snap={snap} />
-        </section>
-      </div>
+      <RigorCard task={task} />
+      <Focus snap={snap} />
+      <Latest snap={snap} />
+      <Learned snap={snap} />
+      <Playbook snap={snap} />
+      <section aria-labelledby="run-timeline">
+        <h3 id="run-timeline">Timeline</h3>
+        <Timeline snap={snap} />
+      </section>
     </div>
   );
 }

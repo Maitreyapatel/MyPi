@@ -8,6 +8,14 @@
   flex: 1;
   min-width: 0;
 }
+/* On a run's page: ask its lead, or tell its agents. */
+.rail .voices {
+  display: flex;
+  flex: none;
+}
+.rail .voices button {
+  flex: 1;
+}
 /* A conversation in the rail. */
 .chat {
   display: flex;
@@ -93,6 +101,25 @@
 .composer-buttons {
   display: flex;
   gap: 0.4rem;
+}
+/* Where a browser may read and not write. */
+.composer-off {
+  margin: 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+/* Under what the agents were told: when. Under the box: whether running agents hear it now. */
+.told {
+  margin: -0.2rem 0 0;
+  text-align: right;
+}
+.tell-now {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
 }
 .examples {
   display: flex;

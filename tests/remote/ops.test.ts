@@ -11,6 +11,7 @@ import {
   needsSessions,
   offeredOps,
   OPS,
+  opTime,
   readTrust,
   realPath,
   refusal,
@@ -127,6 +128,51 @@ describe('refusals', () => {
     expect(refusal('research/launch', spec(`key: sk-${'a'.repeat(40)}`), 'full', roots)).toMatch(
       /secret/,
     );
+  });
+
+  it('the setup check runs a spec, so it is held to what a launch is (0.29)', () => {
+    // It runs the spec's setup and metric in a copy of the repository: a run, not a read.
+    expect(classOf('research/check', {})).toBe('run');
+    expect(offeredOps('full')).toContain('research/check');
+    expect(offeredOps('view')).not.toContain('research/check');
+    const check = (text?: string, cwd = '/work/api') => ({
+      cwd,
+      name: 'speed',
+      ...(text !== undefined && { text }),
+    });
+    // A saved spec by its name, or the text typed in the new-run form.
+    expect(refusal('research/check', check(), 'full', roots)).toBeNull();
+    expect(refusal('research/check', check('# Goal\nFaster.'), 'full', roots)).toBeNull();
+    for (const body of [check(), check('# Goal\nFaster.')])
+      expect(refusal('research/check', body, 'view', roots)).toBe(
+        'This computer allows viewing only.',
+      );
+    // The folder must be a project this memory knows.
+    for (const cwd of ['/etc', '/work/api-other', '/work/api/../secrets'])
+      expect(refusal('research/check', check('# Goal\nFaster.', cwd), 'full', roots)).toBe(
+        'That folder is not a project this memory knows.',
+      );
+    // The typed text may not carry a secret, nor a masked one.
+    expect(refusal('research/check', check(`key: sk-${'a'.repeat(40)}`), 'full', roots)).toMatch(
+      /secret/,
+    );
+    expect(refusal('research/check', check('token=[redacted]'), 'full', roots)).toMatch(/secret/);
+    // What the commands printed comes back masked, in each part of the reply.
+    const printed = `export OPENAI_API_KEY=sk-${'b'.repeat(40)}`;
+    const reply = maskResult('research/check', {
+      ok: false,
+      line: 'Checked: setup failed.',
+      problems: [`The setup command failed. Fix it.\nIt printed:\n${printed}`],
+      notes: [],
+      details: {
+        problems: [{ step: 'setup', message: 'The setup command failed.', fix: '', tail: printed }],
+        notes: [],
+      },
+    });
+    expect(JSON.stringify(reply)).not.toContain('sk-b');
+    // It may take as long as a model's answer: the setup and the metric each get minutes.
+    expect(opTime('research/check')).toBe(opTime('chat/send'));
+    expect(opTime('research/check')).toBeGreaterThan(opTime('research/launch'));
   });
 });
 

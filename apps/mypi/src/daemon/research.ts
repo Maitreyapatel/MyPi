@@ -33,7 +33,7 @@ import {
   type Autonomy,
 } from '@mypi/shared';
 import { COMMAND } from '../version.js';
-import { controlRoutes } from './research-control.js';
+import { controlRoutes, specName } from './research-control.js';
 import { readRoutes, view } from './research-read.js';
 import { bool, int, optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
@@ -300,9 +300,23 @@ export function researchPlugin(d: DaemonContext) {
       throw new UserError(`Mode must be one of: ${AUTONOMY.join(', ')}.`, undefined, 'BAD_REQUEST');
     return value as Autonomy;
   };
-  // Check a spec in a copy of the repository, the way a run will (Pi calls it before starting).
+  /**
+   * A spec typed in the new-run form and not saved yet (0.29): the folder and the name pass what
+   * `research/launch` asks of them, and nothing is written to the repository.
+   */
+  const typedSpec = async (b: Record<string, unknown>, text: string) => {
+    const allowed = routes.get('/research/specs')!;
+    const { repo } = (await allowed({ repo: str(b, 'cwd', 4096) })) as { repo: string };
+    return { repo, text, path: join(repo, '.mypi', 'research', `${specName(b)}.md`) };
+  };
+  // Check a spec in a copy of the repository, the way a run will (Pi calls it before starting, and
+  // so does the new-run form). With `text` it checks that text, else the saved spec.
   routes.set('/research/check', async (b) => {
-    const { repo, text, path } = await findSpec(str(b, 'cwd'), optStr(b, 'name'));
+    const typed = optStr(b, 'text', 50_000);
+    const { repo, text, path } =
+      typed === undefined
+        ? await findSpec(str(b, 'cwd'), optStr(b, 'name'))
+        : await typedSpec(b, typed);
     const spec = parseSpec(text, path);
     const id = randomUUID().slice(0, 8);
     const common = resolve(repo, await git(repo, 'rev-parse', '--git-common-dir'));
@@ -331,6 +345,16 @@ export function researchPlugin(d: DaemonContext) {
       line: check.line,
       problems: check.problems.map(describeProblem),
       notes: check.notes.map((n) => `${n.severity}: ${n.text}`),
+      // 0.29, for a page: each problem and note in its parts, so it can lay them out.
+      details: {
+        problems: check.problems.map(({ step, message, fix, tail }) => ({
+          step,
+          message,
+          fix,
+          tail,
+        })),
+        notes: check.notes.map(({ severity, text: note }) => ({ severity, text: note })),
+      },
     };
   });
   routes.set('/research/start', async (b) => {

@@ -101,6 +101,9 @@ export function readRoutes(deps: {
   routes.set('/research/snapshot', (b): ResearchSnapshot => {
     const task = require(str(b, 'task'));
     const metric = task.spec?.metric;
+    // A spec stored by an older release may lack a part: nothing is assumed to be there.
+    const costLimit = (task.spec as { budget?: { costUsd?: number | null } } | null)?.budget
+      ?.costUsd;
     const measured = metric?.items || metric?.notes ? new Measurements(db).list(task.id) : [];
     const experiments = store.experiments(task.id);
     const rows = (sql: string) => db.prepare(sql).all(task.id) as Record<string, unknown>[];
@@ -109,6 +112,7 @@ export function readRoutes(deps: {
       experiments,
       ...(metric?.items ? { items: itemTable(measured, task, experiments) } : {}),
       ...(metric?.notes ? { metricNotes: metricNotes(measured) } : {}),
+      ...(costLimit ? { maxCost: costLimit } : {}),
       agents: board.agents(task.id),
       notes: board.notes(task.id),
       questions: inbox.list({ task: task.id, limit: 50 }),

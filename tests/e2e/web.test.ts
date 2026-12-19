@@ -2,9 +2,10 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer, request } from 'node:http';
-import { readFileSync } from 'node:fs';
-import type { MemoryMap } from '@mypi/shared';
+import { existsSync, readFileSync } from 'node:fs';
+import type { MemoryMap, NoteView } from '@mypi/shared';
 import { todayAddress } from '../../apps/mypi/src/daemon/notify.js';
+import { directions } from '../../apps/web/src/research/run.js';
 import { cloudFix, cloudLine, type CloudStatus } from '../../apps/web/src/sync.js';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
 import { mypi, testEnv, type Env } from '../helpers/cli.js';
@@ -194,7 +195,7 @@ function sse(url: string, headers: Record<string, string>, ms = 800) {
     req.end();
   });
 }
-test('launch from the browser, replay missed events, steer, and send a test notification', async () => {
+test('check and launch from the browser, replay missed events, tell the agents, and send a test notification', async () => {
   const { base, cookie, post } = await login(env, dir.path);
   const repo = await gitRepo(join(env.HOME, 'code', 'toy'), {
     'metric.js': "console.log(JSON.stringify({ score: require('./params.json').n }));\n",
@@ -215,6 +216,57 @@ test('launch from the browser, replay missed events, steer, and send a test noti
   expect((await post('research/specs', { repo: outside })).status).toBe(200);
   expect((await post('research/specs', { repo: '/' })).status).toBe(400);
   expect((await post('research/launch', { repo, name: 'Bad Name', text: spec })).status).toBe(400);
+  // The setup check before a start (0.29): the form sends the spec as it is typed. MyPi runs its
+  // setup and metric once in a copy of the repository, and writes nothing to the repository.
+  const checked = await post('research/check', { cwd: repo, name: 'speed', text: spec });
+  expect(checked.status, JSON.stringify(checked.body)).toBe(200);
+  expect(checked.body).toMatchObject({
+    ok: true,
+    problems: [],
+    details: { problems: [] },
+  });
+  expect(String(checked.body.line)).toMatch(/^Checked in a copy: metric 10 \(/);
+  expect(existsSync(join(repo, '.mypi'))).toBe(false);
+  // A setup that fails: the problem in its parts (what failed, what to change, what it printed),
+  // and as one text for an agent.
+  const broken = await post('research/check', {
+    cwd: repo,
+    name: 'speed',
+    text: `${spec}\n# Setup\ncommand: echo no-such-tool >&2; exit 3\n`,
+  });
+  expect(broken.status, JSON.stringify(broken.body)).toBe(200);
+  const found = broken.body as {
+    ok: boolean;
+    problems: string[];
+    details: { problems: { step: string; message: string; fix: string; tail: string }[] };
+  };
+  expect(found.ok).toBe(false);
+  expect(found.details.problems).toHaveLength(1);
+  const problem = found.details.problems[0]!;
+  expect(problem.step).toBe('setup');
+  expect(problem.message).toMatch(/setup command/i);
+  expect(problem.fix).not.toBe('');
+  expect(problem.tail).toContain('no-such-tool');
+  expect(found.problems[0]).toContain(problem.message);
+  expect(existsSync(join(repo, '.mypi'))).toBe(false);
+  // The name and the folder pass what a launch asks of them; a spec that does not read says why.
+  expect((await post('research/check', { cwd: repo, name: 'Bad Name', text: spec })).status).toBe(
+    400,
+  );
+  expect((await post('research/check', { cwd: '/', name: 'speed', text: spec })).status).toBe(400);
+  const unread = await post('research/check', {
+    cwd: repo,
+    name: 'speed',
+    text: '# Goal\nx\n\n# Metric\nparse: last-number\n',
+  });
+  expect([unread.status, JSON.stringify(unread.body)]).toEqual([
+    400,
+    expect.stringContaining('speed.md needs a'),
+  ]);
+  // With no text it checks a saved spec, as Pi asks before a start: none is saved here yet.
+  const none = await post('research/check', { cwd: repo, name: 'speed' });
+  expect(none.status).toBe(400);
+  expect(JSON.stringify(none.body)).toContain('No research spec in this repo.');
   const launched = await post('research/launch', {
     repo,
     name: 'speed',
@@ -271,17 +323,31 @@ test('launch from the browser, replay missed events, steer, and send a test noti
   const lone = await post('research/note', { task: task.id, text: 'hi', target: 'agent:3' });
   expect(lone.status).toBe(400);
   expect(JSON.stringify(lone.body)).toContain('No agent 3 is working now');
-  const note = await post('research/note', { task: task.id, text: 'Prefer small changes' });
+  // "Tell the agents", beside the run in Ask MyPi (0.29; the run page's own box until then): a
+  // direction for every agent and the lead, with whether running agents hear it now.
+  const note = await post('research/note', {
+    task: task.id,
+    text: 'Prefer small changes',
+    now: true,
+  });
   expect(note.status).toBe(200);
+  const forNext = await post('research/note', {
+    task: task.id,
+    text: 'Keep the public API',
+    now: false,
+  });
+  expect(forNext.status).toBe(200);
   expect((await post('research/mode', { task: task.id, autonomy: 'full' })).body).toMatchObject({
     task: { autonomy: 'full' },
   });
   expect((await post('research/mode', { task: task.id, autonomy: 'yolo' })).status).toBe(400);
   expect((await post('research/answer', { question: 999, answer: 'x' })).status).toBe(404);
   const snapshot = await post('research/snapshot', { task: task.id });
-  expect((snapshot.body.notes as { text: string }[]).map((n) => n.text)).toContain(
+  // Both are the owner's directions to the whole run: the panel lists them, oldest first.
+  expect(directions(snapshot.body.notes as NoteView[]).map((n) => n.text)).toEqual([
     'Prefer small changes',
-  );
+    'Keep the public API',
+  ]);
   expect(
     (snapshot.body.timeline as { text: string }[]).some((e) => e.text.includes('mode → full')),
   ).toBe(true);

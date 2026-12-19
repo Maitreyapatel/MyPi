@@ -75,6 +75,8 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'research/repos': 'read',
   'research/specs': 'read',
   'research/parse-spec': 'read',
+  // 0.29: runs the spec's setup and metric in a copy of the repository.
+  'research/check': 'run',
   'research/launch': 'run',
   'research/plan': (args) => (args.op === 'add' ? 'run' : 'change'),
   'research/hosts/list': 'read',
@@ -146,9 +148,10 @@ const HIDDEN = ['ntfyToken', 'ntfyTopic'];
 const PATHS = ['cwd', 'repo', 'root', 'dir', 'path', 'file'];
 /** Routes whose text the browser edits and sends back: not masked (specs; notes are masked when saved). */
 const EDITABLE = new Set(['research/specs', 'research/get', 'research/parse-spec']);
-/** How long a call may run here before it answers (the model can take a while). */
-export const opTime = (op: string) =>
-  op === 'memory/curate' || op === 'chat/send' ? 600_000 : 60_000;
+/** Calls that may take minutes: the model answers, or a spec's setup and metric run. */
+const SLOW = new Set(['memory/curate', 'chat/send', 'research/check']);
+/** How long a call may run here before it answers. */
+export const opTime = (op: string) => (SLOW.has(op) ? 600_000 : 60_000);
 /**
  * Ops that type into a Pi session or start one (0.18). They also need the computer's own yes to
  * sessions (`mypi remote sessions on`), since an agent then runs commands as the person.
@@ -241,8 +244,9 @@ export function refusal(
       return 'That folder is not a project this memory knows.';
   }
   // Text written from elsewhere must not carry secrets, nor the mask that hid one. Only the text
-  // that is written is checked (the spec and its files), never the folder it goes to.
-  if (op === 'research/launch' || op === 'research/parse-spec') {
+  // that is written is checked (the spec and its files), never the folder it goes to. A spec sent
+  // to be checked is run here, so it is held to the same.
+  if (op === 'research/launch' || op === 'research/parse-spec' || op === 'research/check') {
     const files = Array.isArray(args.files) ? (args.files as { content?: unknown }[]) : [];
     const written = [args.text, ...files.map((f) => f?.content)].filter(
       (t): t is string => typeof t === 'string',
