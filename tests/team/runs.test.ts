@@ -279,6 +279,62 @@ describe('team research', () => {
     expect(shared()[0]?.data).toMatchObject({ agent: 'claude-code/opus', best: 35 });
   });
 
+  it('a run says its kind: always on its card, in its result where the server offers it', async () => {
+    // 0.29: a server checks only a live card's size, so the card always says it.
+    alice.fire({ type: 'research.experiment', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await teamView(bob.sync, bob.memory)).live).toMatchObject([
+      { card: { name: 'speed', kind: 'optimize' } },
+    ]);
+    (alice as unknown as { setState: (s: string) => void }).setState('done');
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    // A server that offers `run-kind` keeps it, and a teammate gets it back with the result.
+    const offered = alice.sync.features.has('run-kind');
+    const [run] = await bob.route<Record<string, unknown>[]>('/team/runs');
+    expect(run).toMatchObject({ name: 'speed', best: 40 });
+    expect(run!.kind).toBe(offered ? 'optimize' : undefined);
+  });
+
+  it('a server from before 0.29 never receives a run kind', async (ctx) => {
+    // It would refuse the whole record with a field it does not know.
+    const fake = (
+      server as Backend & {
+        fake?: { noRunKind: boolean; seen: { path: string; body: Record<string, unknown> }[] };
+      }
+    ).fake;
+    if (!fake) return ctx.skip();
+    const shared = () => server.records().filter((r) => r.kind === 'run');
+    const sent = () =>
+      fake.seen
+        .filter((s) => s.path === 'push')
+        .flatMap((s) => s.body.ops as { kind: string; patch?: Record<string, unknown> }[])
+        .filter((op) => op.kind === 'run');
+    fake.noRunKind = true;
+    alice.sync.forgetInfo();
+    await alice.sync.sync();
+    alice.routes.set('/research/snapshot', () => snapshot('done', { kind: 'build' } as never));
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(shared()).toHaveLength(1);
+    expect(sent().length).toBeGreaterThan(0);
+    expect(sent().filter((op) => op.patch && 'kind' in op.patch)).toEqual([]);
+    expect(shared()[0]!.data.kind).toBeUndefined();
+    // A server that offers it: the next result says its kind.
+    fake.noRunKind = false;
+    alice.sync.forgetInfo();
+    await alice.sync.sync();
+    alice.routes.set('/research/snapshot', () =>
+      snapshot('done', { kind: 'build', best: 35 } as never),
+    );
+    alice.fire({ type: 'research.state', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(shared()[0]?.data).toMatchObject({ kind: 'build', best: 35 });
+  });
+
   it('with team-share-runs off, nothing about a run leaves: no card, no result', async () => {
     alice.memory.updateSettings({ teamShareRuns: false } as never);
     alice.fire({ type: 'research.experiment', task: 't1' });

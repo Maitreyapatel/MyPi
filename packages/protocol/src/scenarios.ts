@@ -195,6 +195,19 @@ export const SCENARIOS: Scenario[] = [
         ok: false,
         error: 'author',
       },
+      // 0.29 (`run-kind`): a run may say its kind, one of three.
+      {
+        as: 'bob',
+        op: { kind: 'run', uid: '$bob:r2', patch: { name: 'tests', kind: 'build' } },
+        ok: true,
+        data: { kind: 'build' },
+      },
+      {
+        as: 'bob',
+        op: { kind: 'run', uid: '$bob:r3', patch: { name: 'tests', kind: 'poem' } },
+        ok: false,
+        error: 'not valid',
+      },
       { as: 'ann', op: note('n2', { ...base, text: 'x', colour: 'red' }), ok: false },
       {
         as: 'ann',

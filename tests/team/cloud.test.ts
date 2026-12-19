@@ -103,12 +103,16 @@ describe('your private workspace', () => {
     await alice.route('/session/start', { cwd: repo });
     await new Promise((r) => setTimeout(r, 200));
     expect(alice.emitted.filter((e) => e.type === 'notify')).toHaveLength(1);
-    const status = await alice.route<{ here: { synced: string; personal: boolean } }>(
-      '/cloud/status',
-      { cwd: repo },
-    );
+    const status = await alice.route<{
+      here: { synced: string; personal: boolean };
+      projects: { id: string; scope?: string }[];
+    }>('/cloud/status', { cwd: repo });
     expect(status.here).toMatchObject({ personal: true });
     expect(status.here.synced).toBeTruthy();
+    // 0.29: each project says its id on this computer, so a browser need not work it out.
+    expect(status.projects).toEqual([
+      expect.objectContaining({ id: status.here.synced, scope: alice.memory.project(repo).id }),
+    ]);
     // The Team page lists it apart from shared projects, and there is no team digest about it.
     const view = await alice.route<{
       projects: unknown[];

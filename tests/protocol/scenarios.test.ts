@@ -69,6 +69,10 @@ describe('protocol helpers', () => {
     expect(patchProblem('note', { text: 'ok', type: 'fact' })).toBeNull();
     expect(patchProblem('note', { colour: 'red' })).toContain('no field "colour"');
     expect(patchProblem('note', { type: 'poem' })).toContain('"type" is not valid');
+    // 0.29: a run's kind is one of the three kinds of run.
+    for (const kind of ['optimize', 'build', 'explore'])
+      expect(patchProblem('run', { name: 'speed', kind })).toBeNull();
+    expect(patchProblem('run', { kind: 'poem' })).toContain('"kind" is not valid');
     expect(patchProblem('run', { playbook: [{ section: 'x', text: { deep: 1 } }] })).toContain(
       'not valid',
     );

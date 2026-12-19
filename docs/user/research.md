@@ -59,7 +59,8 @@ checks for these before anything is spent:
   share its remotes and git config."
 - **On the new-run form,** **Check setup** runs the same check, and **Start the run** waits until
   it passes. The result names each problem with what to change. **Start anyway** is there when
-  you know better.
+  you know better. In a paired browser, a check past ten minutes stops answering; at the
+  computer, the form and `mypi research run` have no such limit.
 - **In the setup chat and Pi,** the same check runs before the Start card (or before Pi's
   `research_run` starts the run), so the agent can fix it first. A metric slower than a few minutes
   is checked when the run starts instead.
