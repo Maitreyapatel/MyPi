@@ -9,6 +9,7 @@ import { Inbox, questionPolicy } from './inbox.js';
 import type { Outcome, RunContext, Work } from './lane.js';
 import { Playbook } from './playbook.js';
 import { counted, type TaskStore } from './store.js';
+import { LEARNED_BUDGET, TRIED_SHARE } from './tried.js';
 
 /** The optional lead agent plugs in here (see lead.ts). */
 export interface LeadHooks {
@@ -171,22 +172,8 @@ export function createPlanner(options: PlannerOptions): Planner {
   const seed = (run: RunContext) => {
     if (seeded) return;
     seeded = true;
-    if (run.memorySearch && !playbook.list(run.id).length)
-      void run
-        .memorySearch(`${run.spec.goal} lessons`.slice(0, 300))
-        .then((text) => {
-          for (const line of text
-            .split('\n')
-            .filter((l) => /lesson|fact/.test(l))
-            .slice(0, 5))
-            playbook.add({
-              task: run.id,
-              section: 'note',
-              text: line.replace(/^- \w+: /, ''),
-              source: 'memory',
-            });
-        })
-        .catch(() => {});
+    // What earlier runs in this project tried reaches each prompt from the record (tried.ts), so
+    // nothing is searched for here. Each attempt still gets "Notes from memory" (lane.ts).
     // Teammates' runs in the same project: what failed or should be avoided comes first.
     if (run.teamPlaybook && !playbook.list(run.id).some((p) => p.source === 'team'))
       void run
@@ -443,8 +430,13 @@ export function createPlanner(options: PlannerOptions): Planner {
             .filter((n) => n.target === `idea:${idea.id}` && !n.retired)
             .map((n) => `- (${n.author}) ${n.text}`)
         : [];
+      // An experiment's prompt gives "What was tried here" its share; an investigation's has none.
+      const budget =
+        run.spec.kind === 'explore'
+          ? LEARNED_BUDGET.agent
+          : LEARNED_BUDGET.agent - TRIED_SHARE.agent;
       return [
-        playbook.prompt(run.id),
+        playbook.prompt(run.id, budget),
         answersSection(inbox.answered(run.id, 8)),
         notes.length
           ? `# Notes on this idea

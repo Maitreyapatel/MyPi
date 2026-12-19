@@ -11,6 +11,7 @@ import {
   type FakeRequest,
 } from '../helpers/fake-openai.js';
 import { mypi, testEnv, type Env, piDir } from '../helpers/cli.js';
+import { contextDirs, ipc, mypiPaths, pickContext, type TriedFinding } from '@mypi/shared';
 
 const SPEC = `# Goal
 Lower the iteration count.
@@ -158,4 +159,35 @@ test('research CLI: --host checks the machine, answers take #N, run switches kee
   await expect(mypi(env, repo, 'research', 'answer', 'x', 'yes')).rejects.toThrow(
     'question number',
   );
+});
+
+test('0.30: research/tried gives the project its findings, and they outlive research remove', async () => {
+  const paths = mypiPaths(env);
+  const socket = contextDirs(paths, pickContext(paths)!.id, env).socket;
+  const tried = (body: Record<string, unknown>) =>
+    ipc<{ project: string | null; findings: TriedFinding[] }>(socket, '/research/tried', body, {
+      timeout: 5000,
+    });
+  const before = await tried({ task: 'speed' });
+  expect(before.project).toBeTruthy();
+  // Newest first: the second attempt measured no gain (a dead end); the first was kept.
+  expect(before.findings.map((f) => [f.cause, f.kept, f.deadEnd, f.rows.length])).toEqual([
+    ['Set iterations to 900', 0, true, 1],
+    ['Too many iterations', 1, false, 1],
+  ]);
+  expect(before.findings[1]!.rows[0]).toMatchObject({
+    change: 'Set iterations to 500',
+    expected: 480,
+    measured: 500,
+    base: 1000,
+    result: 'kept',
+    gain: 500,
+    agent: 'pi',
+    runName: 'speed',
+    origin: '',
+  });
+  await expect(tried({})).rejects.toThrow('Name a project or a run.');
+  const removed = await mypi(env, repo, 'research', 'remove', 'speed', '--yes');
+  expect(removed).toContain('The record of what was tried stays with the project.');
+  expect(await tried({ project: before.project })).toEqual(before);
 });

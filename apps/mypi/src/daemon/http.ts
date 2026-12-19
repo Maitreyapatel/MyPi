@@ -106,6 +106,8 @@ export const EXPOSED_ROUTES = [
     'hosts/test',
     'hosts/add',
     'hosts/remove',
+    // 0.30: a project's record of what was tried, as findings.
+    'tried',
   ].map((r) => `research/${r}`),
   ...['list', 'new', 'lead', 'get', 'send', 'stop', 'undo', 'decide', 'archive'].map(
     (r) => `chat/${r}`,

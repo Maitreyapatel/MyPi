@@ -167,7 +167,10 @@ the report.
 
 - **Playbook:** a short shared list every agent reads: what worked, what did not, what not to try,
   environment notes. Results add to it, the lead edits it, and you can add or retire entries
-  (under Playbook on the run's Overview). Lessons from the project's notes seed it.
+  (under Playbook on the run's Overview). What teammates' runs in the project learned seeds it.
+- **What was tried here:** every attempt MyPi measured stays with its project, even after
+  `mypi research remove`. A new run's agents and lead read the project's dead ends first, then the
+  changes earlier runs kept, each with what was expected and measured.
 - **Supervisor:** when failures pile up, MyPi runs the metric once on the best version. If that fails
   too, the environment is broken: the run pauses and asks you (answer **Resume** after fixing it).
   Otherwise the agents are struggling: the lead is woken with a diagnosis.

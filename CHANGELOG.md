@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **A run starts from what was tried in its project.** Its agents and lead read "What was tried
+  here": the dead ends of earlier runs first, then the changes they kept, each with what was
+  expected and measured.
+- **Removing a run keeps what it tried.** `mypi research remove` deletes the run, and its measured
+  attempts stay with the project.
+- For developers: memory schema 20 adds the table `tried`, one row per measured attempt, and the
+  counters `items.cited` and `items.applied`, filled from the recall log. The step is additive;
+  `SCHEMA_COMPAT` stays 14. See [ADR 0009](docs/adr/0009-findings.md).
+  - A new read route `research/tried {project?, task?}` returns a project's findings, for the page
+    and paired browsers. `research/remove` adds `tried`, how many of the run's attempts stay.
+  - "What was tried here" takes 1,200 of an agent's 3,000 characters and 800 of the lead's 2,000;
+    the playbook keeps the rest. The first tick no longer searches memory for "<goal> lessons".
+  - `pnpm bench:research` adds the scenario `repeat`: a second run of a task in the same project.
+
 ## 0.29.0
 
 - **A page for each project.** Open a project from the rail to see what needs you there, what is

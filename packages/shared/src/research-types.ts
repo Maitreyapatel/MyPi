@@ -283,6 +283,53 @@ export interface FindingView {
   status: 'active' | 'merged' | 'rejected';
   created: number;
 }
+/** How a measured attempt ended, as the record of what was tried keeps it (0.30, ADR 0009). */
+export type TriedResult = 'kept' | 'discarded' | 'rejected';
+/**
+ * One measured attempt in a project's record of what was tried (0.30, ADR 0009). It outlives its
+ * run. `origin` is '' for this computer, else the run record it came from.
+ */
+export interface TriedRow {
+  id: number;
+  project: string;
+  task: string;
+  n: number;
+  runName: string | null;
+  metric: string | null;
+  direction: 'minimize' | 'maximize' | null;
+  cause: string | null;
+  change: string;
+  expected: number | null;
+  measured: number | null;
+  /** The run's baseline when the attempt finished. */
+  base: number | null;
+  noise: number | null;
+  runs: number | null;
+  result: TriedResult;
+  /** The gain in the good direction, as the keep rule computed it. */
+  gain: number | null;
+  /** Who did the work: pi, claude-code or codex. */
+  agent: string | null;
+  model: string | null;
+  at: number;
+  origin: string;
+}
+/**
+ * A finding: the attempts of a project with the same cause, or the same change when they name no
+ * cause (0.30, ADR 0009). Computed when read; the rows stay whole.
+ */
+export interface TriedFinding {
+  /** The cause, or the change when the attempts name none (from the newest attempt). */
+  cause: string;
+  /** Newest first. */
+  rows: TriedRow[];
+  kept: number;
+  bestGain: number | null;
+  /** Measured, and never kept: a dead end. */
+  deadEnd: boolean;
+  /** When its newest attempt finished. */
+  at: number;
+}
 export type PlaybookSection = 'worked' | 'failed' | 'avoid' | 'env' | 'note';
 export interface PlaybookEntry {
   id: number;

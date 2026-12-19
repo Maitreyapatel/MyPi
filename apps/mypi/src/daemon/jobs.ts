@@ -9,6 +9,7 @@ import {
   type Llm,
   type Memory,
 } from '@mypi/memory';
+import { backfillTried, TaskStore } from '@mypi/research';
 import { errorMessage, snapshot } from '@mypi/shared';
 import type { Events } from './server.js';
 
@@ -32,6 +33,11 @@ export class Jobs {
     const { memory } = this.options;
     if (getMeta<number>(memory.db, 'baseline-at') === undefined)
       setMeta(memory.db, 'baseline-at', Date.now());
+    // 0.30, once: the attempts measured before the record of what was tried existed (ADR 0009).
+    void this.queue('tried', async () => {
+      const added = backfillTried(new TaskStore(memory.db));
+      if (added) this.options.log(`research: ${added} earlier attempts joined what was tried`);
+    });
     void this.queue('startup', () => this.startup());
     this.timer = setInterval(() => void this.queue('tick', () => this.tick()), 5000);
     this.timer.unref();

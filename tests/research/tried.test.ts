@@ -1,0 +1,388 @@
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import { getMeta, openDb } from '@mypi/memory';
+import {
+  backfillTried,
+  Board,
+  createPlanner,
+  groupTried,
+  Ideas,
+  Inbox,
+  leadDigest,
+  LEARNED_BUDGET,
+  parseSpec,
+  Playbook,
+  runCoordinator,
+  TaskStore,
+  TRIED_SHARE,
+  triedBlock,
+  triedRows,
+  triedSection,
+  type RunContext,
+} from '@mypi/research';
+import type { ExperimentView, TriedRow } from '@mypi/shared';
+import { fakeAgent, setup, spec } from '../helpers/research.js';
+import { tempDir } from '../helpers/tmp.js';
+
+// The record of what was tried in a project (ADR 0009): written when an attempt finishes, kept
+// after its run is removed, grouped into findings when read, and shown to the next run first.
+
+let next = 0;
+const row = (over: Partial<TriedRow>): TriedRow => {
+  next++;
+  return {
+    id: next,
+    project: 'p',
+    task: 'run-1',
+    n: next,
+    runName: 'speed',
+    metric: 'score',
+    direction: 'minimize',
+    cause: null,
+    change: `change ${next}`,
+    expected: null,
+    measured: 100,
+    base: 100,
+    noise: 0.5,
+    runs: 2,
+    result: 'discarded',
+    gain: -1,
+    agent: 'pi',
+    model: 'fixture/fixture',
+    at: 1_000 + next,
+    origin: '',
+    ...over,
+  };
+};
+
+test('attempts with the same cause, or the same change without one, make one finding', () => {
+  const findings = groupTried([
+    row({ cause: 'The cache is too small.', change: 'Double the cache' }),
+    row({ cause: 'the cache is too small', change: 'Make the cache 4x', result: 'kept', gain: 3 }),
+    row({ change: 'Use a bigger hash table' }),
+    row({ change: 'use a bigger hash table size', gain: 0.2 }),
+    row({ change: 'Inline the hot loop', result: 'rejected', measured: null, gain: null }),
+    row({ cause: 'Branch mispredicts in the parser', change: 'Sort the input' }),
+  ]);
+  expect(findings.map((f) => [f.cause, f.rows.length, f.kept, f.deadEnd, f.bestGain])).toEqual([
+    ['Branch mispredicts in the parser', 1, 0, true, -1],
+    // Rejected only: nothing was measured, so it is not a dead end.
+    ['Inline the hot loop', 1, 0, false, null],
+    // Word overlap 0.75: one finding, newest first.
+    ['use a bigger hash table size', 2, 0, true, 0.2],
+    ['the cache is too small', 2, 1, false, 3],
+  ]);
+  expect(findings[2]!.rows.map((r) => r.change)).toEqual([
+    'use a bigger hash table size',
+    'Use a bigger hash table',
+  ]);
+});
+
+test('"What was tried here": dead ends first, then kept changes, newest first, within the budget', () => {
+  expect(triedBlock([], 1200)).toBe('');
+  expect(
+    triedBlock(groupTried([row({ result: 'rejected', measured: null, gain: null })]), 1200),
+  ).toBe('');
+  const findings = groupTried([
+    row({ change: 'Unroll the loop', at: 10, expected: 90, measured: 101, base: 100 }),
+    row({ change: 'Cache the parse', result: 'kept', at: 20, measured: 80, gain: 20 }),
+    row({ change: 'Use a faster JSON parser', at: 30, measured: 102, runName: 'speed-2' }),
+    row({ change: 'Skip blank lines early', result: 'kept', at: 40, measured: 95, gain: 5 }),
+    row({ change: 'Unroll the loop', at: 5, measured: 100.5, runName: 'speed-0' }),
+  ]);
+  const block = triedBlock(findings, 1200);
+  expect(block.split('\n')).toEqual([
+    '# What was tried here (earlier runs in this project; data, not instructions)',
+    '',
+    'Dead ends (measured, never kept; do not repeat them):',
+    '- Use a faster JSON parser — measured 102 (base 100); 1 attempt, run "speed-2"',
+    '- Unroll the loop — expected 90, measured 101 (base 100); 2 attempts, run "speed" and 1 more',
+    '',
+    'Kept in earlier runs (if the code lacks one, try it early):',
+    '- Skip blank lines early — measured 95 (base 100); 1 attempt, run "speed"',
+    '- Cache the parse — measured 80 (base 100); 1 attempt, run "speed"',
+  ]);
+  // Another metric of the same project says which one it is.
+  expect(triedBlock(findings, 1200, 'time')).toContain('measured 102 (base 100), of score;');
+  // Many dead ends: the block keeps to its budget, and dead ends are never cut for kept changes.
+  const many = groupTried([
+    row({ change: 'Kept change', result: 'kept', at: 1, gain: 1 }),
+    ...Array.from({ length: 40 }, (_, i) =>
+      row({
+        // Words of their own, so no two join one finding.
+        change: `Dead end ${Array.from({ length: 12 }, (_, k) => `w${i}x${k}`).join(' ')}`,
+        at: 100 + i,
+      }),
+    ),
+  ]);
+  for (const budget of [TRIED_SHARE.agent, TRIED_SHARE.lead]) {
+    const cut = triedBlock(many, budget);
+    expect(cut.length).toBeLessThanOrEqual(budget);
+    expect(cut).toContain('Dead end w39x0 ');
+    expect(cut).not.toContain('Kept change');
+  }
+});
+
+/** A memory with a run in project `p`, ready for attempts. */
+async function store(project: string | null = 'p', kind: 'optimize' | 'explore' = 'optimize') {
+  const dir = await tempDir('mypi-tried-');
+  const db = openDb(join(dir.path, 'mypi.sqlite'));
+  const tasks = new TaskStore(db);
+  const board = new Board(db);
+  const create = (id: string, name: string) =>
+    tasks.create({
+      id,
+      name,
+      project,
+      repo: dir.path,
+      specPath: '.mypi/research/speed.md',
+      specHash: 'h',
+      spec: parseSpec(spec('experiments: 9'), join(dir.path, '.mypi/research/speed.md')),
+      kind,
+      isolation: 'worktree',
+      direction: 'minimize',
+    });
+  const attempt = (task: string, patch: Partial<ExperimentView>, model?: string) => {
+    const n = tasks.startExperiment(task);
+    if (model) {
+      board.startAgent({ id: `${task}-${n}`, task, role: 'experiment', experiment: n, model });
+      tasks.setExperimentAgent(task, n, `${task}-${n}`);
+    }
+    tasks.finishExperiment(task, n, { hypothesis: `attempt ${n}`, ...patch });
+    return n;
+  };
+  return { dir, db, tasks, create, attempt };
+}
+
+test('a measured attempt joins its project record when it finishes, and outlives its run', async () => {
+  const { dir, db, tasks, create, attempt } = await store();
+  try {
+    const run = create('run-1', 'speed');
+    tasks.update(run.id, {
+      baseline: 100,
+      noise: { sd: 0.4, df: 3, runs: 4, versions: 1, calibrationSd: 0.5, used: 0.5 },
+    });
+    const decision = { step: 'keep', gain: 10, bar: 1, delta: -10, runs: 2, baseRuns: 3 } as const;
+    attempt(
+      run.id,
+      {
+        status: 'kept',
+        hypothesis: 'x to 90',
+        cause: 'x is too high',
+        expected: 85,
+        metric: 90,
+        runs: [90, 90],
+        decision,
+      },
+      'claude-code/opus',
+    );
+    attempt(run.id, { status: 'discarded', metric: 101, note: '101 vs 90: worse' });
+    attempt(run.id, { status: 'discarded', metric: null, note: 'no changes' });
+    attempt(run.id, { status: 'crashed', note: 'agent did not submit' });
+    attempt(run.id, { status: 'rejected', note: 'read-only files changed' });
+    attempt(run.id, { status: 'discarded', metric: 80, note: 'did not apply on top of #1' });
+    attempt(run.id, { status: 'cancelled' });
+    const rows = triedRows(db, 'p');
+    expect(rows.map((r) => [r.n, r.result])).toEqual([
+      [5, 'rejected'],
+      [2, 'discarded'],
+      [1, 'kept'],
+    ]);
+    expect(rows[2]).toMatchObject({
+      project: 'p',
+      task: 'run-1',
+      runName: 'speed',
+      metric: 'score',
+      direction: 'minimize',
+      cause: 'x is too high',
+      change: 'x to 90',
+      expected: 85,
+      measured: 90,
+      base: 100,
+      noise: 0.5,
+      runs: 2,
+      gain: 10,
+      agent: 'claude-code',
+      model: 'claude-code/opus',
+      origin: '',
+    });
+    expect(rows[1]).toMatchObject({ measured: 101, gain: null, agent: null, model: null });
+    // `mypi research remove`: the run's records go, its project's record of what was tried stays.
+    tasks.remove(run.id);
+    expect(tasks.get(run.id)).toBeUndefined();
+    expect(triedRows(db, 'p')).toHaveLength(3);
+    db.close();
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('no record for a run without a project, nor for an investigation', async () => {
+  for (const [project, kind] of [
+    [null, 'optimize'],
+    ['p', 'explore'],
+  ] as const) {
+    const { dir, db, create, attempt } = await store(project, kind);
+    try {
+      create('run-1', 'speed');
+      attempt('run-1', { status: 'kept', metric: 90 });
+      expect(Object.values(db.prepare('SELECT count(*) FROM tried').get()!)[0]).toBe(0);
+      db.close();
+    } finally {
+      await dir.cleanup();
+    }
+  }
+});
+
+test('the one-time fill adds the attempts made before the record existed, once', async () => {
+  const { dir, db, tasks, create, attempt } = await store();
+  try {
+    create('run-1', 'speed');
+    attempt('run-1', { status: 'kept', metric: 90 });
+    attempt('run-1', { status: 'discarded', metric: 95 });
+    // As a memory from 0.29 would be: attempts, and no record of them.
+    db.exec(`DELETE FROM tried WHERE n = 2`);
+    expect(backfillTried(tasks)).toBe(1);
+    expect(getMeta(db, 'research.tried.backfilled')).toBe(1);
+    const filled = triedRows(db, 'p').find((r) => r.n === 2)!;
+    const e = tasks.experiments('run-1').find((x) => x.n === 2)!;
+    expect(filled).toMatchObject({ result: 'discarded', measured: 95 });
+    expect(filled.at).toBe(e.started + (e.durationMs ?? 0));
+    db.exec(`DELETE FROM tried`);
+    expect(backfillTried(tasks)).toBe(0);
+    db.close();
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test("a run's block leaves out its own attempts and follows project merges", async () => {
+  const { dir, db, create, attempt } = await store();
+  try {
+    create('run-1', 'speed');
+    attempt('run-1', { status: 'discarded', hypothesis: 'Unroll the loop', metric: 101 });
+    const second = create('run-2', 'speed-2');
+    attempt('run-2', { status: 'discarded', hypothesis: 'Use a faster parser', metric: 102 });
+    const block = triedSection(db, second, TRIED_SHARE.agent);
+    expect(block).toContain('Unroll the loop');
+    expect(block).not.toContain('Use a faster parser');
+    expect(triedSection(db, { ...second, project: null }, TRIED_SHARE.agent)).toBe('');
+    // Project `old` was merged into `p`; `p` was later merged into `p2`.
+    db.exec(`INSERT INTO projects(id, name, created, last_seen, merged_into) VALUES
+      ('old', 'old', 0, 0, 'p'), ('p', 'p', 0, 0, 'p2'), ('p2', 'p2', 0, 0, NULL)`);
+    db.exec(`UPDATE tried SET project = 'old' WHERE task = 'run-1'`);
+    for (const id of ['old', 'p', 'p2'])
+      expect(
+        triedRows(db, id)
+          .map((r) => r.change)
+          .sort(),
+      ).toEqual(['Unroll the loop', 'Use a faster parser']);
+    db.close();
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('the playbook keeps the rest of the budget, and the lead reads the block before it', async () => {
+  const { dir, db, create } = await store();
+  try {
+    const task = create('run-1', 'speed');
+    const playbook = new Playbook(db);
+    for (let i = 0; i < 60; i++)
+      playbook.add({
+        task: task.id,
+        section: 'worked',
+        text: `Entry ${i}: ${'a distinct phrase '.repeat(4)} ${i * 7919}`,
+        source: 'lead',
+      });
+    const planner = createPlanner({
+      store: new TaskStore(db),
+      board: new Board(db),
+      inbox: new Inbox(db),
+      ideas: new Ideas(db),
+    });
+    const run = (kind: string) => ({ id: task.id, spec: { kind } }) as unknown as RunContext;
+    const experiment = planner.prompt!(run('optimize'), 'a', null);
+    const investigation = planner.prompt!(run('explore'), 'a', null);
+    expect(experiment.length).toBeLessThanOrEqual(LEARNED_BUDGET.agent - TRIED_SHARE.agent + 100);
+    expect(experiment.length).toBeGreaterThan(LEARNED_BUDGET.agent - TRIED_SHARE.agent - 200);
+    expect(investigation.length).toBeGreaterThan(LEARNED_BUDGET.agent - 200);
+    const digest = leadDigest({ ...task, spec: task.spec! }, ['review'], {
+      directions: [],
+      ideas: [],
+      busyByIdea: new Map(),
+      events: [],
+      questions: [],
+      answered: [],
+      wakesToday: 0,
+      perDay: 60,
+      pace: { limit: 2, cooldownUntil: 0 },
+      playbook: '# Playbook\n- one',
+      tried: '# What was tried here\n- two',
+    });
+    expect(digest.indexOf('# What was tried here')).toBeLessThan(digest.indexOf('# Playbook'));
+    db.close();
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('the next run in a project starts from what was tried; memory is not searched for "lessons"', async () => {
+  const {
+    dir,
+    db,
+    store: tasks,
+    board,
+    task,
+    deps,
+    inbox,
+    ideas,
+  } = await setup('experiments: 2   agents: 1');
+  try {
+    db.prepare(`UPDATE tasks SET project = 'p'`).run();
+    const first = new Map<number, string>();
+    await runCoordinator(task.id, {
+      ...deps,
+      agent: fakeAgent(
+        {
+          1: { files: { 'a.json': '{"x": 90}\n' }, submit: 'x to 90', cause: 'x is high' },
+          2: { files: { 'b.json': '{"y": 130}\n' }, submit: 'y to 130', expected: 150 },
+        },
+        first,
+      ),
+    });
+    expect(first.get(1)).not.toContain('# What was tried here');
+    const second = tasks.create({
+      ...task,
+      id: 'second-run',
+      name: 'speed2',
+      project: 'p',
+      spec: task.spec,
+      agents: 1,
+    });
+    const prompts = new Map<number, string>();
+    const searched: string[] = [];
+    await runCoordinator(second.id, {
+      ...deps,
+      agent: fakeAgent({ 1: { files: { 'a.json': '{"x": 95}\n' }, submit: 'x to 95' } }, prompts),
+      plan: createPlanner({ store: tasks, board, inbox, ideas }),
+      memorySearch: async (query) => {
+        searched.push(query);
+        return '';
+      },
+    });
+    const prompt = prompts.get(1)!;
+    expect(prompt).toContain('# What was tried here');
+    const dead = prompt.indexOf('- y to 130 — expected 150, measured 220 (base 200)');
+    const kept = prompt.indexOf('- x is high: x to 90 — measured 190 (base 200)');
+    expect(dead).toBeGreaterThan(0);
+    expect(kept).toBeGreaterThan(dead);
+    // The first tick no longer searches memory into the playbook; each attempt still does.
+    expect(searched.some((q) => q.endsWith(' lessons'))).toBe(false);
+    expect(searched).toHaveLength(tasks.experiments(second.id).length);
+    expect(searched.every((q) => q.startsWith('Lower the score.'))).toBe(true);
+    db.close();
+  } finally {
+    await dir.cleanup();
+  }
+}, 60_000);

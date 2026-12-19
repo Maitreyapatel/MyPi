@@ -419,13 +419,21 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       return out(`Resumed "${task.name}".`);
     }
     case 'remove': {
-      const result = await call<{ branch: string | null }>(context, '/research/remove', {
-        task: need(),
-      });
+      const result = await call<{ branch: string | null; tried?: number }>(
+        context,
+        '/research/remove',
+        { task: need() },
+      );
       return out(
-        result.branch
-          ? `Removed. The branch ${result.branch} is still in your repo if you want it.`
-          : 'Removed.',
+        [
+          result.branch
+            ? `Removed. The branch ${result.branch} is still in your repo if you want it.`
+            : 'Removed.',
+          // 0.30: the record of what was tried stays (an older service does not say).
+          result.tried ? 'The record of what was tried stays with the project.' : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
       );
     }
     case 'pr': {
