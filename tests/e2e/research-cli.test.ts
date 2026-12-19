@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
+import { http } from '../helpers/web.js';
 import {
   configureAgent,
   fakeOpenAI,
@@ -10,8 +11,16 @@ import {
   type FakeOpenAI,
   type FakeRequest,
 } from '../helpers/fake-openai.js';
-import { mypi, testEnv, type Env, piDir } from '../helpers/cli.js';
-import { contextDirs, ipc, mypiPaths, pickContext, type TriedFinding } from '@mypi/shared';
+import { execFile } from 'node:child_process';
+import { MYPI, mypi, testEnv, type Env, piDir } from '../helpers/cli.js';
+import {
+  contextDirs,
+  ipc,
+  mypiPaths,
+  pickContext,
+  type ExperimentView,
+  type TriedFinding,
+} from '@mypi/shared';
 
 const SPEC = `# Goal
 Lower the iteration count.
@@ -32,6 +41,8 @@ let dir: Awaited<ReturnType<typeof tempDir>>;
 let llm: FakeOpenAI;
 let env: Env;
 let repo: string;
+/** The provider refuses the experiments' sign-in, as an expired one is refused (0.32). */
+let refuse = false;
 function reply(request: FakeRequest) {
   const system = messageText(request.messages[0]?.content);
   if (system.includes('automated experiment log'))
@@ -43,6 +54,8 @@ function reply(request: FakeRequest) {
     };
   if (system.includes('long-term memory')) return { text: '{"ops":[],"episode":null}' };
   const all = request.messages.map((m) => messageText(m.content)).join('\n');
+  if (refuse && /Experiment \d+ of/.test(all))
+    return { status: 401, error: 'Incorrect API key provided.' };
   const n = Number(/Experiment (\d+) of/.exec(all)?.[1] ?? 0);
   const tools = request.messages.filter((m) => m.role === 'tool').length;
   const value = n === 1 ? 500 : 900;
@@ -133,7 +146,10 @@ test('mypi research run: background worker finishes, reports, and saves what it 
   });
   expect(detail?.task.reportPath && existsSync(detail.task.reportPath)).toBeTruthy();
   const human = await mypi(env, repo, 'research', 'status');
-  expect(human).toMatch(/speed\s+done\s+2\/2 experiments, 1 kept · score 1000 → 500 \(-50.0%\)/);
+  // Numbers for people (0.32): "1,000". The notes agents recall below keep "1000".
+  expect(human).toMatch(
+    /speed\s+done\s+2 of 2 attempts done, 1 kept · score 1,000 → 500 \(-50.0%\)/,
+  );
   // For people, the attempts read in the shared words: the second raised a score that should
   // fall, so it is "worse". `--json` above keeps the stored `discarded`.
   const rows = await mypi(env, repo, 'research', 'status', 'speed');
@@ -238,10 +254,23 @@ test('0.32: mypi try measures the goals and starts the one picked, never over an
   expect(said).toContain('(this takes a few minutes)');
   expect(said).toMatch(/Found 1 goal in \d+ s\./);
   expect(said).toMatch(
-    / {2}1\. Make the tests faster: [\d.]+ s, (noise ± [\d.]+ s|no noise), [\d.]+ s per measure/,
+    / {2}1\. Make the tests faster: [\d.]+ s, (noise ± [\d.]+ s over 3 runs|no noise), [\d.]+ s per measure/,
   );
   expect(said).toContain('Started "test-time-2": make the tests faster, with Pi.');
-  expect(said).toMatch(/Its page: http:\/\/127\.0\.0\.1:\d+\/#\/research\/[\w-]+ /);
+  // 0.32: what to do with the spec MyPi leaves in the repository.
+  expect(said).toContain(
+    "MyPi keeps this run's spec in `.mypi/research/test-time-2.md`. Commit `.mypi/` to run it again later, or add `.mypi/` to .gitignore.",
+  );
+  // 0.32: the link carries its one-time ticket, so it opens the run's page once, signed in.
+  const link =
+    /Its page: (http:\/\/127\.0\.0\.1:\d+)\/#\/research\/[\w-]+\?ticket=([\w-]+) \(this link signs this browser in once, within 15 minutes; later, run `mypi ui`\)\./.exec(
+      said,
+    );
+  expect(link).toBeTruthy();
+  const opened = await http(`${link![1]}/session`, { method: 'POST', body: { ticket: link![2] } });
+  expect(opened.status).toBe(200);
+  const again = await http(`${link![1]}/session`, { method: 'POST', body: { ticket: link![2] } });
+  expect(again.status).toBe(401);
   expect(said).toContain('`mypi research status test-time-2 --follow`');
   expect(readFileSync(join(toy, '.mypi', 'research', 'test-time.md'), 'utf8')).toBe(
     '# Goal\nMy own.\n',
@@ -334,7 +363,8 @@ test('0.32: mypi try picks the agent, lists the goals and finds a free name', as
     }),
   ).toEqual([
     'Found 1 goal in 9 s.',
-    '  1. Make the tests faster: 2 s, noise ± 0.05 s, 2.1 s per measure',
+    // The noise names its runs (0.32): the run's page measures it over more.
+    '  1. Make the tests faster: 2 s, noise ± 0.05 s over 3 runs, 2.1 s per measure',
     '     Your tests take about 2 s; faster tests mean faster work.',
     'Left out: Fix lint problems (It printed no number).',
   ]);
@@ -350,3 +380,201 @@ test('0.32: mypi try picks the agent, lists the goals and finds a free name', as
     files: [{ path: '.mypi/research/test-time-2/time.mjs', content: 'x' }],
   });
 });
+
+test('0.32: mypi try ends a run whose agent cannot run with its error and fix, and exits 1', async () => {
+  const toy = await gitRepo(join(dir.path, 'try-refused'), {
+    'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }),
+    'src/one.js': 'export const one = 1;\n',
+    'test/one.test.js': [
+      "import { test } from 'node:test';",
+      "import assert from 'node:assert/strict';",
+      "import { one } from '../src/one.js';",
+      "test('one', async () => {",
+      '  await new Promise((done) => setTimeout(done, 1200));',
+      '  assert.equal(one, 1);',
+      '});',
+      '',
+    ].join('\n'),
+  });
+  refuse = true;
+  try {
+    const { code, stdout } = await new Promise<{ code: number | null; stdout: string }>((resolve) =>
+      execFile(
+        MYPI,
+        ['try', '--pick', '1', '--agent', 'pi'],
+        { env, cwd: toy, timeout: 150_000 },
+        (error, out) =>
+          resolve({ code: error ? ((error.code as number) ?? null) : 0, stdout: out }),
+      ),
+    );
+    const lines = stdout.trim().split('\n');
+    // The run failed at once, and the last line says why and what to do.
+    expect(code, stdout).toBe(1);
+    expect(stdout).toMatch(/stopped: Pi could not run\n/);
+    expect(lines.at(-1)).toMatch(
+      /^Pi could not run: .*Incorrect API key provided.*\. Run `[\w-]+`, type \/login and sign in again, then run it again\.$/,
+    );
+    expect(stdout).not.toContain('Done:');
+    expect(stdout).not.toContain('no improvement');
+    // One or two attempts, not the whole budget.
+    expect(stdout.match(/attempt \d+: broke/g)?.length ?? 0).toBeLessThanOrEqual(2);
+    const status = JSON.parse(
+      await mypi(env, toy, 'research', 'status', 'test-time', '--json'),
+    ) as { task: { state: string; error: string } };
+    expect(status.task.state).toBe('failed');
+    expect(status.task.error).toBe(lines.at(-1));
+  } finally {
+    refuse = false;
+  }
+}, 180_000);
+
+test('0.32: mypi try --model names the model, and so the agent; its ending says why', async () => {
+  const { endLines, pickAgent } = await import('../../apps/mypi/src/commands/try.js');
+  const agents = [
+    {
+      agent: 'pi',
+      label: 'Pi',
+      ready: true,
+      default: 'fixture/fixture',
+      models: [{ id: 'other/one' }, { id: 'fixture/fixture' }],
+    },
+    {
+      agent: 'claude-code',
+      label: 'Claude Code',
+      ready: true,
+      models: [{ id: 'claude-code/default' }, { id: 'claude-code/sonnet' }],
+    },
+    {
+      agent: 'codex',
+      label: 'Codex',
+      ready: true,
+      models: [{ id: 'codex/default' }, { id: 'codex/gpt-6-luna' }],
+    },
+  ];
+  // The model names its agent, and the launch gets the model.
+  expect(pickAgent(agents, null, undefined, 'codex/gpt-6-luna')).toEqual({
+    ok: true,
+    agent: 'codex',
+    label: 'Codex',
+    send: 'codex/gpt-6-luna',
+  });
+  expect(pickAgent(agents, 'openai/gpt-6', undefined, 'claude-code/sonnet')).toMatchObject({
+    agent: 'claude-code',
+    send: 'claude-code/sonnet',
+  });
+  expect(pickAgent(agents, null, undefined, 'other/one')).toMatchObject({
+    agent: 'pi',
+    send: 'other/one',
+  });
+  expect(pickAgent(agents, null, undefined, 'codex')).toMatchObject({ send: 'codex/default' });
+  // --agent must agree with it.
+  expect(pickAgent(agents, null, 'codex', 'codex/gpt-6-luna')).toMatchObject({ ok: true });
+  expect(() => pickAgent(agents, null, 'pi', 'codex/gpt-6-luna')).toThrow(
+    'codex/gpt-6-luna is a model for Codex, not Pi.',
+  );
+  // Only a model its agent lists here, and only an agent that is ready.
+  expect(() => pickAgent(agents, null, undefined, 'codex/gpt-9')).toThrow(
+    'Codex has no model codex/gpt-9 here.',
+  );
+  expect(() => pickAgent(agents, null, undefined, 'gone/model')).toThrow(
+    'Pi has no model gone/model here.',
+  );
+  const notReady = agents.map((a) =>
+    a.agent === 'codex' ? { ...a, ready: false, why: 'Install Codex.' } : a,
+  );
+  expect(pickAgent(notReady, null, undefined, 'codex/gpt-6-luna')).toEqual({
+    ok: false,
+    lines: ['Codex is not ready: Install Codex.'],
+  });
+
+  // How it ends: the headline and the report; a failed run's error and fix, alone.
+  const task = {
+    name: 'bench-time',
+    state: 'done',
+    error: null,
+    stopReason: 'no improvement in 6 experiments',
+    focus: { headline: 'No attempt got as far as a measurement: agent ran out of time.' },
+  } as unknown as Parameters<typeof endLines>[0];
+  expect(endLines(task)).toEqual([
+    'No attempt got as far as a measurement: agent ran out of time.',
+    'What was tried: `mypi research report bench-time`.',
+  ]);
+  const error = 'Codex could not run: The model is gone. Run `codex login`, then run it again.';
+  expect(endLines({ ...task, state: 'failed', error })).toEqual([error]);
+  // Nothing kept, and the agents withdrew (0.32): what they said, under the headline.
+  const attempts = [
+    { n: 1, status: 'discarded', note: null },
+    { n: 2, status: 'withdrawn', note: 'withdrawn: The metric cannot respond to faster code.' },
+  ] as unknown as ExperimentView[];
+  const done = {
+    ...task,
+    kept: 0,
+    focus: { headline: 'Done: bench seconds 32.55 → 32.55 (0.0%)' },
+  } as unknown as Parameters<typeof endLines>[0];
+  expect(endLines(done, attempts)).toEqual([
+    'Done: bench seconds 32.55 → 32.55 (0.0%)',
+    'Agents said: The metric cannot respond to faster code.',
+    'What was tried: `mypi research report bench-time`.',
+  ]);
+  // Not when it kept a change, nor when nothing was withdrawn.
+  expect(endLines({ ...done, kept: 1 }, attempts)).toHaveLength(2);
+  expect(endLines(done, attempts.slice(0, 1))).toHaveLength(2);
+});
+
+// 0.32: drafting a spec runs on Pi; without a model it failed with "No API key found for openai".
+test('0.32: research setup without a Pi model says so first, and how to write the spec instead', async () => {
+  const own = join(dir.path, 'no-model');
+  const bare = testEnv(own);
+  await mkdir(bare.HOME, { recursive: true });
+  const toy = await gitRepo(join(own, 'toy'), { 'README.md': 'A toy.\n' });
+  const { code, stdout } = await new Promise<{ code: number | null; stdout: string }>((resolve) =>
+    execFile(
+      MYPI,
+      ['research', 'setup', 'make the parser faster'],
+      { env: bare, cwd: toy, timeout: 60_000 },
+      (error, out) => resolve({ code: error ? ((error.code as number) ?? null) : 0, stdout: out }),
+    ),
+  );
+  expect(code).toBe(1);
+  expect(stdout.trim().split('\n')).toEqual([
+    'Drafting a spec runs on Pi, which has no model here: run `mypi` and type /login.',
+    'Or write the spec yourself: `mypi research init NAME` writes a template to .mypi/research/NAME.md.',
+  ]);
+  await mypi(bare, toy, 'daemon', 'stop').catch(() => {});
+}, 90_000);
+
+// 0.32: the newcomer waited 4.5 minutes with nothing shown, then again for the same commit.
+test('0.32: mypi try shows each goal as it is measured, and reuses the report for this commit', async () => {
+  const toy = await gitRepo(join(dir.path, 'try-again'), {
+    'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }),
+    'src/one.js': 'export const one = 1;\n',
+    'test/one.test.js': [
+      "import { test } from 'node:test';",
+      "import assert from 'node:assert/strict';",
+      "import { one } from '../src/one.js';",
+      "test('one', async () => {",
+      '  await new Promise((done) => setTimeout(done, 1200));',
+      '  assert.equal(one, 1);',
+      '});',
+      '',
+    ].join('\n'),
+  });
+  const first = await mypi(env, toy, 'try', '--agent', 'pi');
+  expect(first).toContain(`Measuring goals in ${toy} … (this takes a few minutes)`);
+  expect(first).toContain('\n  Measuring "Make the tests pass" (1 of 2)…\n');
+  expect(first).toContain('\n  Measuring "Make the tests faster" (2 of 2)…\n');
+  const found = /Found 1 goal in \d+ s\./.exec(first)![0];
+  expect(first).toContain('Start one with `mypi try --pick N`.');
+  // The same commit, no change but MyPi's own files: the report at once.
+  await mkdir(join(toy, '.mypi'), { recursive: true });
+  await writeFile(join(toy, '.mypi', 'note.txt'), 'x\n');
+  const again = await mypi(env, toy, 'try', '--agent', 'pi');
+  expect(again).toContain('Measured under a minute ago; `--fresh` measures again.\n');
+  expect(again).not.toContain('Measuring');
+  expect(again).toContain(found);
+  // --fresh measures again.
+  const fresh = await mypi(env, toy, 'try', '--agent', 'pi', '--fresh');
+  expect(fresh).toContain('Measuring goals in');
+  expect(fresh).toContain('(2 of 2)…');
+  expect(fresh).not.toContain('Measured under');
+}, 120_000);

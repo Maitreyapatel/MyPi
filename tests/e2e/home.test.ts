@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { summaryText } from '../../apps/mypi/src/daemon/home.js';
 import type { HomeView } from '@mypi/shared';
 
@@ -79,6 +79,48 @@ test('the summary is written once a day after the chosen hour, and announced', a
       ((await routes.get('/home')!({})) as { summary: { text: string } }).summary.text,
     ).toContain('quiet');
   } finally {
+    db.close();
+    await dir.cleanup();
+  }
+});
+
+// 0.32: before the hour, "Write it now" cleared the last summary and wrote none, so Today said the
+// summary "appears here each day". Asked for, it is written at once, whatever the hour.
+test('Write it now writes the summary at once, before the hour or with summaries off', async () => {
+  const { getMeta, openDb } = await import('@mypi/memory');
+  const { homePlugin } = await import('../../apps/mypi/src/daemon/home.js');
+  const { tempDir } = await import('../helpers/tmp.js');
+  const { join } = await import('node:path');
+  const dir = await tempDir('mypi-home-');
+  const db = openDb(join(dir.path, 'mypi.sqlite'));
+  const settings = { summaryHour: 8 };
+  const events: { type: string }[] = [];
+  const routes = new Map<string, (b: Record<string, unknown>) => unknown>();
+  const d = {
+    lead: () => {},
+    memory: { db, settings: () => settings, embedder: undefined },
+    context: { dirs: { agent: join(dir.path, 'no-pi') } },
+    llm: async () => null,
+    routes,
+    events: { emit: (type: string) => events.push({ type }) },
+  } as never;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const { summarize } = homePlugin(d);
+    const write = () => routes.get('/home/summary')!({}) as { text: string; at: number } | null;
+    vi.setSystemTime(new Date(2026, 10, 14, 6, 30));
+    // The daily one waits for 8; asked for, it comes now.
+    expect(summarize()).toBeNull();
+    expect(write()).toEqual({ text: expect.stringContaining('quiet day'), at: Date.now() });
+    expect(getMeta(db, 'summary')).toEqual({ text: expect.any(String), at: Date.now() });
+    // Asked again, a new one replaces it; and with daily summaries off, it still comes.
+    settings.summaryHour = -1;
+    vi.setSystemTime(new Date(2026, 10, 14, 7, 10));
+    expect(write()?.at).toBe(Date.now());
+    expect(getMeta<{ at: number }>(db, 'summary')?.at).toBe(Date.now());
+    expect(events.filter((e) => e.type === 'mypi.summary')).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
     db.close();
     await dir.cleanup();
   }

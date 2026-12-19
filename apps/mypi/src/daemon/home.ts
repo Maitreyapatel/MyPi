@@ -60,6 +60,8 @@ function homeRun(store: TaskStore, t: TaskRecord): HomeRun {
     verdict: t.confirmation?.verdict ?? null,
     focus: t.focus?.headline ?? null,
     spark: spark.slice(-60),
+    // A run that waits for its provider reads running, and says until when (0.32).
+    ...(t.state === 'paused' && t.resumeAt !== null ? { resumeAt: t.resumeAt } : {}),
   };
 }
 /** Everything Home shows, from data only (no model calls). */
@@ -197,13 +199,15 @@ export async function getStarted(d: DaemonContext): Promise<GetStarted> {
   ).catch(() => null)) as ProgressResponse | null | undefined;
   const done = (id: QuickStepId) => here[id] || !!everywhere?.done.includes(id);
   // 0.32: the first-run page picks the agent, the repository and a measured goal.
-  const href: Partial<Record<QuickStepId, string>> = { research: '#/start' };
+  const href: Partial<Record<QuickStepId, { href: string; hrefLabel: string }>> = {
+    research: { href: '#/start', hrefLabel: 'Find a goal' },
+  };
   return {
     dismissed: settings.getStarted === false || everywhere?.hidden === true,
     steps: quickstart(c, `${cloudUrl() || CLOUD_URL}/install.sh`).map((step) => ({
       ...step,
       done: done(step.id),
-      ...(href[step.id] ? { href: href[step.id] } : {}),
+      ...href[step.id],
     })),
     // What the six steps until 0.31 also asked: worth doing later.
     more: [
@@ -760,28 +764,32 @@ export function homePlugin(d: DaemonContext) {
   }));
   // 0.28: Today. `home` stays for pages of older releases.
   routes.set('/today', (b) => todayFeed(d, Number(b.since)));
-  /** Once a day after the configured hour (default 8), write and announce the summary. */
-  const summarize = (now = Date.now()) => {
+  /**
+   * Once a day after the configured hour (default 8), write and announce the summary. Asked for
+   * ("Write it now" on Today), it is written at once, whatever the hour (0.32).
+   */
+  const summarize = (at = Date.now(), asked = false) => {
     const hour = (memory.settings() as { summaryHour?: number }).summaryHour ?? 8;
     const last = getMeta<{ at: number }>(memory.db, 'summary');
-    if (hour < 0 || new Date(now).getHours() < hour || (last && day(last.at) === day(now)))
+    if (
+      !asked &&
+      (hour < 0 || new Date(at).getHours() < hour || (last && day(last.at) === day(at)))
+    )
       return null;
-    const since = now - 86_400_000;
+    const since = at - 86_400_000;
     const view = homeView(d, since);
     const row = memory.db
       .prepare(
         `SELECT count(*) AS n, count(DISTINCT task) AS runs FROM experiments WHERE started > ?`,
       )
       .get(since) as Row;
-    const summary = { text: summaryText(view, Number(row.n), Number(row.runs)), at: now };
+    const summary = { text: summaryText(view, Number(row.n), Number(row.runs)), at };
     setMeta(memory.db, 'summary', summary);
     events.emit('mypi.summary', summary);
     return summary;
   };
-  routes.set('/home/summary', () => {
-    setMeta(memory.db, 'summary', null);
-    return summarize(Date.now() + 0) ?? getMeta(memory.db, 'summary');
-  });
+  // Before 0.32 it waited for the hour, after clearing the last one: Today then had none.
+  routes.set('/home/summary', () => summarize(Date.now(), true));
   const tick = () => {
     try {
       summarize();

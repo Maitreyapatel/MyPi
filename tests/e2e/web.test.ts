@@ -3,12 +3,22 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer, request } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
-import type { MemoryMap, NoteView } from '@mypi/shared';
+import {
+  contextDirs,
+  ipc,
+  mypiPaths,
+  pickContext,
+  type MemoryMap,
+  type NoteView,
+} from '@mypi/shared';
 import { todayAddress } from '../../apps/mypi/src/daemon/notify.js';
+import { Tickets } from '../../apps/mypi/src/daemon/http.js';
+import { splitTicket } from '../../apps/web/src/local-host.js';
 import { directions } from '../../apps/web/src/research/run.js';
 import { cloudFix, cloudLine, type CloudStatus } from '../../apps/web/src/sync.js';
+import { chromePath, openChrome } from '../helpers/chrome.js';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
-import { mypi, testEnv, type Env } from '../helpers/cli.js';
+import { mypi, ROOT, testEnv, type Env } from '../helpers/cli.js';
 import { http, login } from '../helpers/web.js';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
@@ -461,7 +471,8 @@ test('0.32: goals are found through the browser API, measured in a copy of the r
   expect(found.body).toMatchObject({
     repo,
     problems: [],
-    dropped: [],
+    // Measured, so listed with why (0.32).
+    dropped: [{ title: 'Make the tests pass', reason: 'Its tests already pass.' }],
     goals: [{ name: 'test-time', kind: 'optimize', unit: 's', direction: 'minimize' }],
   });
   const goal = (
@@ -475,3 +486,71 @@ test('0.32: goals are found through the browser API, measured in a copy of the r
   expect(existsSync(join(repo, '.mypi'))).toBe(false);
   expect((await post('research/goals', { repo: '/' })).status).toBe(400);
 }, 90_000);
+
+// 0.32: the run link `mypi try` printed said "expired" 51 s later. It had no ticket at all.
+test('a one-time link works once, for its minutes, and can open one page', () => {
+  let now = 0;
+  const tickets = new Tickets(() => now);
+  const quick = tickets.add();
+  const long = tickets.add(15);
+  const capped = tickets.add(60);
+  now = 6 * 60_000;
+  expect(tickets.take(quick)).toBe(false);
+  now = 14 * 60_000;
+  expect(tickets.take(long)).toBe(true);
+  expect(tickets.take(long)).toBe(false);
+  now = 16 * 60_000;
+  expect(tickets.take(capped)).toBe(false);
+  expect(tickets.take('made-up')).toBe(false);
+  // The page keeps the run it names; the ticket leaves the address.
+  expect(splitTicket('#ticket=abc')).toEqual({ ticket: 'abc', hash: '' });
+  expect(splitTicket('#/research/r-1?ticket=abc')).toEqual({
+    ticket: 'abc',
+    hash: '#/research/r-1',
+  });
+  expect(splitTicket('#/research/r-1?first=1&ticket=abc')).toEqual({
+    ticket: 'abc',
+    hash: '#/research/r-1?first=1',
+  });
+  expect(splitTicket('#/research/r-1')).toEqual({ ticket: null, hash: '#/research/r-1' });
+});
+
+test('ui/open: a link to one page, good for up to 15 minutes, and only to a page of MyPi', async () => {
+  const paths = mypiPaths(env);
+  const socket = contextDirs(paths, pickContext(paths)!.id, env).socket;
+  const open = (body: Record<string, unknown>) =>
+    ipc<{ url: string }>(socket, '/ui/open', body, { timeout: 5000 });
+  const { url } = await open({ page: '/research/r-1', minutes: 15 });
+  const link = /^(http:\/\/127\.0\.0\.1:\d+)\/#\/research\/r-1\?ticket=([\w-]+)$/.exec(url)!;
+  expect(link).toBeTruthy();
+  const session = await http(`${link[1]}/session`, { method: 'POST', body: { ticket: link[2] } });
+  expect(session.status).toBe(200);
+  await expect(open({ page: 'https://example.com/' })).rejects.toThrow('not a page of MyPi');
+  await expect(open({ page: '/x?ticket=mine' })).rejects.toThrow('not a page of MyPi');
+});
+
+// What the newcomer did with the run link `mypi try` printed: open it in a browser not signed in.
+const browser = !!chromePath() && existsSync(join(ROOT, 'apps', 'web', 'dist', 'index.html'));
+test.skipIf(!browser)(
+  'a link to one page opens that page in a browser, signed in',
+  async () => {
+    const paths = mypiPaths(env);
+    const socket = contextDirs(paths, pickContext(paths)!.id, env).socket;
+    const { url } = await ipc<{ url: string }>(
+      socket,
+      '/ui/open',
+      { page: '/research/r-1', minutes: 15 },
+      { timeout: 5000 },
+    );
+    const chrome = await openChrome();
+    try {
+      await chrome.goto(url);
+      await chrome.waitFor("!document.body.innerText.includes('Connecting')");
+      expect(await chrome.evaluate('location.hash')).toBe('#/research/r-1');
+      expect(await chrome.evaluate('document.body.innerText')).not.toContain('expired');
+    } finally {
+      await chrome.close();
+    }
+  },
+  60_000,
+);

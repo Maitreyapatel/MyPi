@@ -89,6 +89,10 @@ button[aria-pressed='true']:hover {
 .focus {
   border-left: 4px solid var(--good);
 }
+/* A run that failed (0.32): the failure colour, as its state says. */
+.focus.failed {
+  border-left-color: var(--bad);
+}
 .focus h2 {
   font-size: 1.1rem;
 }
@@ -218,9 +222,18 @@ button[aria-pressed='true']:hover {
 .attempts .filters {
   margin-bottom: 0;
 }
-/* A hypothesis keeps room to read in: with less, the table scrolls sideways. */
+/*
+ * A hypothesis keeps room to read in: with less, the table scrolls sideways. It wraps, a long path
+ * too, and so does its idea's badge (0.32): one long idea pushed the agents' reasons past the edge.
+ */
 :is(.attempts, .overview) td.hypothesis {
   min-width: 9rem;
+  overflow-wrap: anywhere;
+}
+:is(.attempts, .overview) td.hypothesis .badge {
+  white-space: normal;
+  /* A pill of several lines reads as an oval: wrapped, it is a box with soft corners. */
+  border-radius: var(--radius);
 }
 /* The attempt the address names. */
 .attempts tr.at td {
@@ -419,6 +432,27 @@ button.kind-card[aria-checked='true']:hover {
   margin: 0;
 }
 .what-next code {
+  overflow-wrap: anywhere;
+}
+/* Its actions: one row of equal buttons, Watch's line under it (0.32). */
+.what-next .next-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  width: min(100%, 24rem);
+}
+.what-next .next-pair .span-row {
+  grid-column: 1 / -1;
+}
+.what-next .watch-this {
+  display: grid;
+  gap: 0.4rem;
+}
+/* A run that failed (0.32): its error, and Run again. */
+.what-next.failed {
+  border-color: var(--bad-line);
+}
+.what-next .run-error {
   overflow-wrap: anywhere;
 }
 /* A first run's note on what happens now (0.32). */

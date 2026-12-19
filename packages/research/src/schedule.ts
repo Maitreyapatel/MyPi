@@ -1,4 +1,4 @@
-import { truncate, type ExperimentView, type Focus } from '@mypi/shared';
+import { startToBest, truncate, type ExperimentView, type Focus } from '@mypi/shared';
 import { fmt } from './lane.js';
 import { opinionStop } from './opinion.js';
 import { counted, type TaskRecord } from './store.js';
@@ -55,11 +55,12 @@ export function autoFocus(
       ? ` (${(((task.best - task.baseline) / Math.abs(task.baseline)) * 100).toFixed(1)}%)`
       : '';
   const working = busy ? `${busy} agent${busy === 1 ? '' : 's'} working` : 'Waiting';
+  // The headline is for people (0.32), as the Done one is: 14,215,300, not 14215300.
   const headline =
     note ??
     (task.kind === 'explore'
       ? `${working} · ${history.reduce((n, e) => n + (e.status === 'kept' ? (e.metric ?? 0) : 0), 0)} findings so far`
-      : `${working} · ${task.metricName ?? 'metric'} ${fmt(task.baseline)} → ${fmt(task.best)}${change}`);
+      : `${working} · ${task.metricName ?? 'metric'} ${startToBest(task.baseline, task.best)}${change}`);
   const narrative = [
     kept.length
       ? `Last improvement: #${kept.at(-1)!.n} “${truncate(kept.at(-1)!.hypothesis ?? '', 120)}” (${fmt(kept.at(-1)!.metric)}).`

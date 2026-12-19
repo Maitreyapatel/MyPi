@@ -11,15 +11,18 @@ import {
   type PlaybookSection,
   promptFile,
 } from '@mypi/shared';
-import type {
-  AgentHandle,
-  AgentOptions,
-  AgentResult,
-  ModelChoice,
-  ProviderLimit,
+import {
+  agentCannotRun,
+  type AgentHandle,
+  type AgentOptions,
+  type AgentResult,
+  type CannotRun,
+  type ModelChoice,
+  type ProviderLimit,
 } from './agent.js';
 import type { Board } from './board.js';
-import { changedFiles, checksums, diff, git, resetTo, sameChecksums } from './git.js';
+import { changedFiles, checksums, diff, runFiles, sameChecksums } from './git.js';
+import { resetLane } from './lanes.js';
 import { appendResult } from './journal.js';
 import { runExploration, type Findings } from './explore.js';
 import type { Measurement, MeasureOptions, MetricRun } from './metric.js';
@@ -159,6 +162,8 @@ export interface Outcome {
   softLimits: number;
   nextIdeas: string[];
   infraError: boolean;
+  /** The agent could not run at all (0.32): its sign-in or its model. The run ends at once. */
+  cannotRun?: CannotRun | null;
 }
 
 /** One experiment in one lane: agent → verify → measure → integrate onto the best branch. */
@@ -199,21 +204,24 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
   const result: Partial<ExperimentView> & { runs?: number[]; logPath?: string } = {};
   const sandbox = ctx.sandbox(lane.path);
   let usage = { input: 0, output: 0, cost: 0 };
+  /** The agent is being called: a throw now is the agent's, not MyPi's. */
+  let asking = false;
   const discard = async (status: ExperimentStatus, note: string | null) => {
     const patch = await diff(lane.path, base).catch(() => '');
     if (patch.trim()) {
       result.patchPath = join(ctx.dir, `exp-${n}.patch`);
       await writeFile(result.patchPath, patch, { mode: 0o600 });
     }
-    await resetTo(lane.path, base).catch(() => {});
+    await resetLane(lane.path, base, ctx.dir, spec.name).catch(() => {});
     Object.assign(result, { status, note });
   };
   try {
-    await resetTo(lane.path, base);
+    await resetLane(lane.path, base, ctx.dir, spec.name);
     const readOnly = globMatcher(spec.scope.readOnly);
     const editable = globMatcher(spec.scope.editable);
-    const tracked = (await git(lane.path, 'ls-files')).split('\n').filter(Boolean);
-    sandbox.readOnly = tracked.filter((f) => readOnly(f)).map((f) => join(lane.path, f));
+    // The spec's helper files too, though never committed (0.32).
+    const files = await runFiles(lane.path);
+    sandbox.readOnly = files.filter((f) => readOnly(f)).map((f) => join(lane.path, f));
     const sums = await checksums(lane.path, spec.scope.readOnly);
     const history = store.experiments(ctx.id).filter((e) => e.n !== n);
     const lessons = ctx.memorySearch
@@ -225,6 +233,7 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
     let withdrawal: string | null = null;
     let lastWrite = 0;
     const log: string[] = [];
+    asking = true;
     const agent = await ctx.agent({
       agentDir: ctx.agentDir,
       scratch: join(ctx.dir, 'agent', `l${lane.k}`),
@@ -274,6 +283,7 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
         board.activity(agentId, a.text, a.kind === 'tool' ? 'running' : 'thinking');
       },
     });
+    asking = false;
     ctx.live.delete(agentId);
     board.setSession(agentId, agent.sessionFile);
     usage = agent.usage;
@@ -308,7 +318,9 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
       const reason = truncate(withdrawal as string, 300);
       if (before < cap) await discard('withdrawn', `withdrawn: ${reason}`);
       else await discard('discarded', `withdrawn (counted: too many withdrawals): ${reason}`);
-    } else if (!sub)
+    } else if (!sub) {
+      // Its sign-in or its model failed (0.32): no other attempt would get further.
+      if (!agent.timedOut && agent.error) outcome.cannotRun = agentCannotRun(agent.error);
       await discard(
         agent.timedOut ? 'timeout' : 'crashed',
         agent.error ??
@@ -318,7 +330,7 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
               ? 'agent ran out of time'
               : 'agent did not submit'),
       );
-    else if (outside.length)
+    } else if (outside.length)
       await discard(
         'rejected',
         `changed files outside the editable scope: ${outside.slice(0, 5).join(', ')}`,
@@ -417,7 +429,9 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
       }
     }
   } catch (error) {
-    outcome.infraError = !ctx.signal.aborted;
+    // An agent that could not even start (0.32), as when Pi has no sign-in: not MyPi failing.
+    if (asking && !ctx.signal.aborted) outcome.cannotRun = agentCannotRun(errorMessage(error));
+    outcome.infraError = !ctx.signal.aborted && !outcome.cannotRun;
     await discard(ctx.signal.aborted ? 'cancelled' : 'crashed', errorMessage(error)).catch(
       () => {},
     );
@@ -440,6 +454,9 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
     agent: agentId,
     state: finished.status,
     metric: finished.metric,
+    // 0.32: so a line for people can say worse or no real gain, as the attempt's page does.
+    delta: finished.delta,
+    decision: finished.decision,
     hypothesis: finished.hypothesis,
     note: finished.note,
   });

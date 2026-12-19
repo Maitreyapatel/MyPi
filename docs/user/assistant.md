@@ -6,6 +6,9 @@ pages, notes and runs there. It uses what MyPi knows, your notes and your runs, 
 questions, summarize, draw charts and make changes you ask for. It uses your existing login;
 nothing leaves your machine except the model calls.
 
+It runs on Pi's model, unless the chat-model setting (or, when it is empty, the research-model
+one) names Claude Code or Codex. When Pi has no model, it says so: run `mypi` and type /login.
+
 The panel holds three kinds of chat; pick one from its list:
 
 | Chat                                       | What it is for                                                         |
@@ -38,7 +41,7 @@ Changes happen right away and show under the reply with an **Undo** button (or *
 reply with several changes):
 
 - save, correct, pin, forget, restore or move notes;
-- merge two projects or rename one (see [Memory](memory.md#projects-and-topics));
+- merge two projects or rename one (see [Knowledge](memory.md#projects-and-topics));
 - tell a run's team something, add or reprioritize ideas, change the mode or the number of agents,
   pause or resume a run.
 

@@ -20,6 +20,34 @@ export function preselect(agents: Agents, setting: string | null | undefined): A
   if (named && ready(named)) return named;
   return ORDER.find(ready) ?? null;
 }
+const readyHere = (agents: Agents, name: AgentName) =>
+  agents.some((a) => a.agent === name && a.ready);
+/**
+ * The New run form's agent when nobody chose one (0.32). '' is the research-model setting, Pi by
+ * default. When Pi has no model and the setting names no agent that can run, it is the first ready
+ * of Claude Code and Codex, as `mypi try` picks.
+ */
+export function formAgent(
+  agents: Agents,
+  setting: string | null | undefined,
+): '' | 'claude-code' | 'codex' {
+  if (readyHere(agents, 'pi')) return '';
+  const pick = preselect(agents, setting);
+  return pick && pick !== 'pi' && settingAgent(setting) !== pick ? pick : '';
+}
+/**
+ * Whether a spec can be drafted here (0.32). The setup chat runs on the chat-model setting's agent,
+ * else the research-model one's, else on Pi: false when that one cannot run.
+ */
+export function draftsHere(
+  agents: Agents,
+  settings: { chatModel?: string | null; researchModel?: string | null },
+): boolean {
+  return readyHere(agents, settingAgent(settings.chatModel || settings.researchModel) ?? 'pi');
+}
+/** What drafting says when Pi, which runs it, has no model here (0.32). */
+export const NO_PI_DRAFT =
+  'Drafting runs on Pi, which has no model here: run `mypi` and type /login.';
 /**
  * What the launch names as `agent`: nothing when the setting names this agent (its model decides),
  * Pi by a model it can use here (its default when it can), else the agent itself.

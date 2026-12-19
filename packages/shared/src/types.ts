@@ -282,9 +282,10 @@ export interface KnowledgeFilter {
  */
 export type PageTarget =
   | { page: 'home' | 'knowledge' | 'handbook' | 'team' | 'settings' | 'kit' }
-  // 0.28: only the notes flagged for a look; a new run of one kind (Today's start box).
+  // 0.28: only the notes flagged for a look; a new run of one kind (Today's start box), from 0.32
+  // in a repository already chosen (a finished run's "Write your own goal").
   | { page: 'all'; review?: boolean }
-  | { page: 'new'; kind?: ResearchKind }
+  | { page: 'new'; kind?: ResearchKind; repo?: string }
   // 0.29: every project in a list; one project's page (its Overview, or a tab; `topic` is one
   // topic of its Knowledge, and the filters are those of its Work, or from 0.30 its Knowledge);
   // one list of runs and sessions.
@@ -410,6 +411,8 @@ export interface HomeRun {
   focus: string | null;
   /** Best value after each experiment, for a sparkline. */
   spark: number[];
+  /** Paused by its provider's limit, it goes on by itself then (0.32). */
+  resumeAt?: number | null;
 }
 /** The Get started steps on Today (they tick off on their own). */
 export interface GetStarted {
@@ -424,6 +427,8 @@ export interface GetStarted {
     label: string;
     how: string;
     href?: string;
+    /** The words of the `href` link (0.32): "Find a goal". Older computers send none: "Open". */
+    hrefLabel?: string;
     commands?: { command: string; where?: string }[];
     doc?: string;
   }[];

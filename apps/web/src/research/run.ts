@@ -3,8 +3,13 @@
 // filters, and the ways to speak to the run. Pure, with no host and no store, so MyPi Cloud can
 // build the same page. Types only from @mypi/shared, and the words by relative path.
 import type { IdeaView, NoteView, ResearchSnapshot } from '@mypi/shared';
-import { RESULT_WORDS, STATE_WORDS, type Word } from '../../../../packages/shared/src/words.js';
-import { fmt } from '../util.js';
+import {
+  readableNumber,
+  readableNumbers,
+  RESULT_WORDS,
+  STATE_WORDS,
+  type Word,
+} from '../../../../packages/shared/src/words.js';
 
 /** The states of a run that is still at work. */
 const ACTIVE: readonly string[] = ['created', 'preparing', 'baseline', 'running', 'finishing'];
@@ -80,18 +85,23 @@ export function runTiles(
   // Each kept attempt was the best when it was kept: the last one is the best there is.
   const best = [...snap.experiments].reverse().find((e) => e.status === 'kept');
   const measured = best && (best.runs?.length ?? best.decision?.runs);
+  // Read side by side: a best close to the start never reads the same as it (0.32).
+  const [start, top] = readableNumbers([task.baseline, best ? task.best : null]);
   return [
     {
       label: 'Started at',
-      value: fmt(task.baseline),
+      value: start ?? '—',
       detail:
         task.baseline === null
           ? 'not measured yet'
-          : joined([task.metricName, cal && `noise ±${fmt(cal.sd)} over ${cal.runs.length} runs`]),
+          : joined([
+              task.metricName,
+              cal && `noise ±${readableNumber(cal.sd)} over ${cal.runs.length} runs`,
+            ]),
     },
     {
       label: 'Best kept',
-      value: best ? fmt(task.best) : '—',
+      value: top ?? '—',
       detail: best
         ? joined([change(task.baseline, task.best), measured && `measured ${times(measured)}`])
         : 'nothing kept yet',

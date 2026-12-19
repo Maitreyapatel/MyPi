@@ -1,21 +1,27 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { goalValue } from '@mypi/shared';
+import { promisify } from 'node:util';
+import { goalValue, type GoalProgressView } from '@mypi/shared';
 import { git, removeWorktree } from './git.js';
 import {
   CARGO_BENCH_SCRIPT,
   COUNT_SCRIPT,
   COVERAGE_SCRIPT,
+  NO_OPS,
+  OPS_SCRIPT,
   PYTEST_BENCH_SCRIPT,
   TIME_SCRIPT,
 } from './goal-scripts.js';
 import { copySupport, freshWorktree } from './lanes.js';
 import { measure } from './metric.js';
+import { nativeModule, skippedNative } from './native.js';
 import { classifyFailure, nodeRunner, runScript, type NodeRunner } from './preflight.js';
 import { calibrate, mean } from './rigor.js';
-import { runIsolated, withOwnNode, type SandboxConfig } from './sandbox.js';
+import { runIsolated, sandboxEnv, withOwnNode, type SandboxConfig } from './sandbox.js';
 import { globMatcher, parseSpec, type Spec } from './spec.js';
 
 /**
@@ -76,7 +82,14 @@ export interface GoalReport {
   /** One sentence: "Found 2 goals in 3 min 10 s." */
   line: string;
   ms: number;
+  /** Still measuring this goal (0.32): see `GoalFinder`. */
+  measuring?: GoalProgress;
+  job?: string;
+  measuredAt?: number;
+  reused?: boolean;
 }
+/** The goal measured now (0.32): its title, and its place among them. */
+export type GoalProgress = GoalProgressView;
 
 /** Files and folders that hold tests: read-only for every goal but coverage (STEP6). */
 export const TEST_GLOBS = [
@@ -145,6 +158,13 @@ interface Plan {
   path: string[];
   ideas: string[];
   files: GoalFile[];
+  /** Why it is left out when its helper script finds no number in what the command printed. */
+  unreadable?: string;
+  /**
+   * A lint goal's command that fails on any problem (0.32). When lint is already clean, every
+   * other goal's check runs it after the tests, so a kept change cannot add a lint problem.
+   */
+  gate?: string;
 }
 interface Found {
   tool: GoalTool;
@@ -195,6 +215,18 @@ function sourceGlobs(repo: string, tool: GoalTool): string[] {
 }
 const quoteWord = (word: string) =>
   /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
+/** A goal measured through one of MyPi's helper scripts, which `node` runs. */
+const helped = (plan: Plan) => plan.command.startsWith('node .mypi/research/');
+/**
+ * `node --version`'s answer when that Node is too old for the helper scripts (modules with
+ * top-level await: before 14.8), else null.
+ */
+export function tooOldForHelpers(version: string): string | null {
+  const said = /^v?(\d+)\.(\d+)\.\d+/.exec(version.trim());
+  if (!said) return null;
+  const [major, minor] = [Number(said[1]), Number(said[2])];
+  return major < 14 || (major === 14 && minor < 8) ? `v${said[0].replace(/^v/, '')}` : null;
+}
 /** `node .mypi/research/NAME/SCRIPT -- COMMAND`: one of the helper scripts around a command. */
 const wrap = (name: string, script: string, command: string) =>
   `node .mypi/research/${name}/${script} -- ${command}`;
@@ -285,6 +317,29 @@ function benchTimePlan(b: Base, bench: string): Plan {
     files: [file(name, 'time.mjs', TIME_SCRIPT)],
   };
 }
+/**
+ * Benchmark harnesses that run each case for a set time (0.32): the total time stays the same
+ * however fast the code is, so the throughput they print is the speed to raise.
+ */
+const FIXED_TIME = ['benchmark', 'tinybench', 'mitata'];
+/** The operations per second the repository's own benchmark prints, over its cases. */
+function benchOpsPlan(b: Base, bench: string): Plan {
+  const name = 'bench-ops';
+  return {
+    ...benchCommon(b, name, bench),
+    why: (v) =>
+      v
+        ? `\`${bench}\` measures about ${v}; it is the speed your repository already measures.`
+        : 'It is the speed your repository already measures.',
+    unit: 'ops/sec',
+    direction: 'maximize',
+    command: wrap(name, 'ops.mjs', bench),
+    parse: 'last-number',
+    metricName: 'bench ops/sec',
+    files: [file(name, 'ops.mjs', OPS_SCRIPT)],
+    unreadable: 'Its benchmark runs for a set time, so its total time cannot show a gain.',
+  };
+}
 function benchCommon(b: Base, name: string, bench: string) {
   return {
     name,
@@ -331,9 +386,10 @@ function coveragePlan(b: Base, command: string, parse: string, files: GoalFile[]
     files,
   };
 }
-function lintPlan(b: Base, linter: string, command: string): Plan {
+function lintPlan(b: Base, linter: string, command: string, gate: string): Plan {
   const name = 'lint';
   return {
+    gate,
     name,
     kind: 'optimize',
     title: 'Fix lint problems',
@@ -414,21 +470,44 @@ function node(repo: string): Found | null {
   const b: Base = { tool: 'node', test, source: sourceGlobs(repo, 'node'), path: [] };
   const plans = [buildPlan(b)];
   const bench = ['bench', 'benchmark'].find(real);
-  if (bench) plans.push(benchTimePlan(b, runScript(runner, bench)));
+  // A harness that runs for a set time: its throughput, not its time (0.32).
+  if (bench)
+    plans.push(
+      FIXED_TIME.some((name) => name in deps) ||
+        ('vitest' in deps && /\bvitest\s+bench\b/.test(scripts[bench] as string))
+        ? benchOpsPlan(b, runScript(runner, bench))
+        : benchTimePlan(b, runScript(runner, bench)),
+    );
   plans.push(testTimePlan(b));
   const coverage = ['coverage', 'test:coverage'].find(real);
-  if (coverage)
+  // No coverage script, but nyc or c8 installed (0.32): it runs the tests with a text table,
+  // which the coverage script reads as it reads a script's. Tests that already run it print one.
+  const istanbul = ['nyc', 'c8'].find((name) => name in deps);
+  const covered = /\b(?:nyc|c8)\b/.test(scripts.test as string);
+  const measured = coverage
+    ? runScript(runner, coverage)
+    : istanbul
+      ? covered
+        ? test
+        : `node_modules/.bin/${istanbul} --reporter=text ${test}`
+      : null;
+  if (measured)
     plans.push(
-      coveragePlan(
-        b,
-        wrap('coverage', 'coverage.mjs', runScript(runner, coverage)),
-        'last-number',
-        [file('coverage', 'coverage.mjs', COVERAGE_SCRIPT)],
-      ),
+      coveragePlan(b, wrap('coverage', 'coverage.mjs', measured), 'last-number', [
+        file('coverage', 'coverage.mjs', COVERAGE_SCRIPT),
+      ]),
     );
   if ('eslint' in deps && (ESLINT_CONFIGS.some((f) => has(repo, f)) || pkg.eslintConfig))
     plans.push(
-      lintPlan(b, 'ESLint', 'node_modules/.bin/eslint --no-inline-config --format json .'),
+      lintPlan(
+        b,
+        'ESLint',
+        // MyPi's own helper scripts under .mypi/ are not the repository's code (ESLint 9 lints
+        // dot folders), so neither the count nor the check sees them.
+        'node_modules/.bin/eslint --no-inline-config --ignore-pattern .mypi/ --format json .',
+        // A warning counts as a problem, as the count script counts it.
+        'node_modules/.bin/eslint --no-inline-config --ignore-pattern .mypi/ --max-warnings 0 .',
+      ),
     );
   return { tool: 'node', test, plans, problems };
 }
@@ -440,20 +519,38 @@ const GET_RUNNER: Record<Exclude<NodeRunner, 'npm'>, string> = {
   bun: 'Install bun (see bun.sh)',
 };
 const needs = (tool: string) => `The tests need \`${tool}\`, which MyPi could not find.`;
+/** A program file that can be started. */
+const runnable = (file: string) => {
+  try {
+    accessSync(file, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
 /** A program on the PATH a run gets. */
 const onPath = (name: string) =>
   withOwnNode(process.env.PATH)
     .split(':')
-    .some((dir) => {
-      try {
-        accessSync(join(dir || '.', name), constants.X_OK);
-        return true;
-      } catch {
-        return false;
-      }
-    });
+    .some((dir) => runnable(join(dir || '.', name)));
+/**
+ * Whether a module imports with the project's Python, as a run starts it: the `python3` of its
+ * .venv, else the one on the PATH a run gets (0.32).
+ */
+async function imports(repo: string, module: string, venv: boolean): Promise<boolean> {
+  const env = sandboxEnv(process.env.HOME ?? homedir());
+  if (venv) env.PATH = `${join(repo, '.venv', 'bin')}:${env.PATH}`;
+  return promisify(execFile)('python3', ['-c', `import ${module}`], {
+    cwd: repo,
+    env,
+    timeout: 20_000,
+  }).then(
+    () => true,
+    () => false,
+  );
+}
 
-function python(repo: string): Found | null {
+async function python(repo: string): Promise<Found | null> {
   const pyproject = read(repo, 'pyproject.toml');
   const text = [
     pyproject,
@@ -505,7 +602,8 @@ function python(repo: string): Found | null {
       files: [file('bench', 'bench.mjs', PYTEST_BENCH_SCRIPT)],
     });
   plans.push(testTimePlan(b));
-  if (/\bpytest-cov\b/.test(text))
+  // Coverage and Ruff only when installed: proposed without them, each would fail to measure.
+  if (/\bpytest-cov\b/.test(text) && (await imports(repo, 'pytest_cov', venv)))
     plans.push(
       coveragePlan(
         b,
@@ -514,8 +612,17 @@ function python(repo: string): Found | null {
         [],
       ),
     );
-  if (/^\[tool\.ruff/m.test(pyproject) || has(repo, 'ruff.toml') || has(repo, '.ruff.toml'))
-    plans.push(lintPlan(b, 'Ruff', 'ruff check --ignore-noqa --output-format json .'));
+  const ruff =
+    /^\[tool\.ruff/m.test(pyproject) || has(repo, 'ruff.toml') || has(repo, '.ruff.toml');
+  if (ruff && (onPath('ruff') || (venv && runnable(join(repo, '.venv', 'bin', 'ruff')))))
+    plans.push(
+      lintPlan(
+        b,
+        'Ruff',
+        'ruff check --ignore-noqa --extend-exclude .mypi --output-format json .',
+        'ruff check --ignore-noqa --extend-exclude .mypi .',
+      ),
+    );
   return { tool: 'python', test: run, plans, problems: [] };
 }
 
@@ -615,8 +722,10 @@ function make(repo: string): Found | null {
 }
 
 /** Read the repository's tooling: the first detector with a test command wins. */
-function detect(repo: string): Found | null {
-  const found = [node, python, rust, go].map((d) => d(repo)).filter((f): f is Found => f !== null);
+async function detect(repo: string): Promise<Found | null> {
+  const found = (await Promise.all([node, python, rust, go].map((d) => d(repo)))).filter(
+    (f): f is Found => f !== null,
+  );
   const tested = found.find((f) => f.test !== null);
   if (tested) return tested;
   // A Makefile counts when nothing above has tests.
@@ -657,6 +766,17 @@ function specText(p: Plan, timeouts = { metric: 5, experiment: 15 }): string {
   );
   return lines.join('\n');
 }
+/** What a goal's spec says when lint is already clean (0.32). */
+export const LINT_CLEAN = 'Lint must stay clean.';
+/**
+ * The plan with lint in its check, after the tests (0.32): a change that adds a lint problem is
+ * not kept. Its goal says so.
+ */
+const withLint = (p: Plan, gate: string): Plan => ({
+  ...p,
+  check: `${p.check} && ${gate}`,
+  goal: `${p.goal} ${LINT_CLEAN}`,
+});
 function candidate(p: Plan): GoalCandidate {
   return {
     name: p.name,
@@ -668,14 +788,17 @@ function candidate(p: Plan): GoalCandidate {
     files: p.files,
   };
 }
-function plansOf(repo: string): { found: Found | null; plans: Plan[] } {
-  const found = detect(repo);
+async function plansOf(repo: string): Promise<{ found: Found | null; plans: Plan[] }> {
+  const found = await detect(repo);
   return { found, plans: found?.plans ?? [] };
 }
 
-/** Goals this repository's own tooling can measure, read from its files: no command runs. */
+/**
+ * Goals this repository's own tooling can measure, read from its files. The one command it runs
+ * asks the project's Python whether pytest-cov is installed.
+ */
 export async function detectGoals(repo: string): Promise<Detected> {
-  const { found, plans } = plansOf(repo);
+  const { found, plans } = await plansOf(repo);
   return {
     tool: found?.tool ?? null,
     test: found?.test ?? null,
@@ -688,6 +811,14 @@ const took = (ms: number) => {
   const s = Math.round(ms / 1000);
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
 };
+/** The report's one sentence: "Found 2 goals in 3 min 10 s.", or what to do when none was found. */
+export function goalsLine(n: number, ms: number, problems: boolean): string {
+  // "in 0 s" read oddly (0.32).
+  if (n) return `Found ${n} goal${n > 1 ? 's' : ''} in ${ms < 1000 ? 'under a second' : took(ms)}.`;
+  return problems
+    ? 'Found no goal yet: fix the problem below, then try again.'
+    : 'Found no goal MyPi can measure here. Describe your goal, or try the sample.';
+}
 // A value with its unit ("12.3 s", "71%"): shared with the page and `mypi try` since 0.32.
 export { goalValue };
 /** Minutes a metric run may take: three times the slowest seen, at least two. */
@@ -724,25 +855,32 @@ export function testsFailed(output: string): boolean {
         !/^Test (?:Files|Suites)\b/.test(line) && FAILED_TESTS.some((re) => re.test(line)),
     );
 }
-/** Lines that are not the error itself: stack frames, npm's and Node's own lines. */
+/**
+ * Lines that are not the error itself: stack frames, npm's and Node's own lines, and a broken
+ * pipe, which only says that another process stopped first.
+ */
 const NOISE =
-  /^(?:at |❯ |npm (?:notice|error|ERR!|warn)|Node\.js v\d|ELIFECYCLE|Serialized Error:)/;
-/** The last line that names an error, else the last line that says something is missing. */
+  /^(?:at |❯ |npm (?:notice|error|ERR!|warn)|Node\.js v\d|Serialized Error:)|\bELIFECYCLE\b|\bEPIPE\b/;
+/** Lines that say why: an error by its class, a library too new for the system, something missing. */
+const CAUSES = [
+  /(?:^|\s)(?:[\w$]+\.)*(?:[A-Z]\w*)?(?:Error|Exception)(?: \[\w+\])?:\s*\S/,
+  /^(?:error|fatal)(?:\[\w+\])?:/i, // Rust, cargo, git
+  /GLIBC/,
+  /not found|Cannot find module|No such file/,
+];
+/**
+ * The last line of the last 40 that says why (0.32): it names an error or says something is
+ * missing. Else the last line that is not a stack frame or npm's own.
+ */
 export function lastError(output: string): string | null {
   const lines = plain(output)
     .split('\n')
     // pytest marks error lines with `E`.
-    .map((line) => line.trim().replace(/^E\s+/, ''))
-    .filter((line) => line && !NOISE.test(line))
-    .reverse();
+    .map((line) => line.trim().replace(/^E\s+/, ''));
+  const said = (from: string[]) => from.filter((line) => line && !NOISE.test(line)).reverse();
   return (
-    lines.find(
-      (line) =>
-        /(?:^|\s)(?:[\w$]+\.)*(?:[A-Z]\w*)?(?:Error|Exception)(?: \[\w+\])?:\s*\S/.test(line) ||
-        /^(?:error|fatal)(?:\[\w+\])?:/i.test(line),
-    ) ??
-    lines.find((line) => /not found|No such file|[Cc]annot /.test(line)) ??
-    lines[0] ??
+    said(lines.slice(-40)).find((line) => CAUSES.some((re) => re.test(line))) ??
+    said(lines)[0] ??
     null
   );
 }
@@ -762,13 +900,17 @@ export function notStarted(
   };
 }
 
-/** What a failed first test run means: something missing (a problem), or failing tests (null). */
+/**
+ * What a failed first test run means: something missing (a problem), or failing tests (null).
+ * `node` is the version of the `node` a run uses, asked when a native module would not load.
+ */
 function missing(
   result: { code: number | null; output: string; timedOut: boolean },
   spec: Spec,
   copy: string,
   found: Found,
   repo: string,
+  node: string | null = null,
 ): GoalProblem | null {
   const problem = classifyFailure(
     'metric',
@@ -825,6 +967,17 @@ function missing(
       message: `The repository needs a newer Rust than the one MyPi found (${cargo[1]}).`,
       fix: 'Update Rust with `rustup update`, or put a newer `cargo` first on your PATH, then try again.',
     };
+  // A native package npm skipped (0.32): installing again changes nothing, a newer Node does.
+  const native = found.tool === 'node' ? nativeModule(result.output) : null;
+  if (native)
+    return skippedNative({
+      binding: native,
+      output: result.output,
+      repo,
+      copy,
+      node,
+      runner: nodeRunner(repo),
+    });
   if (imported)
     return {
       message: `The tests could not load \`${imported}\`.`,
@@ -887,6 +1040,8 @@ export async function findGoals(options: {
   worktrees: string;
   signal?: AbortSignal;
   limitMs?: number;
+  /** Told as each goal starts to be measured (0.32): `mypi try` and the page show it. */
+  onProgress?: (progress: GoalProgress) => void;
 }): Promise<GoalReport> {
   const { repo } = options;
   const started = Date.now();
@@ -904,19 +1059,17 @@ export async function findGoals(options: {
       dropped,
       problems,
       ms,
-      line: n
-        ? `Found ${n} goal${n > 1 ? 's' : ''} in ${took(ms)}.`
-        : problems.length
-          ? 'Found no goal yet: fix the problem below, then try again.'
-          : 'Found no goal MyPi can measure here. Describe your goal, or try the sample.',
+      line: goalsLine(n, ms, problems.length > 0),
     };
   };
-  const { found, plans } = plansOf(repo);
+  const { found, plans } = await plansOf(repo);
   if (!found || !found.test || !plans.length) return done();
   if (found.problems.length) {
     problems.push(...found.problems);
     return done();
   }
+  const progress = (plan: Plan) =>
+    options.onProgress?.({ title: plan.title, n: plans.indexOf(plan) + 1, of: plans.length });
   const head = await git(repo, 'rev-parse', 'HEAD').catch(() => null);
   if (!head) {
     problems.push({
@@ -927,6 +1080,8 @@ export async function findGoals(options: {
   }
   const path = join(options.worktrees, `goals-${randomUUID().slice(0, 8)}`);
   await mkdir(options.worktrees, { recursive: true });
+  // The tests run first, once: they decide the Build.
+  progress(plans[0]!);
   try {
     await freshWorktree(repo, path, head);
     for (const plan of plans) {
@@ -953,6 +1108,13 @@ export async function findGoals(options: {
     const testMs = Date.now() - at;
     if (tested.code !== 0) {
       const output = `${tested.stdout}\n${tested.stderr}`;
+      // A native module that would not load: which Node the tests ran on decides what to say.
+      const node =
+        found.tool === 'node' && nativeModule(output)
+          ? await runIsolated(sandboxFor(buildSpec), 'node --version', { timeout: 15_000, signal })
+              .then((r) => /(\d+\.\d+\.\d+)/.exec(r.stdout)?.[1] ?? null)
+              .catch(() => null)
+          : null;
       // Something missing is a problem; so is a runner that crashed before any test ran.
       const problem =
         missing(
@@ -961,6 +1123,7 @@ export async function findGoals(options: {
           path,
           found,
           repo,
+          node,
         ) ?? (testsFailed(output) ? null : notStarted(output, found.test, tested.code, path));
       if (problem) problems.push(problem);
       else {
@@ -982,6 +1145,23 @@ export async function findGoals(options: {
       }
       return done();
     }
+    // Measured first, so listed first (0.32): a goal measured is offered or left out with why.
+    dropped.push({ title: build!.title, reason: 'Its tests already pass.' });
+    // The helper scripts need Node 14.8 or newer. An older `node` first on the PATH (Ubuntu
+    // 20.04's is 10.19) fails each with only its exit code, so it is named instead (0.32).
+    const oldNode = rest.some(helped)
+      ? await runIsolated(sandboxFor(buildSpec), 'node --version', { timeout: 15_000, signal })
+          .then((r) => tooOldForHelpers(r.stdout))
+          .catch(() => null)
+      : null;
+    /** A test-time goal under a second, shown only when it is the only one (0.32). */
+    let quick: FoundGoal | null = null;
+    /** Why that goal is too noisy to keep, even alone. */
+    let quickNoise: string | null = null;
+    /** Each goal's plan, and the slowest of its measures with the tests' run, by its name. */
+    const planned = new Map<string, { plan: Plan; slowest: number }>();
+    /** Lint measured with no problem (0.32): the command that fails on one, and how long it took. */
+    let clean: { gate: string; ms: number } | null = null;
     for (const plan of rest) {
       if (goals.length >= 3) break;
       const left = deadline - Date.now();
@@ -989,6 +1169,14 @@ export async function findGoals(options: {
         dropped.push({ title: plan.title, reason: 'There was no time left to measure it.' });
         continue;
       }
+      if (oldNode && helped(plan)) {
+        dropped.push({
+          title: plan.title,
+          reason: `It needs Node 14.8 or newer first on your PATH; \`node\` there is ${oldNode}.`,
+        });
+        continue;
+      }
+      progress(plan);
       const spec = parseSpec(specText(plan), join(repo, '.mypi', 'research', `${plan.name}.md`));
       const sandbox = sandboxFor(spec);
       const timed = TIME_UNITS.has(plan.unit);
@@ -1011,33 +1199,53 @@ export async function findGoals(options: {
       const m =
         warm && !warm.ok ? warm : await once(3, Math.min(RUN_CAP_MS, deadline - Date.now()));
       const reason = !m.ok
-        ? m.timedOut
-          ? deadline - Date.now() < 1000
-            ? 'There was no time left to measure it.'
-            : `It takes over ${took(RUN_CAP_MS)} per measure.`
-          : /could not find the metric/.test(m.error ?? '')
-            ? 'It printed no number.'
-            : `It failed: ${(m.error ?? 'it exited').replace(/^metric command /, '')}.`
+        ? plan.unreadable && m.output.includes(NO_OPS)
+          ? plan.unreadable
+          : m.timedOut
+            ? deadline - Date.now() < 1000
+              ? 'There was no time left to measure it.'
+              : `It takes over ${took(RUN_CAP_MS)} per measure.`
+            : /could not find the metric/.test(m.error ?? '')
+              ? 'It printed no number.'
+              : `It failed: ${(m.error ?? 'it exited').replace(/^metric command /, '')}.`
         : null;
       if (reason) {
         dropped.push({ title: plan.title, reason });
         continue;
       }
-      const runMs = mean(ms);
-      const noise = calibrate(m.runs, { value: 0, percent: false }, runMs, head);
-      if (timed && noise.mean > 0 && noise.sd > 0.1 * noise.mean) {
-        dropped.push({
-          title: plan.title,
-          reason: `It varies by ${Math.round((noise.sd / noise.mean) * 100)}% between identical runs, too much to see a gain.`,
-        });
+      // Nothing to fix: a run could not lower it (0.32).
+      if (plan.name === 'coverage' && m.runs.every((v) => v >= 100)) {
+        dropped.push({ title: plan.title, reason: 'Its tests already run every line.' });
         continue;
       }
-      goals.push({
+      if (plan.name === 'lint' && m.runs.every((v) => v === 0)) {
+        dropped.push({ title: plan.title, reason: 'It already has no lint problems.' });
+        if (plan.gate) clean = { gate: plan.gate, ms: Math.max(...ms) };
+        continue;
+      }
+      const runMs = mean(ms);
+      const noise = calibrate(m.runs, { value: 0, percent: false }, runMs, head);
+      // A speed, as a time or a throughput, too noisy to see a gain.
+      const speed = timed || plan.unit === 'ops/sec';
+      const noisy =
+        speed && noise.mean > 0 && noise.sd > 0.1 * noise.mean
+          ? `It varies by ${Math.round((noise.sd / noise.mean) * 100)}% between identical runs, too much to see a gain.`
+          : null;
+      // Tests under a second are mostly startup (0.32): set aside, for when nothing else is found.
+      // Beside another goal, being quick is the reason to leave them out, however much they vary.
+      const quickTests = plan.name === 'test-time' && noise.mean < 1;
+      if (noisy && !quickTests) {
+        dropped.push({ title: plan.title, reason: noisy });
+        continue;
+      }
+      const slowest = Math.max(testMs, warmMs, ...ms);
+      planned.set(plan.name, { plan, slowest });
+      const goal: FoundGoal = {
         name: plan.name,
         kind: plan.kind,
         title: plan.title,
         why: plan.why(goalValue(noise.mean, plan.unit)),
-        text: withTimeouts(plan, Math.max(testMs, warmMs, ...ms)),
+        text: withTimeouts(plan, slowest),
         files: plan.files,
         value: noise.mean,
         sd: noise.sd,
@@ -1045,8 +1253,30 @@ export async function findGoals(options: {
         runs: m.runs,
         unit: plan.unit,
         direction: plan.direction,
-      });
+      };
+      if (quickTests) {
+        quick = goal;
+        quickNoise = noisy;
+      } else goals.push(goal);
     }
+    if (quick && goals.length)
+      dropped.push({
+        title: quick.title,
+        reason: 'Its tests already take under a second: little time to win.',
+      });
+    else if (quick && quickNoise) dropped.push({ title: quick.title, reason: quickNoise });
+    else if (quick)
+      goals.push({
+        ...quick,
+        why: `Your tests already take under a second (about ${goalValue(quick.value, quick.unit)}): little time to win, but it is the only goal found.`,
+      });
+    // Lint is clean now (0.32): each goal's check keeps it so, after the tests, in the time both take.
+    if (clean)
+      for (const goal of goals) {
+        const { plan, slowest } = planned.get(goal.name)!;
+        goal.text = withTimeouts(withLint(plan, clean.gate), Math.max(slowest, testMs + clean.ms));
+        goal.why = `${goal.why} ${LINT_CLEAN}`;
+      }
     return done();
   } finally {
     await removeWorktree(repo, path);

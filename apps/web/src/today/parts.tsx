@@ -3,8 +3,15 @@
 // Cloud can draw them around its own merged list.
 import { useState, type ReactNode } from 'react';
 import type { HomeRun, TodayAction, TodayItem, TodayRunning, TodaySince } from '@mypi/shared';
-import { ago, fmt, pct } from '../util.js';
-import { runState, sessionState, WordBadge } from '../words.js';
+import { ago, pct } from '../util.js';
+import {
+  providerWaitLine,
+  readableNumbers,
+  runState,
+  sessionState,
+  waitsForProvider,
+  WordBadge,
+} from '../words.js';
 import {
   actionsFor,
   kindLabel,
@@ -145,6 +152,10 @@ export function RunningNow({
                   <span className="small muted">
                     {[!inProject && r.project?.name, progress(r)].filter(Boolean).join(' · ')}
                   </span>
+                  {/* Paused by its provider's limit (0.32): it reads running, and says until when. */}
+                  {r.run && waitsForProvider(r.run) && (
+                    <span className="small muted wait">{providerWaitLine(r.run.resumeAt!)}</span>
+                  )}
                 </span>
                 <WordBadge word={r.run ? runState(r.run) : sessionState(r)} />
                 {r.run?.maxExperiments ? (
@@ -181,6 +192,8 @@ function Spark({ values }: { values: number[] }) {
 }
 /** A run that ended: its state, its result and how it got there. */
 export function RunCard({ run }: { run: HomeRun }) {
+  // Its start and its best read side by side (0.32): a best never reads as a different start.
+  const [start, best] = readableNumbers([run.baseline, run.best]).map((text) => text ?? '—');
   return (
     <a className="card run-card" href={`#/research/${encodeURIComponent(run.id)}`}>
       <div className="row spread">
@@ -189,7 +202,7 @@ export function RunCard({ run }: { run: HomeRun }) {
       </div>
       {run.kind === 'optimize' ? (
         <p className="metric-line">
-          {run.metricName ?? 'metric'} {fmt(run.baseline)} → <strong>{fmt(run.best)}</strong>{' '}
+          {run.metricName ?? 'metric'} {start} → <strong>{best}</strong>{' '}
           <span className="muted">{pct(run.baseline, run.best)}</span>
           {run.verdict && (
             <span className={`badge verdict ${run.verdict.replace(' ', '-')}`}>{run.verdict}</span>

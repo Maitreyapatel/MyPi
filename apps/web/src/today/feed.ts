@@ -11,8 +11,8 @@ import type {
   TodayItem,
   TodayKind,
 } from '@mypi/shared';
-import { sessionState } from '../../../../packages/shared/src/words.js';
-import { ago, fmt, pct } from '../util.js';
+import { readableNumber, sessionState } from '../../../../packages/shared/src/words.js';
+import { ago, pct } from '../util.js';
 
 /** What the page calls each kind. */
 export const KIND_LABEL: Record<TodayKind, string> = {
@@ -35,7 +35,10 @@ export const RUN_KIND: Record<ResearchKind, string> = {
   build: 'Build',
   explore: 'Investigate',
 };
-/** How far a run got, in a few words: its tries, and its best value against where it started. */
+/**
+ * How far a run got, in a few words: its tries, and its best value against where it started. The
+ * best reads alone, as people read a number (0.32): "best 1.2", not "best 1.19682".
+ */
 export function runProgress(
   run: Pick<HomeRun, 'kind' | 'experiments' | 'maxExperiments' | 'kept' | 'baseline' | 'best'>,
 ): string {
@@ -43,7 +46,8 @@ export function runProgress(
   if (run.kind === 'explore') return `${done} rounds`;
   if (run.kind === 'build') return `${done} tries · ${run.kept} kept`;
   const gain = pct(run.baseline, run.best);
-  return `${done} tries · best ${fmt(run.best)}${gain ? ` (${gain})` : ''}`;
+  const best = run.best === null ? '—' : readableNumber(run.best);
+  return `${done} tries · best ${best}${gain ? ` (${gain})` : ''}`;
 }
 /** What a session does now: what it waits for, the tool it runs, or when it was last active. */
 export const sessionProgress = (s: { waiting?: { title: string }; tool?: string; at: number }) =>

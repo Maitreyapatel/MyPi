@@ -2,6 +2,8 @@
 import { agentRoutes } from './agents.js';
 import { chatPlugin } from './chat.js';
 import { homePlugin } from './home.js';
+import { UserError } from '@mypi/shared';
+import { int, optStr } from './body.js';
 import { forBrowser, webServer } from './http.js';
 import { registerDaemonPlugin } from './main.js';
 import { memoryMapPlugin } from './memory-map.js';
@@ -58,5 +60,13 @@ registerDaemonPlugin(async (d) => {
 });
 registerDaemonPlugin((d) => {
   const open = webServer(d);
-  d.routes.set('/ui/open', async () => ({ url: await open() }));
+  // 0.32: `page` (`/research/ID`) opens that page; `minutes` (at most 15) is how long it works.
+  d.routes.set('/ui/open', async (b) => {
+    const body = (b ?? {}) as Record<string, unknown>;
+    const page = optStr(body, 'page', 200);
+    if (page !== undefined && !/^\/[\w\-./%]*$/.test(page))
+      throw new UserError('That is not a page of MyPi.', undefined, 'BAD_REQUEST');
+    const minutes = body.minutes === undefined ? undefined : int(body, 'minutes');
+    return { url: await open({ ...(page ? { page } : {}), ...(minutes ? { minutes } : {}) }) };
+  });
 });

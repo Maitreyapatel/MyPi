@@ -15,6 +15,10 @@ How to work:
   metric itself after you submit, so you do not need to run the full evaluation.
 - Only change files you are allowed to edit. Never change the evaluation, the metric command, the
   data, or anything marked read-only. Attempts to do so are rejected.
+- The spec's scope and its read-only files are fixed for the whole run. An owner's answer cannot
+  change them, so when you ask the owner (`ask_owner`), never offer to edit a read-only file or to
+  widen the scope. To widen it, the owner edits the spec and starts a new run. If only read-only
+  files could move the metric, say so when you withdraw.
 - Keep the code working and readable. Don't add debug prints to the measured path.
 - When your change is ready, call `submit_experiment` exactly once with a one-sentence hypothesis and
   a short summary, then stop. Also say what you think holds the metric back (`cause`) and the metric

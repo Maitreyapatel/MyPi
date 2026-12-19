@@ -1,0 +1,41 @@
+> escape-html@1.0.3 bench
+> node benchmark/index.js
+
+
+  node@24.22.0
+  acorn@8.18.0
+  ada@4.0.0
+  amaro@1.1.11
+  ares@1.34.8
+  brotli@1.2.0
+  cldr@48.0
+  icu@78.3
+  llhttp@9.4.3
+  merve@1.2.2
+  modules@137
+  napi@10
+  nbytes@0.1.4
+  ncrypto@0.0.1
+  nghttp2@1.70.0
+  nghttp3@
+  ngtcp2@
+  openssl@3.5.8
+  simdjson@4.6.11
+  simdutf@6.4.0
+  sqlite@3.53.4
+  tz@2026c
+  undici@7.29.1
+  unicode@17.0
+  uv@1.52.1
+  uvwasi@0.0.23
+  v8@13.6.233.17-node.57
+  zlib@1.3.2.1-motley-285e94b
+  zstd@1.5.7
+
+  [36m1[0m test completed.
+  [36m2[0m tests completed.
+  [36m3[0m tests completed.
+
+  [32mno special characters[0m   [90m x [0m[32m39,391,887[0m ops/sec [90m±[0m[32m0.37[0m[36m% [0m[90m(194 runs sampled)[0m
+  single special character[90m x [0m[31m12,917,741[0m ops/sec [90m±[0m[32m1.01[0m[36m% [0m[90m(186 runs sampled)[0m
+  many special characters [90m x [0m [31m5,521,226[0m ops/sec [90m±[0m[32m1.18[0m[36m% [0m[90m(182 runs sampled)[0m

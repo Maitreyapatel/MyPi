@@ -4,21 +4,37 @@ import { api } from '../api.js';
 import { host } from '../host.js';
 import { href, replacePage } from '../routes.js';
 import { useStore } from '../store.js';
-import { ago, fmt } from '../util.js';
-import { attemptResult, WordBadge } from '../words.js';
+import { ago } from '../util.js';
+import { attemptResult, noteWords, readableNumber, readableNumbers, WordBadge } from '../words.js';
 import { AT_ITEMS, AT_NEXT, attemptFilters, ideaGroups, ideaLine, MOVES, UP_NEXT } from './run.js';
 import { act } from './Workspace.js';
 
-const signed = (value: number) => `${value > 0 ? '+' : ''}${fmt(value)}`;
+/** A number with its sign, as people read it: "+2", "-0.0114". */
+const signed = (value: number, text = readableNumber(value)) => `${value > 0 ? '+' : ''}${text}`;
 /**
  * "gain +2, needed +1.4" for an attempt the keep rule would keep, from its stored decision (0.27).
- * A dropped attempt's note already says so, and an attempt from before 0.27 has no decision.
+ * A dropped attempt's note already says so, and an attempt from before 0.27 has no decision. The
+ * two read side by side, so a gain never reads the same as a different bar (0.32).
  */
 function gained(e: ExperimentView): string | null {
   const decision = e.decision;
   if (decision?.step !== 'keep' || typeof decision.gain !== 'number') return null;
-  const needed = typeof decision.bar === 'number' ? `, needed ${signed(decision.bar)}` : '';
-  return `gain ${signed(decision.gain)}${needed}`;
+  const [gain, bar] = readableNumbers([decision.gain, decision.bar]);
+  const needed = typeof decision.bar === 'number' ? `, needed ${signed(decision.bar, bar!)}` : '';
+  return `gain ${signed(decision.gain, gain!)}${needed}`;
+}
+/**
+ * What MyPi measured for an attempt, and what its agent expected: two cells, read side by side
+ * (0.32), so an expectation never reads the same as a different measure.
+ */
+function Measures({ e }: { e: ExperimentView }) {
+  const [measured, expected] = readableNumbers([e.metric, e.expected]);
+  return (
+    <>
+      <td>{measured ?? '—'}</td>
+      <td className="muted">{expected ?? ''}</td>
+    </>
+  );
 }
 /** An idea that is not an attempt yet (or was one): what it is, and where to move it. */
 function IdeaRow({ idea, task, working }: { idea: IdeaView; task: string; working: number }) {
@@ -158,19 +174,28 @@ function PerItem({ snap }: { snap: ResearchSnapshot }) {
                 </tr>
               </thead>
               <tbody>
-                {shown.map((i) => (
-                  <tr key={i.name}>
-                    <td>
-                      <code>{i.name}</code>
-                    </td>
-                    <td>{fmt(i.baseline)}</td>
-                    <td>{fmt(i.best)}</td>
-                    <td>
-                      {fmt(i.min)}–{fmt(i.max)}
-                    </td>
-                    <td>{i.runs}</td>
-                  </tr>
-                ))}
+                {shown.map((i) => {
+                  // An item's numbers read side by side (0.32): none reads as another it is not.
+                  const [baseline, best, min, max] = readableNumbers([
+                    i.baseline,
+                    i.best,
+                    i.min,
+                    i.max,
+                  ]);
+                  return (
+                    <tr key={i.name}>
+                      <td>
+                        <code>{i.name}</code>
+                      </td>
+                      <td>{baseline ?? '—'}</td>
+                      <td>{best ?? '—'}</td>
+                      <td>
+                        {min}–{max}
+                      </td>
+                      <td>{i.runs}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -320,8 +345,7 @@ export function AttemptsTab({ snap, item }: { snap: ResearchSnapshot; item?: str
                 <td>
                   <WordBadge word={word} />
                 </td>
-                <td>{fmt(e.metric)}</td>
-                <td className="muted">{typeof e.expected === 'number' ? fmt(e.expected) : ''}</td>
+                <Measures e={e} />
                 <td>{e.delta === null ? '' : signed(e.delta)}</td>
                 <td className="hypothesis" title={e.summary ?? ''}>
                   {idea(e.idea) && <span className="badge">{idea(e.idea)}</span>}{' '}
@@ -329,7 +353,7 @@ export function AttemptsTab({ snap, item }: { snap: ResearchSnapshot; item?: str
                   {e.cause && <div className="muted small">Cause: {e.cause}</div>}
                   {(gained(e) || e.note) && (
                     <div className="muted small">
-                      {[gained(e), e.note].filter(Boolean).join(' · ')}
+                      {[gained(e), e.note && noteWords(e.note)].filter(Boolean).join(' · ')}
                     </div>
                   )}
                 </td>

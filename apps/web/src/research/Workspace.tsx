@@ -6,7 +6,7 @@ import { href } from '../routes.js';
 import { refreshSnapshot, setRail, useSnapshot, useStore } from '../store.js';
 import { RUN_KIND } from '../today/feed.js';
 import { ago } from '../util.js';
-import { runState, WordBadge } from '../words.js';
+import { agentCouldNotRun, runState, waitsForProvider, WordBadge } from '../words.js';
 import { AgentsTab } from './Agents.js';
 import { AttemptsTab } from './Attempts.js';
 import { QuestionCard } from './QuestionCard.js';
@@ -87,7 +87,12 @@ function Controls({ task, pace }: { task: TaskView; pace: ResearchSnapshot['pace
         Lead {task.lead ? 'on' : 'off'}
       </button>
       {running && <button onClick={() => void run('research/pause')}>Pause</button>}
-      {(task.state === 'paused' || task.state === 'stopped' || task.state === 'failed') && (
+      {/* A run whose agent could not run (0.32) has one way forward, Run again in What next:
+          resuming it would meet the same error. One that waits for its provider (0.32) goes on
+          by itself: resumed sooner, it would only wait again. */}
+      {((task.state === 'paused' && !waitsForProvider(task)) ||
+        task.state === 'stopped' ||
+        (task.state === 'failed' && !agentCouldNotRun(task))) && (
         <button className="primary" onClick={() => void run('research/resume')}>
           Resume
         </button>
@@ -187,6 +192,10 @@ export function Workspace(props: {
             {task.model ? `· agents: ${modelName(task.model)} ` : ''}· branch{' '}
             <code>{task.branch ?? '—'}</code> · started {ago(task.started ?? task.created)}
           </p>
+          {/* Paused by its provider's limit (0.32): it reads running, and says until when. */}
+          {waitsForProvider(task) && (
+            <p className="notice small waiting">{runState(task).reason}</p>
+          )}
         </div>
         <div className="row">
           {/* Ask MyPi beside the page is where a run is talked to; closed, this opens it. */}

@@ -2,16 +2,23 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { counted, type Lane, type TaskRecord } from './store.js';
 import type { CoordinatorDeps } from './coordinator.js';
-import { errorMessage, type ConfirmationView, type OpinionRound } from '@mypi/shared';
-import { git, removeWorktree, resetTo } from './git.js';
+import {
+  errorMessage,
+  readableNumbers,
+  type ConfirmationView,
+  type OpinionRound,
+} from '@mypi/shared';
+import { git, removeWorktree } from './git.js';
+import { resetLane } from './lanes.js';
 import { writeExploreReport, writeReport } from './journal.js';
-import { fmt, type RunContext } from './lane.js';
+import type { RunContext } from './lane.js';
 import { measure } from './metric.js';
 import { confirm, confirmationPairs, incomplete } from './rigor.js';
 import { Measurements } from './measurements.js';
 import { itemTable } from './per-item.js';
 import { runTried, triedLessons, unsavedLessons } from './tried.js';
 import { askOpinion, buildConfirmation } from './opinion.js';
+import { endReason, nothingMeasured, unmeasured } from './ending.js';
 
 /**
  * Before reporting, re-run the baseline and the best result alternately and test the difference,
@@ -39,7 +46,7 @@ async function confirmResult(id: string, deps: CoordinatorDeps, ctx: RunContext,
   const runMs = cal?.runMs ?? 60_000;
   const n = confirmationPairs(task.maxHours ?? spec.budget.hours, runMs);
   const run = async (commit: string) => {
-    await resetTo(lane.path, commit);
+    await resetLane(lane.path, commit, ctx.dir, spec.name);
     return measure(once, sandbox, ctx.signal, {
       ...ctx.retry,
       trusted: true,
@@ -79,7 +86,7 @@ async function confirmResult(id: string, deps: CoordinatorDeps, ctx: RunContext,
  * measurement (after one retry) stops early: the pairs so far are kept with the error.
  */
 export async function runPairs(
-  ctx: Pick<RunContext, 'sandbox' | 'record' | 'retry' | 'signal'>,
+  ctx: Pick<RunContext, 'sandbox' | 'record' | 'retry' | 'signal' | 'dir'>,
   lane: Lane,
   task: TaskRecord,
   n: number,
@@ -99,7 +106,7 @@ export async function runPairs(
     const order = (earlier.length + i) % 2 ? [best, cal.commit] : [cal.commit, best];
     const results: Record<string, number> = {};
     for (const commit of order) {
-      await resetTo(lane.path, commit);
+      await resetLane(lane.path, commit, ctx.dir, spec.name);
       const m = await measure(once, sandbox, ctx.signal, {
         ...ctx.retry,
         trusted: true,
@@ -210,10 +217,20 @@ export async function finish(
     final.baseline !== null && final.best !== null && final.baseline !== 0
       ? ` (${(((final.best - final.baseline) / Math.abs(final.baseline)) * 100).toFixed(1)}%)`
       : '';
+  // The headline is for people (0.32): "62,907 → 52,820", not "62906.6 → 52820.1", and a best
+  // never reads as a different start.
+  const [from, to] = readableNumbers([final.baseline, final.best]).map((text) => text ?? '—');
+  // No attempt measured (0.32): say why, not "X → X (0.0%)" after "no improvement".
+  const why = unmeasured(final, experiments);
+  const tried = experiments.filter(counted).length;
   store.update(id, {
     focus: {
-      headline: `${state === 'done' ? 'Done' : 'Stopped'}: ${final.metricName ?? 'metric'} ${fmt(final.baseline)} → ${fmt(final.best)}${change}`,
-      narrative: `${final.kept} of ${experiments.filter(counted).length} experiments kept (${final.stopReason ?? state}). The result is on branch ${final.branch}.`,
+      headline: why
+        ? nothingMeasured(why)
+        : `${state === 'done' ? 'Done' : 'Stopped'}: ${final.metricName ?? 'metric'} ${from} → ${to}${change}`,
+      narrative: why
+        ? `${tried === 1 ? 'The attempt' : `All ${tried} attempts`} ended before MyPi could measure a change (${endReason(final.stopReason ?? state, why)}).`
+        : `${final.kept} of ${tried} experiments kept (${final.stopReason ?? state}). The result is on branch ${final.branch}.`,
       next: summary.next.slice(0, 3),
       by: 'auto',
       at: Date.now(),

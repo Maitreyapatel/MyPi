@@ -5,7 +5,7 @@ import type { Board } from './board.js';
 import { git } from './git.js';
 import { experimentDetail } from './history.js';
 import type { Ideas } from './ideas.js';
-import { questionPolicy, type Inbox } from './inbox.js';
+import { questionPolicy, readOnlyOption, readOnlyRefusal, type Inbox } from './inbox.js';
 import { fmt } from './lane.js';
 import { Playbook } from './playbook.js';
 import type { TaskStore } from './store.js';
@@ -171,13 +171,20 @@ export function leadTools(env: LeadEnv, ended: { done: boolean }): ToolDefinitio
   const ask = defineTool({
     name: 'ask_owner',
     label: 'Ask the owner',
-    description: 'Ask the owner when their answer changes your next step. Always give a default.',
+    description:
+      "Ask the owner when their answer changes your next step. Always give a default. Every option must fit the spec: an answer cannot make a read-only file editable or widen the spec's scope.",
     parameters: Type.Object({
       question: Type.String(),
       options: Type.Optional(Type.Array(Type.String(), { maxItems: 5 })),
       default: Type.String(),
     }),
     async execute(_call, params) {
+      // An option the run cannot carry out is not offered to the owner (0.32).
+      const closed = readOnlyOption(
+        params.options ?? [],
+        store.get(id)?.spec?.scope.readOnly ?? [],
+      );
+      if (closed) return text(readOnlyRefusal(closed));
       const mode = store.get(id)!.autonomy;
       if (mode === 'full')
         return text(`Full auto: decide yourself (your default: ${params.default}).`);

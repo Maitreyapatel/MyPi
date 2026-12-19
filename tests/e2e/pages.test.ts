@@ -11,8 +11,19 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { flagMissingPaths, openDb } from '@mypi/memory';
-import { Inbox, TaskStore, WatchStore } from '@mypi/research';
-import type { GoalReportView, GoalView, ResearchSnapshot, WatchView } from '@mypi/shared';
+import { confirm, describeEvent, Inbox, TaskStore, WatchStore } from '@mypi/research';
+import type {
+  GoalReportView,
+  GoalView,
+  HomeRun,
+  ProjectHub,
+  ResearchSnapshot,
+  ReviewItem,
+  TaskView,
+  TodayFeed,
+  TriedFinding,
+  WatchView,
+} from '@mypi/shared';
 import { href, PAGES, pageHash, type PageEntry, type PageIds } from '../../apps/web/src/routes.js';
 import { chromePath, HOLD, openChrome, type Chrome, type Scheme } from '../helpers/chrome.js';
 import { mypi, piDir, PiRpc, ROOT, testEnv, type Env } from '../helpers/cli.js';
@@ -185,6 +196,21 @@ const AGENTS_NONE = {
     CODEX_MISSING,
   ],
 };
+/** Pi has no model here, and Claude Code is ready (0.32): as the newcomer's computer had it. */
+const AGENTS_CLAUDE_ONLY = {
+  ...AGENTS_NONE,
+  models: [CLAUDE_DEFAULT],
+  agents: AGENTS_NONE.agents.map((a) =>
+    a.agent === 'claude-code' ? { ...AGENTS_READY.agents[1]! } : a,
+  ),
+};
+/** What `agents/status` says on such a computer: Claude Code can run, Codex is not installed. */
+const STATUS_CLAUDE_ONLY = {
+  agents: [
+    { agent: 'claude-code', label: 'Claude Code', canRun: true, signedIn: true },
+    { agent: 'codex', label: 'Codex', canRun: false, signedIn: null },
+  ],
+};
 /** A goal as the finder writes it: its spec, its helper script, and what it measured. */
 function found(
   name: string,
@@ -273,6 +299,29 @@ const PROBLEM = (at: string): GoalReportView => ({
   ],
   line: 'Found no goal yet: fix the problem below, then try again.',
 });
+/**
+ * What a reviewer said of the measure before a run (0.32), as escape-html's run had it: notes that
+ * stopped nothing, and one that a failed run's error repeats.
+ */
+const REVIEW: ReviewItem[] = [
+  {
+    severity: 'high',
+    source: 'critic',
+    text: 'The benchmark likely runs fixed inputs, so an agent could memoize results for them; fix by having the benchmark use randomized inputs.',
+  },
+  {
+    severity: 'medium',
+    source: 'critic',
+    text: '`npm test` is the only correctness gate; fix by adding output checks to the benchmark.',
+  },
+  {
+    severity: 'medium',
+    source: 'lint',
+    text: 'Nothing is read-only. List the evaluation code and data under read-only so agents cannot change them.',
+  },
+];
+const STOPPING_NOTE =
+  'Agents may edit metric.js, which the metric command runs. Mark it read-only so the measurement cannot be changed.';
 const NOTHING_KEPT = `# speed
 
 **Result:** no change beat the starting point.
@@ -285,6 +334,18 @@ const NOTHING_KEPT = `# speed
 
 - #1 discarded: Set iterations to 900 (900)
 `;
+/** An idea and a reason as long as cookie's second run had (0.32), the reason with a long path. */
+const LONG_IDEA =
+  'Look for needless waits, sleeps, retries and timers in src/** that the slowest tests sit through';
+const LONG_REASON =
+  'withdrawn: Nothing in the editable scope can move the metric: src/index.ts has no setTimeout, sleep or retry, and the slowest file, src/stringify-cookie-bmp-encoding-cases.spec.ts, registers 63,488 cases through it.each(bmpEncodingCases), which is read-only.';
+/** What the agents said when they withdrew their attempts in escape-html's first run (0.32). */
+const WITHDRAWN_REASON = 'The metric cannot respond to faster code';
+/** Codex's own error when its config names a model the account cannot use (0.32). */
+const CODEX_MODEL_ERROR =
+  '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The \'gpt-6.1-sol\' model is not supported when using Codex with a ChatGPT account.","code":"model_not_found"}}';
+const CODEX_FAILED =
+  "Codex could not run: The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account. Codex's model is not available to your account: change `model` in ~/.codex/config.toml, or pick another model when you start, then run it again.";
 let dir: Awaited<ReturnType<typeof tempDir>>;
 let env: Env;
 let repo: string;
@@ -602,6 +663,45 @@ const h1 = (text: string) =>
 const says = (text: string) =>
   `!!document.querySelector('main')?.innerText.includes(${JSON.stringify(text)})`;
 const both = (...all: string[]) => all.map((one) => `(${one})`).join(' && ');
+/**
+ * The numbers in the page's text with more than 4 significant digits (0.32): "1.1968" or
+ * "±0.00526308", the newcomer's. Code, branch names and the toy repository's commits are names,
+ * not numbers: a commit's short name can be all digits. From 1,000 up a whole number keeps its
+ * digits, its thousands marked, as readableNumber says it: "62,907".
+ */
+const longNumbers = () => `(() => {
+  const commits = new Set(${JSON.stringify(
+    git(repo, 'rev-list', '--all')
+      .split('\n')
+      .filter(Boolean)
+      .map((sha) => sha.slice(0, 7)),
+  )});
+  const long = [];
+  const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement?.closest('code, pre')) continue;
+    const words = node.data
+      .split(/\\s+/)
+      .filter((word) => !word.includes('/') && !commits.has(word.replace(/^\\W+|\\W+$/g, '')))
+      .join(' ');
+    for (const number of words.match(/(?<![\\w.,])\\d[\\d,]*(?:\\.\\d+)?(?!\\w)/g) ?? []) {
+      const [whole, part] = number.replace(/,$/, '').split('.');
+      const digits = (whole.replace(/,/g, '') + (part ?? '')).replace(/^0+/, '');
+      const marked = part === undefined && whole.includes(',');
+      if (!marked && (part === undefined ? digits.replace(/0+$/, '') : digits).length > 4)
+        long.push(number);
+    }
+  }
+  return long;
+})()`;
+/**
+ * The pages that read runs' numbers (0.32): a run's page, Today, Work, a project's Overview and
+ * Work, What was tried, and a run the team shared.
+ */
+const readsRuns = (entry: PageEntry) =>
+  ['run', 'home', 'work', 'team-run'].includes(entry.page) ||
+  (entry.page === 'project-page' &&
+    /^#\/p\/[^/?]+(?:\/work)?(?:$|\/knowledge\?show=tried)/.test(entry.hash));
 /** The Work list has this many rows, and the kind filter is set to this. */
 const workRows = (n: number) =>
   `document.querySelectorAll('main ul.work-rows a.work-row').length === ${n}`;
@@ -636,6 +736,9 @@ function shows(name: string): string | undefined {
       `[...document.querySelectorAll('main .tried-list .finding-cause strong')].map((s) => s.innerText).join('|') === ${JSON.stringify(causes.join('|'))}`,
     );
   const run = (part: string) => both(h1('speed'), part);
+  /** What next's actions (0.32): one row of two buttons as wide as each other, these labels. */
+  const pair = (labels: string[]) =>
+    `(() => { const b = [...document.querySelectorAll('main .what-next .next-pair > :is(a, button)')]; const r = b.map((e) => e.getBoundingClientRect()); return b.map((e) => e.innerText).join('|') === ${JSON.stringify(labels.join('|'))} && Math.abs(r[0].width - r[1].width) < 1 && Math.abs(r[0].top - r[1].top) < 1; })()`;
   const guide = (doc: string) => has(`.help-nav a[aria-current='page'][href='#/help/${doc}']`);
   const all: Record<string, string> = {
     // Today: its start box, and under Needs you the notes to review and (until it is answered
@@ -695,7 +798,7 @@ function shows(name: string): string | undefined {
       tried('', ['Set iterations to 900', ANN_TRIED, 'Too many iterations']),
       `document.querySelectorAll('main .tried-list .finding.dead-end').length === 2`,
       has('main .tried-list .finding.kept'),
-      says('score: expected 480, measured 500, against 1000'),
+      says('score: expected 480, measured 500, against 1,000'),
       // A dead end reads against the version it was built on, as its result word does.
       says('score: measured 900, against 500'),
       says('by Ann'),
@@ -747,6 +850,18 @@ function shows(name: string): string | undefined {
       h1('New run'),
       `document.querySelectorAll("main [role='radiogroup'][aria-label='Kind of run'] [role='radio']").length === 3`,
       has('main ol.steps'),
+    ),
+    // Pi has no model and Claude Code is ready (0.32): Claude Code does the experiments, and
+    // drafting says plainly why it cannot run, with the spec to write below.
+    'research-new-no-pi': both(
+      h1('New run'),
+      says(
+        'Drafting runs on Pi, which has no model here: run mypi and type /login. Or write the spec below yourself.',
+      ),
+      `[...document.querySelectorAll("main [aria-label='How to write the spec'] button")].find((b) => b.innerText === 'Talk it through')?.disabled === true`,
+      `document.querySelector("main [aria-label='How to write the spec'] button[aria-pressed='true']")?.innerText === 'Write a spec'`,
+      has('main textarea.spec-editor'),
+      `document.querySelector("main select[aria-label='Agents are']")?.value === 'claude-code'`,
     ),
     // A setup chat's page continues that chat in the Ask panel, at any width.
     'research-setup': both(h1('New run'), has('aside.rail')),
@@ -810,6 +925,29 @@ function shows(name: string): string | undefined {
         has('main .what-next .watch-this'),
         `document.querySelectorAll('main .watch-this').length === 1`,
         `document.querySelector("main .what-next a[href^='#/start?repo=']")?.innerText === 'Find another goal'`,
+        // Watch this and another goal share a row; Watch's line is under it.
+        pair(['Watch this', 'Find another goal']),
+        // What to do with the spec MyPi leaves in the repository (0.32).
+        `document.querySelector('main .what-next .spec-kept')?.innerText === ${JSON.stringify("MyPi keeps this run's spec in .mypi/research/speed.md. Commit .mypi/ to run it again later, or add .mypi/ to .gitignore.")}`,
+        `document.querySelectorAll('main .what-next .spec-kept code').length === 3`,
+        `document.querySelector('main .what-next .watch-this > p')?.innerText === 'Measure it again on a schedule, and hear when it slips.'`,
+      ),
+    ),
+    // A run whose agent could not run (0.32): What next has the error and its fix, and Run
+    // again; the error is not said twice.
+    'run-agent-failed': run(
+      both(
+        has('main .what-next.failed'),
+        // Its commands in code, without their backticks.
+        `document.querySelector('main .what-next .run-error')?.innerText === ${JSON.stringify(CODEX_FAILED.replace(/`/g, ''))}`,
+        `document.querySelectorAll('main .what-next .run-error code').length === 1`,
+        `[...document.querySelectorAll('main .what-next button')].map((b) => b.innerText).join('|') === 'Run again'`,
+        `!${has('main .what-next .copy-line')}`,
+        `!${has('main .focus .notice.error')}`,
+        // One way forward (0.32): no Resume in the header, which would meet the same error.
+        `![...document.querySelectorAll('main .ws-head button')].some((b) => b.innerText === 'Resume')`,
+        // Where it is: its edge in the failure colour, as its state's.
+        `getComputedStyle(document.querySelector('main .focus.failed')).borderLeftColor === getComputedStyle(document.querySelector('main .ws-head h1 .badge.bad')).color`,
       ),
     ),
     'run-nothing-kept': run(
@@ -820,11 +958,85 @@ function shows(name: string): string | undefined {
         `!${has('main .what-next .watch-this')}`,
         `document.querySelector("main .what-next a[href^='#/start?repo=']")?.innerText === 'Try another goal'`,
         `[...document.querySelectorAll('main .what-next button')].some((b) => b.innerText === 'Run longer')`,
+        pair(['Try another goal', 'Run longer']),
+        has('main .what-next .spec-kept'),
       ),
     ),
+    // Nothing kept, and the agents withdrew attempts (0.32): the report's line, then what they
+    // said; another goal still first.
+    'run-nothing-kept-withdrawn': run(
+      both(
+        `document.querySelector('main .what-next p')?.innerText === ${JSON.stringify(`Nothing beat the baseline. Agents said: ${WITHDRAWN_REASON}.`)}`,
+        `document.querySelector("main .what-next a[href^='#/start?repo=']")?.innerText === 'Try another goal'`,
+        pair(['Try another goal', 'Run longer']),
+      ),
+    ),
+    // Most attempts withdrawn (0.32): the agents said the number cannot move within the spec, so
+    // Run longer gives way to writing your own goal, which opens the New run form.
+    'run-cannot-move': run(
+      both(
+        `document.querySelector('main .what-next p')?.innerText === ${JSON.stringify(`Nothing beat the baseline. Agents said: ${WITHDRAWN_REASON}.`)}`,
+        `![...document.querySelectorAll('main .what-next button')].some((b) => b.innerText === 'Run longer')`,
+        `document.querySelector("main .what-next a[href^='#/research/new?kind=optimize&repo=']")?.innerText === 'Write your own goal'`,
+        pair(['Try another goal', 'Write your own goal']),
+      ),
+    ),
+    // Paused for its provider's limit (0.32): running, until when, and no Resume, which would only
+    // wait again. The reviewer's notes stopped nothing: plain notes, under a line that says so.
+    'run-waiting': run(
+      both(
+        `document.querySelector('main .ws-head h1 .badge')?.innerText === 'running'`,
+        `/^Waiting for the provider until .+; it goes on by itself\\.$/.test(document.querySelector('main .ws-head .notice.waiting')?.innerText ?? '')`,
+        `![...document.querySelectorAll('main .ws-head button')].some((b) => b.innerText === 'Resume')`,
+        `[...document.querySelectorAll('main .ws-head button')].some((b) => b.innerText === 'Stop')`,
+        `document.querySelector('main .focus h2')?.innerText === document.querySelector('main .ws-head .notice.waiting')?.innerText`,
+        `document.querySelector('main .rigor .review-notes > p')?.innerText === 'A reviewer checked the measure before the run. These notes did not stop it.'`,
+        `document.querySelectorAll('main .rigor .review-notes .notice').length === 3`,
+        `!${has('main .rigor .notice.error')}`,
+        `!${has('main .rigor .notice.warn')}`,
+      ),
+    ),
+    // A note the failed run's error repeats stopped it: the warning colour, apart from the rest.
+    'run-review-stopped': run(
+      both(
+        `document.querySelector('main .rigor .notice.error')?.innerText === ${JSON.stringify(STOPPING_NOTE)}`,
+        `document.querySelectorAll('main .rigor .notice.error').length === 1`,
+        `document.querySelectorAll('main .rigor .review-notes .notice').length === 1`,
+      ),
+    ),
+    // Today (0.32): the waiting run is running now, and says until when.
+    'home-waiting': both(
+      h1('Today'),
+      `[...document.querySelectorAll('main ul.running a.running-row')].some((a) => a.querySelector('.badge')?.innerText === 'running' && /^Waiting for the provider until .+; it goes on by itself\\.$/.test(a.querySelector('.running-main .wait')?.innerText ?? ''))`,
+    ),
+    // A run measured in seconds, every digit its metric gave (0.32): on Today, in Work, on its
+    // project's Overview, in What was tried and as the team shared it.
+    'home-numbers': both(h1('Today'), has('main a.run-card'), says('bench seconds')),
+    'work-numbers': both(h1('Work'), workRows(7), says(' s · last ')),
+    'project-numbers': both(h1('toy'), tab('Overview'), says('bench seconds')),
+    'project-tried-numbers': both(h1('toy'), tab('Knowledge'), says('bench seconds: ')),
+    'team-run-numbers': both(h1('faster start'), says('bench seconds: ')),
     // Attempts: what was measured, then what is still to try, then the results item by item.
     'run-attempts': run(both(tab('Attempts'), has("main .attempts tr[id^='attempt-']"))),
+    // A long idea and a long reason with a path wrap in their cell (0.32): nothing runs past the
+    // cell, and on a wide window the table does not scroll sideways. On a phone it may. The reason
+    // reads "The agent gave up: …", not the stored "withdrawn: …".
+    'run-attempts-long': run(
+      both(
+        tab('Attempts'),
+        says(LONG_REASON.slice(-40)),
+        says('The agent gave up: Nothing in the editable scope'),
+        `![...document.querySelectorAll('main .attempts td.hypothesis')].some((td) => td.innerText.includes('withdrawn:'))`,
+        `[...document.querySelectorAll('main .attempts td.hypothesis')].every((td) => td.scrollWidth <= td.clientWidth + 1 && [...td.querySelectorAll('.badge')].every((b) => b.getBoundingClientRect().right <= td.getBoundingClientRect().right + 0.5))`,
+        `innerWidth < 1000 || ((w) => w.scrollWidth <= w.clientWidth)(document.querySelector('main .attempts .table-wrap'))`,
+      ),
+    ),
     'run-attempt': run(has(`main .attempts tr#attempt-${ids.experiment}.discarded.at`)),
+    // The newcomer's numbers (0.32): a run measured in seconds, with every digit its metric gave.
+    'run-numbers': run(both(tab('Overview'), says('bench seconds'), has('main .overview .rigor'))),
+    'run-numbers-attempts': run(
+      both(tab('Attempts'), says('bench seconds'), has('main .attempts #run-items table')),
+    ),
     'run-next': run(
       both(
         tab('Attempts'),
@@ -979,6 +1191,11 @@ async function visit(entry: PageEntry, size: (typeof SIZES)[number]) {
         await chrome.screenshot(true),
       );
     }
+  }
+  // A page that reads runs says no number with more than 4 significant digits (0.32).
+  if (readsRuns(entry)) {
+    const long = await chrome.evaluate<string[]>(longNumbers());
+    if (long.length) problems.push(`${where}: more than 4 significant digits: ${long.join(', ')}`);
   }
   // Uncaught errors and failed requests, and what the page itself logged as an error.
   const errors = [
@@ -1204,7 +1421,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       'Budget',
     ]);
     expect((await texts('main dl.stat-tiles dd:not(.detail)')).slice(0, 3)).toEqual([
-      '1000',
+      '1,000',
       '500',
       '2',
     ]);
@@ -1744,7 +1961,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       'Range',
       'Runs',
     ]);
-    expect(await items()).toEqual([['loop', '1000', '500', '500–1000']]);
+    expect(await items()).toEqual([['loop', '1,000', '500', '500–1,000']]);
     expect(
       await chrome.evaluate<boolean>(says('1 of 2 items gave the same result in every run')),
     ).toBe(true);
@@ -1753,7 +1970,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       `document.querySelectorAll(${JSON.stringify(`${section} tbody tr`)}).length === 2`,
     );
     expect(await items()).toEqual([
-      ['loop', '1000', '500', '500–1000'],
+      ['loop', '1,000', '500', '500–1,000'],
       ['startup', '12', '12', '12–12'],
     ]);
     await press('Hide them', section);
@@ -2344,7 +2561,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(chrome.errors.slice(errors)).toEqual([]);
   }, 90_000);
 
-  it('the first-run page in each of its states, and What next on a finished run, kept and nothing kept (0.32)', async () => {
+  it('the first-run page in each of its states, and What next on a finished run, kept, nothing kept and failed (0.32)', async () => {
     const real = await runNow();
     // The run that kept nothing: the same run, as if its one kept attempt had not beaten the noise.
     const none: ResearchSnapshot = {
@@ -2354,9 +2571,86 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
         e.status === 'kept' ? { ...e, status: 'discarded' } : e,
       ),
     };
+    // The same, with two attempts its agents withdrew, saying why (0.32).
+    const withdrawn: ResearchSnapshot = {
+      ...none,
+      experiments: [
+        ...none.experiments,
+        ...[3, 4].map((n) => ({
+          ...none.experiments[0]!,
+          n,
+          status: 'withdrawn' as const,
+          metric: null,
+          delta: null,
+          decision: null,
+          note: `withdrawn: ${WITHDRAWN_REASON}. I replaced the code with a no-op and the time stayed the same.`,
+        })),
+      ],
+    };
+    // Most of its attempts withdrawn, two of them past the cap (0.32): the number cannot move.
+    const stuck: ResearchSnapshot = {
+      ...withdrawn,
+      experiments: [
+        ...withdrawn.experiments,
+        ...[5, 6].map((n) => ({
+          ...withdrawn.experiments.at(-1)!,
+          n,
+          status: 'discarded' as const,
+          note: `withdrawn (counted: too many withdrawals): ${WITHDRAWN_REASON}.`,
+        })),
+      ],
+    };
+    // A long idea and a long withdrawn reason in the Attempts table (0.32).
+    const long: ResearchSnapshot = {
+      ...withdrawn,
+      ideas: [
+        {
+          id: 99,
+          task: real.task.id,
+          parent: null,
+          kind: 'optimize',
+          title: LONG_IDEA,
+          brief: '',
+          status: 'abandoned',
+          priority: 2,
+          maxAgents: 1,
+          createdBy: 'lead',
+          experiments: 1,
+          kept: 0,
+          bestDelta: null,
+          failures: 1,
+          summary: null,
+          created: 0,
+          updated: 0,
+        },
+      ],
+      experiments: withdrawn.experiments.map((e) =>
+        e.n === 4 ? { ...e, idea: 99, hypothesis: null, note: LONG_REASON } : e,
+      ),
+    };
+    // A run that failed at once: Codex could not run, and both attempts broke (0.32).
+    const failed: ResearchSnapshot = {
+      ...none,
+      task: {
+        ...none.task,
+        state: 'failed',
+        error: CODEX_FAILED,
+        model: 'codex/default',
+        focus: { headline: 'Codex could not run', narrative: '', next: [], by: 'auto', at: 0 },
+      },
+      experiments: real.experiments.slice(0, 2).map((e) => ({
+        ...e,
+        status: 'crashed',
+        metric: null,
+        delta: null,
+        decision: null,
+        hypothesis: null,
+        note: CODEX_MODEL_ERROR,
+      })),
+    };
     const at = (name: string, hash: string): PageEntry => ({
       name,
-      page: name.startsWith('run') ? 'run' : 'start',
+      page: name.startsWith('run') ? 'run' : name.startsWith('research-new') ? 'new' : 'start',
       hash,
     });
     const states: { entry: PageEntry; answers: Record<string, unknown> }[] = [
@@ -2387,6 +2681,29 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
           'research/snapshot': none,
           'research/report': { text: NOTHING_KEPT, path: null, dir: null },
         },
+      },
+      {
+        entry: at('run-nothing-kept-withdrawn', runAt()),
+        answers: {
+          'research/snapshot': withdrawn,
+          'research/report': { text: NOTHING_KEPT, path: null, dir: null },
+        },
+      },
+      {
+        entry: at('run-cannot-move', runAt()),
+        answers: {
+          'research/snapshot': stuck,
+          'research/report': { text: NOTHING_KEPT, path: null, dir: null },
+        },
+      },
+      { entry: at('run-agent-failed', runAt()), answers: { 'research/snapshot': failed } },
+      {
+        entry: at('run-attempts-long', runAt('/attempts')),
+        answers: { 'research/snapshot': long },
+      },
+      {
+        entry: at('research-new-no-pi', href({ page: 'new', kind: 'optimize', repo })),
+        answers: { 'sessions/models': AGENTS_CLAUDE_ONLY, 'agents/status': STATUS_CLAUDE_ONLY },
       },
     ];
     const problems: string[] = [];
@@ -2465,6 +2782,524 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     }
   }, 240_000);
 
+  it("a run's numbers read as people read them, and the chart's tips and table too (0.32)", async () => {
+    const real = await runNow();
+    const people = { people: true, direction: 'minimize' } as const;
+    // The newcomer's run: a benchmark in seconds, every digit as the metric gave it. Its check
+    // again ran the start and the best in turn.
+    const confirmation = confirm(
+      [
+        [1.21345, 0.291134],
+        [1.20987, 0.290871],
+        [1.21612, 0.292011],
+      ],
+      'minimize',
+      0,
+    );
+    const events: [string, Record<string, unknown>][] = [
+      ['research.baseline', { value: 1.19682 }],
+      ['research.calibrated', { sd: 0.00526308, runs: 5, repeat: 3 }],
+      [
+        'research.kept',
+        { n: 1, previous: 1.19682, value: 0.291134, hypothesis: 'Set iterations to 500' },
+      ],
+      [
+        'research.experiment',
+        {
+          n: 2,
+          lane: 2,
+          state: 'discarded',
+          metric: 0.302467,
+          delta: 0.011333,
+          hypothesis: 'Set iterations to 900',
+        },
+      ],
+      ['research.confirmed', { line: confirmation.line }],
+      [
+        'research.done',
+        { state: 'done', baseline: 1.19682, best: 0.291134, kept: 1, experiments: 2 },
+      ],
+    ];
+    const numbers: ResearchSnapshot = {
+      ...real,
+      task: {
+        ...real.task,
+        metricName: 'bench seconds',
+        baseline: 1.19682,
+        best: 0.291134,
+        calibration: {
+          ...real.task.calibration!,
+          runs: [1.19123, 1.20456, 1.19789, 1.18934, 1.20108],
+          mean: 1.19682,
+          sd: 0.00526308,
+          repeat: 3,
+          threshold: 0,
+          detectable: 0.0114309,
+        },
+        noise: {
+          sd: 0.00935349,
+          df: 24,
+          runs: 29,
+          versions: 5,
+          calibrationSd: 0.00526308,
+          used: 0.00935349,
+          source: 'pooled',
+        },
+        confirmation,
+        focus: {
+          headline: 'Done: bench seconds 1.2 → 0.291 (-75.7%)',
+          narrative: real.task.focus?.narrative ?? '',
+          next: [],
+          by: 'auto',
+          at: real.task.focus?.at ?? 0,
+        },
+      },
+      experiments: real.experiments.map((e) =>
+        e.status === 'kept'
+          ? {
+              ...e,
+              metric: 0.291134,
+              runs: [0.291134, 0.290871, 0.292011],
+              expected: 0.291387,
+              delta: -0.905686,
+              decision: {
+                step: 'keep',
+                gain: 0.905686,
+                bar: 0.0187069,
+                delta: -0.905686,
+                runs: 3,
+                baseRuns: 5,
+              },
+            }
+          : {
+              ...e,
+              metric: 0.302467,
+              runs: [0.302467],
+              expected: null,
+              delta: 0.011333,
+              decision: {
+                step: 'discard',
+                gain: -0.011333,
+                bar: 0.0187069,
+                delta: 0.011333,
+                runs: 1,
+                baseRuns: 3,
+              },
+            },
+      ),
+      items: [
+        {
+          name: 'loop',
+          baseline: 1.19682,
+          best: 0.291134,
+          latest: 0.302467,
+          min: 0.290871,
+          max: 1.20456,
+          runs: 9,
+          constant: false,
+        },
+        {
+          name: 'startup',
+          baseline: 0.0123456,
+          best: 0.0123456,
+          latest: 0.0123456,
+          min: 0.0123456,
+          max: 0.0123456,
+          runs: 9,
+          constant: true,
+        },
+      ],
+      metricNotes: [],
+      timeline: events.map(([type, data], i) => ({
+        seq: i + 1,
+        at: real.task.created + i * 60_000,
+        type,
+        text: describeEvent(type, data, people)!,
+      })),
+    };
+    const at = (name: string, part = ''): PageEntry => ({ name, page: 'run', hash: runAt(part) });
+    try {
+      await chrome.answer({ 'research/snapshot': numbers });
+      // Each at both widths, light and dark: no number there has more than 4 significant digits.
+      const problems: string[] = [];
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        problems.push(...(await visit(at('run-numbers'), size)));
+        problems.push(...(await visit(at('run-numbers-attempts', '/attempts/items'), size)));
+      }
+      expect(problems).toEqual([]);
+
+      await chrome.resize(SIZES[0]!);
+      await chrome.setScheme('light');
+      await open(runAt());
+      await shown('run-numbers');
+      // The four figures: the start and the best, the noise in 3 significant digits.
+      expect((await texts('main dl.stat-tiles dd:not(.detail)')).slice(0, 2)).toEqual([
+        '1.2',
+        '0.291',
+      ]);
+      expect((await texts('main dl.stat-tiles dd.detail')).slice(0, 2)).toEqual([
+        'bench seconds · noise ±0.00526 over 5 runs',
+        '-75.7% · measured 3 times',
+      ]);
+      // How sure: the check's start and best as people read them (the stored line keeps 4
+      // digits), then the noise and the bar to clear.
+      const sure = await texts('main .overview .rigor p');
+      expect(sure[0]).toMatch(/^Confirmed 1\.21 → 0\.291 \(-76\.0% ± /);
+      // The chart's value axis (its ticks sit left of the plot), read as people read numbers.
+      const axis = await chrome.evaluate<string[]>(
+        `[...document.querySelectorAll('main figure.viz svg text.tick[x="58"]')].map((t) => t.textContent)`,
+      );
+      expect(axis.length).toBeGreaterThan(2);
+      for (const tick of axis) expect(tick).toMatch(/^\d(\.\d+)?$/);
+      expect(sure).toContain(
+        'Noise: ±0.00526 between identical runs (5 baseline runs, mean 1.2). Each change gets 3 runs first, and more when it looks promising. A gain counts when it beats the noise. The run finds a gain of about 0.0114 4 times in 5.',
+      );
+      expect(sure).toContain(
+        'Measured since: ±0.00935 from 29 runs on 5 versions. Changes must clear ±0.00935.',
+      );
+      // Expected beside measured: 0.291 twice would read the same, so each takes a digit more.
+      const rows = () =>
+        chrome.evaluate<string[][]>(
+          `[...document.querySelectorAll('main .overview table.latest tbody tr')].map((tr) => [...tr.cells].slice(2, 4).map((td) => td.innerText.trim()))`,
+        );
+      expect(await rows()).toEqual([
+        ['', '0.302'],
+        ['0.2914', '0.2911'],
+      ]);
+      // The chart's tip for the kept attempt, and its table: each row's values side by side.
+      const chart = `document.querySelector('main figure.viz').scrollIntoView({ block: 'center' })`;
+      await chrome.evaluate(chart);
+      await chrome.evaluate(
+        `document.querySelectorAll('main figure.viz svg circle.hit')[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`,
+      );
+      await chrome.waitFor(has('main figure.viz .viz-tip'));
+      expect(await texts('main figure.viz .viz-tip div')).toEqual([
+        'kept: 0.291',
+        'experiment 1',
+        '#1 agent 1: Set iterations to 500',
+      ]);
+      if (SHOTS)
+        await writeFile(join(SHOTS, 'run-numbers-tip-light-1280.png'), await chrome.screenshot());
+      await press('Table', 'main figure.viz');
+      await chrome.waitFor(has('main figure.viz .viz-table'));
+      await chrome.evaluate(chart);
+      expect(
+        await chrome.evaluate<string[][]>(
+          `[...document.querySelectorAll('main figure.viz .viz-table tr')].map((tr) => [...tr.cells].map((td) => td.innerText.trim()))`,
+        ),
+      ).toEqual([
+        ['experiment', 'best so far', 'kept', 'not kept'],
+        ['0', '1.2', '', ''],
+        ['1', '0.291', '0.291', ''],
+        ['2', '0.291', '', '0.302'],
+      ]);
+      expect(await chrome.evaluate<string[]>(longNumbers())).toEqual([]);
+      if (SHOTS)
+        await writeFile(join(SHOTS, 'run-numbers-table-light-1280.png'), await chrome.screenshot());
+
+      // Attempts: measured, expected, the change and what the keep rule needed; then per item.
+      await open(runAt('/attempts/items'));
+      await shown('run-numbers-attempts');
+      expect(
+        await chrome.evaluate<string[][]>(
+          `[...document.querySelectorAll("main .attempts tr[id^='attempt-']")].map((tr) => [...tr.cells].slice(3, 6).map((td) => td.innerText.trim()))`,
+        ),
+      ).toEqual([
+        ['0.302', '', '+0.0113'],
+        ['0.2911', '0.2914', '-0.906'],
+      ]);
+      expect(await chrome.evaluate<boolean>(says('gain +0.906, needed +0.0187'))).toBe(true);
+      // An item's start beside its best and its range: none reads as another it is not.
+      expect(
+        await chrome.evaluate<string[][]>(
+          `[...document.querySelectorAll('main .attempts #run-items tbody tr')].map((tr) => [...tr.cells].slice(0, 4).map((td) => td.innerText.trim()))`,
+        ),
+      ).toEqual([['loop', '1.197', '0.2911', '0.2909–1.205']]);
+    } finally {
+      await open('#/');
+      await chrome.answer({});
+    }
+  }, 120_000);
+
+  it('a run that waits for its provider reads running, on its page and on Today; review notes that did not stop a run are plain (0.32)', async () => {
+    const real = await runNow();
+    const resumeAt = Date.now() + 90 * 60_000;
+    // Paused for its provider's limit, as escape-html's run was, with its reviewer's notes.
+    const waiting: ResearchSnapshot = {
+      ...real,
+      task: {
+        ...real.task,
+        state: 'paused',
+        resumeAt,
+        ended: null,
+        confirmation: null,
+        review: REVIEW,
+        focus: {
+          headline: `Paused until ${new Date(resumeAt).toLocaleTimeString()} (provider limit)`,
+          narrative: '',
+          next: [],
+          by: 'auto',
+          at: Date.now(),
+        },
+      },
+      pace: { ...real.pace, cooldownUntil: resumeAt },
+    };
+    // A run that failed, and whose error repeats one of its notes: that note stopped it.
+    const blocked: ResearchSnapshot = {
+      ...real,
+      task: {
+        ...real.task,
+        state: 'failed',
+        kept: 0,
+        best: real.task.baseline,
+        confirmation: null,
+        error: `The check fails on the unchanged code, so no change could be kept. See check.log. Also: ${STOPPING_NOTE}`,
+        review: [{ severity: 'high', source: 'lint', text: STOPPING_NOTE }, REVIEW[0]!],
+        focus: { headline: 'Checking the setup', narrative: '', next: [], by: 'auto', at: 0 },
+      },
+      experiments: [],
+    };
+    // Today with that run under Running now.
+    const feed = (await post('today', {})).body as unknown as TodayFeed;
+    const today: TodayFeed = {
+      ...feed,
+      running: [
+        {
+          id: `run:${ids.run}`,
+          kind: 'run',
+          title: 'speed',
+          project: { name: 'toy', scope: ids.project },
+          state: 'paused',
+          at: Date.now() - 10 * 60_000,
+          href: `#/research/${ids.run}`,
+          run: {
+            id: ids.run,
+            name: 'speed',
+            kind: 'optimize',
+            state: 'paused',
+            metricName: 'score',
+            direction: 'minimize',
+            baseline: 1000,
+            best: 500,
+            experiments: 1,
+            kept: 1,
+            maxExperiments: 2,
+            openQuestions: 0,
+            verdict: null,
+            focus: null,
+            spark: [1000, 500],
+            resumeAt,
+          },
+        },
+        ...feed.running.filter((r) => r.kind === 'session'),
+      ],
+    };
+    const states: { entry: PageEntry; answers: Record<string, unknown> }[] = [
+      {
+        entry: { name: 'run-waiting', page: 'run', hash: runAt() },
+        answers: { 'research/snapshot': waiting },
+      },
+      {
+        entry: { name: 'run-review-stopped', page: 'run', hash: runAt() },
+        answers: { 'research/snapshot': blocked },
+      },
+      { entry: { name: 'home-waiting', page: 'home', hash: '#/' }, answers: { today } },
+    ];
+    const problems: string[] = [];
+    try {
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        for (const { entry, answers } of states) {
+          await chrome.answer(answers);
+          problems.push(...(await visit(entry, size)));
+        }
+      }
+      expect(problems).toEqual([]);
+    } finally {
+      await open('#/');
+      await chrome.answer({});
+    }
+  }, 120_000);
+
+  it("Today, Work, a project's Overview, What was tried and a shared run read a start beside its best (0.32)", async () => {
+    // The finished run in seconds, with every digit its metric gave. At 3 significant digits its
+    // start and its best both read 1.2, so side by side each takes a fourth.
+    const [start, best, worse] = [1.19682, 1.19511, 1.19803];
+    const metric = 'bench seconds';
+    const run: HomeRun = {
+      id: ids.run,
+      name: 'speed',
+      kind: 'optimize',
+      state: 'done',
+      metricName: metric,
+      direction: 'minimize',
+      baseline: start,
+      best,
+      experiments: 2,
+      kept: 1,
+      maxExperiments: 2,
+      openQuestions: 0,
+      verdict: null,
+      focus: null,
+      spark: [start, best, best],
+    };
+    // Today: the run at work under Running now, and finished under Since yesterday.
+    const feed = (await post('today', {})).body as unknown as TodayFeed;
+    const today: TodayFeed = {
+      ...feed,
+      running: [
+        {
+          id: `run:${ids.run}`,
+          kind: 'run',
+          title: 'speed',
+          project: { name: 'toy', scope: ids.project },
+          state: 'running',
+          at: Date.now() - 10 * 60_000,
+          href: `#/research/${ids.run}`,
+          run: { ...run, state: 'running', experiments: 1 },
+        },
+        ...feed.running.filter((r) => r.kind === 'session'),
+      ],
+      since: { ...feed.since, runs: [run] },
+    };
+    const { tasks } = (await post('research/list')).body as unknown as { tasks: TaskView[] };
+    const close = { metricName: metric, baseline: start, best };
+    const list = { tasks: tasks.map((t) => (t.id === ids.run ? { ...t, ...close } : t)) };
+    // Its watches measure seconds too: good beside last.
+    const { watches } = (await post('research/watches', {})).body as unknown as {
+      watches: WatchView[];
+    };
+    const watched = {
+      watches: watches.map((w) =>
+        w.kind === 'build'
+          ? w
+          : {
+              ...w,
+              metric: 'bench_seconds',
+              goodValue: start,
+              lastValue: w.id === WATCH_WORSE ? best : worse,
+            },
+      ),
+    };
+    const hub = (await post('memory/project', { scope: ids.project }))
+      .body as unknown as ProjectHub;
+    const project: ProjectHub = {
+      ...hub,
+      research: hub.research.map((r) => (r.id === ids.run ? { ...r, ...close } : r)),
+    };
+    // What was tried: the kept change, the run's dead end, and Ann's, each against its own base.
+    const { findings } = (await post('research/tried', { project: ids.project }))
+      .body as unknown as {
+      findings: TriedFinding[];
+    };
+    const tried = {
+      findings: findings.map((f) => ({
+        ...f,
+        rows: f.rows.map((r) => ({
+          ...r,
+          metric,
+          base: start,
+          ...(r.result === 'kept'
+            ? { expected: 1.19344, measured: best, gain: start - best }
+            : r.origin
+              ? { expected: 1.19, measured: worse, gain: start - worse }
+              : { expected: null, measured: worse, gain: best - worse }),
+        })),
+      })),
+    };
+    // A teammate's shared run, measured the same way.
+    const shared = {
+      run: {
+        uid: 'u2:t5',
+        by: 'Ann',
+        mine: false,
+        name: 'faster start',
+        goal: 'Start the loop faster.',
+        state: 'done',
+        metric,
+        baseline: start,
+        best,
+        verdict: 'confirmed',
+        branch: 'mypi/faster-start',
+        finished: Date.now() - 3_600_000,
+      },
+      comments: [],
+    };
+    const at = (name: string, page: PageEntry['page'], hash: string): PageEntry => ({
+      name,
+      page,
+      hash,
+    });
+    const scope = `#/p/${encodeURIComponent(ids.project)}`;
+    const states = [
+      at('home-numbers', 'home', '#/'),
+      at('work-numbers', 'work', '#/work'),
+      at('project-numbers', 'project-page', scope),
+      at('project-tried-numbers', 'project-page', `${scope}/knowledge?show=tried`),
+      at('team-run-numbers', 'team-run', `#/team/run/${encodeURIComponent('u2:t5')}`),
+    ];
+    try {
+      await chrome.answer({
+        today,
+        'research/list': list,
+        'research/watches': watched,
+        'memory/project': project,
+        'research/tried': tried,
+        'team/run': shared,
+      });
+      // Each at both widths, light and dark: no number there has more than 4 significant digits.
+      const problems: string[] = [];
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        for (const entry of states) problems.push(...(await visit(entry, size)));
+      }
+      expect(problems).toEqual([]);
+
+      await chrome.resize(SIZES[0]!);
+      await chrome.setScheme('light');
+      // Today: the finished run's start beside its best; the run at work says its best alone.
+      await open('#/');
+      await shown('home-numbers');
+      expect(await texts('main a.run-card .metric-line')).toEqual([
+        'bench seconds 1.197 → 1.195 -0.1%',
+      ]);
+      expect(await chrome.evaluate<boolean>(says('toy · 1 of 2 tries · best 1.2 (-0.1%)'))).toBe(
+        true,
+      );
+      // Work: the run's best alone, and each watch's good beside its last.
+      const lines = () => texts('main ul.work-rows a.work-row .work-main > .small');
+      await open('#/work');
+      await shown('work-numbers');
+      expect(await lines()).toEqual(
+        expect.arrayContaining([
+          '2 of 2 tries · best 1.2 (-0.1%)',
+          'release · good 1.197 s · last 1.195 s · every day',
+          'develop · good 1.197 s · last 1.198 s · every day at 02:00',
+        ]),
+      );
+      // The project's Overview: its run from the start to the best.
+      await open(scope);
+      await shown('project-numbers');
+      expect(await lines()).toContain('bench seconds 1.197 → 1.195 (-0.1%)');
+      // What was tried: what each attempt expected, measured and was measured against.
+      await open(`${scope}/knowledge?show=tried`);
+      await shown('project-tried-numbers');
+      expect(await texts('main .tried-list .tried-what > .small:not(.muted)')).toEqual([
+        'bench seconds: measured 1.198, against 1.195',
+        'bench seconds: expected 1.19, measured 1.198, against 1.197',
+        'bench seconds: expected 1.19, measured 1.195, against 1.197',
+      ]);
+      // A teammate's shared run.
+      await open(`#/team/run/${encodeURIComponent('u2:t5')}`);
+      await shown('team-run-numbers');
+      expect(await texts('main .team-run p.card strong')).toEqual(['bench seconds: 1.197 → 1.195']);
+    } finally {
+      await open('#/');
+      await chrome.answer({});
+    }
+  }, 180_000);
+
   it('Watch this: on a finished run and on a spec of the form, which opens the new watch; Stop watching asks first', async () => {
     await chrome.resize(SIZES[0]!);
     await chrome.setScheme('light');
@@ -2523,15 +3358,15 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(await listed()).toEqual([
       expect.objectContaining({ id, branch: 'main', everyMs: 21_600_000 }),
     ]);
-    // The run's page reads Watched now, and leads to it.
+    // The run's page reads Watched now, and leads to it. Another goal shares its row (0.32).
     await open(runAt());
     await shown('run');
-    await chrome.waitFor(`!!document.querySelector('${at} a')`);
+    await chrome.waitFor(`!!document.querySelector("${at} a[href^='#/watch/']")`);
     expect(
       await chrome.evaluate<string[]>(
-        `[...document.querySelectorAll('${at} a')].map((a) => a.innerText + ' ' + a.getAttribute('href'))`,
+        `[...document.querySelectorAll('${at} a')].map((a) => a.innerText + ' ' + a.getAttribute('href').split('?')[0])`,
       ),
-    ).toEqual([`Watched #/watch/${encodeURIComponent(id)}`]);
+    ).toEqual([`Watched #/watch/${encodeURIComponent(id)}`, 'Find another goal #/start']);
     expect(await texts(`${at} .muted`)).toEqual(['on main · every 6 hours']);
     // Stop watching asks first, then Work opens and the watch is gone with its measurements.
     await open(watchAt(id));

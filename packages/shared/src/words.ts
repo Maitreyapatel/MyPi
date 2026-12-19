@@ -1,6 +1,7 @@
 // The words people read for a run's state and an attempt's result, said the same way in the
-// browser, the terminal and alerts. Stored values, `--json`, results.tsv, reports and everything an
-// agent reads keep the raw words: this file only names them for people.
+// browser, the terminal, alerts and (0.32) the report. Stored values, `--json`, results.tsv and
+// everything an agent reads keep the raw words: this file only names them for people. So it does
+// for numbers (0.32): three significant digits for people, every digit for the rest.
 //
 // Pure, with no imports: MyPi Cloud compiles a copy of this file beside the page's source. Inputs
 // are typed by their shape, and every field but the first is optional. A row from an older computer
@@ -44,7 +45,24 @@ export interface RunLike {
   openQuestions?: number | null;
   error?: string | null;
   stopReason?: string | null;
+  /** When a run paused by its provider's limit goes on by itself (0.32); null when paused by you. */
+  resumeAt?: number | null;
 }
+/**
+ * A run that waits for its provider's limit to pass (0.32): stored `paused` with the time it goes
+ * on, which the background service keeps. A run paused by the person has no such time.
+ */
+export const waitsForProvider = (run: Pick<RunLike, 'state' | 'resumeAt'>): boolean =>
+  run.state === 'paused' && typeof run.resumeAt === 'number';
+/** "8:51 AM": the time a waiting run goes on, in the person's own clock. */
+const clockTime = (at: number) =>
+  new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+/** "waiting for the provider until 8:51 AM": a waiting run, in a list. */
+export const providerWaitWords = (resumeAt: number) =>
+  `waiting for the provider until ${clockTime(resumeAt)}`;
+/** Why a waiting run reads running (0.32): "Waiting for the provider until 8:51 AM; …". */
+export const providerWaitLine = (resumeAt: number) =>
+  `Waiting for the provider until ${clockTime(resumeAt)}; it goes on by itself.`;
 const RUN: Record<string, StateWord> = {
   created: 'running',
   preparing: 'running',
@@ -59,15 +77,19 @@ const RUN: Record<string, StateWord> = {
 /**
  * A run's state. A question that waits wins over every state: the run needs you. A run that failed
  * reads "stopped" in the bad colour. `reason` is a failed run's error, or why a stopped run stopped.
+ * A run that waits for its provider (0.32) reads "running", and its reason says until when.
  */
 export function runState(run: RunLike): Word & { reason: string | null } {
-  const reason =
-    run.state === 'failed'
+  const waits = waitsForProvider(run);
+  const reason = waits
+    ? providerWaitLine(run.resumeAt!)
+    : run.state === 'failed'
       ? (run.error ?? run.stopReason ?? null)
       : run.state === 'stopped'
         ? (run.stopReason ?? null)
         : null;
   if ((run.openQuestions ?? 0) > 0) return { ...known('needs you'), reason };
+  if (waits) return { ...known('running'), reason };
   const label = RUN[run.state];
   if (!label) return { ...unknown(run.state), reason };
   return { ...known(label, run.state === 'failed' ? 'bad' : TONE[label]), reason };
@@ -174,4 +196,196 @@ export function attemptResult(attempt: AttemptLike, direction?: string | null): 
           ? attempt.delta
           : 0;
   return known(gain < 0 ? 'worse' : 'no real gain');
+}
+
+/** A withdrawn attempt's note: "withdrawn: …", or "withdrawn (counted: …): …" past the cap. */
+const WITHDRAWN = /^withdrawn(?: \([^)]*\))?: (\S[\s\S]*)$/;
+/**
+ * An attempt's note as people read it (0.32): "The agent gave up: …", not "withdrawn (counted: too
+ * many withdrawals): …". Past the cap its result says "no real gain", so the note says who stopped.
+ * Other notes as they are.
+ */
+export function noteWords(note: string): string {
+  const reason = WITHDRAWN.exec(note.trim())?.[1];
+  return reason === undefined ? note : `The agent gave up: ${reason}`;
+}
+/**
+ * The results of these attempts, counted in people's words (0.32), in their order:
+ * "1 kept, 4 no real gain, 1 broke". Empty when there are none.
+ */
+export function resultCounts(attempts: readonly AttemptLike[], direction?: string | null): string {
+  const counts = new Map<string, number>();
+  for (const attempt of attempts) {
+    const label = attemptResult(attempt, direction).label;
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const known: string[] = RESULT_WORDS.filter((w) => counts.has(w));
+  return [...known, ...[...counts.keys()].filter((w) => !known.includes(w))]
+    .map((w) => `${counts.get(w)} ${w}`)
+    .join(', ');
+}
+/** A reason's first sentence, without its full stop, cut at a word when it is long. */
+function firstSentence(text: string, max = 100): string {
+  const first =
+    text
+      .replace(/\s+/g, ' ')
+      .trim()
+      .split(/(?<=[.!?])\s/)[0] ?? '';
+  const said = first.replace(/[.!?\s]+$/, '');
+  if (said.length <= max) return said;
+  const cut = said.slice(0, max - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max / 2)).replace(/[\s,;:]+$/, '')}…`;
+}
+const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+/** How alike two reasons are: the words they share, over all their words. */
+function alike(a: Set<string>, b: Set<string>): number {
+  let shared = 0;
+  for (const word of a) if (b.has(word)) shared++;
+  const all = a.size + b.size - shared;
+  return all ? shared / all : 1;
+}
+/**
+ * What the agents said when they withdrew their attempts (0.32), short: the reason most like the
+ * others, which for reasons said the same way is the most common one; the first on a tie. Null
+ * when no attempt was withdrawn with a reason.
+ */
+export function agentsSaid(attempts: readonly Pick<AttemptLike, 'note'>[]): string | null {
+  const reasons = attempts
+    .map((a) => WITHDRAWN.exec(a.note?.trim() ?? '')?.[1])
+    .filter((reason): reason is string => !!reason)
+    .map((reason) => firstSentence(reason))
+    .filter(Boolean);
+  if (!reasons.length) return null;
+  const words = reasons.map(wordsOf);
+  let best = 0;
+  let most = -1;
+  words.forEach((mine, i) => {
+    const score = words.reduce((sum, theirs) => sum + alike(mine, theirs), 0);
+    if (score > most) [best, most] = [i, score];
+  });
+  return reasons[best]!;
+}
+/**
+ * Whether the agents said the number cannot move within the spec's scope (0.32): they withdrew
+ * most of the attempts, as cookie's agents did when only read-only files could move `npm test`.
+ * A withdrawal past the run's cap is stored as discarded with a "withdrawn (counted: …)" note.
+ * Running longer would meet the same wall.
+ */
+export function mostlyWithdrawn(
+  attempts: readonly Pick<AttemptLike, 'status' | 'note'>[],
+): boolean {
+  const ended = attempts.filter((a) => a.status !== 'running' && a.status !== 'cancelled');
+  const withdrawn = ended.filter(
+    (a) => a.status === 'withdrawn' || WITHDRAWN.test(a.note?.trim() ?? ''),
+  ).length;
+  return withdrawn * 2 > ended.length;
+}
+/** "Agents said: the metric cannot respond to faster code." */
+export const agentsSaidLine = (reason: string) =>
+  `Agents said: ${reason}${/[.!?…]$/.test(reason) ? '' : '.'}`;
+
+/** The agents' names, as a run's error names the one that could not run (AGENT_LABEL's). */
+const AGENT_NAMES = ['Pi', 'Claude Code', 'Codex'];
+/**
+ * A run that failed because its agent could not run (0.32): its sign-in or its model, as its error
+ * says ("Codex could not run: …"). Resuming it would meet the same error: it is run again instead.
+ */
+export function agentCouldNotRun(run: { state: string; error?: string | null }): boolean {
+  return (
+    run.state === 'failed' &&
+    AGENT_NAMES.some((name) => (run.error ?? '').startsWith(`${name} could not run: `))
+  );
+}
+
+/**
+ * A number as people read it (0.32): three significant digits, and from 1,000 up a whole number
+ * with its thousands marked. "±0.207", not "±0.207271"; "1,436", not "1436.08". A whole number keeps
+ * all its digits. Numbers read side by side take readableNumbers, so close ones never read the same.
+ */
+export function readableNumber(value: number): string {
+  return readableAt(value, 3);
+}
+/**
+ * Numbers people compare by eye (0.32), such as a baseline and a best: each as readableNumber says
+ * it, with more digits only where two different ones would read the same. 1.1968 and 1.1971 read
+ * "1.1968" and "1.1971", not "1.2" twice. A missing one stays null.
+ */
+export function readableNumbers(values: readonly (number | null | undefined)[]): (string | null)[] {
+  const known = values.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  return values.map((value) => {
+    if (value === null || value === undefined) return null;
+    const alike = (digits: number) =>
+      known.some(
+        (other) => other !== value && readableAt(other, digits) === readableAt(value, digits),
+      );
+    let digits = 3;
+    while (digits < 17 && alike(digits)) digits++;
+    return readableAt(value, digits);
+  });
+}
+/**
+ * A run's start and its best, read side by side (0.32): "1.1968 → 1.1966", never "1.2 → 1.2". A
+ * missing one reads "—".
+ */
+export function startToBest(
+  start: number | null | undefined,
+  best: number | null | undefined,
+): string {
+  const [from, to] = readableNumbers([start, best]);
+  return `${from ?? '—'} → ${to ?? '—'}`;
+}
+const COMPACT = new Intl.NumberFormat('en', { notation: 'compact', maximumSignificantDigits: 3 });
+/**
+ * A chart's value axis as people read it (0.32): "18M", not "18000000", where values are large, as
+ * the axis is narrow; else as readableNumbers says them. Ticks are read together, so two never read
+ * the same.
+ */
+export function axisNumbers(values: readonly number[]): string[] {
+  if (values.some((v) => Math.abs(v) >= 100_000)) {
+    const short = values.map((v) => COMPACT.format(v));
+    if (new Set(short).size === short.length) return short;
+  }
+  return readableNumbers(values).map((text) => text ?? '');
+}
+/**
+ * A confirmation's line as people read it (0.32). The stored line keeps 4 digits for the lead and
+ * the journal; its start and best are said again from the measured pairs, as startToBest says them.
+ * Beside a badge (`badge`), the line drops the verdict the badge already says. A Build run's check
+ * has no pairs, so its line reads as stored.
+ */
+export function confirmedLine(
+  conf: { line: string; pairs?: readonly (readonly [number, number])[] | null },
+  badge = false,
+): string {
+  const line = badge
+    ? conf.line
+        .replace(/: (confirmed|not confirmed|worse|flaky)\.?$/, '')
+        .replace(': incomplete, ', ': ')
+    : conf.line;
+  // A Build run's check has no pairs, only its line.
+  const pairs = conf.pairs ?? [];
+  if (!pairs.length) return line;
+  const mean = (i: 0 | 1) => pairs.reduce((sum, p) => sum + p[i], 0) / pairs.length;
+  return line.replace(/^\S+ → [^\s:]+/, startToBest(mean(0), mean(1)));
+}
+/** A number at this many significant digits, but never fewer than its whole part has. */
+function readableAt(value: number, digits: number): string {
+  if (!Number.isFinite(value)) return String(value);
+  const whole = Math.abs(value) >= 1000 ? Math.floor(Math.log10(Math.abs(value))) + 1 : 0;
+  const rounded = !whole
+    ? Number(value.toPrecision(digits))
+    : digits > whole
+      ? Number(value.toFixed(digits - whole))
+      : Math.round(value);
+  return rounded.toLocaleString('en-US', { maximumFractionDigits: 20 });
+}
+/**
+ * How far a value moved, and which way, as people read it (0.32): "10,237 lower" or "3.2 higher".
+ * `gain` is positive when better, as a run's check again measures it; `direction` is the run's.
+ */
+export function movedWords(gain: number, direction?: string | null): string {
+  if (gain === 0) return 'no change';
+  const better = direction === 'maximize' ? 'higher' : 'lower';
+  const worse = better === 'lower' ? 'higher' : 'lower';
+  return `${readableNumber(Math.abs(gain))} ${gain > 0 ? better : worse}`;
 }

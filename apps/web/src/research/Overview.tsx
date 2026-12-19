@@ -3,8 +3,8 @@ import type { ChartSpec, ExperimentView, ResearchSnapshot, TaskView } from '@myp
 import { href, replacePage } from '../routes.js';
 import { useStore } from '../store.js';
 import { Chart } from '../ui/Chart.js';
-import { ago, fmt, metricTitle } from '../util.js';
-import { attemptResult, runState, WordBadge } from '../words.js';
+import { ago, metricTitle } from '../util.js';
+import { attemptResult, readableNumbers, runState, waitsForProvider, WordBadge } from '../words.js';
 import { Playbook } from './Playbook.js';
 import { RigorCard } from './Rigor.js';
 import { isLive } from './run.js';
@@ -62,12 +62,19 @@ function Focus({ snap }: { snap: ResearchSnapshot }) {
     .map((a) => ({ ...a, ...(activity[a.id] ?? {}) }))
     .filter((a) => a.ended === null);
   const idea = (id: number | null) => snap.ideas.find((i) => i.id === id)?.title;
+  // Paused by its provider's limit (0.32): until when, and that it goes on by itself.
+  const waits = waitsForProvider(task);
   return (
-    <section className="focus" aria-label="Where it is">
+    <section
+      className={task.state === 'failed' ? 'focus failed' : 'focus'}
+      aria-label="Where it is"
+    >
       <div className="row spread">
         <h2>
-          {task.focus?.headline ??
-            (isLive(task) ? 'Starting…' : (task.stopReason ?? runState(task).label))}
+          {waits
+            ? runState(task).reason
+            : (task.focus?.headline ??
+              (isLive(task) ? 'Starting…' : (task.stopReason ?? runState(task).label)))}
         </h2>
         {task.focus && (
           <span className="muted small">
@@ -96,14 +103,27 @@ function Focus({ snap }: { snap: ResearchSnapshot }) {
           ))}
         </ul>
       )}
-      {task.error && <p className="notice error">{task.error}</p>}
-      {snap.pace.cooldownUntil > Date.now() && (
+      {/* A failed run's error is in What next, with what to do (0.32). */}
+      {task.error && task.state !== 'failed' && <p className="notice error">{task.error}</p>}
+      {snap.pace.cooldownUntil > Date.now() && !waits && (
         <p className="notice">
           The model provider asked us to slow down. New agents start after{' '}
           {new Date(snap.pace.cooldownUntil).toLocaleTimeString()}.
         </p>
       )}
     </section>
+  );
+}
+/**
+ * What an attempt's agent expected, and what MyPi measured: two cells, read side by side (0.32).
+ */
+function Measures({ e }: { e: ExperimentView }) {
+  const [expected, measured] = readableNumbers([e.expected, e.metric]);
+  return (
+    <>
+      <td className="muted">{expected ?? ''}</td>
+      <td>{measured ?? ''}</td>
+    </>
   );
 }
 /** The five latest attempts: what was tried, what was expected, what MyPi measured. */
@@ -142,12 +162,7 @@ function Latest({ snap }: { snap: ResearchSnapshot }) {
                     <a href={attempt(e.n)}>{e.n}</a>
                   </td>
                   <td className="hypothesis">{e.hypothesis ?? ''}</td>
-                  {measures && (
-                    <td className="muted">
-                      {typeof e.expected === 'number' ? fmt(e.expected) : ''}
-                    </td>
-                  )}
-                  {measures && <td>{e.metric === null ? '' : fmt(e.metric)}</td>}
+                  {measures && <Measures e={e} />}
                   <td>
                     <WordBadge word={attemptResult(e, task.direction)} />
                   </td>
@@ -237,7 +252,7 @@ export function OverviewTab({
   return (
     <div className="overview">
       {first && <FirstNote task={task} />}
-      <WhatNext task={task} />
+      <WhatNext task={task} experiments={snap.experiments} />
       {task.kind !== 'explore' && <RunChart task={task} experiments={snap.experiments} />}
       <RigorCard task={task} />
       <Focus snap={snap} />

@@ -44,7 +44,6 @@ export const view = (task: TaskRecord): TaskView => {
     bestRuns: _r,
     stopRequested: _s,
     pauseRequested: _q,
-    resumeAt: _a,
     heartbeat: _hb,
     pid: _pid,
     question: _qq,
@@ -137,7 +136,7 @@ export function readRoutes(deps: {
           seq: e.seq,
           at: e.at,
           type: e.type,
-          text: describeEvent(e.type, e.data) ?? '',
+          text: describeEvent(e.type, e.data, { people: true, direction: task.direction }) ?? '',
         }))
         .filter((e) => e.text),
       pace: (({ limit, cooldownUntil }) => ({ limit, cooldownUntil }))(readPace(db)),
@@ -184,7 +183,7 @@ export function readRoutes(deps: {
     const lines = board
       .recent(task.id, 400)
       .map((e) => {
-        const text = describeEvent(e.type, e.data);
+        const text = describeEvent(e.type, e.data, { people: true, direction: task.direction });
         return text ? `${new Date(e.at).toLocaleString()}  ${text}` : null;
       })
       .filter(Boolean);

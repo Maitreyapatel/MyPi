@@ -5,12 +5,27 @@ import { ApiError } from './api.js';
 import type { WebHost } from './host.js';
 
 let csrf = '';
+/**
+ * The one-time ticket in a URL fragment, and the fragment without it: `#ticket=T` opens Today,
+ * `#/research/ID?ticket=T` that page (0.32, the link `mypi try` prints).
+ */
+export function splitTicket(hash: string): { ticket: string | null; hash: string } {
+  const text = hash.replace(/^#/, '');
+  const at = text.indexOf('?');
+  const page = at >= 0 ? text.slice(0, at) : '';
+  const query = new URLSearchParams(at >= 0 ? text.slice(at + 1) : text);
+  const ticket = query.get('ticket');
+  if (!ticket) return { ticket: null, hash };
+  query.delete('ticket');
+  const rest = query.toString();
+  return { ticket, hash: page ? `#${page}${rest ? `?${rest}` : ''}` : '' };
+}
 export const localHost: WebHost = {
   kind: 'local',
   /** Exchange the one-time ticket from the URL fragment for a session cookie. */
   async start() {
-    const ticket = new URLSearchParams(location.hash.slice(1)).get('ticket');
-    if (ticket) history.replaceState(null, '', location.pathname);
+    const { ticket, hash } = splitTicket(location.hash);
+    if (ticket) history.replaceState(null, '', `${location.pathname}${hash}`);
     const response = await fetch('/session', {
       method: 'POST',
       credentials: 'same-origin',

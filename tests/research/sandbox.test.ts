@@ -112,6 +112,48 @@ test('toolchain folders a run can see, when they exist', async () => {
   }
 });
 
+// 0.32: a toolchain folder in the home is mounted whole, so the credentials it keeps, such as
+// cargo's crates.io token, are hidden after it, as in any other folder a run sees.
+test('credentials inside a toolchain folder are hidden in a run', async () => {
+  const dir = await tempDir();
+  try {
+    const home = join(dir.path, 'home');
+    const cargo = join(home, '.cargo');
+    await mkdir(join(cargo, 'bin'), { recursive: true });
+    await writeFile(join(cargo, 'credentials.toml'), '[registry]\ntoken = "fake"\n');
+    await mkdir(join(home, '.bun', 'install'), { recursive: true });
+    await writeFile(join(home, '.bun', 'bunfig.toml'), '[install]\ntoken = "fake"\n');
+    await mkdir(join(dir.path, 'project'), { recursive: true });
+    const args = bwrapArgs(
+      {
+        isolation: 'bwrap',
+        worktree: join(dir.path, 'project'),
+        readOnly: [],
+        data: [],
+        network: false,
+        cache: join(dir.path, 'cache'),
+        protect: [],
+      },
+      home,
+    );
+    const at = (...seq: string[]) =>
+      args.findIndex((_, i) => seq.every((part, j) => args[i + j] === part));
+    for (const [folder, file] of [
+      [cargo, 'credentials.toml'],
+      [join(home, '.bun'), 'bunfig.toml'],
+    ] as const) {
+      const mount = at('--ro-bind', folder, folder);
+      const hidden = at('--ro-bind', '/dev/null', join(folder, file));
+      expect(mount).toBeGreaterThan(-1);
+      expect(hidden).toBeGreaterThan(mount);
+    }
+    // The tools themselves are not hidden.
+    expect(args).not.toContain(join(cargo, 'bin'));
+  } finally {
+    await dir.cleanup();
+  }
+});
+
 test('the Nix store and Homebrew on Linux are system folders, read-only when they exist', async () => {
   const present = new Set(['/usr', '/etc', '/nix', '/home/linuxbrew']);
   expect(systemDirs((p) => present.has(p))).toEqual(['/usr', '/etc', '/nix', '/home/linuxbrew']);

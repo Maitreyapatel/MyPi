@@ -1,12 +1,15 @@
 // The Work list (apps/web/src/work/list.ts): runs, sessions and (0.31) watches as rows of one
 // list, its filters, and what a project's page says about how it syncs (apps/web/src/sync.ts).
+// From 0.32 the numbers of its rows, a project's runs, Today's and What was tried's.
 import { expect, test } from 'vitest';
-import type { SessionView, TaskView, WatchView } from '@mypi/shared';
+import type { SessionView, TaskView, TriedRow, WatchView } from '@mypi/shared';
+import { triedNumbers } from '../../apps/web/src/project/tried-numbers.js';
 import { projectSync, type CloudStatus } from '../../apps/web/src/sync.js';
-import { inProject } from '../../apps/web/src/today/feed.js';
+import { inProject, runProgress } from '../../apps/web/src/today/feed.js';
 import {
   agentsIn,
   filterRows,
+  metricProgress,
   nameProjects,
   projectsIn,
   rowInProject,
@@ -262,6 +265,25 @@ test('a watch becomes a row: its spec, its own state word, its values and schedu
   );
   expect(tripped.word).toEqual({ label: 'got worse', tone: 'bad' });
   expect(tripped.progress).toBe('main · good 512 ms · last 640 ms · every day');
+  // As people read them (0.32), and a last value never reads as a different good one.
+  const close = watchRow(
+    watch('w7', {
+      metric: 'bench_seconds',
+      goodValue: 1.1968,
+      lastCommit: 'b'.repeat(40),
+      lastValue: 1.1971,
+    }),
+  );
+  expect(close.progress).toBe('main · good 1.1968 s · last 1.1971 s · every day at 02:00');
+  const far = watchRow(
+    watch('w8', {
+      metric: 'bench_seconds',
+      goodValue: 1.1968,
+      lastCommit: 'b'.repeat(40),
+      lastValue: 1.4436,
+    }),
+  );
+  expect(far.progress).toBe('main · good 1.2 s · last 1.44 s · every day at 02:00');
   const failing = watchRow(watch('w3', { state: 'failing', lastError: 'The metric exited 1.' }));
   expect(failing.word).toEqual({ label: 'could not measure', tone: 'warn' });
   const paused = watchRow(watch('w4', { state: 'paused', everyMs: 21_600_000, atMinute: null }));
@@ -463,6 +485,78 @@ test("Team: the team's running runs, then the results shared, yours among them",
   expect(filterRows(team, { kind: 'runs' })).toHaveLength(4);
   expect(filterRows(team, { kind: 'sessions' })).toEqual([]);
   expect(teamRows({})).toEqual([]);
+});
+
+test("a start beside its best never reads the same: Work, a project's runs, Today, What was tried (0.32)", () => {
+  // A teammate's run in the Work list: "1.1968 → 1.1966", not "1.2 → 1.2".
+  const [row] = teamRows(
+    {
+      runs: [
+        {
+          uid: 'u2:t3',
+          by: 'Dana',
+          at: NOW,
+          name: 'bench',
+          state: 'done',
+          metric: 'bench seconds',
+          baseline: 1.1968,
+          best: 1.1966,
+          experiments: 7,
+        },
+      ],
+    },
+    NOW,
+  );
+  expect(row!.progress).toBe('7 tries · bench seconds 1.1968 → 1.1966 (-0.0%)');
+  // A project's runs say it the same way. Far apart, each reads in 3 significant digits.
+  expect(metricProgress('bench seconds', 1.1968, 1.1966)).toBe(
+    'bench seconds 1.1968 → 1.1966 (-0.0%)',
+  );
+  expect(metricProgress('bench seconds', 1.19682, 0.291134)).toBe(
+    'bench seconds 1.2 → 0.291 (-75.7%)',
+  );
+  expect(metricProgress('score', null, 62906.6)).toBe('score — → 62,907');
+  // Today's running runs, and this computer's runs in the Work list: the best alone.
+  expect(runRow(task('a', { baseline: 1.19682, best: 1.19661 })).progress).toBe(
+    '4 of 10 tries · best 1.2 (-0.0%)',
+  );
+  expect(
+    runProgress({
+      kind: 'optimize',
+      experiments: 2,
+      maxExperiments: null,
+      kept: 0,
+      baseline: null,
+      best: null,
+    }),
+  ).toBe('2 tries · best —');
+
+  // What was tried: what an attempt expected, what it measured and what it was measured against.
+  const tried = (change: Partial<TriedRow>) =>
+    triedNumbers({
+      metric: 'bench seconds',
+      direction: 'minimize',
+      expected: null,
+      measured: null,
+      base: null,
+      gain: null,
+      ...change,
+    } as TriedRow);
+  expect(tried({ expected: 1.1971, measured: 1.1966, gain: 0.0002, base: 1.2 })).toBe(
+    'bench seconds: expected 1.1971, measured 1.1966, against 1.1968',
+  );
+  expect(tried({ expected: 0.291387, measured: 0.291134, gain: 0.905686 })).toBe(
+    'bench seconds: expected 0.2914, measured 0.2911, against 1.2',
+  );
+  // With no gain, against the run's baseline.
+  expect(tried({ measured: 1.1971, base: 1.1968 })).toBe(
+    'bench seconds: measured 1.1971, baseline 1.1968',
+  );
+  expect(tried({ metric: null, base: 1.1968 })).toBe('not measured, baseline 1.2');
+  // Worked out from the gain, a value is off in its last bits: it reads as the one it is.
+  expect(tried({ metric: 'score', expected: 0.3, measured: 0.1, gain: 0.2 })).toBe(
+    'score: expected 0.3, measured 0.1, against 0.3',
+  );
 });
 
 test("a project's page says how it syncs, and links to its page on the server", () => {

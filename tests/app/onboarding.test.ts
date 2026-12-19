@@ -69,8 +69,12 @@ test('Get started has the three steps, ticks them off from real data, can be hid
     expect(start.steps.map((s) => s.id)).toEqual(['install', 'connect', 'research']);
     // Every step but the install has a command to copy as it is.
     for (const step of start.steps) expect(step.commands?.length).toBeGreaterThan(0);
-    // The research step opens the first-run page.
-    expect(start.steps.find((s) => s.id === 'research')?.href).toBe('#/start');
+    // The research step opens the first-run page, and its link says so (0.32).
+    expect(start.steps.find((s) => s.id === 'research')).toMatchObject({
+      href: '#/start',
+      hrefLabel: 'Find a goal',
+    });
+    expect(start.steps.filter((s) => s.hrefLabel).map((s) => s.id)).toEqual(['research']);
     // What the six steps until 0.31 also asked is worth doing later.
     expect(start.more?.map((m) => m.id)).toEqual([
       'session',

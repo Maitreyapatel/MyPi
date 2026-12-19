@@ -18,21 +18,86 @@
 - **A sample to try it on.** `mypi try --sample` makes a small Node project in ~/mypi-sample with a
   slow function and its tests. A run makes it much faster in a few minutes.
 - **Get started has three steps:** install, an agent to do the work, then a repository and a
-  goal. Claude Code or Codex, signed in, counts as the agent. Sessions, notes and the cloud are
-  under "Later". The installer and the first-run question end with `mypi try`.
+  goal, whose link reads "Find a goal". Claude Code or Codex, signed in, counts as the agent.
+  Sessions, notes and the cloud are under "Later". The installer and the first-run question end
+  with `mypi try`.
 - **A page to pick a repository and a measured goal.** "Find a goal for me" on Today opens it. It
   shows each goal's value, noise and time per measure, then starts a small run with the agent
   you chose. With no goal, describe one or try the sample.
 - **Finished runs say what to do next.** A run that kept a change shows its branch and the line to
   merge it, and "Watch this". A run that kept nothing says so, and offers another goal or a longer
   run.
+- **A run whose agent cannot run stops at once and says why,** such as an expired sign-in or a model
+  not on your account, with the fix and "Run again". A run that measured nothing says so.
+- **A benchmark that runs for a set time is measured by its speed.** For benchmark.js, tinybench,
+  mitata or `vitest bench`, the goal is its operations per second, not its total time.
+- **Tests under a second are a goal only when nothing else is found,** since there is little time
+  to win. "Found 1 goal in under a second" replaces "in 0 s".
+- **A run that kept nothing says what its agents said** when they gave up on attempts, in
+  `mypi try`, its report and its page.
+- **A failed run's page has one way forward.** When its agent could not run, it offers only "Run
+  again", and its status card has the failure colour.
+- **`mypi try --model REF`** picks the model, and so the agent: `codex/gpt-6-luna`,
+  `claude-code/sonnet` or a Pi model.
 - **A run can use MyPi's own Node.** A run's commands find it last on their PATH, so a tool written
   in Node works even when the computer has no Node of its own.
 - **Starting a run never writes over a file of yours unasked.** A spec or helper file with other
   content is replaced only when you confirm, and nothing is written before that.
 - **Runs see more toolchains.** A run's commands now find Pythons from uv, and toolchains from mise,
   Volta, fnm, Bun, Deno, asdf, rbenv, SDKMAN, Nix and Homebrew on Linux, read-only as before.
+- **Runs no longer see credentials kept in toolchain folders,** such as cargo's.
+- **"Write it now" on Today writes the summary at once,** also before the summary hour.
 - The guides lead with a first run; a new guide to Today.
+- **An old `node` first on the PATH is named.** MyPi measures speed, lint and coverage with small
+  scripts that need Node 14.8 or newer. With an older `node`, such as Ubuntu 20.04's 10.19, each
+  goal says so instead of "exited 1".
+- **A native package npm skipped names the Node it needs.** When the tests cannot load one, such as
+  rolldown's, `mypi try` says which Node its package wants instead of `npm install` again.
+- **A result branch merges as the page says.** Runs no longer commit the spec's helper files, so
+  `git merge` works beside your own copy of them and brings no `.mypi/` file.
+- **`mypi doctor` checks for an agent to do the work:** Pi with its model, Claude Code and Codex,
+  each ready or with its fix. One is enough, so Pi without a model is only a note.
+- **The run link `mypi try` prints opens the run.** It now carries its one-time ticket, good for 15
+  minutes; it had none, so the page said the link had expired.
+- **`mypi research setup` without a Pi model says so first:** drafting a spec runs on Pi. It names
+  both ways forward: sign in to a model, or write the spec with `mypi research init NAME`.
+- **`mypi try` shows each goal as it measures it.** For a commit it measured in the last hour, with
+  no change since, it shows that report at once; `mypi try --fresh` measures again.
+- `mypi --help` opens with the README's pitch: "Give agents a goal. MyPi checks their work and keeps
+  what was learned."
+- **A run's questions offer only what it can do.** An answer cannot open a read-only file or widen
+  the scope, so agents and the lead never offer that, and a question that does is refused.
+- **When the agents say the number cannot move,** a run's What next offers "Try another goal" and
+  "Write your own goal", not "Run longer". They say so by withdrawing most of the attempts.
+- The Attempts table wraps a long idea or reason, so nothing is cut off at its right edge.
+- **When Pi has no model, New run uses Claude Code or Codex,** whichever is signed in. Drafting and
+  Ask MyPi say plainly that they run on Pi and how to give it a model, not "Not logged in to openai."
+- **A provider limit reads plainly:** "The provider asked MyPi to slow down: 1 agent at a time for
+  now.", not "provider limit: 1 agents allowed".
+- **`mypi try`, `mypi research status`, the timeline and the report say kept, no real gain, worse or
+  broke.** An attempt its agent gave up on says "The agent gave up" and why.
+- **Numbers people read have 3 significant digits:** `±0.207` and `1,436`. The report says which way
+  the number moved, as in "10,237 lower (better, 16.3%)", not "improved by +10237.1".
+- **A run's page and a watch's page read numbers the same way,** in the chart's tips, table and
+  value axis too, where large values read `18M`. How sure says its check's start and best that way.
+  A start and its best take more digits only when they would otherwise read the same.
+- **Today, Work, a project's page, What was tried and `mypi research status` read numbers that way
+  too.** So do `mypi status`, `mypi research watches`, `mypi try` while it waits and once a change
+  is kept, and the alert when a run ends.
+- **A kept change keeps clean lint clean.** When `mypi try` measures the linter at no problems,
+  every goal's check runs it after the tests, so a change that adds a lint problem is not kept.
+- **Every goal `mypi try` measured is offered or left out with why,** "Make the tests pass" too.
+  nyc or c8 in the packages gives a coverage goal; coverage at 100% is left out.
+- **A run waiting for its provider reads running,** with "Waiting for the provider until 8:51 AM;
+  it goes on by itself." Its page shows no Resume. A run you paused still reads stopped.
+- **The reviewer's notes on a run's page are plain notes,** under a line that says they did not
+  stop it. A note that stopped the run keeps the warning colour.
+- **What to do with `.mypi/`:** a finished run and `mypi try` say to commit it to run the goal
+  again later, or add it to .gitignore.
+- **Learning without a model is optional.** `mypi status` says so, and the "no model for learning"
+  chip shows only while sessions wait to be learned from.
+- **Small words:** `mypi try`'s run link "signs this browser in once"; a goal's noise says "over 3
+  runs"; status lines read "1 of 10 attempts done, 1 kept".
 
 ## 0.31.0
 

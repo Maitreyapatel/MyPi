@@ -53,7 +53,10 @@ const real = (path: string) => {
   }
 };
 const inside = (path: string, root: string) => path === root || path.startsWith(root + sep);
-/** Credentials hidden inside any folder bound into the sandbox (e.g. a linked toolchain). */
+/**
+ * Credentials hidden inside any folder bound into the sandbox: a linked toolchain, and since 0.32
+ * the toolchain folders in the home, such as cargo's `credentials.toml`.
+ */
 const SECRETS = [
   'docker-config',
   '.docker',
@@ -65,6 +68,12 @@ const SECRETS = [
   '.npmrc',
   '.git-credentials',
   '.pypirc',
+  'credentials.toml',
+  'credentials',
+  '.yarnrc.yml',
+  'bunfig.toml',
+  'pip.conf',
+  'auth.json',
 ];
 export function protectedPaths(
   home = process.env.HOME ?? homedir(),
@@ -217,9 +226,20 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
     ? readdirSync('/dev').filter((n) => n.startsWith('nvidia'))
     : [])
     args.push('--dev-bind-try', `/dev/${name}`, `/dev/${name}`);
+  // Bound after a folder, a credential file inside it is replaced by an empty one.
+  const hide = (dir: string) => {
+    for (const secret of SECRETS.map((name) => join(dir, name)).filter((p) => existsSync(p)))
+      args.push(
+        ...(statSync(secret).isDirectory()
+          ? ['--tmpfs', secret]
+          : ['--ro-bind', '/dev/null', secret]),
+      );
+  };
   args.push('--tmpfs', '/tmp', '--tmpfs', home);
-  for (const dir of toolchainDirs(home, process.env.PATH, protect))
+  for (const dir of toolchainDirs(home, process.env.PATH, protect)) {
     args.push('--ro-bind', dir, dir);
+    hide(dir);
+  }
   mkdirSync(config.cache, { recursive: true, mode: 0o700 });
   args.push('--bind', config.cache, join(home, '.cache'));
   const worktree = real(config.worktree);
@@ -231,12 +251,7 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
   const ro = (dir: string) => {
     if (!existsSync(dir) || protect.some((p) => inside(dir, p) || inside(p, dir))) return;
     args.push('--ro-bind', dir, dir);
-    for (const secret of SECRETS.map((name) => join(dir, name)).filter((p) => existsSync(p)))
-      args.push(
-        ...(statSync(secret).isDirectory()
-          ? ['--tmpfs', secret]
-          : ['--ro-bind', '/dev/null', secret]),
-      );
+    hide(dir);
   };
   for (const dir of config.data) ro(real(dir));
   // Top-level links out of the copy (a toolchain or dataset link) stay readable.

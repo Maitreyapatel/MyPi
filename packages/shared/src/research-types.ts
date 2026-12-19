@@ -146,6 +146,11 @@ export interface TaskView {
   review: ReviewItem[];
   stopReason: string | null;
   error: string | null;
+  /**
+   * A run paused by its provider's limit (0.32): when the background service resumes it. Null or
+   * absent otherwise, and from a service before 0.32.
+   */
+  resumeAt?: number | null;
   created: number;
   started: number | null;
   ended: number | null;
@@ -528,6 +533,13 @@ export interface GoalView {
   unit: string;
   direction: 'minimize' | 'maximize';
 }
+/** The goal the finder measures now (0.32): "Make the tests faster", the 2nd of 4. */
+export interface GoalProgressView {
+  title: string;
+  /** 1 for the first goal; 0 while it still reads the repository. */
+  n: number;
+  of: number;
+}
 export interface GoalReportView {
   repo: string;
   /** At most three, best first. */
@@ -538,6 +550,26 @@ export interface GoalReportView {
   /** One sentence: "Found 2 goals in 3 min 10 s." */
   line: string;
   ms: number;
+  /**
+   * Still measuring (0.32, asked with `wait: false`): the goal it measures now, and `line` says
+   * so. Ask again with `job` for the next step, or the report.
+   */
+  measuring?: GoalProgressView;
+  /** The measurement to ask about again (0.32). */
+  job?: string;
+  /** When it was measured (0.32). */
+  measuredAt?: number;
+  /** Kept from an earlier measure of the same commit, with no change since (0.32). */
+  reused?: boolean;
+}
+/** "Measuring "Make the tests faster" (2 of 4)…": what the goal finder measures now (0.32). */
+export function measuringLine(p: GoalProgressView): string {
+  return p.n ? `Measuring "${p.title}" (${p.n} of ${p.of})…` : 'Reading the repository…';
+}
+/** "Measured 12 min ago": a report kept from an earlier measure (0.32). */
+export function measuredAgo(at: number, now = Date.now()): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  return minutes < 1 ? 'Measured under a minute ago' : `Measured ${minutes} min ago`;
 }
 const goalNumber = (x: number) => Number(x.toPrecision(3)).toString();
 /** A value with its unit, as the goal's why says it: "12.3 s", "71%", "42 problems". */
@@ -545,18 +577,32 @@ export function goalValue(value: number, unit: string): string {
   if (unit === '%') return `${goalNumber(value)}%`;
   if (unit === 'problems')
     return `${Math.round(value)} problem${Math.round(value) === 1 ? '' : 's'}`;
+  // A benchmark's throughput (0.32): "14,100,000 ops/sec".
+  if (unit === 'ops/sec') return `${Number(value.toPrecision(3)).toLocaleString('en-US')} ops/sec`;
   return unit ? `${goalNumber(value)} ${unit}` : goalNumber(value);
 }
-/** "1.87 s, noise ± 0.004 s, 2 s per measure" or "fails now, 0.4 s per run". */
-export function goalLine(goal: Pick<GoalView, 'kind' | 'value' | 'sd' | 'seconds' | 'unit'>) {
+/**
+ * "1.87 s, noise ± 0.004 s over 3 runs, 2 s per measure" or "fails now, 0.4 s per run". The noise
+ * names its runs (0.32): a run measures its own over more, so the two can be compared.
+ */
+export function goalLine(
+  goal: Pick<GoalView, 'kind' | 'value' | 'sd' | 'seconds' | 'unit'> & { runs?: number[] },
+) {
   const per = `${goalNumber(goal.seconds)} s per ${goal.kind === 'build' ? 'run' : 'measure'}`;
   if (goal.kind === 'build') return `fails now, ${per}`;
+  const over = goal.runs && goal.runs.length > 1 ? ` over ${goal.runs.length} runs` : '';
   const noise =
     goal.sd > 0
-      ? `noise ± ${goal.unit === '%' ? `${goalNumber(goal.sd)}%` : goalValue(goal.sd, goal.unit === 'problems' ? '' : goal.unit)}`
+      ? `noise ± ${goal.unit === '%' ? `${goalNumber(goal.sd)}%` : goalValue(goal.sd, goal.unit === 'problems' ? '' : goal.unit)}${over}`
       : 'no noise';
   return `${goalValue(goal.value, goal.unit)}, ${noise}, ${per}`;
 }
+/**
+ * Where a run's spec stays, and what to do with it (0.32): MyPi leaves `.mypi/` in the repository,
+ * untracked. Said by `mypi try` when a run starts, and by What next when it has finished.
+ */
+export const specKeptLine = (name: string) =>
+  `MyPi keeps this run's spec in \`.mypi/research/${name}.md\`. Commit \`.mypi/\` to run it again later, or add \`.mypi/\` to .gitignore.`;
 type Goal = Pick<GoalView, 'name' | 'text' | 'files'>;
 /** The goal under another name: its spec and its helper files move to that name's folder. */
 function renameGoal(goal: Goal, name: string): Goal {

@@ -5,7 +5,7 @@ import { mkdtempSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decide, measure, parseMetric, parseSpec, run } from '@mypi/research';
-import { budgetReason, Mutex, Semaphore } from '../../packages/research/src/schedule.js';
+import { autoFocus, budgetReason, Mutex, Semaphore } from '../../packages/research/src/schedule.js';
 
 const text = `# Goal
 Reliability fixture.
@@ -226,4 +226,21 @@ test('measurement: pre-aborted measurement cannot report a winning score', async
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a run's working headline reads its numbers as people do, as its Done one does (0.32)", () => {
+  const task = {
+    kind: 'optimize',
+    metricName: 'bench ops/sec',
+    baseline: 14215300,
+    best: 16112700,
+  };
+  expect(autoFocus(task as never, [], 0).headline).toBe(
+    'Waiting · bench ops/sec 14,215,300 → 16,112,700 (13.3%)',
+  );
+  // A close start and best stay apart.
+  const close = { ...task, metricName: 'bench seconds', baseline: 1.1968, best: 1.1966 };
+  expect(autoFocus(close as never, [], 1).headline).toBe(
+    '1 agent working · bench seconds 1.1968 → 1.1966 (-0.0%)',
+  );
 });

@@ -2,6 +2,7 @@ import { existsSync, accessSync, constants, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { detectAll } from '@mypi/harness';
 import { verifyEmbeddingModel } from '@mypi/memory';
 import { bwrapAvailable, sandboxSupported } from '@mypi/research';
 import {
@@ -12,6 +13,7 @@ import {
   piAgentDir,
   runState,
   SETTINGS,
+  startToBest,
   validatePatch,
   type HomeView,
   type MemoryStatus,
@@ -24,6 +26,7 @@ import { modelStatus, readSettings } from '../models.js';
 import { saveChoice } from '../first-run.js';
 import { emit, flag, out, parseFlags } from '../output.js';
 import { BUILD, COMMAND, VERSION } from '../version.js';
+import { attemptsDone } from './research.js';
 
 export async function setup(contexts: Contexts, args: string[]) {
   const flags = parseFlags(args, ['json', 'cloud', 'local']);
@@ -54,11 +57,24 @@ interface ResearchSummary {
     name: string;
     state: string;
     openQuestions?: number;
+    /** Paused by its provider's limit: it reads running (0.32). */
+    resumeAt?: number | null;
     experiments: number;
     kept: number;
+    maxExperiments: number | null;
     best: number | null;
     baseline: number | null;
   }[];
+}
+/**
+ * Learning with no model for it (0.32): optional, since Claude Code or Codex can do the work. Only
+ * sessions that wait to be learned from say how to give Pi a model.
+ */
+export function learningWithoutModel(pending: number): string {
+  const off = 'Learning: off until Pi has a model (optional).';
+  return pending
+    ? `${off} ${pending} session${pending === 1 ? ' waits' : 's wait'} to be learned from: start \`${COMMAND}\` and type /login.`
+    : off;
 }
 export async function status(contexts: Contexts, args: string[]) {
   const flags = parseFlags(args, ['json']);
@@ -84,7 +100,7 @@ export async function status(contexts: Contexts, args: string[]) {
       memory.extraction.enabled
         ? memory.extraction.model
           ? `Learning: on, using ${memory.extraction.model} (${memory.extraction.callsToday}/${memory.extraction.dailyLimit} calls today${memory.extraction.pending ? `, ${memory.extraction.pending} sessions waiting` : ''}).`
-          : `Learning: waiting for a model. Start \`${COMMAND}\` and type /login.`
+          : learningWithoutModel(memory.extraction.pending)
         : `Learning: off (turn on with \`${COMMAND} settings learning on\`).`,
       `Search: ${memory.embeddings === 'on' ? 'keywords + meaning' : `keywords only (run \`${COMMAND} memory install-search\` for better matching)`}.`,
       memory.lastRecall
@@ -106,7 +122,7 @@ export async function status(contexts: Contexts, args: string[]) {
       lines.push('', 'Research:');
       for (const t of research.tasks.slice(0, 8))
         lines.push(
-          `  ${t.name.padEnd(24)} ${runState(t).label.padEnd(9)} ${t.experiments} experiments, ${t.kept} kept${t.best !== null ? `, best ${t.best} (baseline ${t.baseline})` : ''}`,
+          `  ${t.name.padEnd(24)} ${runState(t).label.padEnd(9)} ${attemptsDone(t)}${t.best !== null ? `, ${startToBest(t.baseline, t.best)}` : ''}`,
         );
     }
     return lines;
@@ -261,6 +277,40 @@ export function sandboxLine(platform: NodeJS.Platform, available: boolean, insta
     fix: installed
       ? 'This system limits user namespaces (Ubuntu 24.04 does); see docs/user/troubleshooting.md. Experiments use git worktrees meanwhile.'
       : 'Install it with `sudo apt install bubblewrap`; meanwhile experiments use git worktrees only.',
+  };
+}
+/** An agent as doctor reads it: whether it can do the work here, and if not its one fix. */
+export interface AgentReadiness {
+  label: string;
+  version?: string | null;
+  ready: boolean;
+  why?: string | null;
+}
+/**
+ * Doctor's "An agent to do the work" (0.32): Pi with its model, Claude Code and Codex, each ready
+ * or with its one fix. It passes when any can run, so Pi without a model is then only a note.
+ */
+export function agentCheck(
+  pi: { ok: boolean; label: string; fix: string },
+  others: AgentReadiness[],
+): { state: 'ok' | 'bad'; lines: string[] } {
+  const agents: AgentReadiness[] = [
+    pi.ok
+      ? { label: `Pi with ${pi.label.replace(/^Model:\s*/, '')}`, ready: true }
+      : { label: 'Pi', ready: false, why: pi.fix },
+    ...others,
+  ];
+  const any = agents.some((a) => a.ready);
+  return {
+    state: any ? 'ok' : 'bad',
+    lines: [
+      `${any ? '✓' : '✗'} An agent to do the work${any ? '' : ': none can run yet, so fix one below'}`,
+      ...agents.map((a) =>
+        a.ready
+          ? `    ✓ ${a.label}${a.version ? ` ${a.version}` : ''}`
+          : `    ○ ${a.label}: ${a.why ?? 'it cannot run here.'}`,
+      ),
+    ],
   };
 }
 const newer = (a: string, b: string) => {
@@ -419,8 +469,18 @@ export async function doctor(contexts: Contexts) {
     `Pi folder ${agentDir.replace(process.env.HOME ?? '', '~')} (shared with pi) · ${packages} package${packages === 1 ? '' : 's'}`,
     `Not installed yet: ${missing.join(', ')}. They install on the next \`${COMMAND}\` start, or run \`${COMMAND} install SOURCE\`.`,
   );
-  const model = await modelStatus(agentDir);
-  healthy = line(model.ok ? 'ok' : 'bad', model.label, model.fix) && healthy;
+  // Pi with a model, Claude Code or Codex (0.32): one that can run is enough.
+  const agents = agentCheck(
+    await modelStatus(agentDir),
+    (await detectAll().catch(() => [])).map((a) => ({
+      label: a.label,
+      version: a.version,
+      ready: a.can.run,
+      why: a.why,
+    })),
+  );
+  out(agents.lines.join('\n'));
+  healthy = agents.state === 'ok' && healthy;
   let search = true;
   try {
     await verifyEmbeddingModel(join(contexts.paths.data, 'models'));

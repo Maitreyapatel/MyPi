@@ -14,7 +14,7 @@ The agents are Pi by default. Claude Code or Codex can do the experiments instea
 claude-code`), with the same tools, sandbox and measuring: [runs with other
 agents](other-agents.md#runs-with-claude-code-or-codex). `mypi try` and the first-run page take the
 agent your research-model setting names. Without one, they take Claude Code or Codex when one is
-signed in, else Pi.
+signed in, else Pi. `mypi try --model codex/gpt-6-luna` picks a model, and so its agent.
 
 ## Your first run
 
@@ -24,6 +24,24 @@ and finds goals it can measure in the repository, each with its value and noise.
 small run starts in Auto mode: up to 10 attempts or 30 minutes, with 2 agents. From the page, the
 run opens with a short note on what happens. See
 [Get started](get-started.md#3-pick-a-repository-and-a-goal).
+
+A benchmark that runs each case for a set time, such as benchmark.js, tinybench, mitata or
+`vitest bench`, takes as long whatever the code does. For one of those, the goal is its operations
+per second, higher is better. Tests that already take under a second are a goal only when nothing
+else is found: there is little time to win.
+
+Every goal MyPi measured is offered or listed under "Left out", with the reason. Coverage is a goal
+when the repository has a coverage script, or nyc or c8 installed. When its lint is already clean,
+every goal's check runs the linter after the tests: a change that adds a lint problem is not kept.
+MyPi keeps the run's spec in `.mypi/research/`. Commit `.mypi/` to run it again later, or add
+`.mypi/` to .gitignore.
+
+When the agent cannot run at all, the run stops at once and says why. This happens when its sign-in
+expired, or its model is not on your account. The error names the fix, such as `codex login`. Fix
+it, then **Run again** on the run's page, or `mypi try` again. A run whose attempts all broke for
+other reasons says that no attempt got as far as a measurement. A run that kept nothing, and whose
+agents gave up on attempts, says what they said, such as "Agents said: the metric cannot respond to
+faster code".
 
 To set up a run yourself, in the browser: `mypi ui` → **Work → New run**. The form is one page, top
 to bottom:
@@ -40,6 +58,10 @@ to bottom:
 4. Or pick an existing spec, or **Write a spec** from the template. Under **How it runs**, choose
    the mode, the number of agents and which agent does the work. A Build can also get a
    [second opinion](#a-second-opinion). Then **Check setup** and **Start the run**.
+
+Talking it through runs where Ask MyPi runs: on Pi, unless the chat-model or research-model
+setting names Claude Code or Codex. When Pi has no model, the form says so and opens on **Write a
+spec**. The agent that does the work is then Claude Code or Codex, whichever is signed in.
 
 From a terminal, in the repo:
 
@@ -58,6 +80,9 @@ With a spec you already have, `mypi research run NAME` starts it (`--agents 3 --
 - **Nothing kept, or nothing confirmed:** the run's own line on why, from its check again or its
   report. Then **Try another goal**, and **Run longer** while the spec is still in the repository.
   Run longer starts the same spec again; a stopped run goes on where it stopped.
+- **The agents withdrew most attempts:** they said the number cannot move within the files they
+  may edit, and What next says what they said. Running longer would not help, so it offers **Try
+  another goal** and **Write your own goal**, which opens the New run form.
 - **A Build its second opinion did not confirm:** **Find another goal**. "How sure", below it,
   lists what the second opinion said.
 
@@ -279,7 +304,8 @@ The same from a terminal: `mypi research steer NAME "note"` (add `--agent 2` for
 ### What the words mean
 
 A run is **running**, **needs you** (a question waits for you), **done** or **stopped**. A run that
-failed reads stopped too, with its error. Each attempt ends with one result:
+failed reads stopped too, with its error. A run that waits for its provider's limit reads running,
+and says until when: it goes on by itself. Each attempt ends with one result:
 
 | Result       | What happened                                                                   |
 | ------------ | ------------------------------------------------------------------------------- |
@@ -289,12 +315,18 @@ failed reads stopped too, with its error. Each attempt ends with one result:
 | broke        | It crashed, ran out of time, changed files it may not, or failed the `# Check`. |
 
 An attempt that was cancelled or withdrawn reads stopped. A win held for your review needs you.
-The page, `mypi research status` and alerts use these words. `--json`, `results.tsv` and the report
-keep the stored ones, such as `discarded` and `crashed`.
+The page, `mypi try`, `mypi research status`, alerts and the report use these words. An attempt
+its agent gave up on says "The agent gave up" and why. Numbers there have 3 significant digits, and
+from 1,000 up are whole: `±0.207`, `1,436`. Two numbers side by side, such as a start and its best,
+take more digits only when they would read the same: `1.1968 → 1.1966`. The report says which way
+the number moved: `10,237 lower (better, 16.3%)`. `--json`, `results.tsv` and what agents read keep
+the stored words and every digit, such as `discarded` and `crashed`.
 
 ## Questions and autonomy
 
-Agents and the lead can ask you questions; each comes with a default.
+Agents and the lead can ask you questions; each comes with a default. A question never offers to
+open a read-only file or to widen the scope: an answer cannot change the spec. To widen it, edit
+the spec and start a new run.
 
 | Mode      | Questions                                                                       |
 | --------- | ------------------------------------------------------------------------------- |
@@ -392,7 +424,9 @@ without a password prompt; `mypi research hosts test gpu1` checks it.
 - **MyPi's own Node comes last on a run's PATH,** so `node` works in a run even on a computer with
   no Node of its own. Your own tools come first and win.
 - All agents share your model login. When the provider limits you, MyPi lowers the number of agents,
-  waits for the reset time, and continues. Waiting does not count against the `hours` budget.
+  waits for the reset time, and continues. The run says "The provider asked MyPi to slow down: 1
+  agent at a time for now." Waiting does not count against the `hours` budget. A long wait reads
+  "Waiting for the provider until 8:51 AM; it goes on by itself.", and there is nothing to resume.
   Claude Code and Codex use their own sign-ins, so each has a pace of its own.
 - With Claude Code or Codex, their own tools are off: every read, edit and command goes through
   MyPi's tools and sandbox, as for Pi. Their programs hold their sign-in and run outside the

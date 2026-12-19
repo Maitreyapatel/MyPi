@@ -49,7 +49,10 @@ mypi try
 - **What it costs:** finding goals calls no model. The run's agents and its lead use your agent's
   sign-in or model login, as your own sessions do.
 - **How it ends:** with a change that beat the noise, on its own branch with a line to merge it.
-  Or with an honest "nothing beat the noise", and what was tried. Then try another goal.
+  Or with an honest "nothing beat the noise", what was tried, and what the agents said when they
+  gave up on an attempt. Then try another goal.
+- **What it leaves:** the run's spec, in `.mypi/research/` in your repository. Commit `.mypi/` to
+  run it again later, or add `.mypi/` to .gitignore.
 
 In the browser: `mypi ui`, then **Find a goal for me** on Today. No repository at hand? `mypi try
 --sample` makes a small one with a slow function in `~/mypi-sample`. Nothing found? Describe your

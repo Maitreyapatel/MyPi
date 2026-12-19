@@ -19,9 +19,16 @@ import {
   ago,
   attemptResult,
   ipcStream,
+  noteWords,
+  providerWaitLine,
+  providerWaitWords,
+  readableNumber,
+  readableNumbers,
   runState,
+  startToBest,
   truncate,
   UserError,
+  waitsForProvider,
   watchState,
   type DaemonEvent,
   type ExperimentView,
@@ -32,31 +39,42 @@ import {
 import type { Contexts } from '../context.js';
 import { call, ensureDaemon } from '../daemon/client.js';
 import { launchPi } from '../launch.js';
+import { modelStatus } from '../models.js';
 import { emit, flag, out, parseFlags } from '../output.js';
 import { researchWorker } from '../research-worker.js';
 import { COMMAND } from '../version.js';
 import { watchWorker } from '../watch-worker.js';
 
+/** A number as people read it (0.32): "1,436", "±0.207". `--json` keeps every digit. */
 const fmt = (v: number | null | undefined) =>
-  v === null || v === undefined ? '—' : Number(v.toPrecision(6)).toString();
+  v === null || v === undefined ? '—' : readableNumber(v);
 const pct = (t: TaskView) =>
   t.baseline !== null && t.best !== null && t.baseline !== 0
     ? ` (${(((t.best - t.baseline) / Math.abs(t.baseline)) * 100).toFixed(1)}%)`
     : '';
 /**
+ * "1 of 10 attempts done, 1 kept" (0.32). A kept attempt is measured again before its row ends,
+ * so for a while it is kept but not yet done: it counts as done.
+ */
+export function attemptsDone(t: Pick<TaskView, 'experiments' | 'kept' | 'maxExperiments'>) {
+  const done = Math.max(t.experiments, t.kept);
+  const of = t.maxExperiments
+    ? ` of ${t.maxExperiments} attempts`
+    : ` attempt${done === 1 ? '' : 's'}`;
+  return `${done}${of} done, ${t.kept} kept`;
+}
+/**
  * One line for a run, its state in the words people read (running, needs you, done, stopped).
- * A run that failed reads "stopped" too, so with `why` its error follows.
+ * A run that failed reads "stopped" too, so with `why` its error follows. A run that waits for its
+ * provider (0.32) reads "running", and with `why` says until when.
  */
 export function taskLine(t: TaskView, why = false) {
   const state = runState(t);
   const progress =
-    t.kind === 'optimize'
-      ? `${t.experiments}/${t.maxExperiments ?? '?'} experiments, ${t.kept} kept`
-      : t.kind === 'explore'
-        ? 'investigation'
-        : t.kind;
+    t.kind === 'optimize' ? attemptsDone(t) : t.kind === 'explore' ? 'investigation' : t.kind;
+  // The start and the best read side by side (0.32): "1.1968 → 1.1966", never "1.2 → 1.2".
   const metric =
-    t.best !== null ? ` · ${t.metricName} ${fmt(t.baseline)} → ${fmt(t.best)}${pct(t)}` : '';
+    t.best !== null ? ` · ${t.metricName} ${startToBest(t.baseline, t.best)}${pct(t)}` : '';
   const agents = t.agentsBusy ? ` · ${t.agentsBusy} working` : '';
   const questions = t.openQuestions
     ? ` · ${t.openQuestions} question${t.openQuestions > 1 ? 's' : ''}`
@@ -64,7 +82,9 @@ export function taskLine(t: TaskView, why = false) {
   const error =
     why && t.state === 'failed' && state.reason
       ? ` · error: ${truncate(state.reason.replace(/\s+/g, ' '), 80)}`
-      : '';
+      : why && waitsForProvider(t)
+        ? ` · ${providerWaitWords(t.resumeAt!)}`
+        : '';
   return `${t.name.padEnd(20)} ${state.label.padEnd(9)} ${progress}${metric}${agents}${questions} · ${ago(t.created)}${error}`;
 }
 /** One mark per word of an attempt's result (or its state, while it has none). */
@@ -84,9 +104,11 @@ export function experimentRow(e: ExperimentView, direction: TaskView['direction'
     e.metric !== null
       ? `${fmt(e.metric)}${e.delta !== null ? ` (${e.delta > 0 ? '+' : ''}${fmt(e.delta)})` : ''}`
       : '';
-  return `  ${ICON[result] ?? ''} #${String(e.n).padEnd(3)} a${e.lane} ${result.padEnd(12)} ${metric.padEnd(20)} ${(e.hypothesis ?? e.note ?? '').slice(0, 90)}`;
+  return `  ${ICON[result] ?? ''} #${String(e.n).padEnd(3)} a${e.lane} ${result.padEnd(12)} ${metric.padEnd(20)} ${(e.hypothesis ?? noteWords(e.note ?? '')).slice(0, 90)}`;
 }
-async function follow(socket: string, taskId: string) {
+/** Follow a run's events as lines for people (0.32: its words, and readable numbers). */
+async function follow(socket: string, task: Pick<TaskView, 'id' | 'direction'>) {
+  const taskId = task.id;
   const controller = new AbortController();
   process.once('SIGINT', () => {
     out('\nStopped watching. The run continues in the background.');
@@ -98,7 +120,7 @@ async function follow(socket: string, taskId: string) {
     (raw) => {
       const e = raw as DaemonEvent;
       if (e.task !== taskId || e.type === 'research.activity') return;
-      const line = describeEvent(e.type, e);
+      const line = describeEvent(e.type, e, { people: true, direction: task.direction });
       if (line) out(`${new Date(e.at).toLocaleTimeString()}  ${line}`);
       if (e.type === 'research.done' || e.type === 'research.failed') controller.abort();
     },
@@ -114,6 +136,14 @@ function questionLines(questions: QuestionView[]) {
     return `  #${q.id} ${q.taskName ?? ''} (${q.askedBy})${due}\n      ${q.text}${options}${fallback}`;
   });
 }
+/**
+ * `research setup` when Pi has no model (0.32): it says so first, with both ways forward. Claude
+ * Code and Codex can run a spec, but drafting one runs on Pi.
+ */
+export const setupWithoutModel = () => [
+  `Drafting a spec runs on Pi, which has no model here: run \`${COMMAND}\` and type /login.`,
+  `Or write the spec yourself: \`${COMMAND} research init NAME\` writes a template to .mypi/research/NAME.md.`,
+];
 /** Flags that never take a value (so `run --lead loader` keeps loader as the name). */
 /** `claude-code/opus` → `Claude Code · opus`; a Pi model as it is. */
 const modelLabel = (ref: string) => {
@@ -142,15 +172,18 @@ export const RESEARCH_SWITCHES = [
   'fine',
   'investigate',
 ];
-/** A watched value with its unit, or Pass and Fail for a Build's acceptance. */
-const watchValue = (w: WatchView, value: number | null) =>
+/**
+ * A watched value with its unit, or Pass and Fail for a Build's acceptance. Its number never reads
+ * the same as a different value read `beside` it (0.32), as on the page.
+ */
+const watchValue = (w: WatchView, value: number | null, beside: number | null = null) =>
   value === null
     ? '—'
     : w.kind === 'build'
       ? value >= 1
         ? 'passes'
         : 'fails'
-      : `${fmt(value)}${unitOf(w.metric) ? ` ${unitOf(w.metric)}` : ''}`;
+      : `${readableNumbers([value, beside])[0]}${unitOf(w.metric) ? ` ${unitOf(w.metric)}` : ''}`;
 const when = (at: number) =>
   new Date(at).toLocaleString(undefined, {
     weekday: 'short',
@@ -159,13 +192,14 @@ const when = (at: number) =>
   });
 /** One line for a watch: name, project, branch, schedule, state, values and next time. */
 export function watchLine(w: WatchView) {
+  // Good and last read side by side, when both are said.
+  const both = !!w.lastCommit && w.lastCommit !== w.goodCommit;
   const good = w.goodCommit
-    ? `good ${watchValue(w, w.goodValue)} (${shortSha(w.goodCommit)})`
+    ? `good ${watchValue(w, w.goodValue, both ? w.lastValue : null)} (${shortSha(w.goodCommit)})`
     : 'not measured yet';
-  const last =
-    w.lastCommit && w.lastCommit !== w.goodCommit
-      ? ` · last ${watchValue(w, w.lastValue)} (${shortSha(w.lastCommit)})`
-      : '';
+  const last = both
+    ? ` · last ${watchValue(w, w.lastValue, w.goodValue)} (${shortSha(w.lastCommit)})`
+    : '';
   const next = w.state === 'paused' ? '' : ` · next ${w.measuring ? 'now' : when(w.nextAt)}`;
   return `${w.name.padEnd(16)} ${(w.projectName ?? '').padEnd(12)} ${w.branch.padEnd(12)} ${scheduleText(w).padEnd(15)} ${watchState(w).label.padEnd(17)} ${good}${last}${next}`;
 }
@@ -337,6 +371,12 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
     case 'setup': {
       await repoRoot(process.cwd());
       const goal = flags.positionals.join(' ').trim();
+      // Drafting runs on Pi (0.32): with no model it stopped at "No API key found for openai".
+      if (!(await modelStatus(context.dirs.agent)).ok) {
+        out(setupWithoutModel().join('\n'));
+        process.exitCode = 1;
+        return;
+      }
       const socket = await ensureDaemon(context);
       process.exitCode = await launchPi(context, socket, [setupPrompt('pi', goal || undefined)]);
       return;
@@ -383,7 +423,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
             ]
           : []),
       ]);
-      if (flags.values.has('follow')) await follow(await ensureDaemon(context), t.id);
+      if (flags.values.has('follow')) await follow(await ensureDaemon(context), t);
       return;
     }
     case 'status':
@@ -410,7 +450,12 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       if (!flags.values.has('follow') || flags.json)
         emit(flags, detail, () => [
           taskLine(detail.task),
-          ...(detail.task.focus ? [`  ${detail.task.focus.headline}`] : []),
+          // Waiting for the provider (0.32): until when, and that it goes on by itself.
+          ...(waitsForProvider(detail.task)
+            ? [`  ${providerWaitLine(detail.task.resumeAt!)}`]
+            : detail.task.focus
+              ? [`  ${detail.task.focus.headline}`]
+              : []),
           ...(detail.task.error ? [`  Error: ${detail.task.error}`] : []),
           ...(detail.task.stopReason
             ? [
@@ -431,7 +476,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
           ),
           ...(detail.task.reportPath ? [`  Report: ${detail.task.reportPath}`] : []),
         ]);
-      if (flags.values.has('follow')) await follow(await ensureDaemon(context), detail.task.id);
+      if (flags.values.has('follow')) await follow(await ensureDaemon(context), detail.task);
       return;
     }
     case 'steer':
@@ -650,7 +695,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
             '--head',
             t.branch,
             '--title',
-            `research: ${t.name} (${t.metricName} ${fmt(t.baseline)} → ${fmt(t.best)})`,
+            `research: ${t.name} (${t.metricName} ${startToBest(t.baseline, t.best)})`,
             '--body',
             report.text ?? '',
           ],
@@ -675,7 +720,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       out(
         `Investigating in the background as "${task.name}". See \`${COMMAND} research report ${task.name}\` when it is done.`,
       );
-      if (flags.values.has('follow')) await follow(await ensureDaemon(context), task.id);
+      if (flags.values.has('follow')) await follow(await ensureDaemon(context), task);
       return;
     }
     default:

@@ -126,8 +126,9 @@ export function localModel({
   const shown = [...all.filter((p) => kept(p) || recent.has(p)), ...aside.filter(kept)];
   // Runs at work, and the live sessions at work or waiting (from Today).
   const running =
-    state.tasks.filter((t) => runState({ state: t.state }).label === 'running').length +
-    sessionsAtWork(state.today);
+    state.tasks.filter(
+      (t) => runState({ state: t.state, resumeAt: t.resumeAt ?? null }).label === 'running',
+    ).length + sessionsAtWork(state.today);
   const page = route.page;
   const link = (label: string, at: string, on: boolean): ShellLink => ({
     label,
@@ -164,7 +165,9 @@ export function localModel({
     chips: {
       ...(running ? { running } : {}),
       ...(!state.connected ? { reconnecting: true } : {}),
-      ...(status?.extraction.enabled && !status.extraction.model
+      // Only while sessions wait to be learned from (0.32): learning is optional, and Claude Code
+      // or Codex can do a run's work without Pi's model.
+      ...(status?.extraction.enabled && !status.extraction.model && status.extraction.pending > 0
         ? { noModel: { href: '#/settings' } }
         : {}),
     },

@@ -133,9 +133,14 @@ export function parse(hash: string): PageTarget {
   if (a === 'research' && b === 'inbox') return { page: 'home' };
   if (a === 'research' && b === 'new') {
     if (c) return { page: 'setup', chat: c };
-    // The new-run form takes the kind to start with after `?`.
+    // The new-run form takes the kind to start with after `?`, and from 0.32 the repository.
     const kind = query.get('kind') ?? '';
-    return { page: 'new', ...(KINDS.includes(kind) ? { kind: kind as ResearchKind } : {}) };
+    const repo = query.get('repo');
+    return {
+      page: 'new',
+      ...(KINDS.includes(kind) ? { kind: kind as ResearchKind } : {}),
+      ...(repo && { repo }),
+    };
   }
   if (a === 'research' && b)
     return {
@@ -210,8 +215,10 @@ export function href(t: PageTarget): string {
       return `#/memories/search/${enc(t.query)}`;
     case 'history':
       return `#/memories/history${t.tab ? `/${t.tab}` : ''}`;
-    case 'new':
-      return `#/research/new${t.kind ? `?kind=${t.kind}` : ''}`;
+    case 'new': {
+      const query = [t.kind && `kind=${t.kind}`, t.repo && `repo=${enc(t.repo)}`].filter(Boolean);
+      return `#/research/new${query.length ? `?${query.join('&')}` : ''}`;
+    }
     case 'setup':
       return `#/research/new/${enc(t.chat)}`;
     case 'run': {

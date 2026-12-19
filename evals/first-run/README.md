@@ -48,10 +48,22 @@ be new or empty. The eval installs MyPi into it with the release's installer, cl
 repository inside it, and runs `mypi try --pick 1 --agent AGENT` there. It follows the run to its
 end, for up to `--minutes` (default 90).
 
+`--model REF` picks the model instead, as `mypi try --model` takes it: `codex/gpt-6-luna`,
+`claude-code/sonnet` or a Pi model. It names the agent, so `--agent` can be left out; if given, it
+must agree. The eval passes it to `mypi try`, and the JSON and the line name it.
+
 With `--install`, the repository's packages are installed after the clone, its usual way (as in
 the goals mode), in the fresh home and outside any sandbox, as a person would. Without it, nothing
 is installed. `--sample` replaces `--repo`: the eval runs `mypi try --sample --pick 1` from the
 home, and MyPi makes its sample in `HOME/mypi-sample`, which needs no packages.
+
+When `mypi try` finds no goal yet and its problem's fix names one command, such as "Install its
+packages first: `npm install`.", the eval follows it once, as a newcomer would: it runs that
+command in the repository, outside any sandbox, then runs `mypi try` again. The JSON records
+`fixFollowed` (the command, and whether it worked), both runs of `mypi try` (`try` and `retry`,
+each with its minutes), and the minute the fix ended (`fix`) and the goals were shown again
+(`goalsAgain`). A fix that would change the computer rather than the repository, such as a global
+install, `corepack` or `rustup`, is not followed.
 
 It prints one line and writes JSON: the minutes, from the start, at which MyPi was installed, the
 packages were installed (with `--install`), the goals were shown, the first change was kept and

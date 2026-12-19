@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ActionView, ChatMessage, OpenSpec, PageContext, ShowSpec } from '@mypi/shared';
-import { api } from '../api.js';
+import { api, errorText } from '../api.js';
 import { host } from '../host.js';
 import { Markdown } from '../markdown.js';
 import { href } from '../routes.js';
+import { withCode } from '../today/GetStarted.js';
 import { Chart, DataTable } from '../ui/Chart.js';
 import { useChat } from './useChat.js';
 
@@ -132,7 +133,7 @@ export function Chat({
       if (chat) await api('chat/send', { chat, text: message, page });
     } catch (e) {
       setText(message);
-      setError((e as Error).message);
+      setError(errorText(e));
     }
   };
   const actions = detail?.actions ?? [];
@@ -164,7 +165,7 @@ export function Chat({
                   </p>
                 ) : m.role === 'error' ? (
                   <p key={i} className="notice error small">
-                    {m.text}
+                    {withCode(m.text)}
                   </p>
                 ) : (
                   <p key={i} className="tool-line small muted">
@@ -214,7 +215,7 @@ export function Chat({
         )}
         <div ref={end} />
       </div>
-      {error && <p className="notice error small">{error}</p>}
+      {error && <p className="notice error small">{withCode(error)}</p>}
       {writes ? (
         <form
           className="composer"

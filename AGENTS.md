@@ -81,7 +81,8 @@ share one shell.
   else, and on a `var(--x)` that file does not define.
 - **One vocabulary for run states and attempt results:** `packages/shared/src/words.ts`. People
   read its words (running, needs you, done, stopped; kept, no real gain, worse, broke) on the page,
-  in the terminal and in alerts. Stored values, `--json`, reports and what agents read stay raw.
+  in the terminal, in alerts and in the report, with 3 significant digits (`readableNumber`).
+  Stored values, `--json`, `results.tsv` and what agents read stay raw.
 - **Plain language in the code too:** `pnpm check:style` checks string length and a list of banned
   words (bounded, custody, fenced, receipt, inert, authoritative, admission, "does not imply",
   "not proof", "no … claim").

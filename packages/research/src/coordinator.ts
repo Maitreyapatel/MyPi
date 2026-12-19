@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import {
+  AGENT_LABEL,
   errorMessage,
   type ExperimentView,
   type FindingView,
@@ -12,6 +13,8 @@ import {
   type ReviewItem,
 } from '@mypi/shared';
 import {
+  agentOfModel,
+  cannotRunError,
   runAgent,
   type AgentHandle,
   type AgentOptions,
@@ -19,8 +22,16 @@ import {
   type ModelChoice,
 } from './agent.js';
 import type { Board } from './board.js';
-import { changedFiles, commitAll, git, moveRef, readRef, resetTo } from './git.js';
-import { copySupport, freshWorktree, runSetup, SetupFailure } from './lanes.js';
+import { changedFiles, commitAll, git, moveRef, readRef, runFiles } from './git.js';
+import {
+  copySupport,
+  freshWorktree,
+  resetLane,
+  runInputs,
+  runSetup,
+  SetupFailure,
+  takeInputs,
+} from './lanes.js';
 import { classifyFailure, noEditable, staticChecks, unmatchedEditable } from './preflight.js';
 import { Findings } from './explore.js';
 import {
@@ -33,6 +44,7 @@ import {
 import { measure, type MeasureOptions, type MetricRun } from './metric.js';
 import { Measurements, noiseFrom, type MeasureKind, type MeasureWhere } from './measurements.js';
 import { confirmAgain, finish } from './finish.js';
+import { endReason, unmeasured } from './ending.js';
 import { writeFailedReport } from './journal.js';
 import { lintSpec } from './review.js';
 import { runBaseline } from './baseline.js';
@@ -243,7 +255,11 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       const base = await readRef(task.repo, branch);
       store.update(task.id, { branch, baseCommit: base, bestCommit: base });
       task = store.get(task.id)!;
+      // A start, or a start again: the spec's helper files as they are now (0.32).
+      await takeInputs(task.repo, dir, spec.name);
     }
+    // A run from before 0.32, resumed, takes them now.
+    if (!existsSync(runInputs(dir))) await takeInputs(task.repo, dir, spec.name);
     const branch = task.branch!;
     // The branch ref is the truth: adopt a commit that landed just before a crash.
     const ref = await readRef(task.repo, branch);
@@ -256,20 +272,15 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       const known = lanes.get(k);
       const best = store.get(task.id)!.bestCommit!;
       if (known && existsSync(known.path)) {
-        await resetTo(known.path, best);
+        await resetLane(known.path, best, dir, spec.name);
         return known;
       }
       const lane = { k, path: join(deps.worktrees, task.id, `l${k}`) };
       await mkdir(join(deps.worktrees, task.id), { recursive: true, mode: 0o700 });
       await freshWorktree(task.repo, lane.path, best);
-      // Files kept with the spec (e.g. a metric script) join the result branch once.
-      if (commitSetup && (await copySupport(task.repo, lane.path, spec.name))) {
-        if ((await changedFiles(lane.path, best)).length) {
-          const commit = await commitAll(lane.path, 'mypi: research files');
-          if (await moveRef(lane.path, branch, commit, best))
-            store.update(task.id, { bestCommit: commit });
-        }
-      }
+      // Files kept with the spec (e.g. a metric script): the run's copy, never committed (0.32),
+      // so merging the result branch brings none and never meets the person's own copy.
+      await copySupport(runInputs(dir), lane.path, spec.name);
       if (spec.setup) {
         await runSetup(spec, sandbox(lane.path), join(dir, `setup-l${k}.log`), hard, `lane ${k}`);
         const current = store.get(task.id)!.bestCommit!;
@@ -278,7 +289,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
           if (await moveRef(lane.path, branch, commit, current))
             store.update(task.id, { bestCommit: commit });
         }
-        await resetTo(lane.path, store.get(task.id)!.bestCommit!);
+        await resetLane(lane.path, store.get(task.id)!.bestCommit!, dir, spec.name);
       }
       lanes.set(k, lane);
       saveLanes();
@@ -370,8 +381,8 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       const lane = lanes.get(1)!;
       const sb = sandbox(lane.path);
       const ro = globMatcher(spec.scope.readOnly);
-      const tracked = (await git(lane.path, 'ls-files')).split('\n').filter(Boolean);
-      sb.readOnly = tracked.filter((f) => ro(f)).map((f) => join(lane.path, f));
+      const files = await runFiles(lane.path);
+      sb.readOnly = files.filter((f) => ro(f)).map((f) => join(lane.path, f));
       const check = await runIsolated(sb, spec.check, {
         timeout: spec.budget.metricTimeoutMs,
         signal: hard,
@@ -414,6 +425,9 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
 
     const live = new Map<string, AgentHandle>();
     const stopped = new Set<string>();
+    // The agent cannot run here (0.32): every lane stops at once, and the run fails with why.
+    const halt = new AbortController();
+    let cannotRun: string | null = null;
     const integrateLock = new Mutex();
     const metricSlots = new Semaphore(Math.max(1, spec.budget.metricSlots ?? 1));
     const busy = new Map<number, Work>();
@@ -428,7 +442,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       board,
       agentDir: deps.agentDir,
       model: deps.model,
-      signal: hard,
+      signal: AbortSignal.any([hard, halt.signal]),
       emit,
       live,
       stopped,
@@ -538,6 +552,11 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
         try {
           const lane = await ensureLane(k, false);
           const outcome = await runExperiment(ctx, lane, work);
+          if (outcome.cannotRun && !cannotRun) {
+            cannotRun = cannotRunError(deps.model.provider, outcome.cannotRun, deps.command);
+            halt.abort();
+            for (const handle of live.values()) handle.abort();
+          }
           if (outcome.limit) {
             const pace = hardLimit(
               board.db,
@@ -570,6 +589,20 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     };
     const cap = () => Math.max(1, Math.min(deps.maxAgents ?? 16, spec.budget.maxAgents ?? 16));
     for (;;) {
+      if (cannotRun) {
+        // No attempt can get past it, so none more starts: the run fails now with what to do.
+        await Promise.allSettled(running.values());
+        const focus = {
+          headline: `${AGENT_LABEL[agentOfModel(deps.model.provider)]} could not run`,
+          narrative: '',
+          next: [],
+          by: 'auto' as const,
+          at: Date.now(),
+        };
+        store.update(task.id, { focus });
+        emit('research.focus', { focus });
+        return fail(cannotRun);
+      }
       const now = Date.now();
       const cooling = readPace(board.db, now, paceKey(deps.model.provider)).cooldownUntil;
       deliverNotes();
@@ -586,7 +619,9 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
           const kind = t.stopRequested ? 'stop' : t.pauseRequested ? 'pause' : 'budget';
           drain = { reason, kind, deadline: kind === 'budget' ? Infinity : now + grace };
           if (kind !== 'budget') for (const handle of live.values()) handle.steer(STOP_NOTE);
-          refreshFocus(kind === 'budget' ? `Finishing: ${reason}` : `Stopping: ${reason}`);
+          // Said in words that fit a run that measured nothing (0.32); the stored reason stays.
+          const said = endReason(reason, unmeasured(t, store.experiments(task.id)));
+          refreshFocus(kind === 'budget' ? `Finishing: ${said}` : `Stopping: ${said}`);
         } else if (cooling - now > 20 * 60_000 && !busy.size) {
           drain = { reason: 'waiting for the model provider', kind: 'cooldown', deadline: now };
         }
@@ -612,7 +647,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
         let free = allowance(board.db, now, paceKey(deps.model.provider));
         const max = t.maxExperiments ?? spec.budget.experiments;
         let left = max - store.experiments(task.id).filter(counted).length - busy.size;
-        for (let k = 1; k <= target && free > 0 && left > 0; k++) {
+        for (let k = 1; k <= target && free > 0 && left > 0 && !cannotRun; k++) {
           if (busy.has(k)) continue;
           const work = deps.plan ? deps.plan.next(ctx, busy) : { idea: null };
           if (!work) break;

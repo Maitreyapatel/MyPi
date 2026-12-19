@@ -161,6 +161,18 @@ describe('on this computer', () => {
     ]);
   });
 
+  // 0.32: a newcomer read "Running now: stopped" for a run that waited for its provider.
+  it('a run that waits for its provider is running now, with until when; one paused by you too', async () => {
+    const at = Date.now() + HOUR;
+    task('wait', 'bench-ops', 'paused', { resumeAt: at, started: Date.now() - 2 * HOUR });
+    task('held', 'speed', 'paused', { started: Date.now() - 3 * HOUR });
+    const { running } = await feed();
+    expect(running.map((r) => [r.id, r.state, r.run?.resumeAt])).toEqual([
+      ['run:wait', 'paused', at],
+      ['run:held', 'paused', undefined],
+    ]);
+  });
+
   it('a run that failed since the last visit, not one that failed before it', async () => {
     const now = Date.now();
     task('old', 'loader', 'failed', { ended: now - 3 * DAY, error: 'metric missing' });
