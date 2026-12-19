@@ -61,11 +61,16 @@ export function recordTried(
     : undefined;
   const model = (ran?.model as string | null | undefined) ?? task.model ?? null;
   const cause = e.cause?.replace(/\s+/g, ' ').trim();
+  // The idea it was assigned, by title: the next run's plan matches its spec's ideas to it.
+  const idea =
+    typeof e.idea === 'number'
+      ? (db.prepare('SELECT title FROM nodes WHERE id = ?').get(e.idea) as Row | undefined)
+      : undefined;
   const out = db
     .prepare(
       `INSERT OR IGNORE INTO tried(project, task, n, run_name, metric, direction, cause, change,
-         expected, measured, base, noise, runs, result, gain, agent, model, at, origin)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`,
+         expected, measured, base, noise, runs, result, gain, agent, model, at, origin, idea)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`,
     )
     .run(
       task.project,
@@ -86,6 +91,7 @@ export function recordTried(
       agentOf(model),
       model,
       at,
+      idea?.title ? String(idea.title) : null,
     );
   return Number(out.changes) > 0;
 }
@@ -132,6 +138,7 @@ const toTriedRow = (r: Row): TriedRow => ({
   model: (r.model as string | null) ?? null,
   at: Number(r.at),
   origin: String(r.origin ?? ''),
+  idea: (r.idea as string | null) ?? null,
 });
 /**
  * A project's record, newest first. A project merged into another counts as that one: an id from
@@ -186,6 +193,31 @@ export function groupTried(rows: TriedRow[]): TriedFinding[] {
       at: group[0]!.at,
     };
   });
+}
+/**
+ * Why an idea of a run's spec should wait instead of being assigned (0.30), or null. It waits when
+ * it matches a dead end of the project: an attempt was assigned an idea of the same title, or its
+ * title and brief overlap an attempt's cause or change at 0.7 or more (the rule of `groupTried`).
+ * An idea that also matches a kept finding never waits.
+ */
+export function deadEndFor(
+  idea: { title: string; brief: string },
+  findings: TriedFinding[],
+): string | null {
+  const title = key(idea.title);
+  const text = words(key(`${idea.title} ${idea.brief}`));
+  const named = (r: TriedRow) => !!title && !!r.idea && key(r.idea) === title;
+  const near = (t: string | null) => !!t && overlap(text, words(key(t))) >= 0.7;
+  const matched = findings.filter((f) =>
+    f.rows.some((r) => named(r) || near(r.cause) || near(r.change)),
+  );
+  const dead = matched.find((f) => f.deadEnd);
+  if (!dead || matched.some((f) => f.kept > 0)) return null;
+  const measured = dead.rows.filter((r) => r.measured !== null);
+  const shown = measured.find(named) ?? measured[0]!;
+  const against = triedComparedWith(shown);
+  const run = truncate(shown.runName ?? shown.task.slice(0, 8), 60);
+  return `A dead end in run "${run}": measured ${value(shown.measured)}${against !== null ? ` against ${value(against)}` : ''}.`;
 }
 /**
  * Say who ran each attempt that came from another computer, for the pages (0.30): you on another

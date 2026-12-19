@@ -31,6 +31,10 @@ function IdeaRow({ idea, task, working }: { idea: IdeaView; task: string; workin
           <div className="idea-text">
             <strong>{idea.title}</strong>
             {idea.brief && <div className="small muted clamp">{idea.brief}</div>}
+            {/* Why it waits: a dead end of an earlier run (0.30), or an agent withdrew from it. */}
+            {idea.status === 'paused' && idea.summary && (
+              <div className="small muted">{idea.summary}</div>
+            )}
             <div className="small muted">{ideaLine(idea, working)}</div>
             {error && <div className="notice error small">{error}</div>}
           </div>

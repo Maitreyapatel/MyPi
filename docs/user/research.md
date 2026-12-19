@@ -173,7 +173,9 @@ the report.
   `mypi research remove`. A new run's agents and lead read the project's dead ends first, then the
   changes earlier runs kept, each with what was expected and measured. In a project that syncs,
   this includes teammates' runs and your runs on other computers, where the server offers it. The
-  project's page lists it under **Knowledge → What was tried**.
+  project's page lists it under **Knowledge → What was tried**. An idea in the spec that an earlier
+  run measured as a dead end starts paused under **Up next**, with why. Move it to the queue to run
+  it anyway.
 - **Supervisor:** when failures pile up, MyPi runs the metric once on the best version. If that fails
   too, the environment is broken: the run pauses and asks you (answer **Resume** after fixing it).
   Otherwise the agents are struggling: the lead is woken with a diagnosis.

@@ -4,6 +4,7 @@ import { openDb, type Db } from '@mypi/memory';
 import type { TeamRecord } from '@mypi/shared';
 import {
   fitRun,
+  ownTried,
   ranHere,
   receiveTried,
   RUN_SIZE,
@@ -210,6 +211,45 @@ describe('what other computers tried joins this record (0.30)', () => {
     expect(rows()).toHaveLength(1);
     // Your run on another computer: not here, so its rows come.
     expect(receiveTried(db, record('u_me:run-3', { tried: [row(1, 'kept')] }))).toBe(1);
+  });
+
+  it('an attempt names the idea it was assigned, both ways; a free choice names none', () => {
+    const own = db.prepare(
+      `INSERT INTO tried(project, task, n, change, measured, result, at, idea)
+       VALUES ('git:abc', 'run-7', ?, ?, 15, 'discarded', ?, ?)`,
+    );
+    own.run(1, 'Memoize the price lookup', 1, 'Cache price lookups in secret.js');
+    own.run(2, 'Skip gift lines', 2, null);
+    const clean = (text: string, max: number) => text.replace('secret', '[REDACTED]').slice(0, max);
+    const sent = ownTried(db, 'run-7', clean);
+    expect(sent.map((r) => [r.n, r.idea])).toEqual([
+      [2, undefined],
+      [1, 'Cache price lookups in [REDACTED].js'],
+    ]);
+    // A free choice leaves the key out, so its row is as it was before.
+    expect('idea' in sent[0]!).toBe(false);
+    expect(
+      receiveTried(
+        db,
+        record('u_ann:run-8', {
+          tried: [
+            ...sent,
+            { ...row(3, 'kept'), idea: 'x'.repeat(200) },
+            { ...row(4, 'kept'), idea: 7 },
+          ],
+        }),
+      ),
+    ).toBe(4);
+    expect(
+      rows()
+        .filter((r) => r.origin === 'u_ann:run-8')
+        .map((r) => [r.n, r.idea]),
+    ).toEqual([
+      [1, 'Cache price lookups in [REDACTED].js'],
+      [2, null],
+      [3, 'x'.repeat(120)],
+      [4, null],
+    ]);
   });
 
   it('a deleted record leaves the rows it brought', () => {

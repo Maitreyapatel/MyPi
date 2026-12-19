@@ -22,7 +22,8 @@ The puzzle's results also say how many counted attempts named the metric value t
 (`expected`, 0.27), for example "5 of 6 counted attempts (83%)". It is printed, not checked.
 
 The repeat results also say how many counted attempts each run needed to reach the first run's
-best (`toBest`). A real model varies, so it is printed, not checked.
+best (`toBest`). A real model varies, so it is printed, not checked. So is `specIdea`: whether run
+2's idea from the spec started paused as a recorded dead end, and how many attempts were given it.
 
 With `--with claude-code` or `--with codex` (0.23), Claude Code or Codex does the experiments.
 Its own folder (`~/.claude` or `~/.codex`) is shared instead, for its sign-in; HOME stays a

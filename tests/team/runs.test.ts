@@ -69,6 +69,7 @@ function attempt(n: number, result: string, extra: Record<string, unknown> = {})
     model: 'anthropic/claude-sonnet',
     at: 1_000_000 + n,
     origin: '',
+    idea: null as string | null,
     ...extra,
   };
 }
@@ -79,8 +80,8 @@ function addTried(
 ) {
   const insert = person.memory.db.prepare(
     `INSERT INTO tried(project, task, n, run_name, metric, direction, cause, change, expected, measured,
-       base, result, gain, agent, model, at, origin)
-     VALUES (?, ?, ?, 'speed', 'seconds', 'minimize', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       base, result, gain, agent, model, at, origin, idea)
+     VALUES (?, ?, ?, 'speed', 'seconds', 'minimize', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const r of rows)
     insert.run(
@@ -98,6 +99,7 @@ function addTried(
       r.model,
       r.at,
       r.origin,
+      r.idea,
     );
 }
 beforeEach(async () => {
@@ -539,6 +541,7 @@ describe('team research', () => {
       attempt(2, 'discarded', {
         cause: 'Installs are slow',
         change: 'Cache node_modules between runs',
+        idea: 'Cache the dependencies',
       }),
     ]);
     (alice as unknown as { setState: (s: string) => void }).setState('done');
@@ -549,11 +552,12 @@ describe('team research', () => {
     const here = bob.memory.project(repo).id;
     const copies = (p: typeof bob) =>
       p.memory.db
-        .prepare("SELECT task, n, project, origin FROM tried WHERE origin != '' ORDER BY n")
+        .prepare("SELECT task, n, project, origin, idea FROM tried WHERE origin != '' ORDER BY n")
         .all();
+    // The idea an attempt was assigned comes with it, so Bob's next run can skip a dead end.
     expect(copies(bob)).toEqual([
-      { task: 't1', n: 1, project: here, origin: `${alice.id}:t1` },
-      { task: 't1', n: 2, project: here, origin: `${alice.id}:t1` },
+      { task: 't1', n: 1, project: here, origin: `${alice.id}:t1`, idea: null },
+      { task: 't1', n: 2, project: here, origin: `${alice.id}:t1`, idea: 'Cache the dependencies' },
     ]);
     // Bob's next run there starts from it: its agents read the dead end first.
     const block = triedSection(
