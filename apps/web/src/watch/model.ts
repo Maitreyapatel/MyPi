@@ -4,7 +4,7 @@
 // it with the rest of the page.
 import type { ChartSeries, ChartSpec, WatchMeasurement, WatchView } from '@mypi/shared';
 import type { Word } from '../../../../packages/shared/src/words.js';
-import { fmt } from '../util.js';
+import { fmt, metricTitle } from '../util.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -138,7 +138,7 @@ export function watchChart(w: WatchView, history: WatchMeasurement[]): ChartSpec
   ];
   return {
     kind: 'scatter',
-    title: `${w.metric ?? 'Metric'} (${w.direction === 'maximize' ? 'higher' : 'lower'} is better)`,
+    title: metricTitle(w.metric, w.direction),
     x: 'measured',
     y: w.metric ?? 'metric',
     labels: measured.map((m) => when(m.at)),

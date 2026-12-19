@@ -28,6 +28,11 @@ export interface Evidence {
   noise?: Noise | undefined;
   /** Runs per measurement (calibration may raise it). */
   repeat: number;
+  /**
+   * A Build whose best passes, but whose second opinion disagreed with it (0.31): a change that is
+   * no worse is kept, so the checker reads it again. A pass-or-fail test has no gain left to give.
+   */
+  reread?: boolean | undefined;
   /** Most runs one candidate may get. */
   maxRuns: number;
 }
@@ -98,6 +103,7 @@ export function nextStep(e: Evidence): Decision {
   )
     return { step: 'discard', delta, gain: 0, bar: Infinity };
   if (!e.noise) {
+    if (e.reread && gain >= 0) return { step: 'keep', delta, gain, bar: 0 };
     // Not calibrated (builds): with repeats, the gain must beat the spread of both sets of runs.
     const spread = range(e.incumbent) + range(e.candidate);
     const keep = gain > 0 && gain >= e.margin && (e.repeat === 1 || gain > spread);

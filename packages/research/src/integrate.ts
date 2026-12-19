@@ -10,8 +10,20 @@ import type { SandboxConfig } from './sandbox.js';
 import type { Lane } from './store.js';
 
 /** What the keep rule needs to know about one candidate (policy.ts decides). */
-export const evidence = (ctx: RunContext, incumbent: number[], runs: number[]): Evidence =>
-  evidenceFor(ctx.spec, ctx.noise, incumbent, runs);
+export const evidence = (ctx: RunContext, incumbent: number[], runs: number[]): Evidence => ({
+  ...evidenceFor(ctx.spec, ctx.noise, incumbent, runs),
+  ...(rereads(ctx) ? { reread: true } : {}),
+});
+/**
+ * A Build run whose checker's last word on its best commit was a disagreement (0.31). Its fix
+ * passes acceptance just as the best does, so the keep rule takes a change that is no worse.
+ */
+function rereads(ctx: RunContext): boolean {
+  if (ctx.spec.kind !== 'build') return false;
+  const task = ctx.store.get(ctx.id);
+  const last = task?.opinion?.at(-1);
+  return Boolean(task?.checker && last?.verdict === 'fail' && last.commit === task.bestCommit);
+}
 /**
  * The runs of version `commit` that a candidate built on it is compared against: its standing
  * runs (firming, canary, confirmation, baseline), else the runs that chose it.

@@ -42,6 +42,16 @@ export function viaAgent(ref: string | null | undefined): string | null {
   if (id.startsWith('codex:') || ref === 'tool:codex') return 'Codex';
   return null;
 }
+/** A chart's title: the metric, and which way is better. A Build passes or fails: no direction. */
+export function metricTitle(
+  name: string | null | undefined,
+  direction: 'minimize' | 'maximize' | null | undefined,
+): string {
+  const metric = name ?? 'Metric';
+  return direction
+    ? `${metric} (${direction === 'maximize' ? 'higher' : 'lower'} is better)`
+    : metric;
+}
 /** A round step for about five labels between lo and hi: 1, 2, 2.5 or 5 times a power of ten. */
 export function roundStep(lo: number, hi: number): number {
   const raw = (hi - lo) / 5;

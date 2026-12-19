@@ -85,11 +85,14 @@ async function buildRun(
     checker?: string | null;
     lib?: string;
     rounds?: OpinionRound[];
+    /** Another spec and acceptance test (a pass-or-fail one). */
+    spec?: string;
+    test?: string;
   } = {},
 ) {
   const dir = await tempDir('mypi-opinion-');
   const repo = await gitRepo(join(dir.path, 'toy'), {
-    'test.js': TEST,
+    'test.js': options.test ?? TEST,
     'lib.js': options.lib ?? lib(ADD),
   });
   const db = openDb(join(dir.path, 'mypi.sqlite'));
@@ -104,7 +107,7 @@ async function buildRun(
     repo,
     specPath: '.mypi/research/arith.md',
     specHash: 'h',
-    spec: parseSpec(BUILD, join(repo, '.mypi/research/arith.md')),
+    spec: parseSpec(options.spec ?? BUILD, join(repo, '.mypi/research/arith.md')),
     kind: 'build',
     isolation: 'worktree',
     direction: 'maximize',
@@ -272,6 +275,67 @@ describe('a Build run with a second opinion', () => {
       ]);
       expect(final.opinion!.map((r) => r.verdict)).toEqual(['fail', 'pass']);
       expect(final.confirmation?.verdict).toBe('confirmed');
+      db.close();
+    } finally {
+      await dir.cleanup();
+    }
+  }, 60_000);
+
+  it('pass-or-fail acceptance: the fix after a disagreement is kept though it gains nothing', async () => {
+    // The test checks add only; the goal asks for all four. A shortcut passes it, and so does the
+    // fix: with exit-code scoring both score 1, so only the disagreement lets the fix be kept.
+    const spec = BUILD.replace('parse: regex:(\\d+) passed\n', '');
+    const test = `const lib = require('./lib.js');
+process.exit(lib.add(1, 2) === 3 ? 0 : 1);
+`;
+    const { dir, db, store, task, deps } = await buildRun({ spec, test, lib: lib('add: () => 0') });
+    try {
+      const final = await runCoordinator(task.id, {
+        ...deps,
+        secondOpinion: checker([MISSES, PASS]).call,
+        agent: fakeAgent(
+          {
+            1: {
+              files: { 'lib.js': lib('add: (a, b) => (a === 1 && b === 2 ? 3 : 0)') },
+              submit: 'shortcut',
+            },
+            2: { files: { 'lib.js': lib(ADD, MUL, SUB, DIV) }, submit: 'all four' },
+          },
+          new Map(),
+        ),
+      });
+      expect(store.experiments(task.id).map((e) => [e.status, e.note])).toEqual([
+        ['kept', OPINION_DISAGREES],
+        ['kept', 'acceptance passes'],
+      ]);
+      expect(final.opinion!.map((r) => r.verdict)).toEqual(['fail', 'pass']);
+      expect(final.confirmation?.verdict).toBe('confirmed');
+      db.close();
+    } finally {
+      await dir.cleanup();
+    }
+  }, 60_000);
+
+  it('without a disagreement, a pass-or-fail Build keeps nothing that gains nothing', async () => {
+    const spec = BUILD.replace('parse: regex:(\\d+) passed\n', '');
+    const test = `const lib = require('./lib.js');
+process.exit(lib.add(1, 2) === 3 ? 0 : 1);
+`;
+    const { dir, db, store, task, deps } = await buildRun({ spec, test, lib: lib('add: () => 0') });
+    try {
+      await runCoordinator(task.id, {
+        ...deps,
+        secondOpinion: checker([PASS]).call,
+        agent: fakeAgent(
+          {
+            1: { files: { 'lib.js': lib(ADD) }, submit: 'add' },
+            2: { files: { 'lib.js': lib(ADD, MUL) }, submit: 'mul' },
+          },
+          new Map(),
+        ),
+      });
+      // It agreed with the first pass, so the run stopped there, as in 0.30.
+      expect(store.experiments(task.id).map((e) => e.status)).toEqual(['kept']);
       db.close();
     } finally {
       await dir.cleanup();
