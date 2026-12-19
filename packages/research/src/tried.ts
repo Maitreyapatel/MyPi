@@ -249,3 +249,86 @@ export function triedSection(
   const rows = triedRows(db, task.project).filter((r) => r.task !== task.id);
   return rows.length ? triedBlock(groupTried(rows), budget, task.metricName) : '';
 }
+/** One run's own record: the attempts this computer measured for it, newest first. */
+export function runTried(db: DatabaseSync, task: string): TriedRow[] {
+  return (
+    db
+      .prepare(`SELECT * FROM tried WHERE origin = '' AND task = ? ORDER BY at DESC, id DESC`)
+      .all(task) as Row[]
+  ).map(toTriedRow);
+}
+/** A run saves at most this many notes from its record, each at most this long (ADR 0009). */
+export const RECORD_LESSONS = { max: 8, length: 240 } as const;
+/**
+ * What an attempt was compared with: the version it was built on, from its gain (the keep rule's
+ * gain is the measured value's distance from it), else the run's baseline.
+ */
+const comparedWith = (r: TriedRow) =>
+  r.gain !== null && r.measured !== null && r.direction
+    ? r.direction === 'minimize'
+      ? r.measured + r.gain
+      : r.measured - r.gain
+    : r.base;
+/** One note: what was changed and why, then its numbers, which are never cut. */
+function lessonLine(head: string, r: TriedRow, numbers: string) {
+  const what = r.cause ? `${r.cause}: ${r.change}` : r.change;
+  const room = RECORD_LESSONS.length - head.length - numbers.length - 3;
+  return truncate(
+    `${head}${truncate(what, Math.max(40, room))} — ${numbers}`,
+    RECORD_LESSONS.length,
+  );
+}
+const keptLesson = (r: TriedRow) =>
+  lessonLine(
+    'Kept: ',
+    r,
+    [
+      `${truncate(r.metric ?? 'metric', 40)} ${comparedWith(r) !== null ? `${value(comparedWith(r))} → ` : ''}${value(r.measured)}`,
+      r.expected !== null ? `expected ${value(r.expected)}` : '',
+    ]
+      .filter(Boolean)
+      .join(', '),
+  );
+const deadLesson = (r: TriedRow) =>
+  lessonLine(
+    'Dead end: ',
+    r,
+    [
+      `measured ${value(r.measured)}${comparedWith(r) !== null ? ` against ${value(comparedWith(r))}` : ''}`,
+      r.expected !== null ? `expected ${value(r.expected)}` : '',
+      r.result === 'rejected' ? 'rejected' : '',
+    ]
+      .filter(Boolean)
+      .join(', '),
+  );
+/**
+ * Notes for recall from one run's record (ADR 0009): its kept changes, largest gain first, and its
+ * clear dead ends (measured, never kept), newest first, each with its numbers. Code builds them,
+ * so they say what was measured. When there are more than `max`, each kind keeps half the room.
+ */
+export function triedLessons(rows: TriedRow[], max: number = RECORD_LESSONS.max): string[] {
+  const findings = groupTried(rows);
+  const kept = findings
+    .filter((f) => f.kept > 0)
+    .map((f) =>
+      f.rows
+        .filter((r) => r.result === 'kept')
+        .reduce((a, b) => ((b.gain ?? -Infinity) > (a.gain ?? -Infinity) ? b : a)),
+    )
+    .sort((a, b) => (b.gain ?? -Infinity) - (a.gain ?? -Infinity));
+  const dead = findings
+    .filter((f) => f.deadEnd)
+    .map((f) => f.rows.find((r) => r.measured !== null)!);
+  const k = Math.min(kept.length, Math.max(Math.ceil(max / 2), max - dead.length));
+  return [...kept.slice(0, k).map(keptLesson), ...dead.slice(0, max - k).map(deadLesson)];
+}
+/**
+ * The notes of a run not saved yet: a run that ends again (resumed) builds the same notes, and
+ * each is kept once. A saved note reads `<run name>: <note>`, with source `research:<run id>`.
+ */
+export function unsavedLessons(db: DatabaseSync, task: string, lessons: string[]): string[] {
+  const saved = db.prepare(
+    `SELECT 1 FROM items WHERE source = ? AND substr(text, -length(?)) = ? LIMIT 1`,
+  );
+  return lessons.filter((text) => !saved.get(`research:${task}`, text, text));
+}

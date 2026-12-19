@@ -73,6 +73,15 @@ describe('protocol helpers', () => {
     for (const kind of ['optimize', 'build', 'explore'])
       expect(patchProblem('run', { name: 'speed', kind })).toBeNull();
     expect(patchProblem('run', { kind: 'poem' })).toContain('"kind" is not valid');
+    // 0.30: a run's measured attempts are flat rows, at most 40.
+    const row = { n: 1, change: 'Cache the config', measured: 15, base: 16, result: 'discarded' };
+    expect(patchProblem('run', { tried: [row, { ...row, n: 2, cause: null }] })).toBeNull();
+    expect(patchProblem('run', { tried: Array.from({ length: 40 }, () => row) })).toBeNull();
+    expect(patchProblem('run', { tried: Array.from({ length: 41 }, () => row) })).toContain(
+      '"tried" is not valid',
+    );
+    expect(patchProblem('run', { tried: [{ ...row, runs: [15, 16] }] })).toContain('not valid');
+    expect(patchProblem('run', { tried: row })).toContain('not valid');
     expect(patchProblem('run', { playbook: [{ section: 'x', text: { deep: 1 } }] })).toContain(
       'not valid',
     );

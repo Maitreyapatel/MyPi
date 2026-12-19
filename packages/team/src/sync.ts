@@ -57,6 +57,8 @@ export const UPDATE_REQUIRED_TEXT = 'This server needs a newer MyPi: run `mypi u
 const opId = () => randomBytes(12).toString('base64url');
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const NOTE_FIELDS = ['text', 'type', 'status', 'supersededBy', 'source', 'learned'];
+/** The most one push sends, in bytes of JSON: servers read at most 1 MiB a call. */
+const PUSH_BYTES = 900_000;
 
 /** Keeps a memory's team projects in step with the team server. */
 export class TeamSync {
@@ -732,11 +734,15 @@ export class TeamSync {
       live && from ? Object.fromEntries(Object.keys(patch).map((k) => [k, from[k] ?? null])) : null;
     return { ...base, patch, before };
   }
-  /** Send queued changes that are due. */
+  /**
+   * Send queued changes that are due. A server reads at most 1 MiB a call, so one push stops near
+   * that; what does not fit goes with the next tick.
+   */
   async push() {
     if (this.pushing) return this.pushing;
     this.pushing = (async () => {
       const ops: PushOp[] = [];
+      let bytes = 0;
       const due = () =>
         this.db
           .prepare('SELECT * FROM team_outbox WHERE due <= ? ORDER BY due LIMIT 200')
@@ -745,8 +751,11 @@ export class TeamSync {
         if (ops.some((o) => o.kind === row.kind && o.uid === row.uid)) continue;
         const op = this.buildOp(row);
         const key = [row.kind as string, row.uid as string] as const;
-        if (op) ops.push(op);
-        else if (op === null)
+        if (op) {
+          bytes += Buffer.byteLength(JSON.stringify(op));
+          if (ops.length && bytes > PUSH_BYTES) break;
+          ops.push(op);
+        } else if (op === null)
           this.db.prepare('DELETE FROM team_outbox WHERE kind = ? AND uid = ?').run(...key);
       }
       if (!ops.length) return;

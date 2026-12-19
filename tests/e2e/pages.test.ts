@@ -213,13 +213,14 @@ async function seed(): Promise<PageIds> {
   expect(task!.state).toBe('done');
   expect(snapshot.experiments.map((e) => e.status)).toEqual(['kept', 'discarded']);
   type Note = { id: number; text: string; project: string | null; source: string };
-  // The three notes, and the lesson the finished run saved (so Home counts the same every time).
+  // The three notes, and the two the finished run saved from what it measured (0.30: its kept
+  // change and its dead end), so Home counts the same every time.
   const notes = await until(
-    "the notes and the run's lesson to be saved",
+    "the notes and the run's two to be saved",
     async () => (await post('memory/list', { everywhere: true })).body as unknown as Note[],
     (all) =>
       NOTES.every((text) => all.some((n) => n.text === text)) &&
-      all.some((n) => n.source.startsWith('research:')),
+      all.filter((n) => n.source.startsWith('research:')).length === 2,
   );
   const note = notes.find((n) => n.text === NOTES[0])!;
   siteProject = (

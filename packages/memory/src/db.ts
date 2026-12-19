@@ -293,6 +293,7 @@ const ATTEMPT_RECORD = [
  * 0.30: the record of what was tried in a project (ADR 0009): one row per measured attempt, kept
  * after its run is removed. `origin` is '' for this computer, else the run record it came from.
  * Notes count their citations and acted-on uses apart, filled from the recalls logged so far.
+ * `measured` marks a note built by code from a run's record, with its numbers (local only).
  */
 const TRIED = [
   `CREATE TABLE tried(id INTEGER PRIMARY KEY, project TEXT NOT NULL, task TEXT NOT NULL,
@@ -304,6 +305,7 @@ const TRIED = [
   `CREATE INDEX tried_project ON tried(project, at)`,
   `ALTER TABLE items ADD COLUMN cited INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE items ADD COLUMN applied INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE items ADD COLUMN measured INTEGER NOT NULL DEFAULT 0`,
   ...(['cited', 'applied'] as const).map(
     (column) => `UPDATE items SET ${column} = used.n FROM (
        SELECT CAST(substr(j.value, 3) AS INTEGER) AS id, count(DISTINCT r.id) AS n

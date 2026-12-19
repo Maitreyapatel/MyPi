@@ -2,6 +2,7 @@ import type { Row } from '@mypi/memory';
 import { forTeam, type ItemStatus, type ItemType, type TeamRecord } from '@mypi/shared';
 import { handedOff } from './handoff.js';
 import type { TeamSync } from './sync.js';
+import { receiveTried } from './tried.js';
 
 /** Apply one record from the server; returns 1 when a note changed here. */
 export function applyRecord(s: TeamSync, r: TeamRecord, batch: string): number {
@@ -11,6 +12,8 @@ export function applyRecord(s: TeamSync, r: TeamRecord, batch: string): number {
   s.saveRecord(r);
   if (r.kind === 'comment' && !known && !r.deleted && r.author !== s.me) s.commented(r);
   if (r.kind === 'handoff' && !known && !r.deleted && r.author !== s.me) handedOff(s, r);
+  // What another computer's run tried joins this computer's record (0.30).
+  if (r.kind === 'run') receiveTried(s.db, r);
   if (r.kind === 'vote') {
     s.countVotes(String(r.data.note ?? ''));
     return 0;

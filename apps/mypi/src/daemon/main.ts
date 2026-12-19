@@ -174,15 +174,18 @@ function memoryRoutes(d: DaemonContext) {
   });
   routes.set('/memory/save', (b) => {
     const batch = newBatch('save');
+    const source =
+      typeof b.source === 'string' &&
+      /^(tool|user|tool:(claude-code|codex)|research:[\w-]+)$/.test(b.source)
+        ? b.source
+        : 'user';
     const item = memory.remember(str(b, 'text', 600), {
       cwd: str(b, 'cwd'),
       ...(kind(b.kind) ? { kind: kind(b.kind)! } : {}),
       ...(type(b.type) ? { type: type(b.type)! } : {}),
-      source:
-        typeof b.source === 'string' &&
-        /^(tool|user|tool:(claude-code|codex)|research:[\w-]+)$/.test(b.source)
-          ? b.source
-          : 'user',
+      source,
+      // A run's note built from what it measured (0.30); only a run's notes can say so.
+      ...(b.measured === true && source.startsWith('research:') ? { measured: true } : {}),
       batch,
     });
     events.emit('memory.changed', { op: 'add', id: item.id });

@@ -32,6 +32,8 @@ export const LIMITS = {
   patch: 8000,
   run: 64_000,
   report: 30_000,
+  /** Measured attempts in one run record (0.30, feature `run-tried`). */
+  tried: 40,
   pullPage: 500,
   liveCard: 16_000,
   /** A session summary, in JSON characters (its text, decisions and open threads). */
@@ -146,6 +148,10 @@ export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p
  * store and ignore kinds they do not know, so only the sending side needs the feature.
  * `run-kind` (0.29): run records may say their kind (`optimize`, `build` or `explore`). As with
  * `run-agent`, clients send the field only where it is offered. Live cards may always carry it.
+ * `run-tried` (0.30): run records may carry `tried`, the run's measured attempts (at most 40 flat
+ * rows), so teammates' and the author's other computers' next runs start from them (ADR 0009).
+ * As with `run-agent`, clients send the field only where it is offered. `findings` stays a list
+ * of strings: clients 0.20 to 0.29 show each item as text.
  */
 export const SYNC_FEATURES = [
   'keys',
@@ -156,6 +162,7 @@ export const SYNC_FEATURES = [
   'merge',
   'handoff',
   'run-kind',
+  'run-tried',
 ] as const;
 /** The kinds of run: `ResearchKind` in @mypi/shared, copied here so this package needs nothing. */
 export const RUN_KINDS = ['optimize', 'build', 'explore'] as const;
@@ -223,6 +230,11 @@ export const FIELDS: Record<RecordKind, Record<string, Check>> = {
     agent: textOrNull(120),
     /** What kind of run it was (0.29, feature `run-kind`). */
     kind: oneOf(...RUN_KINDS),
+    /**
+     * Its measured attempts (0.30, feature `run-tried`), newest first: one flat row each, with
+     * the keys n, cause, change, expected, measured, base, result, gain, agent, model and at.
+     */
+    tried: list(LIMITS.tried, row),
   },
   comment: {
     on: (v) => typeof v === 'string' && /^(note|run):[\w:.@-]{1,200}$/.test(v),

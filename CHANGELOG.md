@@ -7,6 +7,13 @@
   expected and measured.
 - **Removing a run keeps what it tried.** `mypi research remove` deletes the run, and its measured
   attempts stay with the project.
+- **A run's notes say what was measured.** An Improve or Build run saves its kept changes and dead
+  ends, each with its numbers, built from what it measured instead of written by a model.
+- **Your other computers and teammates start from what your runs tried.** Your runs on other
+  computers now seed a new run's playbook. Where the server offers it, a shared result also carries
+  the run's measured attempts, and the next runs read them in "What was tried here".
+- **A shared result too large for the server now goes, cut to fit.** Its oldest attempts that were
+  not kept go first, then the end of its report; before, the server refused it.
 - For developers: memory schema 20 adds the table `tried`, one row per measured attempt, and the
   counters `items.cited` and `items.applied`, filled from the recall log. The step is additive;
   `SCHEMA_COMPAT` stays 14. See [ADR 0009](docs/adr/0009-findings.md).
@@ -15,6 +22,16 @@
   - "What was tried here" takes 1,200 of an agent's 3,000 characters and 800 of the lead's 2,000;
     the playbook keeps the rest. The first tick no longer searches memory for "<goal> lessons".
   - `pnpm bench:research` adds the scenario `repeat`: a second run of a task in the same project.
+  - Schema 20 also adds `items.measured`, a mark kept on this computer only, and
+    `MemoryItem.measured`. `memory/save` takes an optional `measured: true` for a source
+    `research:<id>`. The model call at a run's end is unchanged; its lessons go to the report only.
+  - Every run record is fitted under 60,000 characters of JSON before it is sent (servers take
+    64,000). Rows pulled from other computers land in `tried` with `origin` set to the record's uid.
+  - One push sends at most about 900,000 bytes, since servers read at most 1 MiB a call; the rest
+    goes with the next tick. Before, a large backlog was refused whole and retried forever.
+- Protocol (additive): feature `run-tried`; run records may carry `tried`, at most 40 flat rows (n,
+  cause, change, expected, measured, base, result, gain, agent, model, at), sent only to servers
+  that offer it. No new API number; `findings` stays a list of strings for clients 0.20 to 0.29.
 
 ## 0.29.0
 

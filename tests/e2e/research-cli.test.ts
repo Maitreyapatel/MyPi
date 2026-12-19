@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { mkdir } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
 import {
@@ -89,7 +89,7 @@ afterAll(async () => {
   await dir.cleanup();
 });
 
-test('mypi research run: background worker finishes, reports, and saves lessons to memory', async () => {
+test('mypi research run: background worker finishes, reports, and saves what it measured to memory', async () => {
   const started = await mypi(env, repo, 'research', 'run', 'speed', '--worktree-only');
   expect(started).toContain('Started "speed"');
   type Detail = {
@@ -140,8 +140,30 @@ test('mypi research run: background worker finishes, reports, and saves lessons 
   expect(rows).toMatch(/#1\s+a1 kept\s+500 \(-500\)\s+Set iterations to 500/);
   expect(rows).toMatch(/#2\s+a1 worse\s+900 \(\+400\)\s+Set iterations to 900/);
   expect(rows).not.toContain('discarded');
+  // Notes for recall are built from what the run measured (0.30), each with its numbers, and
+  // marked measured. The model's lesson stays in the report.
+  const notes = (
+    JSON.parse(await mypi(env, repo, 'memory', 'list', '--json')) as {
+      text: string;
+      type: string;
+      source: string;
+      measured?: boolean;
+    }[]
+  ).filter((n) => n.source.startsWith('research:'));
+  expect(notes.map((n) => [n.text, n.type, n.measured]).sort()).toEqual([
+    ['speed: Dead end: Set iterations to 900 — measured 900 against 500', 'lesson', true],
+    [
+      'speed: Kept: Too many iterations: Set iterations to 500 — score 1000 → 500, expected 480',
+      'lesson',
+      true,
+    ],
+  ]);
   const lessons = await mypi(env, repo, 'recall', 'iterations score');
-  expect(lessons).toContain('Halving iterations to 500 lowered the score.');
+  expect(lessons).toContain('Kept: Too many iterations: Set iterations to 500');
+  expect(lessons).not.toContain('Halving iterations to 500 lowered the score.');
+  expect(readFileSync(detail!.task.reportPath!, 'utf8')).toContain(
+    'Halving iterations to 500 lowered the score.',
+  );
 }, 120_000);
 
 test('research CLI: --host checks the machine, answers take #N, run switches keep the name', async () => {

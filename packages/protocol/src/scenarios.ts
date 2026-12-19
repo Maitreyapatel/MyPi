@@ -34,6 +34,20 @@ const handoff = (uid: string, patch: Record<string, unknown>) => ({
   patch,
 });
 const work = { goal: 'Fix the flaky upload test', done: 'Found the retry bug.', openThreads: [] };
+/** One measured attempt as a run record carries it (0.30). */
+const tried = (n: number) => ({
+  n,
+  cause: 'The cache is cold on each run',
+  change: 'Keep the parsed config between runs',
+  expected: 20,
+  measured: n % 2 ? 15 : 22,
+  base: 16,
+  result: n % 2 ? 'discarded' : 'kept',
+  gain: n % 2 ? -1 : 6,
+  agent: 'pi',
+  model: null,
+  at: 1_765_000_000_000 + n,
+});
 
 /** The sync rules as examples. Every server (and the stand-in used in client tests) must pass them. */
 export const SCENARIOS: Scenario[] = [
@@ -205,6 +219,33 @@ export const SCENARIOS: Scenario[] = [
       {
         as: 'bob',
         op: { kind: 'run', uid: '$bob:r3', patch: { name: 'tests', kind: 'poem' } },
+        ok: false,
+        error: 'not valid',
+      },
+      // 0.30 (`run-tried`): a run may carry its measured attempts, at most 40 flat rows.
+      {
+        as: 'bob',
+        op: { kind: 'run', uid: '$bob:r4', patch: { name: 'tests', tried: [tried(1), tried(2)] } },
+        ok: true,
+        data: { tried: [tried(1), tried(2)] },
+      },
+      {
+        as: 'bob',
+        op: {
+          kind: 'run',
+          uid: '$bob:r5',
+          patch: { name: 'tests', tried: Array.from({ length: 41 }, (_, i) => tried(i + 1)) },
+        },
+        ok: false,
+        error: 'not valid',
+      },
+      {
+        as: 'bob',
+        op: {
+          kind: 'run',
+          uid: '$bob:r6',
+          patch: { name: 'tests', tried: [{ ...tried(1), measured: { value: 15 } }] },
+        },
         ok: false,
         error: 'not valid',
       },

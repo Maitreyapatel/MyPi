@@ -93,6 +93,11 @@ export class FakeTeamServer {
   noHandoff = false;
   /** A server from before 0.29: run records may not say their kind. */
   noRunKind = false;
+  /**
+   * A server from before 0.30: run records may not carry what was tried. Like such a server, it
+   * refuses a run record with that field.
+   */
+  noRunTried = false;
   /** Each signed-in computer's topics: `${token} ${project}` → note uid → name (0.22). */
   topics = new Map<string, Map<string, { name: string; position?: number }>>();
   /** The topics one person's computer (by token) sent for a project. */
@@ -298,6 +303,8 @@ export class FakeTeamServer {
         };
         return refused;
       }
+      if (this.noRunTried && op.kind === 'run' && op.patch && 'tried' in op.patch)
+        return { opId, ok: false, error: 'A run has no field "tried".' };
       const merged = mergeOp(old, op, {
         user,
         role: this.role(op.project, user),
@@ -581,6 +588,8 @@ export class FakeTeamServer {
     const fail = (status: number, message: string) => answer(status, { error: { message } });
     let text = '';
     for await (const chunk of req) text += String(chunk);
+    // As servers do: a call carries at most 1 MiB.
+    if (Buffer.byteLength(text) > 1024 * 1024) return fail(413, 'Request too large.');
     const body = (text ? JSON.parse(text) : {}) as Record<string, unknown>;
     this.seen.push({ method, path, body });
     if (path === 'info')
@@ -605,6 +614,7 @@ export class FakeTeamServer {
                 ...(this.options.privateWorkspaces && !this.noMerge ? ['merge'] : []),
                 ...(this.noHandoff ? [] : ['handoff']),
                 ...(this.noRunKind ? [] : ['run-kind']),
+                ...(this.noRunTried ? [] : ['run-tried']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),

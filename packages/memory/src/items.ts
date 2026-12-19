@@ -25,6 +25,8 @@ export interface NewItem {
   status?: ItemStatus;
   confidence?: number;
   created?: number;
+  /** Built by code from what a run measured (0.30). */
+  measured?: boolean;
 }
 export type ItemPatch = Partial<
   Pick<
@@ -105,6 +107,7 @@ export function toItem(row: Row): MemoryItem {
     hidden: !!row.hidden,
     votes: Number(row.votes ?? 0),
     review: reviewFlag(row.review),
+    measured: !!row.measured,
   };
 }
 export function cleanText(text: string, max = 600): string {
@@ -200,8 +203,9 @@ export class Items {
     return transaction(this.db, () => {
       const result = this.db
         .prepare(
-          `INSERT INTO items(kind, type, project, text, quote, source, status, confidence, created, updated)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO items(kind, type, project, text, quote, source, status, confidence, created, updated,
+             measured)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.kind,
@@ -214,6 +218,7 @@ export class Items {
           Math.min(1, Math.max(0, input.confidence ?? 0.7)),
           input.created ?? now,
           now,
+          Number(input.measured ?? false),
         );
       const item = this.require(Number(result.lastInsertRowid));
       this.log(batch, 'add', item.id, null, item, cause);
@@ -535,8 +540,9 @@ export class Items {
     this.db
       .prepare(
         `INSERT INTO items(id, kind, type, project, text, quote, source, status, superseded_by, confidence,
-           created, updated, last_used, use_count, injected, helpful, unhelpful, uid, author, share, held, hidden)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           created, updated, last_used, use_count, injected, helpful, unhelpful, uid, author, share, held, hidden,
+           measured)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, type = excluded.type, project = excluded.project,
            text = excluded.text, quote = excluded.quote, status = excluded.status,
            superseded_by = excluded.superseded_by, confidence = excluded.confidence, updated = excluded.updated,
@@ -565,6 +571,7 @@ export class Items {
         item.share ?? 'local',
         Number(item.held ?? false),
         Number(item.hidden ?? false),
+        Number(item.measured ?? false),
       );
   }
 }

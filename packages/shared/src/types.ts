@@ -43,6 +43,11 @@ export interface MemoryItem {
   privateTo?: 'me' | null;
   /** Flagged for a look (v0.13): it may conflict with a newer note, or has gone unused. */
   review?: ReviewFlag | null;
+  /**
+   * Built by code from what a run measured, with its numbers (0.30). Kept on this computer only:
+   * copies on others do not say it.
+   */
+  measured?: boolean;
 }
 export interface ReviewFlag {
   /** conflict: a newer similar note; stale: long unused; missing: files it names are gone (0.24). */
