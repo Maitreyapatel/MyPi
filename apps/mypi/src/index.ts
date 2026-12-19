@@ -52,6 +52,10 @@ async function main(argv: string[]) {
       return status(contexts, rest);
     case 'doctor':
       return doctor(contexts);
+    case 'try': {
+      const { tryCommand } = await import('./commands/try.js');
+      return tryCommand(contexts, rest);
+    }
     case 'upgrade': {
       const { upgradeCommand } = await import('./commands/upgrade.js');
       return upgradeCommand(contexts, rest);

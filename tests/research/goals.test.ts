@@ -1,0 +1,502 @@
+// The goal finder (0.32, STEP6 R2 and R3): goals read from a repository's own tooling, each a
+// ready spec, measured in a fresh copy before they are shown; its helper scripts; the sample.
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { execFile } from 'node:child_process';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import {
+  CARGO_BENCH_SCRIPT,
+  COUNT_SCRIPT,
+  COVERAGE_SCRIPT,
+  createSample,
+  detectGoals,
+  findGoals,
+  parseSpec,
+  SAMPLE_FILES,
+  TIME_SCRIPT,
+  type Detected,
+  type SandboxConfig,
+  type Spec,
+} from '@mypi/research';
+import { gitRepo, tempDir } from '../helpers/tmp.js';
+
+const exec = promisify(execFile);
+let dir: Awaited<ReturnType<typeof tempDir>>;
+let n = 0;
+const repoWith = (files: Record<string, string>) => gitRepo(join(dir.path, `r${++n}`), files);
+beforeAll(async () => {
+  dir = await tempDir('mypi-goals-');
+  // npm writes its cache and logs in HOME: a scratch one, never the person's.
+  await mkdir(join(dir.path, 'home'), { recursive: true });
+  vi.stubEnv('HOME', join(dir.path, 'home'));
+});
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  await dir.cleanup();
+});
+const names = (d: Detected) => d.candidates.map((c) => c.name);
+/** Every candidate's spec reads, under its own name. */
+const specs = (d: Detected) =>
+  d.candidates.map((c) => parseSpec(c.text, `/r/.mypi/research/${c.name}.md`));
+
+describe('detecting goals from the repository’s own files', () => {
+  it('npm: a Build first, then the benchmark, the tests, coverage and lint, each a spec', async () => {
+    const repo = await repoWith({
+      'package.json': JSON.stringify({
+        scripts: {
+          test: 'node --test',
+          bench: 'node bench.mjs',
+          coverage: 'c8 node --test',
+          lint: 'eslint .',
+        },
+        devDependencies: { eslint: '^9.0.0', c8: '^10.0.0' },
+      }),
+      'eslint.config.js': 'export default [];\n',
+      'src/index.js': 'export const one = 1;\n',
+    });
+    await mkdir(join(repo, 'node_modules'), { recursive: true });
+    const found = await detectGoals(repo);
+    expect(found).toMatchObject({ tool: 'node', test: 'npm test', problems: [] });
+    expect(names(found)).toEqual(['tests-pass', 'bench-time', 'test-time', 'coverage', 'lint']);
+    const [build, bench, tests, coverage, lint] = specs(found) as Spec[];
+    expect(build).toMatchObject({
+      kind: 'build',
+      metric: { command: 'npm test', parse: { kind: 'exit-code' } },
+      check: null,
+    });
+    expect(bench!.metric).toMatchObject({
+      command: 'node .mypi/research/bench-time/time.mjs -- npm run bench',
+      direction: 'minimize',
+    });
+    expect(bench!.scope.readOnly).toEqual(expect.arrayContaining(['bench.*', 'test/**']));
+    expect(tests).toMatchObject({
+      check: 'npm test',
+      scope: { editable: ['src/**'], network: true },
+      budget: { experiments: 10, hours: 0.5, agents: 2, plateau: 6 },
+    });
+    // The tests, their settings and the helper files cannot change in a speed or count goal.
+    expect(tests!.scope.readOnly).toEqual(
+      expect.arrayContaining([
+        'test/**',
+        'tests/**',
+        '**/*.test.*',
+        '**/*_test.*',
+        '**/test_*.py',
+        'spec/**',
+        'package.json',
+        '.mypi/research/test-time/**',
+      ]),
+    );
+    expect(tests!.ideas.split('\n')).toHaveLength(3);
+    // Coverage rises by adding tests: only tests change.
+    expect(coverage!.metric).toMatchObject({
+      command: 'node .mypi/research/coverage/coverage.mjs -- npm run coverage',
+      direction: 'maximize',
+    });
+    expect(coverage!.scope.editable).toContain('test/**');
+    expect(lint!.metric.command).toBe(
+      'node .mypi/research/lint/count.mjs -- node_modules/.bin/eslint --no-inline-config --format json .',
+    );
+    expect(found.candidates[1]).toMatchObject({
+      title: 'Make the benchmark faster',
+      metric: { unit: 's', direction: 'minimize' },
+      files: [{ path: '.mypi/research/bench-time/time.mjs', content: TIME_SCRIPT }],
+    });
+    expect(found.candidates.map((c) => c.why).every((w) => w.length > 0)).toBe(true);
+  });
+
+  it('pnpm and yarn run their own way; packages listed but not installed are a problem', async () => {
+    const pnpm = await repoWith({
+      'package.json': JSON.stringify({
+        scripts: { test: 'vitest run', benchmark: 'node bench.js' },
+        devDependencies: { vitest: '^4.0.0' },
+      }),
+      'pnpm-lock.yaml': 'lockfileVersion: 9.0\n',
+    });
+    const found = await detectGoals(pnpm);
+    expect(found.test).toBe('pnpm test');
+    expect(names(found)).toEqual(['tests-pass', 'bench-time', 'test-time']);
+    expect(specs(found)[1]!.metric.command).toContain('-- pnpm benchmark');
+    expect(found.problems).toEqual([
+      {
+        message: 'Its packages are not installed.',
+        fix: 'Install its packages first: `pnpm install`.',
+      },
+    ]);
+    const yarn = await repoWith({
+      'package.json': JSON.stringify({
+        scripts: { test: 'jest', 'test:coverage': 'jest --coverage' },
+      }),
+      'yarn.lock': '\n',
+      'lib/index.js': 'module.exports = 1;\n',
+    });
+    const y = await detectGoals(yarn);
+    expect(y).toMatchObject({ test: 'yarn test', problems: [] });
+    expect(names(y)).toEqual(['tests-pass', 'test-time', 'coverage']);
+    expect(specs(y)[2]!.metric.command).toContain('-- yarn test:coverage');
+    expect(specs(y)[1]!.scope.editable).toEqual(['lib/**']);
+  });
+
+  it('the placeholder test script of npm init is no test at all', async () => {
+    const repo = await repoWith({
+      'package.json': JSON.stringify({
+        scripts: { test: 'echo "Error: no test specified" && exit 1', bench: 'node b.js' },
+      }),
+    });
+    expect(await detectGoals(repo)).toEqual({
+      tool: 'node',
+      test: null,
+      candidates: [],
+      problems: [],
+    });
+  });
+
+  it('pytest: the benchmark, the tests, coverage and Ruff, from the project’s .venv', async () => {
+    const repo = await repoWith({
+      'pyproject.toml': [
+        '[project]',
+        'name = "toy"',
+        '[project.optional-dependencies]',
+        'test = ["pytest", "pytest-cov", "pytest-benchmark"]',
+        '[tool.pytest.ini_options]',
+        'testpaths = ["tests"]',
+        '[tool.ruff]',
+        'line-length = 100',
+        '',
+      ].join('\n'),
+      'toy/__init__.py': '',
+      'toy/core.py': 'def one():\n    return 1\n',
+      'tests/test_core.py': 'from toy.core import one\n\ndef test_one():\n    assert one() == 1\n',
+    });
+    // A stand-in pytest in the project's virtual environment (not committed, as usual).
+    await mkdir(join(repo, '.venv', 'bin'), { recursive: true });
+    await writeFile(join(repo, '.venv', 'bin', 'pytest'), '#!/bin/sh\nexit 0\n');
+    await chmod(join(repo, '.venv', 'bin', 'pytest'), 0o755);
+    const found = await detectGoals(repo);
+    expect(found).toMatchObject({ tool: 'python', test: 'pytest', problems: [] });
+    expect(names(found)).toEqual(['tests-pass', 'bench', 'test-time', 'coverage', 'lint']);
+    const [, bench, tests, coverage, lint] = specs(found) as Spec[];
+    expect(tests!.scope).toMatchObject({
+      editable: ['toy/**'],
+      path: [join(repo, '.venv', 'bin')],
+    });
+    expect(tests!.scope.readOnly).toEqual(
+      expect.arrayContaining(['pyproject.toml', '**/conftest.py']),
+    );
+    expect(bench!.metric.command).toBe(
+      'node .mypi/research/bench/bench.mjs -- pytest --benchmark-only',
+    );
+    expect(coverage!.metric).toMatchObject({
+      command: 'pytest --cov --cov-report=term',
+      parse: { kind: 'regex' },
+      direction: 'maximize',
+    });
+    expect(lint!.metric.command).toContain('ruff check --ignore-noqa --output-format json .');
+    // Without a .venv it runs the pytest module of python3.
+    const plain = await repoWith({
+      'pytest.ini': '[pytest]\n',
+      'test_a.py': 'def test_a():\n    pass\n',
+    });
+    const p = await detectGoals(plain);
+    expect(p.test).toBe('python3 -m pytest');
+    expect(specs(p)[1]!.scope).toMatchObject({ editable: ['**'], path: [] });
+  });
+
+  it('cargo and go: the tests, and a benchmark where the repository has one', async () => {
+    const cargo = await repoWith({
+      'Cargo.toml': '[package]\nname = "toy"\n[dev-dependencies]\ncriterion = "0.5"\n',
+      'src/lib.rs': 'pub fn one() -> u32 { 1 }\n',
+      'benches/one.rs': 'fn main() {}\n',
+    });
+    const c = await detectGoals(cargo);
+    expect(c).toMatchObject({ tool: 'rust', test: 'cargo test' });
+    expect(names(c)).toEqual(['tests-pass', 'bench', 'test-time']);
+    expect(specs(c)[1]!.metric.command).toBe(
+      "node .mypi/research/bench/bench.mjs -- cargo bench --bench '*' -- --warm-up-time 1 --measurement-time 3",
+    );
+    expect(specs(c)[1]!.scope.readOnly).toContain('benches/**');
+    const golang = await repoWith({
+      'go.mod': 'module example.com/toy\n',
+      'fib/fib.go': 'package fib\n',
+      'fib/fib_test.go':
+        'package fib\n\nimport "testing"\n\nfunc BenchmarkFib(b *testing.B) {\n\tfor i := 0; i < b.N; i++ {\n\t}\n}\n',
+    });
+    const g = await detectGoals(golang);
+    expect(g).toMatchObject({ tool: 'go', test: 'go test ./...' });
+    expect(names(g)).toEqual(['tests-pass', 'bench', 'test-time']);
+    expect(specs(g)[1]!.metric).toMatchObject({
+      command: "go test -run '^$' -bench '^BenchmarkFib$' -count 1 ./fib",
+      parse: { kind: 'regex', pattern: String.raw`([\d.]+) ns/op` },
+    });
+    expect(specs(g)[2]!.scope.editable).toEqual(['**']);
+  });
+
+  it('a Makefile counts when nothing else has tests; an empty repository has no goal', async () => {
+    const make = await repoWith({
+      Makefile: 'test:\n\t./run-tests.sh\n\nbench:\n\t./bench.sh\n',
+      'src/main.c': 'int main(void) { return 0; }\n',
+    });
+    const m = await detectGoals(make);
+    expect(m).toMatchObject({ tool: 'make', test: 'make test' });
+    expect(names(m)).toEqual(['tests-pass', 'bench-time', 'test-time']);
+    expect(specs(m)[1]!.metric.command).toBe(
+      'node .mypi/research/bench-time/time.mjs -- make bench',
+    );
+    const empty = await repoWith({ 'README.md': '# Nothing here\n' });
+    expect(await detectGoals(empty)).toEqual({
+      tool: null,
+      test: null,
+      candidates: [],
+      problems: [],
+    });
+  });
+});
+
+describe('the helper scripts', () => {
+  const script = async (name: string, content: string) => {
+    const path = join(dir.path, 'scripts', name);
+    await mkdir(join(dir.path, 'scripts'), { recursive: true });
+    await writeFile(path, content);
+    return path;
+  };
+  const node = (path: string, ...args: string[]) =>
+    exec(process.execPath, [path, '--', ...args]).then(
+      (r) => ({ code: 0, ...r }),
+      (e: { code: number; stdout: string; stderr: string }) => e,
+    );
+  it('the timing script prints the seconds last, and passes a failure’s exit code through', async () => {
+    const time = await script('time.mjs', TIME_SCRIPT);
+    const ok = await node(time, 'sleep 0.2; echo done');
+    expect(ok.code).toBe(0);
+    expect(ok.stdout.trim()).toMatch(/^\d+\.\d{3}$/);
+    expect(Number(ok.stdout)).toBeGreaterThanOrEqual(0.2);
+    // What the command printed goes to stderr, so the number stands alone.
+    expect(ok.stderr).toContain('done');
+    const failed = await node(time, 'echo broken >&2; exit 3');
+    expect(failed.code).toBe(3);
+    expect(failed.stdout).toBe('');
+    expect(failed.stderr).toContain('broken');
+    // Several words are one command again, with their quotes.
+    const words = await node(time, process.execPath, '-e', 'process.exit(4)');
+    expect(words.code).toBe(4);
+    // Only the last 50 lines of a long output are kept.
+    const long = await node(time, 'seq 1 500');
+    expect(long.stderr.trim().split('\n')).toHaveLength(50);
+  });
+  it('the count script counts ESLint’s problems and Ruff’s, and says when there is no list', async () => {
+    const count = await script('count.mjs', COUNT_SCRIPT);
+    const eslint = JSON.stringify([
+      { filePath: 'a.js', errorCount: 2, warningCount: 1, messages: [] },
+      { filePath: 'b.js', errorCount: 0, warningCount: 0, messages: [] },
+    ]);
+    expect((await node(count, `echo '${eslint}'; exit 1`)).stdout.trim()).toBe('3');
+    expect((await node(count, `echo '[{"code":"F401"},{"code":"E501"}]'`)).stdout.trim()).toBe('2');
+    expect((await node(count, 'echo not json')).stdout.trim()).toBe('');
+    expect((await node(count, 'exit 2')).code).toBe(2);
+  });
+  it('the coverage script reads the lines column of a table, or the text summary', async () => {
+    const coverage = await script('coverage.mjs', COVERAGE_SCRIPT);
+    const table = (...lines: string[]) => `printf '%s\\n' ${lines.map((l) => `'${l}'`).join(' ')}`;
+    const istanbul = table(
+      'File      | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s',
+      'All files |   81.25 |       50 |     100 |   86.66 |',
+    );
+    expect((await node(coverage, istanbul)).stdout.trim()).toBe('86.66');
+    const nodeTest = table(
+      '# file      | line % | branch % | funcs % | uncovered lines',
+      '# all files |  92.31 |    75.00 |  100.00 |',
+    );
+    expect((await node(coverage, nodeTest)).stdout.trim()).toBe('92.31');
+    expect((await node(coverage, "echo 'Lines        : 71.5% ( 143/200 )'")).stdout.trim()).toBe(
+      '71.5',
+    );
+    expect((await node(coverage, 'echo nothing')).stdout.trim()).toBe('');
+  });
+  it('the cargo bench script reads Criterion’s estimate in nanoseconds', async () => {
+    const bench = await script('cargo.mjs', CARGO_BENCH_SCRIPT);
+    const line = 'fib 20                  time:   [26.029 µs 26.251 µs 26.505 µs]';
+    expect((await node(bench, `echo '${line}'`)).stdout.trim()).toBe('26251');
+    expect(
+      (
+        await node(bench, "echo 'test bench_one ... bench:       1,234 ns/iter (+/- 56)'")
+      ).stdout.trim(),
+    ).toBe('1234');
+  });
+});
+
+describe('measuring the goals in a copy', () => {
+  /** A tiny Node project whose test is `node --test` and whose bench prints a number. */
+  const toy = (extra: Record<string, string> = {}) =>
+    repoWith({
+      'package.json': JSON.stringify({
+        type: 'module',
+        scripts: { test: 'node --test', bench: 'node bench.mjs' },
+      }),
+      'src/sum.js': 'export const sum = (a, b) => a + b;\n',
+      // Sleeps keep the timings steady on a busy machine.
+      'test/sum.test.js': [
+        "import { test } from 'node:test';",
+        "import assert from 'node:assert/strict';",
+        "import { sum } from '../src/sum.js';",
+        "test('adds', async () => {",
+        '  await new Promise((done) => setTimeout(done, 1200));',
+        '  assert.equal(sum(1, 2), 3);',
+        '});',
+        '',
+      ].join('\n'),
+      'bench.mjs':
+        'await new Promise((done) => setTimeout(done, 600));\nconsole.log(Math.random() * 100);\n',
+      ...extra,
+    });
+  const sandbox = (copy: string, spec: Spec): SandboxConfig => ({
+    isolation: 'worktree',
+    worktree: copy,
+    readOnly: [],
+    data: spec.scope.data,
+    path: spec.scope.path,
+    network: spec.scope.network,
+    cache: join(dir.path, 'cache'),
+    protect: [],
+  });
+  const find = (repo: string) =>
+    findGoals({ repo, sandbox, worktrees: join(dir.path, 'worktrees') });
+
+  it('measures each goal three times and gives back ready specs, best first', async () => {
+    const repo = await toy();
+    const report = await find(repo);
+    expect(report.problems).toEqual([]);
+    expect(report.dropped).toEqual([]);
+    expect(report.goals.map((g) => g.name)).toEqual(['bench-time', 'test-time']);
+    for (const goal of report.goals) {
+      expect(goal).toMatchObject({ kind: 'optimize', unit: 's', direction: 'minimize' });
+      expect(goal.runs).toHaveLength(3);
+      expect(goal.value).toBeGreaterThan(0.5);
+      expect(goal.seconds).toBeGreaterThan(0.5);
+      expect(goal.sd).toBeLessThan(goal.value * 0.1);
+      expect(goal.why).toMatch(/about \d/);
+      // The timeouts suit the measured time: two minutes is the least.
+      expect(parseSpec(goal.text, `${goal.name}.md`).budget).toMatchObject({
+        metricTimeoutMs: 2 * 60_000,
+        experimentTimeoutMs: 10 * 60_000,
+      });
+    }
+    expect(report.line).toMatch(/^Found 2 goals in \d+ s\.$/);
+    // The copy is gone, and nothing was written to the repository.
+    expect(readdirSync(join(dir.path, 'worktrees'))).toEqual([]);
+    expect(existsSync(join(repo, '.mypi'))).toBe(false);
+  }, 60_000);
+
+  it('failing tests leave only the Build; a missing package is a problem with its fix', async () => {
+    const failing = await toy({
+      'test/sum.test.js':
+        "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('adds', () => assert.equal(1 + 1, 3));\n",
+    });
+    const report = await find(failing);
+    expect(report.goals).toMatchObject([
+      { name: 'tests-pass', kind: 'build', title: 'Make the tests pass', value: 0 },
+    ]);
+    expect(parseSpec(report.goals[0]!.text, 'tests-pass.md').kind).toBe('build');
+    expect(report.dropped).toEqual([
+      { title: 'Make the benchmark faster', reason: 'It needs passing tests.' },
+      { title: 'Make the tests faster', reason: 'It needs passing tests.' },
+    ]);
+    const missing = await toy({
+      'test/sum.test.js': "import 'left-pad-not-here';\n",
+    });
+    const blocked = await find(missing);
+    expect(blocked.goals).toEqual([]);
+    expect(blocked.problems).toEqual([
+      {
+        message: 'The tests could not load `left-pad-not-here`.',
+        fix: 'Install its packages first: `npm install`.',
+      },
+    ]);
+    expect(blocked.line).toBe('Found no goal yet: fix the problem below, then try again.');
+    // rustup without a default Rust: a problem to fix, not tests to make pass.
+    const noRust = await toy({
+      'package.json': JSON.stringify({
+        type: 'module',
+        scripts: { test: 'node no-rust.mjs' },
+      }),
+      'no-rust.mjs':
+        'console.error("error: rustup could not choose a version of cargo to run, because one wasn\'t specified explicitly, and no default is configured.");\nprocess.exit(1);\n',
+    });
+    expect((await find(noRust)).problems).toEqual([
+      {
+        message: 'Rust is installed without a default version, so `cargo` cannot run.',
+        fix: 'Run `rustup default stable`, then try again.',
+      },
+    ]);
+    const oldRust = await toy({
+      'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node old-rust.mjs' } }),
+      'old-rust.mjs':
+        "console.error('The package requires the Cargo feature called `edition2024`, but that feature is not stabilized in this version of Cargo (1.75.0).');\nprocess.exit(101);\n",
+    });
+    expect((await find(oldRust)).problems).toEqual([
+      {
+        message: 'The repository needs a newer Rust than the one MyPi found (1.75.0).',
+        fix: 'Update Rust with `rustup update`, or put a newer `cargo` first on your PATH, then try again.',
+      },
+    ]);
+  }, 60_000);
+
+  it('a metric too noisy to see a gain is dropped, with the reason', async () => {
+    // Each run sleeps longer or shorter than the one before: 0.3, 0.9, 0.2 and 1.0 seconds.
+    const repo = await toy({
+      'bench.mjs': [
+        "import { existsSync, readFileSync, writeFileSync } from 'node:fs';",
+        "const n = existsSync('.count') ? Number(readFileSync('.count', 'utf8')) : 0;",
+        "writeFileSync('.count', String(n + 1));",
+        'await new Promise((done) => setTimeout(done, [300, 900, 200, 1000][n % 4]));',
+        'console.log(1);',
+        '',
+      ].join('\n'),
+    });
+    const report = await find(repo);
+    expect(report.goals.map((g) => g.name)).toEqual(['test-time']);
+    expect(report.dropped).toEqual([
+      {
+        title: 'Make the benchmark faster',
+        reason: expect.stringMatching(/^It varies by \d+% between identical runs/),
+      },
+    ]);
+  }, 60_000);
+
+  it('no tests, no goal: the line says what to do instead', async () => {
+    const repo = await repoWith({ 'notes.txt': 'hello\n' });
+    const report = await find(repo);
+    expect(report).toMatchObject({ goals: [], dropped: [], problems: [] });
+    expect(report.line).toBe(
+      'Found no goal MyPi can measure here. Describe your goal, or try the sample.',
+    );
+  });
+});
+
+describe('the sample', () => {
+  it('is a repository whose tests pass and whose bench prints a number; made again, it is reused', async () => {
+    const sample = join(dir.path, 'mypi-sample');
+    expect(await createSample(sample)).toEqual({ dir: sample, created: true });
+    const tests = await exec(process.execPath, ['--test'], { cwd: sample });
+    expect(tests.stdout).toMatch(/pass 6/);
+    const bench = await exec(process.execPath, ['bench.mjs'], { cwd: sample });
+    expect(Number(bench.stdout.trim())).toBeGreaterThan(0);
+    const log = await exec('git', ['log', '--format=%an %s'], { cwd: sample });
+    expect(log.stdout.trim()).toBe("MyPi MyPi's sample project");
+    const spec = parseSpec(SAMPLE_FILES['.mypi/research/speed.md']!, 'speed.md');
+    expect(spec).toMatchObject({
+      kind: 'optimize',
+      metric: { command: 'node bench.mjs', direction: 'minimize' },
+      check: 'node --test',
+      scope: { editable: ['src/**'] },
+    });
+    expect(spec.scope.readOnly).toEqual(expect.arrayContaining(['test/**', 'bench.mjs']));
+    expect(await createSample(sample)).toEqual({ dir: sample, created: false });
+    // A folder of someone else's is never written over.
+    const other = join(dir.path, 'other');
+    await mkdir(other, { recursive: true });
+    await writeFile(join(other, 'mine.txt'), 'keep\n');
+    await expect(createSample(other)).rejects.toThrow("already exists and is not MyPi's sample");
+  }, 30_000);
+});

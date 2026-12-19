@@ -8,7 +8,9 @@ import {
   bwrapArgs,
   bwrapAvailable,
   runIsolated,
+  sandboxEnv,
   toolchainDirs,
+  withOwnNode,
   type SandboxConfig,
 } from '@mypi/research';
 import { tempDir } from '../helpers/tmp.js';
@@ -206,6 +208,41 @@ test.skipIf(resolv.startsWith('/etc/'))('names resolve when the network is on', 
       dirname(resolv),
     );
   } finally {
+    await dir.cleanup();
+  }
+});
+
+// 0.32: someone whose only Node is MyPi's own runtime still has `node` in a run, after their tools.
+test("MyPi's own Node folder goes last on a run's PATH, once", async () => {
+  expect(withOwnNode('/usr/bin:/bin', '/opt/mypi/node/bin')).toBe(
+    '/usr/bin:/bin:/opt/mypi/node/bin',
+  );
+  expect(withOwnNode('/opt/mypi/node/bin:/usr/bin', '/opt/mypi/node/bin')).toBe(
+    '/opt/mypi/node/bin:/usr/bin',
+  );
+  expect(withOwnNode('', '/opt/mypi/node/bin')).toBe('/opt/mypi/node/bin');
+  const own = dirname(process.execPath);
+  const dir = await tempDir();
+  const oldPath = process.env.PATH;
+  try {
+    // A PATH with no node on it: the run finds MyPi's own.
+    process.env.PATH = join(dir.path, 'empty');
+    expect(sandboxEnv(dir.path).PATH).toBe(`${join(dir.path, 'empty')}:${own}`);
+    const out = await runIsolated(
+      {
+        isolation: 'worktree',
+        worktree: dir.path,
+        readOnly: [],
+        data: [],
+        network: false,
+        cache: join(dir.path, 'cache'),
+        protect: [],
+      },
+      'command -v node',
+    );
+    expect(out.stdout.trim()).toBe(join(own, 'node'));
+  } finally {
+    process.env.PATH = oldPath;
     await dir.cleanup();
   }
 });

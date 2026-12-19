@@ -78,6 +78,8 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   // 0.29: runs the spec's setup and metric in a copy of the repository.
   'research/check': 'run',
   'research/launch': 'run',
+  // 0.32: runs the repository's own tests and benchmarks in a copy, to find goals.
+  'research/goals': 'run',
   'research/plan': (args) => (args.op === 'add' ? 'run' : 'change'),
   'research/hosts/list': 'read',
   'research/hosts/test': 'never',
@@ -157,8 +159,8 @@ const HIDDEN = ['ntfyToken', 'ntfyTopic'];
 const PATHS = ['cwd', 'repo', 'root', 'dir', 'path', 'file'];
 /** Routes whose text the browser edits and sends back: not masked (specs; notes are masked when saved). */
 const EDITABLE = new Set(['research/specs', 'research/get', 'research/parse-spec']);
-/** Calls that may take minutes: the model answers, or a spec's setup and metric run. */
-const SLOW = new Set(['memory/curate', 'chat/send', 'research/check']);
+/** Calls that may take minutes: a model's answer, or commands run in a copy of a repository. */
+const SLOW = new Set(['memory/curate', 'chat/send', 'research/check', 'research/goals']);
 /** How long a call may run here before it answers. */
 export const opTime = (op: string) => (SLOW.has(op) ? 600_000 : 60_000);
 /**

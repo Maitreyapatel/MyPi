@@ -1,0 +1,56 @@
+# First-run eval
+
+How long a newcomer waits, from nothing, for MyPi's first kept change (0.32). Run it by hand before
+a release; it needs the network, so it is not part of `pnpm check`.
+
+## The goal finder alone
+
+```sh
+node evals/first-run/run.mjs goals --repos repos.json --install --out goals.json
+```
+
+`repos.json` lists public repositories, each at a fixed commit:
+
+```json
+[{ "url": "https://github.com/OWNER/REPO", "commit": "SHA" }]
+```
+
+Each is cloned into a scratch folder outside this repository (`--work DIR`, default a new folder
+under the system's temporary folder) and checked out at its commit. With `--install`, its packages
+are installed its usual way first: from its lockfile for Node, into `.venv` for Python. Rust and Go
+fetch their own when they build.
+
+A background service in a scratch home then measures the goals (`research/goals`), one
+repository at a time, each for up to six minutes. It uses this checkout's `bin/mypi-dev` unless
+`--mypi` names another. The table says, for each repository, the goals found with their values,
+what was left out and why, the problems with their fixes, and the seconds it took. `--out` writes
+it all as JSON.
+
+A run's sandbox hides the home folder, except the toolchains inside it. In a scratch home, Rust
+from rustup, Node from nvm or Python from conda installed in your own home cannot be seen, and a
+Rust repository reports that `cargo` cannot run. `--direct` calls the goal finder in the eval's own
+process instead, with your home: no background service starts and nothing is written there. It
+needs `pnpm build` first.
+
+## A whole first run
+
+```sh
+node evals/first-run/run.mjs first --home /tmp/fresh-home --download ./dist \
+  --repo https://github.com/OWNER/REPO --agent claude-code --out first.json
+```
+
+`--download` holds what a release offers: `install.sh` and this computer's
+`mypi-VERSION-PLATFORM.tar.gz` with its `.sha256` (`pnpm release:pack` makes them). The home must
+be new or empty. The eval installs MyPi into it with the release's installer, clones the
+repository inside it, and runs `mypi try --pick 1 --agent AGENT` there. It follows the run to its
+end, for up to `--minutes` (default 90).
+
+It prints one line and writes JSON: the minutes, from the start, at which MyPi was installed, the
+goals were shown, the first change was kept and the run ended, with the run's headline. Only the
+agent's sign-in is shared with the scratch home: `--agent-dir` for Pi (default `~/.pi/agent`),
+Claude Code's or Codex's own folder otherwise.
+
+The fresh home hides toolchains installed in your own home, as it would for a newcomer who has
+none; system-wide ones (in /usr or /opt) stay visible.
+
+The helpers in `lib.mjs` are tested by `tests/repository/first-run.test.mjs`.
