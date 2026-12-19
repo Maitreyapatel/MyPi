@@ -7,7 +7,7 @@ import { ago, fmt, pct } from '../util.js';
 import { runState, sessionState, WordBadge } from '../words.js';
 import {
   actionsFor,
-  KIND_LABEL,
+  kindLabel,
   orderNeeds,
   RUN_KIND,
   runProgress,
@@ -41,9 +41,9 @@ function Need({
     }
   };
   return (
-    <li className="need" aria-label={`${KIND_LABEL[item.kind]}: ${item.title}`}>
+    <li className="need" aria-label={`${kindLabel(item.kind)}: ${item.title}`}>
       <p className="need-top">
-        <span className="tag">{KIND_LABEL[item.kind]}</span>
+        <span className="tag">{kindLabel(item.kind)}</span>
         {item.project && !inProject && <span>{item.project.name}</span>}
         <span>{ago(item.at)}</span>
       </p>

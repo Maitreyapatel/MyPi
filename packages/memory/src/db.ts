@@ -314,6 +314,25 @@ const TRIED = [
      ) AS used WHERE items.id = used.id`,
   ),
 ];
+/**
+ * 0.31: watches (ADR 0010), a run spec's result measured again on a schedule, on this computer
+ * only. Exactly one of `every_ms` and `at_minute` (a minute of the local day) is set. `metric` and
+ * `direction` are the spec's when last measured. Each run goes in `measurements` with kind 'watch'
+ * and `task` the watch's id; `investigation` is the Investigate run it started. A Build run's second
+ * opinion: `tasks.checker` (the agent or model) and `tasks.opinion` (its rounds).
+ */
+const WATCHES = [
+  `CREATE TABLE watches(id TEXT PRIMARY KEY, name TEXT NOT NULL, repo TEXT NOT NULL, project TEXT,
+     branch TEXT NOT NULL, kind TEXT NOT NULL, metric TEXT, direction TEXT, spec_hash TEXT,
+     every_ms INTEGER, at_minute INTEGER, next_at INTEGER NOT NULL,
+     state TEXT NOT NULL DEFAULT 'watching', good_commit TEXT, good_value REAL, noise_sd REAL,
+     noise_df INTEGER, threshold REAL, repeat INTEGER, last_commit TEXT, last_value REAL,
+     last_at INTEGER, last_error TEXT, tripped_commit TEXT, tripped_value REAL, tripped_at INTEGER,
+     reason TEXT, alerted INTEGER NOT NULL DEFAULT 0, investigation TEXT, pid INTEGER,
+     heartbeat INTEGER, created INTEGER NOT NULL, UNIQUE(repo, name, branch))`,
+  `ALTER TABLE tasks ADD COLUMN checker TEXT`,
+  `ALTER TABLE tasks ADD COLUMN opinion TEXT`,
+];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -335,6 +354,7 @@ const MIGRATIONS: string[][] = [
   RECALL_USE,
   ATTEMPT_RECORD,
   TRIED,
+  WATCHES,
 ];
 
 /** The schema this code reads and writes: one step per entry of MIGRATIONS. */

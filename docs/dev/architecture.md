@@ -13,6 +13,7 @@
              │  @mypi/memory: notes, episodes, archive, search, extract, tidy  │
              │  jobs: index sessions · learn when idle · embed · daily backup  │
              │  research: routes, watchdog, event pump → SSE / Pi / notifiers  │
+             │  watches: a due one → `research watch-worker` (one at a time)   │
              │  web: 127.0.0.1 UI (@mypi/web), ticket → cookie + CSRF          │
              │  assistant: chats (Ask MyPi, lead, setup) · home · summary      │
              │  team: guard → outbox → push/pull with a sync server (optional) │
@@ -178,6 +179,7 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
 | `agents`, `notes`      | Live agents and owner/lead directions    |
 | `questions`, `nodes`   | The inbox and the idea tree              |
 | `findings`             | Cited findings from investigations       |
+| `watches`              | Results measured again on a schedule     |
 | `team_projects`        | Team projects this memory belongs to     |
 | `team_records`         | Mirror of the server's records           |
 | `team_outbox`          | Changes waiting to go to the server      |
@@ -205,6 +207,9 @@ Schema changes go in `MIGRATIONS` in `packages/memory/src/db.ts`.
   `tests/research/{measurements,recheck,confirm,history,ideas,items}.test.ts` cover recorded runs,
   pooled noise, retries and exit 75, failed-run resume, rechecks, Check again, `past_experiments`,
   idea settling, withdraw, and per-item results.
+- Watches (ADR 0010): `tests/research/watch.test.ts` covers the decision rules, schedules and the
+  store; `tests/app/watch-daemon.test.ts` who starts a worker; `tests/e2e/research-watch.test.ts`
+  quiet commits, a trip, its alert, Investigate it and It's fine on a toy repo.
 - `tests/memory/recall-full.test.ts` runs prompts through `recall()` in one folder holding ten
   unrelated tasks and dated sessions (`tests/fixtures/memory-recall.ts`): precision, wrong notes, stale
   "Next:" lines, the brief setting and recall reasons. `tests/memory/review.test.ts` covers the

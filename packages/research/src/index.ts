@@ -30,4 +30,5 @@ export * from './store.js';
 export * from './tools.js';
 export * from './transcript.js';
 export * from './tried.js';
+export * from './watches.js';
 export * from './web-fetch.js';

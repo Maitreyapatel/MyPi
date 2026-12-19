@@ -212,6 +212,94 @@ describe('a memory made by MyPi 0.29.0 (the release before 0.30)', () => {
   });
 });
 
+describe('a memory made by MyPi 0.30.0 (the release before 0.31)', () => {
+  it('opens with every note, its run and attempts; watches and the second opinion columns exist', () => {
+    const copy = join(dir.path, 'mypi-0.30.0.sqlite');
+    copyFileSync(
+      fileURLToPath(new URL('../fixtures/vault/mypi-0.30.0.sqlite', import.meta.url)),
+      copy,
+    );
+    // The fixture is as 0.30.0 left it (tests/fixtures/vault/make-fixture.mjs).
+    const before = raw(copy);
+    expect(one(before, 'PRAGMA user_version')).toBe(20);
+    expect(meta(before, 'schema_by')).toEqual({ release: 'MyPi 0.30.0', schema: 20 });
+    before.close();
+    const db = openDb(copy, { backups, release: 'MyPi test' });
+    expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
+    expect(SCHEMA_VERSION).toBe(21);
+    expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
+    expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
+    expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
+    const columns = (table: string) =>
+      (db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all() as { name: string }[])
+        .map((r) => r.name)
+        .sort();
+    // Migration 21: the watches table, empty, one watch per spec, repository and branch.
+    expect(columns('watches')).toEqual(
+      [
+        'id',
+        'name',
+        'repo',
+        'project',
+        'branch',
+        'kind',
+        'metric',
+        'direction',
+        'spec_hash',
+        'every_ms',
+        'at_minute',
+        'next_at',
+        'state',
+        'good_commit',
+        'good_value',
+        'noise_sd',
+        'noise_df',
+        'threshold',
+        'repeat',
+        'last_commit',
+        'last_value',
+        'last_at',
+        'last_error',
+        'tripped_commit',
+        'tripped_value',
+        'tripped_at',
+        'reason',
+        'alerted',
+        'investigation',
+        'pid',
+        'heartbeat',
+        'created',
+      ].sort(),
+    );
+    expect(one(db, 'SELECT COUNT(*) FROM watches')).toBe(0);
+    const watch = (branch: string) =>
+      db
+        .prepare(
+          `INSERT INTO watches(id, name, repo, branch, kind, every_ms, next_at, created)
+           VALUES (?, 'speed', '/repo', ?, 'optimize', 86400000, 1, 1)`,
+        )
+        .run(`w-${branch}`, branch);
+    watch('main');
+    expect(() => watch('main')).toThrow(/UNIQUE/);
+    expect(db.prepare('SELECT state, alerted FROM watches').get()).toEqual({
+      state: 'watching',
+      alerted: 0,
+    });
+    // The run from before has no second opinion: both columns are empty.
+    expect(columns('tasks')).toEqual(expect.arrayContaining(['checker', 'opinion']));
+    expect(db.prepare('SELECT checker, opinion FROM tasks').all()).toEqual([
+      { checker: null, opinion: null },
+    ]);
+    expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    // An additive step: 0.30.0 (schema 20) can still use this memory. It was copied first.
+    expect(meta(db, 'compat')).toBe(SCHEMA_COMPAT);
+    expect(SCHEMA_COMPAT).toBe(14);
+    db.close();
+    expect(readdirSync(backups)).toEqual([expect.stringMatching(/^mypi-before-v20-.*\.sqlite$/)]);
+  });
+});
+
 describe('a memory made by MyPi 0.15.1', () => {
   it('opens with every note, a clean check, and records compat and who wrote it', () => {
     const db = openDb(vault, { backups, release: 'MyPi test' });

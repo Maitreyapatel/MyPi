@@ -21,7 +21,10 @@ export interface Message {
   body: string;
   detail: string;
   priority: 'default' | 'high';
-  /** Where the alert opens on a phone (ntfy's Click): Today, where the item waits (0.28). */
+  /**
+   * Where the alert opens on a phone (ntfy's Click). An alert about one item opens it (0.31): a
+   * run's page or a watch's. Any other opens Today (0.28).
+   */
   url?: string;
 }
 /**
@@ -36,6 +39,11 @@ export function todayAddress(
     return `${remote.server.replace(/\/+$/, '')}/app/computer/${encodeURIComponent(remote.link)}#/`;
   return port ? `http://127.0.0.1:${port}/` : undefined;
 }
+/**
+ * One page of the app at the address `todayAddress` gives (`research/<id>`, `watch/<id>`): on the
+ * computer's page in MyPi Cloud with remote use on, else on the local page.
+ */
+export const pageAddress = (base: string, page: string) => `${base.replace(/#.*$/, '')}#/${page}`;
 /** A remote action, in words. */
 function remoteWhat(op: string, name: string) {
   const what: Record<string, string> = {
@@ -44,6 +52,9 @@ function remoteWhat(op: string, name: string) {
     'research/confirm': 'asked a run to check its result again',
     'research/answer': "answered a run's question",
     'research/note': 'sent a note to a run',
+    'research/watch': 'set a watch on a result',
+    'research/watch/now': 'asked a watch to measure now',
+    'research/watch/investigate': 'started a run to find what made a result worse',
     'chat/send': 'asked MyPi something',
     'chat/new': 'started a chat',
     'memory/curate': 'reorganised memories',
@@ -59,15 +70,39 @@ function remoteWhat(op: string, name: string) {
 // A title says a run's or a session's state in the words the page uses (words.ts).
 const NEEDS_YOU: StateWord = 'needs you';
 const STOPPED: StateWord = 'stopped';
-/** Which events reach the owner's desktop and phone, and how they read. */
-export function messageFor(event: DaemonEvent, settings: NotifySettings): Message | null {
+/**
+ * Which events reach the owner's desktop and phone, and how they read. With `base` (what
+ * `todayAddress` gives), an alert about one item opens that item.
+ */
+export function messageFor(
+  event: DaemonEvent,
+  settings: NotifySettings,
+  base?: string,
+): Message | null {
   const name = String(event.name ?? 'a run');
+  const opens = (page: string, id: unknown) =>
+    base && typeof id === 'string' && id
+      ? { url: pageAddress(base, `${page}/${encodeURIComponent(id)}`) }
+      : {};
+  const run = opens('research', event.task);
   if (event.type === 'research.question' && event.notify)
     return {
       title: `MyPi · ${name} ${NEEDS_YOU}`,
       body: `${name}: a question is waiting for you.`,
       detail: String(event.text ?? ''),
       priority: 'high',
+      ...run,
+    };
+  // A watch that got worse, or could not measure (0.31): once per trip or spell.
+  if (event.type === 'research.watch')
+    return {
+      title: `MyPi · ${name} ${event.state === 'failing' ? 'could not measure' : 'got worse'}`,
+      body: String(event.text ?? ''),
+      detail: event.branch
+        ? `On ${String(event.branch)}${event.project ? ` in ${String(event.project)}` : ''}.`
+        : '',
+      priority: event.state === 'failing' ? 'default' : 'high',
+      ...opens('watch', event.watch),
     };
   if (event.type.startsWith('team.') && event.message && settings.notifyTeam !== false)
     return { title: 'MyPi · team', body: String(event.message), detail: '', priority: 'default' };
@@ -77,6 +112,7 @@ export function messageFor(event: DaemonEvent, settings: NotifySettings): Messag
       body: `${name}: ${String(event.baseline)} → ${String(event.best)}, ${String(event.kept)} kept of ${String(event.experiments)}.`,
       detail: '',
       priority: 'default',
+      ...run,
     };
   if (event.type === 'research.failed')
     return {
@@ -84,6 +120,7 @@ export function messageFor(event: DaemonEvent, settings: NotifySettings): Messag
       body: `${name} stopped with an error.`,
       detail: String(event.error ?? ''),
       priority: 'high',
+      ...run,
     };
   if (event.type === 'mypi.summary' && (settings.notifySummary ?? true))
     return {
@@ -284,14 +321,15 @@ export function notifier(d: DaemonContext) {
         'remote.run',
         'remote.paired',
         'sessions.alert',
+        // A watch's trip or failure, from the research watchdog (0.31).
+        'research.watch',
       ].includes(event.type)
     )
       return;
-    const message = messageFor(event, settings());
-    if (!message) return;
-    // At most one alert per run (or session), kind, remote action and browser every 30 seconds:
-    // one browser's actions never hide another's.
-    const key = [event.task, event.session, event.type, event.op, event.browser]
+    if (!messageFor(event, settings())) return;
+    // At most one alert per run (or session, or watch), kind, remote action and browser every 30
+    // seconds: one browser's actions never hide another's.
+    const key = [event.task, event.session, event.watch, event.type, event.op, event.browser]
       .map((part) => (part === undefined ? '' : String(part)))
       .join(':');
     // Typing into a session from a browser: once an hour per session and browser is enough.
@@ -299,7 +337,13 @@ export function notifier(d: DaemonContext) {
     if (Date.now() - (recent.get(key) ?? 0) < quiet) return;
     recent.set(key, Date.now());
     if (recent.size > 1000) recent.delete(recent.keys().next().value!);
-    void send(message).catch(() => {});
+    // A phone alert about one item opens it: the address is asked for only when one goes out.
+    void (async () => {
+      const s = settings();
+      const base = s.ntfyTopic ? await address().catch(() => undefined) : undefined;
+      const message = messageFor(event, s, base);
+      if (message) await send(message);
+    })().catch(() => {});
   });
   d.routes.set('/notify/test', async () => {
     const notes: string[] = [];

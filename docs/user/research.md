@@ -256,14 +256,48 @@ up, the supervisor decides whether to pause and ask you (see above).
 Settings → Notifications (or `mypi settings ntfy-topic NAME`): desktop pop-ups (notify-send on
 Linux, `osascript` on macOS) and phone pushes through [ntfy](https://ntfy.sh). Phone pushes say only "a question is waiting" unless you allow the text,
 because it passes through the ntfy server. **Send a test** (or `mypi notify test`) checks the setup.
-Tapping a phone push opens Today. With remote use on, that is this computer's page in MyPi Cloud;
-otherwise the local page, which opens only on this computer.
+Tapping a phone push about a run opens the run's page; one about a watch opens the watch. Any other
+opens Today. With remote use on, that is this computer's page in MyPi Cloud; otherwise the local
+page, which opens only on this computer.
 
-You are notified of questions, finished or failed runs, progress updates, and runs paused by the
-supervisor. Once a day (8:00 by default; `mypi settings summary-hour`) MyPi writes a **morning summary** from
+You are notified of questions, finished or failed runs, progress updates, runs paused by the
+supervisor, and a watch that got worse or could not measure. Once a day (8:00 by default; `mypi settings summary-hour`) MyPi writes a **morning summary** from
 its data, without a model call: experiments run, runs finished with their verdicts, questions
 waiting, new findings and memory changes. It is also on **Today**, under Since yesterday, with the
 runs that ended and what changed since your last visit. Questions wait under Needs you.
+
+## Watch a result
+
+A run's result can slip back as later commits land. A watch measures it again on a schedule and
+tells you when it gets worse. It uses the run's spec as it is: its metric, its `# Check` and its
+setup.
+
+```bash
+mypi research watch speed                # every 24 hours, on the current branch
+mypi research watch speed --every 6h     # or --at 02:00 for once a day at that time
+mypi research watches                    # every watch: state, good and last values, next time
+```
+
+The first measurement runs at once. It measures a few times to learn the noise, and that commit
+becomes the good one. Later, if the branch has new commits, it measures the newest in a clean
+copy. A commit that is not clearly worse than the noise stays quiet. One that looks worse is
+measured again in pairs with the good commit, and only a confirmed slip **trips** the watch. A
+Build spec's watch trips when its acceptance fails twice.
+
+A trip shows on **Today** as "speed got worse: 512 → 640 ms at abc1234", and alerts you once:
+
+- **Investigate it** starts an Investigate run named `speed-why-abc1234`. Its ideas are the
+  commits between the good one and the worse one, to bisect with the metric. It uses your
+  research model.
+- **It's fine** makes the worse commit the good one, when the change was worth it.
+
+A watch that cannot measure (a setup or metric that fails) shows "Could not measure" with
+**Measure now**. The same from a terminal: `mypi research watch speed --investigate`, `--fine`,
+`--now`, `--pause`, `--resume` and `--off`.
+
+A watch calls no model and stays on this computer; it is not shared with your team. It runs at
+most once an hour, one watch at a time, and waits while a run works in the same repository. A
+computer keeps up to 10 watches.
 
 ## Other machines
 

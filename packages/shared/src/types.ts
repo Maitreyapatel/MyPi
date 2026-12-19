@@ -442,7 +442,9 @@ export type TodayKind =
   | 'conflict'
   | 'comment'
   | 'failed'
-  | 'review';
+  | 'review'
+  // 0.31: a watch that got worse or could not measure (ADR 0010).
+  | 'watch';
 /** A project as Today names it, and its scope on the computer that sent it, when known. */
 export interface TodayProject {
   name: string;
@@ -467,7 +469,7 @@ export interface TodayAction {
 /**
  * One thing that needs the person. `id` is the same from every source: `<kind>:<uid>` for a team
  * record (held, conflict, comment, handoff), else an id of the computer's own (`question:<id>`,
- * `approval:<session>`, `failed:<task>`, `review:all`).
+ * `approval:<session>`, `failed:<task>`, `review:all`, `watch:<id>`).
  */
 export interface TodayItem {
   id: string;

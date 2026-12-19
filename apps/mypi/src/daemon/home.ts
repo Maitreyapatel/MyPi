@@ -1,5 +1,13 @@
 import { getMeta, projectLabelMap, resolveProject, setMeta } from '@mypi/memory';
-import { counted, Inbox, TaskStore, type TaskRecord } from '@mypi/research';
+import {
+  counted,
+  Inbox,
+  shortSha,
+  TaskStore,
+  watchHeadline,
+  WatchStore,
+  type TaskRecord,
+} from '@mypi/research';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -296,6 +304,81 @@ const sessionProject = (
   project: (id: string | null | undefined) => TodayProject | undefined,
 ): TodayProject | undefined =>
   project(s.scope) ?? (s.project ? { name: s.project.name } : undefined);
+/** A local time in a few characters: "2026-12-17 02:00". */
+const localTime = (at: number) => {
+  const d = new Date(at);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+};
+/**
+ * Watches that got worse or could not measure (0.31): one item each, until "It's fine", a good
+ * measurement or the watch is gone. Once an Investigate run exists, the item names it.
+ */
+function watchItems(
+  d: DaemonContext,
+  tasks: Map<string, TaskRecord>,
+  project: (id: string | null | undefined) => TodayProject | undefined,
+): TodayItem[] {
+  const runs = new TaskStore(d.memory.db);
+  return new WatchStore(d.memory.db)
+    .list()
+    .filter((w) => w.state === 'tripped' || w.state === 'failing')
+    .map((w): TodayItem => {
+      const where = project(w.project);
+      const tripped = w.state === 'tripped';
+      const at = (tripped ? w.trippedAt : w.lastAt) ?? w.created;
+      const run = w.investigation
+        ? (tasks.get(w.investigation) ?? runs.get(w.investigation))
+        : undefined;
+      const body = { id: w.id };
+      const actions: TodayAction[] = tripped
+        ? [
+            ...(run
+              ? []
+              : [
+                  {
+                    label: 'Investigate it',
+                    route: 'research/watch/investigate',
+                    body,
+                    confirm:
+                      'Start a run that finds which commit made it worse? It uses your research model.',
+                    done: 'Started. It shows under Work.',
+                  },
+                ]),
+            {
+              label: "It's fine",
+              route: 'research/watch/accept',
+              body,
+              confirm: `Make ${shortSha(w.trippedCommit)} the good commit? The watch compares with it from now on.`,
+              done: 'Done. It watches from there.',
+            },
+          ]
+        : [
+            {
+              label: 'Measure now',
+              route: 'research/watch/now',
+              body,
+              done: 'It measures in a moment.',
+            },
+          ];
+      return {
+        id: `watch:${w.id}`,
+        kind: 'watch',
+        ...(where && { project: where }),
+        title: watchHeadline(w),
+        detail: [
+          `${w.name} on ${w.branch}${where ? ` in ${where.name}` : ''}`,
+          `measured ${localTime(at)}`,
+          run ? `investigating in ${run.name}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        at,
+        href: `#/watch/${encodeURIComponent(w.id)}`,
+        actions,
+      };
+    });
+}
 /** The kinds that need the person on this computer (`TodayItem`), newest first. */
 async function todayNeeds(
   d: DaemonContext,
@@ -385,6 +468,7 @@ async function todayNeeds(
       actions: [],
     });
   }
+  needs.push(...watchItems(d, named, project));
   needs.push(...(await teamItems(d, project, named)));
   return needs.sort((a, b) => b.at - a.at);
 }

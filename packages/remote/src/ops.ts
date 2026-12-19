@@ -85,6 +85,13 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'research/hosts/remove': 'never',
   // 0.30: a project's record of what was tried.
   'research/tried': 'read',
+  // 0.31: watches (ADR 0010). Adding one, measuring now and Investigate it run commands here.
+  'research/watches': 'read',
+  'research/watch': 'run',
+  'research/watch/now': 'run',
+  'research/watch/investigate': 'run',
+  'research/watch/remove': 'change',
+  'research/watch/accept': 'change',
   'chat/list': 'read',
   // 0.18: the Pi coding sessions on this computer (watching is reading).
   'sessions/list': 'read',

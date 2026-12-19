@@ -144,6 +144,57 @@ export interface TaskView {
    */
   agent?: SessionAgent;
 }
+/** A watch's state (0.31): measuring on schedule, got worse, could not measure, or paused. */
+export type WatchState = 'watching' | 'tripped' | 'failing' | 'paused';
+/**
+ * A watch (0.31, ADR 0010): a run spec's result measured again on a schedule, in a clean copy of a
+ * branch, on this computer only. Values are the metric's; a Build's are 1 (passes) or 0.
+ */
+export interface WatchView {
+  id: string;
+  /** The spec's name (`.mypi/research/<name>.md`). */
+  name: string;
+  repo: string;
+  project: string | null;
+  /** Its project by the name its page has. */
+  projectName?: string;
+  branch: string;
+  kind: 'optimize' | 'build';
+  /** The spec's metric name and direction, as last measured. */
+  metric: string | null;
+  direction: 'minimize' | 'maximize' | null;
+  /** Every this many milliseconds, or once a day at this minute of the local day: one is set. */
+  everyMs: number | null;
+  atMinute: number | null;
+  /** When it measures next. */
+  nextAt: number;
+  state: WatchState;
+  /** The commit whose value it compares with, the noise and threshold from calibration. */
+  goodCommit: string | null;
+  goodValue: number | null;
+  noiseSd: number | null;
+  noiseDf: number | null;
+  threshold: number | null;
+  /** Runs per measurement of the branch head. */
+  repeat: number | null;
+  lastCommit: string | null;
+  lastValue: number | null;
+  lastAt: number | null;
+  lastError: string | null;
+  /** The first commit of the current or last trip, its value and when. */
+  trippedCommit: string | null;
+  trippedValue: number | null;
+  trippedAt: number | null;
+  /** What the last measurement decided, in a sentence. */
+  reason: string | null;
+  /** The trip or the spell of "could not measure" was alerted. */
+  alerted: boolean;
+  /** The Investigate run that "Investigate it" started. */
+  investigation: string | null;
+  /** A worker is measuring it now. */
+  measuring: boolean;
+  created: number;
+}
 export interface ExperimentView {
   task: string;
   n: number;

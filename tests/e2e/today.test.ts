@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { addEpisode, Memory, openDb, setMeta, upsertProject } from '@mypi/memory';
-import { Inbox, TaskStore } from '@mypi/research';
+import { Inbox, TaskStore, WatchStore } from '@mypi/research';
 import { maskResult, OPS, offeredOps, refusal } from '@mypi/remote';
 import type { SessionView, TodayFeed, TodayItem } from '@mypi/shared';
 import { todayFeed, todaySince } from '../../apps/mypi/src/daemon/home.js';
@@ -178,6 +178,80 @@ describe('on this computer', () => {
         actions: [],
       },
     ]);
+  });
+
+  it('a watch that got worse: Investigate it and It’s fine; one that could not measure: Measure now', async () => {
+    const watches = new WatchStore(memory.db);
+    const add = (id: string, branch: string) =>
+      watches.create({
+        id,
+        name: 'speed',
+        repo: dir.path,
+        project,
+        branch,
+        kind: 'optimize',
+        everyMs: 86_400_000,
+        atMinute: null,
+        nextAt: Date.now() + DAY,
+      });
+    const at = new Date(2026, 11, 17, 2, 0).getTime();
+    add('w1', 'main');
+    watches.update('w1', {
+      state: 'tripped',
+      goodCommit: 'a'.repeat(40),
+      trippedCommit: 'abc1234'.padEnd(40, '0'),
+      trippedValue: 640,
+      trippedAt: at,
+      reason: 'latency_ms got worse: 512 → 640 ms at abc1234',
+    });
+    add('w2', 'next');
+    watches.update('w2', {
+      state: 'failing',
+      lastAt: at - HOUR,
+      lastError: 'The setup command exited with code 3. Fix it.\nIt printed:\nboom',
+    });
+    add('w3', 'quiet');
+    let today = await feed();
+    expect(byId(today, 'watch:w1')).toEqual({
+      id: 'watch:w1',
+      kind: 'watch',
+      project: { name: 'api', scope: project },
+      title: 'latency_ms got worse: 512 → 640 ms at abc1234',
+      detail: 'speed on main in api · measured 2026-12-17 02:00',
+      at,
+      href: '#/watch/w1',
+      actions: [
+        expect.objectContaining({
+          label: 'Investigate it',
+          route: 'research/watch/investigate',
+          body: { id: 'w1' },
+          confirm: expect.stringContaining('Start a run'),
+        }),
+        expect.objectContaining({
+          label: "It's fine",
+          route: 'research/watch/accept',
+          body: { id: 'w1' },
+          confirm: expect.stringContaining('abc1234'),
+        }),
+      ],
+    });
+    expect(byId(today, 'watch:w2')).toMatchObject({
+      title: 'Could not measure: The setup command exited with code 3. Fix it.',
+      detail: 'speed on next in api · measured 2026-12-17 01:00',
+      actions: [{ label: 'Measure now', route: 'research/watch/now', body: { id: 'w2' } }],
+    });
+    // A watch that is fine needs nobody.
+    expect(byId(today, 'watch:w3')).toBeUndefined();
+    onRealRoutes(today.needs);
+    // Once an Investigate run exists, the item names it and offers It's fine alone.
+    task('inv', 'speed-why-abc1234', 'running');
+    watches.update('w1', { investigation: 'inv' });
+    today = await feed();
+    expect(byId(today, 'watch:w1')).toMatchObject({
+      detail:
+        'speed on main in api · measured 2026-12-17 02:00 · investigating in speed-why-abc1234',
+      actions: [{ label: "It's fine" }],
+    });
   });
 
   it('notes flagged for a look are one item, which opens the list of them', async () => {

@@ -125,7 +125,20 @@ const TABLE = `
     --gpus LIST                 GPUs to use, one per agent (for example 0,1)
   research hosts test NAME      Check that a machine works
   research hosts remove NAME    Forget a machine
+  research watch NAME           Measure a run spec's result again on a schedule; hear when it gets worse
+    --every DURATION            How often, like 24h or 6h (at least 1h; default 24h)
+    --at HH:MM                  Or once a day at this time
+    --branch NAME               The branch to measure (default: the current one)
+    --repo DIR                  The repository (default: the one you are in)
+    --now                       Measure now
+    --pause                     Stop measuring for now
+    --resume                    Measure on schedule again
+    --off                       Stop watching, and forget its measurements
+    --fine                      It got worse on purpose: its new value becomes the good one
+    --investigate               Start a run that finds which commit made it worse
+  research watches              Every watch on this computer: state, good and last values, next time
 - research worker               Internal: runs one research task
+- research watch-worker         Internal: measures one watch once
 # Cloud
 * login [SERVER]                Sign in to MyPi Cloud, or to the server you name (opens the browser)
     --no-browser                Approve this computer with a code on another device
