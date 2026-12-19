@@ -75,7 +75,7 @@ export function NewSession() {
   return (
     <section className="new-session">
       <p className="muted small">
-        <a href="#/sessions">Sessions</a>
+        <a href="#/work?kind=sessions">Sessions</a>
       </p>
       <h1>New session</h1>
       <form

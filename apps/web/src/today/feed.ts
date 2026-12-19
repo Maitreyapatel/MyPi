@@ -3,13 +3,16 @@
 // and the words by relative path, as in shell/model.ts.
 import type {
   GetStarted,
+  HomeRun,
   HomeView,
+  ResearchKind,
   TodayAction,
   TodayFeed,
   TodayItem,
   TodayKind,
 } from '@mypi/shared';
 import { sessionState } from '../../../../packages/shared/src/words.js';
+import { ago, fmt, pct } from '../util.js';
 
 /** What the page calls each kind. */
 export const KIND_LABEL: Record<TodayKind, string> = {
@@ -22,6 +25,39 @@ export const KIND_LABEL: Record<TodayKind, string> = {
   failed: 'Run stopped',
   review: 'To review',
 };
+/** What the page calls each kind of run. */
+export const RUN_KIND: Record<ResearchKind, string> = {
+  optimize: 'Improve',
+  build: 'Build',
+  explore: 'Investigate',
+};
+/** How far a run got, in a few words: its tries, and its best value against where it started. */
+export function runProgress(
+  run: Pick<HomeRun, 'kind' | 'experiments' | 'maxExperiments' | 'kept' | 'baseline' | 'best'>,
+): string {
+  const done = `${run.experiments}${run.maxExperiments ? ` of ${run.maxExperiments}` : ''}`;
+  if (run.kind === 'explore') return `${done} rounds`;
+  if (run.kind === 'build') return `${done} tries · ${run.kept} kept`;
+  const gain = pct(run.baseline, run.best);
+  return `${done} tries · best ${fmt(run.best)}${gain ? ` (${gain})` : ''}`;
+}
+/** What a session does now: what it waits for, the tool it runs, or when it was last active. */
+export const sessionProgress = (s: { waiting?: { title: string }; tool?: string; at: number }) =>
+  s.waiting?.title || s.tool || `active ${ago(s.at)}`;
+/**
+ * Today's items and running work in one project: by its scope, or by its name for an item that
+ * names no scope (one from a computer before 0.29, or from the server).
+ */
+export function inProject<T extends { project?: { name: string; scope?: string } }>(
+  items: T[],
+  project: { scope: string; name: string },
+): T[] {
+  return items.filter((item) =>
+    item.project?.scope
+      ? item.project.scope === project.scope
+      : item.project?.name === project.name,
+  );
+}
 /**
  * The actions a page may offer: those its host allows. A browser that may only watch gets none,
  * and the item offers Open alone.

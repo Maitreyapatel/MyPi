@@ -48,6 +48,28 @@
   border: 0;
   border-top: 1px solid var(--line);
 }
+/* As the rail's own labels. */
+.mem-label {
+  margin: 0.2rem 0.5rem 0.35rem;
+  color: var(--ink-dim);
+  font: 600 0.7rem / 1.2 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mem-list nav a.small {
+  color: var(--ink-dim);
+}
+/* How many notes and topics, with "Organize now" at the end of the line. */
+.notes-line {
+  justify-content: space-between;
+  margin: 0 0 1rem;
+}
+.project-notes {
+  min-width: 0;
+}
+.project-notes > .topic:first-of-type {
+  margin-top: 0.4rem;
+}
 .mem-main {
   display: grid;
   gap: 0.8rem;

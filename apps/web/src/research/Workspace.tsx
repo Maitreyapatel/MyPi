@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import type { Autonomy, ChatView, ResearchSnapshot, TaskView } from '@mypi/shared';
 import { api } from '../api.js';
+import { href } from '../routes.js';
 import { openChat, refreshSnapshot, useSnapshot, useStore } from '../store.js';
 import { ago, fmt, pct } from '../util.js';
 import { runState, WordBadge } from '../words.js';
 import { AgentsTab } from './Agents.js';
 import { ItemsTab } from './Items.js';
 import { ExperimentsTab } from './Experiments.js';
-import { QuestionCard } from './Inbox.js';
-import { live } from './List.js';
+import { QuestionCard } from './QuestionCard.js';
 import { OverviewTab } from './Overview.js';
 import { BoardTab } from './Board.js';
 import { PlaybookTab } from './Playbook.js';
@@ -30,6 +30,9 @@ const MODES: { id: Autonomy; label: string; help: string }[] = [
   },
   { id: 'full', label: 'Full auto', help: 'Never waits for you. You get progress notifications.' },
 ];
+/** The states of a run that is still at work. */
+const ACTIVE = ['created', 'preparing', 'baseline', 'running', 'finishing'];
+const live = (t: TaskView) => ACTIVE.includes(t.state);
 const hours = (ms: number) => (ms / 3_600_000).toFixed(ms < 36_000_000 ? 1 : 0);
 const tokens = (n: number) =>
   n > 1_000_000
@@ -281,7 +284,8 @@ export function Workspace(props: {
       <header className="ws-head">
         <div>
           <p className="muted small">
-            <a href="#/research">Research</a> / {task.repo.split('/').pop()} · {task.kind}
+            <a href={href({ page: 'work', kind: 'runs' })}>Runs</a> / {task.repo.split('/').pop()} ·{' '}
+            {task.kind}
           </p>
           <h1>
             {task.name} <WordBadge word={runState(task)} />

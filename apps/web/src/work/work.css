@@ -1,0 +1,172 @@
+/* Work: the filters in one row, then a row for each run or session. Its columns follow the room
+   the page has (`@container page`), not the window. A project's Work tab and Overview use the
+   same rows. */
+.work {
+  display: grid;
+  gap: 1rem;
+  max-width: 68rem;
+}
+.work-head {
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+.main .work-head h1 {
+  margin: 0.25rem 0 0;
+}
+
+/* Being set up: the runs still being talked through, above the list. */
+.work-setup {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.work-setup h2 {
+  margin: 0 0 0.25rem;
+  color: var(--ink-dim);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.work-setup ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.work-setup li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.35rem 0;
+}
+.work-setup li + li {
+  border-top: 1px solid var(--line);
+}
+.work-setup-main {
+  display: grid;
+  min-width: 0;
+}
+.work-setup-main strong {
+  color: var(--ink);
+}
+
+/* The filters */
+.work-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.work-filters select {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.work-filters .segmented {
+  margin-left: auto;
+}
+.work-filters button.link {
+  min-height: 0;
+}
+
+/* The rows */
+.work-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.work-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6.5rem minmax(0, 9rem) 6.5rem 6rem;
+  gap: 0.35rem 1rem;
+  align-items: center;
+  padding: 0.6rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+.in-project .work-row {
+  grid-template-columns: minmax(0, 1fr) 6.5rem 6.5rem 6rem;
+}
+.work-row:hover {
+  background: var(--hover);
+}
+.work-main {
+  display: grid;
+  min-width: 0;
+}
+.work-main > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-main strong {
+  color: var(--ink);
+}
+/* Kind, project and agent each take a column of the row. */
+.work-meta {
+  display: contents;
+  color: var(--ink-dim);
+  font-size: 0.86rem;
+}
+.work-meta > :is(.work-project, .work-agent) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-row > .badge {
+  justify-self: start;
+}
+/* With less room: the title and the state on one line; under them what it does, and at the end
+   of that line its kind, project and agent. */
+@container page (max-width: 44rem) {
+  .work-row,
+  .in-project .work-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0.1rem;
+  }
+  .work-main {
+    display: contents;
+  }
+  .work-main > strong {
+    grid-area: 1 / 1;
+  }
+  .work-row > .badge {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+  .work-main > span {
+    grid-area: 2 / 1;
+  }
+  .work-meta {
+    display: flex;
+    grid-area: 2 / 2;
+    gap: 0.2rem 0.6rem;
+    align-items: center;
+    justify-content: flex-end;
+    font-size: 0.8rem;
+  }
+  .work-meta > :empty {
+    display: none;
+  }
+  .work-meta > .work-project {
+    max-width: 10rem;
+  }
+  .work-filters .segmented {
+    margin-left: 0;
+  }
+}
+/* On a phone: kind, project and agent in a line of their own. */
+@container page (max-width: 30rem) {
+  .work-main > span {
+    grid-column: 1 / -1;
+  }
+  .work-meta {
+    flex-wrap: wrap;
+    grid-area: 3 / 1 / auto / -1;
+    justify-content: flex-start;
+    margin-top: 0.2rem;
+  }
+}

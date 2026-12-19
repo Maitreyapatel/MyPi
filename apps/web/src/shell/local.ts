@@ -32,42 +32,40 @@ export function currentOf(route: PageTarget): ShellCurrent {
   switch (route.page) {
     case 'home':
       return { place: 'today' };
-    case 'project':
-      return { place: 'knowledge', project: href({ page: 'project', scope: route.scope }) };
+    case 'project-page':
+      // A project's page, at any of its tabs: its line in the rail is the open one.
+      return { project: href({ page: 'project-page', scope: route.scope }) };
     case 'memories':
+    case 'project':
     case 'all':
     case 'note':
     case 'search':
     case 'history':
       return { place: 'knowledge' };
-    case 'research':
-    case 'inbox':
+    case 'work':
+      // The list of both, or of the runs (of any kind) or the sessions alone.
+      return {
+        place: 'work',
+        ...(route.kind && { work: route.kind === 'sessions' ? 'sessions' : 'runs' }),
+      };
     case 'new':
     case 'setup':
     case 'run':
       return { place: 'work', work: 'runs' };
-    case 'sessions':
     case 'new-session':
     case 'session':
       return { place: 'work', work: 'sessions' };
     default:
-      // Team, Settings and Help are at the foot of the rail; the kit is nowhere.
+      // The list of projects is under Projects in the rail. Team, Settings and Help are at its
+      // foot; the kit is nowhere.
       return {};
   }
 }
-export interface LocalParts {
-  state: Pick<State, 'tasks' | 'inbox' | 'connected' | 'rail' | 'today'>;
-  status: MemoryStatus | null;
-  /** The memory map's projects, most recent first; null until it has loaded. */
-  projects: Pick<ScopeView, 'scope' | 'name'>[] | null;
-  route: PageTarget;
-  frame: ShellFrame;
-}
-/** The shell's model from what this app knows. Pure: the store's parts come in as they are. */
-export function localModel({ state, status, projects, route, frame }: LocalParts): ShellModel {
-  const current = currentOf(route);
-  // A project's dot: something on Today that needs the person there, or a run that waits for
-  // them, wins over a run at work.
+/**
+ * Each project's state, as its dot says it: something on Today that needs the person there, or a
+ * run that waits for them, wins over a run at work. Nothing going on gives no word.
+ */
+export function projectStates(state: Pick<State, 'tasks' | 'today'>) {
   const work = new Map<string, StateWord>();
   for (const task of state.tasks) {
     const word = runState(task).label;
@@ -75,19 +73,47 @@ export function localModel({ state, status, projects, route, frame }: LocalParts
     if (work.get(task.project) !== 'needs you') work.set(task.project, word);
   }
   const needing = projectsNeeding(state.today);
-  const all = (projects ?? []).map((p): ShellProject => {
-    const state: StateWord | undefined =
-      needing.scopes.has(p.scope) || needing.names.has(p.name) ? 'needs you' : work.get(p.scope);
+  return (p: Pick<ScopeView, 'scope' | 'name'>): StateWord | undefined =>
+    needing.scopes.has(p.scope) || needing.names.has(p.name) ? 'needs you' : work.get(p.scope);
+}
+export interface LocalParts {
+  state: Pick<State, 'tasks' | 'inbox' | 'connected' | 'rail' | 'today'>;
+  status: MemoryStatus | null;
+  /** The memory map's projects, most recent first; null until it has loaded. */
+  projects: Pick<ScopeView, 'scope' | 'name'>[] | null;
+  /**
+   * The projects the map keeps out of its list (a temporary folder, or runs and no notes yet).
+   * The rail shows one only while work goes on in it, or while its page is open.
+   */
+  hidden?: Pick<ScopeView, 'scope' | 'name'>[];
+  route: PageTarget;
+  frame: ShellFrame;
+}
+/** The shell's model from what this app knows. Pure: the store's parts come in as they are. */
+export function localModel({
+  state,
+  status,
+  projects,
+  hidden = [],
+  route,
+  frame,
+}: LocalParts): ShellModel {
+  const current = currentOf(route);
+  const stateOf = projectStates(state);
+  const line = (p: Pick<ScopeView, 'scope' | 'name'>): ShellProject => {
+    const state = stateOf(p);
     return {
       name: p.name,
-      href: href({ page: 'project', scope: p.scope }),
+      href: href({ page: 'project-page', scope: p.scope }),
       ...(state && { state }),
     };
-  });
+  };
   const kept = (p: ShellProject) => !!p.state || p.href === current.project;
-  const room = Math.max(0, MOST - all.filter(kept).length);
+  const all = (projects ?? []).map(line);
+  const aside = hidden.map(line);
+  const room = Math.max(0, MOST - [...all, ...aside].filter(kept).length);
   const recent = new Set(all.filter((p) => !kept(p)).slice(0, room));
-  const shown = all.filter((p) => kept(p) || recent.has(p));
+  const shown = [...all.filter((p) => kept(p) || recent.has(p)), ...aside.filter(kept)];
   // Runs at work, and the live sessions at work or waiting (from Today).
   const running =
     state.tasks.filter((t) => runState({ state: t.state }).label === 'running').length +
@@ -103,12 +129,19 @@ export function localModel({ state, status, projects, route, frame }: LocalParts
     places: {
       // What Today lists; the open questions until it has loaded.
       today: { href: '#/', needs: state.today ? state.today.needs.length : state.inbox.length },
-      work: { runs: '#/research', sessions: '#/sessions' },
+      work: {
+        href: href({ page: 'work' }),
+        runs: href({ page: 'work', kind: 'runs' }),
+        sessions: href({ page: 'work', kind: 'sessions' }),
+      },
       knowledge: { href: '#/memories' },
       ...(frame.places ? { more: frame.places } : {}),
     },
     projects: shown,
-    ...(shown.length < all.length ? { allProjects: '#/memories' } : {}),
+    // The list of every project, where the rail does not show them all.
+    ...(shown.length < all.length + aside.length
+      ? { allProjects: href({ page: 'projects' }) }
+      : {}),
     footer: {
       ...(frame.footer?.computers ? { computers: frame.footer.computers } : {}),
       // Where the page around MyPi keeps teams and guides, they open there.
@@ -130,19 +163,20 @@ export function localModel({ state, status, projects, route, frame }: LocalParts
     asking: state.rail.open,
   };
 }
-/** The memory map's projects, read again a moment after notes change. */
+/** The memory map's projects, and the ones it keeps out of sight, read again after a change. */
 function useProjects() {
-  const [projects, setProjects] = useState<ScopeView[] | null>(null);
+  const [projects, setProjects] = useState<Pick<MemoryMap, 'projects' | 'hidden'> | null>(null);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = () =>
       void api<MemoryMap>('memory/map').then(
-        (map) => setProjects(map.projects),
+        (map) => setProjects({ projects: map.projects, hidden: map.hidden }),
         () => {},
       );
     load();
     const off = onEvent((e) => {
-      if (!e.type.startsWith('memory.')) return;
+      // A run's first event too: a project with runs and no notes yet joins the map then.
+      if (!e.type.startsWith('memory.') && e.type !== 'research.state') return;
       clearTimeout(timer);
       timer = setTimeout(load, 1500);
     });
@@ -165,7 +199,8 @@ export function useLocalModel(route: PageTarget, status: MemoryStatus | null): S
   return localModel({
     state: { tasks, inbox, connected, rail, today },
     status,
-    projects,
+    projects: projects?.projects ?? null,
+    hidden: projects?.hidden ?? [],
     route,
     frame,
   });

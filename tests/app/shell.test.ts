@@ -46,10 +46,10 @@ function parts(change: Partial<LocalParts> = {}): LocalParts {
 test('projects come from the memory map, with a dot where a run is at work or waits', () => {
   const model = localModel(parts());
   expect(model.projects).toEqual([
-    { name: 'api', href: '#/memories/git%3Aapi', state: 'running' },
-    { name: 'web', href: '#/memories/git%3Aweb', state: 'needs you' },
-    { name: 'docs', href: '#/memories/git%3Adocs' },
-    { name: 'site', href: '#/memories/git%3Asite' },
+    { name: 'api', href: '#/p/git%3Aapi', state: 'running' },
+    { name: 'web', href: '#/p/git%3Aweb', state: 'needs you' },
+    { name: 'docs', href: '#/p/git%3Adocs' },
+    { name: 'site', href: '#/p/git%3Asite' },
   ]);
   expect(model.allProjects).toBeUndefined();
   // Before the map has loaded there are none, and nothing breaks.
@@ -63,15 +63,32 @@ test('the rail lists eight projects, never leaving out one at work or the one op
     parts({
       state,
       projects: projects(...names),
-      route: { page: 'project', scope: 'git:p11' },
+      route: { page: 'project-page', scope: 'git:p11', tab: 'work' },
     }),
   );
   expect(model.projects.map((p) => p.name)).toEqual([
     ...['p0', 'p1', 'p2', 'p3', 'p4', 'p5'],
     ...['p10', 'p11'],
   ]);
-  expect(model.allProjects).toBe('#/memories');
-  expect(model.current).toEqual({ place: 'knowledge', project: '#/memories/git%3Ap11' });
+  expect(model.allProjects).toBe('#/p');
+  // A project's page marks its line in the rail, at any tab; it is in none of the places.
+  expect(model.current).toEqual({ project: '#/p/git%3Ap11' });
+});
+
+test('a project the map keeps out of sight is in the rail only while work goes on there, or it is open', () => {
+  const hidden = projects('tmp', 'scratch', 'runs-only');
+  const state = { ...parts().state, tasks: [task('t1', 'git:tmp', 'running')] };
+  const model = localModel(
+    parts({ state, hidden, route: { page: 'project-page', scope: 'git:scratch' } }),
+  );
+  expect(model.projects.map((p) => p.name)).toEqual([
+    ...['api', 'web', 'docs', 'site'],
+    ...['tmp', 'scratch'],
+  ]);
+  expect(model.projects.at(-2)).toEqual({ name: 'tmp', href: '#/p/git%3Atmp', state: 'running' });
+  // One more is not shown: the list of every project has it.
+  expect(model.allProjects).toBe('#/p');
+  expect(localModel(parts({ hidden: [] })).allProjects).toBeUndefined();
 });
 
 test('counts and chips: questions waiting, runs at work, the connection, learning', () => {
@@ -135,10 +152,10 @@ test("once Today has loaded, its list is what waits; its sessions count as at wo
   // Four runs at work, and two sessions: one at work, one waiting (an idle one has done its turn).
   expect(model.chips).toEqual({ running: 6 });
   expect(model.projects).toEqual([
-    { name: 'api', href: '#/memories/git%3Aapi', state: 'running' },
-    { name: 'web', href: '#/memories/git%3Aweb', state: 'needs you' },
-    { name: 'docs', href: '#/memories/git%3Adocs', state: 'needs you' },
-    { name: 'site', href: '#/memories/git%3Asite', state: 'needs you' },
+    { name: 'api', href: '#/p/git%3Aapi', state: 'running' },
+    { name: 'web', href: '#/p/git%3Aweb', state: 'needs you' },
+    { name: 'docs', href: '#/p/git%3Adocs', state: 'needs you' },
+    { name: 'site', href: '#/p/git%3Asite', state: 'needs you' },
   ]);
 });
 
@@ -147,7 +164,8 @@ test('the places, and the foot with Team, Settings and Help, each open on its ow
   expect(model.brand).toEqual({ href: '#/' });
   expect(model.places).toEqual({
     today: { href: '#/', needs: 2 },
-    work: { runs: '#/research', sessions: '#/sessions' },
+    // Work is the one list; Runs and Sessions under it are that list with a filter.
+    work: { href: '#/work', runs: '#/work?kind=runs', sessions: '#/work?kind=sessions' },
     knowledge: { href: '#/memories' },
   });
   expect(model.current).toEqual({ place: 'today' });

@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+- **A page for each project.** Open a project from the rail to see what needs you there, what is
+  running, where you left off, its runs, its findings and its last sessions.
+  - Its tabs are Overview, Work, Knowledge and Settings. Knowledge has the project's notes, which
+    were under Memories before.
+  - Settings has its name, its folder and how it syncs, and merges it into another project. A
+    project that syncs links to its page on your server.
+  - "All projects" lists every project with its notes, its runs and a dot for its state. An old
+    link to a project's notes opens its Knowledge tab.
+- **One Work list.** Runs and coding sessions are one list, newest activity first. Each row says
+  its kind, project, agent and state, and how far it got.
+  - Filter by kind, agent, state and project. The filters are in the address, so a filtered list
+    can be kept as a bookmark.
+  - In a team, switch from Mine to Team to see teammates' running runs and shared results.
+  - It replaces the Research list, the Sessions list and the Inbox. Today lists the open
+    questions. Old links to those pages open Work or Today.
+- For developers: new pages `#/p`, `#/p/<project>[/work|/knowledge|/settings]` and `#/work`
+  (`PageTarget` kinds `projects`, `project-page` and `work`). The kinds `research`, `inbox` and
+  `sessions` are gone; `href` still takes their names from older chats.
+  - `sessions/list` takes an optional `project` and returns only that project's sessions, with
+    those of projects merged into it. `research/list` adds `projectName` and `agent` to each run.
+  - `memory/project` adds `sync` for a project that syncs: its id on the server, and whether the
+    workspace is your private one.
+- Protocol (additive): `SessionView.scope`, the id of the session's project with merges followed;
+  no new API number. Older readers ignore it, and a list without `project` is as before.
+
 ## 0.28.0
 
 - **One layout everywhere.** A rail on the left leads to Today, Work and Knowledge, your projects,

@@ -88,7 +88,7 @@ function TeamDigest() {
   );
 }
 /** Do an item's action: it leaves the list at once, and comes back with the reason if it fails. */
-async function act(item: TodayItem, action: TodayAction) {
+export async function act(item: TodayItem, action: TodayAction) {
   actOnToday(item.id);
   try {
     const reply = await api<{ batch?: string } | null>(action.route, action.body);

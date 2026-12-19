@@ -1,5 +1,6 @@
-import { ITEM_STATUSES, ITEM_TYPES } from '@mypi/protocol';
+import { ITEM_STATUSES, ITEM_TYPES, type SessionAgent } from '@mypi/protocol';
 import type { ResearchKind, TaskState } from './research-types.js';
+import type { StateWord } from './words.js';
 
 export const ITEM_KINDS = ['profile', 'project'] as const;
 export { ITEM_STATUSES, ITEM_TYPES };
@@ -114,6 +115,11 @@ export interface ProjectHub extends ScopeView {
     created: number;
   }[];
   findings: { task: string; text: string; sources: string[] }[];
+  /**
+   * Where it syncs (0.29): its id on the server, and whether that is your private workspace
+   * (`personal`) or a team's (`workspace` is the team). Absent when it stays on this computer.
+   */
+  sync?: { id: string; personal: boolean; workspace: string | null };
 }
 export interface Episode {
   id: number;
@@ -221,15 +227,41 @@ export interface DaemonEvent {
 
 /** v0.7: chats with the assistant (global), a run's lead (run) or a new run's setup (setup). */
 export type ChatScope = 'global' | 'run' | 'setup';
+/** A tab of a project's page (0.29). Its Overview has no name: it is the page itself. */
+export type ProjectTab = 'work' | 'knowledge' | 'settings';
+/** What the Work list shows (0.29): every run, the runs of one kind, or the sessions. */
+export type WorkKind = 'runs' | ResearchKind | 'sessions';
+/**
+ * The Work list's filters (0.29), as its address holds them. One that is left out filters
+ * nothing. `state` is one of the words of `words.ts`: running, needs you, done or stopped.
+ */
+export interface WorkFilter {
+  kind?: WorkKind;
+  agent?: SessionAgent;
+  state?: StateWord;
+  /** Teammates' runs at work and the results they shared, in place of this computer's own. */
+  who?: 'team';
+}
 /**
  * A page of the browser UI (the route table as data); the assistant can open one. `kit` shows the
  * app's own buttons, badges and charts (0.27); no menu leads to it.
+ *
+ * Three pages of 0.28 moved in 0.29 and left this list: `research` and `sessions` are the Work
+ * list with a kind chosen, and `inbox` is Today. A chat from before may still name them, and the
+ * page's `href` leads each to its new place.
  */
 export type PageTarget =
-  | { page: 'home' | 'memories' | 'research' | 'inbox' | 'team' | 'settings' | 'kit' }
+  | { page: 'home' | 'memories' | 'team' | 'settings' | 'kit' }
   // 0.28: only the notes flagged for a look; a new run of one kind (Today's start box).
   | { page: 'all'; review?: boolean }
   | { page: 'new'; kind?: ResearchKind }
+  // 0.29: every project in a list; one project's page (its Overview, or a tab; `topic` is one
+  // topic of its Knowledge, and the filters are those of its Work); one list of runs and sessions.
+  | { page: 'projects' }
+  | ({ page: 'project-page'; scope: string; tab?: ProjectTab; topic?: number } & WorkFilter)
+  | ({ page: 'work'; project?: string } & WorkFilter)
+  // The notes about you (`scope: 'profile'`). With a project's id it is the 0.28 name of that
+  // project's Knowledge tab, and its address is that tab's.
   | { page: 'project'; scope: string; topic?: number }
   | { page: 'note'; id: number }
   | { page: 'search'; query: string }
@@ -238,8 +270,7 @@ export type PageTarget =
   | { page: 'setup'; chat: string }
   | { page: 'team-run'; uid: string }
   | { page: 'help'; doc?: string; anchor?: string }
-  // 0.18: the Pi coding sessions on this computer.
-  | { page: 'sessions' }
+  // 0.18: a coding session on this computer, and the form that starts one.
   | { page: 'new-session' }
   | { page: 'session'; id: string };
 /** What the owner is looking at when they send a message; the selection is data, never instructions. */

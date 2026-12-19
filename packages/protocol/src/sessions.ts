@@ -46,6 +46,11 @@ export interface SessionView {
   id: string;
   title: string;
   project: { name: string; root: string | null } | null;
+  /**
+   * The id of its project on that computer (0.29), with merged projects followed: the `scope` a
+   * project's page has. Absent from an older computer, or when the folder is no project yet.
+   */
+  scope?: string;
   cwd: string | null;
   live: boolean;
   state: SessionState;

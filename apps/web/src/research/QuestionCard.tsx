@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { QuestionView } from '@mypi/shared';
 import { api } from '../api.js';
-import { refreshInbox, refreshSnapshot, useStore } from '../store.js';
+import { refreshInbox, refreshSnapshot } from '../store.js';
 import { ago } from '../util.js';
 
 const WHO: Record<string, string> = { worker: 'an agent', lead: 'the lead', system: 'MyPi' };
@@ -10,7 +10,10 @@ function remaining(deadline: number | null) {
   const minutes = Math.max(0, Math.round((deadline - Date.now()) / 60_000));
   return minutes < 1 ? 'deciding now' : `decided in ${minutes} min unless you answer`;
 }
-/** One question with quick answers. Answers from Pi or the CLI close it here too. */
+/**
+ * One question of a run, with quick answers. Answers from Pi or the CLI close it here too. Its
+ * run's page shows it; Today lists every open one (until 0.29 they had a page of their own).
+ */
 export function QuestionCard({
   question,
   showRun = false,
@@ -84,47 +87,5 @@ export function QuestionCard({
       </form>
       {error && <p className="notice error small">{error}</p>}
     </article>
-  );
-}
-export function InboxPage() {
-  const open = useStore((s) => s.inbox);
-  const [history, setHistory] = useState<QuestionView[]>([]);
-  useEffect(() => {
-    void refreshInbox();
-    api<{ questions: QuestionView[] }>('research/questions', {}).then(
-      (r) => setHistory(r.questions.filter((q) => q.status !== 'open').slice(0, 30)),
-      () => {},
-    );
-  }, [open.length]);
-  return (
-    <section>
-      <h1>Inbox</h1>
-      {open.length ? (
-        open.map((q) => <QuestionCard key={q.id} question={q} showRun />)
-      ) : (
-        <p className="muted">
-          No questions waiting. In Auto mode agents keep working while they wait for you.
-        </p>
-      )}
-      {history.length > 0 && (
-        <>
-          <h2>Answered and decided</h2>
-          <ul className="plain">
-            {history.map((q) => (
-              <li key={q.id}>
-                <a href={`#/research/${q.task}`}>{q.taskName}</a> #{q.id}: {q.text}{' '}
-                <strong>
-                  → {q.answer ?? q.status}
-                  {q.answeredBy && q.answeredBy !== 'owner'
-                    ? ` (decided by ${q.answeredBy === 'default' ? 'the default' : 'the lead'})`
-                    : ''}
-                </strong>{' '}
-                <span className="muted small">{ago(q.answeredAt ?? q.created)}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </section>
   );
 }

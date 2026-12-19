@@ -6,22 +6,22 @@ import { host, setHost, type WebHost } from './host.js';
 import { HelpPage } from './Help.js';
 import { SettingsPage } from './Settings.js';
 import { TodayPage } from './today/Today.js';
-import { ResearchHome } from './research/List.js';
 import { Workspace } from './research/Workspace.js';
-import { InboxPage } from './research/Inbox.js';
 import { NewResearch } from './research/NewResearch.js';
 import { MemoriesPage } from './memories/Memories.js';
+import { ProjectPage } from './project/Project.js';
+import { ProjectsPage } from './project/Projects.js';
 import { TeamPage } from './team/Team.js';
 import { TeamRun } from './team/TeamRun.js';
 import { NewSession } from './sessions/NewSession.js';
 import { SessionPage } from './sessions/Session.js';
-import { SessionsPage } from './sessions/Sessions.js';
+import { WorkPage } from './work/Work.js';
 import { Rail } from './chat/Rail.js';
 import { Shell, type ShellFrame } from './shell/Shell.js';
 import { pageFrame, setFrame, useLocalModel } from './shell/local.js';
 import { KitPage } from './ui/Kit.js';
 import { ToastHost } from './ui/Toast.js';
-import { currentPage } from './routes.js';
+import { currentPage, movedTo } from './routes.js';
 import { connect, initStore, openChat } from './store.js';
 import { watchTheme } from './theme/theme.js';
 import './theme/tokens.css';
@@ -29,6 +29,8 @@ import './theme/base.css';
 import './theme/components.css';
 import './shell/shell.css';
 import './today/today.css';
+import './work/work.css';
+import './project/project.css';
 import './memories/memories.css';
 import './research/research.css';
 import './team/team.css';
@@ -61,10 +63,12 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
     case 'search':
     case 'history':
       return <MemoriesPage route={route} />;
-    case 'research':
-      return <ResearchHome />;
-    case 'inbox':
-      return <InboxPage />;
+    case 'projects':
+      return <ProjectsPage />;
+    case 'project-page':
+      return <ProjectPage key={route.scope} route={route} />;
+    case 'work':
+      return <WorkPage route={route} />;
     case 'new':
       return <NewResearch key={`new:${route.kind ?? ''}`} chat={null} kind={route.kind ?? null} />;
     case 'setup':
@@ -77,8 +81,6 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
       return <TeamRun key={route.uid} uid={route.uid} />;
     case 'settings':
       return <SettingsPage status={status} />;
-    case 'sessions':
-      return <SessionsPage />;
     case 'new-session':
       return <NewSession />;
     case 'session':
@@ -110,7 +112,13 @@ function App() {
         if (ok) connect();
       })
       .catch(() => setReady('denied'));
-    const onHash = () => setRoute(currentPage());
+    const onHash = () => {
+      // An address from before 0.29 that moved: the address bar shows where it leads now.
+      const moved = movedTo(location.hash);
+      if (moved) history.replaceState(null, '', moved);
+      setRoute(currentPage());
+    };
+    onHash();
     addEventListener('hashchange', onHash);
     return () => removeEventListener('hashchange', onHash);
   }, []);
