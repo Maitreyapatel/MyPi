@@ -211,14 +211,14 @@
   display: grid;
   gap: 0.5rem;
 }
-.tried-part > h2 {
+.tried-part > :is(h2, h3) {
   display: flex;
   gap: 0.6rem;
   align-items: center;
   margin: 0;
   font-size: 1.1rem;
 }
-.tried-part > h2 .count {
+.tried-part > :is(h2, h3) .count {
   margin-left: 0;
 }
 .findings-tried {

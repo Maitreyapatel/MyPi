@@ -32,6 +32,7 @@ import type { Noise } from './policy.js';
 import { pastExperimentsTool } from './history.js';
 import { Measurements } from './measurements.js';
 import { itemChanges, itemTable, metricNotes } from './per-item.js';
+import { Ideas } from './ideas.js';
 import { experimentPrompt } from './prompt.js';
 import { triedSection, TRIED_SHARE } from './tried.js';
 
@@ -212,6 +213,10 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
         others: ctx.others(lane.k),
         answers: ctx.extraPrompt?.(agentId, idea) ?? '',
         tried: triedSection(store.db, task, TRIED_SHARE.agent),
+        paused: new Ideas(store.db)
+          .list(ctx.id)
+          .filter((i) => i.status === 'paused')
+          .map((i) => ({ title: i.title, summary: i.summary })),
         ...metricExtras(ctx, history),
       }),
       nudge:

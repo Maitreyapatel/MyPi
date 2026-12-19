@@ -126,14 +126,17 @@ function Finding({
 }
 /**
  * A project's findings: dead ends, then kept changes, then what broke before it was measured, each
- * newest first. `runHref` links an attempt to its run where that run can open.
+ * newest first. `runHref` links an attempt to its run where that run can open. `heading` is the
+ * level of each part's title: h3 where the list sits under a section of its own (a run's page).
  */
 export function TriedList({
   findings,
   runHref,
+  heading: Heading = 'h2',
 }: {
   findings: TriedFinding[];
   runHref?: (row: TriedRow) => string | undefined;
+  heading?: 'h2' | 'h3';
 }) {
   const parts: [string, string, TriedFinding[]][] = [
     ['dead-ends', 'Dead ends', findings.filter((f) => f.deadEnd)],
@@ -147,9 +150,9 @@ export function TriedList({
         .filter(([, , list]) => list.length)
         .map(([id, title, list]) => (
           <section key={id} className="tried-part" aria-labelledby={`tried-${id}`}>
-            <h2 id={`tried-${id}`}>
+            <Heading id={`tried-${id}`}>
               {title} <span className="count">{list.length}</span>
-            </h2>
+            </Heading>
             <ul className="findings-tried">
               {list.map((f, i) => (
                 <Finding key={`${i}:${f.cause}`} finding={f} runHref={runHref} />

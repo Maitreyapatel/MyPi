@@ -23,6 +23,8 @@ export function experimentPrompt(
     items?: ItemRow[];
     /** "What was tried here": the project's earlier runs, dead ends first (tried.ts). */
     tried?: string;
+    /** The run's paused ideas, with why: the owner's own text may still suggest them. */
+    paused?: { title: string; summary: string | null }[];
   } = {},
 ): string {
   const done = history.filter(counted);
@@ -67,6 +69,14 @@ export function experimentPrompt(
     extra.lessons ? `# Notes from memory\n${extra.lessons}` : '',
     extra.answers ?? '',
     spec.ideas ? `# Ideas from the owner\n${spec.ideas}` : '',
+    extra.paused?.length
+      ? `# Paused ideas (leave these alone unless the owner queues them again)\n${extra.paused
+          .slice(0, 10)
+          .map(
+            (p) => `- ${truncate(p.title, 120)}${p.summary ? `: ${truncate(p.summary, 160)}` : ''}`,
+          )
+          .join('\n')}`
+      : '',
     `Experiment ${n} of ${task.maxExperiments ?? spec.budget.experiments}. Make one new, focused change and call submit_experiment. Say what holds ${spec.metric.name} back (cause) and the value you expect (expected).`,
   ]
     .filter(Boolean)

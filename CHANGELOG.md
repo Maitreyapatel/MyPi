@@ -6,7 +6,7 @@
   here": the dead ends of earlier runs first, then the changes they kept, each with what was
   expected and measured.
 - **A run does not repeat a dead end its spec suggests.** It shows that idea in Up next as paused,
-  with why, and Queue it still runs it.
+  with why, and Queue it still runs it. Its agents read which ideas are paused, and why.
 - **Removing a run keeps what it tried.** `mypi research remove` deletes the run, and its measured
   attempts stay with the project.
 - **A run's notes say what was measured.** An Improve or Build run saves its kept changes and dead
@@ -31,6 +31,8 @@
 - **What was tried, on the page.** A project's Knowledge lists every attempt its runs measured,
   dead ends first, with what was expected and measured, the run and who ran it. Its Overview shows
   the latest dead end and the latest change that was kept.
+- **An idea measured as no real gain is not handed out again in the same run.** Before, the next
+  attempt could get it, up to three times, and a win by that attempt marked the idea as worked.
 - **A shared result too large for the server now goes, cut to fit.** Its oldest attempts that were
   not kept go first, then the end of its report; before, the server refused it.
 - For developers: memory schema 20 adds the table `tried`, one row per measured attempt with the

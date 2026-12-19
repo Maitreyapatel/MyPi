@@ -63,7 +63,8 @@ function useLearned(map: MemoryMap | null): Learned[] | null {
   const loadNotes = useCallback(
     () =>
       void api<MemoryItem[]>('memory/list', { everywhere: true, limit: 300 }).then(
-        (items) => setNotes(items.filter((item) => item.updated >= since)),
+        // A note a run built from its numbers is listed as that run's finding, so it is left out.
+        (items) => setNotes(items.filter((item) => item.updated >= since && !item.measured)),
         () => setNotes([]),
       ),
     [since],

@@ -671,6 +671,10 @@ test('a second run is not assigned the idea its spec suggests when the first mea
     });
     expect(prompts.get(1)).not.toContain('# Your assignment');
     expect(prompts.get(1)).toContain('- y to 130 — measured 230 (base 200)');
+    // The spec's own text still suggests it, so the prompt says it is paused, and why.
+    expect(prompts.get(1)).toContain(
+      '# Paused ideas (leave these alone unless the owner queues them again)\n- Move y up: A dead end in run "speed": measured 230 against 200.',
+    );
     expect(ideas.list(second.id).map((i) => [i.title, i.status, i.summary])).toEqual([
       ['Move y up', 'paused', 'A dead end in run "speed": measured 230 against 200.'],
     ]);
