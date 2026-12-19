@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.32.0
 
 - **`mypi try` finds goals and starts a first run.** It reads the repository's own tooling: tests,
   benchmarks, coverage and lint, in Node, Python, Rust, Go or a Makefile.
