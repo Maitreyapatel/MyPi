@@ -94,6 +94,8 @@ export function toItem(row: Row): MemoryItem {
     updated: Number(row.updated),
     lastUsed: row.last_used == null ? null : Number(row.last_used),
     useCount: Number(row.use_count),
+    cited: Number(row.cited ?? 0),
+    applied: Number(row.applied ?? 0),
     injected: Number(row.injected),
     helpful: Number(row.helpful),
     unhelpful: Number(row.unhelpful),
@@ -541,8 +543,8 @@ export class Items {
       .prepare(
         `INSERT INTO items(id, kind, type, project, text, quote, source, status, superseded_by, confidence,
            created, updated, last_used, use_count, injected, helpful, unhelpful, uid, author, share, held, hidden,
-           measured)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           measured, cited, applied, votes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, type = excluded.type, project = excluded.project,
            text = excluded.text, quote = excluded.quote, status = excluded.status,
            superseded_by = excluded.superseded_by, confidence = excluded.confidence, updated = excluded.updated,
@@ -572,6 +574,10 @@ export class Items {
         Number(item.held ?? false),
         Number(item.hidden ?? false),
         Number(item.measured ?? false),
+        // A copy from before 0.30 has no split of its uses: they start again from none.
+        item.cited ?? 0,
+        item.applied ?? 0,
+        item.votes ?? 0,
       );
   }
 }

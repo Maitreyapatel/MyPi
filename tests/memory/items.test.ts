@@ -66,6 +66,41 @@ test("a run's note built from what it measured says so, also after forget and un
   expect(fixed.measured).toBe(false);
 });
 
+test('undoing a forget keeps the note’s record: cited, acted on and votes (0.30)', () => {
+  const add = (text: string) =>
+    items.add({ kind: 'project', type: 'command', project: 'p1', text, source: 'user' }, 'user');
+  const a = add('Run the tests with pnpm test.');
+  db.prepare(
+    'UPDATE items SET use_count = 5, injected = 12, cited = 3, applied = 2, helpful = 1, votes = 2 WHERE id = ?',
+  ).run(a.id);
+  items.forget(a.id, 'user');
+  items.undo();
+  expect(items.get(a.id)).toMatchObject({
+    useCount: 5,
+    injected: 12,
+    cited: 3,
+    applied: 2,
+    helpful: 1,
+    votes: 2,
+  });
+  // A copy saved before 0.30 has no split: the note comes back with none, as before.
+  const b = add('Lint with pnpm lint.');
+  db.prepare('UPDATE items SET use_count = 4, cited = 1, applied = 1 WHERE id = ?').run(b.id);
+  items.forget(b.id, 'user');
+  const saved = db
+    .prepare("SELECT before FROM journal WHERE op = 'forget' AND item = ?")
+    .get(b.id) as { before: string };
+  const copy = JSON.parse(saved.before) as Record<string, unknown>;
+  delete copy.cited;
+  delete copy.applied;
+  db.prepare("UPDATE journal SET before = ? WHERE op = 'forget' AND item = ?").run(
+    JSON.stringify(copy),
+    b.id,
+  );
+  items.undo();
+  expect(items.get(b.id)).toMatchObject({ useCount: 4, cited: 0, applied: 0 });
+});
+
 test('forget with purge leaves no copy of the text in the journal', () => {
   const a = items.add(
     {

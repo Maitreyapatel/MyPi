@@ -146,7 +146,7 @@ export class Jobs {
     // Notes that name files the repository no longer has (0.24).
     const gone = flagMissingPaths(memory.db);
     log(
-      `daily: merged ${tidy.merged}, retired ${tidy.retired}, flagged ${review.conflict + review.stale + gone.missing} for review (${gone.missing} name missing files, ${gone.cleared} cleared), backup ${path}`,
+      `daily: merged ${tidy.merged}, retired ${tidy.retired}, flagged ${review.conflict + review.stale + review.unused + gone.missing} for review (${gone.missing} name missing files, ${gone.cleared} cleared), backup ${path}`,
     );
   }
 }

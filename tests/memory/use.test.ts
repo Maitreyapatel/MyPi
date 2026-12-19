@@ -37,6 +37,11 @@ const row = (id: number) =>
   memory.db.prepare('SELECT cited, applied FROM recalls WHERE id = ?').get(id) as Row;
 const uses = (id: number) =>
   Number((memory.db.prepare('SELECT use_count FROM items WHERE id = ?').get(id) as Row).use_count);
+/** A note's uses, split (0.30): cited, then acted on. */
+const split = (id: number) => {
+  const item = memory.items.get(id)!;
+  return [item.cited, item.applied];
+};
 
 test('paths and commands a note names', () => {
   expect(
@@ -77,6 +82,8 @@ test('a citation is credited to the recall that showed the note, not the latest 
   expect(JSON.parse(String(row(first).cited))).toEqual([`m:${a.id}`]);
   expect(JSON.parse(String(row(latest).cited))).toEqual([]);
   expect(uses(a.id)).toBe(1);
+  expect(split(a.id)).toEqual([1, 0]);
+  expect(split(b.id)).toEqual([0, 0]);
 });
 
 test('running a note’s command or editing its file counts once; a note shown later does not', async () => {
@@ -120,6 +127,11 @@ test('running a note’s command or editing its file counts once; a note shown l
   expect(uses(file.id)).toBe(1);
   expect(uses(unrelated.id)).toBe(0);
   expect(uses(tooLate.id)).toBe(0);
+  expect([command, file, unrelated].map((n) => split(n.id))).toEqual([
+    [0, 1],
+    [0, 1],
+    [0, 0],
+  ]);
 });
 
 // 0.27: a search an agent ran is logged as a recall row, so a citation of what it found has a row
@@ -172,6 +184,7 @@ test('a searched note cited in a transcript credits the search row; injected is 
   expect(JSON.parse(String(row(Number(logged!.id)).cited))).toEqual([`m:${ship.id}`]);
   // The citation counts as a use, as it did before 0.27 with no row to credit.
   expect(uses(ship.id)).toBe(1);
+  expect(split(ship.id)).toEqual([1, 0]);
   expect(memory.items.get(ship.id)!.injected).toBe(0);
   // Acting on a note the agent searched for is not counted: that would add to its use count.
   expect(JSON.parse(String(row(Number(logged!.id)).applied))).toEqual([]);
@@ -210,6 +223,7 @@ test('a note MyPi showed unasked keeps its credit when a search finds it too', a
   expect(JSON.parse(String(row(shown).applied))).toEqual([`m:${ship.id}`]);
   expect(searches().map((r) => [r.cited, r.applied])).toEqual([['[]', '[]']]);
   expect(uses(ship.id)).toBe(2);
+  expect(split(ship.id)).toEqual([1, 1]);
 });
 
 test('logged searches change no ranking: the same question gets the same notes and scores', async () => {

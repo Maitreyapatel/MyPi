@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -124,6 +124,32 @@ test('the runner replays each message as of when it was typed, up to the end it 
   expect((await runEval({ vault, end, out: later }, deps)).cases).toBe(7);
   const asked = (JSON.parse(readFileSync(later, 'utf8')) as { results: ReplayResult[] }).results;
   expect(asked.find((r) => r.at > Date.parse(END))!.notes).toContain(ids.region);
+});
+
+test('--review first flags notes as the daily job would at the end, so replay ranks with them (0.30)', async () => {
+  // A copy where the lesson about batches was shown unasked often, never used, for two months.
+  const copy = join(dir.path, 'copy');
+  mkdirSync(copy);
+  copyFileSync(join(vault, 'mypi.sqlite'), join(copy, 'mypi.sqlite'));
+  const db = memoryLib.openDb(join(copy, 'mypi.sqlite'));
+  const old = Date.parse(END) - 61 * DAY;
+  db.prepare(
+    `UPDATE items SET injected = 12, use_count = 0, cited = 0, applied = 0, helpful = 0, votes = 0,
+       last_used = NULL, created = ?, updated = ? WHERE id = ?`,
+  ).run(old, old, ids.batches!);
+  db.close();
+  const flagged = async (review: boolean) => {
+    const out = join(dir.path, 'out', `review-${review}.json`);
+    const report = await runEval({ vault: copy, end: END, out, review }, deps);
+    const { results } = JSON.parse(readFileSync(out, 'utf8')) as { results: ReplayResult[] };
+    const asked = results.find((r) => r.prompt.startsWith('the pear importer times out'))!;
+    expect(asked.notes).toContain(ids.batches);
+    return { review: (report.meta as Meta & { review: unknown }).review, flagged: asked.flagged };
+  };
+  expect(await flagged(false)).toEqual({ review: null, flagged: [] });
+  const after = await flagged(true);
+  expect(after.review).toMatchObject({ unused: 1 });
+  expect(after.flagged).toContain(ids.batches);
 });
 
 test('the judge asks the model once per message; its verdicts are saved by the vault and reused', async () => {

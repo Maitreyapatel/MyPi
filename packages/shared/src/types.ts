@@ -24,6 +24,10 @@ export interface MemoryItem {
   updated: number;
   lastUsed: number | null;
   useCount: number;
+  /** Times an agent cited the note (0.30; an older service leaves it out). Also in useCount. */
+  cited?: number;
+  /** Times an agent acted on it: ran its command or edited a file it names (0.30). Also in useCount. */
+  applied?: number;
   injected: number;
   helpful: number;
   unhelpful: number;
@@ -50,8 +54,11 @@ export interface MemoryItem {
   measured?: boolean;
 }
 export interface ReviewFlag {
-  /** conflict: a newer similar note; stale: long unused; missing: files it names are gone (0.24). */
-  reason: 'conflict' | 'stale' | 'missing';
+  /**
+   * conflict: a newer similar note; stale: long unused; missing: files it names are gone (0.24);
+   * unused: recalled often, never used (0.30). Older releases show an unknown reason as stale.
+   */
+  reason: 'conflict' | 'stale' | 'missing' | 'unused';
   /** The newer, similar note it may conflict with. */
   with?: number;
   /** The repository paths the note names that no longer exist. */

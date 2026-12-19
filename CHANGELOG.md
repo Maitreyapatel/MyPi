@@ -12,6 +12,15 @@
 - **Your other computers and teammates start from what your runs tried.** Your runs on other
   computers now seed a new run's playbook. Where the server offers it, a shared result also carries
   the run's measured attempts, and the next runs read them in "What was tried here".
+- **Every note shows its track record.** A line under it says how often it was recalled, cited,
+  acted on and confirmed, and when it was last used; a note built from a run's numbers says
+  "measured".
+  - `mypi memory show N` gives each count apart, and `mypi memory list --usage` adds them as a column.
+  - A measured note ranks as if it had been used once.
+- **"Needs a look: recalled often, never used."** A project note recalled 10 times or more, never
+  used and unchanged for two months gets this flag and ranks lower until you choose Still true or
+  Retire.
+  - Nothing is deleted. Preferences, conventions and notes about you are never flagged this way.
 - **A shared result too large for the server now goes, cut to fit.** Its oldest attempts that were
   not kept go first, then the end of its report; before, the server refused it.
 - For developers: memory schema 20 adds the table `tried`, one row per measured attempt, and the
@@ -29,6 +38,13 @@
     64,000). Rows pulled from other computers land in `tried` with `origin` set to the record's uid.
   - One push sends at most about 900,000 bytes, since servers read at most 1 MiB a call; the rest
     goes with the next tick. Before, a large backlog was refused whole and retried forever.
+  - A citation raises `items.cited` and an acted-on use `items.applied`, beside `use_count`.
+    `MemoryItem` gains the optional `cited` and `applied`, in `memory/list` and every route that
+    returns notes. Undoing a forget keeps them and `votes`.
+  - `ReviewFlag.reason` may be `unused`. Releases 0.20 to 0.29 show an unknown reason as "unused for
+    two months", which holds for these notes. `flagForReview` also returns `unused`.
+  - `evals/memory/run.mjs --review` runs the daily review as of `--end` before replaying, so a
+    change to the review reasons shows in the numbers.
 - Protocol (additive): feature `run-tried`; run records may carry `tried`, at most 40 flat rows (n,
   cause, change, expected, measured, base, result, gain, agent, model, at), sent only to servers
   that offer it. No new API number; `findings` stays a list of strings for clients 0.20 to 0.29.

@@ -51,6 +51,7 @@ node evals/memory/audit.mjs --vault /tmp/made-up-memory
 | `--end ISO`                  | The end of the period. Default: now. Fix it, and two runs cover the same messages.                                 |
 | `--days N`                   | How many days before the end. Default 14.                                                                          |
 | `--hook-brief start\|prompt` | When Claude Code and Codex get the brief: at session start (before 0.24) or with the first message.                |
+| `--review`                   | First flag notes for a look as the daily job does at the end, until no more are flagged. Counts in `meta.review`.  |
 | `--judge`                    | Ask your model which notes help. `--max N` messages at most (default 100), spread over the period.                 |
 | `--cache FILE`               | Where verdicts are saved and reused. Default: `eval/judged.jsonl` beside the memory file.                          |
 | `--learning`                 | Learn again from the last `--sessions N` sessions before the end (default 10) instead of replaying messages.       |
@@ -72,7 +73,8 @@ local search model; `null` means notes were matched by their words only
   In the audit, `unread` counts the rows whose transcript was never read.
 
 To compare a change, use the same copy, the same `--end` and the same `--cache` before and after.
-Only `meta.commit` should differ. The judge reuses saved verdicts whichever model gave them; lines
+Only `meta.commit` should differ. A change to the review reasons only shows with `--review`: only
+the daily job writes flags, so a copy has just the flags of the release that used it. The judge reuses saved verdicts whichever model gave them; lines
 saved from 0.27 on name their model.
 
 ## What the tools change

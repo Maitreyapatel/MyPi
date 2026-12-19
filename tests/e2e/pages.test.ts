@@ -270,6 +270,11 @@ async function seed(): Promise<PageIds> {
       review: string | null;
     };
     expect(JSON.parse(flagged.review ?? '{}')).toMatchObject({ reason: 'missing' });
+    // A note with a track record (0.30): its row says it in one line under the note.
+    db.prepare(
+      `UPDATE items SET injected = 12, use_count = 4, cited = 3, applied = 1, helpful = 2,
+         last_used = ? WHERE text = ?`,
+    ).run(days(3), NOTES[0]!);
   } finally {
     db.close();
   }
@@ -342,7 +347,13 @@ function shows(name: string): string | undefined {
       `document.querySelectorAll('main ul.work-rows.in-project a.work-row').length === 2`,
       says('Being set up'),
     ),
-    'project-knowledge': both(h1('toy'), tab('Knowledge'), has('main article.note')),
+    // The run's notes say they were measured (0.30).
+    'project-knowledge': both(
+      h1('toy'),
+      tab('Knowledge'),
+      has('main article.note'),
+      `[...document.querySelectorAll('main article.note .note-meta .badge')].some((b) => b.innerText === 'measured')`,
+    ),
     'project-settings': both(
       h1('toy'),
       tab('Settings'),
@@ -358,7 +369,11 @@ function shows(name: string): string | undefined {
     'memories-all': both(h1('All notes'), has('main article.note')),
     // The team's handbook: here, in no team, it says where to start one.
     'memories-handbook': both(h1('Team handbook'), says('You are not in a team yet.')),
-    'memories-note': has(`main #note-${ids.note}.kept`),
+    // The note's record: recalled, cited, acted on, confirmed, last used (0.30).
+    'memories-note': both(
+      has(`main #note-${ids.note}.kept`),
+      `/^Recalled \\d+× · cited 3 · acted on 1 · confirmed 2 · last used 3d ago$/.test((document.querySelector('main #note-${ids.note} .note-record')?.innerText ?? '').replace(/\\s/g, ' '))`,
+    ),
     'memories-search': both(h1(`Notes about “${ids.query}”`), has('main article.note')),
     history: both(h1('History'), tab('Changes'), has('main ul.changes > li')),
     'history-recall': both(h1('History'), tab('Last recall'), has('main :is(.recalled, .empty)')),

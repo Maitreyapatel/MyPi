@@ -59,11 +59,11 @@ export function recordCitations(db: Db, session: string, cited: string[]): numbe
   ].filter((id) => Number.isInteger(id) && db.prepare('SELECT 1 FROM items WHERE id = ?').get(id));
   if (!ids.length) return 0;
   const now = Date.now();
+  // Cited apart from acted on (0.30), so a note's record can say which.
   for (const id of ids)
-    db.prepare('UPDATE items SET use_count = use_count + 1, last_used = ? WHERE id = ?').run(
-      now,
-      id,
-    );
+    db.prepare(
+      'UPDATE items SET use_count = use_count + 1, cited = cited + 1, last_used = ? WHERE id = ?',
+    ).run(now, id);
   // Credit the recall that showed the note (0.24), not just the session's latest one. A note the
   // agent found by searching is credited to that search's row (0.27), when the search was logged.
   for (const id of ids) {
@@ -134,7 +134,8 @@ export function recordApplied(db: Db, session: string, tools: { at: number; text
     const row = servedBy(db, session, id);
     if (row) addRef(db, row, 'applied', `m:${id}`);
     db.prepare(
-      'UPDATE items SET use_count = use_count + 1, last_used = max(coalesce(last_used, 0), ?) WHERE id = ?',
+      `UPDATE items SET use_count = use_count + 1, applied = applied + 1,
+         last_used = max(coalesce(last_used, 0), ?) WHERE id = ?`,
     ).run(hit.at, id);
     applied++;
   }

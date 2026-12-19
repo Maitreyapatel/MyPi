@@ -290,6 +290,12 @@ a.card:hover {
 .note-meta .id {
   margin-left: auto;
 }
+/* A note's track record: one quiet line under its text. */
+.note-record {
+  margin: 0 0 0.4rem;
+  color: var(--ink-dim);
+  font: 500 0.78rem / 1.4 var(--font-mono);
+}
 .note-text {
   margin: 0.4rem 0;
   color: var(--ink);

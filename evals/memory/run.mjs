@@ -3,7 +3,7 @@
 // a COPY of a memory folder. The gate for changes to recall and learning.
 //
 //   node evals/memory/run.mjs --vault DIR --end 2026-12-13T23:00:00Z [--days 14]
-//                             [--hook-brief start|prompt] [--out FILE]
+//                             [--hook-brief start|prompt] [--out FILE] [--review]
 //                             [--judge [--max 100] [--cache FILE]]
 //                             [--learning [--sessions 10]]
 //
@@ -15,6 +15,9 @@
 // --judge      also ask a model which notes help each message (model calls, on your own login).
 //              Verdicts are saved in --cache (default DIR/eval/judged.jsonl) and reused.
 // --learning   instead: learn again from the last sessions before --end, saving nothing.
+// --review     first flag notes for a look as the daily job does, as of --end, day after day
+//              until no more are flagged. Only the daily job writes flags, so without this a copy
+//              has only the flags of the release that used it. Counts in meta.review.
 // --out        also write the result with every message's own row. That file holds the messages.
 //
 // Prints one JSON result. Each result names the commit, version, end time and model it came from.
@@ -64,7 +67,9 @@ export async function runEval(options, deps = {}) {
       embedder: embedder?.key ?? null,
       judgeModel: null,
       learningModel: null,
+      review: null,
     };
+    if (options.review) meta.review = reviewAsOf(mypi, memory, embedder, end);
     if (options.learning) {
       const sessions = memory.db
         .prepare(
@@ -116,6 +121,20 @@ export async function runEval(options, deps = {}) {
   }
 }
 
+/**
+ * The daily review pass (flagForReview, at most 20 notes a day) run as of `end` until it flags
+ * nothing more: the flags this code sets once it has run for a while. Its own count per reason.
+ */
+function reviewAsOf(mypi, memory, embedder, end) {
+  const total = {};
+  for (let day = 0; day < 1000; day++) {
+    const flagged = mypi.flagForReview(memory.db, memory.vectors, embedder?.key, end);
+    for (const [reason, n] of Object.entries(flagged)) total[reason] = (total[reason] ?? 0) + n;
+    if (!Object.values(flagged).some(Boolean)) break;
+  }
+  return total;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   try {
@@ -130,6 +149,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       out: opt(args, 'out'),
       learning: has(args, 'learning'),
       sessions: opt(args, 'sessions'),
+      review: has(args, 'review'),
     });
     console.log(JSON.stringify(report, null, 1));
   } catch (error) {
