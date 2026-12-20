@@ -10,6 +10,8 @@
 //
 // Prints one JSON result. `recalls` is what MyPi showed unasked. `searches` is what agents found
 // by searching (0.27), counted apart so the cited share of unasked recalls keeps its meaning.
+// A research run's searches (0.33, session `research:<run id>`) are the agent `research`: a run
+// has no transcript to read, so its rows are never `unread`.
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
@@ -35,10 +37,11 @@ export function audit(vault) {
     const rows = db
       .prepare(
         `SELECT coalesce(s.agent, CASE WHEN r.session LIKE 'claude:%' THEN 'claude-code'
-             WHEN r.session LIKE 'codex:%' THEN 'codex' ELSE 'unknown' END) AS agent,
+             WHEN r.session LIKE 'codex:%' THEN 'codex'
+             WHEN r.session LIKE 'research:%' THEN 'research' ELSE 'unknown' END) AS agent,
            ${search} AS search, count(*) AS n, sum(json_array_length(r.refs)) AS shown,
            sum(json_array_length(r.cited)) AS cited, sum(json_array_length(${applied})) AS applied,
-           sum(s.id IS NULL) AS unread
+           sum(s.id IS NULL AND r.session NOT LIKE 'research:%') AS unread
          FROM recalls r LEFT JOIN sessions s ON s.id = r.session GROUP BY 1, 2`,
       )
       .all();

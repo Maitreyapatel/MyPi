@@ -110,11 +110,13 @@ test('the runner replays each message as of when it was typed, up to the end it 
   // The note about the apple importer was learned three days after this was asked.
   expect(notes('what does the apple importer need')).not.toContain(ids.region);
   // The recall log for the same days: sessions never read take their agent from their id, and
-  // searches are counted apart from what MyPi showed unasked.
+  // searches are counted apart from what MyPi showed unasked. A research run's search (0.33) is
+  // the agent `research`: it adds to no number of a person's agent, and it is never "unknown".
   expect(report.logged).toEqual([
     use('claude-code', { recalls: 1, shown: 3, applied: 1, searches: 1, found: 2, foundCited: 1 }),
     use('codex', { recalls: 1, shown: 1, searches: 1, found: 1, foundCited: 1 }),
     use('pi', { recalls: 1, shown: 2, cited: 1 }),
+    use('research', { searches: 1, found: 2, foundCited: 1 }),
     use('unknown', { recalls: 1, shown: 2 }),
   ]);
 
@@ -197,9 +199,11 @@ test('learning again reads the session file and reports what it would add', asyn
 test('the audit counts notes, recalls and searches per agent, from the command line too', async () => {
   const { audit } = await tool('audit.mjs');
   const counts = {
-    notes: { active: 6, used: 4, cited: 3, applied: 1 },
+    // `batches` is cited by the run alone: a run's citation counts for the note.
+    notes: { active: 6, used: 4, cited: 4, applied: 1 },
+    // What MyPi showed unasked is what it was before a run searched (0.33).
     recalls: { rows: 5, shown: 9, cited: 2, applied: 1 },
-    searches: { rows: 2, found: 3, cited: 2 },
+    searches: { rows: 3, found: 5, cited: 3 },
     agents: [
       {
         ...use('claude-code', {
@@ -218,6 +222,8 @@ test('the audit counts notes, recalls and searches per agent, from the command l
         unread: 1,
       },
       { ...use('pi', { recalls: 2, shown: 3, cited: 2 }), unread: 0 },
+      // A run has no transcript to read: its row is under its own name, and never "unread".
+      { ...use('research', { searches: 1, found: 2, foundCited: 1 }), unread: 0 },
       { ...use('unknown', { recalls: 1, shown: 2 }), unread: 1 },
     ],
   };
