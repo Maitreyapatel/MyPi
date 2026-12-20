@@ -61,6 +61,13 @@ export interface Detected {
   candidates: GoalCandidate[];
   /** Why it cannot be measured as it is, each with a fix. */
   problems: GoalProblem[];
+  /**
+   * For a goal MyPi measures in a way of its own (lint as JSON, coverage through c8), by the
+   * goal's name: the repository's own script for that check, as a person types it (`pnpm lint`),
+   * or null when it has none (0.33). A goal that is not here is measured by a command a person
+   * would type.
+   */
+  own?: Record<string, string | null>;
 }
 export interface FoundGoal extends Omit<GoalCandidate, 'metric'> {
   /** The mean of the measured runs (a Build: 0, it fails now). */
@@ -165,6 +172,11 @@ interface Plan {
    * other goal's check runs it after the tests, so a kept change cannot add a lint problem.
    */
   gate?: string;
+  /**
+   * Set when `command` is MyPi's own way to measure: the repository's own script for the same
+   * check, or null when it has none (`Detected.own`).
+   */
+  own?: string | null;
 }
 interface Found {
   tool: GoalTool;
@@ -398,10 +410,17 @@ function coveragePlan(b: Base, command: string, parse: string, files: GoalFile[]
     files,
   };
 }
-function lintPlan(b: Base, linter: string, command: string, gate: string): Plan {
+function lintPlan(
+  b: Base,
+  linter: string,
+  command: string,
+  gate: string,
+  own: string | null,
+): Plan {
   const name = 'lint';
   return {
     gate,
+    own,
     name,
     kind: 'optimize',
     title: 'Fix lint problems',
@@ -504,11 +523,13 @@ function node(repo: string): Found | null {
         : `node_modules/.bin/${istanbul} --reporter=text ${test}`
       : null;
   if (measured)
-    plans.push(
-      coveragePlan(b, wrap('coverage', 'coverage.mjs', measured), 'last-number', [
+    plans.push({
+      ...coveragePlan(b, wrap('coverage', 'coverage.mjs', measured), 'last-number', [
         file('coverage', 'coverage.mjs', COVERAGE_SCRIPT),
       ]),
-    );
+      // Through nyc or c8 by MyPi's own line: the repository has no command for it.
+      ...(coverage || covered ? {} : { own: null }),
+    });
   if ('eslint' in deps && (ESLINT_CONFIGS.some((f) => has(repo, f)) || pkg.eslintConfig))
     plans.push(
       lintPlan(
@@ -519,6 +540,7 @@ function node(repo: string): Found | null {
         'node_modules/.bin/eslint --no-inline-config --ignore-pattern .mypi/ --format json .',
         // A warning counts as a problem, as the count script counts it.
         'node_modules/.bin/eslint --no-inline-config --ignore-pattern .mypi/ --max-warnings 0 .',
+        real('lint') ? runScript(runner, 'lint') : null,
       ),
     );
   return { tool: 'node', test, plans, problems };
@@ -633,6 +655,7 @@ async function python(repo: string): Promise<Found | null> {
         'Ruff',
         'ruff check --ignore-noqa --extend-exclude .mypi --output-format json .',
         'ruff check --ignore-noqa --extend-exclude .mypi .',
+        null,
       ),
     );
   return { tool: 'python', test: run, plans, problems: [] };
@@ -811,11 +834,13 @@ async function plansOf(repo: string): Promise<{ found: Found | null; plans: Plan
  */
 export async function detectGoals(repo: string): Promise<Detected> {
   const { found, plans } = await plansOf(repo);
+  const own = plans.flatMap((p) => (p.own === undefined ? [] : [[p.name, p.own] as const]));
   return {
     tool: found?.tool ?? null,
     test: found?.test ?? null,
     candidates: plans.map(candidate),
     problems: found?.problems ?? [],
+    ...(own.length ? { own: Object.fromEntries(own) } : {}),
   };
 }
 

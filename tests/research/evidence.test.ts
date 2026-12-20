@@ -934,6 +934,21 @@ describe('evidenceGaps', () => {
     ]);
   });
 
+  it('keeps a gap whose check has no command a person would type', () => {
+    const of = (checks: EvidenceCheck[]) =>
+      evidenceGaps({
+        checks,
+        repo: [{ kind: 'lint', command: '' }],
+        opinion: AGREED,
+        repeats: [{ by: 'Chen', at: NOW, base: 1, head: 1, noise: 0, verdict: 'passed' }],
+        paths: [],
+      });
+    expect(of([check('pnpm test', 'test')])).toEqual([
+      { kind: 'check-not-run', check: 'lint', command: '' },
+    ]);
+    expect(of([check('npx eslint .', 'lint')])).toEqual([]);
+  });
+
   it('does not count a check before the last edit, a refused one or one with no result', () => {
     const stale = check('pnpm test', 'test', { afterLastEdit: false });
     const refused = check('pnpm test', 'test', { result: 'unknown', why: 'refused' });

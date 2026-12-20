@@ -926,28 +926,40 @@ const CANDIDATES: Record<string, EvidenceCheckKind> = {
   coverage: 'coverage',
 };
 function repoCommands(detected: Detected | null | undefined) {
-  const found: { command: string; kind: EvidenceCheckKind }[] = [];
-  const add = (command: string, kind: EvidenceCheckKind) => {
+  /** `typed`: the command a person would type for it; '' when MyPi only knows its own. */
+  const found: { command: string; kind: EvidenceCheckKind; typed: string }[] = [];
+  const add = (command: string, kind: EvidenceCheckKind, own?: string | null) => {
     const text = plainCommand(command);
-    if (text && !found.some((f) => f.command === text)) found.push({ command: text, kind });
+    if (text && !found.some((f) => f.command === text))
+      found.push({ command: text, kind, typed: own === undefined ? text : (own ?? '') });
   };
   if (!detected) return found;
   if (detected.test) add(detected.test, 'test');
   for (const candidate of detected.candidates) {
     const kind = CANDIDATES[candidate.name];
     const command = /^# Metric\ncommand: (.+)$/m.exec(candidate.text)?.[1];
-    if (kind && command) add(command, kind);
+    const own = detected.own;
+    if (kind && command)
+      add(
+        command,
+        kind,
+        own && Object.hasOwn(own, candidate.name) ? own[candidate.name] : undefined,
+      );
   }
   return found;
 }
 /**
  * The checks a repository has, from `detectGoals`: its tests, then its benchmark, its lint and
  * its coverage when it has them. Evidence lists the ones that did not run as "not checked".
+ *
+ * Each names a command a person would type: the repository's own script (`pnpm lint`) where
+ * MyPi measures in a way of its own (`node_modules/.bin/eslint --format json …`). When the
+ * repository has no such script the command is '', and the card says the kind in words.
  */
 export function repoChecks(
   detected: Detected | null | undefined,
 ): { kind: EvidenceCheckKind; command: string }[] {
-  return repoCommands(detected);
+  return repoCommands(detected).map(({ kind, typed }) => ({ kind, command: typed }));
 }
 function knownOf(detected: Detected | null | undefined): Known[] {
   return repoCommands(detected)

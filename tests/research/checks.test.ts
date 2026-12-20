@@ -848,6 +848,53 @@ describe("the repository's own commands", () => {
     expect(repoChecks({ tool: null, test: null, candidates: [], problems: [] })).toEqual([]);
   });
 
+  it('names a command a person would type, or none', async () => {
+    const dir = await tempDir('mypi-checks-');
+    try {
+      const pkg = (scripts: Record<string, string>) =>
+        writeFileSync(
+          join(dir.path, 'package.json'),
+          JSON.stringify({
+            scripts: { test: 'node run-tests.js', ...scripts },
+            devDependencies: { eslint: '9.0.0', c8: '10.0.0' },
+          }),
+        );
+      writeFileSync(join(dir.path, 'eslint.config.js'), 'export default [];\n');
+      // MyPi counts lint problems from ESLint's JSON and measures coverage through c8: nobody
+      // types those. With no script of the repository's own, the gap names no command.
+      pkg({});
+      const bare = await detectGoals(dir.path);
+      expect(bare.own).toEqual({ coverage: null, lint: null });
+      expect(repoChecks(bare)).toEqual([
+        { kind: 'test', command: 'npm test' },
+        { kind: 'coverage', command: '' },
+        { kind: 'lint', command: '' },
+      ]);
+      // MyPi's own form is still known as the check it is.
+      const eslint = 'node_modules/.bin/eslint --no-inline-config --ignore-pattern .mypi/';
+      expect(checkKind(`${eslint} --format json .`, bare)).toBe('lint');
+      expect(checkKind('node_modules/.bin/c8 --reporter=text npm test', bare)).toBe('coverage');
+      // The repository's own scripts are what a person types.
+      pkg({ lint: 'eslint .', coverage: 'c8 npm test' });
+      const scripted = await detectGoals(dir.path);
+      expect(scripted.own).toEqual({ lint: 'npm run lint' });
+      expect(repoChecks(scripted)).toEqual([
+        { kind: 'test', command: 'npm test' },
+        { kind: 'coverage', command: 'npm run coverage' },
+        { kind: 'lint', command: 'npm run lint' },
+      ]);
+      // A hand-made list with no word on it names each goal's own command, as before.
+      const { own: _own, ...unsaid } = bare;
+      expect(repoChecks(unsaid).map((c) => c.command)).toEqual([
+        'npm test',
+        'node_modules/.bin/c8 --reporter=text npm test',
+        'node_modules/.bin/eslint --no-inline-config --ignore-pattern .mypi/ --format json .',
+      ]);
+    } finally {
+      await dir.cleanup();
+    }
+  });
+
   it('reads the commands of a real repository from detectGoals', async () => {
     const dir = await tempDir('mypi-checks-');
     try {
