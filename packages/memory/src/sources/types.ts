@@ -9,6 +9,34 @@ export interface SourceEntry {
   /** For tools: condensed (`$ cmd`, `(edit path)`); for errors: the first line only. */
   text: string;
 }
+/**
+ * A shell command or an edit an agent started (0.33): what `session_checks` keeps of it. Its
+ * result comes with it when the agent writes both in one line (`ok` is set), or later as a
+ * `ParsedResult` with the same `call`.
+ */
+export interface ParsedCall {
+  /** The tool call's id, by which its result is found; null when the agent gives none. */
+  call: string | null;
+  at: number;
+  tool: 'shell' | 'edit';
+  /** A shell call's command, whole. */
+  command?: string;
+  /** An edit's files. */
+  paths?: string[];
+  /** The folder it ran in, when the agent says so for each call. */
+  cwd?: string;
+  /** How it ended, when this line says: true, false, or null when nobody can know. */
+  ok?: boolean | null;
+  /** 'refused': it never ran, or the person stopped it. Then `ok` is null. */
+  why?: 'refused' | null;
+}
+/** How a call ended. Parsers read one line at a time, so this may be for any tool's call. */
+export interface ParsedResult {
+  call: string;
+  at: number;
+  ok: boolean | null;
+  why?: 'refused' | null;
+}
 /** What one JSONL line says: a session header, the working folder, entries, or nothing. */
 export interface ParsedLine {
   /** The session this file belongs to (from a header line), and when it started. */
@@ -20,6 +48,11 @@ export interface ParsedLine {
   /** The session was not started by the person (a sub-agent, a review): keep it out of learning. */
   skip?: boolean;
   entries?: SourceEntry[];
+  /** The shell commands and edits this line starts, and the results it holds (0.33). */
+  calls?: ParsedCall[];
+  results?: ParsedResult[];
+  /** The git branch the agent says the session is on. */
+  branch?: string;
 }
 /** Reads one agent's session files. */
 export interface SessionSource {

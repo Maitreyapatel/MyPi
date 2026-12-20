@@ -23,7 +23,13 @@ export {
   cleanClaudeText,
   messageText,
   previewHistory,
+  SOURCES as SESSION_SOURCES,
   type HistoryPreview,
+  type ParsedCall,
+  type ParsedLine,
+  type ParsedResult,
+  type SessionSource,
+  type SourceEntry,
 } from './sources/index.js';
 export interface IndexResult {
   files: number;
