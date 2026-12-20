@@ -144,6 +144,8 @@ export const EXPOSED_ROUTES = [
   'evidence/get',
   // 0.33: posting cards on pull requests: the answer, the cards waiting, posting one.
   'evidence/choice',
+  // 0.33: Settings' list of the projects with an answer of their own.
+  'evidence/choices',
   'evidence/choose',
   'evidence/pending',
   'evidence/post',

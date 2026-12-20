@@ -1,4 +1,10 @@
-import { cachedProjectIdentity, type Row } from '@mypi/memory';
+import {
+  cachedProjectIdentity,
+  chosenProjects,
+  projectName,
+  type EvidencePost,
+  type Row,
+} from '@mypi/memory';
 import {
   errorMessage,
   UserError,
@@ -10,6 +16,7 @@ import {
 } from '@mypi/shared';
 import {
   chooseEvidence,
+  defaultPost,
   evidenceChoiceOf,
   evidenceHash,
   evidenceState,
@@ -20,6 +27,7 @@ import {
   projectIn,
   projectOf,
   sendEvidence,
+  type EvidenceChoice,
   type Kept,
   type Posted,
 } from './evidence.js';
@@ -62,6 +70,13 @@ const RECENT_MS = 14 * 86_400_000;
 /** Cards asked about in one go. */
 const CHECK_AT_ONCE = 20;
 
+/** The answers for Settings (`evidence/choices`). */
+export interface EvidenceChoices {
+  /** The `evidence-post` setting: the answer for projects with none of their own. */
+  default: EvidencePost;
+  /** Each project with an answer of its own, by name. */
+  projects: EvidenceChoice[];
+}
 /** A card as a page lists it (`evidence/pending`). */
 export interface PendingCard {
   project: string;
@@ -72,6 +87,9 @@ export interface PendingCard {
   url: string | null;
   at: number;
   message?: string;
+  /** 0.33: where the card was built, so a page can post it or open it: a run, or a folder. */
+  run?: string;
+  cwd?: string;
 }
 export interface EvidencePending {
   /** Cards ready to post, waiting for the person's yes ("ask each time"). */
@@ -84,7 +102,8 @@ export interface EvidencePending {
   questions: PendingCard[];
 }
 
-const view = (posted: Posted | null) =>
+/** What `evidence/get` says of a card the server knows of: no `head` and no `retry`. */
+export const postedView = (posted: Posted | null) =>
   posted
     ? {
         state: posted.state,
@@ -142,9 +161,20 @@ export function evidencePlugin(host: TeamHost, sync: TeamSync, options: Evidence
         !!answer.evidence &&
         choice.may === 'ask' &&
         kept?.sent !== evidenceHash(answer.evidence, answer.now);
-      return { ...answer, posted: view(kept?.posted ?? null), choice, ready };
+      return { ...answer, posted: postedView(kept?.posted ?? null), choice, ready };
     });
   routes.set('/evidence/choice', (b) => evidenceChoiceOf(sync, projectIn(memory, b)));
+  // 0.33: for Settings, the answer for projects with none, and each project with one of its own.
+  routes.set('/evidence/choices', (): EvidenceChoices => {
+    return {
+      default: defaultPost(memory),
+      projects: chosenProjects(db)
+        .map((project) => evidenceChoiceOf(sync, project))
+        // A project in no team yet goes by its name on this computer.
+        .map((c) => ({ ...c, name: c.name ?? projectName(db, c.project) ?? c.project }))
+        .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')),
+    };
+  });
   // Only at this computer: it decides what leaves it (class `never` for remote use).
   routes.set('/evidence/choose', (b) => {
     personOnly(b);
@@ -198,6 +228,7 @@ export function evidencePlugin(host: TeamHost, sync: TeamSync, options: Evidence
         pr: kept.posted?.pr ?? null,
         url: kept.posted?.url ?? null,
         at: kept.at,
+        ...(kept.run ? { run: kept.run } : kept.cwd ? { cwd: kept.cwd } : {}),
       };
       if (choice.open) {
         if (kept.ready && !asked.has(kept.project)) {

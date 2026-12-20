@@ -213,17 +213,28 @@ describe('ask (the default)', () => {
       posted: null,
       choice: { may: 'ask', open: true },
     });
+    // 0.33 C5: with the folder it was built in, so Today can open it and post it.
     expect(await pending()).toMatchObject({
-      questions: [{ project, name: 'api', branch: BRANCH, status: 'complete' }],
+      questions: [{ project, name: 'api', branch: BRANCH, status: 'complete', cwd: repo }],
       waiting: [],
     });
+    // Settings lists no project with an answer of its own yet.
+    expect(await ann.route('/evidence/choices')).toEqual({ default: 'ask', projects: [] });
     // Before the answer, even the person's own post waits for it.
     expect(await ann.route('/evidence/post', { cwd: repo })).toMatchObject({
       state: 'held',
       why: 'question',
     });
     await choose('ask');
-    expect(await pending()).toMatchObject({ questions: [], waiting: [{ branch: BRANCH }] });
+    expect(await pending()).toMatchObject({
+      questions: [],
+      waiting: [{ branch: BRANCH, cwd: repo }],
+    });
+    // Settings lists the project and its answer, beside the answer for the rest.
+    expect(await ann.route('/evidence/choices')).toMatchObject({
+      default: 'ask',
+      projects: [{ project, name: 'api', choice: 'ask', may: 'ask', open: false }],
+    });
     await turnEnded();
     await wait(QUIET * 3);
     expect(posts()).toEqual([]);
