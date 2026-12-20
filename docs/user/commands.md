@@ -54,9 +54,10 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 
 ## Evidence
 
-| Command         | What it does                                                                                                                                                                                                                       |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mypi evidence` | The evidence card of the work on this branch: what was checked, and what was not<br>`--print` print the card's markdown, as a pull request would show it<br>`--run NAME` the card of a run<br>`--session ID` the card of a session |
+| Command                       | What it does                                                                                                                                                                                                                                                    |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mypi evidence`               | The evidence card of the work on this branch; posts it on the pull request where you said yes<br>`--print` print the card's markdown, as a pull request would show it (posts nothing)<br>`--run NAME` the card of a run<br>`--session ID` the card of a session |
+| `mypi evidence choose ANSWER` | Post this project's cards on pull requests: always, ask (each time) or never                                                                                                                                                                                    |
 
 ## Research
 
