@@ -1,8 +1,12 @@
 import { toast } from './ui/Toast.js';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { MemoryStatus } from '@mypi/shared';
-import { api } from './api.js';
+import { api, errorText } from './api.js';
+import type { EvidenceChoice, EvidenceChoices, EvidencePost } from './evidence/evidence.js';
 import { host } from './host.js';
+import { CardInline } from './markdown.js';
+import { onEvent } from './store.js';
+import { EVIDENCE_SENT, evidenceAnswers } from './words.js';
 import { ResearchSettings } from './research/ResearchSettings.js';
 import { checkerChoice, checkerOptions, checkerSetting } from './research/checker.js';
 import { AgentUses, OtherAgents } from './OtherAgents.js';
@@ -27,6 +31,110 @@ interface Settings {
   cloudSyncAll?: boolean;
   /** 0.20: notes about you and session summaries reach your other computers. */
   cloudSyncMe?: boolean;
+  /** 0.33: posting evidence on pull requests, in projects with no answer of their own. */
+  evidencePost?: EvidencePost;
+}
+/** Why a project's own answer posts nothing here, in a few words; empty when it may. */
+const OFF: Record<string, string> = {
+  'no-server': 'It syncs to no MyPi server, so nothing is posted.',
+  'no-repository': 'It has no git remote, so it has no pull requests.',
+  'not-offered': 'Its MyPi server does not post cards.',
+};
+/**
+ * Evidence on pull requests (0.33, STEP1 E4): the answer for projects with none of their own, and
+ * each project with one, each changeable. What leaves the computer is decided only there: a page
+ * through the server shows the answers, and says where to change them.
+ */
+function EvidenceSettings({
+  value,
+  save,
+}: {
+  value: EvidencePost | undefined;
+  save: (post: EvidencePost) => void;
+}) {
+  const [choices, setChoices] = useState<EvidenceChoices | null>(null);
+  const load = useCallback(() => {
+    if (host().can('evidence/choices'))
+      api<EvidenceChoices>('evidence/choices', {}).then(setChoices, () => {});
+  }, []);
+  useEffect(() => {
+    load();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = onEvent((e) => {
+      if (e.type !== 'evidence.changed') return;
+      clearTimeout(timer);
+      timer = setTimeout(load, 500);
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [load]);
+  const here = host().canSet('evidencePost') && host().can('evidence/choose');
+  const answers = evidenceAnswers('');
+  const choose = async (c: EvidenceChoice, post: EvidencePost) => {
+    try {
+      await api('evidence/choose', { project: c.project, post });
+      toast(evidenceAnswers(c.name ?? 'this project').find((a) => a.post === post)!.done);
+    } catch (error) {
+      toast(errorText(error));
+    }
+    load();
+  };
+  const options = answers.map((a) => (
+    <option key={a.post} value={a.post}>
+      {a.label}
+    </option>
+  ));
+  const projects = choices?.projects ?? [];
+  return (
+    <>
+      {!here && (
+        <p className="notice small">
+          <CardInline
+            text={`Posting evidence is set at ${host().computer ?? 'the computer'} only: \`mypi settings evidence-post\` there, or \`mypi evidence choose\` in a project.`}
+          />
+        </p>
+      )}
+      <label className="setting">
+        <span>
+          <strong>Post evidence on pull requests</strong>
+          <span className="muted small">
+            For projects with no answer of their own. {EVIDENCE_SENT}
+          </span>
+        </span>
+        <select
+          aria-label="Post evidence on pull requests"
+          value={value ?? choices?.default ?? 'ask'}
+          disabled={!here}
+          onChange={(e) => save(e.target.value as EvidencePost)}
+        >
+          {options}
+        </select>
+      </label>
+      {projects.length > 0 && (
+        <>
+          <p className="muted small">Projects with an answer of their own:</p>
+          {projects.map((c) => (
+            <label key={c.project} className="setting">
+              <span>
+                <strong>{c.name}</strong>
+                {c.off && OFF[c.off] && <span className="muted small">{OFF[c.off]}</span>}
+              </span>
+              <select
+                aria-label={`Post evidence for ${c.name ?? 'this project'}`}
+                value={c.choice ?? c.default}
+                disabled={!here}
+                onChange={(e) => void choose(c, e.target.value as EvidencePost)}
+              >
+                {options}
+              </select>
+            </label>
+          ))}
+        </>
+      )}
+    </>
+  );
 }
 /** The second opinion runs get unless they name one (0.31): off, Pi, or an agent that can run. */
 function CheckerSetting({
@@ -177,6 +285,11 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
           onChange={(e) => void save({ teamDigestDay: Number(e.target.value) })}
         />
       </label>
+      <h2>Evidence</h2>
+      <EvidenceSettings
+        value={settings.evidencePost}
+        save={(evidencePost) => void save({ evidencePost })}
+      />
       <h2>Memory</h2>
       <label className="setting">
         <input
