@@ -303,6 +303,16 @@ describe('buildSessionEvidence', () => {
     expect(JSON.stringify(e)).not.toContain('private too');
   });
 
+  it('lists results of the same moment newest call first', () => {
+    const same = Date.UTC(2026, 11, 19, 10);
+    const e = build([
+      check('pnpm lint', 'lint', { at: same }),
+      check('pnpm test', 'test', { at: same }),
+      check('pnpm typecheck', 'types', { at: same }),
+    ]);
+    expect(e.checks.map((c) => c.command)).toEqual(['pnpm typecheck', 'pnpm test', 'pnpm lint']);
+  });
+
   it('names the commit only when the working tree was exactly it', () => {
     const dirty = build([edit(), check('pnpm test', 'test', { clean: false })]);
     expect(dirty.covers).toEqual({ commit: null, files: FILES, total: 2 });

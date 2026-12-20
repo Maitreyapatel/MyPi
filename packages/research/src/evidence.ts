@@ -489,7 +489,8 @@ export function buildSessionEvidence(input: SessionEvidenceInput): EvidenceV1 {
     branch: seen?.branch ?? input.rows.findLast((row) => row.branch)?.branch ?? null,
     base: seen?.base ?? null,
     covers: { commit: seen?.clean && seen.head ? seen.head : null, files, total },
-    checks,
+    // Newest call first: two results of the same moment keep the order they were made in.
+    checks: [...checks].reverse(),
     measure: null,
     tried: [],
     attempts: 0,
