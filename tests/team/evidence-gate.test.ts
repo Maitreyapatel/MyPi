@@ -12,6 +12,12 @@ const HOME = 'packages/team/src/evidence.ts';
 /** Comments out, with their length kept, so positions stay the same. */
 const code = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (c) => c.replace(/[^\n]/g, ' '));
+/**
+ * Whether code builds an address of the server's evidence route. An address of the app's own pages
+ * (`#/research/RUN/overview/evidence`, 0.33) is no request to the server.
+ */
+const buildsRoute = (source: string) =>
+  /\/evidence[`'"?]/.test(code(source).replace(/(['"`])#\/[^'"`\n]*\1/g, ''));
 /** Where the function around `at` starts: the brace that opens the nearest function body. */
 function bodyStart(source: string, at: number): number {
   let depth = 0;
@@ -93,7 +99,10 @@ describe('every path that sends evidence asks maySend first', () => {
     expect(code(home).match(new RegExp(`\\b${POST}\\s*\\(`, 'g'))!.length).toBeGreaterThan(1);
     expect(home).not.toMatch(new RegExp(`export\\s+(async\\s+)?function\\s+${POST}`));
     // The server's evidence route is built in that file only.
-    const building = ALL.filter((f) => /\/evidence[`'"?]/.test(code(readFileSync(f, 'utf8'))));
+    expect(buildsRoute('api.post(`projects/${id}/evidence`, body)')).toBe(true);
+    expect(buildsRoute("const at = 'projects/' + id + '/evidence';")).toBe(true);
+    expect(buildsRoute('href: `#/research/${run}/overview/evidence`')).toBe(false);
+    const building = ALL.filter((f) => buildsRoute(readFileSync(f, 'utf8')));
     expect(building.map((f) => relative(ROOT, f))).toEqual([HOME]);
   });
 });

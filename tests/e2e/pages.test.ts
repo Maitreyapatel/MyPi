@@ -1486,11 +1486,14 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       'of 2 · 1 kept',
     ]);
     // Overview: what next, as the run has finished (0.32); under the chart, how sure the result
-    // is, the latest attempts, and the playbook, which was a tab of its own. (What the run learned
-    // is listed when it wrote findings down.)
-    expect(await texts('main .overview h3')).toEqual([
+    // is, its evidence (0.33, read after the page is drawn), the latest attempts, and the
+    // playbook, which was a tab of its own. (What the run learned is listed when it wrote findings
+    // down.) A heading's first line: Evidence's word is beside it.
+    await chrome.waitFor(has('main .overview #run-evidence h3'));
+    expect((await texts('main .overview h3')).map((h) => h.split('\n')[0])).toEqual([
       'What next',
       'How sure',
+      'Evidence',
       'Latest attempts',
       'Playbook',
       'Timeline',
