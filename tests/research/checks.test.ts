@@ -845,7 +845,7 @@ describe("the repository's own commands", () => {
       { kind: 'coverage', command: "./tools/cover  --report 'term missing'" },
     ]);
     expect(repoChecks(null)).toEqual([]);
-    expect(repoChecks({ tool: null, test: null, candidates: [], problems: [] })).toEqual([]);
+    expect(repoChecks({ test: null, candidates: [] })).toEqual([]);
   });
 
   it('names a command a person would type, or none', async () => {
