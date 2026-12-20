@@ -288,7 +288,7 @@ function evidenceTools(agent: OtherAgent, call: Call, session: string): Tool[] {
       name: 'evidence_show',
       title: 'Evidence of this work',
       description:
-        'What was checked on the code here now, and what was not: the word, its reasons, and the evidence card MyPi would post on the pull request. Call it before you say the work is done, tested or ready, and when the person asks what was checked.',
+        "What was checked on the code here now, and what was not: the word, its reasons and MyPi's evidence card. Call it before you say the work is done, tested or ready, and when the person asks what was checked.",
       inputSchema: object({}),
       annotations: { readOnlyHint: true, openWorldHint: false },
       async run(_args, ctx) {
