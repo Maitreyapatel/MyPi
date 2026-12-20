@@ -4,7 +4,14 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { memoryProblem, openDb, SCHEMA_COMPAT, SCHEMA_VERSION } from '@mypi/memory';
+import {
+  evidenceChoice,
+  memoryProblem,
+  openDb,
+  SCHEMA_COMPAT,
+  SCHEMA_VERSION,
+  setEvidenceChoice,
+} from '@mypi/memory';
 import { tempDir } from '../helpers/tmp.js';
 
 // A memory never goes backwards silently: older code refuses data it cannot use, every migration
@@ -226,7 +233,6 @@ describe('a memory made by MyPi 0.30.0 (the release before 0.31)', () => {
     before.close();
     const db = openDb(copy, { backups, release: 'MyPi test' });
     expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(21);
     expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
     expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
     expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
@@ -297,6 +303,108 @@ describe('a memory made by MyPi 0.30.0 (the release before 0.31)', () => {
     expect(SCHEMA_COMPAT).toBe(14);
     db.close();
     expect(readdirSync(backups)).toEqual([expect.stringMatching(/^mypi-before-v20-.*\.sqlite$/)]);
+  });
+});
+
+describe('a memory made by MyPi 0.32.1 (the release before 0.33)', () => {
+  it('opens with every note, its run and attempts; the evidence tables exist', () => {
+    const copy = join(dir.path, 'mypi-0.32.1.sqlite');
+    copyFileSync(
+      fileURLToPath(new URL('../fixtures/vault/mypi-0.32.1.sqlite', import.meta.url)),
+      copy,
+    );
+    // The fixture is as 0.32.1 left it (tests/fixtures/vault/make-fixture.mjs).
+    const before = raw(copy);
+    expect(one(before, 'PRAGMA user_version')).toBe(21);
+    expect(meta(before, 'schema_by')).toEqual({ release: 'MyPi 0.32.1', schema: 21 });
+    before.close();
+    const db = openDb(copy, { backups, release: 'MyPi test' });
+    expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
+    expect(SCHEMA_VERSION).toBe(22);
+    expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
+    expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
+    expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
+    const columns = (table: string) =>
+      (db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all() as { name: string }[])
+        .map((r) => r.name)
+        .sort();
+    // Migration 22: a session's commands and edits, empty.
+    expect(columns('session_checks')).toEqual(
+      [
+        'id',
+        'session',
+        'call',
+        'part',
+        'at',
+        'kind',
+        'cmd',
+        'check_kind',
+        'tells',
+        'ok',
+        'why',
+        'paths',
+        'cwd',
+        'branch',
+        'head',
+        'base',
+        'files',
+        'total',
+        'clean',
+      ].sort(),
+    );
+    expect(one(db, 'SELECT COUNT(*) FROM session_checks')).toBe(0);
+    const row = (call: string | null, part: number) =>
+      db
+        .prepare(
+          `INSERT INTO session_checks(session, call, part, at, kind, cmd)
+           VALUES ('s1', ?, ?, 1, 'cmd', 'pnpm test')`,
+        )
+        .run(call, part);
+    // One row for each check of one call; a call with no id is never taken for another.
+    row('call-1', 0);
+    row('call-1', 1);
+    expect(() => row('call-1', 1)).toThrow(/UNIQUE/);
+    row(null, 0);
+    row(null, 0);
+    expect(
+      db.prepare("SELECT part, ok, why, files FROM session_checks WHERE call = 'call-1'").all(),
+    ).toEqual([
+      { part: 0, ok: null, why: null, files: null },
+      { part: 1, ok: null, why: null, files: null },
+    ]);
+    expect(
+      (
+        db
+          .prepare(
+            `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'session_checks'
+             AND name NOT LIKE 'sqlite_%' ORDER BY name`,
+          )
+          .all() as { name: string }[]
+      ).map((r) => r.name),
+    ).toEqual(['session_checks_call', 'session_checks_open', 'session_checks_session']);
+    // And a project's answer to the question asked once: nobody was asked yet.
+    expect(columns('evidence_choices')).toEqual(['at', 'post', 'project']);
+    expect(evidenceChoice(db, 'p1')).toBeNull();
+    setEvidenceChoice(db, 'p1', 'ask', 5);
+    setEvidenceChoice(db, 'p2', 'never', 6);
+    setEvidenceChoice(db, 'p1', 'always', 7);
+    expect(evidenceChoice(db, 'p1')).toBe('always');
+    expect(evidenceChoice(db, 'p2')).toBe('never');
+    expect(db.prepare('SELECT * FROM evidence_choices ORDER BY project').all()).toEqual([
+      { project: 'p1', post: 'always', at: 7 },
+      { project: 'p2', post: 'never', at: 6 },
+    ]);
+    expect(() => setEvidenceChoice(db, 'p1', 'sometimes' as 'ask')).toThrow(/not a choice/);
+    // A value this release does not know reads as no answer.
+    db.prepare("UPDATE evidence_choices SET post = 'later' WHERE project = 'p2'").run();
+    expect(evidenceChoice(db, 'p2')).toBeNull();
+    expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    // An additive step: 0.32.1 (schema 21) can still use this memory. It was copied first.
+    expect(meta(db, 'compat')).toBe(SCHEMA_COMPAT);
+    expect(SCHEMA_COMPAT).toBe(14);
+    db.close();
+    expect(readdirSync(backups)).toEqual([expect.stringMatching(/^mypi-before-v21-.*\.sqlite$/)]);
   });
 });
 

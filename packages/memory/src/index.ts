@@ -6,6 +6,7 @@ export * from './db.js';
 export * from './embeddings.js';
 export * from './episodes.js';
 export * from './eval.js';
+export * from './evidence-choice.js';
 export * from './extract.js';
 export * from './items.js';
 export * from './llm.js';
