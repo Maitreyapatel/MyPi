@@ -54,7 +54,11 @@ const CHECKS: Row[] = [
   ['npm run build --workspaces', 'build'],
   ['pnpm check', 'other'],
   ['npm run ci', 'other'],
-  ['pnpm coverage', 'test'],
+  ['pnpm coverage', 'coverage'],
+  ['npm run test:coverage', 'coverage'],
+  ['pnpm test --coverage', 'coverage'],
+  ['npm test -- --coverage', 'coverage'],
+  ['pnpm test -- --coverage=false', 'test'],
   ['turbo run build test --filter=web', 'test'],
   ['nx run web:lint', 'lint'],
   ['nx run-many -t lint,test', 'test'],
@@ -71,7 +75,10 @@ const CHECKS: Row[] = [
   ['npx playwright test', 'test'],
   ['cypress run', 'test'],
   ['node --test', 'test'],
-  ['c8 npm test', 'test'],
+  ['c8 npm test', 'coverage'],
+  ['npx nyc --reporter=text mocha', 'coverage'],
+  ['npx vitest run --coverage', 'coverage'],
+  ['jest --coverage --runInBand', 'coverage'],
   ['npx tsc --noEmit -p tsconfig.json', 'types'],
   ['tsc -b', 'build'],
   ['vue-tsc', 'types'],
@@ -95,7 +102,9 @@ const CHECKS: Row[] = [
   ['poetry run pytest', 'test'],
   ['pdm run test', 'test'],
   ['pipenv run python -m pytest', 'test'],
-  ['coverage run -m pytest', 'test'],
+  ['coverage run -m pytest', 'coverage'],
+  ['pytest --cov=src --cov-report=term', 'coverage'],
+  ['python -m pytest --cov', 'coverage'],
   ['python manage.py test', 'test'],
   ['tox', 'test'],
   ['tox -e py311', 'test'],
@@ -114,6 +123,8 @@ const CHECKS: Row[] = [
   ['cargo test', 'test'],
   ['cargo +nightly test --workspace --all-features', 'test'],
   ['cargo nextest run', 'test'],
+  ['cargo llvm-cov --workspace', 'coverage'],
+  ['cargo tarpaulin', 'coverage'],
   ['cargo bench', 'bench'],
   ["cargo bench --bench '*' -- --warm-up-time 1 --measurement-time 3", 'bench'],
   ['cargo clippy --all-targets -- -D warnings', 'lint'],
@@ -126,6 +137,8 @@ const CHECKS: Row[] = [
   ['go test -bench=. -benchmem ./...', 'bench'],
   ["go test -run '^$' -bench '^BenchmarkParse$' -count 1 ./parser", 'bench'],
   ["go test -bench '^$' ./...", 'test'],
+  ['go test -cover ./...', 'coverage'],
+  ['go test -coverprofile=cover.out ./...', 'coverage'],
   ['go vet ./...', 'lint'],
   ['golangci-lint run ./...', 'lint'],
   ['go build ./...', 'build'],
@@ -271,6 +284,8 @@ const NOT_CHECKS: string[] = [
   'make test-env',
   'make test-db',
   'pnpm test:report',
+  'coverage report',
+  'nyc report --reporter=html',
   'npm run test-data:seed',
   // A check, and then something else that decides the exit code
   'pnpm test && git push',
@@ -638,7 +653,7 @@ describe('checkKind', () => {
     expect(new Set(all).size).toBe(all.length);
     // Every kind but none is in the table.
     expect(new Set(CHECKS.map(([, kind]) => kind))).toEqual(
-      new Set(['test', 'bench', 'lint', 'types', 'build', 'other']),
+      new Set(['test', 'bench', 'lint', 'types', 'build', 'coverage', 'other']),
     );
   });
   it('reads any text without throwing, however odd', () => {
@@ -729,6 +744,10 @@ describe('scriptKind', () => {
     ['test:unit', 'test'],
     ['e2e', 'test'],
     ['spec', 'test'],
+    ['coverage', 'coverage'],
+    ['test:coverage', 'coverage'],
+    ['cov', 'coverage'],
+    ['coverage:report', null],
     ['test:types', 'types'],
     ['check-types', 'types'],
     ['typecheck', 'types'],
@@ -803,8 +822,7 @@ describe("the repository's own commands", () => {
     expect(checkKind('make speed')).toBeNull();
     expect(checkKind('make speed', detected)).toBe('bench');
     expect(checkKind('./tools/cover --report "term missing"')).toBeNull();
-    // Coverage runs the tests: as a check that ran it is a test run.
-    expect(checkKind('./tools/cover --report "term missing"', detected)).toBe('test');
+    expect(checkKind('./tools/cover --report "term missing"', detected)).toBe('coverage');
     expect(checkKind("./tools/cover --report 'term' missing", detected)).toBeNull();
     // Extra arguments, a folder, a wrapper and MyPi's own helper are all fine.
     expect(checkKind('cd api && make  verify-all V=1 2>&1 | tail', detected)).toBe('test');
@@ -820,11 +838,11 @@ describe("the repository's own commands", () => {
     expect(checkKind('make speed', null)).toBeNull();
   });
 
-  it('lists them for "not checked": tests first, coverage as a kind of its own', () => {
+  it('lists them for "not checked": tests first, coverage a kind of its own', () => {
     expect(repoChecks(detected)).toEqual([
       { kind: 'test', command: 'make verify-all' },
       { kind: 'bench', command: 'make speed' },
-      { kind: 'other', command: "./tools/cover  --report 'term missing'" },
+      { kind: 'coverage', command: "./tools/cover  --report 'term missing'" },
     ]);
     expect(repoChecks(null)).toEqual([]);
     expect(repoChecks({ tool: null, test: null, candidates: [], problems: [] })).toEqual([]);
@@ -844,9 +862,9 @@ describe("the repository's own commands", () => {
       expect(repoChecks(found)).toEqual([
         { kind: 'test', command: 'npm test' },
         { kind: 'bench', command: 'npm run bench' },
-        { kind: 'other', command: 'npm run coverage' },
+        { kind: 'coverage', command: 'npm run coverage' },
       ]);
-      expect(checkKind('npm run coverage', found)).toBe('test');
+      expect(checkKind('npm run coverage', found)).toBe('coverage');
       // Each candidate's own command, helper and all, is a check of the kind it measures.
       const kinds = found.candidates.map((c) => {
         const command = /^command: (.+)$/m.exec(c.text)![1]!;
@@ -856,7 +874,7 @@ describe("the repository's own commands", () => {
         ['tests-pass', 'test'],
         ['bench-time', 'bench'],
         ['test-time', 'test'],
-        ['coverage', 'test'],
+        ['coverage', 'coverage'],
       ]);
     } finally {
       await dir.cleanup();

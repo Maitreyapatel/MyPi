@@ -14,7 +14,19 @@ export interface EvidenceFile {
   id: string;
 }
 
-export const EVIDENCE_CHECK_KINDS = ['test', 'bench', 'lint', 'types', 'build', 'other'] as const;
+/**
+ * The kinds of check. Coverage is a kind of its own: it runs the tests, and a plain test run does
+ * not measure it. 'other' is a check MyPi cannot name closer, such as `make check`.
+ */
+export const EVIDENCE_CHECK_KINDS = [
+  'test',
+  'bench',
+  'lint',
+  'types',
+  'build',
+  'coverage',
+  'other',
+] as const;
 export type EvidenceCheckKind = (typeof EVIDENCE_CHECK_KINDS)[number];
 
 export interface EvidenceCheck {

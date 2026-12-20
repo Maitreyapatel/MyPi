@@ -40,7 +40,8 @@ export const ranOnCode = (checks: EvidenceCheck[]) =>
  * "Not checked", computed (E1): the repository's own checks that did not run on this code, each
  * check whose result the shell hid, no second opinion, no repeat on a second computer, and no
  * test file among the changed ones. A repository check counts as run when a check of its kind
- * ran, or the same command; coverage (kind 'other') only by its command.
+ * ran, or the same command. A coverage run runs the tests, so it counts for them too; a plain
+ * test run does not count for coverage.
  */
 export function evidenceGaps(input: {
   checks: EvidenceCheck[];
@@ -58,7 +59,9 @@ export function evidenceGaps(input: {
   for (const check of input.repo) {
     const covered = ran.some(
       (r) =>
-        (check.kind !== 'other' && r.kind === check.kind) || sameCommand(r.command, check.command),
+        r.kind === check.kind ||
+        (check.kind === 'test' && r.kind === 'coverage') ||
+        sameCommand(r.command, check.command),
     );
     if (!covered) gaps.push({ kind: 'check-not-run', check: check.kind, command: check.command });
   }

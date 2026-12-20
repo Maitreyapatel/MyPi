@@ -4,7 +4,8 @@ import type { Detected } from './goals.js';
 /**
  * Which commands count as a check, and when the shell hides a check's exit code (0.33, STEP1 E5).
  * A command is a check when it is one of the repository's own commands (`detectGoals`) or a
- * well-known runner for Node, Python, Rust, Go or Make: test, benchmark, lint, type check, build.
+ * well-known runner for Node, Python, Rust, Go or Make: test, benchmark, lint, type check, build,
+ * coverage.
  *
  * A compound command is judged by its last real command: `cd web && pnpm test` is a test, and
  * `pnpm test && git push` is not a check, since a push that fails would read as a failed test.
@@ -214,12 +215,9 @@ export function scriptKind(name: string): EvidenceCheckKind | null {
   if (any('typecheck typechecks types type typing tsc mypy pyright')) return 'types';
   if (any('bench benchmark benchmarks perf')) return 'bench';
   if (any('lint linter eslint clippy ruff flake8 stylelint biome vet')) return 'lint';
-  if (
-    any(
-      'test tests spec specs e2e unit integration jest vitest mocha pytest playwright cypress ' +
-        'coverage cov',
-    )
-  )
+  // Before the tests: `test:coverage` runs them to measure it.
+  if (any('coverage cov')) return 'coverage';
+  if (any('test tests spec specs e2e unit integration jest vitest mocha pytest playwright cypress'))
     return 'test';
   if (any('build compile bundle dist')) return 'build';
   if (any('check checks verify validate ci qa')) return 'other';
@@ -305,9 +303,10 @@ function cargo(args: string[]): EvidenceCheckKind | null {
   switch (command) {
     case 'test':
     case 't':
+      return 'test';
     case 'llvm-cov':
     case 'tarpaulin':
-      return 'test';
+      return 'coverage';
     case 'nextest':
       return sub(rest) === 'run' ? 'test' : null;
     case 'miri':
@@ -498,11 +497,20 @@ const TOOLS: Record<string, Rule> = {
   just: (args) => named(sub(args), []),
   task: (args) => named(sub(args), []),
 };
+/** Arguments that make a test run measure coverage: `--coverage`, `--cov=src`, `-coverprofile`. */
+const COVERAGE =
+  /^(?:--coverage|--collectCoverage|--cov|--cover|-cover|-coverprofile)(?:=(?!false).*)?$/;
+/** A test run that measures coverage is a coverage run. */
+const covering = (kind: EvidenceCheckKind | null, measured: boolean) =>
+  kind === 'test' && measured ? 'coverage' : kind;
 function toolKind(program: string, args: string[]): EvidenceCheckKind | null {
   const name = /^python\d(\.\d+)?$/.test(program) || program === 'py' ? 'python' : program;
   // hasOwn: a program called `constructor` is not a tool.
   if (!Object.hasOwn(TOOLS, name) || notACheck(name, args)) return null;
-  return TOOLS[name]!(args);
+  return covering(
+    TOOLS[name]!(args),
+    args.some((a) => COVERAGE.test(a)),
+  );
 }
 
 /** `node .mypi/research/NAME/SCRIPT -- COMMAND`: MyPi's own helper around a goal's command. */
@@ -511,7 +519,7 @@ const HELPER = /^(?:\.\/)?\.mypi\/research\/[^/\s]+\/[^/\s]+$/;
  * The command inside a wrapper that runs it and hands on its exit code: `npx`, `timeout 60`,
  * `uv run`, MyPi's own helper. `scripts` is true when the wrapper also runs scripts by name.
  */
-function unwrap(words: string[]): { words: string[]; scripts: boolean } | null {
+function unwrap(words: string[]): { words: string[]; scripts: boolean; coverage?: boolean } | null {
   const [first, ...rest] = words;
   if (first === undefined) return null;
   const plain = (takes: string[] = []) => ({ words: afterOptions(rest, takes), scripts: false });
@@ -548,11 +556,14 @@ function unwrap(words: string[]): { words: string[]; scripts: boolean } | null {
       return plain(['-p', '--package', '-c']);
     case 'c8':
     case 'nyc':
-      return plain(
-        '--reporter -r --temp-directory --report-dir -o --include -n --exclude -x --config'.split(
-          ' ',
+      return {
+        ...plain(
+          '--reporter -r --temp-directory --report-dir -o --include -n --exclude -x --config'.split(
+            ' ',
+          ),
         ),
-      );
+        coverage: true,
+      };
     case 'bundle':
       return rest[0] === 'exec' ? { words: rest.slice(1), scripts: false } : null;
     case 'coverage': {
@@ -562,7 +573,11 @@ function unwrap(words: string[]): { words: string[]; scripts: boolean } | null {
         ['--source', '--omit', '--include', '--rcfile', '--data-file', '--context'],
       );
       // `coverage run -m pytest`: the module, as `python -m` runs it.
-      return { words: rest.includes('-m') ? ['python', '-m', ...run] : run, scripts: false };
+      return {
+        words: rest.includes('-m') ? ['python', '-m', ...run] : run,
+        scripts: false,
+        coverage: true,
+      };
     }
     case 'uv':
     case 'poetry':
@@ -653,6 +668,8 @@ function read(given: string[], known: Known[], depth: number): Judged {
   const start = bare(given);
   let words = start.words;
   let scripts = false;
+  // Inside `c8`, `nyc` or `coverage run`: the tests it runs measure coverage.
+  let measured = false;
   for (let turn = 0; turn < 8 && words.length; turn++) {
     // The repository's own commands first, the most exact one first: extra arguments are fine.
     const own = known.find(
@@ -660,7 +677,9 @@ function read(given: string[], known: Known[], depth: number): Judged {
     );
     if (own)
       return {
-        kind: notACheck(base(words[0]!), words.slice(own.words!.length)) ? null : own.kind,
+        kind: notACheck(base(words[0]!), words.slice(own.words!.length))
+          ? null
+          : covering(own.kind, measured),
         hidden: start.condition,
         real: true,
       };
@@ -674,16 +693,21 @@ function read(given: string[], known: Known[], depth: number): Judged {
     if (!inside) break;
     words = bare(inside.words).words;
     scripts = inside.scripts;
+    measured ||= inside.coverage === true;
   }
   const [first, ...args] = words;
   if (first === undefined) return NOTHING;
   const program = base(first);
   const hidden = start.condition;
   if (scripts && !Object.hasOwn(TOOLS, program))
-    return { kind: notACheck(program, args) ? null : scriptKind(program), hidden, real: true };
+    return {
+      kind: notACheck(program, args) ? null : covering(scriptKind(program), measured),
+      hidden,
+      real: true,
+    };
   if (NOISE.has(program) || (program === 'git' && GIT_READS.has(sub(args, ['-C', '-c']) ?? '')))
     return NOTHING;
-  return { kind: toolKind(program, args), hidden, real: true };
+  return { kind: covering(toolKind(program, args), measured), hidden, real: true };
 }
 /** `set -e`, `set -o pipefail`, `set +e`: what a line has switched on by now. */
 function setOptions(words: string[], shell: Shell): Shell {
@@ -893,47 +917,46 @@ export function plainCommand(command: string): string {
   const match = /^\s*node\s+(\S+)\s+--\s+(.+)$/s.exec(command);
   return match && HELPER.test(match[1]!) ? match[2]!.trim() : command.trim();
 }
-/** A candidate's kind as a gap, and as a check when it ran: coverage runs the tests. */
-const CANDIDATES: Record<string, [gap: EvidenceCheckKind, ran: EvidenceCheckKind]> = {
-  bench: ['bench', 'bench'],
-  'bench-time': ['bench', 'bench'],
-  'bench-ops': ['bench', 'bench'],
-  lint: ['lint', 'lint'],
-  coverage: ['other', 'test'],
+/** The kind of check each candidate of `detectGoals` measures. */
+const CANDIDATES: Record<string, EvidenceCheckKind> = {
+  bench: 'bench',
+  'bench-time': 'bench',
+  'bench-ops': 'bench',
+  lint: 'lint',
+  coverage: 'coverage',
 };
 function repoCommands(detected: Detected | null | undefined) {
-  const found: { command: string; gap: EvidenceCheckKind; ran: EvidenceCheckKind }[] = [];
-  const add = (command: string, gap: EvidenceCheckKind, ran: EvidenceCheckKind) => {
+  const found: { command: string; kind: EvidenceCheckKind }[] = [];
+  const add = (command: string, kind: EvidenceCheckKind) => {
     const text = plainCommand(command);
-    if (text && !found.some((f) => f.command === text)) found.push({ command: text, gap, ran });
+    if (text && !found.some((f) => f.command === text)) found.push({ command: text, kind });
   };
   if (!detected) return found;
-  if (detected.test) add(detected.test, 'test', 'test');
+  if (detected.test) add(detected.test, 'test');
   for (const candidate of detected.candidates) {
-    const kinds = CANDIDATES[candidate.name];
+    const kind = CANDIDATES[candidate.name];
     const command = /^# Metric\ncommand: (.+)$/m.exec(candidate.text)?.[1];
-    if (kinds && command) add(command, kinds[0], kinds[1]);
+    if (kind && command) add(command, kind);
   }
   return found;
 }
 /**
  * The checks a repository has, from `detectGoals`: its tests, then its benchmark, its lint and
  * its coverage when it has them. Evidence lists the ones that did not run as "not checked".
- * Coverage is kind 'other': a plain test run does not measure it.
  */
 export function repoChecks(
   detected: Detected | null | undefined,
 ): { kind: EvidenceCheckKind; command: string }[] {
-  return repoCommands(detected).map(({ command, gap }) => ({ kind: gap, command }));
+  return repoCommands(detected);
 }
 function knownOf(detected: Detected | null | undefined): Known[] {
   return repoCommands(detected)
-    .map(({ command, ran }) => {
+    .map(({ command, kind }) => {
       const list = simples(command);
       return {
         words: list.length === 1 ? bare(list[0]!.words).words : null,
         shape: shapeOf(list),
-        kind: ran,
+        kind,
       };
     })
     .sort((a, b) => (b.words?.length ?? 0) - (a.words?.length ?? 0));
