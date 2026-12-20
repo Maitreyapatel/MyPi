@@ -12,7 +12,7 @@ import type { SessionView, TodayFeed, TodayItem } from '@mypi/shared';
 import { todayFeed, todaySince } from '../../apps/mypi/src/daemon/home.js';
 import { EXPOSED_ROUTES } from '../../apps/mypi/src/daemon/http.js';
 import type { DaemonContext } from '../../apps/mypi/src/daemon/main.js';
-import { actionsFor, mergeNeeds } from '../../apps/web/src/today/feed.js';
+import { actionsFor, atComputerLine, mergeNeeds } from '../../apps/web/src/today/feed.js';
 import { api, startBackend, type Backend } from '../helpers/backend.js';
 import { mypi, testEnv, type Env } from '../helpers/cli.js';
 import { teamPerson } from '../helpers/team-person.js';
@@ -190,6 +190,106 @@ describe('on this computer', () => {
         actions: [],
       },
     ]);
+  });
+
+  // 0.33: evidence on pull requests, from the team plugin's `evidence/pending`.
+  it('evidence: the one question, a card turned partial, one ready to post, one refused; none adds nothing', async () => {
+    const now = Date.now();
+    task('r1', 'speed', 'done');
+    const card = (branch: string, at: number, more: Record<string, unknown> = {}) => ({
+      project,
+      name: 'api',
+      branch,
+      status: 'complete',
+      pr: null,
+      url: null,
+      at,
+      ...more,
+    });
+    const pr = 'https://github.com/acme/api/pull/482';
+    const pending = {
+      questions: [card('feat/cache', now - 1000, { cwd: '/work/api' })],
+      marked: [card('feat/speed', now - 2000, { status: 'partial', pr: 482, url: pr, run: 'r1' })],
+      waiting: [card('feat/retry', now - 3000, { cwd: '/work/api' })],
+      refused: [card('feat/docs', now - 4000, { message: 'The App is not on <b>acme/api</b>.' })],
+    };
+    routes.set('/evidence/pending', () => pending);
+    const { needs } = await feed();
+    onRealRoutes(needs);
+    const where = { name: 'api', scope: project };
+    const page = `#/p/${encodeURIComponent(project)}`;
+    expect(needs.map((i) => [i.id, i.kind, i.title, i.detail, i.href])).toEqual([
+      [
+        `evidence-question:${project}`,
+        'evidence-question',
+        'Post evidence on pull requests for api?',
+        'The card shows checks, numbers and changed file paths to anyone who can see the pull request, never your code or sessions.',
+        page,
+      ],
+      [
+        `evidence-partial:${project}:feat/speed`,
+        'evidence-partial',
+        'The evidence on pull request 482 turned partial',
+        'New commits came after the checked one on feat/speed. Run the checks on them, then send the card again:',
+        '#/research/r1/overview/evidence',
+      ],
+      [
+        `evidence-ready:${project}:feat/retry`,
+        'evidence-ready',
+        'The evidence of feat/retry is ready to post',
+        "It reads complete. MyPi's server posts it once a pull request opens.",
+        page,
+      ],
+      [
+        `evidence-refused:${project}:feat/docs`,
+        'evidence-refused',
+        "MyPi's server did not post the evidence of feat/docs",
+        // The server's words as they are: the page shows them as text.
+        'The App is not on <b>acme/api</b>.',
+        page,
+      ],
+    ]);
+    expect(needs.every((i) => JSON.stringify(i.project) === JSON.stringify(where))).toBe(true);
+    const [question, partial, ready, refused] = needs as [
+      TodayItem,
+      TodayItem,
+      TodayItem,
+      TodayItem,
+    ];
+    // The question's three answers go to C6's route, each with what it does.
+    expect(question.actions.map((a) => [a.label, a.route, a.body])).toEqual([
+      ['Always', 'evidence/choose', { project, post: 'always' }],
+      ['Ask each time', 'evidence/choose', { project, post: 'ask' }],
+      ['Never', 'evidence/choose', { project, post: 'never' }],
+    ]);
+    // The partial card names the command that checks again, by the run's name.
+    expect(partial.actions).toEqual([]);
+    expect(partial.command).toEqual({ line: 'mypi evidence --run speed', where: 'in a terminal' });
+    expect(ready.actions.map((a) => [a.label, a.route, a.body])).toEqual([
+      ['Post', 'evidence/post', { cwd: '/work/api' }],
+    ]);
+    expect(refused.actions).toEqual([]);
+    // Through the server, even a browser that may act cannot answer the question: the page says
+    // where it is answered instead. It can still post a card ready for the person's yes.
+    const remote = (route: string) => offeredOps('full').includes(route);
+    expect(actionsFor(question, remote)).toEqual([]);
+    expect(atComputerLine(question, remote)).toBe(
+      'Answer it at the computer: `mypi evidence choose always`, `ask` or `never`, in the project.',
+    );
+    expect(atComputerLine(question, () => true)).toBeNull();
+    expect(actionsFor(ready, remote).map((a) => a.label)).toEqual(['Post']);
+    expect(atComputerLine(ready, remote)).toBeNull();
+    // A card built in a folder names the command there.
+    pending.marked = [card('feat/speed', now - 2000, { pr: 482, url: pr, cwd: '/work/api' })];
+    expect(byId(await feed(), `evidence-partial:${project}:feat/speed`)!.command).toEqual({
+      line: 'mypi evidence',
+      where: 'in /work/api',
+    });
+    // Nothing pending, or no team plugin: no line at all.
+    Object.assign(pending, { questions: [], marked: [], waiting: [], refused: [] });
+    expect((await feed()).needs).toEqual([]);
+    routes.delete('/evidence/pending');
+    expect((await feed()).needs).toEqual([]);
   });
 
   it('a watch that got worse: Investigate it and It’s fine; one that could not measure: Measure now', async () => {

@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { ResearchKind, TodayAction, TodayItem } from '@mypi/shared';
 import { api } from '../api.js';
+import { isSent, sentLine } from '../evidence/evidence.js';
 import { host, remember } from '../host.js';
 import { href } from '../routes.js';
 import { pageFrame } from '../shell/local.js';
@@ -96,12 +97,16 @@ function TeamDigest() {
     </div>
   );
 }
-/** Do an item's action: it leaves the list at once, and comes back with the reason if it fails. */
+/**
+ * Do an item's action: it leaves the list at once, and comes back with the reason if it fails. A
+ * card posted (0.33) says what became of it: posted, waiting for a pull request, or why not.
+ */
 export async function act(item: TodayItem, action: TodayAction) {
   actOnToday(item.id);
   try {
     const reply = await api<{ batch?: string } | null>(action.route, action.body);
-    undoable(action.done ?? 'Done.', reply?.batch);
+    if (action.route === 'evidence/post' && isSent(reply)) toast(sentLine(reply));
+    else undoable(action.done ?? 'Done.', reply?.batch);
     void refreshToday();
   } catch (error) {
     actOnToday(item.id, true);

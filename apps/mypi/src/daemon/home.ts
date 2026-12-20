@@ -16,6 +16,11 @@ import {
   CLOUD_URL,
   cloudUrl,
   errorMessage,
+  EVIDENCE_AT_COMPUTER,
+  EVIDENCE_POST_CONFIRM,
+  EVIDENCE_SENT,
+  evidenceAnswers,
+  evidenceQuestion,
   quickstart,
   type GetStarted,
   type MemoryItem,
@@ -298,6 +303,26 @@ interface Handed {
   created: number;
   dismissed: boolean;
 }
+/** A card as `evidence/pending` lists it (packages/team, evidence-routes.ts). */
+interface PendingCard {
+  project: string;
+  name: string | null;
+  branch: string;
+  status: string;
+  pr: number | null;
+  url: string | null;
+  at: number;
+  message?: string;
+  run?: string;
+  cwd?: string;
+}
+/** What `evidence/pending` answers: only where the team plugin runs. */
+interface EvidencePending {
+  waiting: PendingCard[];
+  marked: PendingCard[];
+  refused: PendingCard[];
+  questions: PendingCard[];
+}
 /** Names in a sentence: "api", "api and web", "api, web and docs". */
 const andList = (names: string[]) =>
   names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
@@ -485,6 +510,7 @@ async function todayNeeds(
   }
   needs.push(...watchItems(d, named, project));
   needs.push(...(await teamItems(d, project, named)));
+  needs.push(...(await evidenceItems(d, project, tasks)));
   return needs.sort((a, b) => b.at - a.at);
 }
 /**
@@ -672,6 +698,108 @@ async function teamItems(
       where ?? { name: h.projectName },
     );
   }
+  return items;
+}
+/** How a run is named in a command: by its name, or by its id when a newer run has that name. */
+const runRef = (id: string, tasks: TaskRecord[]) => {
+  const task = tasks.find((t) => t.id === id);
+  if (!task) return id.slice(0, 8);
+  return tasks.find((t) => t.name === task.name)?.id === id ? task.name : id.slice(0, 8);
+};
+/**
+ * Evidence on pull requests (0.33, STEP1 E4 and E9), from `evidence/pending`: the one question
+ * for a project, a card the server turned partial after a push, a card ready for the person's
+ * yes ("ask each time"), and a card the server refused. Nothing where the team plugin is not.
+ */
+async function evidenceItems(
+  d: DaemonContext,
+  project: (id: string | null | undefined) => TodayProject | undefined,
+  tasks: TaskRecord[],
+): Promise<TodayItem[]> {
+  const pending = await ask<EvidencePending>(d, '/evidence/pending');
+  if (!pending) return [];
+  const items: TodayItem[] = [];
+  const enc = encodeURIComponent;
+  const add = (card: PendingCard, item: Omit<TodayItem, 'project' | 'at' | 'href'>) => {
+    const where = project(card.project) ?? (card.name ? { name: card.name } : undefined);
+    // Its card where it is shown: the run's Overview, else the project's page.
+    const href = card.run
+      ? `#/research/${enc(card.run)}/overview/evidence`
+      : where?.scope
+        ? `#/p/${enc(where.scope)}`
+        : '#/settings';
+    items.push({ ...item, ...(where && { project: where }), at: card.at, href });
+  };
+  const nameOf = (card: PendingCard) => card.name ?? project(card.project)?.name ?? 'this project';
+  const id = (kind: string, card: PendingCard) => `${kind}:${card.project}:${card.branch}`;
+  const on = (card: PendingCard) => (card.pr ? `pull request ${card.pr}` : `branch ${card.branch}`);
+  for (const card of pending.questions) {
+    const name = nameOf(card);
+    add(card, {
+      id: `evidence-question:${card.project}`,
+      kind: 'evidence-question',
+      title: evidenceQuestion(name),
+      detail: EVIDENCE_SENT,
+      actions: evidenceAnswers(name).map(
+        ({ post, label, confirm, done }): TodayAction => ({
+          label,
+          route: 'evidence/choose',
+          body: { project: card.project, post },
+          confirm,
+          done,
+        }),
+      ),
+      // Only the person at the computer decides what leaves it (`evidence/choose` is `never`).
+      atComputer: EVIDENCE_AT_COMPUTER,
+    });
+  }
+  for (const card of pending.marked)
+    add(card, {
+      id: id('evidence-partial', card),
+      kind: 'evidence-partial',
+      title: `The evidence on ${on(card)} turned partial`,
+      detail: `New commits came after the checked one on ${card.branch}. Run the checks on them, then send the card again:`,
+      actions: [],
+      command: card.run
+        ? { line: `mypi evidence --run ${runRef(card.run, tasks)}`, where: 'in a terminal' }
+        : {
+            line: 'mypi evidence',
+            where: card.cwd ? `in ${card.cwd}` : `in the project, on ${card.branch}`,
+          },
+    });
+  for (const card of pending.waiting) {
+    const target = card.run ? { run: card.run } : card.cwd ? { cwd: card.cwd } : null;
+    add(card, {
+      id: id('evidence-ready', card),
+      kind: 'evidence-ready',
+      title: `The evidence of ${card.branch} is ready to post`,
+      detail: `It reads ${card.status}. ${
+        card.pr
+          ? `It goes on pull request ${card.pr}.`
+          : "MyPi's server posts it once a pull request opens."
+      }`,
+      actions: target
+        ? [
+            {
+              label: 'Post',
+              route: 'evidence/post',
+              body: target,
+              confirm: EVIDENCE_POST_CONFIRM,
+              done: 'Sent.',
+            },
+          ]
+        : [],
+    });
+  }
+  for (const card of pending.refused)
+    add(card, {
+      id: id('evidence-refused', card),
+      kind: 'evidence-refused',
+      title: `MyPi's server did not post the evidence of ${card.branch}`,
+      // The server's own words, as they are: the page shows them as text.
+      detail: card.message || 'It gave no reason.',
+      actions: [],
+    });
   return items;
 }
 /**

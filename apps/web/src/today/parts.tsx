@@ -3,6 +3,8 @@
 // Cloud can draw them around its own merged list.
 import { useState, type ReactNode } from 'react';
 import type { HomeRun, TodayAction, TodayItem, TodayRunning, TodaySince } from '@mypi/shared';
+import { Inline } from '../markdown.js';
+import { CopyLine } from '../ui/Copy.js';
 import { ago, pct } from '../util.js';
 import {
   providerWaitLine,
@@ -14,6 +16,7 @@ import {
 } from '../words.js';
 import {
   actionsFor,
+  atComputerLine,
   kindLabel,
   orderNeeds,
   RUN_KIND,
@@ -38,6 +41,7 @@ function Need({
 }) {
   const [asking, setAsking] = useState<TodayAction | null>(null);
   const [busy, setBusy] = useState(false);
+  const elsewhere = atComputerLine(item, can);
   const run = async (action: TodayAction) => {
     setBusy(true);
     try {
@@ -56,6 +60,13 @@ function Need({
       </p>
       <p className="need-title">{item.title}</p>
       {item.detail && <p className="need-detail">{item.detail}</p>}
+      {/* 0.33: a command to run at the computer, and where the actions are taken when not here. */}
+      {item.command && <CopyLine command={item.command.line} where={item.command.where} />}
+      {elsewhere && (
+        <p className="need-detail need-elsewhere">
+          <Inline text={elsewhere} />
+        </p>
+      )}
       {asking ? (
         <div className="actions need-ask">
           <span>{asking.confirm}</span>
