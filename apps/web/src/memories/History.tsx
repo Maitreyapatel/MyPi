@@ -9,6 +9,8 @@ import { NoteRow } from './NoteRow.js';
 
 interface LastRecall {
   at: number;
+  /** Whose recall it is: a session's id, or `research:<run id>` for a run's search (0.33). */
+  session?: string;
   refs: string[];
   cited: string[];
   applied?: string[];
@@ -128,7 +130,9 @@ export function History({ tab = 'changes' }: { tab?: string | undefined }) {
             <p className="muted">
               {ago(recall.at)},{' '}
               {recall.why?.[0]?.via === 'search'
-                ? 'the agent searched and found'
+                ? recall.session?.startsWith('research:')
+                  ? 'a research run searched and found'
+                  : 'the agent searched and found'
                 : 'MyPi gave the agent'}{' '}
               {recall.refs.length} item
               {recall.refs.length === 1 ? '' : 's'}; it cited {recall.cited.length}
