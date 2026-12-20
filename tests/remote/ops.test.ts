@@ -84,6 +84,9 @@ describe('refusals', () => {
       { 'ntfy-topic': 'x' },
       { teamShareRuns: true },
       { cloudSyncAll: false },
+      // 0.33: whether evidence cards are posted decides what leaves the computer.
+      { evidencePost: 'always' },
+      { 'evidence-post': 'never' },
     ])
       expect(refusal('memory/settings', { patch }, 'full', roots)).toBe(
         'That setting can only be changed at this computer.',

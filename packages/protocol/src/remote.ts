@@ -32,6 +32,8 @@ export const STANDING_POLICIES = [
   'cloudSyncMe',
   'teamShareRuns',
   'teamPublishDelay',
+  // 0.33: whether evidence cards are posted on pull requests, where a project has no answer.
+  'evidencePost',
   'learnClaudeCode',
   'learnCodex',
   'notifyDesktop',

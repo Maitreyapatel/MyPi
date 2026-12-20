@@ -26,6 +26,18 @@ test('settings are checked: names, kinds, ranges; null resets; misspellings get 
   } catch (error) {
     expect((error as { fix?: string }).fix).toBe('Did you mean learning?');
   }
+  // 0.33: a choice takes one of its values, by name.
+  expect(findSetting('evidence-post')).toMatchObject({
+    key: 'evidencePost',
+    kind: 'choice',
+    choices: ['ask', 'always', 'never'],
+    default: 'ask',
+  });
+  expect(validatePatch({ 'evidence-post': 'always' })).toEqual({ evidencePost: 'always' });
+  expect(() => validatePatch({ 'evidence-post': 'sometimes' })).toThrow(
+    'evidence-post is ask, always or never.',
+  );
+  expect(parseSettingArg(findSetting('evidence-post')!, 'never')).toBe('never');
   const spec = findSetting('learning')!;
   expect(parseSettingArg(spec, 'off')).toBe(false);
   expect(parseSettingArg(spec, 'default')).toBe(null);

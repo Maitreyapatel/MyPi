@@ -5,10 +5,15 @@ export interface SettingSpec {
   key: string;
   cli: string;
   group: 'Memory' | 'Team' | 'Research' | 'Chat' | 'Summary' | 'Alerts' | 'Browser';
-  /** `agent` (0.31): `pi`, `claude-code`, `codex` or a model, as `model` takes. */
-  kind: 'bool' | 'int' | 'model' | 'agent' | 'text' | 'url';
+  /**
+   * `agent` (0.31): `pi`, `claude-code`, `codex` or a model, as `model` takes. `choice` (0.33):
+   * one of `choices`.
+   */
+  kind: 'bool' | 'int' | 'model' | 'agent' | 'text' | 'url' | 'choice';
   min?: number;
   max?: number;
+  /** The values a `choice` takes (its range column: `ask|always|never`). */
+  choices?: string[];
   default: unknown;
   secret?: boolean;
   summary: string;
@@ -33,6 +38,7 @@ Team      cloudSyncMe        cloud-sync-me           bool    -        true      
 Team      teamPublishDelay   team-publish-delay      int     0-1440   10               Minutes before a new note goes to your team (time to keep it private)
 Team      teamShareRuns      team-share-runs         bool    -        true             Share summaries of finished research runs in team projects
 Team      teamDigestDay      team-digest-day         int     0-7      1                Day of the weekly team digest (1 Monday … 7 Sunday, 0 off)
+Team      evidencePost       evidence-post           choice  ask|always|never  ask    Post evidence cards on pull requests in projects with no answer of their own: ask, always or never
 Research  researchModel      research-model          model   -        -                Model for experiment agents: Pi's, claude-code/… or codex/… (empty: your Pi model)
 Research  researchLeadModel  lead-model              model   -        -                Model for the lead (empty: the research model)
 Research  researchCheckerModel  checker-model        agent   -        -                Second opinion on each run's changes: claude-code, codex, pi or a model (empty: off)
@@ -74,6 +80,7 @@ export const SETTINGS: SettingSpec[] = TABLE.trim()
       cli: cli!,
       kind: (kind === 'secret' ? 'text' : kind) as SettingSpec['kind'],
       ...(min !== undefined ? { min: Number(min), max: Number(max) } : {}),
+      ...(kind === 'choice' ? { choices: range!.split('|') } : {}),
       default: value(fallback!),
       ...(kind === 'secret' ? { secret: true } : {}),
       summary: summary!,
@@ -156,6 +163,10 @@ export function validatePatch(patch: Record<string, unknown>): Record<string, un
           ? `${spec.cli} is claude-code, codex, pi or provider/model, or off.`
           : `${spec.cli} is provider/model, for example openai/gpt-6.1-sol or claude-code/opus.`,
       );
+    if (spec.kind === 'choice' && !spec.choices!.includes(value as string)) {
+      const names = spec.choices!.map(String);
+      throw new UserError(`${spec.cli} is ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`);
+    }
     if (spec.kind === 'url' && (typeof value !== 'string' || !/^https?:\/\//.test(value)))
       throw new UserError(`${spec.cli} is a web address starting with https://.`);
     if (spec.kind === 'text' && typeof value !== 'string')
