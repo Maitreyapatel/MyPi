@@ -8,6 +8,7 @@ export * from './board.js';
 export * from './checks.js';
 export * from './coordinator.js';
 export * from './ending.js';
+export * from './evidence.js';
 export * from './explore.js';
 export * from './goal-finder.js';
 export * from './goal-scripts.js';
