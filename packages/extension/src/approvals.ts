@@ -8,7 +8,15 @@ import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-a
 import { plainText, toolLabel, type Frame } from '@mypi/shared';
 
 /** Tools that only read: they never ask. */
-const READS = new Set(['read', 'grep', 'find', 'ls', 'memory_search', 'research_status']);
+const READS = new Set([
+  'read',
+  'grep',
+  'find',
+  'ls',
+  'memory_search',
+  'research_status',
+  'evidence_show',
+]);
 const ARGS = 8 * 1024;
 const ENTRY = 'mypi.approvals';
 export const approvalHash = (args: string) => createHash('sha256').update(args).digest('hex');

@@ -4,7 +4,9 @@ import {
   agentOf,
   ago,
   agentSessionId,
+  cardText,
   truncate,
+  type CardStatus,
   type Episode,
   type MemoryItem,
   type OtherAgent,
@@ -15,6 +17,8 @@ import { ToolError, type Tool } from './server.js';
 
 /** The daemon routes this server may call; nothing else (no shutdown, settings, purge or team admin). */
 export const ROUTES = new Set([
+  // 0.33: the evidence card of the work in this folder (it reads only).
+  '/evidence/get',
   '/memory/search',
   '/recall',
   '/memory/episodes',
@@ -268,7 +272,35 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
         return `Undone (${result.changes} change${result.changes === 1 ? '' : 's'}).`;
       },
     },
+    ...evidenceTools(agent, call, session),
     ...researchTools(agent, call),
+  ];
+}
+/** What `/evidence/get` answers that a tool shows. */
+interface EvidenceShown {
+  status: CardStatus;
+  card: string | null;
+  summary: string[];
+}
+function evidenceTools(agent: OtherAgent, call: Call, session: string): Tool[] {
+  return [
+    {
+      name: 'evidence_show',
+      title: 'Evidence of this work',
+      description:
+        'What was checked on the code here now, and what was not: the word, its reasons, and the evidence card MyPi would post on the pull request. Call it before you say the work is done, tested or ready, and when the person asks what was checked.',
+      inputSchema: object({}),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      async run(_args, ctx) {
+        const answer = await call<EvidenceShown>(
+          '/evidence/get',
+          // The daemon knows the real session from the hooks: this one is a hint.
+          { cwd: ctx.cwd(), agent, session },
+          { signal: ctx.signal, timeout: 60_000 },
+        );
+        return [...answer.summary, ...(answer.card ? ['', cardText(answer.card)] : [])].join('\n');
+      },
+    },
   ];
 }
 function researchTools(agent: OtherAgent, call: Call): Tool[] {
