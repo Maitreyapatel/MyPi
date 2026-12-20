@@ -346,6 +346,8 @@ export const PAGES: readonly PageEntry[] = [
   { name: 'run', page: 'run', hash: '#/research/:run' },
   { name: 'run-first', page: 'run', hash: '#/research/:run?first=1' },
   { name: 'run-playbook', page: 'run', hash: '#/research/:run/overview/playbook' },
+  // 0.33: the run's evidence, a section of Overview (Today's evidence lines open it).
+  { name: 'run-evidence', page: 'run', hash: '#/research/:run/overview/evidence' },
   { name: 'run-attempts', page: 'run', hash: '#/research/:run/attempts' },
   { name: 'run-attempt', page: 'run', hash: '#/research/:run/attempts/:experiment' },
   { name: 'run-next', page: 'run', hash: '#/research/:run/attempts/next' },
