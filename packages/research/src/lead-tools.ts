@@ -271,7 +271,7 @@ export function leadTools(env: LeadEnv, ended: { done: boolean }): ToolDefinitio
     name: 'inspect',
     label: 'Inspect',
     description:
-      'Read one experiment (its summary and diff), one idea, a file on the best result, or memory.',
+      'Read one experiment (its summary and diff), one idea, a file on the best result, or memory. If a note from memory shapes a decision, name it in your notebook or focus by its [m:ID].',
     parameters: Type.Object({
       experiment: Type.Optional(Type.Number()),
       idea: Type.Optional(Type.Number()),
