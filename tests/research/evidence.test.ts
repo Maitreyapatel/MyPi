@@ -381,6 +381,74 @@ console.log(JSON.stringify({ score }));`,
       await run.dir.cleanup();
     }
   });
+
+  it("reads what it relied on from the run's own rows in the recall log", async () => {
+    const run = await optimizeRun('experiments: 1   agents: 1');
+    try {
+      const { db } = run;
+      const MARK = 'PRIVATE-MARKER-41c9';
+      const project = run.store.get(run.task.id)!.project;
+      const note = (text: string, share: string, author: string | null) =>
+        Number(
+          db
+            .prepare(
+              `INSERT INTO items(kind, project, type, text, source, created, updated, share, author)
+               VALUES ('project', ?, 'lesson', ?, 'test', 1000, 1000, ?, ?)`,
+            )
+            .run(project, text, share, author).lastInsertRowid,
+        );
+      const recall = (session: string, refs: number[], cited: number[]) =>
+        db
+          .prepare(
+            'INSERT INTO recalls(session, at, refs, tokens, cited, why) VALUES (?, 1, ?, 1, ?, ?)',
+          )
+          .run(
+            session,
+            JSON.stringify(refs.map((id) => `m:${id}`)),
+            JSON.stringify(cited.map((id) => `m:${id}`)),
+            JSON.stringify(refs.map((id) => ({ ref: `m:${id}`, via: 'search' }))),
+          );
+      db.prepare("INSERT INTO team_users(id, name) VALUES ('u-chen', 'Chen')").run();
+      const shared = note('Tests share one database.\nReset it for each file.', 'shared', 'u-chen');
+      const secret = note(`My own way: ${MARK}`, 'local', null);
+      const other = note('Shown to another run.', 'shared', 'u-chen');
+      // A run from before 0.33 searched under no session: it has no rows, and nothing throws.
+      const old = await run.evidence();
+      expect(old.relied).toEqual({ shared: [], private: 0, shown: 0 });
+
+      // Two searches of this run; a row of another run and one of a person's session beside them.
+      recall(`research:${run.task.id}`, [shared, secret], [shared]);
+      recall(`research:${run.task.id}`, [secret, other], [secret]);
+      recall('research:another-run', [other], [other]);
+      recall(run.task.id, [other], [other]);
+      recall('claude:c1', [other], [other]);
+      const e = await run.evidence();
+      expect(e.relied).toEqual({
+        shared: [{ text: 'Tests share one database.', author: 'Chen', at: 1000 }],
+        private: 1,
+        shown: 3,
+      });
+      expect(evidenceProblem(e)).toBeNull();
+      // A private note is counted, and nothing of it is in the record.
+      expect(JSON.stringify(e)).not.toContain(MARK);
+      expect(JSON.stringify(e)).not.toContain('My own way');
+      // Nothing else of the record moved.
+      expect({ ...e, relied: old.relied }).toEqual(old);
+      // A caller that has read it already says so, and is taken at its word.
+      const given = { shared: [], private: 2, shown: 5 };
+      expect(
+        (
+          await runEvidence(
+            { db, store: run.store, client: CLIENT, relied: given, detect: async () => CHECKS },
+            run.task.id,
+          )
+        ).relied,
+      ).toEqual(given);
+      db.close();
+    } finally {
+      await run.dir.cleanup();
+    }
+  });
 });
 
 const BUILD = `# Goal

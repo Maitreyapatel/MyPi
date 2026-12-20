@@ -6,6 +6,7 @@ import {
   getMeta,
   isOtherAgent,
   keyKind,
+  runSessionId,
   UserError,
   type EvidenceCheck,
   type EvidenceCheckKind,
@@ -91,7 +92,7 @@ export interface RunEvidenceInput {
   /** The branch the result is on, when it is not the run's own. */
   branch?: string | null;
   who: EvidenceV1['who'];
-  /** The notes the work relied on (E6). Nothing until they are recorded for a run. */
+  /** The notes the work relied on (E6): `readRelied` for the run's session. Nothing unless given. */
   relied?: EvidenceV1['relied'];
   /** Repeats on a second computer (E7). */
   repeats?: EvidenceRepeat[];
@@ -214,6 +215,7 @@ export interface RunEvidenceDeps {
   client: string;
   /** Whose run it is, by the name their team knows; null when nobody is signed in. */
   person?: string | null;
+  /** The notes the run relied on: read from its rows in the recall log unless given. */
   relied?: EvidenceV1['relied'];
   repeats?: EvidenceRepeat[];
   /** The repository's own checks: `detectGoals` unless given. */
@@ -251,6 +253,10 @@ function whoWorked(db: DatabaseSync, task: TaskRecord) {
  * The evidence of a real run: its record from the store, and from git the files that differ
  * between where it started and its result, each with its content id at the result. An explore
  * run, or a run that kept nothing, gives a record with no checks.
+ *
+ * What it relied on (E6) comes from the recall log: the notes its searches found, logged under
+ * the run's own session id, and those its agents then cited. A run from before 0.33 has no such
+ * rows, so it relied on nothing that anyone recorded.
  */
 export async function runEvidence(deps: RunEvidenceDeps, taskId: string): Promise<EvidenceV1> {
   const task = deps.store.get(taskId);
@@ -277,7 +283,7 @@ export async function runEvidence(deps: RunEvidenceDeps, taskId: string): Promis
     detected,
     repo: projectKey(deps.db, task.project),
     who: { person: deps.person ?? null, ...whoWorked(deps.db, task) },
-    ...(deps.relied ? { relied: deps.relied } : {}),
+    relied: deps.relied ?? readRelied(deps.db, runSessionId(task.id)),
     ...(deps.repeats ? { repeats: deps.repeats } : {}),
     client: deps.client,
     made: (deps.now ?? Date.now)(),
