@@ -11,6 +11,10 @@
 - **For servers: `packages/protocol` adds the card (`evidence-card.ts`); the sync API is unchanged.**
   A server that posts cards vendors this file as it is, renders with `notes: 'count'`, and reads a
   card's record back with `readCard`.
+- **For servers: a run record may carry `evidence`, where the server lists the feature `run-evidence`.**
+  The field holds one record that `evidenceProblem` accepts, at most `LIMITS.evidence` characters.
+- **For servers: the feature `evidence-post` posts a person's card on a pull request.** It needs
+  `POST` and `GET /v1/projects/:id/evidence` and the live event `evidence` (types in `api.ts`).
 
 ## 0.32.1
 

@@ -1,3 +1,5 @@
+import type { CardStatus, CardWhy } from './evidence-card.js';
+import type { EvidenceFile, EvidenceV1 } from './evidence.js';
 import type { TeamRecord } from './records.js';
 
 /** What a server says about itself at `GET /v1/info`, before anyone signs in. */
@@ -183,7 +185,68 @@ export interface TopicsResult {
   /** Topic assignments the server now holds for this computer and project. */
   stored: number;
 }
-/** Every failed call answers with this body. */
+/**
+ * Every failed call answers with this body. `code` (0.33) says what a client may do about it:
+ * `not-pushed` (`EVIDENCE_NOT_PUSHED`) is a refusal that passes by itself.
+ */
 export interface ErrorBody {
-  error: { message: string; fix?: string };
+  error: { message: string; fix?: string; code?: string };
 }
+
+/**
+ * Posting a person's evidence card on a pull request (0.33, feature `evidence-post`, STEP1 E3):
+ * `POST /v1/projects/:id/evidence`, by a member of the project, from the computer that built the
+ * record. `now` is the code on that computer: the commit checked out (null before the first one)
+ * and every file changed against the base with its content id (200 at most; `total` counts all).
+ * `pr` names the pull request when the person gave one; else the server finds the one open for
+ * `evidence.branch`. The server renders the card itself, with `renderCard`.
+ */
+export interface EvidencePostBody {
+  evidence: EvidenceV1;
+  now: { head: string | null; files: EvidenceFile[]; total: number };
+  pr?: number;
+}
+/**
+ * The answer to a post. `posted`: the card is on the pull request now, with its word as the
+ * server judged it. `waiting`: the branch has no pull request yet; the server keeps the card and
+ * posts it when one opens. A refusal is an `ErrorBody` with one plain sentence.
+ */
+export type EvidencePostAnswer =
+  | { state: 'posted'; status: CardStatus; pr: number; url: string }
+  | { state: 'waiting' };
+/**
+ * `GET /v1/projects/:id/evidence?branch=NAME`: the card the server holds for this person and
+ * branch. `none`: it holds none. `head` is the pull request's newest commit. `marked`: the server
+ * turned the card partial by itself after a push (STEP1 E12), and no computer sent it since.
+ */
+export interface EvidenceStateAnswer {
+  state: 'posted' | 'waiting' | 'none';
+  status: CardStatus | null;
+  why: CardWhy[];
+  pr: number | null;
+  url: string | null;
+  head: string | null;
+  marked: boolean;
+}
+/**
+ * The live event `evidence` (on `GET /v1/events`), sent when a card of `author` changed on the
+ * server: it was posted when a pull request opened, or marked partial after a push. A computer
+ * acts only on its own person's cards.
+ */
+export interface EvidenceEvent {
+  /** The server's project id. */
+  project: string;
+  author: string;
+  branch: string;
+  state: 'posted' | 'waiting';
+  status: CardStatus | null;
+  pr: number | null;
+  url: string | null;
+  head: string | null;
+  marked: boolean;
+}
+/**
+ * The `code` of a refusal to post because the commit the evidence covers is not in the pull request
+ * yet. It passes once the branch is pushed, so a client tries again at its next refresh, quietly.
+ */
+export const EVIDENCE_NOT_PUSHED = 'not-pushed';

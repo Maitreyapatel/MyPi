@@ -49,6 +49,51 @@ const tried = (n: number) => ({
   at: 1_765_000_000_000 + n,
 });
 
+/**
+ * A run's evidence as a run record carries it (0.33). Its path reads as a long random string
+ * when judged whole, and as a plain path one folder name at a time, as `evidenceProblem` does.
+ */
+const evidence = () => ({
+  v: 1,
+  source: 'run',
+  ref: 'tests',
+  goal: 'Make the test suite faster',
+  repo: 'github.com/acme/api',
+  branch: 'mypi/tests',
+  base: '1f2e3d4c5b6a79880716253443526170a8b9c0d1',
+  covers: {
+    commit: '9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f',
+    files: [
+      {
+        path: 'src/components/InvoiceHeader2024Layout.tsx',
+        id: '4444444444444444444444444444444444444444',
+      },
+    ],
+    total: 1,
+  },
+  checks: [
+    {
+      command: 'pnpm test',
+      kind: 'test',
+      result: 'passed',
+      why: null,
+      afterLastEdit: true,
+      at: 1_765_000_000_000,
+    },
+  ],
+  measure: null,
+  tried: [],
+  attempts: 1,
+  kept: 1,
+  opinion: null,
+  relied: { shared: [], private: 0, shown: 0 },
+  repeats: [],
+  gaps: [{ kind: 'not-repeated' }],
+  who: { person: 'Bob', agent: 'pi', model: null },
+  made: 1_765_000_000_000,
+  client: '0.33.0',
+});
+
 /** The sync rules as examples. Every server (and the stand-in used in client tests) must pass them. */
 export const SCENARIOS: Scenario[] = [
   {
@@ -245,6 +290,44 @@ export const SCENARIOS: Scenario[] = [
           kind: 'run',
           uid: '$bob:r6',
           patch: { name: 'tests', tried: [{ ...tried(1), measured: { value: 15 } }] },
+        },
+        ok: false,
+        error: 'not valid',
+      },
+      // 0.33 (`run-evidence`): a run may carry its evidence, a record `evidenceProblem` accepts.
+      {
+        as: 'bob',
+        op: { kind: 'run', uid: '$bob:r7', patch: { name: 'tests', evidence: evidence() } },
+        ok: true,
+        data: { evidence: evidence() },
+      },
+      {
+        as: 'bob',
+        op: {
+          kind: 'run',
+          uid: '$bob:r8',
+          patch: { name: 'tests', evidence: { ...evidence(), colour: 'red' } },
+        },
+        ok: false,
+        error: 'not valid',
+      },
+      {
+        as: 'bob',
+        op: {
+          kind: 'run',
+          uid: '$bob:r9',
+          patch: {
+            name: 'tests',
+            evidence: {
+              ...evidence(),
+              checks: [
+                {
+                  ...evidence().checks[0],
+                  command: `export TOKEN=${['ghp', 'abcdefghij0123456789'].join('_')}`,
+                },
+              ],
+            },
+          },
         },
         ok: false,
         error: 'not valid',

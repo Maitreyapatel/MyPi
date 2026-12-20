@@ -1,13 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import {
+  LIMITS,
   mergeOp,
   patchProblem,
   runScenario,
   SCENARIOS,
+  SYNC_FEATURES,
   versionProblem,
   type PushResult,
 } from '@mypi/protocol';
+import { runRecord } from '../helpers/evidence-cards.js';
 import { api, startBackend, type Backend } from '../helpers/backend.js';
 import { tempDir } from '../helpers/tmp.js';
 
@@ -88,6 +91,26 @@ describe('protocol helpers', () => {
     expect(patchProblem('comment', { on: 'note:n1', text: 'password = hunter2hunter2' })).toContain(
       'seems to contain',
     );
+  });
+  it('a run carries its evidence: a record evidenceProblem accepts, its paths judged by folder', () => {
+    // 0.33 (`run-evidence`, and `evidence-post` for cards): both are features a server lists.
+    expect(SYNC_FEATURES).toEqual(expect.arrayContaining(['run-evidence', 'evidence-post']));
+    expect(LIMITS.evidence).toBe(24_000);
+    const evidence = runRecord();
+    expect(patchProblem('run', { name: 'speed', evidence })).toBeNull();
+    // Judged whole, this path reads as a long random string; one folder name at a time it does not.
+    const path = 'src/components/InvoiceHeader2024Layout.tsx';
+    const named = { ...evidence, covers: { ...evidence.covers, files: [{ path, id: '' }] } };
+    expect(patchProblem('run', { evidence: named })).toBeNull();
+    expect(patchProblem('run', { branch: path })).toContain('seems to contain');
+    // Anything evidenceProblem refuses, the run refuses: an unknown field, a secret, too much.
+    expect(patchProblem('run', { evidence: { ...evidence, colour: 'red' } })).toContain(
+      '"evidence" is not valid',
+    );
+    const token = ['ghp', 'abcdefghij0123456789'].join('_');
+    const leaky = { ...evidence, goal: `Use ${token}` };
+    expect(patchProblem('run', { evidence: leaky })).toContain('"evidence" is not valid');
+    expect(patchProblem('run', { evidence: 'a card' })).toContain('not valid');
   });
   it('a repeated delete changes nothing, and people outside a project are refused', () => {
     const op = { opId: 'x', kind: 'note' as const, uid: 'n1', project: 'p1', deleted: true };

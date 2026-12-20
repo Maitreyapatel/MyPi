@@ -1,3 +1,4 @@
+import { evidenceProblem } from './evidence.js';
 import { findSecret } from './secrets.js';
 
 /** What syncs between a person's computers and between teammates. */
@@ -34,6 +35,11 @@ export const LIMITS = {
   report: 30_000,
   /** Measured attempts in one run record (0.30, feature `run-tried`). */
   tried: 40,
+  /**
+   * A run's evidence in its record (0.33, feature `run-evidence`), in JSON characters. The same
+   * as `EVIDENCE_LIMITS.record`, which `evidenceProblem` holds it to.
+   */
+  evidence: 24_000,
   pullPage: 500,
   liveCard: 16_000,
   /** A session summary, in JSON characters (its text, decisions and open threads). */
@@ -152,6 +158,12 @@ export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p
  * rows), so teammates' and the author's other computers' next runs start from them (ADR 0009).
  * As with `run-agent`, clients send the field only where it is offered. `findings` stays a list
  * of strings: clients 0.20 to 0.29 show each item as text.
+ * `run-evidence` (0.33): run records may carry `evidence`, the run's `EvidenceV1`, checked with
+ * `evidenceProblem`. As with `run-agent`, clients send the field only where it is offered.
+ * `evidence-post` (0.33): the server posts a person's evidence card on a pull request (STEP1 E3):
+ * `POST /v1/projects/:id/evidence` (`EvidencePostBody`, answered with `EvidencePostAnswer`),
+ * `GET /v1/projects/:id/evidence?branch=…` (`EvidenceStateAnswer`) and the live event
+ * `evidence` (`EvidenceEvent`). A client sends nothing there unless the server lists it.
  */
 export const SYNC_FEATURES = [
   'keys',
@@ -163,6 +175,8 @@ export const SYNC_FEATURES = [
   'handoff',
   'run-kind',
   'run-tried',
+  'run-evidence',
+  'evidence-post',
 ] as const;
 /** The kinds of run: `ResearchKind` in @mypi/shared, copied here so this package needs nothing. */
 export const RUN_KINDS = ['optimize', 'build', 'explore'] as const;
@@ -236,6 +250,11 @@ export const FIELDS: Record<RecordKind, Record<string, Check>> = {
      * `idea` (the title of the idea it was assigned) when it had one.
      */
     tried: list(LIMITS.tried, row),
+    /**
+     * Its evidence (0.33, feature `run-evidence`): one `EvidenceV1` that `evidenceProblem`
+     * accepts, so a teammate's computer and the server can show its card.
+     */
+    evidence: (v) => evidenceProblem(v) === null && JSON.stringify(v).length <= LIMITS.evidence,
   },
   comment: {
     on: (v) => typeof v === 'string' && /^(note|run):[\w:.@-]{1,200}$/.test(v),
@@ -284,7 +303,11 @@ export function patchProblem(kind: RecordKind, patch: Record<string, unknown>): 
     if (!check) return `A ${kind} has no field "${key}".`;
     if (!check(value)) return `The ${kind} field "${key}" is not valid.`;
   }
-  const secret = strings(patch)
+  // A run's evidence was judged by `evidenceProblem`, which reads its paths one folder at a time.
+  const judged = kind === 'run' ? ['evidence'] : [];
+  const secret = strings(
+    Object.entries(patch).flatMap(([key, v]) => (judged.includes(key) ? [] : [v])),
+  )
     .map(findSecret)
     .find((s) => s);
   return secret ? `Not shared: it seems to contain ${secret}.` : null;
