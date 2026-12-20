@@ -28,6 +28,12 @@
   The field holds one record that `evidenceProblem` accepts, at most `LIMITS.evidence` characters.
 - **For servers: the feature `evidence-post` posts a person's card on a pull request.** It needs
   `POST` and `GET /v1/projects/:id/evidence` and the live event `evidence` (types in `api.ts`).
+- **`mypi evidence repeat PR` repeats a teammate's check on your computer.** It measures the
+  card's own command on the pull request's base and head, in the sandbox, and adds the result.
+- **A repeat runs only where it is safe.** You start it in a terminal, it shows the command and
+  both commits first, and it refuses without a sandbox; your clone stays as it is, also after Ctrl-C.
+- **For servers: `GET /v1/projects/:id/evidence?pr=N` may answer `evidence` and `mine`.** A repeat
+  reads the card's record there, and `POST …/evidence/repeat` takes `EvidenceRepeatBody` (`api.ts`).
 
 ## 0.32.1
 
