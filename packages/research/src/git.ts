@@ -59,11 +59,23 @@ export async function repoRoot(cwd: string): Promise<string> {
 export async function removeWorktree(repo: string, path: string) {
   await git(repo, 'worktree', 'remove', '--force', path).catch(() => {});
 }
+/**
+ * Where a copy holds someone else's commit (0.33, a repeat of a pull request's check): nothing is
+ * copied in through a link it brings. (No git hook runs for any copy: `git` turns them off.)
+ */
+export interface Foreign {
+  foreign?: boolean | undefined;
+}
 /** A worktree with a detached HEAD at `commit` (lanes never hold the result branch). */
-export async function addDetachedWorktree(repo: string, path: string, commit: string) {
+export async function addDetachedWorktree(
+  repo: string,
+  path: string,
+  commit: string,
+  o: Foreign = {},
+) {
   await git(repo, 'worktree', 'prune').catch(() => {});
   await git(repo, 'worktree', 'add', '-q', '--detach', '-f', path, commit);
-  await seedWorktree(repo, path);
+  await seedWorktree(repo, path, o);
 }
 /**
  * `cp` flags that copy a tree as it is. GNU cp (Linux) shares file blocks where the filesystem
@@ -71,8 +83,18 @@ export async function addDetachedWorktree(repo: string, path: string, commit: st
  */
 export const copyTreeArgs = (platform: NodeJS.Platform = process.platform) =>
   platform === 'darwin' ? ['-a'] : ['-a', '--reflink=auto'];
+/** Whether `name` in `path` is there already, or has a link on its way (a foreign commit's). */
+function takenOrLinked(path: string, name: string): boolean {
+  const parts = name.split('/');
+  for (let i = 1; i <= parts.length; i++) {
+    const at = lstatSync(join(path, ...parts.slice(0, i)), { throwIfNoEntry: false });
+    if (!at) return false;
+    if (at.isSymbolicLink() || i === parts.length) return true;
+  }
+  return false;
+}
 /** Copy what the checkout has but git ignores: installed packages (node_modules) and top-level links. */
-export async function seedWorktree(repo: string, path: string) {
+export async function seedWorktree(repo: string, path: string, o: Foreign = {}) {
   const ignored = await git(
     repo,
     'ls-files',
@@ -88,6 +110,8 @@ export async function seedWorktree(repo: string, path: string) {
     .map((e) => e.replace(/\/$/, ''))) {
     const link = !name.includes('/') && lstatSync(join(repo, name), { throwIfNoEntry: false });
     if (!(/(^|\/)node_modules$/.test(name) || (link && link.isSymbolicLink()))) continue;
+    // A foreign commit's own file or link there wins: copying through it could write anywhere.
+    if (o.foreign && takenOrLinked(path, name)) continue;
     await mkdir(dirname(join(path, name)), { recursive: true });
     const copy = await run('cp', [...copyTreeArgs(), join(repo, name), join(path, name)], {
       timeout: 10 * 60_000,

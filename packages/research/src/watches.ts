@@ -502,6 +502,16 @@ export interface CopyOptions {
   /** Where setup's output goes. */
   logDir: string;
   signal: AbortSignal;
+  /**
+   * A spec given whole, in place of the one at that commit (0.33, a repeat of a card's check):
+   * no file of the copy or the repository is read for it, and no support file is copied.
+   */
+  spec?: Spec;
+  /**
+   * The commit is someone else's, from a pull request (0.33): nothing is copied in through its
+   * links, and the sandbox follows none of them.
+   */
+  foreign?: boolean;
 }
 /**
  * A fresh worktree of `commit` with the spec's support files, and setup run in it. The spec is
@@ -509,16 +519,12 @@ export interface CopyOptions {
  * the repository. Throws a sentence that says what failed.
  */
 export async function openCopy(o: CopyOptions): Promise<WatchCopy> {
-  await freshWorktree(o.repo, o.path, o.commit);
-  await copySupport(o.repo, o.path, o.name);
-  const file = join('.mypi', 'research', `${o.name}.md`);
-  const where = [join(o.path, file), join(o.repo, file)].find((p) => existsSync(p));
-  if (!where) throw new UserError(`The spec ${file} is gone from the repository.`);
-  const text = await readFile(where, 'utf8');
-  const spec = parseSpec(text, where);
+  await freshWorktree(o.repo, o.path, o.commit, { foreign: o.foreign });
+  const { spec, text } = o.spec ? { spec: o.spec, text: JSON.stringify(o.spec) } : await specAt(o);
   if (spec.kind === 'explore')
     throw new UserError('The spec has no metric or acceptance command now: nothing to measure.');
   const sandbox = o.sandbox(o.path, spec);
+  if (o.foreign) sandbox.links = false;
   const readOnly = globMatcher(spec.scope.readOnly);
   sandbox.readOnly = (await git(o.path, 'ls-files'))
     .split('\n')
@@ -545,6 +551,15 @@ export async function openCopy(o: CopyOptions): Promise<WatchCopy> {
     }
   }
   return { path: o.path, commit: o.commit, spec, hash: sha256(text), sandbox };
+}
+/** The spec as it is at the copy's commit, with its support files copied in. */
+async function specAt(o: CopyOptions): Promise<{ spec: Spec; text: string }> {
+  await copySupport(o.repo, o.path, o.name);
+  const file = join('.mypi', 'research', `${o.name}.md`);
+  const where = [join(o.path, file), join(o.repo, file)].find((p) => existsSync(p));
+  if (!where) throw new UserError(`The spec ${file} is gone from the repository.`);
+  const text = await readFile(where, 'utf8');
+  return { spec: parseSpec(text, where), text };
 }
 /** Remove a copy (git's record of it, then the folder). */
 export async function closeCopy(repo: string, path: string) {

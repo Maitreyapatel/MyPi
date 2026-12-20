@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { cp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { addDetachedWorktree, git, removeWorktree, resetTo } from './git.js';
+import { addDetachedWorktree, git, removeWorktree, resetTo, type Foreign } from './git.js';
 import { Measurements } from './measurements.js';
 import type { RunResult } from './process.js';
 import { runIsolated, type SandboxConfig } from './sandbox.js';
@@ -27,12 +27,12 @@ export class SetupFailure extends Error {
  * A detached worktree at `commit`. A folder left behind at `path` (a run that failed during setup
  * before it recorded the lane) is replaced: it belongs to MyPi, never to the person.
  */
-export async function freshWorktree(repo: string, path: string, commit: string) {
+export async function freshWorktree(repo: string, path: string, commit: string, o: Foreign = {}) {
   if (existsSync(path)) {
     await removeWorktree(repo, path);
     await rm(path, { recursive: true, force: true });
   }
-  await addDetachedWorktree(repo, path, commit);
+  await addDetachedWorktree(repo, path, commit, o);
 }
 /** Files kept with the spec (`.mypi/research/<name>/`, e.g. a metric script) into a copy. */
 export async function copySupport(repo: string, copy: string, name: string): Promise<boolean> {
