@@ -775,8 +775,8 @@ async function evidenceItems(
       title: `The evidence of ${card.branch} is ready to post`,
       detail: `It reads ${card.status}. ${
         card.pr
-          ? `It goes on pull request ${card.pr}.`
-          : "MyPi's server posts it once a pull request opens."
+          ? `Post puts it on pull request ${card.pr}.`
+          : "Post sends it to MyPi's server, which puts it on the pull request once one opens."
       }`,
       actions: target
         ? [

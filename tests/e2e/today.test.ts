@@ -237,7 +237,7 @@ describe('on this computer', () => {
         `evidence-ready:${project}:feat/retry`,
         'evidence-ready',
         'The evidence of feat/retry is ready to post',
-        "It reads complete. MyPi's server posts it once a pull request opens.",
+        "It reads complete. Post sends it to MyPi's server, which puts it on the pull request once one opens.",
         page,
       ],
       [

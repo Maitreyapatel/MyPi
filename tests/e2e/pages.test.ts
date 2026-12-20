@@ -3441,7 +3441,8 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
         }),
         line('evidence-ready', 3 * 60_000, {
           title: 'The evidence of ann/retry is ready to post',
-          detail: "It reads complete. MyPi's server posts it once a pull request opens.",
+          detail:
+            "It reads complete. Post sends it to MyPi's server, which puts it on the pull request once one opens.",
           actions: [
             { label: 'Post', route: 'evidence/post', body: { run: ids.run }, done: 'Sent.' },
           ],
