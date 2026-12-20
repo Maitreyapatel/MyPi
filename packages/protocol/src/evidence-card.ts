@@ -1,5 +1,6 @@
 import {
   evidenceProblem,
+  withoutHidden,
   type EvidenceCheck,
   type EvidenceCheckKind,
   type EvidenceFile,
@@ -188,17 +189,15 @@ const withUnit = (written: string, unit: string) =>
 // Escaping: every string from a record is plain text on GitHub.
 
 const ZW = '\u200b';
-/** Marks that turn text around (bidirectional controls): dropped, so text reads as it is. */
-const BIDI = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
-/** One line: control characters and line breaks become spaces, runs of space one space. */
+/**
+ * One line: control characters and line breaks become spaces, and the marks that hide or turn
+ * text around are dropped (`withoutHidden`, the rule `evidenceProblem` keeps). Runs of space
+ * become one space.
+ */
 function oneLine(value: unknown): string {
-  let out = '';
-  for (const ch of String(value ?? '')) {
-    const code = ch.codePointAt(0)!;
-    out +=
-      code < 32 || (code >= 127 && code < 160) || code === 0x2028 || code === 0x2029 ? ' ' : ch;
-  }
-  return out.replace(BIDI, '').replace(/\s+/g, ' ').trim();
+  return withoutHidden(String(value ?? ''))
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 /** At most `max` characters, the last one an ellipsis when it was cut. */
 function cut(value: string, max: number): string {

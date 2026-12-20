@@ -894,7 +894,8 @@ describe('the record kept in the card', () => {
         total: 2,
       },
       relied: {
-        shared: [{ text: '"quoted" \\ \u2028 line', author: '<Ann>', at: 5 }],
+        // No line separator: a record holds none since the third security review (F5).
+        shared: [{ text: '"quoted" \\ line', author: '<Ann>', at: 5 }],
         private: 0,
         shown: 1,
       },

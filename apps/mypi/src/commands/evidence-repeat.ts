@@ -19,7 +19,7 @@ import {
   type RepeatCheck,
   type RepeatResult,
 } from '@mypi/research';
-import { confirmedLine, readableNumber, UserError } from '@mypi/shared';
+import { confirmedLine, readableNumber, showHidden, UserError } from '@mypi/shared';
 import type { EvidenceChoice, RepeatCard, RepeatSent } from '@mypi/team';
 import type { Contexts } from '../context.js';
 import { call } from '../daemon/client.js';
@@ -114,10 +114,11 @@ const short = (commit: string) => commit.slice(0, 12);
 const ms = (value: number) => `${Math.round(value / 60_000)} minutes`;
 
 /** What the person reads before anything runs: the record's command, and both commits. */
-function plan(pr: number, check: RepeatCheck, base: string, head: string, pairs?: number) {
+export function plan(pr: number, check: RepeatCheck, base: string, head: string, pairs?: number) {
   return [
     `The card of pull request ${pr} names this check, on MyPi's server:`,
-    `  ${check.command}`,
+    // Written out: a control character could hide what runs (review 3, F5).
+    `  ${showHidden(check.command)}`,
     `  base ${short(base)}  (where the change started)`,
     `  head ${short(head)}  (the pull request now)`,
     check.kind === 'numbers'

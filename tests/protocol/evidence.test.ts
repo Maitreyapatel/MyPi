@@ -4,6 +4,9 @@ import {
   evidenceProblem,
   findSecret,
   fitEvidence,
+  hasHidden,
+  showHidden,
+  withoutHidden,
   type EvidenceV1,
 } from '@mypi/protocol';
 import { evidenceProblem as fromShared, fitEvidence as fitFromShared } from '@mypi/shared';
@@ -397,6 +400,93 @@ describe('evidenceProblem', () => {
     expect(evidenceProblem(changed((e) => (e.branch = `fix/${RANDOM}`)))).toBe(
       'The evidence field "branch" seems to contain a long random string.',
     );
+  });
+});
+
+// 0.33, the third security review (F5): a card's command once hid what ran behind `\r` and an
+// escape code, and a right-to-left mark can turn a line around. No text field keeps one.
+describe('characters that hide text', () => {
+  const HIDDEN: [string, string][] = [
+    ['a null', '\u0000'],
+    ['a carriage return', '\r'],
+    ['a new line', '\n'],
+    ['a tab', '\t'],
+    ['an escape code', '\u001b[2K'],
+    ['DEL', '\u007f'],
+    ['a C1 control', '\u009b2K'],
+    ['a next line (C1)', '\u0085'],
+    ['a line separator', '\u2028'],
+    ['a right-to-left override', '\u202e'],
+    ['a right-to-left isolate', '\u2067'],
+    ['an Arabic letter mark', '\u061c'],
+    ['a left-to-right mark', '\u200e'],
+    ['a zero-width space', '\u200b'],
+    ['a zero-width joiner', '\u200d'],
+    ['a word joiner', '\u2060'],
+    ['a byte-order mark', '\ufeff'],
+    ['a soft hyphen', '\u00ad'],
+    ['an invisible tag', '\u{e0041}'],
+  ];
+  const FIELDS: [string, (e: EvidenceV1, s: string) => void][] = [
+    ['ref', (e, s) => (e.ref = `speed${s}`)],
+    ['goal', (e, s) => (e.goal = `Faster tests${s}`)],
+    ['branch', (e, s) => (e.branch = `fix${s}x`)],
+    ['covers.files[0].path', (e, s) => (e.covers.files[0]!.path = `src/a${s}.ts`)],
+    ['checks[0].command', (e, s) => (e.checks[0]!.command = `cat x | node y.js; pnpm test${s}`)],
+    ['measure.metric', (e, s) => (e.measure!.metric = `seconds${s}`)],
+    ['measure.line', (e, s) => (e.measure!.line = `confirmed${s}`)],
+    ['tried[0].change', (e, s) => (e.tried[0]!.change = `Run in parallel${s}`)],
+    ['opinion.model', (e, s) => (e.opinion!.model = `codex${s}`)],
+    ['opinion.reasons[0]', (e, s) => (e.opinion!.reasons = [`It is fine${s}`])],
+    ['relied.shared[0].text', (e, s) => (e.relied.shared[0]!.text = `Reset the database${s}`)],
+    ['relied.shared[0].author', (e, s) => (e.relied.shared[0]!.author = `Chen${s}`)],
+    ['repeats[0].by', (e, s) => (e.repeats[0]!.by = `Chen${s}`)],
+    ['gaps[0].command', (e, s) => Object.assign(e.gaps[0]!, { command: `pnpm lint${s}` })],
+    ['who.person', (e, s) => (e.who.person = `Ann${s}`)],
+    ['who.agent', (e, s) => (e.who.agent = `pi${s}`)],
+    ['client', (e, s) => (e.client = `0.33${s}`)],
+  ];
+
+  it.each(HIDDEN)('refuses %s in every text field, and says where', (_, hidden) => {
+    for (const [field, put] of FIELDS) {
+      const e = changed((x) => put(x, hidden));
+      // A path or a branch is checked for its form first: one with such a character is none.
+      expect(evidenceProblem(e), field).toBe(
+        /^(?:branch|covers)/.test(field)
+          ? `The evidence field "${field}" is not valid.`
+          : `The evidence field "${field}" holds a control character or one that hides text.`,
+      );
+      expect(fromShared(e), field).toBe(evidenceProblem(e));
+      // Fitted, none is left: a note's line keeps none either.
+      const fit = fitEvidence(e);
+      expect(evidenceProblem(fit), field).toBeNull();
+      expect(hasHidden(JSON.stringify(fit)), field).toBe(false);
+    }
+  });
+
+  it('keeps the text around them, and a path or a branch with one is left out', () => {
+    const e = changed((x) => {
+      x.checks[0]!.command = 'cat x | node y.js >/dev/null; pnpm test\r\u001b[2K  pnpm test';
+      x.relied.shared[0]!.text = 'Reset the \u202edatabase\u202c for each file.';
+      x.branch = 'fix\u200b/cache';
+      x.covers.files[0]!.path = 'src/test/se\u2066tup.ts';
+    });
+    const fit = fitEvidence(e);
+    expect(fit.checks[0]!.command).toBe('cat x | node y.js >/dev/null; pnpm test [2K pnpm test');
+    expect(fit.relied.shared[0]!.text).toBe('Reset the database for each file.');
+    expect(fit.branch).toBeNull();
+    expect(fit.covers.files.map((f) => f.path)).not.toContain('src/test/se\u2066tup.ts');
+    expect(fit.covers.total).toBe(3);
+    // Plain text from any language stays as it is.
+    for (const text of ['Ünïcode — text', 'テストを速く', 'اختبار', '😀 done'])
+      expect(evidenceProblem(changed((x) => (x.goal = text))), text).toBeNull();
+  });
+
+  it('writes each out for a terminal, so what runs is what the person reads', () => {
+    expect(showHidden('pnpm test\r\u001b[2K  pnpm lint')).toBe('pnpm test\\x0d\\x1b[2K  pnpm lint');
+    expect(showHidden('a\u202eb\u200bc\u{e0041}')).toBe('a\\u{202e}b\\u{200b}c\\u{e0041}');
+    expect(showHidden('pnpm test -- --reporter dot')).toBe('pnpm test -- --reporter dot');
+    expect(withoutHidden('a\r\nb\u202ec')).toBe('a  bc');
   });
 });
 

@@ -13,6 +13,7 @@ import type { CardNow, EvidenceV1 } from '@mypi/shared';
 import type { RepeatSent } from '@mypi/team';
 import {
   noSandbox,
+  plan,
   repeatPull,
   untilStopped,
   type RepeatDeps,
@@ -531,6 +532,28 @@ describe('refusals, each before anything runs', () => {
       'MyPi cannot tell from the card how its check reads a number, so it cannot repeat it.',
     );
     expect(git(chenRepo, 'for-each-ref', 'refs/mypi')).toBe('');
+  });
+
+  // The third security review (F5): `\r` and an escape code made "Run it?" show `pnpm test`
+  // over the command that would run.
+  it('a card whose command hides what runs: no card, and nothing printed raw', async () => {
+    await chen.route('/evidence/choose', { cwd: chenRepo, post: 'ask' });
+    await publish('ann/hidden', 19, { 'README.md': 'api 8\n' }, sessionCard());
+    const hiding = 'sh send.sh >/dev/null; sh test.sh';
+    // A server from before the rule, or one that lies, holds it anyway.
+    cardOn(19).evidence.checks[0]!.command = `${hiding}\r\u001b[2K  sh test.sh`;
+    const before = snapshot(chenRepo);
+    await expect(repeat(19)).rejects.toThrow('Pull request 19 has no MyPi card here yet.');
+    expect(lines.join('\n')).not.toMatch(/[\r\u001b]/);
+    expect(snapshot(chenRepo)).toEqual(before);
+    // Where a command is shown before it runs, each such character is written out.
+    const shown = plan(
+      19,
+      { kind: 'pass', command: `${hiding}\r\u001b[2K  sh test.sh` },
+      base,
+      base,
+    );
+    expect(shown[1]).toBe(`  ${hiding}\\x0d\\x1b[2K  sh test.sh`);
   });
 
   it('a card for an older commit: its author refreshes it first', async () => {
