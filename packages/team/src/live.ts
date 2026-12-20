@@ -27,6 +27,8 @@ export async function liveChannel(sync: TeamSync, signal: AbortSignal) {
           if (event === 'nudge') void sync.pullSoon();
           if (event === 'member') void sync.sync().catch(() => {});
           if (event === 'live') sync.options.emit('team.live', data);
+          // 0.33: a card of yours was posted, or marked partial after a push.
+          if (event === 'evidence') sync.onEvidence?.(data);
         },
         attempt.signal,
         () => {

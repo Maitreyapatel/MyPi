@@ -8,6 +8,7 @@ import { shareCheck } from './guard.js';
 import { TeamSync } from './sync.js';
 import { watchTopics } from './topics.js';
 import { teamResearch } from './runs.js';
+import { evidencePlugin, type EvidenceOptions } from './evidence-routes.js';
 import { pendingLinks } from './everywhere.js';
 import { keyFor } from './workspaces.js';
 import {
@@ -35,6 +36,17 @@ export interface TeamHost {
   on: (listener: (event: DaemonEvent) => void) => void;
   /** Run `start` once this daemon leads the memory (absent: at once). */
   lead?: (start: () => void) => void;
+  /**
+   * Hear of each check the snapshot step records (0.33): whose it is, where, and whether the code
+   * it saw was kept. After "always", each schedules a refresh of that work's evidence.
+   */
+  /** How the evidence refresh waits (tests make it short). */
+  evidence?: EvidenceOptions;
+  onChecks?: (
+    listener: (
+      checks: { session: string; cwd: string | null; branch: string | null; seen: boolean }[],
+    ) => void,
+  ) => void;
 }
 const id = (b: Record<string, unknown>) => {
   const value = Number(String(b.id ?? '').replace(/^m:/, ''));
@@ -60,7 +72,15 @@ export async function teamPlugin(host: TeamHost) {
   });
   // Stay up while notes wait to be shared, so closing Pi doesn't strand them.
   host.addAlive(() => sync.state === 'ok' && sync.pending().count > 0);
-  const begin = () => sync.start().catch((error: unknown) => host.log(`team: ${String(error)}`));
+  // Evidence on pull requests (0.33): its routes, and the refresh after "always".
+  const evidence = evidencePlugin(host, sync, host.evidence);
+  const begin = () =>
+    sync
+      .start()
+      .then(() => sync.ready)
+      // The server may have marked cards partial while this computer was off.
+      .then(() => void evidence.start().catch(() => {}))
+      .catch((error: unknown) => host.log(`team: ${String(error)}`));
   if (host.lead) host.lead(() => void begin());
   else await begin();
   const api = () => {

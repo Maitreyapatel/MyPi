@@ -38,6 +38,23 @@ describe('the operation list', () => {
       expect(offeredOps('full')).not.toContain(op);
   });
 
+  it('evidence on pull requests: a browser may read and post; only the person answers', () => {
+    // 0.33: the answer decides what leaves the computer.
+    expect(classOf('evidence/choice', {})).toBe('read');
+    expect(classOf('evidence/pending', {})).toBe('read');
+    expect(classOf('evidence/post', { cwd: '/work/api' })).toBe('change');
+    expect(classOf('evidence/choose', { post: 'always' })).toBe('never');
+    expect(offeredOps('view')).toEqual(
+      expect.arrayContaining(['evidence/choice', 'evidence/pending']),
+    );
+    expect(offeredOps('view')).not.toContain('evidence/post');
+    expect(offeredOps('full')).toContain('evidence/post');
+    for (const mode of ['view', 'full'] as const)
+      expect(refusal('evidence/choose', { cwd: '/work/api', post: 'always' }, mode, roots)).toBe(
+        'Only the person at this computer can do that.',
+      );
+  });
+
   it('classes by the body where it decides', () => {
     expect(classOf('memory/settings', {})).toBe('read');
     expect(classOf('memory/settings', { patch: { model: 'x' } })).toBe('change');

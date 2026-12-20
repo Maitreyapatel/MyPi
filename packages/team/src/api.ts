@@ -4,6 +4,8 @@ export class TeamError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** What the server says a client may do about it (0.33: `not-pushed`). */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -66,8 +68,9 @@ export class TeamApi {
     }
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (res.ok || (res.status === 400 && path === 'auth/token')) return data as T;
-    const message = (data.error as { message?: string } | undefined)?.message ?? res.statusText;
-    throw new TeamError(res.status, message);
+    const error = data.error as { message?: string; code?: unknown } | undefined;
+    const code = typeof error?.code === 'string' ? error.code : undefined;
+    throw new TeamError(res.status, error?.message ?? res.statusText, code);
   }
   get = <T>(path: string) => this.request<T>('GET', path);
   post = <T>(path: string, body: unknown = {}) => this.request<T>('POST', path, body);

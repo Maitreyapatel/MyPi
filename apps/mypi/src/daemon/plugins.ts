@@ -1,6 +1,7 @@
 // Daemon feature modules register their routes here.
 import { agentRoutes } from './agents.js';
 import { chatPlugin } from './chat.js';
+import { onRecordedChecks } from './evidence.js';
 import { evidenceRoutes } from './evidence-route.js';
 import { homePlugin } from './home.js';
 import { UserError } from '@mypi/shared';
@@ -35,6 +36,8 @@ registerDaemonPlugin(async (d) => {
     addAlive: d.addAlive,
     on: (listener) => void d.events.on(listener),
     lead: d.lead,
+    // 0.33: a recorded check schedules a refresh of that work's evidence, after "always".
+    onChecks: (listener) => void onRecordedChecks(listener),
   });
   // Remote use rides on the team sign-in: the same server, the same account.
   const { remotePlugin } = await import('@mypi/remote');
