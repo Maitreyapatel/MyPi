@@ -1,7 +1,7 @@
 // The first-run page's choices and a finished run's ending (0.32, STEP6 R5 and R6), as pure
 // functions: the page itself is in the page check.
 import { expect, test } from 'vitest';
-import { endingOf, whatWorked } from '../../apps/web/src/research/ending.js';
+import { endingOf, pullRequestCommand, whatWorked } from '../../apps/web/src/research/ending.js';
 import {
   agentToSend,
   budgetWords,
@@ -135,4 +135,33 @@ test('how a finished run ended, for What next', () => {
   );
   expect(whatWorked('# x\n')).toBeNull();
   expect(whatWorked(null)).toBeNull();
+});
+
+test('What next offers a pull request with evidence beside the merge line (0.33)', () => {
+  const run = {
+    id: 'a1b2c3d4e5f60718',
+    name: 'speed',
+    created: 2,
+    branch: 'mypi/speed',
+    state: 'done',
+    kind: 'optimize',
+    kept: 1,
+    confirmation: null,
+    checker: null,
+  } as unknown as Parameters<typeof pullRequestCommand>[0];
+  expect(pullRequestCommand(run)).toBe('mypi research pr speed');
+  // The command takes the newest run of a name: an older one goes by its id.
+  expect(pullRequestCommand(run, [{ id: 'b', name: 'speed', created: 3 }])).toBe(
+    'mypi research pr a1b2c3d4',
+  );
+  expect(pullRequestCommand(run, [{ id: 'b', name: 'speed', created: 1 }])).toBe(
+    'mypi research pr speed',
+  );
+  expect(pullRequestCommand({ ...run, name: "Ann's run" })).toBe(
+    `mypi research pr 'Ann'\\''s run'`,
+  );
+  // Only where there is a line to merge.
+  expect(pullRequestCommand({ ...run, kept: 0 })).toBeNull();
+  expect(pullRequestCommand({ ...run, branch: null })).toBeNull();
+  expect(pullRequestCommand({ ...run, state: 'running' })).toBeNull();
 });

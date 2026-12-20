@@ -26,3 +26,21 @@ export function whatWorked(report: string | null): string | null {
   const line = section?.split('\n').find((l) => l.startsWith('- '));
   return line ? line.slice(2).trim() : null;
 }
+/**
+ * The command that opens a pull request with the run's evidence card first (0.33, STEP1 E9), for
+ * "What next" beside the merge line: only where there is a line to merge, a kept change on its
+ * branch, as `mypi research pr` needs. The run goes by its name, or by its id where a newer run
+ * has that name: the command takes the newest of a name.
+ */
+export function pullRequestCommand(
+  task: Pick<TaskView, 'id' | 'name' | 'created' | 'branch' | 'state' | 'kind' | 'kept'> &
+    Pick<TaskView, 'confirmation' | 'checker'>,
+  tasks: readonly Pick<TaskView, 'id' | 'name' | 'created'>[] = [],
+): string | null {
+  if (endingOf(task) !== 'gain' || !task.branch) return null;
+  const newer = tasks.some(
+    (t) => t.id !== task.id && t.name === task.name && t.created > task.created,
+  );
+  const ref = newer ? task.id.slice(0, 8) : task.name;
+  return `mypi research pr ${/^[\w.-]+$/.test(ref) ? ref : `'${ref.replace(/'/g, `'\\''`)}'`}`;
+}
