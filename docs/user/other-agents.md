@@ -7,8 +7,8 @@ agent; you pick another one where you want it.
 - **Your notes arrive with each prompt.** Each agent runs a small MyPi hook on every prompt. It adds the
   notes that matter for what you asked, the same way MyPi does in Pi.
 - **The agent can use MyPi's tools.** These cover searching notes and past sessions, saving and
-  correcting notes, and checking or steering runs. They come from an MCP server that MyPi runs
-  for each agent.
+  correcting notes, checking or steering runs, and showing the [evidence](evidence.md) of the
+  work here. They come from an MCP server that MyPi runs for each agent.
 - **MyPi learns from those sessions.** When a Claude Code or Codex session goes quiet or ends, MyPi
   reads it and updates your notes, as it does for Pi sessions.
 - **Their projects sync too.** Signed in to [MyPi Cloud](cloud.md), a project joins your private
