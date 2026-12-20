@@ -218,6 +218,8 @@ export interface RunEvidenceDeps {
   /** The notes the run relied on: read from its rows in the recall log unless given. */
   relied?: EvidenceV1['relied'];
   repeats?: EvidenceRepeat[];
+  /** The branch the result is on now, when it is not the run's own: merged into the one checked out. */
+  branch?: string | null;
   /** The repository's own checks: `detectGoals` unless given. */
   detect?: (repo: string) => Promise<Detected | null>;
   now?: () => number;
@@ -285,6 +287,7 @@ export async function runEvidence(deps: RunEvidenceDeps, taskId: string): Promis
     who: { person: deps.person ?? null, ...whoWorked(deps.db, task) },
     relied: deps.relied ?? readRelied(deps.db, runSessionId(task.id)),
     ...(deps.repeats ? { repeats: deps.repeats } : {}),
+    ...(deps.branch !== undefined ? { branch: deps.branch } : {}),
     client: deps.client,
     made: (deps.now ?? Date.now)(),
   });

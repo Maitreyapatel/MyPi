@@ -144,6 +144,17 @@ export const head = (cwd: string) => git(cwd, 'rev-parse', 'HEAD');
 export async function currentBranch(cwd: string): Promise<string | null> {
   return (await git(cwd, 'symbolic-ref', '--short', '-q', 'HEAD').catch(() => '')) || null;
 }
+/** Whether commit `a` is `b` or one `b` descends from. False when either is unknown. */
+export async function isAncestor(cwd: string, a: string, b: string): Promise<boolean> {
+  return git(cwd, 'merge-base', '--is-ancestor', a, b).then(
+    () => true,
+    () => false,
+  );
+}
+/** The full id of a commit, or null when this repository has no such commit. */
+export async function commitOf(cwd: string, ref: string): Promise<string | null> {
+  return (await git(cwd, 'rev-parse', '--verify', '-q', `${ref}^{commit}`).catch(() => '')) || null;
+}
 /** The newest commit both `a` and `b` descend from, or null when they share none. */
 export async function mergeBase(cwd: string, a: string, b: string): Promise<string | null> {
   return (await git(cwd, 'merge-base', a, b).catch(() => '')) || null;
@@ -305,12 +316,19 @@ export interface CodeNow {
  * Read the code as it is now, for evidence: the branch, HEAD, where the branch left the default
  * branch, and every path changed since, with its content's id. Null when the folder is no git
  * repository. It reads only: not the index, not an object, not a file is written.
+ *
+ * `from` compares with that commit in place of `baseOf`, such as the base a record names, so
+ * two lists of files start from the same commit. One this repository lacks is not used.
  */
-export async function codeNow(cwd: string, most = 200): Promise<CodeNow | null> {
+export async function codeNow(
+  cwd: string,
+  most = 200,
+  from?: string | null,
+): Promise<CodeNow | null> {
   const top = await git(cwd, 'rev-parse', '--show-toplevel').catch(() => '');
   if (!top) return null;
   const head = (await git(top, 'rev-parse', '--verify', '-q', 'HEAD').catch(() => '')) || null;
-  const base = head ? await baseOf(top) : null;
+  const base = head ? ((from ? await commitOf(top, from) : null) ?? (await baseOf(top))) : null;
   const paths = base ? await filesBetween(top, base) : [];
   return {
     branch: await currentBranch(top),
@@ -319,6 +337,23 @@ export async function codeNow(cwd: string, most = 200): Promise<CodeNow | null> 
     files: await contentIds(top, paths.slice(0, most)),
     total: paths.length,
     clean: head !== null && (await filesBetween(top, head)).length === 0,
+  };
+}
+/**
+ * The code at one commit, as `codeNow` reads the working tree: every path that differs between
+ * `base` and `commit`, with its content's id at `commit`, at most `most` of them. It reads only.
+ */
+export async function codeAt(
+  cwd: string,
+  commit: string,
+  base: string,
+  most = 200,
+): Promise<{ head: string; files: EvidenceFile[]; total: number }> {
+  const paths = await filesBetween(cwd, base, commit);
+  return {
+    head: commit,
+    files: await contentIds(cwd, paths.slice(0, most), commit),
+    total: paths.length,
   };
 }
 /** The change since `base`, `.mypi/` aside. */

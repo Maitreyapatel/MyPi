@@ -117,6 +117,8 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'sessions/approvals': (args) => (args.on === true ? 'change' : 'run'),
   // Allowing a command lets it run; blocking it protects.
   'sessions/approve': (args) => (args.allow === true ? 'run' : 'change'),
+  // 0.33: the evidence of the work in a folder. It reads git and memory, and writes nothing.
+  'evidence/get': 'read',
   'chat/new': 'run', // a setup chat copies the repository
   'chat/lead': 'run',
   'chat/get': 'read',
