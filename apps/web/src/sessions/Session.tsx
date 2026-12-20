@@ -1,7 +1,10 @@
 // One Pi session: its transcript (live while it runs), and, where this computer allows it, a way
 // to type into it, stop it, answer what it asks, and approve what it wants to run.
 import { useEffect, useRef, useState } from 'react';
+import type { SessionView } from '@mypi/shared';
 import { api, ApiError } from '../api.js';
+import { EvidenceSection, useEvidence } from '../evidence/Evidence.js';
+import { sessionShows } from '../evidence/evidence.js';
 import { host } from '../host.js';
 import { Markdown } from '../markdown.js';
 import { CopyButton } from '../ui/Copy.js';
@@ -267,6 +270,28 @@ function Composer({
     </form>
   );
 }
+/**
+ * The session's evidence (0.33, STEP1 E9), when it ran a check: the same section as a run's,
+ * folded to its heading. Read
+ * apart from the session itself, after its page is drawn: building it reads git and the newest
+ * checks, which may take a few seconds, and the transcript never waits for it.
+ */
+function SessionEvidence({ view }: { view: SessionView }) {
+  const body = { session: view.id, ...(view.cwd ? { cwd: view.cwd } : {}) };
+  const { answer, reload } = useEvidence(host().can('evidence/get') ? body : null);
+  // A live session's turn that ended may have run a check: read it again then.
+  const settled = !view.live || view.state === 'idle';
+  const before = useRef(settled);
+  useEffect(() => {
+    if (settled && !before.current) reload();
+    before.current = settled;
+  }, [settled, reload]);
+  if (!sessionShows(answer)) return null;
+  // Folded to its heading: the transcript stays in view, and the section opens on a click.
+  return (
+    <EvidenceSection answer={answer!} post={body} reload={reload} id="session-evidence" folded />
+  );
+}
 export function SessionPage({ id }: { id: string }) {
   const s = useSession(id);
   const end = useRef<HTMLDivElement>(null);
@@ -398,6 +423,7 @@ export function SessionPage({ id }: { id: string }) {
           </p>
         )}
       </header>
+      <SessionEvidence view={view} />
       <div
         className="s-transcript"
         onScroll={(e) => {

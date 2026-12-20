@@ -142,6 +142,61 @@ export function watchState(watch: { state: string }): Word {
   return word ? { ...word } : unknown(watch.state);
 }
 
+/**
+ * The one word of an evidence card (0.33, STEP1 E2), as the card says it: complete is good,
+ * partial waits for a look, none is quiet. A word from a newer release keeps its own.
+ */
+export type EvidenceWord = 'complete' | 'partial' | 'none';
+export const EVIDENCE_WORDS: readonly EvidenceWord[] = ['complete', 'partial', 'none'];
+const EVIDENCE: Record<string, Word> = {
+  complete: { label: 'complete', tone: 'good' },
+  partial: { label: 'partial', tone: 'warn' },
+  none: { label: 'none', tone: 'muted' },
+};
+export function evidenceWord(status: string): Word {
+  const word = EVIDENCE[status];
+  return word ? { ...word } : unknown(status);
+}
+/**
+ * The one question on evidence for a project (0.33, T14), as Today and a run's or a session's
+ * page ask it, and as `mypi evidence` does in a terminal.
+ */
+export const evidenceQuestion = (name: string) => `Post evidence on pull requests for ${name}?`;
+/** What the question says is sent. */
+export const EVIDENCE_SENT =
+  'The card shows checks, numbers and changed file paths to anyone who can see the pull request, never your code or sessions.';
+/** What Post asks first, on Today and on a run's or a session's page. */
+export const EVIDENCE_POST_CONFIRM =
+  'Post this card? Anyone who can see the pull request can read it.';
+/** Where the question is answered when a page may not answer it: only at the computer. */
+export const EVIDENCE_AT_COMPUTER =
+  'Answer it at the computer: `mypi evidence choose always`, `ask` or `never`, in the project.';
+/** The question's three answers, in the order `mypi evidence` offers them. */
+export function evidenceAnswers(
+  name: string,
+): { post: 'always' | 'ask' | 'never'; label: string; confirm: string; done: string }[] {
+  return [
+    {
+      post: 'always',
+      label: 'Always',
+      confirm: `Post and update the evidence of ${name} by itself, from now on?`,
+      done: `MyPi now posts the evidence of ${name} by itself.`,
+    },
+    {
+      post: 'ask',
+      label: 'Ask each time',
+      confirm: `Post the evidence of ${name} only when you say so?`,
+      done: `MyPi now posts the evidence of ${name} when you say so.`,
+    },
+    {
+      post: 'never',
+      label: 'Never',
+      confirm: `Never post the evidence of ${name}?`,
+      done: `MyPi will not post the evidence of ${name}.`,
+    },
+  ];
+}
+
 /** One attempt, as far as its result needs (an `ExperimentView`). */
 export interface AttemptLike {
   status: string;

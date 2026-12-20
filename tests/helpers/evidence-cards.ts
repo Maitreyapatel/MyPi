@@ -1,6 +1,15 @@
 // The records behind the four card mock-ups of STEP1 (vision/team/step1/card-*.md), for the card's
 // tests. Made-up people and a made-up repository: Ann, Bob, Chen, Dara, acme/api.
-import type { CardView, EvidenceFile, EvidenceV1 } from '@mypi/protocol';
+import {
+  cardStatus,
+  cardSummary,
+  renderCard,
+  uncoveredFiles,
+  type CardNow,
+  type CardView,
+  type EvidenceFile,
+  type EvidenceV1,
+} from '@mypi/protocol';
 
 export const COMMIT = '9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f';
 export const LATER = 'a3f8c12d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b';
@@ -165,3 +174,30 @@ export const view = (now: CardView['now'], more: Partial<CardView> = {}): CardVi
   notes: 'lines',
   ...more,
 });
+/** The code here as the record covers it, or with its first file changed after the check. */
+export const codeHere = (e: EvidenceV1, changed = false): CardNow => ({
+  by: 'computer',
+  head: changed ? LATER : e.covers.commit,
+  files: e.covers.files.map((f, i) => (changed && i === 0 ? { ...f, id: ID.changed } : f)),
+  total: e.covers.total,
+});
+/**
+ * What `evidence/get` answers for a record judged on `now`, as the background service builds it,
+ * before the team plugin adds where the card stands (`posted`, `choice`, `ready`).
+ */
+export function evidenceAnswer(e: EvidenceV1 | null, now: CardNow) {
+  const shown = view(now);
+  const verdict = e ? cardStatus(e, now) : { status: 'none' as const, why: ['no-check' as const] };
+  return {
+    evidence: e,
+    status: verdict.status,
+    why: verdict.why,
+    card: e ? renderCard(e, shown) : null,
+    summary: e ? cardSummary(e, shown) : ['MyPi has no evidence of the work on this branch yet.'],
+    source: e?.source ?? null,
+    ref: e?.ref ?? null,
+    branch: e?.branch ?? null,
+    files: e ? uncoveredFiles(e, now) : [],
+    now,
+  };
+}
