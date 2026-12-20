@@ -4,6 +4,9 @@ import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import {
   API_HEADER,
+  cardStatus,
+  EVIDENCE_NOT_PUSHED,
+  evidenceProblem,
   heldAfterMove,
   keyKind,
   LEGACY_KINDS,
@@ -14,6 +17,10 @@ import {
   PERSONAL_KEYS,
   TEAM_API,
   TEAM_API_OLDEST,
+  type CardStatus,
+  type CardWhy,
+  type EvidencePostBody,
+  type EvidenceV1,
   type LiveCard,
   type PushOp,
   type PushResult,
@@ -45,6 +52,28 @@ interface Workspace {
   name: string;
   personal: boolean;
   members: Map<string, 'owner' | 'member'>;
+}
+/** A person's evidence card for one branch, as a server that posts them holds it (0.33). */
+export interface HeldCard {
+  project: string;
+  author: string;
+  branch: string;
+  evidence: EvidenceV1;
+  now: EvidencePostBody['now'];
+  state: 'posted' | 'waiting';
+  status: CardStatus | null;
+  why: CardWhy[];
+  pr: number | null;
+  url: string | null;
+  head: string | null;
+  marked: boolean;
+}
+/** A pull request on the code host, as the GitHub App would tell the server about it. */
+export interface Pull {
+  number: number;
+  /** Its newest commit, and every commit in it. */
+  head: string;
+  commits: string[];
 }
 export interface Seen {
   method: string;
@@ -98,6 +127,69 @@ export class FakeTeamServer {
    * refuses a run record with that field.
    */
   noRunTried = false;
+  /**
+   * A server from before 0.33: run records may not carry evidence. Like such a server, it refuses
+   * a run record with that field.
+   */
+  noRunEvidence = false;
+  /** A server from before 0.33: it posts no evidence cards (no `evidence-post`, no routes). */
+  noEvidencePost = false;
+  /** Open pull requests, by `${project} ${branch}` (the server project's id). */
+  pulls = new Map<string, Pull>();
+  /** The evidence cards the server holds, by `${project} ${author} ${branch}`. */
+  cards = new Map<string, HeldCard>();
+  /** Refuse the next post of evidence with this status, sentence and code. */
+  refuseEvidence: { status: number; message: string; code?: string } | null = null;
+  /** Repeats sent to `POST /v1/projects/:id/evidence/repeat` (the repeat on a second computer). */
+  repeats: Record<string, unknown>[] = [];
+  /** A pull request opens for a branch: the cards waiting for it are posted. */
+  openPull(project: string, branch: string, number: number, head: string, commits = [head]) {
+    this.pulls.set(`${project} ${branch}`, { number, head, commits });
+    for (const card of this.cards.values())
+      if (card.project === project && card.branch === branch) {
+        this.judge(card);
+        this.tell(card);
+      }
+  }
+  /** A push to a pull request after its card's commit: the server marks the card partial itself. */
+  markPartial(project: string, branch: string, head: string) {
+    const pull = this.pulls.get(`${project} ${branch}`);
+    if (!pull) return;
+    Object.assign(pull, { head, commits: [...pull.commits, head] });
+    for (const card of this.cards.values())
+      if (card.project === project && card.branch === branch && card.state === 'posted') {
+        this.judge(card);
+        card.marked = card.status === 'partial';
+        this.tell(card);
+      }
+  }
+  /** Judge a card against its pull request, if it has one: the computer's reasons and the server's. */
+  private judge(card: HeldCard) {
+    const pull = this.pulls.get(`${card.project} ${card.branch}`);
+    if (!pull) return Object.assign(card, { state: 'waiting', status: null, why: [], pr: null });
+    const here = cardStatus(card.evidence, { by: 'computer', ...card.now });
+    const there = cardStatus(card.evidence, { by: 'server', head: pull.head, after: null });
+    const why = [...new Set([...here.why, ...there.why])];
+    const status: CardStatus =
+      here.status === 'none' || there.status === 'none'
+        ? 'none'
+        : why.length
+          ? 'partial'
+          : 'complete';
+    const remote = this.projects.get(card.project)?.remote ?? '';
+    return Object.assign(card, {
+      state: 'posted',
+      status,
+      why,
+      pr: pull.number,
+      url: `https://${remote}/pull/${pull.number}`,
+      head: pull.head,
+    });
+  }
+  private tell(card: HeldCard) {
+    const { project: _project, evidence: _evidence, now: _now, why: _why, ...event } = card;
+    this.send(card.project, 'evidence', event);
+  }
   /** Each signed-in computer's topics: `${token} ${project}` → note uid → name (0.22). */
   topics = new Map<string, Map<string, { name: string; position?: number }>>();
   /** The topics one person's computer (by token) sent for a project. */
@@ -125,7 +217,7 @@ export class FakeTeamServer {
   base = '';
   private seq = 0;
   private applied = new Map<string, PushResult>();
-  private cards = new Map<string, LiveCard>();
+  private liveCards = new Map<string, LiveCard>();
   private grants = new Map<string, string>();
   private streams = new Set<{ user: string; res: ServerResponse }>();
   private server = createServer((req, res) => void this.handle(req, res));
@@ -305,6 +397,8 @@ export class FakeTeamServer {
       }
       if (this.noRunTried && op.kind === 'run' && op.patch && 'tried' in op.patch)
         return { opId, ok: false, error: 'A run has no field "tried".' };
+      if (this.noRunEvidence && op.kind === 'run' && op.patch && 'evidence' in op.patch)
+        return { opId, ok: false, error: 'A run has no field "evidence".' };
       const merged = mergeOp(old, op, {
         user,
         role: this.role(op.project, user),
@@ -450,6 +544,7 @@ export class FakeTeamServer {
     method: string,
     parts: string[],
     body: Record<string, unknown>,
+    url?: URL,
   ): [number, unknown] {
     const fail = (status: number, message: string): [number, unknown] => [
       status,
@@ -557,6 +652,8 @@ export class FakeTeamServer {
       this.send(into.id, 'nudge');
       return [200, this.info(into.id, me)];
     }
+    if (parts[2] === 'evidence' && !this.noEvidencePost)
+      return this.evidence(me, project, method, parts, body, url);
     if (method === 'POST' && parts[2] === 'invites')
       return project.personal
         ? fail(409, 'This project is private to you. Move it to a team to work on it with others.')
@@ -575,6 +672,80 @@ export class FakeTeamServer {
       return [200, { ok: true }];
     }
     return fail(404, 'Not found.');
+  }
+
+  /** Evidence cards (0.33, `evidence-post`): post one, read one, send a repeat. */
+  private evidence(
+    me: string,
+    project: Project,
+    method: string,
+    parts: string[],
+    body: Record<string, unknown>,
+    url?: URL,
+  ): [number, unknown] {
+    const fail = (status: number, message: string, code?: string): [number, unknown] => [
+      status,
+      { error: { message, ...(code ? { code } : {}) } },
+    ];
+    if (method === 'POST' && parts[3] === 'repeat') {
+      this.repeats.push(body);
+      return [200, { ok: true }];
+    }
+    if (method === 'GET' && parts.length === 3) {
+      const card = this.cards.get(`${project.id} ${me} ${url?.searchParams.get('branch') ?? ''}`);
+      if (!card)
+        return [
+          200,
+          { state: 'none', status: null, why: [], pr: null, url: null, head: null, marked: false },
+        ];
+      const { state, status, why, pr, url: link, head, marked } = card;
+      return [200, { state, status, why, pr, url: link, head, marked }];
+    }
+    if (method !== 'POST' || parts.length !== 3) return fail(404, 'Not found.');
+    const { evidence, now, pr } = body as Partial<EvidencePostBody>;
+    const problem = evidenceProblem(evidence);
+    if (problem) return fail(400, problem);
+    const e = evidence!;
+    if (!e.branch) return fail(400, 'The evidence names no branch, so it has no pull request.');
+    if (
+      !now ||
+      !Array.isArray(now.files) ||
+      typeof now.total !== 'number' ||
+      (now.head !== null && typeof now.head !== 'string')
+    )
+      return fail(400, 'Say which code the card was judged against.');
+    if (this.refuseEvidence) {
+      const refusal = this.refuseEvidence;
+      this.refuseEvidence = null;
+      return fail(refusal.status, refusal.message, refusal.code);
+    }
+    const pull = this.pulls.get(`${project.id} ${e.branch}`);
+    if (pull && pr !== undefined && pr !== pull.number)
+      return fail(409, `Pull request ${pr} is not open for the branch ${e.branch}.`);
+    if (pull && e.covers.commit && !pull.commits.includes(e.covers.commit))
+      return fail(
+        409,
+        `The checked commit is not in pull request ${pull.number} yet. Push the branch, and MyPi tries again.`,
+        EVIDENCE_NOT_PUSHED,
+      );
+    const card: HeldCard = {
+      project: project.id,
+      author: me,
+      branch: e.branch,
+      evidence: e,
+      now: now,
+      state: 'waiting',
+      status: null,
+      why: [],
+      pr: null,
+      url: null,
+      head: null,
+      marked: false,
+    };
+    this.cards.set(`${project.id} ${me} ${e.branch}`, this.judge(card));
+    return card.state === 'posted'
+      ? [200, { state: 'posted', status: card.status, pr: card.pr, url: card.url }]
+      : [200, { state: 'waiting' }];
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse) {
@@ -615,6 +786,8 @@ export class FakeTeamServer {
                 ...(this.noHandoff ? [] : ['handoff']),
                 ...(this.noRunKind ? [] : ['run-kind']),
                 ...(this.noRunTried ? [] : ['run-tried']),
+                ...(this.noRunEvidence ? [] : ['run-evidence']),
+                ...(this.noEvidencePost ? [] : ['evidence-post']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),
@@ -665,7 +838,7 @@ export class FakeTeamServer {
         ? answer(200, this.info(made.project.id, me))
         : fail(made.status, made.message);
     }
-    if (parts[0] === 'projects') return answer(...this.project(me, method, parts, body));
+    if (parts[0] === 'projects') return answer(...this.project(me, method, parts, body, url));
     if (route === 'POST push') return answer(200, { results: this.push(me, body.ops as PushOp[]) });
     if (route === 'GET pull')
       return answer(
@@ -689,7 +862,7 @@ export class FakeTeamServer {
     if (route === 'GET live')
       return answer(
         200,
-        [...this.cards.values()].filter((c) => this.role(c.project, me)),
+        [...this.liveCards.values()].filter((c) => this.role(c.project, me)),
       );
     if (route === 'PUT live' || route === 'DELETE live') {
       const project = String(body.project ?? '');
@@ -697,8 +870,14 @@ export class FakeTeamServer {
       const key = `${project}/${String(body.uid)}`;
       const card = method === 'PUT' ? ((body.card ?? {}) as Record<string, unknown>) : null;
       if (card)
-        this.cards.set(key, { project, uid: String(body.uid), author: me, card, at: Date.now() });
-      else this.cards.delete(key);
+        this.liveCards.set(key, {
+          project,
+          uid: String(body.uid),
+          author: me,
+          card,
+          at: Date.now(),
+        });
+      else this.liveCards.delete(key);
       this.send(project, 'live', { uid: body.uid, author: me, card });
       return answer(200, { ok: true });
     }
