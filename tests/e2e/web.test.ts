@@ -545,7 +545,10 @@ test.skipIf(!browser)(
     const chrome = await openChrome();
     try {
       await chrome.goto(url);
-      await chrome.waitFor("!document.body.innerText.includes('Connecting')");
+      // An empty page shows no "Connecting" either: wait until the page has drawn something.
+      await chrome.waitFor(
+        "document.body.innerText.trim() !== '' && !document.body.innerText.includes('Connecting')",
+      );
       expect(await chrome.evaluate('location.hash')).toBe('#/research/r-1');
       expect(await chrome.evaluate('document.body.innerText')).not.toContain('expired');
     } finally {
