@@ -10,7 +10,7 @@ import {
   type EvidenceCheckKind,
   type EvidenceFile,
 } from '@mypi/shared';
-import type { Db, Row } from './db.js';
+import { transaction, type Db, type Row } from './db.js';
 import type { ParsedCall, ParsedResult } from './sources/types.js';
 
 /**
@@ -289,7 +289,7 @@ export function setChecks(db: Db, row: SessionCheck, checks: CommandCheck[]): Se
   };
   // Rows of one call are told apart by their place; a call with no id keeps its first check.
   const kept = row.call === null ? checks.slice(0, 1) : checks.slice(0, PARTS);
-  kept.forEach((check, part) => {
+  const write = (check: CommandCheck, part: number) => {
     const { ok, why } = end(check);
     if (part === 0)
       db.prepare(
@@ -312,7 +312,8 @@ export function setChecks(db: Db, row: SessionCheck, checks: CommandCheck[]): Se
         row.cwd,
         row.branch,
       );
-  });
+  };
+  transaction(db, () => kept.forEach(write));
   return (
     row.call === null
       ? (db.prepare('SELECT * FROM session_checks WHERE id = ?').all(row.id) as Row[])

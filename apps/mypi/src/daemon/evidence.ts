@@ -1,0 +1,146 @@
+import { openChecks, setChecks, setSnapshot, type Db, type SessionCheck } from '@mypi/memory';
+import {
+  checksIn,
+  codeNow,
+  detectGoals,
+  repoRoot,
+  type CodeNow,
+  type Detected,
+} from '@mypi/research';
+import { errorMessage } from '@mypi/shared';
+
+/**
+ * Evidence on this computer (0.33, STEP1 E5): what a plain session's checks saw, and the record
+ * built from them.
+ *
+ * The session index (`packages/memory/src/session-checks.ts`) writes a row for each command as
+ * it reads the session's file. It cannot ask git: that takes time, and the index pass is one
+ * transaction. So after a pass the snapshot step here looks at each command whose result just
+ * arrived. It reads the command with the repository's own commands when no well-known runner
+ * explained it, and for a check it keeps the code as it is at that moment: the branch, the
+ * commit, and every changed file with its content's id.
+ */
+
+/** How long what a folder is, and which commands are its own, stays known. */
+const FOLDER_MS = 5 * 60_000;
+/**
+ * A result older than this when MyPi first sees it gets no snapshot. The step runs seconds
+ * after a check ends; a result from an hour ago (the daemon was off, or old sessions are being
+ * read for the first time) ran on code that may be gone, and the code of now is not it.
+ */
+export const SNAPSHOT_FRESH_MS = 10 * 60_000;
+
+interface Folder {
+  at: number;
+  /** It is inside a git repository. */
+  repo: boolean;
+  /** The repository's own checks (`detectGoals`); null when they could not be read. */
+  goals: Detected | null;
+}
+const folders = new Map<string, Folder>();
+/** Forget what is known of every folder (for tests). */
+export const forgetFolders = () => folders.clear();
+
+export interface SnapshotDeps {
+  log?: (line: string) => void;
+  now?: () => number;
+  /** In place of `detectGoals` and `codeNow`. */
+  detect?: (cwd: string) => Promise<Detected | null>;
+  code?: (cwd: string) => Promise<CodeNow | null>;
+}
+/** A check the step finished with: whose it is and where. */
+export interface RecordedCheck {
+  id: number;
+  session: string;
+  cwd: string | null;
+  branch: string | null;
+  /** The code it saw was kept. False: no repository, or the result was old when it was seen. */
+  seen: boolean;
+}
+
+/** What a folder is: asked of git and of the repository's files once in a while, not for each row. */
+async function folderOf(cwd: string, deps: SnapshotDeps): Promise<Folder> {
+  const now = (deps.now ?? Date.now)();
+  const known = folders.get(cwd);
+  if (known && now - known.at < FOLDER_MS) return known;
+  const repo = await repoRoot(cwd).then(
+    () => true,
+    () => false,
+  );
+  // Never for a folder that is no repository: its commands are judged by the well-known runners.
+  const goals = repo ? await (deps.detect ?? detectGoals)(cwd).catch(() => null) : null;
+  const folder = { at: now, repo, goals };
+  if (folders.size >= 64) folders.clear();
+  folders.set(cwd, folder);
+  return folder;
+}
+
+async function pass(db: Db, deps: SnapshotDeps): Promise<RecordedCheck[]> {
+  const recorded: RecordedCheck[] = [];
+  const log = deps.log ?? (() => undefined);
+  let rows: SessionCheck[];
+  try {
+    // Nothing waiting is the usual answer, and it costs one small read: no git call.
+    rows = openChecks(db);
+  } catch (error) {
+    log(`evidence: the session checks could not be read: ${errorMessage(error)}`);
+    return recorded;
+  }
+  const now = deps.now ?? Date.now;
+  // Checks that ended together saw the same code: one look for each folder in a pass.
+  const looks = new Map<string, Promise<CodeNow | null>>();
+  const look = (cwd: string) => {
+    const known = looks.get(cwd);
+    if (known) return known;
+    const next = (deps.code ?? codeNow)(cwd);
+    looks.set(cwd, next);
+    return next;
+  };
+  for (const row of rows) {
+    try {
+      const folder = row.cwd ? await folderOf(row.cwd, deps) : null;
+      // No well-known runner explained it: is it one of the repository's own checks?
+      const checks =
+        row.checkKind === null
+          ? setChecks(db, row, folder?.repo ? checksIn(row.cmd ?? '', folder.goals) : [])
+          : [row];
+      for (const check of checks) {
+        if (check.files !== null) continue;
+        const fresh = now() - check.at <= SNAPSHOT_FRESH_MS;
+        const code = folder?.repo && fresh && check.cwd ? await look(check.cwd) : null;
+        setSnapshot(db, check.id, code);
+        recorded.push({
+          id: check.id,
+          session: check.session,
+          cwd: check.cwd,
+          branch: code?.branch ?? check.branch,
+          seen: code !== null,
+        });
+      }
+    } catch (error) {
+      log(`evidence: no snapshot for a check of session ${row.session}: ${errorMessage(error)}`);
+      // Closed, so the same failure is not met again every few seconds.
+      try {
+        setSnapshot(db, row.id, null);
+      } catch {
+        // The memory itself is failing: the next pass will say so.
+      }
+    }
+  }
+  return recorded;
+}
+
+let last: Promise<unknown> = Promise.resolve();
+/**
+ * The snapshot step: for each command whose result is known and that was not looked at yet,
+ * say whether it is a check, and keep the code a check saw. One pass at a time. It never
+ * throws: what fails is logged, and that row is not asked about again.
+ *
+ * Run after an index pass (the jobs loop does, every few seconds), and before evidence is built
+ * for a session, so a check that ended a moment ago is in it.
+ */
+export function snapshotChecks(db: Db, deps: SnapshotDeps = {}): Promise<RecordedCheck[]> {
+  const next = last.then(() => pass(db, deps)).catch(() => [] as RecordedCheck[]);
+  last = next;
+  return next;
+}
