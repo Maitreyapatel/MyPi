@@ -1,6 +1,13 @@
 import { mkdir, readFile, appendFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { AGENTS, contentWords, OTHER_AGENTS, sha256 } from '@mypi/shared';
+import {
+  AGENTS,
+  contentWords,
+  OTHER_AGENTS,
+  RUN_AGENT,
+  RUN_SESSION_PREFIX,
+  sha256,
+} from '@mypi/shared';
 import { countBudget, type Row } from './db.js';
 import { completeJson, type Llm } from './llm.js';
 import type { Memory } from './memory.js';
@@ -129,15 +136,21 @@ export async function replay(
  * What the recall log says each agent was shown, cited and (from 0.24) applied from `since` to
  * `until`. A session whose transcript was never read still names its agent in its id (`claude:`,
  * `codex:`). Searches the agents ran (0.27) are counted apart from what MyPi showed unasked.
+ *
+ * A research run's searches (0.33) are rows of their own agent, `research`: never a person's
+ * session, and never shown unasked. So a run changes no number of Pi, Claude Code or Codex.
  */
 export function loggedUse(
   memory: Memory,
   since: number,
   until = Number.MAX_SAFE_INTEGER,
 ): LoggedUse[] {
-  const byPrefix = OTHER_AGENTS.map(
-    (agent) => `WHEN r.session LIKE '${AGENTS[agent].prefix}%' THEN '${agent}'`,
-  ).join(' ');
+  const byPrefix = [
+    ...OTHER_AGENTS.map((agent) => [AGENTS[agent].prefix, agent]),
+    [RUN_SESSION_PREFIX, RUN_AGENT],
+  ]
+    .map(([prefix, agent]) => `WHEN r.session LIKE '${prefix}%' THEN '${agent}'`)
+    .join(' ');
   const rows = memory.db
     .prepare(
       `SELECT coalesce(s.agent, CASE ${byPrefix} ELSE 'unknown' END) AS agent, ${SEARCH_ROW} AS search,

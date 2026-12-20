@@ -78,6 +78,16 @@ export function agentOf(ref: string | null | undefined): Agent | null {
     if (id.startsWith(AGENTS[agent].prefix) || ref === `tool:${agent}`) return agent;
   return ref.startsWith('session:') ? 'pi' : null;
 }
+/**
+ * The session a research run's memory searches are logged under (0.33): `research:<run id>`, one
+ * for the whole run, not one a lane. It names no session file and no agent of a person's: it only
+ * keys the run's rows in the recall log, as a run's notes carry the source `research:<run id>`.
+ */
+export const RUN_SESSION_PREFIX = 'research:';
+/** The name a run's rows go by where the recall log is counted for each agent. */
+export const RUN_AGENT = 'research';
+export const runSessionId = (run: string) => `${RUN_SESSION_PREFIX}${run}`;
+export const isRunSession = (session: string) => session.startsWith(RUN_SESSION_PREFIX);
 /** Where each agent keeps its own files (its config home) and its session transcripts. */
 export function agentHomes(env: NodeJS.ProcessEnv = process.env) {
   const home = env.HOME ?? homedir();

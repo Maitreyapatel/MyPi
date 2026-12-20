@@ -4,6 +4,7 @@ import { basename } from 'node:path';
 import {
   citedRefs,
   editedPath,
+  isRunSession,
   localProjectId,
   noteCommands,
   pathWords,
@@ -59,11 +60,20 @@ function projectFor(db: Db, cwd: string | undefined, remote: string | undefined)
   }
   return cwd ? upsertProject(db, cachedProjectIdentity(cwd)) : null;
 }
-/** Record which notes an answer cited ([m:ID]); citations boost future ranking. */
+/**
+ * Record which notes an answer cited ([m:ID]); citations boost future ranking.
+ *
+ * A research run (0.33) cites under its own session id, and by stricter rules: only a note one of
+ * its own searches found, and each note once for the whole run. Its agents repeat themselves (an
+ * attempt, the lead's notebook, the report), and an id nobody showed them counts for nothing.
+ */
 export function recordCitations(db: Db, session: string, cited: string[]): number {
+  const run = isRunSession(session);
   const ids = [
     ...new Set(cited.filter((ref) => ref.startsWith('m:')).map((ref) => Number(ref.slice(2)))),
-  ].filter((id) => Number.isInteger(id) && db.prepare('SELECT 1 FROM items WHERE id = ?').get(id));
+  ]
+    .filter((id) => Number.isInteger(id) && db.prepare('SELECT 1 FROM items WHERE id = ?').get(id))
+    .filter((id) => !run || (servedBy(db, session, id) && !citedBefore(db, session, id)));
   if (!ids.length) return 0;
   const now = Date.now();
   // Cited apart from acted on (0.30), so a note's record can say which.
@@ -96,6 +106,14 @@ const servedBy = (db: Db, session: string, id: number) =>
        ORDER BY ${SEARCH_ROW}, id DESC LIMIT 1`,
     )
     .get(session, `m:${id}`) as Row | undefined;
+/** Some recall of this session already holds a citation of the note. */
+const citedBefore = (db: Db, session: string, id: number) =>
+  db
+    .prepare(
+      `SELECT 1 FROM recalls WHERE session = ?
+       AND EXISTS (SELECT 1 FROM json_each(cited) WHERE value = ?) LIMIT 1`,
+    )
+    .get(session, `m:${id}`) !== undefined;
 function addRef(db: Db, row: Row, column: 'cited' | 'applied', ref: string) {
   const list = JSON.parse(String(row[column] ?? '[]')) as string[];
   if (list.includes(ref)) return;
