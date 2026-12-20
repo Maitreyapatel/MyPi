@@ -346,9 +346,13 @@ export function evidencePlugin(host: TeamHost, sync: TeamSync, options: Evidence
   sync.onEvidence = (data) => {
     // A computer acts only on its own person's cards.
     if (typeof data.author === 'string' && data.author !== sync.me) return;
-    const team = sync.allProjects().find((p) => p.id === data.project);
-    if (!team || typeof data.branch !== 'string') return;
-    heard(team.project, data.branch, data as Partial<EvidenceStateAnswer>);
+    try {
+      const team = sync.allProjects().find((p) => p.id === data.project);
+      if (!team || typeof data.branch !== 'string') return;
+      heard(team.project, data.branch, data as Partial<EvidenceStateAnswer>);
+    } catch (error) {
+      host.log(`evidence: ${errorMessage(error)}`);
+    }
   };
   /** Ask the server about recent cards: on start, after the live channel was down, on use. */
   const asking = new Set<string>();
@@ -358,6 +362,8 @@ export function evidencePlugin(host: TeamHost, sync: TeamSync, options: Evidence
       .filter(
         (k) =>
           (!only || k.project === only) &&
+          // Nothing is asked of a project the person said never for since.
+          maySend(sync, k.project) !== 'no' &&
           k.sent !== null &&
           k.sentAt !== null &&
           Date.now() - k.sentAt < RECENT_MS &&
@@ -381,9 +387,16 @@ export function evidencePlugin(host: TeamHost, sync: TeamSync, options: Evidence
   };
   const used = (cwd: string) =>
     setImmediate(() => {
-      const project = projectAt(cwd);
-      if (project && maySend(sync, project) !== 'no')
-        void check(project).catch((error: unknown) => host.log(`evidence: ${errorMessage(error)}`));
+      // After the hook answered; the memory may have closed since (the service stopping).
+      try {
+        const project = projectAt(cwd);
+        if (project && maySend(sync, project) !== 'no')
+          void check(project).catch((error: unknown) =>
+            host.log(`evidence: ${errorMessage(error)}`),
+          );
+      } catch (error) {
+        host.log(`evidence: ${errorMessage(error)}`);
+      }
     });
 
   // --- What schedules a refresh. The hook routes have 900 ms: they only set a timer.

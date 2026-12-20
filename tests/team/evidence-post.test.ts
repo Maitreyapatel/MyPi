@@ -106,6 +106,7 @@ beforeEach(async (ctx) => {
       // The hook route as the background service has it: it answers at once.
       routes.set('/agent/stop', () => ({ ok: true }));
       routes.set('/agent/start', () => ({ ok: true }));
+      routes.set('/session/idle', () => ({ ok: true }));
       // Ann's runs are not on this computer: its research has nothing to share.
       routes.set('/research/snapshot', () => null);
     },
@@ -291,6 +292,21 @@ describe('always', () => {
     expect(Date.now()).toBeGreaterThanOrEqual(at + QUIET);
     // A check whose code was not kept (no repository) schedules nothing.
     recorded([{ session: 's1', cwd: repo, branch: null, seen: false }]);
+    await wait(QUIET * 3);
+    expect(posts()).toHaveLength(1);
+  });
+
+  it("the end of a Pi turn schedules a refresh of its session's folder", async () => {
+    await choose('always');
+    fake.openPull(team, BRANCH, 482, COMMIT);
+    ann.memory.db
+      .prepare("INSERT INTO sessions(id, file, cwd) VALUES ('pi-1', 'pi-1.jsonl', ?)")
+      .run(repo);
+    // Pi says only which session went idle.
+    await ann.route('/session/idle', { session: 'pi-1' });
+    expect(await until(() => posts().length === 1)).toBe(true);
+    // A session MyPi does not know names no folder: nothing.
+    await ann.route('/session/idle', { session: 'pi-unknown' });
     await wait(QUIET * 3);
     expect(posts()).toHaveLength(1);
   });
