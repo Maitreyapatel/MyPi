@@ -69,6 +69,10 @@ git has nothing a teammate's computer can match: they link theirs with `mypi clo
 | Run summaries: goal, result, what worked, what failed       | Session transcripts, quotes, the archive         |
 | Live progress of a run at work                              | Code, diffs, logs, run transcripts               |
 | Your votes, comments and corrections                        | Notes containing a secret                        |
+| Evidence of runs you share, as their card shows it          | Evidence of your sessions                        |
+
+A card posted on a pull request is not shared with the team: it goes only where you said yes,
+for that project. See [Evidence](evidence.md#posting-the-card-on-the-pull-request).
 
 On MyPi Cloud, notes about you, your summaries and notes you keep from the team go to your own
 [private workspace](cloud.md#your-private-workspace) instead. Only you see it. Transcripts, the

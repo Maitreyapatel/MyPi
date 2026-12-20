@@ -5,9 +5,9 @@ not. MyPi writes that down as an **evidence card**: a short piece of markdown ab
 branch.
 
 ```sh
-mypi evidence            # the card of the work on this branch
-mypi evidence --print    # the same card, as a pull request would show it
-mypi evidence --json     # its word, the reasons, and the record behind it
+mypi evidence            # the card of the work on this branch (in a terminal, it may post it)
+mypi evidence --print    # the same card, as a pull request would show it; posts nothing
+mypi evidence --json     # its word, the reasons, and the record behind it; posts nothing
 ```
 
 `--run NAME` shows a run's card, and `--session ID` a session's. In Claude Code, Codex and Pi the
@@ -46,10 +46,73 @@ or changed. It is not a failure. It tells a reviewer where to look.
 
 The card ends with a hidden copy of its record, so tools can read it back.
 
+## Posting the card on the pull request
+
+Where a project syncs to a MyPi server that posts cards, MyPi can put the card on the branch's
+pull request. It does only what you answered for that project.
+
+The first time you run `mypi evidence` there in a terminal, it asks once:
+
+```text
+Post this card on the pull request?
+Everyone who can see the pull request can read the card.
+It holds check commands, numbers, short lines on what was tried, first lines of shared notes, and the paths of changed files.
+Your code, its changes, your sessions and the checks' output never leave this computer.
+  1) Always: MyPi posts and updates the cards of this project by itself
+  2) Ask each time: MyPi posts only when you run `mypi evidence`
+  3) Never, for this project
+```
+
+- **Always**: MyPi posts the card now, and keeps it up to date. After a check, the end of an
+  agent's turn or a finished run, it waits until the work is quiet for a minute. Then it sends the
+  card, if it changed. A card that says none goes only when you run `mypi evidence`.
+- **Ask each time**: nothing goes by itself. `mypi evidence` in a terminal posts the card as it is
+  then.
+- **Never**: nothing goes, for this project.
+
+No answer posts nothing. Nor does anything but a terminal: an agent, or a script, gets the card
+and one sentence. Agents never answer for you. `evidence_show` tells them you can post the card,
+and that is all.
+
+Change the answer in the project with `mypi evidence choose always`, `ask` or `never`. For
+projects you never answered, the setting `evidence-post` is the answer, `ask` unless you change
+it. Only you change either, in a terminal; a paired browser cannot.
+
+`mypi evidence` then says what happened:
+
+- `Posted on pull request 482: complete.`, with its address;
+- `No pull request for this branch yet. MyPi's server posts the card when one opens.`;
+- or the server's own sentence, when it refused. One that passes by itself, such as a commit not
+  pushed yet, is tried again at the next refresh. Any other waits until the card changes.
+
+When someone pushes to the pull request after the card's commit, the server marks the card
+partial. After "always", MyPi then sends it once more: the files that changed, or complete again
+when the files it covers did not change. MyPi also asks the server about recent cards when it
+starts, and when you work in the project again.
+
+Nothing goes while this computer is signed out, or where the server does not post cards. MyPi
+says so: "Posting cards on pull requests is not set up on this project's MyPi server."
+
 ## What leaves this computer
 
-Nothing. `mypi evidence` and `evidence_show` read your repository and MyPi's memory, and change
-neither.
+`mypi evidence --print`, `--json` and `evidence_show` read your repository and MyPi's memory, and
+change neither. Nothing leaves except what you answered for above, and a run's evidence in a team
+project.
+
+| Goes with a card                                    | Never goes                                  |
+| --------------------------------------------------- | ------------------------------------------- |
+| Check commands and their results                    | Your code and its changes                   |
+| Numbers measured, and short lines on what was tried | Session transcripts, and what you typed     |
+| The first lines of the shared notes it relied on    | The checks' output                          |
+| The paths of changed files, with their content ids  | Private notes, notes about you              |
+| The branch, the commit, your name and your agent    | Keys and tokens: a card with one never goes |
+
+MyPi's server keeps, for each card: the project, the branch, the pull request's number, the commit,
+the word and the card's record. Everyone who can see the pull request can read the card.
+
+**A run's evidence** goes with its result to the project's server, as run results do
+(`team-share-runs`). It reaches your team or your private workspace, not a pull request, and
+teammates see the card on the run. A server from before 0.33 receives the result without it.
 
 `mypi research pr` puts the run's card at the top of the pull request it opens, with its report
 folded away below. That card counts the notes it relied on, and quotes none of them. Like
