@@ -50,11 +50,15 @@ describe('the operation list', () => {
     expect(offeredOps('view')).toContain('memory/search');
     expect(refusal('memory/search', { query: 'deploy' }, 'view', roots)).toBeNull();
     // 0.27: with a session or an agent the search writes a recall row, as an agent's own does.
-    for (const extra of [{ session: 'claude:abc' }, { agent: 'codex' }])
+    // 0.33: a research run's session is one more: only its worker, on this computer, names it.
+    for (const extra of [{ session: 'claude:abc' }, { agent: 'codex' }, { session: 'research:r1' }])
       for (const mode of ['view', 'full'] as const)
         expect(refusal('memory/search', { query: 'deploy', ...extra }, mode, roots)).toBe(
           'Only the person at this computer can do that.',
         );
+    // Nor can a browser credit a note to a run, or to anyone: that route is not offered at all.
+    expect(classOf('memory/used', { session: 'research:r1', cited: ['m:1'] })).toBeNull();
+    expect(offeredOps('full')).not.toContain('memory/used');
   });
 });
 
