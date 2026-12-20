@@ -16,6 +16,7 @@ import {
 import { transaction, type Db, type Row } from './db.js';
 import { addEpisode, parseCompactionSummary } from './episodes.js';
 import { cachedProjectIdentity, normalizeRemote, upsertProject } from './projects.js';
+import { lastCheckBranch, recordCalls, recordResults } from './session-checks.js';
 import { SOURCES, type SessionSource } from './sources/index.js';
 
 export {
@@ -188,6 +189,9 @@ function indexLines(
   let project = (known?.project as string | null | undefined) ?? null;
   let paused = Boolean(known?.paused) || Boolean(known?.forgotten);
   let lastActivity = Number(known?.last_activity ?? 0);
+  // Where the session's commands run (0.33): the folder and branch its lines last named.
+  let cwd = (known?.cwd as string | null | undefined) ?? null;
+  let branch: string | null | undefined;
   const cited: string[] = [];
   const tools: { at: number; text: string }[] = [];
   const ensure = (cwd?: string, remote?: string, at = Date.now(), skip = false) => {
@@ -208,7 +212,15 @@ function indexLines(
       ensure(parsed.cwd, parsed.remote, parsed.at ?? parsed.entries?.[0]?.at, parsed.skip);
     } else if (parsed.cwd || parsed.entries?.length)
       ensure(parsed.cwd, parsed.remote, parsed.entries?.[0]?.at);
+    if (parsed.cwd) cwd = parsed.cwd;
+    if (parsed.branch) branch = parsed.branch;
     if (!session || !exists) continue;
+    // Each shell command and edit, and how it ended (0.33). A paused session records nothing.
+    if (!paused && parsed.calls?.length) {
+      branch ??= lastCheckBranch(db, session);
+      recordCalls(db, session, parsed.calls, { cwd, branch });
+    }
+    if (!paused && parsed.results?.length) recordResults(db, session, parsed.results);
     for (const entry of parsed.entries ?? []) {
       lastActivity = Math.max(lastActivity, entry.at);
       if (entry.kind === 'summary') {

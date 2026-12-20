@@ -16,4 +16,5 @@ export * from './recall.js';
 export * from './replay.js';
 export * from './review.js';
 export * from './search.js';
+export * from './session-checks.js';
 export * from './sessions.js';
