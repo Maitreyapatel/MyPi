@@ -1,8 +1,11 @@
 // `mypi evidence` (0.33, STEP1 E2): the card of the work on this branch, from the command line,
 // through a real background service. A Pi session ran the tests here; nothing leaves the computer.
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { openDb } from '@mypi/memory';
+import { parseSpec, reportForPullRequest, reportMarkdown, TaskStore } from '@mypi/research';
 import {
   cardText,
   contextDirs,
@@ -12,6 +15,7 @@ import {
   type EvidenceV1,
 } from '@mypi/shared';
 import { mypi, testEnv, type Env } from '../helpers/cli.js';
+import { spec } from '../helpers/research.js';
 import { git, gitRepo, tempDir, writeSession } from '../helpers/tmp.js';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
@@ -116,4 +120,115 @@ test('says why there is none, and what makes some; a run that does not exist is 
   }
   await expect(mypi(env, repo, 'evidence', '--run', 'nope')).rejects.toThrow('No run "nope".');
   await expect(mypi(env, repo, 'evidence', 'extra')).rejects.toThrow('Usage: mypi evidence');
+});
+
+test('research pr opens a draft with the run’s card first and its report folded away', async () => {
+  // The run's result, on its own branch from main.
+  const base = git(repo, 'rev-parse', 'main');
+  git(repo, 'checkout', '-q', '-b', 'mypi/speed', 'main');
+  writeFileSync(join(repo, 'bench.json'), '{"workers": 4}\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', 'four workers');
+  const best = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'checkout', '-q', 'ann/due');
+  const db = openDb(join(env.HOME, 'MyPi', 'Personal', 'mypi.sqlite'));
+  let report: string;
+  try {
+    const store = new TaskStore(db);
+    store.create({
+      id: 'speed-1',
+      name: 'speed',
+      project: null,
+      repo,
+      specPath: '.mypi/research/speed.md',
+      specHash: 'h',
+      spec: parseSpec(spec('experiments: 1   agents: 1'), join(repo, '.mypi/research/speed.md')),
+      kind: 'optimize',
+      isolation: 'worktree',
+      direction: 'minimize',
+    });
+    store.update('speed-1', {
+      state: 'done',
+      branch: 'mypi/speed',
+      baseCommit: base,
+      bestCommit: best,
+      baseline: 412,
+      best: 338,
+      kept: 1,
+      confirmation: {
+        pairs: [
+          [412, 338],
+          [410, 340],
+          [414, 336],
+        ],
+        effect: 74,
+        relative: 18,
+        ci: [70, 78],
+        verdict: 'confirmed',
+        note: null,
+        line: '412 → 338 (-18% ± 1%, 95% CI, 3 pairs): confirmed',
+        commit: best,
+        baseCommit: base,
+      },
+      ended: Date.now(),
+    });
+    report = reportMarkdown(store.get('speed-1')!, store.experiments('speed-1'), {
+      diffStat: '',
+      lessons: [],
+      nextIdeas: [],
+    });
+  } finally {
+    db.close();
+  }
+  const paths = mypiPaths(env);
+  const research = contextDirs(paths, pickContext(paths)!.id, env).research;
+  mkdirSync(join(research, 'speed-1'), { recursive: true });
+  writeFileSync(join(research, 'speed-1', 'report.md'), report);
+  // The person's own git and gh, as stand-ins: a push is only noted, and gh keeps what it was given.
+  const bin = join(dir.path, 'bin');
+  const log = join(dir.path, 'log');
+  mkdirSync(bin);
+  mkdirSync(log);
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh\nif [ "$1" = push ]; then echo "$*" >> '${log}/git.log'; exit 0; fi\nexec '${realGit}' "$@"\n`,
+  );
+  writeFileSync(
+    join(bin, 'gh'),
+    `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(join(log, 'gh.json'))}, JSON.stringify(process.argv.slice(2)));\n`,
+  );
+  chmodSync(join(bin, 'git'), 0o755);
+  chmodSync(join(bin, 'gh'), 0o755);
+  await mypi({ ...env, PATH: `${bin}:${env.PATH}` }, repo, 'research', 'pr', 'speed');
+
+  expect(readFileSync(join(log, 'git.log'), 'utf8')).toBe('push -u origin mypi/speed\n');
+  const args = JSON.parse(readFileSync(join(log, 'gh.json'), 'utf8')) as string[];
+  expect(args.slice(0, 7)).toEqual([
+    'pr',
+    'create',
+    '--draft',
+    '--head',
+    'mypi/speed',
+    '--title',
+    'research: speed (score 412 → 338)',
+  ]);
+  expect(args[7]).toBe('--body');
+  const body = args[8]!;
+  // The card, judged against the branch as it is pushed: the very commit the run confirmed.
+  expect(body).toMatch(/^<!-- mypi-evidence v1 -->\n### MyPi evidence: complete\n/);
+  expect(body).toContain(`Covers commit \`${best.slice(0, 7)}\`.`);
+  expect(readCard(body)).toMatchObject({
+    source: 'run',
+    ref: 'speed',
+    covers: { commit: best, total: 1 },
+    relied: { shared: [] },
+  });
+  // Then the report, folded away, without the chart and the names of local files.
+  expect(body).toContain(
+    `\n<details><summary>Full report</summary>\n\n${reportForPullRequest(report)}\n\n</details>\n`,
+  );
+  expect(body.endsWith('</details>\n')).toBe(true);
+  expect(body).not.toContain('chart.svg');
+  expect(body).not.toContain('results.tsv');
 });

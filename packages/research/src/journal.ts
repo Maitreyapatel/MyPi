@@ -155,6 +155,9 @@ export function noiseLine(task: TaskRecord): string {
       : []),
   ].join(' ');
 }
+/** The report's lines that only mean something next to its files on this computer. */
+const CHART_LINE = '![metric chart](chart.svg)';
+const FILES_LINE = 'Raw rows: results.tsv · agent transcripts: sessions/';
 export function reportMarkdown(
   task: TaskRecord,
   all: ExperimentView[],
@@ -224,7 +227,7 @@ export function reportMarkdown(
           '',
         ]
       : []),
-    '![metric chart](chart.svg)',
+    CHART_LINE,
     '',
     '## What worked',
     '',
@@ -261,12 +264,24 @@ export function reportMarkdown(
         `| ${e.n} | ${e.lane} | ${resultWord(e, task.direction)} | ${num(e.metric)} | ${signed(e.delta)} | ${truncate(tried(e).replace(/\|/g, '/'), 120)} |`,
     ),
     '',
-    'Raw rows: results.tsv · agent transcripts: sessions/',
+    FILES_LINE,
     '',
   ];
   return lines.join('\n');
 }
 
+/**
+ * A report for a pull request (0.33): without the chart and the line naming its files, which
+ * stay on this computer and would show as a broken image and dead names on GitHub.
+ */
+export function reportForPullRequest(report: string): string {
+  return report
+    .split('\n')
+    .filter((line) => line !== CHART_LINE && line !== FILES_LINE)
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
 /** Per-item results: what moved, and which items never changed (they carry no signal). */
 function itemSection(items: ItemRow[]): string[] {
   const moved = items.filter((i) => !i.constant);
