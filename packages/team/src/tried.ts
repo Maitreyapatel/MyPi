@@ -65,10 +65,10 @@ export function ownTried(
 const CUT = "\n\n… (Cut to fit. The whole report is on its author's computer.)";
 /**
  * Fit a run record under `max` characters of JSON. First its measured attempts go, discarded and
- * rejected ones before kept ones, oldest first; then the report's end. A record under `max` is
+ * rejected ones before kept ones, oldest first; then the report's end; then its evidence. A record under `max` is
  * returned as it is. Before 0.30 a record over the server's limit was refused whole.
  */
-export function fitRun<T extends { report: string; tried?: SentTried[] }>(
+export function fitRun<T extends { report: string; tried?: SentTried[]; evidence?: unknown }>(
   record: T,
   max = RUN_SIZE,
 ): T {
@@ -106,6 +106,8 @@ export function fitRun<T extends { report: string; tried?: SentTried[] }>(
     out.report = low ? `${out.report.slice(0, low).trimEnd()}${CUT}` : '';
     over = size(out) - max;
   }
+  // Last, its evidence (0.33): a record without it reads as before.
+  if (over > 0 && out.evidence !== undefined) delete out.evidence;
   return out;
 }
 

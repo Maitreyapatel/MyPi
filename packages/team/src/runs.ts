@@ -1,13 +1,19 @@
 import type { Row } from '@mypi/memory';
 import {
+  cardStatus,
+  cardSummary,
+  cardText,
+  evidenceProblem,
   findSecret,
   forTeam,
   getMeta,
   LIMITS,
   redact,
+  renderCard,
   setMeta,
   UserError,
   type DaemonEvent,
+  type EvidenceV1,
   type ResearchSnapshot,
 } from '@mypi/shared';
 import type { TeamHost } from './routes.js';
@@ -36,6 +42,20 @@ const STEER = 'team.steer';
 const USED = 'team.steer.used';
 /** Your comments a teammate's run used as a direction, already told about. */
 const TOLD = 'team.steer.told';
+
+/**
+ * A shared run's evidence (0.33), as its card shows it: judged against its record alone, with only
+ * the count of notes, as on the cloud's run page. Nothing for a record without one.
+ */
+function evidenceView(evidence: unknown) {
+  if (evidence === undefined || evidence === null || evidenceProblem(evidence)) return {};
+  const e = evidence as EvidenceV1;
+  const view = { now: { by: 'record' }, title: null, pr: null, notes: 'count' } as const;
+  const { status, why } = cardStatus(e, view.now);
+  return {
+    card: { status, why, text: cardText(renderCard(e, view)), summary: cardSummary(e, view) },
+  };
+}
 
 /** Research in team projects: live cards while a run works, a summary when it ends, comments. */
 export function teamResearch(host: TeamHost, sync: TeamSync) {
@@ -119,6 +139,20 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     const rows = ownTried(memory.db, task, scrub);
     return rows.length ? { tried: rows } : {};
   };
+  /** A run's evidence, as `/evidence/get` builds it, when a server would take it. */
+  const evidenceOf = async (task: string): Promise<{ evidence?: EvidenceV1 }> => {
+    // Where the background service builds no evidence (a test, an older one), there is none.
+    const route = routes.get('/evidence/get');
+    const built = route
+      ? await Promise.resolve()
+          .then(() => route({ run: task }) as { evidence: EvidenceV1 | null } | null)
+          .catch(() => null)
+      : null;
+    const e = built?.evidence;
+    return e && !evidenceProblem(e) && JSON.stringify(e).length <= LIMITS.evidence
+      ? { evidence: e }
+      : {};
+  };
   /**
    * Put a finished run's result where its project syncs (once per version of the result). Every
    * result is fitted to the size a server takes: what it tried goes first, then the report's end.
@@ -158,8 +192,15 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       ...(sync.features.has('run-kind') ? { kind } : {}),
       // What it measured (0.30), only where the server offers `run-tried`.
       ...(sync.features.has('run-tried') ? tried(task.id) : {}),
+      // Its evidence (0.33), only where the server offers `run-evidence`. It goes with the record,
+      // as the record goes: no pull request sees it.
+      ...(sync.features.has('run-evidence') ? await evidenceOf(task.id) : {}),
     };
-    const fingerprint = JSON.stringify(result);
+    // A record built again later is the same result: the time it was made is not part of it.
+    const fingerprint = JSON.stringify({
+      ...result,
+      ...(result.evidence ? { evidence: { ...result.evidence, made: 0 } } : {}),
+    });
     if (shared.get(uid) === fingerprint) return;
     shared.set(uid, fingerprint);
     sync.put('run', uid, team, fitRun({ ...result, finished: Date.now() }));
@@ -288,7 +329,7 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
   routes.set('/team/run', (b) => {
     const run = runs().find((r) => r.uid === b.uid);
     if (!run) throw new UserError('That shared run is gone.');
-    return { run, comments: comments(`run:${run.uid}`) };
+    return { run, comments: comments(`run:${run.uid}`), ...evidenceView(run.evidence) };
   });
   routes.set('/team/comment', (b) => {
     const on = String(b.on ?? '');

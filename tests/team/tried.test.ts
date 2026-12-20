@@ -90,6 +90,18 @@ describe('fitting a run record to what a server takes (0.30)', () => {
     expect(size(cut)).toBeGreaterThan(RUN_SIZE - 10);
   });
 
+  it("keeps a run's evidence while the report can be cut, and drops it last (0.33)", () => {
+    const evidence = { v: 1, goal: 'g'.repeat(20_000) };
+    const cut = fitRun({ ...record('x'.repeat(30_000)), evidence }, 50_000);
+    expect(cut.evidence).toBe(evidence);
+    expect(cut.tried).toBeUndefined();
+    expect(cut.report).toMatch(/Cut to fit/);
+    expect(size(cut)).toBeLessThanOrEqual(50_000);
+    // Room for nothing else: the evidence goes too, and the record reads as one without it.
+    const bare = fitRun({ report: 'A short report.', evidence }, 10_000);
+    expect(bare).toEqual({ report: '' });
+  });
+
   it('never splits a character in two', () => {
     const fitted = fitRun({ report: '😀'.repeat(20_000) }, 30_000);
     expect(fitted.report).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);

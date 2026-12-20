@@ -6,6 +6,7 @@ import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 import { triedSection, TRIED_SHARE } from '@mypi/research';
 import { api, startBackend, type Backend } from '../helpers/backend.js';
 import { teamPerson } from '../helpers/team-person.js';
+import { runRecord } from '../helpers/evidence-cards.js';
 
 let dir: { path: string; cleanup: () => Promise<void> };
 let server: Backend;
@@ -465,6 +466,80 @@ describe('team research', () => {
     await new Promise((r) => setTimeout(r, 100));
     await flush();
     expect(shared()[0]?.data).toMatchObject({ best: 35, tried: [{ n: 2 }, { n: 1 }] });
+  });
+
+  it("a result carries the run's evidence where the server offers it; a teammate sees its card", async () => {
+    // 0.33: the record as `/evidence/get` builds it for the run. Its time is no change.
+    let made = 1;
+    const evidence = () => ({ ...runRecord(), made: made++ });
+    alice.routes.set('/evidence/get', (b) => {
+      expect(b).toEqual({ run: 't1' });
+      return { evidence: evidence() };
+    });
+    (alice as unknown as { setState: (s: string) => void }).setState('done');
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    const [run] = server.records().filter((r) => r.kind === 'run');
+    if (!alice.sync.features.has('run-evidence')) return expect(run!.data.evidence).toBeUndefined();
+    expect(run!.data.evidence).toEqual({ ...runRecord(), made: 1 });
+    // The same result built again is not sent again.
+    const pushes = () => server.records().filter((r) => r.kind === 'run')[0]!.updated;
+    const before = pushes();
+    alice.fire({ type: 'research.state', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(pushes()).toBe(before);
+    // Bob sees its card, judged on the record alone, with only the count of notes.
+    const shown = await bob.route<{ run: Record<string, unknown>; card?: Record<string, unknown> }>(
+      '/team/run',
+      { uid: run!.uid },
+    );
+    expect(shown.run.evidence).toMatchObject({ source: 'run', branch: 'ann/test-speed' });
+    expect(shown.card).toMatchObject({ status: 'complete', why: [] });
+    expect(String(shown.card!.text)).toMatch(/^<!-- mypi-evidence v1 -->\n### MyPi evidence: /);
+    expect(String(shown.card!.text)).not.toContain('Tests share one database');
+  });
+
+  it("a server from before 0.33 never receives a run's evidence; the run still syncs", async (ctx) => {
+    // It would refuse the whole record with a field it does not know, as this stand-in does.
+    const fake = (
+      server as Backend & {
+        fake?: { noRunEvidence: boolean; seen: { path: string; body: Record<string, unknown> }[] };
+      }
+    ).fake;
+    if (!fake) return ctx.skip();
+    const shared = () => server.records().filter((r) => r.kind === 'run');
+    const sent = () =>
+      fake.seen
+        .filter((s) => s.path === 'push')
+        .flatMap((s) => s.body.ops as { kind: string; patch?: Record<string, unknown> }[])
+        .filter((op) => op.kind === 'run');
+    alice.routes.set('/evidence/get', () => ({ evidence: runRecord() }));
+    fake.noRunEvidence = true;
+    alice.sync.forgetInfo();
+    await alice.sync.sync();
+    expect(alice.sync.features.has('run-evidence')).toBe(false);
+    (alice as unknown as { setState: (s: string) => void }).setState('done');
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(sent().length).toBeGreaterThan(0);
+    expect(sent().filter((op) => op.patch && 'evidence' in op.patch)).toEqual([]);
+    expect(shared()).toHaveLength(1);
+    expect(shared()[0]!.data).toMatchObject({ name: 'speed', best: 40 });
+    // A record without it reads as before: no card.
+    const shown = await bob.route<Record<string, unknown>>('/team/run', { uid: shared()[0]!.uid });
+    expect(Object.keys(shown).sort()).toEqual(['comments', 'run']);
+    // A server that offers it: the next result carries it.
+    fake.noRunEvidence = false;
+    alice.sync.forgetInfo();
+    await alice.sync.sync();
+    alice.routes.set('/research/snapshot', () => snapshot('done', { best: 35 } as never));
+    alice.fire({ type: 'research.state', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(shared()[0]?.data).toMatchObject({ best: 35, evidence: { source: 'run' } });
   });
 
   it('a result too large for the server is fitted: what was tried goes first, then the report', async () => {
