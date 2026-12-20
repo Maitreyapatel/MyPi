@@ -7,12 +7,15 @@ import { appendFileSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { indexSessions, Memory, openChecks, openDb, sessionChecks, type Db } from '@mypi/memory';
 import { codeNow, type CodeNow, type Detected } from '@mypi/research';
+import { evidenceProblem } from '@mypi/shared';
 import {
   forgetFolders,
+  sessionEvidence,
   SNAPSHOT_FRESH_MS,
   snapshotChecks,
   type SnapshotDeps,
 } from '../../apps/mypi/src/daemon/evidence.js';
+import { VERSION } from '../../apps/mypi/src/version.js';
 import { Jobs } from '../../apps/mypi/src/daemon/jobs.js';
 import { git, gitRepo, tempDir, writeSession } from '../helpers/tmp.js';
 
@@ -362,5 +365,187 @@ describe('the snapshot step', () => {
     } finally {
       memory.close();
     }
+  });
+});
+
+describe('sessionEvidence', () => {
+  const NOW = Date.UTC(2026, 11, 19, 12);
+  const goals: Detected = {
+    tool: 'node',
+    test: 'pnpm test',
+    candidates: [],
+    problems: [],
+  };
+  const of = (session: string) =>
+    sessionEvidence({ memory: { db } }, session, { detect: async () => goals, now: () => NOW });
+  /** An edit and its result, as Pi writes them. */
+  const edited = (path: string) => {
+    const id = `e${++n}`;
+    const timestamp = new Date().toISOString();
+    return [
+      {
+        type: 'message',
+        id: `a-${id}`,
+        timestamp,
+        message: {
+          role: 'assistant',
+          content: [{ type: 'toolCall', id, name: 'edit', arguments: { path } }],
+        },
+      },
+      {
+        type: 'message',
+        id: `r-${id}`,
+        timestamp,
+        message: {
+          role: 'toolResult',
+          toolCallId: id,
+          toolName: 'edit',
+          content: [{ type: 'text', text: 'ok' }],
+          isError: false,
+        },
+      },
+    ];
+  };
+
+  it('gathers a session’s rows, what it relied on and the repository’s checks', async () => {
+    git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/api.git');
+    const base = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-q', '-b', 'ann/fix-due-dates');
+    write('src/due.ts', 'export const due = 10;\n');
+    write('tests/due.test.ts', 'test\n');
+    const head = commit('the fix');
+    const file = await writeSession(sessions, 's1', repo, [
+      ...edited('src/due.ts'),
+      ...ran('pnpm lint | tail -5'),
+      ...ran('pnpm test'),
+    ]);
+    // A teammate's note the session was shown and cited, and a private one it acted on.
+    db.prepare("INSERT INTO team_users(id, name) VALUES ('u-chen', 'Chen')").run();
+    const note = (text: string, share: string, author: string | null) =>
+      Number(
+        db
+          .prepare(
+            `INSERT INTO items(kind, project, type, text, source, created, updated, share, author)
+             VALUES ('project', 'p1', 'fact', ?, 'user', 1000, 1000, ?, ?)`,
+          )
+          .run(text, share, author).lastInsertRowid,
+      );
+    const shared = note('Due dates are stored in UTC.', 'shared', 'u-chen');
+    const own = note('PRIVATE-MARK my scratch habit', 'local', null);
+    db.prepare(
+      'INSERT INTO recalls(session, at, refs, tokens, cited, applied) VALUES (?, 1, ?, 10, ?, ?)',
+    ).run('s1', `["m:${shared}","m:${own}"]`, `["m:${shared}"]`, `["m:${own}"]`);
+    await index();
+    await snapshotChecks(db, { detect: async () => goals });
+    const e = await of('s1');
+    expect(evidenceProblem(e)).toBeNull();
+    expect(e).toEqual({
+      v: 1,
+      source: 'session',
+      ref: 's1',
+      goal: null,
+      repo: 'github.com/acme/api',
+      branch: 'ann/fix-due-dates',
+      base,
+      covers: {
+        commit: head,
+        files: [
+          { path: 'src/due.ts', id: git(repo, 'rev-parse', 'HEAD:src/due.ts') },
+          { path: 'tests/due.test.ts', id: git(repo, 'rev-parse', 'HEAD:tests/due.test.ts') },
+        ],
+        total: 2,
+      },
+      checks: [
+        {
+          command: 'pnpm test',
+          kind: 'test',
+          result: 'passed',
+          why: null,
+          afterLastEdit: true,
+          at: expect.any(Number),
+        },
+        {
+          command: 'pnpm lint',
+          kind: 'lint',
+          result: 'unknown',
+          why: 'hidden',
+          afterLastEdit: true,
+          at: expect.any(Number),
+        },
+      ],
+      measure: null,
+      tried: [],
+      attempts: 0,
+      kept: 0,
+      opinion: null,
+      relied: {
+        shared: [{ text: 'Due dates are stored in UTC.', author: 'Chen', at: 1000 }],
+        private: 1,
+        shown: 2,
+      },
+      repeats: [],
+      gaps: [
+        { kind: 'result-hidden', command: 'pnpm lint' },
+        { kind: 'no-opinion' },
+        { kind: 'not-repeated' },
+      ],
+      who: { person: null, agent: 'pi', model: null },
+      made: NOW,
+      client: VERSION,
+    });
+    // Nothing of this computer is in it, and nothing of the private note.
+    expect(JSON.stringify(e)).not.toContain(dir.path);
+    expect(JSON.stringify(e)).not.toContain('PRIVATE-MARK');
+    // Built when asked, the same each time; and nothing was written to the repository.
+    expect(await of('s1')).toEqual(e);
+    expect(git(repo, 'status', '--porcelain')).toBe('');
+
+    // An edit after the checks: the same record now says they are old.
+    appendFileSync(
+      file,
+      edited('src/zone.ts')
+        .map((line) => `${JSON.stringify(line)}\n`)
+        .join(''),
+    );
+    await index();
+    const after = await of('s1');
+    expect(after.checks.map((c) => c.afterLastEdit)).toEqual([false, false]);
+    expect(after.covers.commit).toBe(head);
+    expect(after.gaps[0]).toEqual({ kind: 'check-not-run', check: 'test', command: 'pnpm test' });
+  });
+
+  it('gives a record with no checks for a session with none, or one it never read', async () => {
+    await writeSession(sessions, 's1', repo, ran('git status'));
+    await index();
+    await snapshotChecks(db, { detect: async () => goals });
+    const none = {
+      source: 'session',
+      covers: { commit: null, files: [], total: 0 },
+      checks: [],
+      relied: { shared: [], private: 0, shown: 0 },
+      gaps: [
+        { kind: 'check-not-run', check: 'test', command: 'pnpm test' },
+        { kind: 'no-opinion' },
+        { kind: 'not-repeated' },
+      ],
+    };
+    // This repository has no remote: its key is not known.
+    expect(await of('s1')).toMatchObject({
+      ...none,
+      ref: 's1',
+      repo: null,
+      who: { agent: 'pi' },
+    });
+    // No such session: nothing is known, not even the folder.
+    const unknown = await of('claude:nobody');
+    expect(evidenceProblem(unknown)).toBeNull();
+    expect(unknown).toMatchObject({
+      ...none,
+      ref: 'claude:nobody',
+      repo: null,
+      branch: null,
+      gaps: [{ kind: 'no-opinion' }, { kind: 'not-repeated' }],
+      who: { person: null, agent: null, model: null },
+    });
   });
 });

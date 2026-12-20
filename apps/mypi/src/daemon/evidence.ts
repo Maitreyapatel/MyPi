@@ -1,13 +1,26 @@
-import { openChecks, setChecks, setSnapshot, type Db, type SessionCheck } from '@mypi/memory';
 import {
+  openChecks,
+  remoteOf,
+  sessionChecks,
+  setChecks,
+  setSnapshot,
+  type Db,
+  type Row,
+  type SessionCheck,
+} from '@mypi/memory';
+import {
+  buildSessionEvidence,
   checksIn,
   codeNow,
   detectGoals,
+  personName,
+  readRelied,
   repoRoot,
   type CodeNow,
   type Detected,
 } from '@mypi/research';
-import { errorMessage } from '@mypi/shared';
+import { errorMessage, type EvidenceV1 } from '@mypi/shared';
+import { VERSION } from '../version.js';
 
 /**
  * Evidence on this computer (0.33, STEP1 E5): what a plain session's checks saw, and the record
@@ -143,4 +156,42 @@ export function snapshotChecks(db: Db, deps: SnapshotDeps = {}): Promise<Recorde
   const next = last.then(() => pass(db, deps)).catch(() => [] as RecordedCheck[]);
   last = next;
   return next;
+}
+
+/**
+ * The evidence of one plain session, built now from what memory holds: its rows, the notes its
+ * recalls say it relied on, and the repository's own checks. It reads only, and it is not
+ * stored. A session with no check, or one MyPi never read (its agent is not learned from, or
+ * the id is unknown), gives a record with no checks.
+ *
+ * Run `snapshotChecks` first when a check may have ended a moment ago.
+ */
+export async function sessionEvidence(
+  d: { memory: { db: Db } },
+  sessionId: string,
+  deps: Pick<SnapshotDeps, 'detect' | 'now'> = {},
+): Promise<EvidenceV1> {
+  const { db } = d.memory;
+  const session = db.prepare('SELECT cwd, agent FROM sessions WHERE id = ?').get(sessionId) as
+    | Row
+    | undefined;
+  const rows = sessionChecks(db, sessionId);
+  // Where the session started; else where its newest command ran.
+  const cwd =
+    (typeof session?.cwd === 'string' && session.cwd) || rows.findLast((r) => r.cwd)?.cwd || null;
+  const folder = cwd ? await folderOf(cwd, deps) : null;
+  return buildSessionEvidence({
+    session: sessionId,
+    rows,
+    relied: readRelied(db, sessionId),
+    detected: folder?.goals ?? null,
+    repo: cwd && folder?.repo ? remoteOf(cwd) : null,
+    who: {
+      person: personName(db),
+      agent: typeof session?.agent === 'string' ? session.agent : null,
+      model: null,
+    },
+    client: VERSION,
+    made: (deps.now ?? Date.now)(),
+  });
 }
