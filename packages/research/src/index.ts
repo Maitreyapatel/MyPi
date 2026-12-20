@@ -5,6 +5,7 @@ export * from './hosts.js';
 export * from './journal.js';
 export * from './baseline.js';
 export * from './board.js';
+export * from './checks.js';
 export * from './coordinator.js';
 export * from './ending.js';
 export * from './explore.js';
