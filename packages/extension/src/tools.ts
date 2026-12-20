@@ -113,13 +113,24 @@ export function registerEvidenceTool(
     parameters: Type.Object({}),
     async execute() {
       const session = getSession();
-      const answer = await daemon.call<{ card: string | null; summary: string[] }>(
+      const answer = await daemon.call<{
+        card: string | null;
+        summary: string[];
+        choice?: { may: string };
+      }>(
         '/evidence/get',
         { cwd: getCwd(), agent: 'pi', ...(session ? { session } : {}) },
         { timeout: 60_000 },
       );
       return text(
-        [...answer.summary, ...(answer.card ? ['', cardText(answer.card)] : [])].join('\n'),
+        [
+          ...answer.summary,
+          ...(answer.card ? ['', cardText(answer.card)] : []),
+          // 0.33: a card waiting for the person's yes. The agent never posts it.
+          ...(answer.card && answer.choice?.may === 'ask'
+            ? ['', 'The user can post this card on the pull request with `mypi evidence`.']
+            : []),
+        ].join('\n'),
       );
     },
   });

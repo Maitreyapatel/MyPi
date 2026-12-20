@@ -201,10 +201,22 @@ test('evidence_show asks for this folder’s evidence, and gives the word, the r
   expect(calls).toEqual([
     ['/evidence/get', { cwd: '/start', agent: 'claude-code', session: 'claude:s-1' }],
   ]);
+  // 0.33: a card that waits for the person's yes says who posts it. The tool never does.
+  const card = answer;
+  answer = { ...card, choice: { may: 'ask' } };
+  expect(await text()).toMatch(
+    /<sub>x<\/sub>\n\nThe person can post this card on the pull request with `mypi evidence`\.$/,
+  );
+  for (const may of ['yes', 'no']) {
+    answer = { ...card, choice: { may } };
+    expect(await text()).not.toContain('can post this card');
+  }
+  expect(calls.every(([route]) => route === '/evidence/get')).toBe(true);
   answer = {
     status: 'none',
     card: null,
     summary: ['MyPi has no evidence of the work on this branch yet.', 'Run a check here.'],
+    choice: { may: 'ask' },
   };
   expect(await text()).toBe(
     'MyPi has no evidence of the work on this branch yet.\nRun a check here.',

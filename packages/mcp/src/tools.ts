@@ -281,7 +281,14 @@ interface EvidenceShown {
   status: CardStatus;
   card: string | null;
   summary: string[];
+  /** 0.33: whether the card may be posted on the pull request: `ask` waits for the person. */
+  choice?: { may: 'yes' | 'ask' | 'no' };
 }
+/**
+ * Said under a card that waits for the person's yes (0.33). An agent never posts it, and never
+ * answers for the person.
+ */
+export const POST_LINE = 'The person can post this card on the pull request with `mypi evidence`.';
 function evidenceTools(agent: OtherAgent, call: Call, session: string): Tool[] {
   return [
     {
@@ -298,7 +305,11 @@ function evidenceTools(agent: OtherAgent, call: Call, session: string): Tool[] {
           { cwd: ctx.cwd(), agent, session },
           { signal: ctx.signal, timeout: 60_000 },
         );
-        return [...answer.summary, ...(answer.card ? ['', cardText(answer.card)] : [])].join('\n');
+        return [
+          ...answer.summary,
+          ...(answer.card ? ['', cardText(answer.card)] : []),
+          ...(answer.card && answer.choice?.may === 'ask' ? ['', POST_LINE] : []),
+        ].join('\n');
       },
     },
   ];
