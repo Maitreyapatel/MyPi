@@ -235,8 +235,11 @@ describe('which evidence', () => {
     expect((await get({ cwd: repo })).ref).toBe('s-other');
     expect((await get({ cwd: repo, agent: 'claude-code', session: 'hint' })).ref).toBe('s-claude');
     expect(resolved).toEqual([['claude-code', repo, 'hint']]);
-    // Pi names its session itself: that is a session named.
+    // Pi knows its session itself: it is preferred too, and only when it checked this branch.
     expect((await get({ cwd: repo, agent: 'pi', session: 's-claude' })).ref).toBe('s-claude');
+    expect((await get({ cwd: repo, agent: 'pi', session: 's-none' })).ref).toBe('s-other');
+    // A session named by a person is that session, whatever it checked.
+    expect((await get({ cwd: repo, session: 's-none' })).evidence!.checks).toEqual([]);
   });
 
   it('takes a run whose result is on this branch and not yet in main, before any session', async () => {

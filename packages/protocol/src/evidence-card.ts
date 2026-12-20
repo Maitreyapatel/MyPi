@@ -897,6 +897,12 @@ export function cardSummary(e: EvidenceV1, view: CardView): string[] {
   ];
 }
 
+/** A card without the record kept at its end: what a person reads, for an agent or a terminal. */
+export function cardText(card: string): string {
+  const at = card.lastIndexOf(`\n${RECORD_OPEN}\n`);
+  return (at >= 0 ? card.slice(0, at) : card).trimEnd();
+}
+
 /**
  * The record inside a card's text, or null. For tools, and for the server's own edits. Only a
  * record that `evidenceProblem` accepts is returned.

@@ -10,6 +10,7 @@ import {
   cardNumbers,
   cardStatus,
   cardSummary,
+  cardText,
   EVIDENCE_LIMITS,
   evidenceProblem,
   readCard,
@@ -852,6 +853,12 @@ describe('the record kept in the card', () => {
     expect(readCard(card.replace(/\n/g, '\r\n'))).toEqual(e);
     // As a pull request comment in which someone wrote more around it.
     expect(readCard(`Above\n\n${card}\nBelow`)).toEqual(e);
+  });
+
+  it('is left out by cardText, which gives what a person reads', () => {
+    const card = renderCard(run(), view(atCommit));
+    expect(cardText(card)).toBe(visible(card).trimEnd());
+    expect(cardText(cardText(card))).toBe(cardText(card));
   });
 
   it('returns null for no record, a broken one, or one evidenceProblem refuses', () => {

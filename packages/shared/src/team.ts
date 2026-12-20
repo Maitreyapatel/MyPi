@@ -88,6 +88,7 @@ export {
   cardNumbers,
   cardStatus,
   cardSummary,
+  cardText,
   readCard,
   renderCard,
   uncoveredFiles,

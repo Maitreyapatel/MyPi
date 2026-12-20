@@ -179,7 +179,8 @@ export function evidenceRoutes(
     const hint = optStr(b, 'session', 200);
     // Claude Code and Codex: the hooks know which session is asking better than the caller does.
     const own = isOtherAgent(b.agent) ? (d.resolveSession?.(b.agent, asked, hint) ?? hint) : hint;
-    const explicit = isOtherAgent(b.agent) ? undefined : hint;
+    // A session named by a person; an agent's own session is only preferred (step 3).
+    const explicit = b.agent === undefined || b.agent === null ? hint : undefined;
 
     let task: TaskRecord | null = null;
     if (named) {
