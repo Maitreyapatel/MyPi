@@ -149,6 +149,10 @@ export const EXPOSED_ROUTES = [
   'evidence/choose',
   'evidence/pending',
   'evidence/post',
+  // 0.33: a repeat on a second computer: a pull request's card, and sending what was measured.
+  // Both are for the person at this computer only (class `never`); no page calls them.
+  'evidence/card',
+  'evidence/repeat',
   ...[
     'status',
     'view',

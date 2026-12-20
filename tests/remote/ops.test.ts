@@ -55,6 +55,20 @@ describe('the operation list', () => {
       );
   });
 
+  it('a repeat of a pull request is for the person at this computer only (0.33)', () => {
+    // It runs code from a pull request: no browser reads the card for it or sends its result.
+    for (const op of ['evidence/card', 'evidence/repeat']) {
+      expect(classOf(op, { cwd: '/work/api', pr: 7 })).toBe('never');
+      expect(EXPOSED_ROUTES).toContain(op);
+      for (const mode of ['view', 'full'] as const) {
+        expect(offeredOps(mode)).not.toContain(op);
+        expect(refusal(op, { cwd: '/work/api', pr: 7 }, mode, roots)).toBe(
+          'Only the person at this computer can do that.',
+        );
+      }
+    }
+  });
+
   it('classes by the body where it decides', () => {
     expect(classOf('memory/settings', {})).toBe('read');
     expect(classOf('memory/settings', { patch: { model: 'x' } })).toBe('change');

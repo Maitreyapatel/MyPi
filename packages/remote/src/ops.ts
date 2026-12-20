@@ -127,6 +127,10 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'evidence/post': 'change',
   // The answer decides what leaves the computer: only the person at it gives it.
   'evidence/choose': 'never',
+  // A repeat runs code from a pull request: only a person in a terminal at this computer starts
+  // one, so a browser may neither read the card for it nor send what it measured.
+  'evidence/card': 'never',
+  'evidence/repeat': 'never',
   'chat/new': 'run', // a setup chat copies the repository
   'chat/lead': 'run',
   'chat/get': 'read',
