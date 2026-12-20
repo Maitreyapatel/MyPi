@@ -232,9 +232,17 @@ describe('a run that searched memory and cited what it found', () => {
         .map((c) => ('text' in c ? c.text : ''))
         .join('');
     // The lead is told how to name a note, where it is told that it can read memory.
-    expect(tool('inspect').description).toContain(
-      'If a note from memory shapes a decision, name it in your notebook or focus by its [m:ID].',
+    const READS =
+      'Read one experiment (its summary and diff), one idea, a file on the best result, or memory.';
+    expect(tool('inspect').description).toBe(
+      `${READS} If a note from memory shapes a decision, name it in your notebook or focus by its [m:ID].`,
     );
+    // The owner's chat with the lead has the same tools and no search: it is told nothing new.
+    const { memorySearch: _none, ...chat } = env;
+    expect(
+      leadTools({ ...chat, actor: 'chat' }, { done: false }).find((t) => t.name === 'inspect')!
+        .description,
+    ).toBe(READS);
     expect(await use('inspect', { memory: 'metric.js prints the score' })).toContain(
       `- [m:${id.unused}] lesson · just now · from Chen — The score is printed by metric.js as JSON.`,
     );

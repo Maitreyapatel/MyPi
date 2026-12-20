@@ -270,8 +270,13 @@ export function leadTools(env: LeadEnv, ended: { done: boolean }): ToolDefinitio
   const inspect = defineTool({
     name: 'inspect',
     label: 'Inspect',
-    description:
-      'Read one experiment (its summary and diff), one idea, a file on the best result, or memory. If a note from memory shapes a decision, name it in your notebook or focus by its [m:ID].',
+    // A lead that can search memory is told, once, how to name a note it used (0.33): the run is
+    // credited for it. The owner's chat with the lead cannot search, and reads what it read before.
+    description: `Read one experiment (its summary and diff), one idea, a file on the best result, or memory.${
+      env.memorySearch
+        ? ' If a note from memory shapes a decision, name it in your notebook or focus by its [m:ID].'
+        : ''
+    }`,
     parameters: Type.Object({
       experiment: Type.Optional(Type.Number()),
       idea: Type.Optional(Type.Number()),
