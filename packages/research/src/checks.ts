@@ -11,11 +11,16 @@ import type { Detected } from './goals.js';
  * Printing, moving about and the filters after a pipe (`echo`, `cd`, `tail`, `grep`) are not
  * real commands. A command that changes the code or waits for more (`--fix`, `--write`,
  * `--watch`, new snapshots) is not a check either.
+ *
+ * One line often holds several checks (`pnpm lint && pnpm test`). `checksIn` gives each of them,
+ * with what the line's one exit code says about it.
  */
 
 type Op = '&&' | '||' | ';' | '|' | '&';
 interface Simple {
   words: string[];
+  /** Where each word is in the command's text: its start, and the place after its end. */
+  spans: [number, number][];
   /** The operator after it; null at the end. */
   op: Op | null;
 }
@@ -30,27 +35,38 @@ const CLOSE = '\u0000)';
 function simples(command: string): Simple[] {
   const out: Simple[] = [];
   let words: string[] = [];
+  let spans: [number, number][] = [];
   let word: string | null = null;
+  // Where the word in hand starts and ends in the text, and where this turn of the loop began.
+  let from = 0;
+  let to = 0;
+  let at = 0;
   // The next word is where a redirection goes: not an argument.
   let target = false;
   const endWord = () => {
     if (word === null) return;
     if (target) target = false;
-    else words.push(word);
+    else {
+      words.push(word);
+      spans.push([from, to]);
+    }
     word = null;
   };
   const end = (op: Op | null) => {
     endWord();
     target = false;
-    if (words.length) out.push({ words, op });
+    if (words.length) out.push({ words, spans, op });
     words = [];
+    spans = [];
   };
   const add = (text: string) => {
+    if (word === null) from = at;
     word = (word ?? '') + text;
   };
   for (let i = 0; i < command.length; i++) {
     const c = command[i]!;
     const next = command[i + 1];
+    at = i;
     if (c === '\\') {
       // A line that goes on, or one character taken as it is.
       if (next !== undefined && next !== '\n') add(next);
@@ -105,11 +121,15 @@ function simples(command: string): Simple[] {
       endWord();
       while ('<>|&'.includes(command[i + 1] ?? ' ')) i++;
       target = true;
-    } else if (c === '(' && word === null) words.push(OPEN);
-    else if (c === ')') {
+    } else if (c === '(' && word === null) {
+      words.push(OPEN);
+      spans.push([i, i + 1]);
+    } else if (c === ')') {
       endWord();
       words.push(CLOSE);
+      spans.push([i, i + 1]);
     } else add(c);
+    if (word !== null) to = Math.min(i + 1, command.length);
   }
   end(null);
   return out;
@@ -750,6 +770,122 @@ function judge(command: string, known: Known[], depth: number, started: Shell): 
 }
 
 /**
+ * What a line's one exit code says about one of its checks.
+ * - 'both': 0 is a pass, anything else a failure.
+ * - 'pass': 0 is a pass. Anything else may be another command's failure, so it says nothing.
+ * - 'fail': the shell hides its result, so 0 says nothing. A failure of the line still counts.
+ * - 'nothing': the shell hides its result, whatever the exit code.
+ */
+export type CheckTells = 'both' | 'pass' | 'fail' | 'nothing';
+/** One check in a shell command. */
+export interface CommandCheck {
+  kind: EvidenceCheckKind;
+  /** Its own command, as it was typed: `pnpm lint` in `cd web && pnpm lint && pnpm test`. */
+  command: string;
+  tells: CheckTells;
+}
+const saysPass = (tells: CheckTells) => tells === 'both' || tells === 'pass';
+const saysFail = (tells: CheckTells) => tells === 'both' || tells === 'fail';
+/** What the exit code still says about a check inside a command it says `outer` about. */
+function within(outer: CheckTells, inner: CheckTells): CheckTells {
+  const pass = saysPass(outer) && saysPass(inner);
+  const fail = saysFail(outer) && saysFail(inner);
+  return pass ? (fail ? 'both' : 'pass') : fail ? 'fail' : 'nothing';
+}
+/**
+ * A check's result from the exit code of the line it ran in: passed, failed, or unknown with the
+ * reason. 'hidden': the shell hid it. 'no-result': the line failed, and not surely this check.
+ */
+export function readResult(
+  tells: CheckTells,
+  passed: boolean,
+): { ok: boolean | null; why: 'hidden' | 'no-result' | null } {
+  if (passed) return saysPass(tells) ? { ok: true, why: null } : { ok: null, why: 'hidden' };
+  if (saysFail(tells)) return { ok: false, why: null };
+  return { ok: null, why: tells === 'pass' ? 'no-result' : 'hidden' };
+}
+/** A simple command as it was typed, without the shell's own words around it. */
+function textOf(simple: Simple, command: string): string {
+  const { words, spans } = simple;
+  let first = 0;
+  while (first < words.length && (GRAMMAR.has(words[first]!) || CONDITION.has(words[first]!)))
+    first++;
+  let last = words.length - 1;
+  while (last > first && GRAMMAR.has(words[last]!)) last--;
+  return first > last ? '' : command.slice(spans[first]![0], spans[last]![1]);
+}
+/** The script of `bash -c '…'` behind any wrappers, found as `read` finds it. */
+function scriptIn(words: string[], known: Known[]) {
+  let now = words;
+  for (let turn = 0; turn < 8 && now.length; turn++) {
+    if (known.some((k) => k.words !== null && k.words.every((word, i) => now[i] === word)))
+      return null;
+    const shell = shellScript(now);
+    if (shell) return shell;
+    const inside = unwrap(now);
+    if (!inside) return null;
+    now = bare(inside.words).words;
+  }
+  return null;
+}
+/**
+ * Every check in a line. A check whose failure reaches the exit code is "open": `&&` chains,
+ * the last command, `set -e`. With one open check that is also the line's last real command,
+ * the exit code is that check's own. With more, 0 still means each passed; a failure could be
+ * any of them. A hidden check is judged by the exit code only when it is the last real command
+ * and no open check could have failed instead.
+ */
+function every(
+  command: string,
+  known: Known[],
+  depth: number,
+  started: Shell,
+): { real: boolean; checks: CommandCheck[] } {
+  const list = simples(command);
+  const whole = known.find((k) => k.shape === shapeOf(list));
+  if (whole)
+    return { real: true, checks: [{ kind: whole.kind, command: command.trim(), tells: 'both' }] };
+  const parts = list.map((simple) => {
+    const start = bare(simple.words);
+    const shell = scriptIn(start.words, known);
+    if (shell) {
+      const inner =
+        depth >= 3 ? { real: true, checks: [] } : every(shell.script, known, depth + 1, shell);
+      return { ...inner, hidden: start.condition };
+    }
+    const one = read(simple.words, known, depth);
+    const text = one.kind ? textOf(simple, command) : '';
+    const checks: CommandCheck[] =
+      one.kind && text ? [{ kind: one.kind, command: text, tells: 'both' }] : [];
+    return { real: one.real, hidden: one.hidden, checks };
+  });
+  let last = parts.length - 1;
+  while (last >= 0 && !parts[last]!.real) last--;
+  if (last < 0) return { real: false, checks: [] };
+  let shell = started;
+  const hidden = parts.map((part, i) => {
+    const is = part.hidden || hiddenAfter(list, i, shell);
+    shell = setOptions(list[i]!.words, shell);
+    return is;
+  });
+  const open = parts.map((part, i) =>
+    hidden[i] ? 0 : part.checks.filter((c) => saysPass(c.tells)).length,
+  );
+  const total = open.reduce((sum, n) => sum + n, 0);
+  const checks = parts.flatMap((part, i) => {
+    const outer: CheckTells = hidden[i]
+      ? i === last && total === 0
+        ? 'fail'
+        : 'nothing'
+      : i === last && total === open[i]
+        ? 'both'
+        : 'pass';
+    return part.checks.map((c) => ({ ...c, tells: within(outer, c.tells) }));
+  });
+  return { real: true, checks };
+}
+
+/**
  * A goal's command without MyPi's own helper around it: `pnpm test` for
  * `node .mypi/research/test-time/time.mjs -- pnpm test`. Any other command comes back as it is.
  */
@@ -813,6 +949,14 @@ export function sameCommand(a: string, b: string): boolean {
  */
 export function checkKind(command: string, detected?: Detected | null): EvidenceCheckKind | null {
   return judge(command, knownOf(detected), 0, { errexit: false, pipefail: false }).kind;
+}
+/**
+ * Every check in a command, in the order they run, each with its kind, its own command and
+ * what the line's one exit code says about it (`readResult`). `pnpm test && git push` holds one
+ * check, though `checkKind` names none: 0 means the tests passed, and a failure may be the push.
+ */
+export function checksIn(command: string, detected?: Detected | null): CommandCheck[] {
+  return every(command, knownOf(detected), 0, { errexit: false, pipefail: false }).checks;
 }
 /**
  * True when the shell would hide the exit code of the command `checkKind` judges: a pipe into
