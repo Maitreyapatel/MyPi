@@ -15,6 +15,7 @@ export * from './note-use.js';
 export * from './projects.js';
 export * from './reach.js';
 export * from './recall.js';
+export * from './rules.js';
 export * from './replay.js';
 export * from './review.js';
 export * from './search.js';

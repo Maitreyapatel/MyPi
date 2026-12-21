@@ -179,6 +179,24 @@ export class Items {
       );
     return item;
   }
+  /**
+   * Notes of one type that name where they apply (0.34), in these projects: active or pinned, not
+   * waiting for an OK or hidden, and not kept from the team. Newest first.
+   */
+  placed(projects: string[], type: ItemType): MemoryItem[] {
+    if (!projects.length) return [];
+    return (
+      this.db
+        .prepare(
+          `${SELECT} WHERE i.kind = 'project' AND i.project IN (${projects.map(() => '?').join(',')})
+           AND i.type = ? AND i.paths IS NOT NULL AND i.status IN ('active', 'pinned')
+           AND i.held = 0 AND i.hidden = 0 AND i.private_to IS NULL
+           AND i.share NOT IN ('private', 'blocked')
+           ORDER BY i.created DESC, i.id DESC LIMIT 500`,
+        )
+        .all(...projects, type) as Row[]
+    ).map(toItem);
+  }
   list(
     filter: {
       project?: string | null;
