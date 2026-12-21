@@ -4,6 +4,7 @@ import {
   cardSummary,
   cardText,
   evidenceProblem,
+  evidenceV1,
   findSecret,
   forTeam,
   getMeta,
@@ -139,7 +140,10 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     const rows = ownTried(memory.db, task, scrub);
     return rows.length ? { tried: rows } : {};
   };
-  /** A run's evidence, as `/evidence/get` builds it, when a server would take it. */
+  /**
+   * A run's evidence, as `/evidence/get` builds it, when a server would take it: version 2 (0.34)
+   * only where the server offers `evidence-2`, else version 1.
+   */
   const evidenceOf = async (task: string): Promise<{ evidence?: Evidence }> => {
     // Where the background service builds no evidence (a test, an older one), there is none.
     const route = routes.get('/evidence/get');
@@ -148,7 +152,8 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
           .then(() => route({ run: task }) as { evidence: Evidence | null } | null)
           .catch(() => null)
       : null;
-    const e = built?.evidence;
+    const made = built?.evidence;
+    const e = made && !sync.features.has('evidence-2') ? evidenceV1(made) : made;
     return e && !evidenceProblem(e) && JSON.stringify(e).length <= LIMITS.evidence
       ? { evidence: e }
       : {};

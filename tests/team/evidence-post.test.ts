@@ -5,7 +5,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { cachedProjectIdentity } from '@mypi/memory';
-import { cardStatus, localProjectId, pullLink, type CardNow, type EvidenceV1 } from '@mypi/shared';
+import {
+  cardStatus,
+  localProjectId,
+  pullLink,
+  type CardNow,
+  type Evidence,
+  type EvidenceV1,
+} from '@mypi/shared';
 import { maySend, type EvidenceChoice, type EvidencePending, type EvidenceSent } from '@mypi/team';
 import { addressLine, sentLines } from '../../apps/mypi/src/commands/evidence.js';
 import { standing } from '../../apps/web/src/evidence/evidence.js';
@@ -14,6 +21,7 @@ import {
   codeHere,
   COMMIT,
   LATER,
+  rulesRecord,
   runRecord,
   SESSION_COMMIT,
   sessionRecord,
@@ -32,9 +40,9 @@ let repo: string;
 let team: string;
 let project: string;
 /** What `/evidence/get` builds now: Ann's run on `ann/test-speed`, judged on the code here. */
-let built: { evidence: EvidenceV1 | null; now: CardNow };
+let built: { evidence: Evidence | null; now: CardNow };
 /** What a folder's work builds, when it is not the run's card (a newer session check): else `built`. */
-let inFolder: { evidence: EvidenceV1 | null; now: CardNow } | null;
+let inFolder: { evidence: Evidence | null; now: CardNow } | null;
 const BRANCH = 'ann/test-speed';
 /** Tell the team plugin of checks the snapshot step recorded, as the background service does. */
 let recorded: (
@@ -555,5 +563,31 @@ describe('never, and servers without the feature', () => {
     await ann.route('/memory/feedback', { id: 0, helpful: true }).catch(() => {});
     await ann.sync.sync();
     expect(ann.sync.state).toBe('ok');
+  });
+
+  it('version 2 goes only to a server that offers evidence-2; any other gets version 1 (0.34)', async () => {
+    built = { evidence: rulesRecord(), now: code() };
+    await choose('ask');
+    fake.openPull(team, BRANCH, 482, COMMIT);
+    // A server from before 0.34: the record without its two lists, which it takes.
+    fake.noEvidence2 = true;
+    ann.sync.forgetInfo();
+    await ann.sync.sync();
+    expect(ann.sync.features.has('evidence-2')).toBe(false);
+    expect(await ann.route('/evidence/post', { cwd: repo })).toMatchObject({ state: 'posted' });
+    const old = (posts()[0]!.body as { evidence: Evidence }).evidence;
+    expect(old).toEqual(runRecord());
+    expect(JSON.stringify(old)).not.toMatch(/"rules"|"knows"|Reset the database/);
+    // A server that offers it gets version 2, lists and all.
+    fake.noEvidence2 = false;
+    ann.sync.forgetInfo();
+    await ann.sync.sync();
+    expect(ann.sync.features.has('evidence-2')).toBe(true);
+    built = { evidence: { ...rulesRecord(), goal: 'Make the tests faster.' }, now: code() };
+    expect(await ann.route('/evidence/post', { cwd: repo })).toMatchObject({ state: 'posted' });
+    expect((posts()[1]!.body as { evidence: Evidence }).evidence).toEqual({
+      ...rulesRecord(),
+      goal: 'Make the tests faster.',
+    });
   });
 });

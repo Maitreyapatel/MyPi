@@ -56,6 +56,9 @@ interface Workspace {
   personal: boolean;
   members: Map<string, 'owner' | 'member'>;
 }
+/** Evidence of version 2 (0.34), which a server without `evidence-2` refuses. */
+const isVersion2 = (value: unknown) =>
+  !!value && typeof value === 'object' && (value as { v?: unknown }).v === 2;
 /** A person's evidence card for one branch, as a server that posts them holds it (0.33). */
 export interface HeldCard {
   project: string;
@@ -178,6 +181,11 @@ export class FakeTeamServer {
   noNotePaths = false;
   /** A server from before 0.34: it takes no counts of use and gives no sums (no `note-use`). */
   noNoteUse = false;
+  /**
+   * A server from before 0.34: evidence is version 1 only (no `evidence-2`). Like such a server,
+   * it refuses version 2, in a card and in a run record.
+   */
+  noEvidence2 = false;
   /**
    * Each signed-in computer's counts for shared notes (0.34): `${token}` → note uid → counts.
    * Only sums ever leave the server.
@@ -490,6 +498,8 @@ export class FakeTeamServer {
         return { opId, ok: false, error: 'A run has no field "tried".' };
       if (this.noRunEvidence && op.kind === 'run' && op.patch && 'evidence' in op.patch)
         return { opId, ok: false, error: 'A run has no field "evidence".' };
+      if (this.noEvidence2 && op.kind === 'run' && isVersion2(op.patch?.evidence))
+        return { opId, ok: false, error: 'The run field "evidence" is not valid.' };
       if (this.noNotePaths && op.kind === 'note' && op.patch && 'paths' in op.patch)
         return { opId, ok: false, error: 'A note has no field "paths".' };
       const merged = mergeOp(old, op, {
@@ -838,6 +848,8 @@ export class FakeTeamServer {
     }
     if (method !== 'POST' || parts.length !== 3) return fail(404, 'Not found.');
     const { evidence, now, pr } = body as Partial<EvidencePostBody>;
+    if (this.noEvidence2 && isVersion2(evidence))
+      return fail(400, 'The evidence field "v" is not valid.');
     const problem = evidenceProblem(evidence);
     if (problem) return fail(400, problem);
     const e = evidence!;
@@ -1009,6 +1021,7 @@ export class FakeTeamServer {
                 ...(this.noEvidencePost ? [] : ['evidence-post']),
                 ...(this.noNotePaths ? [] : ['note-paths']),
                 ...(this.noNoteUse ? [] : ['note-use']),
+                ...(this.noEvidence2 ? [] : ['evidence-2']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),
