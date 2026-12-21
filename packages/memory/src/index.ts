@@ -12,6 +12,7 @@ export * from './items.js';
 export * from './llm.js';
 export * from './memory.js';
 export * from './note-use.js';
+export * from './places.js';
 export * from './projects.js';
 export * from './reach.js';
 export * from './recall.js';

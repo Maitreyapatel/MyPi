@@ -2,7 +2,7 @@
 // name the file, is given once a session, at most 3 at one edit, in about 120 tokens.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { Memory, pathInRepo, patternParts, reachCounts, rulesAt, type RulesAt } from '@mypi/memory';
+import { Memory, pathInRepo, reachCounts, rulesAt, type RulesAt } from '@mypi/memory';
 import { estimateTokens } from '@mypi/shared';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 
@@ -221,6 +221,35 @@ describe('a team rule at an edit', () => {
     );
   });
 
+  it('a teammate’s 499 rules made to be slow do not keep another rule from its file', () => {
+    const real = rule('Reset the database for each test file.', ['tests/**'], { created: 1 });
+    for (let i = 0; i < 499; i++)
+      rule(
+        `Noise ${i}`,
+        Array.from({ length: 8 }, (_, k) => `**/*${'a'.repeat(180)}${(i * 8 + k).toString(36)}`),
+      );
+    const deep = `tests/${`${'a'.repeat(240)}/`.repeat(16)}a.test.ts`;
+    expect(at([deep]).rules).toEqual([real.uid]);
+    expect(
+      at(
+        Array.from({ length: 20 }, (_, i) => deep.replace('a.test', `a${i}.test`)),
+        'claude:s2',
+      ).rules,
+    ).toEqual([real.uid]);
+  });
+
+  it('a pattern with too many wildcards, from an older record, names nothing', () => {
+    const many = rule('Reset the database for each test file.', ['tests/**']);
+    memory.db
+      .prepare('UPDATE items SET paths = ? WHERE id = ?')
+      .run(JSON.stringify([`tests/${'*?'.repeat(20)}*`]), many.id);
+    expect(at(['tests/abcdefghijklmnopqrstuvwxyz.test.ts']).text).toBeNull();
+    memory.db
+      .prepare('UPDATE items SET paths = ? WHERE id = ?')
+      .run(JSON.stringify([`tests/${'*?'.repeat(20)}*`, 'tests/*.ts']), many.id);
+    expect(at(['tests/abcdefghijklmnopqrstuvwxyz.test.ts']).rules).toEqual([many.uid]);
+  });
+
   it('a folder no team shares gets nothing', () => {
     rule('Reset the database for each test file.', ['tests/**']);
     memory.db.prepare('DELETE FROM team_projects').run();
@@ -229,12 +258,6 @@ describe('a team rule at an edit', () => {
 });
 
 describe('paths at an edit', () => {
-  it('counts the parts of a pattern, not **', () => {
-    expect(patternParts('tests/**')).toBe(1);
-    expect(patternParts('tests/')).toBe(1);
-    expect(patternParts('src/db/*.ts')).toBe(3);
-    expect(patternParts('*.sql')).toBe(1);
-  });
   it('takes a path inside the repository relative to its top folder', () => {
     expect(pathInRepo(repo, join(repo, 'tests', 'a.test.ts'))).toBe('tests/a.test.ts');
     expect(pathInRepo(repo, 'tests/./a.test.ts')).toBe('tests/a.test.ts');

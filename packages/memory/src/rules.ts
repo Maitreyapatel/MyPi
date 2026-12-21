@@ -1,15 +1,9 @@
 import { statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
-import {
-  estimateTokens,
-  notePathsMatch,
-  pathMatches,
-  patternUnder,
-  type MemoryItem,
-  type RecallLine,
-} from '@mypi/shared';
+import { estimateTokens, type MemoryItem, type RecallLine } from '@mypi/shared';
 import { transaction, type Db, type Row } from './db.js';
 import type { Items } from './items.js';
+import { notesNaming, type Placed } from './places.js';
 import { pathInRepo } from './projects.js';
 import { reachedIn, reachNote } from './reach.js';
 import { fitTokens, handbookFor, itemLine } from './search.js';
@@ -61,37 +55,11 @@ export function teamRuleProjects(db: Db, project: string | null | undefined): st
   return [project, ...(handbook ? [handbook] : [])];
 }
 
-/**
- * How specific a pattern is: its folder and file names, `**` not counted. `src/db/*.ts` is 3,
- * `tests/**` and `tests/` are 1.
- */
-export function patternParts(pattern: string): number {
-  return pattern.split('/').filter((part) => part && part !== '**').length;
-}
-interface Found {
-  item: MemoryItem;
-  /** The most specific of its patterns that names one of the paths. */
-  parts: number;
-  /** The paths it names, in the order they were asked for. */
-  paths: string[];
-}
-/** The rules that name one of the paths, the most specific first, then the newest. */
-function rulesFor(items: MemoryItem[], paths: string[]): Found[] {
-  const found: Found[] = [];
-  for (const item of items) {
-    const named = paths.filter((path) => notePathsMatch(item.paths, path));
-    if (!named.length) continue;
-    const parts = Math.max(
-      ...(item.paths ?? [])
-        .filter((pattern) => named.some((path) => pathMatches(pattern, path)))
-        .map(patternParts),
-    );
-    found.push({ item, parts, paths: named });
-  }
-  return found.sort(
-    (a, b) => b.parts - a.parts || b.item.created - a.item.created || b.item.id - a.item.id,
-  );
-}
+/** A rule for some files, with the ones it names. */
+type Found = Placed<MemoryItem>;
+/** The most specific pattern first, then the newest rule. */
+const specificFirst = (a: Found, b: Found) =>
+  b.parts - a.parts || b.item.created - a.item.created || b.item.id - a.item.id;
 const author = (item: MemoryItem) => (item.author ? (item.authorName ?? 'a teammate') : 'you');
 /** A rule's words with whose it is: "Reset the database for each test file (Ann)." */
 function said(text: string, who: string, cut = false): string {
@@ -117,7 +85,7 @@ function where(paths: string[]): string {
   return more > 0 ? `${named} and ${more} more file${more === 1 ? '' : 's'}` : named;
 }
 function render(chosen: Found[], paths: string[], cutLast = false): string {
-  const named = paths.filter((path) => chosen.some((rule) => rule.paths.includes(path)));
+  const named = paths.filter((path) => chosen.some((rule) => rule.named.includes(path)));
   const header = `Team rules for ${where(named)}:`;
   const rule = (found: Found, i: number) => {
     const cut = cutLast && i === chosen.length - 1;
@@ -142,8 +110,11 @@ export function rulesAt(db: Db, items: Items, request: RulesAtRequest): RulesAt 
   const team = teamRuleProjects(db, request.project);
   if (!team) return NONE;
   const given = reachedIn(db, request.session);
-  const found = rulesFor(items.placed(team, 'convention'), paths)
-    .filter((rule) => !given.has(rule.item.id))
+  const found = notesNaming(
+    items.placed(team, 'convention').filter((item) => !given.has(item.id)),
+    paths,
+  )
+    .found.sort(specificFirst)
     .slice(0, EDIT_RULES);
   if (!found.length) return NONE;
   let chosen = found;
@@ -193,26 +164,16 @@ export function rulesHere(items: MemoryItem[], places: Place[]): RuleHere[] {
   const out: RuleHere[] = [];
   const seen = new Set<number>();
   for (const place of places) {
-    const found = rulesFor(items, place.files ?? []).map((rule) => ({
-      ...rule,
-      where: rule.paths[0]!,
-    }));
-    const folders = place.folders ?? [];
-    if (folders.length)
-      for (const item of items) {
-        const reaching = (item.paths ?? []).filter((p) => folders.some((f) => patternUnder(p, f)));
-        if (!reaching.length) continue;
-        const folder = folders.find((f) => reaching.some((p) => patternUnder(p, f)))!;
-        found.push({
-          item,
-          parts: Math.max(...reaching.map(patternParts)),
-          paths: [],
-          where: `${folder}/`,
-        });
-      }
-    found.sort(
-      (a, b) => b.parts - a.parts || b.item.created - a.item.created || b.item.id - a.item.id,
-    );
+    const found = [
+      ...notesNaming(items, place.files ?? []).found.map((rule) => ({
+        ...rule,
+        where: rule.named[0]!,
+      })),
+      ...notesNaming(items, place.folders ?? [], { folders: true }).found.map((rule) => ({
+        ...rule,
+        where: `${rule.named[0]!}/`,
+      })),
+    ].sort(specificFirst);
     for (const rule of found)
       if (!seen.has(rule.item.id)) {
         seen.add(rule.item.id);
@@ -260,20 +221,6 @@ export function promptPlace(prompt: string, cwd: string, top: string): Place {
   return { files, folders };
 }
 
-/** The characters every path a pattern matches starts with: `tests/db/` for `tests/db/*.ts`. */
-function fixedStart(pattern: string): string {
-  if (!pattern.includes('/')) return '';
-  const wild = pattern.search(/[*?]/);
-  return wild < 0 ? pattern : pattern.slice(0, wild);
-}
-/** Whether one of a note's patterns matches one of the files; most are ruled out by their start. */
-function namesAny(paths: readonly string[] | null | undefined, files: string[]): boolean {
-  return (paths ?? []).some((pattern) => {
-    const start = fixedStart(pattern);
-    return files.some((file) => file.startsWith(start) && pathMatches(pattern, file));
-  });
-}
-
 /** At most this many team rules on an evidence card (0.34, STEP2 R10). */
 export const CHANGE_RULES = 5;
 /** A team rule for the files of a change, as its evidence names it (0.34, STEP2 R10). */
@@ -304,23 +251,18 @@ export function rulesForChange(
   const files = [...new Set(request.files)].filter(Boolean);
   if (!team || !files.length) return [];
   const reached = db.prepare('SELECT 1 FROM note_reach WHERE session = ? AND item = ?');
-  const out: ChangeRule[] = [];
-  for (const item of items.placed(team, 'convention')) {
-    if (!item.uid || !namesAny(item.paths, files)) continue;
-    out.push({
-      uid: item.uid,
-      first:
-        item.text
-          .split('\n')
-          .find((line) => line.trim())
-          ?.trim() ?? '',
-      author: item.author ? (item.authorName ?? null) : (request.me ?? null),
-      paths: item.paths ?? [],
-      had: reached.get(request.session, item.id) !== undefined,
-    });
-    if (out.length === CHANGE_RULES) break;
-  }
-  return out;
+  const rules = items.placed(team, 'convention').filter((item) => item.uid);
+  return notesNaming(rules, files, { any: true, limit: CHANGE_RULES }).found.map(({ item }) => ({
+    uid: item.uid!,
+    first:
+      item.text
+        .split('\n')
+        .find((line) => line.trim())
+        ?.trim() ?? '',
+    author: item.author ? (item.authorName ?? null) : (request.me ?? null),
+    paths: item.paths ?? [],
+    had: reached.get(request.session, item.id) !== undefined,
+  }));
 }
 /**
  * The team rules for files a research run may change (0.34, STEP2 R7): those whose paths match one
@@ -334,18 +276,9 @@ export function rulesForFiles(
 ): MemoryItem[] {
   const team = teamRuleProjects(db, request.project);
   if (!team || !request.files.length) return [];
-  const found: { item: MemoryItem; parts: number }[] = [];
-  for (const item of items.placed(team, 'convention')) {
-    // A run may change thousands of files: a pattern's fixed start rules most out at once.
-    const matching = (item.paths ?? []).filter((pattern) => {
-      const start = fixedStart(pattern);
-      return request.files.some((file) => file.startsWith(start) && pathMatches(pattern, file));
-    });
-    if (matching.length) found.push({ item, parts: Math.max(...matching.map(patternParts)) });
-  }
-  found.sort(
-    (a, b) => b.parts - a.parts || b.item.created - a.item.created || b.item.id - a.item.id,
-  );
+  // A run may change thousands of files: one that a rule names is enough.
+  const { found } = notesNaming(items.placed(team, 'convention'), request.files, { any: true });
+  found.sort(specificFirst);
   const chosen = fitTokens(
     found.slice(0, EDIT_RULES).map((rule) => rule.item),
     (item) => itemLine(item, request.now),

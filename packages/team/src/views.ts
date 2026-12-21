@@ -1,12 +1,13 @@
 import {
   getMeta,
+  notesNaming,
   setMeta,
   teamRuleProjects,
   withRuleUse,
   type Memory,
   type Row,
 } from '@mypi/memory';
-import { notePathsMatch, pathWords, UserError, type MemoryItem } from '@mypi/shared';
+import { pathWords, UserError, type MemoryItem } from '@mypi/shared';
 import type { TeamSync } from './sync.js';
 
 interface Conflict {
@@ -376,11 +377,23 @@ function areaExperts(sync: TeamSync, memory: Memory, area: Area): Expert[] {
     string,
     { name: string; rules: number; notes: number; files: Set<string>; examples: string[] }
   >();
-  for (const item of memory.items.list({ limit: 10_000, recall: true })) {
-    if (!item.project || !teams.has(item.project) || !item.author || item.author === sync.me)
-      continue;
-    if (item.share === 'private' || item.share === 'blocked' || item.privateTo) continue;
-    const byPaths = files.filter((file) => notePathsMatch(item.paths, file));
+  const shared = memory.items
+    .list({ limit: 10_000, recall: true })
+    .filter(
+      (item): item is MemoryItem & { author: string } =>
+        !!item.project &&
+        teams.has(item.project) &&
+        !!item.author &&
+        item.author !== sync.me &&
+        item.share !== 'private' &&
+        item.share !== 'blocked' &&
+        !item.privateTo,
+    );
+  const placed = new Map(
+    notesNaming(shared, files).found.map(({ item, named }) => [item.id, named] as const),
+  );
+  for (const item of shared) {
+    const byPaths = placed.get(item.id) ?? [];
     const rule = item.type === 'convention' && byPaths.length > 0;
     const words = rule ? [] : pathWords(item.text);
     const named = rule

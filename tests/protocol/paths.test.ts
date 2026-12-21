@@ -3,12 +3,14 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   LIMITS,
-  notePathsMatch,
   PATH_MATCH_LIMIT,
+  pathMatcher,
   pathMatches,
   pathsProblem,
   patchProblem,
+  PATTERN_WILDCARDS,
   patternUnder,
+  patternWildcards,
   SYNC_FEATURES,
 } from '@mypi/protocol';
 
@@ -89,36 +91,109 @@ const TABLE: [pattern: string, path: string, matches: boolean][] = [
   ['src\\d.ts', 'src1.ts', false],
 ];
 
+/**
+ * The rules of a pattern read as they are written, with a regular expression: slow for hostile
+ * patterns, so for tests only.
+ */
+function plainly(pattern: string, path: string): boolean {
+  if (pattern === '**') return path !== '';
+  const text = (part: string) =>
+    Array.from(part.replace(/\*+/g, '*'))
+      .map((c) => (c === '*' ? '[^/]*' : c === '?' ? '[^/]' : c.replace(/[/.]/g, '\\$&')))
+      .join('');
+  if (!pattern.includes('/'))
+    return new RegExp(`^(?:.*/)?${text(pattern)}(?:/.*)?$`, 'su').test(path);
+  const parts = (pattern.endsWith('/') ? `${pattern}**` : pattern).split('/');
+  const last = parts.pop()!;
+  const folders = parts.map((part) => (part === '**' ? '(?:.*/)?' : `${text(part)}/`)).join('');
+  return new RegExp(`^${folders}${last === '**' ? '.+' : text(last)}$`, 'su').test(path);
+}
+
 describe('pathMatches', () => {
   for (const [pattern, path, matches] of TABLE)
     it(`${JSON.stringify(pattern)} ${matches ? 'matches' : 'does not match'} ${JSON.stringify(path)}`, () =>
       expect(pathMatches(pattern, path)).toBe(matches));
 
-  it('answers at once for hostile patterns: many stars, many `**`, the longest pattern', () => {
-    const longPath = `${'a/'.repeat(1000)}${'a'.repeat(2000)}`.slice(0, PATH_MATCH_LIMIT);
-    const hostile: [string, string][] = [
-      // Each would take exponential time in a matcher that backtracks.
-      [`${'*a'.repeat(99)}b`, 'a'.repeat(PATH_MATCH_LIMIT)],
-      [`${'**/'.repeat(66)}b`, longPath],
-      [`${'a/**/'.repeat(39)}b`, longPath],
-      [`${'?'.repeat(199)}b`, 'a'.repeat(PATH_MATCH_LIMIT)],
-      [`*${'a*'.repeat(99)}`.slice(0, LIMITS.notePath), `${'a'.repeat(PATH_MATCH_LIMIT - 1)}b`],
-      [`${'**'.repeat(100)}`, longPath],
+  it('takes at most 8 wildcards: `*`, `**` and `?` are one each', () => {
+    expect(PATTERN_WILDCARDS).toBe(8);
+    expect(patternWildcards('src/db/schema.ts')).toBe(0);
+    expect(patternWildcards('**/*.test.*')).toBe(3);
+    expect(patternWildcards('????-*.sql')).toBe(5);
+    expect(patternWildcards('a***b')).toBe(1);
+    expect(pathMatches('*/*/*/*/*/*/*/*', 'a/b/c/d/e/f/g/h')).toBe(true);
+    // A record may hold one with more, from elsewhere: it matches nothing.
+    expect(pathMatches('*/*/*/*/*/*/*/*/*', 'a/b/c/d/e/f/g/h/i')).toBe(false);
+    expect(pathMatches('?????????', 'abcdefghi')).toBe(false);
+    expect(patternUnder('a/*/*/*/*/*/*/*/*/*', 'a')).toBe(false);
+    expect(pathMatcher('*/*/*/*/*/*/*/*/*')).toBeNull();
+  });
+
+  it('does little work for the worst patterns it takes, on the longest paths', () => {
+    const deep = 'a/'.repeat(PATH_MATCH_LIMIT / 2 - 1);
+    const paths = [
+      'a'.repeat(PATH_MATCH_LIMIT),
+      `${'a'.repeat(PATH_MATCH_LIMIT - 1)}b`,
+      `${deep}aa`,
+      `${`${'a'.repeat(250)}/`.repeat(16)}aa`,
     ];
-    for (const [pattern, path] of hostile) {
-      expect(pattern.length).toBeLessThanOrEqual(LIMITS.notePath);
-      const started = performance.now();
-      pathMatches(pattern, path);
-      // Linear: the pattern's length times the path's, a few million steps at most.
-      expect(performance.now() - started).toBeLessThan(1000);
+    // Each would take exponential time in a matcher that tries every wildcard again.
+    const worst = [
+      `${'*a'.repeat(8)}b`,
+      `${`*${'a'.repeat(23)}`.repeat(8)}b`,
+      `**/${`*${'a'.repeat(26)}`.repeat(7)}b`,
+      `**/*${'a'.repeat(190)}b`,
+      `**/${'a/'.repeat(97)}b`,
+      `${`**/${'a/'.repeat(11)}`.repeat(7)}**/b`,
+      `${'**/*a*/'.repeat(2)}**/*b`,
+      `${'?'.repeat(8)}${'a'.repeat(191)}b`,
+    ];
+    for (const pattern of worst) {
+      expect(pathsProblem([pattern])).toBeNull();
+      for (const path of paths) {
+        // Counted, not timed: at most the pattern's length times the path's, twice over.
+        const most = 2 * (pattern.length + 2) * (path.length + 1);
+        const work = { left: most };
+        const answer = pathMatcher(pattern)!.matches(path, work);
+        expect(work.left, pattern).toBeGreaterThan(0);
+        expect(answer).toBe(pathMatches(pattern, path));
+      }
     }
-    expect(pathMatches(`${'*a'.repeat(99)}b`, 'a'.repeat(PATH_MATCH_LIMIT))).toBe(false);
-    expect(pathMatches(`${'*a'.repeat(99)}`, 'a'.repeat(PATH_MATCH_LIMIT))).toBe(true);
-    expect(pathMatches(`${'**/'.repeat(66)}b`, longPath)).toBe(false);
-    expect(pathMatches(`${'**/'.repeat(66)}a`, longPath)).toBe(false);
-    expect(pathMatches(`${'**/'.repeat(66)}${'a'.repeat(2000)}`.slice(0, 200), longPath)).toBe(
-      false,
-    );
+    expect(pathMatches(`${'*a'.repeat(8)}b`, paths[0]!)).toBe(false);
+    expect(pathMatches(`${'*a'.repeat(8)}b`, paths[1]!)).toBe(true);
+    expect(pathMatches(`**/${'a/'.repeat(97)}b`, paths[2]!)).toBe(false);
+    expect(pathMatches(`**/${'a/'.repeat(97)}aa`, paths[2]!)).toBe(true);
+  });
+
+  it('ends without a match when the work it may do is used up', () => {
+    const matcher = pathMatcher('src/**/*.ts')!;
+    const work = { left: 1000 };
+    expect(matcher.matches('src/db/schema.ts', work)).toBe(true);
+    const used = 1000 - work.left;
+    expect(used).toBeLessThan(40);
+    expect(matcher.matches('src/db/schema.ts', { left: used })).toBe(true);
+    expect(matcher.matches('src/db/schema.ts', { left: used - 1 })).toBe(false);
+    expect(matcher.under('src/db', { left: 0 })).toBe(false);
+  });
+
+  it('answers as a plain reading of the rules does, for 20,000 random patterns', () => {
+    // A small generator with a fixed start: the same patterns in every run.
+    let seed = 34;
+    const next = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor((seed / 2147483648) * n);
+    };
+    const pick = (from: string[], most: number) =>
+      Array.from({ length: 1 + next(most) }, () => from[next(from.length)]).join('');
+    let matched = 0;
+    for (let i = 0; i < 20_000; i++) {
+      const pattern = pick(['a', 'b', 'ab', '/', '*', '**', '?', '/**/', '**/', '😀'], 7);
+      if (patternWildcards(pattern) > PATTERN_WILDCARDS) continue;
+      const path = pick(['a', 'b', 'ab', '/', 'a/', 'b/', '😀'], 7);
+      const expected = plainly(pattern, path);
+      expect(pathMatches(pattern, path), JSON.stringify([pattern, path])).toBe(expected);
+      if (expected) matched++;
+    }
+    expect(matched).toBeGreaterThan(1000);
   });
 
   it('a path longer than any real one matches nothing', () => {
@@ -172,27 +247,16 @@ describe('patternUnder', () => {
     it(`${JSON.stringify(pattern)} ${under ? 'may' : 'may not'} name files in ${JSON.stringify(folder)}`, () =>
       expect(patternUnder(pattern, folder)).toBe(under));
 
-  it('answers at once for a hostile pattern and the longest folder', () => {
+  it('does little work for the worst pattern it takes and the longest folder', () => {
     const longFolder = 'a/'.repeat(PATH_MATCH_LIMIT / 2 - 1).slice(0, -1);
-    const started = performance.now();
-    expect(patternUnder(`${'a/**/'.repeat(39)}b`, longFolder)).toBe(true);
+    const pattern = `a*/${'a*/'.repeat(7)}${'a/'.repeat(80)}b`;
+    expect(pathsProblem([pattern])).toBeNull();
+    const work = { left: 2 * pattern.length * longFolder.length };
+    expect(pathMatcher(pattern)!.under(longFolder, work)).toBe(false);
+    expect(work.left).toBeGreaterThan(0);
+    expect(patternUnder('a/**/b', longFolder)).toBe(true);
     expect(patternUnder('a/*b', longFolder)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(1000);
     expect(patternUnder('a/**', 'a'.repeat(PATH_MATCH_LIMIT))).toBe(false);
-  });
-});
-
-describe('notePathsMatch', () => {
-  it('a note names a path when one of its patterns matches it', () => {
-    const paths = ['tests/**', 'src/db/*.ts'];
-    expect(notePathsMatch(paths, 'tests/a.test.ts')).toBe(true);
-    expect(notePathsMatch(paths, 'src/db/schema.ts')).toBe(true);
-    expect(notePathsMatch(paths, 'src/app.ts')).toBe(false);
-  });
-  it('a note with no paths names no place, though it applies everywhere', () => {
-    expect(notePathsMatch(null, 'src/app.ts')).toBe(false);
-    expect(notePathsMatch(undefined, 'src/app.ts')).toBe(false);
-    expect(notePathsMatch([], 'src/app.ts')).toBe(false);
   });
 });
 
@@ -208,6 +272,7 @@ describe('pathsProblem', () => {
     expect(pathsProblem(Array.from({ length: 8 }, (_, i) => `src/m${i}/**`))).toBeNull();
     expect(pathsProblem(['x'.repeat(200)])).toBeNull();
     expect(pathsProblem(['docs/My Notes/*.md'])).toBeNull();
+    expect(pathsProblem(['????-??-??.sql', '**/*/**/*/**/*/**/*.ts'])).toBeNull();
     // A long path with capitals is a path, not a secret: judged one folder name at a time.
     expect(pathsProblem(['src/components/InvoiceHeader2024Layout.tsx'])).toBeNull();
   });
@@ -233,6 +298,8 @@ describe('pathsProblem', () => {
       [['tests/\n**'], /control character or one that hides text/],
       [['tests/\u200b**'], /control character or one that hides text/],
       [['tests/**', 'tests/**'], /there twice/],
+      [['*/*/*/*/*/*/*/*/*'], /more than 8 wildcards. Use fewer \* and \?\./],
+      [[`**/${'*?'.repeat(90)}`], /more than 8 wildcards/],
       [[`keys/${['ghp', 'abcdefghij0123456789'].join('_')}/**`], /seems to contain/],
     ];
     for (const [list, problem] of refused) expect(pathsProblem(list)).toMatch(problem);

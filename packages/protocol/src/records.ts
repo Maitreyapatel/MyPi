@@ -1,4 +1,5 @@
 import { evidenceProblem, hasHidden } from './evidence.js';
+import { PATTERN_WILDCARDS, patternWildcards } from './paths.js';
 import { findSecret, secretInPath } from './secrets.js';
 
 /** What syncs between a person's computers and between teammates. */
@@ -244,6 +245,8 @@ function patternProblem(pattern: unknown): string | null {
   if (parts.includes('..') || parts.includes('.'))
     return `"${pattern}" has a . or .. part. Name the folders from the repository's top.`;
   if (parts.includes('')) return `"${pattern}" has an empty part between two slashes.`;
+  if (patternWildcards(pattern) > PATTERN_WILDCARDS)
+    return `"${pattern}" has more than ${PATTERN_WILDCARDS} wildcards. Use fewer * and ?.`;
   const secret = secretInPath(pattern);
   return secret ? `A pattern seems to contain ${secret}.` : null;
 }
@@ -251,7 +254,8 @@ function patternProblem(pattern: unknown): string | null {
  * Why a list cannot be a note's `paths` (0.34, feature `note-paths`), or null: 1 to 8 patterns,
  * each 1 to 200 characters, relative to the repository's top folder (no leading `/`, no drive
  * letter), with `/` between folders, no `.`, `..` or empty part, no control or hidden character,
- * and no secret. The same pattern twice is refused. `pathMatches` (paths.ts) reads them.
+ * at most 8 wildcards (`PATTERN_WILDCARDS`: each `?`, and each run of `*`), and no secret. The same
+ * pattern twice is refused. `pathMatches` (paths.ts) reads them.
  */
 export function pathsProblem(list: unknown): string | null {
   if (!Array.isArray(list) || !list.length || list.length > LIMITS.notePaths)
