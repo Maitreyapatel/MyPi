@@ -18,6 +18,7 @@ import {
   type HomeView,
   type MemoryStatus,
   type SettingSpec,
+  UserError,
 } from '@mypi/shared';
 import type { Contexts, ResolvedContext } from '../context.js';
 import { call, ensureDaemon } from '../daemon/client.js';
@@ -553,6 +554,13 @@ export async function settingsCommand(contexts: Contexts, args: string[]) {
   for (const [key, raw] of flags.values) if (key !== 'json') set(key, raw === true ? 'on' : raw);
   if (name && value.length) set(name, value.join(' '));
   if (name && !findSetting(name)) validatePatch({ [name]: null });
+  // 0.33: "always" posts evidence on pull requests by itself. Only the person says so, in a
+  // terminal: an agent never does.
+  if (patch['evidence-post'] === 'always' && !(process.stdin.isTTY && process.stdout.isTTY))
+    throw new UserError(
+      'Only you choose to post evidence always, in a terminal.',
+      `Run \`${COMMAND} settings evidence-post always\` there.`,
+    );
   const current = await call<Record<string, unknown>>(
     context,
     '/memory/settings',

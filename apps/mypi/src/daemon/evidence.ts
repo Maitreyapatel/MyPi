@@ -144,6 +144,25 @@ async function pass(db: Db, deps: SnapshotDeps): Promise<RecordedCheck[]> {
 }
 
 let last: Promise<unknown> = Promise.resolve();
+const heard = new Set<(checks: RecordedCheck[]) => void>();
+/**
+ * Hear of the checks each snapshot pass records (0.33: after "always", a recorded check schedules
+ * a refresh of that work's evidence). Gives back a function that stops it.
+ */
+export function onRecordedChecks(listener: (checks: RecordedCheck[]) => void): () => void {
+  heard.add(listener);
+  return () => void heard.delete(listener);
+}
+function tell(checks: RecordedCheck[]) {
+  if (checks.length)
+    for (const listener of heard)
+      try {
+        listener(checks);
+      } catch {
+        // A listener's failure is its own: the step goes on.
+      }
+  return checks;
+}
 /**
  * The snapshot step: for each command whose result is known and that was not looked at yet,
  * say whether it is a check, and keep the code a check saw. One pass at a time. It never
@@ -153,7 +172,10 @@ let last: Promise<unknown> = Promise.resolve();
  * for a session, so a check that ended a moment ago is in it.
  */
 export function snapshotChecks(db: Db, deps: SnapshotDeps = {}): Promise<RecordedCheck[]> {
-  const next = last.then(() => pass(db, deps)).catch(() => [] as RecordedCheck[]);
+  const next = last
+    .then(() => pass(db, deps))
+    .then(tell)
+    .catch(() => [] as RecordedCheck[]);
   last = next;
   return next;
 }

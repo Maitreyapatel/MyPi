@@ -97,6 +97,11 @@ export {
   type CardVerdict,
   type CardView,
   type CardWhy,
+  EVIDENCE_NOT_PUSHED,
+  type EvidenceEvent,
+  type EvidencePostAnswer,
+  type EvidencePostBody,
+  type EvidenceStateAnswer,
 } from '@mypi/protocol';
 /**
  * The local project id for a project key (the same rule as projectIdentity): `git:<hash>` for a

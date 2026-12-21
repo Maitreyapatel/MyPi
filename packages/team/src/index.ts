@@ -8,3 +8,5 @@ export * from './routes.js';
 export * from './cli.js';
 export * from './cloud.js';
 export * from './views.js';
+export * from './evidence.js';
+export * from './evidence-routes.js';

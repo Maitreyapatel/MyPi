@@ -62,6 +62,10 @@ Your things live in three places:
 The server also stores your name, your email address and a label for each signed-in computer. It
 knows each project that syncs by its name and its git address, or an id.
 
+Research results carry their run's evidence. Where you said yes for a project, the server also
+keeps the evidence cards it posts on its pull requests: see
+[Evidence](evidence.md#what-leaves-this-computer).
+
 Only you see your private workspace. It is plain sync, without end-to-end encryption: the people
 who run the server can read what is stored there, notes about you and summaries included. They
 cannot read your password or your sign-in tokens.

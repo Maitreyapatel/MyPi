@@ -8,9 +8,21 @@
   and Claude Code may call it without asking.
 - **A run's pull request starts with its evidence card.** `mypi research pr` folds the report away
   below it, without the chart, and counts the notes the run relied on without quoting them.
+- **`mypi evidence` posts the card on the pull request, where you said yes.** The first time in a
+  project it asks, in a terminal only: always, ask each time, or never (`mypi evidence choose`).
+- **After "always", MyPi keeps the card up to date.** It sends a changed card once the work is
+  quiet for a minute, and never posts one that says none by itself.
+- **An agent never posts a card, nor answers for you.** It gets the card and one sentence saying
+  you can post it; the setting `evidence-post` is the answer for projects you never answered.
+- **A run's result carries its evidence, where the server takes it.** Teammates see its card on
+  the run; an older server receives the result without it.
 - **For servers: `packages/protocol` adds the card (`evidence-card.ts`); the sync API is unchanged.**
   A server that posts cards vendors this file as it is, renders with `notes: 'count'`, and reads a
   card's record back with `readCard`.
+- **For servers: a run record may carry `evidence`, where the server lists the feature `run-evidence`.**
+  The field holds one record that `evidenceProblem` accepts, at most `LIMITS.evidence` characters.
+- **For servers: the feature `evidence-post` posts a person's card on a pull request.** It needs
+  `POST` and `GET /v1/projects/:id/evidence` and the live event `evidence` (types in `api.ts`).
 
 ## 0.32.1
 

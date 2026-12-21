@@ -82,6 +82,8 @@ export class TeamSync {
   onUnjoined: ((project: string) => void) | undefined;
   /** Set by cloud.ts: a sync went through (refresh, pull and push). */
   onSynced: (() => void) | undefined;
+  /** Set by evidence.ts: the server says a card of this person changed (0.33, live `evidence`). */
+  onEvidence: ((data: Record<string, unknown>) => void) | undefined;
   /** Teams whose handbook this computer asked the server for (once per start). */
   private handbooks = new Set<string>();
   /** The first sync after start (start itself never waits for the network). */

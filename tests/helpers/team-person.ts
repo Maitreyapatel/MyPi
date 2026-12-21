@@ -1,5 +1,17 @@
 import { join } from 'node:path';
+import type { Memory } from '@mypi/memory';
+import type { EvidenceOptions, TeamHost } from '@mypi/team';
 import { api } from './backend.js';
+
+type Route = (b: Record<string, unknown>) => unknown;
+export interface TeamPersonOptions {
+  /** Routes the background service has before the team plugin wraps them (`/evidence/get`). */
+  setup?: (routes: Map<string, Route>, memory: Memory) => void;
+  /** How the evidence refresh waits (0.33). */
+  evidence?: EvidenceOptions;
+  /** Hear of the checks the snapshot step records, as the background service tells them. */
+  onChecks?: TeamHost['onChecks'];
+}
 
 /** A person's memory with the team plugin running against a fake background service. */
 export async function teamPerson(
@@ -8,6 +20,7 @@ export async function teamPerson(
   name: string,
   token: string,
   repo: string,
+  options: TeamPersonOptions = {},
 ) {
   const { mkdirSync } = await import('node:fs');
   const { Memory } = await import('@mypi/memory');
@@ -40,6 +53,7 @@ export async function teamPerson(
     memory.workIn(b.cwd);
     return {};
   });
+  options.setup?.(routes, memory);
   const sync = await teamPlugin({
     memory,
     routes,
@@ -49,6 +63,8 @@ export async function teamPerson(
     emit: (type, data) => void emitted.push({ type, ...data }),
     addAlive: () => {},
     on: (listener) => void listeners.push(listener as never),
+    ...(options.evidence ? { evidence: options.evidence } : {}),
+    ...(options.onChecks ? { onChecks: options.onChecks } : {}),
   });
   await sync.ready;
   const fire = (event: Record<string, unknown>) => {

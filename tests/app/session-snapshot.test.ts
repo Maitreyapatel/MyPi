@@ -10,6 +10,7 @@ import { codeNow, type CodeNow, type Detected } from '@mypi/research';
 import { evidenceProblem } from '@mypi/shared';
 import {
   forgetFolders,
+  onRecordedChecks,
   sessionEvidence,
   SNAPSHOT_FRESH_MS,
   snapshotChecks,
@@ -114,7 +115,12 @@ describe('the snapshot step', () => {
     const file = await writeSession(sessions, 's1', repo, [...ran('pnpm test'), ...ran('ls src')]);
     await index();
     const step = spied();
+    // 0.33: whoever listens hears of the checks a pass recorded (the evidence refresh does).
+    const heard: unknown[] = [];
+    const stop = onRecordedChecks((checks) => heard.push(...checks));
     const recorded = await step.run();
+    stop();
+    expect(heard).toEqual(recorded);
     const [test, ls] = rows('s1');
     expect(test).toMatchObject({
       cmd: 'pnpm test',

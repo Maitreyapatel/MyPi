@@ -142,6 +142,11 @@ export const EXPOSED_ROUTES = [
   ].map((r) => `sessions/${r}`),
   // 0.33: the evidence of the work in a folder, and its card.
   'evidence/get',
+  // 0.33: posting cards on pull requests: the answer, the cards waiting, posting one.
+  'evidence/choice',
+  'evidence/choose',
+  'evidence/pending',
+  'evidence/post',
   ...[
     'status',
     'view',

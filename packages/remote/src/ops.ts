@@ -119,6 +119,13 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'sessions/approve': (args) => (args.allow === true ? 'run' : 'change'),
   // 0.33: the evidence of the work in a folder. It reads git and memory, and writes nothing.
   'evidence/get': 'read',
+  // 0.33: a project's answer to "post evidence on pull requests?", and the cards waiting.
+  'evidence/choice': 'read',
+  'evidence/pending': 'read',
+  // Sends the card of the work, where the person said yes for that project.
+  'evidence/post': 'change',
+  // The answer decides what leaves the computer: only the person at it gives it.
+  'evidence/choose': 'never',
   'chat/new': 'run', // a setup chat copies the repository
   'chat/lead': 'run',
   'chat/get': 'read',
