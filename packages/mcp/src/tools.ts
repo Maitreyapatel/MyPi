@@ -1,10 +1,13 @@
 import {
   AGENT_LABEL,
+  agentLine,
   agentNote,
   agentOf,
   ago,
   agentSessionId,
+  breakEdges,
   cardText,
+  noteLine,
   truncate,
   type CardStatus,
   type Episode,
@@ -57,8 +60,6 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
   ...(required.length ? { required } : {}),
   additionalProperties: false,
 });
-const itemLine = (item: MemoryItem) =>
-  `[m:${item.id}] ${item.type} · ${ago(item.updated)}${item.author ? ` · from ${item.authorName ?? 'a teammate'}` : ''} — ${item.text}`;
 const runLine = (t: TaskView) =>
   `${t.name} · ${t.state} · ${t.kept}/${t.experiments} kept${t.best !== null && t.baseline !== null ? ` · ${t.metricName ?? 'metric'} ${t.baseline} → ${t.best}` : ''}${t.openQuestions ? ` · ${t.openQuestions} question(s) waiting` : ''}`;
 
@@ -110,10 +111,10 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
           },
           { signal: ctx.signal },
         );
-        const lines = result.items.map(itemLine);
+        const lines = result.items.map(noteLine);
         for (const hit of result.archive)
           lines.push(
-            `(past session ${ago(hit.at)}, ${hit.role}${agentNote(hit.agent)}) ${hit.snippet}`,
+            `(past session ${ago(hit.at)}, ${hit.role}${agentNote(hit.agent)}) ${agentLine(hit.snippet)}`,
           );
         return lines.length ? lines.join('\n') : 'No matching notes.';
       },
@@ -165,7 +166,7 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
               e.decisions.length && `Decided: ${e.decisions.slice(0, 3).join('; ')}`,
               e.nextStep && `Next: ${e.nextStep}`,
             ].filter(Boolean);
-            return `[e:${e.id}] ${where} · ${ago(e.ended ?? e.started ?? Date.now())} — ${truncate(parts.join('. ') || e.summary, 500)}`;
+            return `[e:${e.id}] ${where} · ${ago(e.ended ?? e.started ?? Date.now())} — ${truncate(agentLine(parts.join('. ') || e.summary), 500)}`;
           })
           .join('\n');
       },
@@ -305,11 +306,14 @@ function evidenceTools(agent: OtherAgent, call: Call, session: string): Tool[] {
           { cwd: ctx.cwd(), agent, session },
           { signal: ctx.signal, timeout: 60_000 },
         );
-        return [
-          ...answer.summary,
-          ...(answer.card ? ['', cardText(answer.card)] : []),
-          ...(answer.card && answer.choice?.may === 'ask' ? ['', POST_LINE] : []),
-        ].join('\n');
+        // The card may name teammates' notes and rules.
+        return breakEdges(
+          [
+            ...answer.summary,
+            ...(answer.card ? ['', cardText(answer.card)] : []),
+            ...(answer.card && answer.choice?.may === 'ask' ? ['', POST_LINE] : []),
+          ].join('\n'),
+        );
       },
     },
   ];

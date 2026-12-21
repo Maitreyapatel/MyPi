@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { memoryMap, projectHub, projectLabelMap } from '@mypi/memory';
 import { Ideas, TaskStore } from '@mypi/research';
-import { UserError, type ChartSpec, type ShowSpec, type TableSpec } from '@mypi/shared';
+import { agentLine, UserError, type ChartSpec, type ShowSpec, type TableSpec } from '@mypi/shared';
 
 /** Named data sources the assistant can chart. MyPi fills the numbers from its database. */
 export const SOURCES = {
@@ -233,11 +233,12 @@ export function mapSummary(db: DatabaseSync, budget = 3200): string {
     `Profile: ${map.profile.notes} notes${map.profile.topics.length ? ` (${map.profile.topics.map((t) => t.name).join(', ')})` : ''}`,
   ];
   for (const p of map.projects) {
-    const line = `${p.name} [scope ${p.scope}]: ${p.notes} notes, ${p.runs} runs${p.topics.length ? `; topics ${p.topics.map((t) => t.name).join(', ')}` : ''}`;
+    const line = `${agentLine(p.name)} [scope ${p.scope}]: ${p.notes} notes, ${p.runs} runs${p.topics.length ? `; topics ${p.topics.map((t) => t.name).join(', ')}` : ''}`;
     if (lines.join('\n').length + line.length > budget) break;
     lines.push(line);
   }
-  const name = (scope: string) => map.projects.find((p) => p.scope === scope)?.name ?? scope;
+  const name = (scope: string) =>
+    agentLine(map.projects.find((p) => p.scope === scope)?.name ?? scope);
   for (const x of map.suggestions)
     lines.push(`Possible duplicate: ${name(x.from)} and ${name(x.into)} (${x.why})`);
   return lines.join('\n');

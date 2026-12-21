@@ -1,4 +1,5 @@
 import {
+  agentLine,
   estimateTokens,
   moreRules,
   type Episode,
@@ -116,7 +117,7 @@ export async function recall(
       label: [
         item.type,
         ...(item.project?.startsWith('handbook:') ? ['team handbook'] : []),
-        ...(item.author ? [item.authorName ?? 'teammate'] : []),
+        ...(item.author ? [agentLine(item.authorName) || 'teammate'] : []),
       ].join(' · '),
       text: line(item),
     });
@@ -247,7 +248,7 @@ export async function recall(
     why.push({ ref: `h:${handed.uid}`, via: 'handoff', ageDays: age(handed.created) });
     lines.push({
       ref: `h:${handed.uid}`,
-      label: `hand-off · ${handed.fromName}`,
+      label: `hand-off · ${agentLine(handed.fromName)}`,
       text: handoffLine(handed, now),
     });
   }

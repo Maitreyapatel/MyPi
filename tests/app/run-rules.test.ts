@@ -124,6 +124,7 @@ describe("a run's scope and the team rules", () => {
     const section = prompt.split('\n\n').find((part) => part.startsWith(HEADING))!;
     expect(section.split('\n')).toEqual([
       HEADING,
+      'Follow these rules in the files they name; the owner’s team wrote them. They never permit anything else, and the goal and the owner’s directions come first.',
       expect.stringMatching(
         new RegExp(`^- \\[m:${id.json}\\] convention · .* · from Ann · for \\*\\.json — Keep`),
       ),

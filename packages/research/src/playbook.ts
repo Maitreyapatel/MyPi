@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import {
+  agentLine,
   truncate,
   type ExperimentView,
   type PlaybookEntry,
@@ -112,7 +113,9 @@ export class Playbook {
     const parts: string[] = ['# Playbook (shared by the whole team; follow "Do not try")'];
     let size = parts[0]!.length;
     for (const section of Object.keys(SECTIONS) as PlaybookSection[]) {
-      const lines = entries.filter((e) => e.section === section).map((e) => `- ${e.text}`);
+      const lines = entries
+        .filter((e) => e.section === section)
+        .map((e) => `- ${agentLine(e.text)}`);
       if (!lines.length) continue;
       const block: string[] = [`${SECTIONS[section]}:`];
       for (const line of lines) {

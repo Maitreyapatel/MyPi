@@ -8,7 +8,7 @@ import { createServer, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Memory } from '@mypi/memory';
-import { contextDirs, mypiPaths, pickContext } from '@mypi/shared';
+import { contextDirs, mypiPaths, pickContext, RULES_NOTE } from '@mypi/shared';
 import { MYPI, mypi, testEnv, type Env } from '../helpers/cli.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 
@@ -136,7 +136,8 @@ const codexPatch = (session: string, files: string[]) => ({
 const added = (text: string) => ({
   hookSpecificOutput: {
     hookEventName: 'PreToolUse',
-    additionalContext: `<mypi-recall>\n${text}\n</mypi-recall>`,
+    // What the rules are for, and what they cannot do, comes with them.
+    additionalContext: `<mypi-recall>\n${text}\n${RULES_NOTE}\n</mypi-recall>`,
   },
 });
 const ruleText = (file: string) =>

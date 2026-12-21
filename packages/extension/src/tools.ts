@@ -1,6 +1,14 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
-import { agentNote, ago, cardText, type MemoryItem } from '@mypi/shared';
+import {
+  agentLine,
+  agentNote,
+  ago,
+  breakEdges,
+  cardText,
+  noteLine,
+  type MemoryItem,
+} from '@mypi/shared';
 import type { Daemon } from './client.js';
 
 interface SearchResult {
@@ -35,12 +43,10 @@ export function registerMemoryTools(
         cwd: getCwd(),
         archive: params.include_transcripts ?? false,
       });
-      const lines = result.items.map(
-        (item) => `[m:${item.id}] ${item.type} · ${ago(item.updated)} — ${item.text}`,
-      );
+      const lines = result.items.map(noteLine);
       for (const hit of result.archive)
         lines.push(
-          `(transcript ${ago(hit.at)}, ${hit.role}${agentNote(hit.agent)}) ${hit.snippet}`,
+          `(transcript ${ago(hit.at)}, ${hit.role}${agentNote(hit.agent)}) ${agentLine(hit.snippet)}`,
         );
       return text(lines.length ? lines.join('\n') : 'No matching memories.');
     },
@@ -123,14 +129,17 @@ export function registerEvidenceTool(
         { timeout: 60_000 },
       );
       return text(
-        [
-          ...answer.summary,
-          ...(answer.card ? ['', cardText(answer.card)] : []),
-          // 0.33: a card waiting for the person's yes. The agent never posts it.
-          ...(answer.card && answer.choice?.may === 'ask'
-            ? ['', 'The user can post this card on the pull request with `mypi evidence`.']
-            : []),
-        ].join('\n'),
+        // The card may name teammates' notes and rules.
+        breakEdges(
+          [
+            ...answer.summary,
+            ...(answer.card ? ['', cardText(answer.card)] : []),
+            // 0.33: a card waiting for the person's yes. The agent never posts it.
+            ...(answer.card && answer.choice?.may === 'ask'
+              ? ['', 'The user can post this card on the pull request with `mypi evidence`.']
+              : []),
+          ].join('\n'),
+        ),
       );
     },
   });

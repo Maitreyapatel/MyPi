@@ -1,6 +1,12 @@
 import { statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
-import { estimateTokens, type MemoryItem, type RecallLine } from '@mypi/shared';
+import {
+  agentLine,
+  estimateTokens,
+  RULES_NOTE,
+  type MemoryItem,
+  type RecallLine,
+} from '@mypi/shared';
 import { transaction, type Db, type Row } from './db.js';
 import type { Items } from './items.js';
 import { notesNaming, type Placed } from './places.js';
@@ -60,7 +66,8 @@ type Found = Placed<MemoryItem>;
 /** The most specific pattern first, then the newest rule. */
 const specificFirst = (a: Found, b: Found) =>
   b.parts - a.parts || b.item.created - a.item.created || b.item.id - a.item.id;
-const author = (item: MemoryItem) => (item.author ? (item.authorName ?? 'a teammate') : 'you');
+const author = (item: MemoryItem) =>
+  item.author ? agentLine(item.authorName) || 'a teammate' : 'you';
 /** A rule's words with whose it is: "Reset the database for each test file (Ann)." */
 function said(text: string, who: string, cut = false): string {
   const words = text.trim();
@@ -80,7 +87,7 @@ function firstSentences(text: string, budget: number): { text: string; cut: bool
 }
 /** "tests/a.ts", "tests/a.ts, tests/b.ts" or "tests/a.ts, tests/b.ts and 3 more files". */
 function where(paths: string[]): string {
-  const named = paths.slice(0, 2).join(', ');
+  const named = agentLine(paths.slice(0, 2).join(', '));
   const more = paths.length - 2;
   return more > 0 ? `${named} and ${more} more file${more === 1 ? '' : 's'}` : named;
 }
@@ -89,9 +96,10 @@ function render(chosen: Found[], paths: string[], cutLast = false): string {
   const header = `Team rules for ${where(named)}:`;
   const rule = (found: Found, i: number) => {
     const cut = cutLast && i === chosen.length - 1;
+    const words = agentLine(found.item.text);
     const text = cut
-      ? firstSentences(found.item.text, EDIT_RULE_TOKENS - estimateTokens(header) - 12)
-      : { text: found.item.text, cut: false };
+      ? firstSentences(words, EDIT_RULE_TOKENS - estimateTokens(header) - 12)
+      : { text: words, cut: false };
     return `[m:${found.item.id}] ${said(text.text, author(found.item), text.cut)}`;
   };
   if (chosen.length === 1) return `${header} ${rule(chosen[0]!, 0)}`;
@@ -100,8 +108,9 @@ function render(chosen: Found[], paths: string[], cutLast = false): string {
 
 /**
  * The team rules for files an agent is about to change, each given once a session: at most 3, in
- * about 120 tokens. The third is left out first, then the second; a rule is never cut mid-sentence.
- * Each rule given is counted as reached at an edit. Rules only in a folder a team shares.
+ * about 120 tokens, then one line on what they are for (`RULES_NOTE`). The third is left out first,
+ * then the second; a rule is never cut mid-sentence. Each rule given is counted as reached at an
+ * edit. Rules only in a folder a team shares.
  */
 export function rulesAt(db: Db, items: Items, request: RulesAtRequest): RulesAt {
   const now = request.now ?? Date.now();
@@ -127,7 +136,7 @@ export function rulesAt(db: Db, items: Items, request: RulesAtRequest): RulesAt 
   if (!reached.length) return NONE;
   const text = render(reached, paths, estimateTokens(render(reached, paths)) > EDIT_RULE_TOKENS);
   return {
-    text,
+    text: `${text}\n${RULES_NOTE}`,
     rules: reached.map((rule) => rule.item.uid).filter((uid): uid is string => !!uid),
     lines: reached.map(({ item }) => ({
       ref: `m:${item.id}`,
@@ -136,7 +145,7 @@ export function rulesAt(db: Db, items: Items, request: RulesAtRequest): RulesAt 
         ...(item.project?.startsWith('handbook:') ? ['team handbook'] : []),
         author(item),
       ].join(' · '),
-      text: `[m:${item.id}] ${said(item.text, author(item))}`,
+      text: `[m:${item.id}] ${said(agentLine(item.text), author(item))}`,
     })),
   };
 }

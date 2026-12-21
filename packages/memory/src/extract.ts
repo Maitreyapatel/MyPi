@@ -1,4 +1,4 @@
-import { ITEM_TYPES, truncate, type ItemType, type MemoryItem } from '@mypi/shared';
+import { agentLine, ITEM_TYPES, truncate, type ItemType, type MemoryItem } from '@mypi/shared';
 import { countBudget, newBatch, transaction, type Db } from './db.js';
 import { addEpisode } from './episodes.js';
 import { Items } from './items.js';
@@ -126,8 +126,9 @@ export function extractionInput(
   adds?: number,
 ): string {
   const notes =
-    existing.map((item) => `${item.id} · ${item.kind} · ${item.type} · ${item.text}`).join('\n') ||
-    '(none)';
+    existing
+      .map((item) => `${item.id} · ${item.kind} · ${item.type} · ${agentLine(item.text)}`)
+      .join('\n') || '(none)';
   const allowed = adds === undefined ? '' : `NEW NOTES ALLOWED: ${adds}\n\n`;
   return `PROJECT: ${project ?? 'unknown'}\n\n${allowed}EXISTING NOTES:\n${notes}\n\nTRANSCRIPT:\n${delta.transcript}`;
 }

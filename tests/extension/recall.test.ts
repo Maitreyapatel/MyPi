@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { RULES_NOTE } from '@mypi/shared';
 import {
   citedRefs,
   contentWords,
@@ -36,6 +37,9 @@ test('dropped notes disappear from re-materialized blocks; empty blocks vanish',
   const brief = { ...block, text: `${block.text}\n${more}` };
   expect(liveText(brief, new Set(['m:1']))).toBe(`Header\n- [m:2] b\n${more}`);
   expect(liveText(brief, new Set(['m:1', 'm:2']))).toBe('');
+  // So does what an edit's team rules are for.
+  const rules = { ...block, text: `${block.text}\n${RULES_NOTE}` };
+  expect(liveText(rules, new Set(['m:1']))).toBe(`Header\n- [m:2] b\n${RULES_NOTE}`);
   const result = materialize(messages, new Map([[2, block]]), new Set(['m:1', 'm:2']));
   expect(result.messages).toHaveLength(3);
   expect(result.visible.size).toBe(0);

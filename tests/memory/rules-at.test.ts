@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { Memory, pathInRepo, reachCounts, rulesAt, type RulesAt } from '@mypi/memory';
-import { estimateTokens } from '@mypi/shared';
+import { estimateTokens, RULES_NOTE } from '@mypi/shared';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 
 let dir: { path: string; cleanup: () => Promise<void> };
@@ -68,13 +68,19 @@ function rule(
 const at = (paths: string[], session = 'claude:s1'): RulesAt =>
   rulesAt(memory.db, memory.items, { session, project, paths });
 
+/** The rules alone: their text ends with the line on what they are for. */
+const rulesOnly = (given: RulesAt) => {
+  expect(given.text!.endsWith(`\n${RULES_NOTE}`)).toBe(true);
+  return given.text!.slice(0, -RULES_NOTE.length - 1);
+};
+
 describe('a team rule at an edit', () => {
   it('reaches an edit of a file it names, not of another, and counts as reached', () => {
     const reset = rule('Reset the database for each test file.', ['tests/**']);
     expect(at(['src/a.ts'])).toEqual({ text: null, rules: [], lines: [] });
     const given = at(['tests/a.test.ts']);
     expect(given.text).toBe(
-      `Team rules for tests/a.test.ts: [m:${reset.id}] Reset the database for each test file (Ann).`,
+      `Team rules for tests/a.test.ts: [m:${reset.id}] Reset the database for each test file (Ann).\n${RULES_NOTE}`,
     );
     expect(given.rules).toEqual([reset.uid]);
     expect(given.lines).toEqual([
@@ -121,6 +127,7 @@ describe('a team rule at an edit', () => {
         `- [m:${db.id}] Close each connection (Ann).`,
         `- [m:${any.id}] Keep files short (Ann).`,
         `- [m:${handbook.id}] Never call the network in tests (Bob).`,
+        RULES_NOTE,
       ].join('\n'),
     );
     expect(first.lines[2]!.label).toBe('convention · team handbook · Bob');
@@ -149,7 +156,7 @@ describe('a team rule at an edit', () => {
     rule(long('gamma'), ['tests/**'], { created: 1_000 });
     const two = at(['tests/a.test.ts']);
     expect(two.lines.map((l) => l.ref)).toEqual([`m:${a.id}`]);
-    expect(estimateTokens(two.text!)).toBeLessThanOrEqual(120);
+    expect(estimateTokens(rulesOnly(two))).toBeLessThanOrEqual(120);
     expect(two.text).toContain('Keep it that way in every file you touch here (Ann).');
     // In another session, the same: one whole rule.
     expect(at(['tests/a.test.ts'], 'claude:s9').lines.map((l) => l.ref)).toEqual([`m:${a.id}`]);
@@ -164,9 +171,9 @@ describe('a team rule at an edit', () => {
     const big = rule(`${first}${rest}`.slice(0, 600), ['tests/**']);
     const given = at(['tests/a.test.ts']);
     expect(given.rules).toEqual([big.uid]);
-    expect(estimateTokens(given.text!)).toBeLessThanOrEqual(120);
+    expect(estimateTokens(rulesOnly(given))).toBeLessThanOrEqual(120);
     expect(given.text).toMatch(/^Team rules for tests\/a\.test\.ts: \[m:\d+\] Reset the database/);
-    expect(given.text).toMatch(/production data \(Ann; more in memory\)\.$/);
+    expect(rulesOnly(given)).toMatch(/production data \(Ann; more in memory\)\.$/);
   });
 
   it('never gives a held, retired, deleted, hidden or untyped rule, nor one without paths', () => {
@@ -217,7 +224,7 @@ describe('a team rule at an edit', () => {
       'user',
     );
     expect(at(['tests/a.test.ts']).text).toBe(
-      `Team rules for tests/a.test.ts: [m:${mine.id}] Reset the database for each test file (you).`,
+      `Team rules for tests/a.test.ts: [m:${mine.id}] Reset the database for each test file (you).\n${RULES_NOTE}`,
     );
   });
 
