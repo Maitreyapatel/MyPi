@@ -186,6 +186,43 @@ export interface TopicsResult {
   stored: number;
 }
 /**
+ * One computer's counts for one shared note (0.34, feature `note-use`, STEP2 R9): how many of its
+ * agents' sessions the note reached, and how often an agent cited it. Each is that computer's own
+ * total so far, never an increase: the server keeps the latest per signed-in computer and note,
+ * in place of the one before. Only notes in a team's project or handbook are sent.
+ */
+export interface NoteUseCount {
+  uid: string;
+  reached: number;
+  cited: number;
+}
+/**
+ * `POST /v1/notes/use`: only the counts that changed since this computer last sent them, at most
+ * `LIMITS.noteUsePerCall` (500), each from 0 to `LIMITS.noteUseCount`. `noteUseProblem` checks
+ * it. A server ignores a uid that is not a live note in a team project the caller can read.
+ */
+export interface NoteUseBody {
+  counts: NoteUseCount[];
+}
+/**
+ * A note's sums: `reached` and `cited` added up over every computer that sent counts, and `again`,
+ * how often a reviewer said it again (STEP2 R5). Never a computer's or a person's own counts.
+ */
+export interface NoteUseSum {
+  uid: string;
+  reached: number;
+  cited: number;
+  again: number;
+}
+/**
+ * The answer to `POST /v1/notes/use`: sums for the notes sent, and for any other note with sums in
+ * the same projects. `GET /v1/projects/:id/notes/use` answers the same for one project's notes and
+ * takes nothing, so a computer that sends no counts still reads the team's.
+ */
+export interface NoteUseAnswer {
+  sums: NoteUseSum[];
+}
+/**
  * Every failed call answers with this body. `code` (0.33) says what a client may do about it:
  * `not-pushed` (`EVIDENCE_NOT_PUSHED`) is a refusal that passes by itself.
  */

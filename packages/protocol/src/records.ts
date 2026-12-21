@@ -53,6 +53,12 @@ export const LIMITS = {
   /** Patterns in a note's `paths` (0.34, feature `note-paths`), and the characters of each. */
   notePaths: 8,
   notePath: 200,
+  /**
+   * Notes in one `POST /v1/notes/use` (0.34, feature `note-use`), and the largest count it may
+   * carry: each `reached` and `cited` is a whole number from 0 to this.
+   */
+  noteUsePerCall: 500,
+  noteUseCount: 1_000_000,
 };
 /** A record as the server stores and returns it. */
 export interface TeamRecord {
@@ -171,6 +177,11 @@ export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p
  * `pathsProblem` accepts (matched by `pathMatches`), or null to clear them. As with `run-agent`,
  * clients send the field only where it is offered. Clients before 0.34 keep it in the record's
  * shadow and ignore it: the note applies everywhere there.
+ * `note-use` (0.34, STEP2 R9): how often shared notes reached an agent and were cited, as totals.
+ * A computer sends its own counts with `POST /v1/notes/use` (`NoteUseBody`, checked with
+ * `noteUseProblem`) and reads the sums with `GET /v1/projects/:id/notes/use`; both are answered
+ * with `NoteUseAnswer`. A server shows only sums, never one computer's or person's counts. A
+ * client calls neither unless the server lists it.
  */
 export const SYNC_FEATURES = [
   'keys',
@@ -185,6 +196,7 @@ export const SYNC_FEATURES = [
   'run-evidence',
   'evidence-post',
   'note-paths',
+  'note-use',
 ] as const;
 /** The kinds of run: `ResearchKind` in @mypi/shared, copied here so this package needs nothing. */
 export const RUN_KINDS = ['optimize', 'build', 'explore'] as const;
@@ -356,4 +368,33 @@ export function patchProblem(kind: RecordKind, patch: Record<string, unknown>): 
     .map(findSecret)
     .find((s) => s);
   return secret ? `Not shared: it seems to contain ${secret}.` : null;
+}
+const isCount = (v: unknown) =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= LIMITS.noteUseCount;
+/**
+ * Why a computer's counts cannot be taken (`POST /v1/notes/use`, 0.34, feature `note-use`), or
+ * null. The body is `{ counts }` and nothing else: 1 to 500 entries, each exactly `uid`, `reached`
+ * and `cited`, with a note's uid once and whole numbers from 0 to 1,000,000.
+ */
+export function noteUseProblem(body: unknown): string | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return 'Send { counts }.';
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== 'counts') return 'Send { counts } and nothing else.';
+  const counts = (body as { counts: unknown }).counts;
+  if (!Array.isArray(counts) || !counts.length || counts.length > LIMITS.noteUsePerCall)
+    return `Send 1 to ${LIMITS.noteUsePerCall} counts in one call.`;
+  const seen = new Set<string>();
+  for (const count of counts as unknown[]) {
+    if (!count || typeof count !== 'object' || Array.isArray(count))
+      return 'Each count is { uid, reached, cited }.';
+    const entry = count as Record<string, unknown>;
+    if (Object.keys(entry).sort().join() !== 'cited,reached,uid')
+      return 'Each count is { uid, reached, cited } and nothing else.';
+    if (typeof entry.uid !== 'string' || !UID.test(entry.uid)) return 'A count has a bad uid.';
+    if (seen.has(entry.uid)) return `The note ${entry.uid} is there twice.`;
+    seen.add(entry.uid);
+    if (!isCount(entry.reached) || !isCount(entry.cited))
+      return `Counts are whole numbers from 0 to ${LIMITS.noteUseCount.toLocaleString('en-US')}.`;
+  }
+  return null;
 }
