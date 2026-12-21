@@ -1,12 +1,14 @@
 // The pages a person in a team sees (0.29), in a real browser against a real background service
 // signed in to the stand-in server: the small Team page, Work's Team list with a teammate's run at
 // work and a shared result, Knowledge's team handbook with "Who knows about…", and a shared
-// project's link to its cloud page. tests/e2e/pages.test.ts has the same pages for no team.
+// project's link to its cloud page, and (0.34) a team rule's three numbers on its rows.
+// tests/e2e/pages.test.ts has the same pages for no team.
 // MYPI_UI_SHOTS=DIR also saves each page as DIR/team-<page>-<scheme>-<width>.png.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { openDb, reachNote, setNoteUse } from '@mypi/memory';
 import { api, standInBackend } from '../helpers/backend.js';
 import { chromePath, openChrome, type Chrome } from '../helpers/chrome.js';
 import { mypi, ROOT, testEnv, type Env } from '../helpers/cli.js';
@@ -25,6 +27,9 @@ const RESULT = 'flaky tests';
 /** A note of Alice's in the shared project, and one she adds to the handbook from the page. */
 const NOTE = 'Deploys go out with make deploy';
 const HANDBOOK = 'Every pull request needs one review';
+/** A team rule of Bob's in the shared project (0.34): the team's sums show on its row. */
+const RULE = 'Name each test after the behaviour';
+const RULE_UID = 'n_bobrule00000001';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
 let server: Awaited<ReturnType<typeof standInBackend>>;
@@ -286,6 +291,67 @@ describe.skipIf(!ready)('the pages of a person in a team', () => {
     expect(experts.some((line) => line.startsWith('Bob: 1 run — run "flaky tests"'))).toBe(true);
     expect(experts.some((line) => line.startsWith('You: 1 note'))).toBe(true);
     expect(await look('handbook', '#/memories/handbook', page)).toEqual([]);
+  }, 90_000);
+
+  it("a team rule's row shows its three numbers: the team's sums, or this computer's own", async () => {
+    // Bob's computer shared a team rule; Alice's computer pulls it.
+    const pushed = await api<{ results: { ok: boolean }[] }>(
+      server.base,
+      bob.token,
+      'POST',
+      'push',
+      {
+        ops: [
+          {
+            opId: 'bob-rule-1',
+            kind: 'note',
+            uid: RULE_UID,
+            project: remote,
+            patch: {
+              text: RULE,
+              type: 'convention',
+              status: 'active',
+              source: 'manual',
+              learned: Date.now(),
+            },
+          },
+        ],
+      },
+    );
+    expect(pushed.body.results.map((r) => r.ok)).toEqual([true]);
+    const db = openDb(join(env.HOME, 'MyPi', 'Personal', 'mypi.sqlite'));
+    try {
+      await until(() => !!db.prepare('SELECT 1 FROM items WHERE uid = ?').get(RULE_UID));
+      // The team's sums, as its server gave them; Alice's own handbook rule has only her counts.
+      setNoteUse(db, RULE_UID, { reached: 14, cited: 3, again: 1 });
+      const own = db.prepare('SELECT id FROM items WHERE text = ?').get(HANDBOOK) as { id: number };
+      reachNote(db, 'claude:cc-rules-1', own.id, 'edit');
+      reachNote(db, 'codex:cx-rules-1', own.id, 'prompt');
+    } finally {
+      db.close();
+    }
+    const knowledge = `#/p/${encodeURIComponent(scope)}/knowledge`;
+    const row = `[...document.querySelectorAll('main article.note')].find((a) => a.innerText.includes(${JSON.stringify(RULE)}))`;
+    const summed = `${row}?.querySelector('.note-use')?.innerText === 'Reached 14 · Cited 3 · Said again 1'`;
+    await open(knowledge, summed);
+    expect(
+      await chrome.evaluate<string>(`${row}.querySelector('.note-meta .badge').innerText`),
+    ).toBe('team rule');
+    // A note that is no team rule has no such line.
+    expect(
+      await chrome.evaluate<boolean>(
+        `[...document.querySelectorAll('main article.note')].find((a) => a.innerText.includes(${JSON.stringify(NOTE)}))?.querySelector('.note-use') === null`,
+      ),
+    ).toBe(true);
+    expect(await look('rule-row', knowledge, summed)).toEqual([]);
+    // The handbook: Alice's rule, before the server has sums for it.
+    const handbook = both(
+      h1('Team handbook'),
+      `[...document.querySelectorAll('main .handbook-notes li')].some((li) => li.innerText.includes(${JSON.stringify(HANDBOOK)}) && li.querySelector('.note-use')?.innerText === 'Reached 2 · Cited 0 on this computer')`,
+    );
+    await open('#/memories/handbook', handbook);
+    expect(await look('handbook-use', '#/memories/handbook', handbook)).toEqual([]);
+    expect(chrome.errors).toEqual([]);
   }, 90_000);
 
   it("a shared project's Settings say where it syncs and open its cloud page", async () => {

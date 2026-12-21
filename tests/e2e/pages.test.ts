@@ -1125,7 +1125,11 @@ function shows(name: string): string | undefined {
     session: both(h1(PI_SESSION), has('main .s-item.s-assistant')),
     team: h1('Team'),
     'team-run': says('That shared run is gone.'),
-    settings: has('main section.settings h2'),
+    settings: both(
+      has('main section.settings h2'),
+      // 0.34: sending how team rules are used is on, and says what it sends.
+      `[...document.querySelectorAll('main label.setting')].some((l) => l.innerText.includes('Share how team rules are used') && l.innerText.includes('Only totals are shown, never yours.') && l.querySelector("input[type='checkbox']")?.checked === true)`,
+    ),
     help: both(has('main .help article.paper h2'), guide('welcome')),
     'help-guide': both(has('main .help article.paper table'), guide('commands')),
     'help-anchor': both(has('main .help article.paper #projects-and-topics'), guide('memory')),
