@@ -208,6 +208,10 @@ const TABLE = `
   team handoffs                 Work teammates handed to you in the last 30 days
   team runs                     Research results your teammates shared
   team experts "WORDS"          Who on the team knows about something (from their notes and runs)
+  team review-repeats           Review remarks made more than once, read with your own gh; each can become a team rule
+    --repo OWNER/NAME           The repository to read (default: this folder's origin)
+    --days N                    How far back to read (default 90)
+    --team NAME                 The team whose handbook gets the rules
   team remove EMAIL             Remove someone from this repository's team project (owners)
     --notes                     Also delete the notes they shared
   team leave                    Leave this repository's team project (your notes stay here)

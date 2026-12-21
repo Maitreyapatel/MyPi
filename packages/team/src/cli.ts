@@ -20,6 +20,7 @@ import {
   writeLink,
   type TeamLink,
 } from './credentials.js';
+import { reviewRepeats } from './review-repeats.js';
 
 /** What `mypi team …` needs from the mypi command line. */
 export interface Cli {
@@ -316,6 +317,9 @@ export async function teamCli(sub: string, cli: Cli) {
         return lines;
       });
     }
+    case 'review-repeats':
+      // 0.34 (STEP2 R12): the person's own `gh` reads; nothing is kept unless they say yes.
+      return reviewRepeats(cli);
   }
   const { api } = await teamApi(cli);
   switch (sub) {
