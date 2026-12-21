@@ -9,7 +9,7 @@ import { chmod, mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { ROUTES } from '@mypi/mcp';
 import { bwrapAvailable, codeAt, repeatableCheck, REPEAT_WORDS } from '@mypi/research';
-import type { CardNow, EvidenceV1 } from '@mypi/shared';
+import type { CardNow, EvidenceCheck, EvidenceCheckKind, EvidenceV1 } from '@mypi/shared';
 import type { RepeatSent } from '@mypi/team';
 import {
   noSandbox,
@@ -263,6 +263,49 @@ describe('the check a repeat measures comes from the card alone', () => {
     unknown.checks = unknown.checks.map((c) => ({ ...c, result: 'unknown', why: 'hidden' }));
     expect(repeatableCheck(unknown)).toEqual({ refused: REPEAT_WORDS.noCheck });
     expect(repeatableCheck({ ...runRecord(), checks: [] })).toEqual({
+      refused: REPEAT_WORDS.noCheck,
+    });
+  });
+
+  it("a session check's whole line: only the check's own words run again (0.33)", () => {
+    const session = (...checks: [string, EvidenceCheckKind, EvidenceCheck['result']][]) => {
+      const r = sessionRecord();
+      r.checks = checks.map(([command, kind, result]) => ({
+        command,
+        kind,
+        result,
+        why: result === 'unknown' ? 'hidden' : null,
+        afterLastEdit: true,
+        at: 1,
+      }));
+      return r;
+    };
+    // Never what stood around it.
+    expect(repeatableCheck(session(['pnpm test && git push', 'test', 'passed']))).toEqual({
+      kind: 'pass',
+      command: 'pnpm test',
+    });
+    expect(repeatableCheck(session(['pnpm lint && pnpm test', 'lint', 'passed']))).toEqual({
+      kind: 'pass',
+      command: 'pnpm lint',
+    });
+    // A line that says nothing of its check is never repeated, whatever the record says.
+    for (const line of ['exit 0; pnpm test', 'cd /tmp/empty && pnpm test', 'pnpm -C /tmp/x test'])
+      expect(repeatableCheck(session([line, 'test', 'passed'])), line).toEqual({
+        refused: REPEAT_WORDS.noCheck,
+      });
+    // The next check with a result is taken instead.
+    expect(
+      repeatableCheck(
+        session(['git stash && pnpm test', 'test', 'passed'], ['pnpm lint', 'lint', 'passed']),
+      ),
+    ).toEqual({ kind: 'pass', command: 'pnpm lint' });
+    // A repository's own command, alone on its line.
+    expect(repeatableCheck(session(['./tools/verify', 'test', 'failed']))).toEqual({
+      kind: 'pass',
+      command: './tools/verify',
+    });
+    expect(repeatableCheck(session(['./tools/verify; ./tools/cover', 'test', 'passed']))).toEqual({
       refused: REPEAT_WORDS.noCheck,
     });
   });

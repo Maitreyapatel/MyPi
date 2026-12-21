@@ -33,6 +33,12 @@ counts the moment it ends: MyPi reads the session and keeps what the code looked
 - **none**: no check passed, and nothing was measured. A result MyPi cannot see, such as a test
   piped through `tail`, is unknown, and unknown is not a pass.
 
+A check that may not have run is unknown too. That is a check after `||`, or inside an `if` or a
+loop. So is a check after `exit`, `trap`, a shell function or an `alias` on its line. A check run
+in another folder is unknown: after a `cd` or `pushd` out of the repository, or with `-C`,
+`--dir` or `--prefix`. So is a check after `git stash`, `checkout`, `switch`, `restore` or
+`worktree`. The card shows each check's whole line, so a reviewer sees how it ran.
+
 ## What the card shows
 
 The word and its reasons come first. A run's card then shows its goal, the numbers before and

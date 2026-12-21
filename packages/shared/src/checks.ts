@@ -800,10 +800,20 @@ function judge(command: string, known: Known[], depth: number, started: Shell): 
   while (at >= 0 && !reads[at]!.real) at--;
   if (at < 0) return NOTHING;
   let shell = started;
-  for (let i = 0; i < at; i++) shell = setOptions(list[i]!.words, shell);
+  let before = startOf(null);
+  for (let i = 0; i < at; i++) {
+    shell = setOptions(list[i]!.words, shell);
+    before = after(list[i]!, i > 0 ? list[i - 1]!.op : null, before);
+  }
+  // As `every` reads it (0.33): run elsewhere, after an `exit 0`, or maybe not at all.
+  const unsure =
+    before.tainted ||
+    awayByOption(list[at]!.words, before) ||
+    inBodies(list)[at]! ||
+    afterOr(list, at);
   return {
     kind: reads[at]!.kind,
-    hidden: reads[at]!.hidden || hiddenAfter(list, at, shell),
+    hidden: reads[at]!.hidden || unsure || hiddenAfter(list, at, shell),
     real: true,
   };
 }
@@ -821,7 +831,18 @@ export interface CommandCheck {
   kind: EvidenceCheckKind;
   /** Its own command, as it was typed: `pnpm lint` in `cd web && pnpm lint && pnpm test`. */
   command: string;
+  /** The whole line it ran in, as it was typed (0.33): what is stored and shown. */
+  line: string;
   tells: CheckTells;
+}
+/**
+ * Where a line ran (0.33): its folder, and the root of the repository it is in. A check that ran
+ * in another folder (`cd /tmp && pnpm test`, `pnpm -C ../other test`) says nothing of this code.
+ * Unknown, a line is judged from where it starts: `..`, an absolute path or `~` leave it.
+ */
+export interface CheckPlace {
+  cwd: string | null;
+  root: string | null;
 }
 const saysPass = (tells: CheckTells) => tells === 'both' || tells === 'pass';
 const saysFail = (tells: CheckTells) => tells === 'both' || tells === 'fail';
@@ -867,6 +888,147 @@ function scriptIn(words: string[], known: Known[]) {
   }
   return null;
 }
+/** What came before a command on its line, as far as its result is concerned (0.33). */
+interface Before {
+  /**
+   * Something before it can end the line with 0, or change what runs or on which code: `exit 0`,
+   * `trap`, a function or `alias`, `git stash`, `checkout`, `switch`, `restore`, `worktree`, a
+   * `cd` or `pushd` out of the repository, `popd`.
+   */
+  tainted: boolean;
+  /** The folder it runs in: absolute, the repository's root at `root` or below. */
+  dir: string;
+  root: string;
+}
+/** Where a line starts, when nothing is known: a place no absolute path is in. */
+const NOWHERE = '/\u0000';
+function startOf(place: CheckPlace | null | undefined): Before {
+  const absolute = (p: string | null | undefined) => (p && p.startsWith('/') ? p : null);
+  const cwd = absolute(place?.cwd);
+  const root = absolute(place?.root) ?? cwd ?? NOWHERE;
+  return { tainted: false, dir: cwd ?? root, root };
+}
+/** `to` from `from`, as the shell would reach it: `.` and `..` read, no link followed. */
+function resolved(from: string, to: string): string {
+  const out: string[] = [];
+  for (const part of (to.startsWith('/') ? to : `${from}/${to}`).split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  return `/${out.join('/')}`;
+}
+const inside = (dir: string, root: string) =>
+  dir === root || dir.startsWith(root.endsWith('/') ? root : `${root}/`);
+/**
+ * The folder a path names from `dir`, or null when it cannot be told: `~`, `$HOME`, `-`, a glob.
+ * `$(git rev-parse --show-toplevel)` is the repository's root.
+ */
+function folderAt(value: string, before: Before): string | null {
+  if (/^\$\(\s*git rev-parse --show-toplevel\s*\)$/.test(value)) return before.root;
+  if (!value || /[~$`*?[\]{}]/.test(value[0]!) || /[$`*?]/.test(value) || value === '-')
+    return null;
+  return resolved(before.dir, value);
+}
+/** Options that run a tool in another folder, or on another project's files. */
+const DIR_OPTIONS = new Set(
+  (
+    '-C --dir --prefix --cwd --directory --chdir --manifest-path --root --rootdir --rootDir ' +
+    '--project --workdir --working-directory'
+  ).split(' '),
+);
+/** Does the command name a folder outside the repository with one of `DIR_OPTIONS`? */
+function awayByOption(words: string[], before: Before): boolean {
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!;
+    const eq = word.indexOf('=');
+    let value: string | undefined;
+    if (word.startsWith('--') && eq > 0 && DIR_OPTIONS.has(word.slice(0, eq)))
+      value = word.slice(eq + 1);
+    else if (DIR_OPTIONS.has(word)) value = words[i + 1];
+    else if (/^-C./.test(word)) value = word.slice(2);
+    if (value === undefined) continue;
+    const at = folderAt(value, before);
+    if (at === null || !inside(at, before.root)) return true;
+  }
+  return false;
+}
+/** `git` commands that put other code in the working tree, or run in another one. */
+const GIT_MOVES = new Set(['stash', 'checkout', 'switch', 'restore', 'worktree']);
+/** A function defined here: `pnpm() { :; }`, `pnpm () …`, `function pnpm { … }`. */
+const defines = (words: string[]) =>
+  words[0] === 'function' ||
+  words.some(
+    (w, i) => words[i + 1] === CLOSE && (w.endsWith('(') ? w.length > 1 : w === OPEN && i > 0),
+  );
+/** What a simple command does to the commands after it on its line. */
+function after(simple: Simple, previous: Op | null, before: Before): Before {
+  if (before.tainted) return before;
+  const taint = { ...before, tainted: true };
+  if (defines(simple.words)) return taint;
+  const words = bare(simple.words).words;
+  const [first, ...args] = words;
+  if (first === undefined) return before;
+  switch (base(first)) {
+    case 'exit':
+    case 'return': {
+      // `|| exit 1` hands a failure on: only an exit that may be 0 ends a line as a pass.
+      const code = args[0];
+      const failing =
+        code !== undefined &&
+        ((/^\d+$/.test(code) && Number(code) !== 0) || (code === '$?' && previous === '||'));
+      return failing ? before : taint;
+    }
+    case 'trap':
+    case 'alias':
+    case 'popd':
+      return taint;
+    case 'cd':
+    case 'pushd': {
+      const value = args.filter((a) => !/^-[LPe@]+$/.test(a) && a !== '--')[0];
+      const at = value === undefined ? null : folderAt(value, before);
+      return at === null || !inside(at, before.root) ? taint : { ...before, dir: at };
+    }
+    case 'git': {
+      const command = sub(args, ['-C', '-c']);
+      const rest = afterOptions(args, ['-C', '-c']).slice(1);
+      if (command === 'stash' && ['list', 'show'].includes(rest[0] ?? '')) return before;
+      return command !== undefined && GIT_MOVES.has(command) ? taint : before;
+    }
+    default:
+      return before;
+  }
+}
+/**
+ * Which simple commands are in the body of an `if`, a loop or a `case`: they may not run at all,
+ * and the line still ends with 0 (`if false; then pnpm test; fi`).
+ */
+function inBodies(list: Simple[]): boolean[] {
+  const open: ('condition' | 'body')[] = [];
+  return list.map((simple) => {
+    for (const word of simple.words) {
+      if (['if', 'while', 'until', 'for', 'select'].includes(word)) open.push('condition');
+      else if (word === 'case') open.push('body');
+      else if (['then', 'do', 'else'].includes(word)) {
+        if (open.length) open[open.length - 1] = 'body';
+      } else if (word === 'elif') {
+        if (open.length) open[open.length - 1] = 'condition';
+      } else if (['fi', 'done', 'esac'].includes(word)) open.pop();
+      else if (!['!', '{', '}', OPEN, CLOSE].includes(word)) break;
+    }
+    return open.includes('body');
+  });
+}
+/**
+ * Whether a command may not have run though the line ended with 0: it is right of `||`
+ * (`true || pnpm test`), alone or at the start of a pipe.
+ */
+function afterOr(list: Simple[], at: number): boolean {
+  let start = at;
+  while (start > 0 && list[start - 1]!.op === '|') start--;
+  return start > 0 && list[start - 1]!.op === '||';
+}
+
 /**
  * Every check in a line. A check whose failure reaches the exit code is "open": `&&` chains,
  * the last command, `set -e`. With one open check that is also the line's last real command,
@@ -879,24 +1041,39 @@ function every(
   known: Known[],
   depth: number,
   started: Shell,
-): { real: boolean; checks: CommandCheck[] } {
+  begin: Before,
+): { real: boolean; checks: Omit<CommandCheck, 'line'>[] } {
   const list = simples(command);
   const whole = known.find((k) => k.shape === shapeOf(list));
   if (whole)
-    return { real: true, checks: [{ kind: whole.kind, command: command.trim(), tells: 'both' }] };
-  const parts = list.map((simple) => {
+    return {
+      real: true,
+      checks: [
+        { kind: whole.kind, command: command.trim(), tells: begin.tainted ? 'nothing' : 'both' },
+      ],
+    };
+  const bodies = inBodies(list);
+  // What came before each command on the line, and whether it ran elsewhere (0.33).
+  let before = begin;
+  const parts = list.map((simple, i) => {
+    const here = before;
+    before = after(simple, i > 0 ? list[i - 1]!.op : null, before);
+    const away = here.tainted || awayByOption(simple.words, here);
+    const unsure = bodies[i]! || afterOr(list, i);
     const start = bare(simple.words);
     const shell = scriptIn(start.words, known);
     if (shell) {
       const inner =
-        depth >= 3 ? { real: true, checks: [] } : every(shell.script, known, depth + 1, shell);
-      return { ...inner, hidden: start.condition };
+        depth >= 3
+          ? { real: true, checks: [] }
+          : every(shell.script, known, depth + 1, shell, { ...here, tainted: away });
+      return { ...inner, hidden: start.condition, away: false, unsure };
     }
     const one = read(simple.words, known, depth);
     const text = one.kind ? textOf(simple, command) : '';
-    const checks: CommandCheck[] =
+    const checks: Omit<CommandCheck, 'line'>[] =
       one.kind && text ? [{ kind: one.kind, command: text, tells: 'both' }] : [];
-    return { real: one.real, hidden: one.hidden, checks };
+    return { real: one.real, hidden: one.hidden, checks, away, unsure };
   });
   let last = parts.length - 1;
   while (last >= 0 && !parts[last]!.real) last--;
@@ -919,7 +1096,10 @@ function every(
       : i === last && total === open[i]
         ? 'both'
         : 'pass';
-    return part.checks.map((c) => ({ ...c, tells: within(outer, c.tells) }));
+    // Ran elsewhere, or after something that can end the line with 0: its result is unknown.
+    // Maybe not run at all: a 0 says nothing of it, a failure still does.
+    const tells: CheckTells = part.away ? 'nothing' : part.unsure ? within(outer, 'fail') : outer;
+    return part.checks.map((c) => ({ ...c, tells: within(tells, c.tells) }));
   });
   return { real: true, checks };
 }
@@ -1005,8 +1185,19 @@ export function checkKind(command: string, detected?: RepoGoals | null): Evidenc
  * what the line's one exit code says about it (`readResult`). `pnpm test && git push` holds one
  * check, though `checkKind` names none: 0 means the tests passed, and a failure may be the push.
  */
-export function checksIn(command: string, detected?: RepoGoals | null): CommandCheck[] {
-  return every(command, knownOf(detected), 0, { errexit: false, pipefail: false }).checks;
+export function checksIn(
+  command: string,
+  detected?: RepoGoals | null,
+  place?: CheckPlace | null,
+): CommandCheck[] {
+  const line = command.trim();
+  return every(
+    command,
+    knownOf(detected),
+    0,
+    { errexit: false, pipefail: false },
+    startOf(place),
+  ).checks.map((check) => ({ ...check, line }));
 }
 /**
  * True when the shell would hide the exit code of the command `checkKind` judges: a pipe into

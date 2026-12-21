@@ -47,6 +47,8 @@ interface Folder {
   at: number;
   /** It is inside a git repository. */
   repo: boolean;
+  /** That repository's root: where a check may run and still check its code (0.33). */
+  root: string | null;
   /** The repository's own checks (`detectGoals`); null when they could not be read. */
   goals: Detected | null;
 }
@@ -76,13 +78,11 @@ async function folderOf(cwd: string, deps: SnapshotDeps): Promise<Folder> {
   const now = (deps.now ?? Date.now)();
   const known = folders.get(cwd);
   if (known && now - known.at < FOLDER_MS) return known;
-  const repo = await repoRoot(cwd).then(
-    () => true,
-    () => false,
-  );
+  const root = await repoRoot(cwd).catch(() => null);
+  const repo = root !== null;
   // Never for a folder that is no repository: its commands are judged by the well-known runners.
   const goals = repo ? await (deps.detect ?? detectGoals)(cwd).catch(() => null) : null;
-  const folder = { at: now, repo, goals };
+  const folder = { at: now, repo, root, goals };
   if (folders.size >= 64) folders.clear();
   folders.set(cwd, folder);
   return folder;
@@ -115,7 +115,13 @@ async function pass(db: Db, deps: SnapshotDeps): Promise<RecordedCheck[]> {
       // No well-known runner explained it: is it one of the repository's own checks?
       const checks =
         row.checkKind === null
-          ? setChecks(db, row, folder?.repo ? checksIn(row.cmd ?? '', folder.goals) : [])
+          ? setChecks(
+              db,
+              row,
+              folder?.repo
+                ? checksIn(row.cmd ?? '', folder.goals, { cwd: row.cwd, root: folder.root })
+                : [],
+            )
           : [row];
       for (const check of checks) {
         if (check.files !== null) continue;

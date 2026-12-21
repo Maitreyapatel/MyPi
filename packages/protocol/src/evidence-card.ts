@@ -626,6 +626,8 @@ function sessionResult(f: Facts): string[] {
   const { e, view } = f;
   const out: string[] = [];
   if (view.title) out.push(`**Pull request:** ${f.text(view.title)}`);
+  // One line that held several checks shows once for each: its kind tells them apart (0.33).
+  const twice = (c: EvidenceCheck) => e.checks.filter((o) => o.command === c.command).length > 1;
   if (e.checks.length)
     out.push(
       [
@@ -633,7 +635,7 @@ function sessionResult(f: Facts): string[] {
         '|:--|:--|:--|',
         ...e.checks.map(
           (c) =>
-            `| ${f.code(c.command, true)} | ${c.result} | ${
+            `| ${twice(c) ? `${known(KIND, c.kind) ?? KIND.other}: ` : ''}${f.code(c.command, true)} | ${c.result} | ${
               c.result === 'unknown'
                 ? (known(UNKNOWN, c.why ?? 'no-result') ?? UNKNOWN['no-result'])
                 : c.afterLastEdit

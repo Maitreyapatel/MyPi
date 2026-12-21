@@ -119,12 +119,40 @@ describe('the session index keeps a row for each command and edit', () => {
     ]);
     await indexSessions(db, pi(root));
     expect(rows('s1')).toEqual([
-      ['c1', 0, 'pnpm test', 'test', null, 'hidden'],
-      ['c2', 0, 'pnpm lint', 'lint', null, 'hidden'],
-      ['c3', 0, 'pnpm test', 'test', true, null],
-      ['c4', 0, 'pnpm test', 'test', false, null],
+      // 0.33: each row keeps its whole line, not only the check's words.
+      ['c1', 0, 'pnpm test | tail -20', 'test', null, 'hidden'],
+      ['c2', 0, 'pnpm lint || true', 'lint', null, 'hidden'],
+      ['c3', 0, 'set -o pipefail; pnpm test | tail -20', 'test', true, null],
+      ['c4', 0, 'pnpm test | tail -20', 'test', false, null],
       ['c5', 0, './tools/verify | tail -3', null, null, 'hidden'],
     ]);
+  });
+
+  it('a check that may not have run, or ran elsewhere, is no pass (the third review, F3)', async () => {
+    const root = join(dir.path, 'pi');
+    const lines = [
+      'true || pnpm test',
+      'exit 0; pnpm test',
+      'pnpm() { :; }; pnpm test',
+      'cd /tmp/empty && pnpm test',
+      'git stash && pnpm test && git stash pop',
+      'pnpm -C /tmp/empty test',
+    ];
+    await writeSession(
+      root,
+      's1',
+      '/work/api',
+      lines.flatMap((line, i) => [bash(`c${i}`, line), answer(`c${i}`, 'Tests  12 passed (12)')]),
+    );
+    await indexSessions(db, pi(root));
+    expect(rows('s1')).toEqual(lines.map((line, i) => [`c${i}`, 0, line, 'test', null, 'hidden']));
+    // Inside the repository it ran from, a check still reads as it did.
+    await writeSession(root, 's2', '/work/api', [
+      bash('d1', 'cd web && pnpm test'),
+      answer('d1', 'Tests  12 passed (12)'),
+    ]);
+    await indexSessions(db, pi(root));
+    expect(rows('s2')).toEqual([['d1', 0, 'cd web && pnpm test', 'test', true, null]]);
   });
 
   it('a line with several checks has a row for each, read from the one exit code', async () => {
@@ -143,19 +171,19 @@ describe('the session index keeps a row for each command and edit', () => {
     ]);
     await indexSessions(db, pi(root));
     expect(rows('s1')).toEqual([
-      ['c1', 0, 'pnpm lint', 'lint', true, null],
-      ['c1', 1, 'pnpm test', 'test', true, null],
+      ['c1', 0, 'pnpm lint && pnpm test', 'lint', true, null],
+      ['c1', 1, 'pnpm lint && pnpm test', 'test', true, null],
       // One of them failed: nobody can say which.
-      ['c2', 0, 'pnpm lint', 'lint', null, 'no-result'],
-      ['c2', 1, 'pnpm test', 'test', null, 'no-result'],
+      ['c2', 0, 'pnpm lint && pnpm test', 'lint', null, 'no-result'],
+      ['c2', 1, 'pnpm lint && pnpm test', 'test', null, 'no-result'],
       // After `;` only the last one's result shows.
-      ['c3', 0, 'pnpm lint', 'lint', null, 'hidden'],
-      ['c3', 1, 'pnpm test', 'test', false, null],
+      ['c3', 0, 'pnpm lint; pnpm test', 'lint', null, 'hidden'],
+      ['c3', 1, 'pnpm lint; pnpm test', 'test', false, null],
       // The failure may be the push's.
-      ['c4', 0, 'pnpm test', 'test', null, 'no-result'],
+      ['c4', 0, 'cd web && pnpm test && git push', 'test', null, 'no-result'],
       // Refused: none of them ran.
-      ['c5', 0, 'pnpm typecheck', 'types', null, 'refused'],
-      ['c5', 1, 'pnpm test', 'test', null, 'refused'],
+      ['c5', 0, 'pnpm typecheck && pnpm test', 'types', null, 'refused'],
+      ['c5', 1, 'pnpm typecheck && pnpm test', 'test', null, 'refused'],
     ]);
   });
 
@@ -169,16 +197,16 @@ describe('the session index keeps a row for each command and edit', () => {
     const expected = [
       ['toolu_edit1', 0, '/work/api/src/due.ts', 'edit', true, null],
       ['toolu_test1', 0, 'pnpm test', 'test', true, null],
-      ['toolu_lint1', 0, 'pnpm lint', 'lint', null, 'hidden'],
+      ['toolu_lint1', 0, 'pnpm lint | tail -5', 'lint', null, 'hidden'],
       ['toolu_types1', 0, 'pnpm typecheck', 'types', false, null],
       ['toolu_build1', 0, 'pnpm build', 'build', null, 'refused'],
       ['toolu_bench1', 0, 'pnpm bench', 'bench', null, 'no-result'],
-      ['toolu_sleep1', 0, 'pnpm test', 'test', null, 'refused'],
+      ['toolu_sleep1', 0, 'sleep 40; pnpm test', 'test', null, 'refused'],
       ['toolu_e2e1', 0, 'pnpm test:e2e', 'test', null, 'refused'],
       ['toolu_edit2', 0, '/work/api/src/zone.ts', 'edit', null, 'refused'],
       ['toolu_edit3', 0, '/work/api/tests/due.test.ts', 'edit', true, null],
-      ['toolu_chain1', 0, 'pnpm lint', 'lint', true, null],
-      ['toolu_chain1', 1, 'pnpm test', 'test', true, null],
+      ['toolu_chain1', 0, 'pnpm lint && pnpm test', 'lint', true, null],
+      ['toolu_chain1', 1, 'pnpm lint && pnpm test', 'test', true, null],
     ];
     expect(rows('claude:checks')).toEqual(expected);
     for (const row of sessionChecks(db, 'claude:checks'))
@@ -204,9 +232,9 @@ describe('the session index keeps a row for each command and edit', () => {
       ['exec-test2', 0, 'pnpm test', 'test', null, 'refused'],
       ['exec-bench1', 0, 'pnpm bench', 'bench', false, null],
       ['patch-2', 0, '/work/api/src/zone.ts', 'edit', null, 'refused'],
-      ['exec-chain1', 0, 'pnpm lint', 'lint', true, null],
-      ['exec-chain1', 1, 'pnpm test', 'test', true, null],
-      ['exec-hidden1', 0, 'pnpm typecheck', 'types', null, 'hidden'],
+      ['exec-chain1', 0, 'pnpm lint && pnpm test', 'lint', true, null],
+      ['exec-chain1', 1, 'pnpm lint && pnpm test', 'test', true, null],
+      ['exec-hidden1', 0, 'pnpm typecheck 2>&1 | tail -3', 'types', null, 'hidden'],
     ]);
     // The branch is the header's: Codex names it once.
     for (const row of sessionChecks(db, session))
@@ -303,7 +331,7 @@ describe('the session index keeps a row for each command and edit', () => {
       [null, true],
       // Cut short, so it can never be read again with the repository's commands: no check.
       ['none', true],
-      // A check is kept by its own text, however long the line around it.
+      // A line too long to keep: the check keeps its own words.
       ['test', true],
     ]);
     expect(stored[0]!.cmd).toMatch(/^API_TOKEN=\[REDACTED\] pnpm test$/);
@@ -383,8 +411,8 @@ describe('the session index keeps a row for each command and edit', () => {
     for (const row of open.slice(0, 2)) setChecks(db, row, checksIn(row.cmd ?? '', goals));
     // The first command held two of the repository's checks; the second is no check.
     expect(rows('s1')).toEqual([
-      ['c1', 0, './tools/verify', 'test', true, null],
-      ['c1', 1, './tools/cover', 'coverage', null, 'hidden'],
+      ['c1', 0, './tools/verify && ./tools/cover | tail -3', 'test', true, null],
+      ['c1', 1, './tools/verify && ./tools/cover | tail -3', 'coverage', null, 'hidden'],
       ['c2', 0, 'git status', 'none', true, null],
       ['c3', 0, 'pnpm lint', 'lint', true, null],
     ]);

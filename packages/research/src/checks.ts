@@ -12,6 +12,7 @@ export {
   repoChecks,
   sameCommand,
   scriptKind,
+  type CheckPlace,
   type CheckTells,
   type CommandCheck,
   type RepoGoals,

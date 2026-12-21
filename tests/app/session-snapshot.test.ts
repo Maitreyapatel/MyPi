@@ -195,10 +195,11 @@ describe('the snapshot step', () => {
     expect(
       rows('s1').map((r) => [r.cmd, r.ok, r.why, r.branch, r.files?.map((f) => f.path)]),
     ).toEqual([
-      ['pnpm lint', true, null, 'work', ['src/due.ts']],
-      ['pnpm test', true, null, 'work', ['src/due.ts']],
+      // 0.33: each row keeps its whole line.
+      ['pnpm lint && pnpm test', true, null, 'work', ['src/due.ts']],
+      ['pnpm lint && pnpm test', true, null, 'work', ['src/due.ts']],
       ['pnpm typecheck', false, null, 'work', ['src/due.ts']],
-      ['pnpm test', null, 'hidden', 'work', ['src/due.ts']],
+      ['pnpm test | tail -3', null, 'hidden', 'work', ['src/due.ts']],
       ['pnpm build', null, 'refused', 'work', ['src/due.ts']],
     ]);
   });
@@ -227,7 +228,7 @@ describe('the snapshot step', () => {
     await step.run();
     expect(rows('s1').map((r) => [r.cmd, r.checkKind, r.ok, r.why, r.files !== null])).toEqual([
       ['./tools/verify --all', 'test', true, null, true],
-      ['./tools/verify', 'test', null, 'hidden', true],
+      ['./tools/verify | tail -2', 'test', null, 'hidden', true],
       ['git status', 'none', true, null, false],
       ['./tools/other', 'none', true, null, false],
     ]);
@@ -471,7 +472,7 @@ describe('sessionEvidence', () => {
           at: expect.any(Number),
         },
         {
-          command: 'pnpm lint',
+          command: 'pnpm lint | tail -5',
           kind: 'lint',
           result: 'unknown',
           why: 'hidden',
@@ -491,7 +492,7 @@ describe('sessionEvidence', () => {
       },
       repeats: [],
       gaps: [
-        { kind: 'result-hidden', command: 'pnpm lint' },
+        { kind: 'result-hidden', command: 'pnpm lint | tail -5' },
         { kind: 'no-opinion' },
         { kind: 'not-repeated' },
       ],
