@@ -146,6 +146,21 @@ describe('evidenceProblem takes both versions, each with exactly its own fields'
     ).toBeNull();
   });
 
+  it('takes the uid of a rule made from a review, and keeps the rule when it fits a record', () => {
+    // Long and random, as the server makes them: read as a secret, such a rule was left off every
+    // card (found on GitHub, 0.34). A secret of a known form is still refused there.
+    const uid = 'rule-4102938475-1-kQ7vTz2mXw9RbL4c';
+    const made = changed((e) => (e.rules[0]!.uid = uid));
+    expect(evidenceProblem(made)).toBeNull();
+    expect(fitEvidence(made).rules.map((r) => r.uid)).toEqual(made.rules.map((r) => r.uid));
+    expect(patchProblem('run', { name: 'speed', evidence: made })).toBeNull();
+    const token = changed((e) => (e.rules[0]!.uid = TOKEN));
+    expect(evidenceProblem(token)).toBe(
+      'The evidence field "rules[0].uid" seems to contain an API key or token.',
+    );
+    expect(fitEvidence(token).rules).toHaveLength(made.rules.length - 1);
+  });
+
   it('a run record carries either version: the same rules as for a card', () => {
     expect(patchProblem('run', { name: 'speed', evidence: rulesRecord() })).toBeNull();
     expect(

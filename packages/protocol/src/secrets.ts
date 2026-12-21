@@ -80,7 +80,7 @@ export const isPathLike = (token: string) =>
 export const hasRandomPart = (token: string) =>
   isPathLike(token) ? token.split('/').some(isRandomToken) : isRandomToken(token);
 /** The secret of a known form in the text (`CHECKS`, a lone hex run), or null. */
-function knownSecret(text: string): string | null {
+export function knownSecret(text: string): string | null {
   for (const [kind, pattern] of CHECKS) if (pattern.test(text)) return kind;
   return isLoneHex(text) ? 'a long random string' : null;
 }

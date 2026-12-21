@@ -1,5 +1,5 @@
 import { keyKind, pathsProblem, UID } from './records.js';
-import { findSecret, forTeam, secretInPath } from './secrets.js';
+import { findSecret, forTeam, knownSecret, secretInPath } from './secrets.js';
 
 /**
  * Evidence for one change (0.33): what was checked, on exactly which code, and what nobody
@@ -513,6 +513,11 @@ function strings(value: unknown, at = '', out: [string, string][] = []): [string
  * a time.
  */
 const PATH_FIELD = /^(?:repo|branch|covers\.files\[\d+\]\.path|rules\[\d+\]\.paths\[\d+\])$/;
+/**
+ * A note's uid is random on purpose: only a secret of a known form is refused in it, never "a long
+ * random string". A rule made from a review has one such as `rule-4102938475-1-kQ7vTz2mXw9RbL4c`.
+ */
+const UID_FIELD = /^rules\[\d+\]\.uid$/;
 
 /**
  * Why a value cannot be taken as evidence, in one sentence that names the first problem, or null
@@ -531,7 +536,11 @@ export function evidenceProblem(value: unknown): string | null {
   for (const [at, string] of strings(e)) {
     if (hides(string))
       return `The evidence field "${at}" holds a control character or one that hides text.`;
-    const secret = PATH_FIELD.test(at) ? secretInPath(string) : findSecret(string);
+    const secret = UID_FIELD.test(at)
+      ? knownSecret(string)
+      : PATH_FIELD.test(at)
+        ? secretInPath(string)
+        : findSecret(string);
     if (secret) return `The evidence field "${at}" seems to contain ${secret}.`;
   }
   return JSON.stringify(e).length > L.record
@@ -575,7 +584,7 @@ const listOf = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]
 function fitRules(given: unknown): EvidenceRule[] {
   const rules = listOf<EvidenceRule>(given).flatMap((r): EvidenceRule[] => {
     const first = clean(r?.first, L.rule);
-    const uid = isUid(r?.uid) && !findSecret(r.uid) ? r.uid : null;
+    const uid = isUid(r?.uid) && !knownSecret(r.uid) ? r.uid : null;
     const paths = unique(
       listOf<unknown>(r?.paths).filter(
         (p): p is string => typeof p === 'string' && pathsProblem([p]) === null,
