@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.33.0 (2026-12-20)
+## 0.33.0 (2026-12-21)
 
 Evidence on every change: a card that says what was checked, posted on the pull request where
 you said yes.
@@ -38,6 +38,11 @@ you said yes.
   never show; a pull request's copy sees only the exact folders on your PATH.
 - **A pull request's checkout runs none of your git filters, such as Git LFS.** A repeat sends its
   numbers to 3 figures, as the card shows them.
+- **A run's card counts from where its branch meets the main line.** A test the branch added
+  before the run counts, on the card and on the run teammates see.
+- **`--session` takes the id that Claude Code or Codex shows,** and names an id it cannot find.
+- **A newer check in a session refreshes a card that a run's result started.**
+- **Uncommitted work is never read as committed,** even when it changed in the same second.
 - **The terminal shows a server's words as plain text.** The app links only to the project's own
   pull request; an agent's request cannot change `evidence-post`.
 - **One migration, additive (22): `session_checks` and `evidence_choices`.** A session's checks
