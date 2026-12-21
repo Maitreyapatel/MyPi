@@ -5,9 +5,11 @@ import {
   findSecret,
   fitEvidence,
   hasHidden,
+  patchProblem,
   showHidden,
   withoutHidden,
   type EvidenceV1,
+  type EvidenceV2,
 } from '@mypi/protocol';
 import { evidenceProblem as fromShared, fitEvidence as fitFromShared } from '@mypi/shared';
 
@@ -606,6 +608,65 @@ describe('characters that hide text', () => {
     expect(showHidden('a\u202eb\u200bc\u{e0041}')).toBe('a\\u{202e}b\\u{200b}c\\u{e0041}');
     expect(showHidden('pnpm test -- --reporter dot')).toBe('pnpm test -- --reporter dot');
     expect(withoutHidden('a\r\nb\u202ec')).toBe('a  bc');
+  });
+});
+
+describe('characters that carry text no one sees (0.34)', () => {
+  it('variation selectors and Hangul fillers hide text; one selector after a character does not', () => {
+    const hidden = [
+      ['a variation selector', 'a\ufe00b', 'ab'],
+      ['the last of them before an emoji’s', 'a\ufe0db', 'ab'],
+      ['selectors that spell a word', 'a\u{e0141}\u{e0142}\u{e01ef}b\u{e0100}', 'ab'],
+      ['a Hangul filler', 'a\u3164b', 'ab'],
+      ['a half-width one', 'a\uffa0b', 'ab'],
+      ['the fillers of old Hangul', 'a\u115fb\u1160', 'ab'],
+      ['an emoji selector at the start', '\ufe0fab', 'ab'],
+      ['one after a space', 'a \ufe0fb', 'a b'],
+      ['a second one after a character', 'a\ufe0f\ufe0eb', 'a\ufe0fb'],
+      ['a row of them', '❤\ufe0f\ufe0f\ufe0f\ufe0e', '❤\ufe0f'],
+      ['one after a hidden character', 'a\u200b\ufe0fb', 'ab'],
+      ['one after a line break', 'a\n\ufe0fb', 'a b'],
+    ] as const;
+    for (const [what, text, clean] of hidden) {
+      expect(hasHidden(text), what).toBe(true);
+      expect(withoutHidden(text), what).toBe(clean);
+      expect(hasHidden(withoutHidden(text)), what).toBe(false);
+    }
+    for (const text of [
+      '❤️ done',
+      '1️⃣ first',
+      '☎︎',
+      '⚠️✔️',
+      '한국어 규칙',
+      'テスト',
+      '😀',
+      'a\ufe0f',
+    ])
+      expect([hasHidden(text), withoutHidden(text)], text).toEqual([false, text]);
+    expect(showHidden('a\ufe0f\ufe0f\u3164')).toBe('a\ufe0f\\u{fe0f}\\u{3164}');
+  });
+
+  it('a note keeps them: older computers’ notes must go on syncing', () => {
+    // A joiner in Persian, a mark in Hebrew, a joined emoji, a name with its own form of a letter.
+    for (const text of ['نمی\u200cخواهم', 'שלום\u200f!', '👩\u200d💻 pairs', '葛\u{e0100}城市'])
+      expect(patchProblem('note', { text }), text).toBeNull();
+  });
+
+  it('a card of version 1 is judged as 0.33 judged it; a new one never holds them', () => {
+    const e = changed((x) => {
+      x.goal = 'Faster tests ⚠️\ufe0f';
+      x.who.person = '葛\u{e0100}城';
+      x.covers.files[0]!.path = 'src/test/葛\u{e0100}.ts';
+    });
+    expect(evidenceProblem(e)).toBeNull();
+    const v2: EvidenceV2 = { ...e, v: 2, rules: [], knows: [] };
+    expect(evidenceProblem(v2)).toMatch(/holds a control character or one that hides text/);
+    const fit = fitEvidence(v2);
+    expect(evidenceProblem(fit)).toBeNull();
+    expect(fit).toMatchObject({ goal: 'Faster tests ⚠️', who: { person: '葛城' } });
+    // A path is kept exact or left out.
+    expect(fit.covers.files.map((f) => f.path)).not.toContain('src/test/葛\u{e0100}.ts');
+    expect(hasHidden(JSON.stringify(fitEvidence(e)))).toBe(false);
   });
 });
 

@@ -234,25 +234,38 @@ const isId = (v: unknown): v is string => typeof v === 'string' && HEX.test(v);
  * Control characters (C0 with tab and line breaks, DEL, C1, the line and paragraph separators),
  * and formatting characters no one sees: bidirectional marks, embeddings, overrides and isolates,
  * zero-width spaces and joiners, the soft hyphen, the byte-order mark and invisible tags. Each can
- * make text show other than it is, on a terminal or a page (0.33).
+ * make text show other than it is, on a terminal or a page (0.33). From 0.34 also the variation
+ * selectors and the Hangul fillers, which can carry text that no one sees.
  */
 const CONTROL = '\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029';
-const INVISIBLE =
+const INVISIBLE_033 =
   '\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ufeff\\ufff9-\\ufffb\\u{e0000}-\\u{e007f}';
-const HIDDEN = new RegExp(`[${CONTROL}${INVISIBLE}]`, 'u');
+const INVISIBLE = `${INVISIBLE_033}\\u115f\\u1160\\u3164\\uffa0\\ufe00-\\ufe0d\\u{e0100}-\\u{e01ef}`;
+/**
+ * U+FE0E and U+FE0F say how the character before them shows, as in ordinary emoji: one is fine right
+ * after a visible character, and any other one hides.
+ */
+const SELECTOR = '\\ufe0e\\ufe0f';
+const LONE_SELECTOR = `[${SELECTOR}](?<![^\\s${CONTROL}${INVISIBLE}${SELECTOR}][${SELECTOR}])`;
+const UNSEEN = `[${INVISIBLE}]|${LONE_SELECTOR}`;
+const HIDDEN = new RegExp(`[${CONTROL}]|${UNSEEN}`, 'u');
 /** Whether text holds a character that hides or turns text around (`CONTROL`, `INVISIBLE`). */
 export const hasHidden = (text: string): boolean => HIDDEN.test(text);
+/**
+ * The same as 0.33 read it. Version 1 of the evidence record is judged by this one: a computer with
+ * 0.33 sends records it found in order, and they must still arrive.
+ */
+const HIDDEN_033 = new RegExp(`[${CONTROL}${INVISIBLE_033}]`, 'u');
+const hadHidden = (text: string): boolean => HIDDEN_033.test(text);
 /** The text without them: a control character becomes a space, a formatting one goes. */
 export const withoutHidden = (text: string): string =>
-  text
-    .replace(new RegExp(`[${CONTROL}]`, 'gu'), ' ')
-    .replace(new RegExp(`[${INVISIBLE}]`, 'gu'), '');
+  text.replace(new RegExp(`[${CONTROL}]`, 'gu'), ' ').replace(new RegExp(UNSEEN, 'gu'), '');
 /**
  * The text with each such character written out (`\x1b`, `\u{202e}`), for a terminal that shows a
  * command before it runs: what runs is what the person reads.
  */
 export const showHidden = (text: string): string =>
-  text.replace(new RegExp(`[${CONTROL}${INVISIBLE}]`, 'gu'), (ch) => {
+  text.replace(new RegExp(`[${CONTROL}]|${UNSEEN}`, 'gu'), (ch) => {
     const code = ch.codePointAt(0)!;
     return code < 0x100 ? `\\x${code.toString(16).padStart(2, '0')}` : `\\u{${code.toString(16)}}`;
   });
@@ -281,21 +294,21 @@ export function pullLink(url: unknown, key: string | null | undefined): string |
   return match && match[1]!.toLowerCase() === key.toLowerCase() ? url : null;
 }
 /** A path inside the repository: relative, without `..` or hidden characters. */
-const isPath = (v: unknown): v is string =>
+const isPath = (v: unknown, hides = hasHidden): v is string =>
   typeof v === 'string' &&
   v.length > 0 &&
   v.length <= L.path &&
   !v.startsWith('/') &&
-  !hasHidden(v) &&
+  !hides(v) &&
   !v.split('/').includes('..');
 /** A git branch: no spaces, and never a path from the root of a disk. */
-const isBranch = (v: unknown): v is string =>
+const isBranch = (v: unknown, hides = hasHidden): v is string =>
   typeof v === 'string' &&
   v.length > 0 &&
   v.length <= L.branch &&
   !v.startsWith('/') &&
   !v.endsWith('/') &&
-  !hasHidden(v) &&
+  !hides(v) &&
   !/\s/.test(v);
 const isRepo = (v: unknown): v is string =>
   typeof v === 'string' && v.length <= L.repo && keyKind(v) !== null;
@@ -346,7 +359,11 @@ const VERDICTS = ['confirmed', 'not confirmed', 'worse', 'incomplete'] as const;
 const commit = orNull(when(isId));
 const covers = shape({
   commit,
-  files: list(L.files, shape({ path: when(isPath), id: when((id) => id === '' || isId(id)) })),
+  // Hidden characters are judged by version, in `evidenceProblem`.
+  files: list(
+    L.files,
+    shape({ path: when((v) => isPath(v, hadHidden)), id: when((id) => id === '' || isId(id)) }),
+  ),
   total: count,
 });
 const check = shape({
@@ -374,7 +391,7 @@ const V1_FIELDS: Record<keyof EvidenceV1, Rule> = {
   ref: text(L.ref),
   goal: orNull(text(L.goal)),
   repo: orNull(when(isRepo)),
-  branch: orNull(when(isBranch)),
+  branch: orNull(when((v) => isBranch(v, hadHidden))),
   base: commit,
   // `total` counts every changed file, so it is never under the number listed.
   covers: (v, at) =>
@@ -502,16 +519,17 @@ const PATH_FIELD = /^(?:repo|branch|covers\.files\[\d+\]\.path|rules\[\d+\]\.pat
  * when it is a well-formed `EvidenceV1` or `EvidenceV2` within `EVIDENCE_LIMITS`, each with
  * exactly its own fields. Refused: a field it does not know, a missing field, a wrong type, a list
  * or a string over its limit, a rule whose number is not its place, a session's record with a goal
- * (a card never quotes what the person typed), and any string that holds a hidden character or
- * seems to hold a secret.
+ * (a card never quotes what the person typed), and any string that holds a hidden character (as
+ * `hasHidden` says for version 2, and as 0.33 said for version 1) or seems to hold a secret.
  */
 export function evidenceProblem(value: unknown): string | null {
   const problem = recordShape(value)(value, '');
   if (problem) return problem;
   const e = value as Evidence;
   if (e.source === 'session' && e.goal !== null) return 'The evidence of a session has no goal.';
+  const hides = e.v === EVIDENCE_VERSION_2 ? hasHidden : hadHidden;
   for (const [at, string] of strings(e)) {
-    if (hasHidden(string))
+    if (hides(string))
       return `The evidence field "${at}" holds a control character or one that hides text.`;
     const secret = PATH_FIELD.test(at) ? secretInPath(string) : findSecret(string);
     if (secret) return `The evidence field "${at}" seems to contain ${secret}.`;

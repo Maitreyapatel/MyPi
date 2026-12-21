@@ -217,16 +217,16 @@ const MARKDOWN = /[\\`*_[\]<>|~&$#]/g;
  * Text for any place in a card's markdown: a table cell, a list item, a sentence. On one line,
  * with markdown and HTML escaped. A zero-width space goes where GitHub would otherwise make a
  * mention or a team mention (`@`), a reference (`#12`, `GH-12`, a commit's id), an emoji, or a
- * link (`https://`, `www.`). Text that starts a list item (`start`) cannot start a list in it.
+ * link (`https://`, `www.`, whatever comes before them). Text that starts a list item (`start`) cannot start a list in it.
  * Exported (0.34): a server escapes a rule's words in its reply exactly as the card does (K2).
  */
 export function escapeText(value: string, start = false): string {
   const broken = value
     .replace(/@/g, `@${ZW}`)
     .replace(/#/g, `#${ZW}`)
-    .replace(/\b(gh)-(?=\d)/gi, `$1-${ZW}`)
+    .replace(/(?<![a-z\d])(gh)-(?=\d)/gi, `$1-${ZW}`)
     .replace(/:(?=\/\/)/g, `:${ZW}`)
-    .replace(/\b(www)\./gi, `$1${ZW}.`)
+    .replace(/(www)\./gi, `$1${ZW}.`)
     .replace(/:(?=[\w+-]+:)/g, `:${ZW}`)
     .replace(/[0-9a-f]{7,}/gi, (run) =>
       /\d/.test(run) ? run.replace(/.{6}(?=.)/g, `$&${ZW}`) : run,
