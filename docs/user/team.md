@@ -70,6 +70,7 @@ git has nothing a teammate's computer can match: they link theirs with `mypi clo
 | Live progress of a run at work                              | Code, diffs, logs, run transcripts               |
 | Your votes, comments and corrections                        | Notes containing a secret                        |
 | Evidence of runs you share, as their card shows it          | Evidence of your sessions                        |
+| How often team rules reached and helped, as numbers         | Which sessions or agents they reached            |
 
 A card goes on a pull request only where you said yes, for that project. See
 [Evidence](evidence.md#posting-the-card-on-the-pull-request). Once posted, the server keeps it
@@ -193,6 +194,21 @@ a new area.`
 
 A research run's agents get the rules for the files the run may change, after their notes from
 memory. Each counts once for the run.
+
+### How a rule is used
+
+Each team rule shows three numbers on its row in the browser, in the handbook and in
+`mypi memory show N`: `Reached 14 · Cited 3 · Said again 1`. **Reached** counts the agents'
+sessions it was given to, at an edit or with a prompt. **Cited** counts how often an agent named it
+as something it relied on. **Said again** counts how often a reviewer had to say it again.
+
+They are the team's totals. Each computer sends its own counts for the notes the team shares, once
+an hour at most. The server adds them up and shows only the sums, never yours or a teammate's.
+Before the server has sums, the row shows this computer's own counts, `on this computer`.
+
+Sending is on unless you turn it off at this computer: `mypi settings team-share-use off`. Off, this
+computer sends nothing, and still shows the team's sums. Notes you keep private and notes about you
+are never counted for the team.
 
 ## Your team in the browser
 

@@ -68,9 +68,13 @@ keeps the evidence cards it posts on its pull requests: see
 
 When a team connects GitHub, the server keeps the connection, the repositories the connecting
 person can write to, and pull request facts. Pull request facts are numbers, branches, commits and
-times: never code, titles, review text or who reviewed. The people who run the server can read
-these too, and every evidence card it keeps. The cloud's privacy page lists each one, and says
-when it goes.
+times: never code, titles, or who opened or merged one. From 0.34 it also keeps the `/mypi` lines
+of a review, as rules in the reviewer's name, and when a rule was said again. It never keeps the
+rest of a review, or who said a rule again. The people who run the server can read these too, and
+every evidence card it keeps. The cloud's privacy page lists each one, and says when it goes.
+
+For the notes a team shares, each computer also sends how often they reached and helped its
+agents, as numbers. The server shows only the totals. `mypi settings team-share-use off` stops it.
 
 Only you see your private workspace. It is plain sync, without end-to-end encryption: the people
 who run the server can read what is stored there, notes about you and summaries included. They
