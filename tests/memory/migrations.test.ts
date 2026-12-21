@@ -445,7 +445,7 @@ describe('a memory made by MyPi 0.33.0 (the release before 0.34)', () => {
     expect(columns('items')).toContain('paths');
     expect(one(db, 'SELECT COUNT(*) FROM items WHERE paths IS NOT NULL')).toBe(0);
     expect(columns('session_edits')).toEqual(['at', 'path', 'session']);
-    expect(columns('note_reach')).toEqual(['at', 'given', 'how', 'item', 'session']);
+    expect(columns('note_reach')).toEqual(['at', 'cited', 'given', 'how', 'item', 'session']);
     expect(columns('session_resets')).toEqual(['at', 'session']);
     expect(columns('note_use')).toEqual(['again', 'at', 'cited', 'reached', 'uid']);
     expect(columns('note_use_sent')).toEqual(['at', 'cited', 'reached', 'uid']);

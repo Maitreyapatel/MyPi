@@ -144,6 +144,30 @@ describe("a run's scope and the team rules", () => {
     expect(reach()).not.toContainEqual(expect.objectContaining({ item: id.metric }));
   }, 60_000);
 
+  it("counts a lane's citation of a team rule it was given, once for the run (0.34)", async () => {
+    const cited = (item: number) => memory.items.require(item).cited ?? 0;
+    // The run's lanes were given the rule for *.json: it has no recall row of the run's own.
+    expect(reach()).toContainEqual({ session: SESSION, item: id.json, how: 'lane' });
+    const rows = memory.db.prepare('SELECT refs FROM recalls WHERE session = ?').all(SESSION) as {
+      refs: string;
+    }[];
+    expect(rows.some((r) => r.refs.includes(`"m:${id.json}"`))).toBe(false);
+    const before = { json: cited(id.json), metric: cited(id.metric) };
+    const wired = runMemory(run.task, run.store, call);
+    wired.cite(`Kept the keys sorted, as the team asks [m:${id.json}].`);
+    await wired.settled();
+    expect(cited(id.json)).toBe(before.json + 1);
+    // The lead's notebook and the report say it again: still once for the run.
+    wired.cite(`Sorted keys [m:${id.json}]; see [m:${id.json}].`);
+    wired.cite(`Report: the JSON stays sorted [m:${id.json}].`);
+    await wired.settled();
+    expect(cited(id.json)).toBe(before.json + 1);
+    // A rule the run was never given counts for nothing.
+    wired.cite(`Left the printing code alone [m:${id.metric}].`);
+    await wired.settled();
+    expect(cited(id.metric)).toBe(before.metric);
+  });
+
   it('a run with no team, or a lane with no rule, has the prompt it had before', async () => {
     memory.db.prepare("DELETE FROM team_projects WHERE id = 'toy'").run();
     const wired = runMemory(run.task, run.store, call);

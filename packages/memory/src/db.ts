@@ -376,7 +376,8 @@ const EVIDENCE = [
  *   repository's top folder when the edit is inside one. One row a path; `at` is the latest edit.
  * - `note_reach`: a note given to an agent in a session; `how` is 'edit', 'prompt' or 'lane'. One
  *   row a session, so a note is given once a session. `at` and `how` are the first time; `given`
- *   is the latest, as a note is given again after the agent forgot it.
+ *   is the latest, as a note is given again after the agent forgot it. `cited`: when an agent of
+ *   that session first cited it, or null (a run's lane counts a rule it was given once a run).
  * - `session_resets`: when an agent last forgot what it was shown in a session (compaction or
  *   /clear). What it was given before then no longer counts as given.
  * - `note_use`: a team's sums for a shared note, as the server last gave them.
@@ -388,7 +389,7 @@ const NOTE_PATHS = [
   `CREATE TABLE session_edits(session TEXT NOT NULL, path TEXT NOT NULL, at INTEGER NOT NULL,
      PRIMARY KEY(session, path))`,
   `CREATE TABLE note_reach(session TEXT NOT NULL, item INTEGER NOT NULL, at INTEGER NOT NULL,
-     how TEXT NOT NULL, given INTEGER NOT NULL, PRIMARY KEY(session, item))`,
+     how TEXT NOT NULL, given INTEGER NOT NULL, cited INTEGER, PRIMARY KEY(session, item))`,
   `CREATE INDEX note_reach_item ON note_reach(item)`,
   `CREATE TABLE session_resets(session TEXT PRIMARY KEY, at INTEGER NOT NULL)`,
   `CREATE TABLE note_use(uid TEXT PRIMARY KEY, reached INTEGER NOT NULL DEFAULT 0,
