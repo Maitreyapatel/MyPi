@@ -35,6 +35,26 @@ test('dropped notes disappear from re-materialized blocks; empty blocks vanish',
   expect(result.messages).toHaveLength(3);
   expect(result.visible.size).toBe(0);
 });
+test('team rules from edits come after the recall of their turn, and go when forgotten (0.34)', () => {
+  const rule: RecallBlock = {
+    anchor: 2,
+    text: 'Team rules for tests/a.ts: [m:7] Reset the database (Ann).',
+    refs: ['m:7'],
+    lines: [{ ref: 'm:7', label: 'convention · Ann', text: '[m:7] Reset the database (Ann).' }],
+  };
+  const result = materialize(messages, new Map([[2, block]]), new Set(), [rule]);
+  expect(result.messages.map((m) => (m as { customType?: string }).customType ?? m.role)).toEqual([
+    'user',
+    'assistant',
+    'user',
+    'mypi.recall',
+    'mypi.rules',
+  ]);
+  expect([...result.visible]).toEqual(['m:1', 'm:2', 'm:7']);
+  // Only rules, and the rule's note forgotten since: nothing is added.
+  expect(materialize(messages, new Map(), new Set(), [rule]).messages).toHaveLength(4);
+  expect(materialize(messages, new Map(), new Set(['m:7']), [rule]).messages).toHaveLength(3);
+});
 test('anchors that were compacted away are skipped', () => {
   const result = materialize([{ role: 'user', timestamp: 9 }], new Map([[2, block]]), new Set());
   expect(result.messages).toHaveLength(1);

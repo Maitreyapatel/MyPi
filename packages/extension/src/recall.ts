@@ -13,6 +13,11 @@ interface MessageLike {
   customType?: string;
 }
 export const RECALL_TYPE = 'mypi.recall';
+/**
+ * Team rules for a file Pi edits (0.34): Pi has no field for text at a tool call, so they come in
+ * the next model request, right after the newest user message (and its recall block).
+ */
+export const RULES_TYPE = 'mypi.rules';
 
 /** Rebuild block text without lines the user has since forgotten or corrected. */
 export function liveText(block: RecallBlock, dropped: Set<string>): string {
@@ -23,33 +28,38 @@ export function liveText(block: RecallBlock, dropped: Set<string>): string {
   return `${header}\n${lines.map((line) => `- ${line.text}`).join('\n')}`;
 }
 /**
- * Insert every known recall block right after the user message it belongs to. Runs on each model
- * request on a copy of the transcript, so nothing is persisted and the prefix stays stable.
- * Returns the new message list and the refs the model can currently see.
+ * Insert every known recall block right after the user message it belongs to, then the team rules
+ * given at edits after it (0.34). Runs on each model request on a copy of the transcript, so
+ * nothing is persisted. Returns the new message list and the refs the model can currently see.
  */
 export function materialize<T extends MessageLike>(
   messages: T[],
   blocks: Map<number, RecallBlock>,
   dropped: Set<string>,
+  rules: RecallBlock[] = [],
 ): { messages: T[]; visible: Set<string> } {
   const visible = new Set<string>();
-  if (!blocks.size) return { messages, visible };
+  if (!blocks.size && !rules.length) return { messages, visible };
   const out: T[] = [];
+  const add = (block: RecallBlock, type: string, timestamp: number) => {
+    const text = liveText(block, dropped);
+    if (!text) return;
+    for (const ref of block.refs) if (!dropped.has(ref)) visible.add(ref);
+    out.push({
+      role: 'custom',
+      customType: type,
+      content: text,
+      display: false,
+      timestamp,
+    } as unknown as T);
+  };
   for (const message of messages) {
     out.push(message);
     if (message.role !== 'user' || message.timestamp === undefined) continue;
     const block = blocks.get(message.timestamp);
-    if (!block) continue;
-    const text = liveText(block, dropped);
-    if (!text) continue;
-    for (const ref of block.refs) if (!dropped.has(ref)) visible.add(ref);
-    out.push({
-      role: 'custom',
-      customType: RECALL_TYPE,
-      content: text,
-      display: false,
-      timestamp: message.timestamp,
-    } as unknown as T);
+    if (block) add(block, RECALL_TYPE, message.timestamp);
+    for (const rule of rules)
+      if (rule.anchor === message.timestamp) add(rule, RULES_TYPE, message.timestamp);
   }
   return { messages: out, visible };
 }
