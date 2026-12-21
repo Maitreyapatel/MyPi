@@ -6,6 +6,8 @@
   patterns, and the browser shows **Applies to** under it: see [Team](docs/user/team.md).
 - **In a team, a convention is called a team rule.** The note's type keeps its name in commands
   and for agents.
+- **A team rule reaches the agent when it edits a file the rule names,** in Claude Code, Codex and
+  Pi. A new hook before each edit adds it once a session and never blocks the edit.
 - **For servers: a note may carry `paths`, where the server lists the feature `note-paths`.** It
   holds 1 to 8 patterns that `pathsProblem` accepts, or null to clear them; only the author changes it.
 - **For servers: `packages/protocol` adds `paths.ts`, the one matcher for those patterns.** It has

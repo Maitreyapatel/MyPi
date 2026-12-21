@@ -6,6 +6,9 @@ agent; you pick another one where you want it.
 
 - **Your notes arrive with each prompt.** Each agent runs a small MyPi hook on every prompt. It adds the
   notes that matter for what you asked, the same way MyPi does in Pi.
+- **Team rules arrive when the agent edits.** Before the agent edits or writes a file, a MyPi hook
+  adds the [team rules](team.md) for that file, each once a session. It never blocks the edit: after
+  0.4 s without an answer, the edit goes on with nothing added.
 - **The agent can use MyPi's tools.** These cover searching notes and past sessions, saving and
   correcting notes, checking or steering runs, and showing the [evidence](evidence.md) of the
   work here. They come from an MCP server that MyPi runs for each agent.
@@ -26,7 +29,7 @@ For each agent, `mypi connect`:
 
 1. adds MyPi's MCP server with the agent's own `mcp add` command;
 2. adds MyPi's hooks next to any hooks you already have. For Claude Code that is `~/.claude/settings.json`,
-   for Codex `~/.codex/hooks.json`;
+   for Codex `~/.codex/hooks.json`. The hook before an edit runs only for the agent's editing tools;
 3. lets the agent use MyPi's read and save tools without asking each time. Starting a run
    still asks in Codex;
 4. turns on learning from that agent's sessions (`learn-from-claude-code`, `learn-from-codex`);
@@ -80,7 +83,8 @@ a badge for the agent. Tabs show one agent's sessions.
   turn is done.
 
 Sessions show once learning from that agent is on (`mypi connect` turns it on). Codex needs you to
-trust MyPi's hooks once, including the Stop hook added in 0.23.
+trust MyPi's hooks once, including the Stop hook added in 0.23 and the edit hook added in 0.34.
+After an upgrade, MyPi adds a new hook to an agent it connected before, once.
 
 ## Runs with Claude Code or Codex
 
@@ -152,7 +156,7 @@ it. Your own hooks and rules stay, and so do your notes.
 
 - **No notes in Codex:** trust MyPi's hooks in Codex, then check `mypi doctor`.
 - **The hook seems slow:** each run is logged with its time in
-  `~/.local/share/mypi/contexts/<id>/v5/hooks.log`. A hook gives up after 0.9 s and never blocks the
-  agent.
+  `~/.local/share/mypi/contexts/<id>/v5/hooks.log`. A hook gives up after 0.9 s, 0.4 s before an
+  edit, and never blocks the agent. An edit is logged only when it got rules or something failed.
 - **The agent can't reach MyPi:** the MCP server starts MyPi's background service when needed. If it
   can't, `mypi doctor` says why.

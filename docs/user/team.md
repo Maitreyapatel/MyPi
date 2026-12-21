@@ -176,6 +176,11 @@ folder, as in `.gitignore`. The browser shows **Applies to** under the rule; **C
 **Edit** in the handbook) changes it, and an empty field clears it. Only the author changes where
 their rule applies. A computer on MyPi 0.33 or older gets the rule without its paths.
 
+When a teammate's agent is about to edit a file the rule names, MyPi adds the rule for it: in
+Claude Code and Codex [through a hook](other-agents.md), in Pi before its next step. Each rule
+comes once a session, at most 3 at one edit, and the edit never waits for it. A rule with no paths
+applies everywhere and comes with prompts, as before.
+
 ## Your team in the browser
 
 In `mypi ui`, the team's work is where your own is:
