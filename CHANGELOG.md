@@ -1,52 +1,57 @@
 # Changelog
 
-## Unreleased
+## 0.34.0 (2026-12-21)
 
-- **A note can say where it applies.** `mypi remember --paths "tests/**"` saves it with up to 8
-  patterns, and the browser shows **Applies to** under it: see [Team](docs/user/team.md).
-- **In a team, a convention is called a team rule.** The note's type keeps its name in commands
-  and for agents.
+Say it once: a rule your team states in a review reaches every teammate's agent where it applies.
+
 - **A team rule reaches the agent when it edits a file the rule names,** in Claude Code, Codex and
   Pi. A new hook before each edit adds it once a session and never blocks the edit.
+- **Reviewers can write a rule in a GitHub review:** `/mypi rule in tests/: Reset the database for
+each test file.` It needs MyPi's GitHub App and a server on 0.34: see [Team](docs/user/team.md).
+- **A note can say where it applies.** `mypi remember --paths "tests/**"` saves it with up to 8
+  patterns, and the browser shows **Applies to** under it.
 - **A team rule also comes with a prompt about where it applies:** a file the prompt names, the
   session's folder or a file it edited. Research runs give it to agents for the files they may change.
 - **The first message's 3 team rules go first to rules for where you work,** then to the most used,
   and one line says how many more the team has.
-- **For servers: a note may carry `paths`, where the server lists the feature `note-paths`.** It
-  holds 1 to 8 patterns that `pathsProblem` accepts, or null to clear them; only the author changes it.
-- **For servers: `packages/protocol` adds `paths.ts`, the one matcher for those patterns.** It has
-  no imports, so a server vendors it as it is; `escapeText` is now exported from the card.
-  `patternUnder` says whether a pattern may name files in a folder; servers need not use it.
-- **Each team rule shows three numbers: reached, cited and said again,** as the team's totals and
-  never a person's. `mypi settings team-share-use off` stops this computer sending its counts.
-- **`mypi connect` works with Claude Code 2.1.352 and newer when MyPi passes a setting on,** such as
-  a second memory's name. It failed with "Invalid environment variable format".
-- **`mypi settings recall-tokens` takes 100 to 4000, as it says.** It took any number, and the list
-  of commands did not show its default, 800.
-- **MyPi builds on a Mac again.** Two files of 0.33.0 differed only in case, which a Mac cannot tell
-  apart, so 0.33.0 has no Mac version.
-- **Signing in again ends the sign-in this computer held for that server,** so it is not left
-  valid and unused. A token in `MYPI_TEAM_TOKEN` is never ended this way.
-- **For servers: the feature `note-use`.** `POST /v1/notes/use` takes a computer's own totals by
-  uid (`NoteUseBody`, checked by `noteUseProblem`), and `GET /v1/projects/:id/notes/use` reads a
-  project's sums; both answer `NoteUseAnswer`, sums only. `teamShareUse` joins `STANDING_POLICIES`.
+- **Each team rule shows three numbers: reached, cited and said again.** They are the team's totals.
+  `mypi settings team-share-use off` stops this computer sending its counts.
 - **The evidence card names the team rules for the changed files,** with whether each reached the
-  agent, and up to 2 teammates who know the area: see [Evidence](docs/user/evidence.md).
-- **A card that counts notes gives the team rules as a count,** names nobody, and keeps neither
-  list in its hidden record.
+  agent, and up to 2 teammates who know the area. If you chose "always" before, your cards on
+  private repositories now show these too: see [Evidence](docs/user/evidence.md).
+- **In a public repository the card only counts the rules.** It names no rule and no teammate who
+  knows the area, also in its hidden record.
 - **`mypi team review-repeats` finds the review remarks your team made more than once,** read with
   your own `gh`. In a terminal each can become a rule in the repository's project; nothing else it
   reads leaves the computer.
-- **For servers: the feature `evidence-2`.** `EvidenceV2` adds `rules` (at most 5, numbered from 1)
-  and `knows` (at most 2); `evidenceProblem` takes each version with exactly its own fields. A
-  computer sends version 2, in a card and in a run's evidence, only where the server lists it.
+- **In a team, a convention is called a team rule.** The note's type keeps its name in commands
+  and for agents.
 - **A teammate's words reach your agent as one plain line that cannot end MyPi's block.** The agent
-  is told that a rule permits nothing beyond its files. A paused session counts nothing.
+  is told that a rule permits nothing beyond its files.
 - **One teammate's slow patterns or future dates no longer hold up everyone's rules.** A pattern has
-  at most 8 wildcards. Where you choose "always", MyPi says a card may name rules and teammates.
-- **For servers: `pathsProblem` refuses a pattern with more than 8 wildcards (`PATTERN_WILDCARDS`).**
-  `hasHidden` knows more characters, except in version 1 of evidence; never date a note by a
-  `learned` later than its `created`.
+  at most 8 wildcards. A paused session counts nothing.
+- **Signing in again ends the sign-in this computer held for that server,** so it is not left
+  valid and unused. A token in `MYPI_TEAM_TOKEN` is never ended this way.
+- **`mypi connect` works with Claude Code 2.1.352 and newer when MyPi passes a setting on,** such as
+  a second memory's name. It failed with "Invalid environment variable format".
+- **MyPi builds on a Mac again.** Two files of 0.33.0 differed only in case, which a Mac cannot tell
+  apart, so 0.33.0 has no Mac version.
+- **`mypi settings recall-tokens` takes 100 to 4000, as it says.** It took any number, and the list
+  of commands did not show its default, 800.
+- **The memory's schema is step 23 and only adds,** so 0.33.0 still runs on the new data.
+
+For servers:
+
+- **`note-paths`:** a note may carry `paths`, 1 to 8 patterns that `pathsProblem` accepts, or null
+  to clear them; only the author changes it. `paths.ts` is the one matcher and has no imports.
+- **`note-use`:** `POST /v1/notes/use` takes a computer's own totals by uid (`NoteUseBody`), and
+  `GET /v1/projects/:id/notes/use` reads a project's sums. Both answer sums only.
+- **`evidence-2`:** `EvidenceV2` adds `rules` (at most 5, numbered from 1) and `knows` (at most 2).
+  A computer sends it, in a card and in a run's evidence, only where the server lists it.
+- **`pathsProblem` refuses a pattern with more than 8 wildcards (`PATTERN_WILDCARDS`).** `hasHidden`
+  knows more characters, except in version 1 of evidence; never date a note by a `learned` later
+  than its `created`.
+- **`teamShareUse` joins `STANDING_POLICIES`,** and `escapeText` is exported from the card.
 
 ## 0.33.0 (2026-12-21)
 
