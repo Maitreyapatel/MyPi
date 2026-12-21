@@ -62,15 +62,16 @@ git has nothing a teammate's computer can match: they link theirs with `mypi clo
 
 ## What is shared, and what never is
 
-| Shared with the team                                        | Never reaches the team                           |
-| ----------------------------------------------------------- | ------------------------------------------------ |
-| Notes of projects you share: conventions, lessons, commands | Notes about you, your session summaries          |
-| The team handbook                                           | Notes you keep private, notes that look personal |
-| Run summaries: goal, result, what worked, what failed       | Session transcripts, quotes, the archive         |
-| Live progress of a run at work                              | Code, diffs, logs, run transcripts               |
-| Your votes, comments and corrections                        | Notes containing a secret                        |
-| Evidence of runs you share, as their card shows it          | Evidence of your sessions                        |
-| How often team rules reached and helped, as numbers         | Which sessions or agents they reached            |
+| Shared with the team                                        | Never reaches the team                              |
+| ----------------------------------------------------------- | --------------------------------------------------- |
+| Notes of projects you share: conventions, lessons, commands | Notes about you, your session summaries             |
+| The team handbook                                           | Notes you keep private, notes that look personal    |
+| Run summaries: goal, result, what worked, what failed       | Session transcripts, quotes, the archive            |
+| Live progress of a run at work                              | Code, diffs, logs, run transcripts                  |
+| Your votes, comments and corrections                        | Notes containing a secret                           |
+| Evidence of runs you share, as their card shows it          | Evidence of your sessions                           |
+| How often team rules reached and helped, as numbers         | Which sessions or agents they reached               |
+| A team rule you make from review remarks                    | The review remarks `mypi team review-repeats` reads |
 
 A card goes on a pull request only where you said yes, for that project. See
 [Evidence](evidence.md#posting-the-card-on-the-pull-request). Once posted, the server keeps it
