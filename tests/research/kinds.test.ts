@@ -101,10 +101,14 @@ test('explore: an agent reads the repo, records cited findings and the report ha
     });
     const saved: string[] = [];
     const marks: (boolean | undefined)[] = [];
+    // What the run's worker hears (0.33), to credit the notes an agent's text cites.
+    const heard: string[] = [];
+    store.onText = (id, text) => void (id === task.id && heard.push(text));
     const final = await runCoordinator(task.id, {
       ...runDeps(dir.path, agentDir),
       store,
       board: new Board(db),
+      memorySearch: async () => '- [m:7] fact · 3d ago — Install with pnpm.',
       summarize: async (_t, _e, _s, findings) => ({
         lessons: findings.map((f) => f.text),
         next: [],
@@ -132,6 +136,12 @@ test('explore: an agent reads the repo, records cited findings and the report ha
         JSON.stringify(m.content).includes('Install with pnpm'),
       ),
     ).toBe(true);
+    // An investigation can search memory, and is told once how to name a note it used (0.33).
+    const asked = JSON.stringify(llm.requests[0]);
+    expect(asked).toContain('memory_search');
+    expect(asked.split('name it in your report by its [m:ID]')).toHaveLength(2);
+    // Its report passes through the store as it ends, where the worker listens.
+    expect(heard.some((text) => text.includes('It uses **pnpm**.'))).toBe(true);
     db.close();
   } finally {
     await llm.close();

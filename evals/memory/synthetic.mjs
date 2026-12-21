@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A small made-up memory, for trying the eval tools and for their test. Nothing in it is real:
 // a project called orchard, seven notes, four sessions in three agents, and a recall log with
-// unasked recalls and searches. One session has a real file, for the learning replay to read.
+// unasked recalls, searches and one research run's search. One session has a real file, for the
+// learning replay to read.
 //
 //   node evals/memory/synthetic.mjs DIR      (DIR must not hold a memory yet)
 //   node evals/memory/run.mjs --vault DIR --end 2026-01-31T00:00:00Z
@@ -77,6 +78,8 @@ const RECALLS = [
   // Sessions MyPi never read: a made-up id from before 0.27, and one that names no agent.
   ['codex:mcp-4242', 2, 0, ['pnpm'], [], [], false],
   ['stray-session', 6, 0, ['pnpm', 'tradeoffs'], [], [], false],
+  // A research run's search (0.33): no session is behind it, and its agent is `research`.
+  ['research:orchard-run', 4, 0, ['batches', 'pears'], ['batches'], [], true],
 ];
 
 /**

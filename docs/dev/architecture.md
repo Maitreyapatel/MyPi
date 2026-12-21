@@ -132,6 +132,18 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
 - **Research runs are teams.** A detached coordinator per run, the database as the bus,
   compare-and-swap integration, a lead with short wakes, autonomy as a policy table, commands on
   SSH hosts.
+- **A run knows which notes it relied on (0.33).**
+  - Every search of a run, a lane's or the lead's, goes to `/memory/search` under one session id,
+    `research:<run id>` (`apps/mypi/src/research-memory.ts`). Each note comes back with its
+    `[m:ID]`. The rows are search rows of an agent named `research`: never shown unasked, never
+    acted on, and no part of a person's own numbers.
+  - What the run's agents write into its record passes through `TaskStore.onText`: an attempt as
+    it ends, the lead's notebook and focus. The worker sends the ids that text cites to
+    `/memory/used`, and the report's when the run ends.
+  - `recordCitations` credits a run by stricter rules than a session: each note once for the
+    whole run, and only a note one of its own searches found.
+  - `runEvidence` reads those rows with `readRelied`, the reader a plain session uses. A shared
+    note is named by its first line and its author; a private note is only counted.
 - **Sessions from anywhere (ADR 0003).** The extension keeps a channel to the service
   (`packages/extension/src/live.ts`, `apps/mypi/src/daemon/live.ts`): state always, live detail
   while watched. History is read from the session file (`daemon/session-files.ts`); the feed

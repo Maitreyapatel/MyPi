@@ -71,6 +71,9 @@ local search model; `null` means notes were matched by their words only
   searched for themselves (0.27). They are apart, so the cited share keeps its meaning.
 - An agent `unknown` is a session id that names no agent and whose transcript was never read.
   In the audit, `unread` counts the rows whose transcript was never read.
+- An agent `research` is the research runs (0.33). A run searches under its own id,
+  `research:<run id>`, so it only has `searches`, `found` and `foundCited`. It adds nothing to
+  what MyPi showed unasked, and a run has no transcript, so it is never `unread`.
 
 To compare a change, use the same copy, the same `--end` and the same `--cache` before and after.
 Only `meta.commit` should differ. A change to the review reasons only shows with `--review`: only

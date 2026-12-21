@@ -107,7 +107,8 @@ export type DaemonPlugin = (daemon: DaemonContext) => void | Promise<void>;
 const plugins: DaemonPlugin[] = [];
 export const registerDaemonPlugin = (plugin: DaemonPlugin) => plugins.push(plugin);
 
-function memoryRoutes(d: DaemonContext) {
+/** The routes of memory itself: recall, search, notes, settings. Exported for tests. */
+export function memoryRoutes(d: DaemonContext) {
   const { memory, routes, jobs, events } = d;
   const kind = (value: unknown) =>
     ITEM_KINDS.includes(value as ItemKind) ? (value as ItemKind) : undefined;

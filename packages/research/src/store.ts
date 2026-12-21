@@ -221,12 +221,29 @@ const encode = (value: unknown) =>
     : typeof value === 'boolean'
       ? Number(value)
       : (value as string | number | null);
+/** The fields of a run's record that its agents write in their own words: the lead's. */
+const WRITTEN = ['notebook', 'focus', 'stopReason'];
 /** Research tasks and experiments, stored in the context's mypi.sqlite. */
 export class TaskStore {
   constructor(
     readonly db: DatabaseSync,
     readonly reportPath: (task: string) => string | null = () => null,
   ) {}
+  /**
+   * Hears what a run's agents wrote into its record (0.33): an attempt's hypothesis, summary and
+   * cause as it ends, and the lead's notebook, focus and reason to finish. The run's worker
+   * listens, to credit the notes that text cites ([m:ID]). Nobody else does, and it changes
+   * nothing that is stored.
+   */
+  onText: ((task: string, text: string) => void) | undefined;
+  private wrote(task: string, parts: unknown[]) {
+    if (!this.onText) return;
+    const text = parts
+      .filter((part) => part !== null && part !== undefined && part !== '')
+      .map((part) => (typeof part === 'string' ? part : JSON.stringify(part)))
+      .join('\n');
+    if (text) this.onText(task, text);
+  }
   create(input: {
     id: string;
     name: string;
@@ -317,6 +334,10 @@ export class TaskStore {
     }
     if (sets.length)
       this.db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
+    this.wrote(
+      id,
+      WRITTEN.map((key) => (patch as Record<string, unknown>)[key]),
+    );
   }
   /** Take ownership of a run for this process unless another live coordinator holds it. */
   claim(id: string, pid: number, staleMs = 180_000): boolean {
@@ -429,6 +450,7 @@ export class TaskStore {
       .prepare('SELECT * FROM experiments WHERE task = ? AND n = ?')
       .get(task, n) as Row | undefined;
     if (record?.project && done) recordTried(this.db, record, toExperiment(done));
+    this.wrote(task, [patch.hypothesis, patch.summary, patch.cause]);
   }
   /** Experiments left "running" by a crash become cancelled (they never count). */
   cancelRunning(task: string, note = 'interrupted') {

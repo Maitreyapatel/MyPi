@@ -81,6 +81,29 @@ describe('spec', () => {
     expect(sandboxed).toContain('First on PATH: .tooling/bin, /opt/tool/bin.');
     expect(experimentPrompt(task('worktree'), spec, 1, [])).not.toContain('sandbox');
   });
+  test('notes from memory come with one sentence on how to name them; no notes, no section', () => {
+    const spec = parseSpec(SPEC, '/repo/.mypi/research/speed.md');
+    const task = { baseline: 10, best: 10, isolation: 'worktree' } as Parameters<
+      typeof experimentPrompt
+    >[0];
+    const lessons = '- [m:12] convention · 3d ago — Reset the database for each test file.';
+    const prompt = experimentPrompt(task, spec, 1, [], { lessons });
+    expect(prompt).toContain(
+      [
+        '# Notes from memory',
+        'If a note shaped your change, name it in your summary by its [m:ID].',
+        lessons,
+        '',
+        '# Ideas from the owner',
+      ].join('\n'),
+    );
+    // A lane that was shown no note reads what it read before 0.33: nothing about memory.
+    const plain = experimentPrompt(task, spec, 1, []);
+    expect(plain).toBe(experimentPrompt(task, spec, 1, [], { lessons: '' }));
+    expect(plain).not.toContain('memory');
+    expect(plain).not.toContain('[m:');
+    expect(prompt.replace(/# Notes from memory\n[^]*?\n\n/, '')).toBe(plain);
+  });
   test('a target finishes the run when reached', () => {
     expect(
       parseSpec(SPEC.replace('min improvement: 1%', 'min improvement: 1%\ntarget: 3')).metric

@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { completeJson, memoryProblem, openDb, type Llm, type LlmUsage } from '@mypi/memory';
 import {
@@ -28,12 +29,12 @@ import {
   truncate,
   type ExperimentView,
   type FindingView,
-  type MemoryItem,
 } from '@mypi/shared';
 import { launcher } from './agents/config.js';
 import type { ResolvedContext } from './context.js';
 import { wakeDaemon } from './daemon/client.js';
 import { contextDefaultModel, contextLlm, parseModelRef, readSettings } from './models.js';
+import { runMemory } from './research-memory.js';
 import { COMMAND, VERSION } from './version.js';
 
 const CRITIC_PROMPT = `You review a code change that improved a benchmark in an automated experiment.
@@ -242,15 +243,12 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
       },
       { timeout: 3000 },
     ).catch(() => {});
-  const memorySearch = async (query: string) => {
-    const result = await ipc<{ items: MemoryItem[] }>(
-      socket,
-      '/memory/search',
-      { query, cwd: task.repo, limit: 8 },
-      { timeout: 3000 },
-    );
-    return result.items.map((item) => `- ${item.type}: ${item.text}`).join('\n');
-  };
+  // The run's searches are logged for it, and the notes its agents then cite are credited to it
+  // (0.33): what they write into the run's record passes through the store.
+  const memory = runMemory(task, store, (route, body) =>
+    ipc(socket, route, body, { timeout: 3000 }),
+  );
+  const memorySearch = memory.search;
   const teamPlaybook = async (goal: string, metric: string | null) =>
     (await ipc<{ entries: [] }>(socket, '/team/playbook', { cwd: task.repo, goal, metric }))
       .entries;
@@ -378,6 +376,8 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
           await save(`${t.name}: ${text}`, t.kind === 'explore' ? 'fact' : 'lesson', measured);
       },
     });
+    // The report as it was written, when the run ended: its lessons and conclusion cite notes too.
+    memory.cite(await readFile(join(dir, 'report.md'), 'utf8').catch(() => ''));
   } catch (error) {
     const message = errorMessage(error);
     process.stderr.write(`${error instanceof Error ? (error.stack ?? message) : message}\n`);
@@ -391,6 +391,7 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
     );
   } finally {
     clearInterval(keeper);
+    await memory.settled();
     store.release(taskId, process.pid);
     db.close();
   }

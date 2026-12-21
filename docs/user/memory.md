@@ -80,6 +80,10 @@ When Claude Code or Codex searches your notes itself, History shows that too: "f
 the agent ran". A note it then cites counts as used. A search never changes which notes MyPi brings
 unasked.
 
+A research run searches your notes too, before each attempt and when its agents ask. History
+shows it as "a research run searched and found". A note the run names counts as used once for
+that run, however often its agents repeat it.
+
 ## Projects and topics
 
 `mypi ui` → **Knowledge** opens on what MyPi knows. **About you** (notes true everywhere) is there
