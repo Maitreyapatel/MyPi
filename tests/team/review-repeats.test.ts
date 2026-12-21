@@ -204,10 +204,10 @@ describe('groups and the 30-day window', () => {
     expect(pair(31)).toBe(false);
   });
 
-  it('the printout: what was read, how many were said again, then the most repeated', () => {
+  it('the printout: what was read, how many were said again, then the same ones listed', () => {
     expect(repeatsLines(repeatsOf('acme/api', 90, remarks))).toEqual([
       'Read 9 review remarks on 8 pull requests of acme/api, from the last 90 days.',
-      '2 remarks were made more than once within 30 days, on different pull requests.',
+      '3 remarks were made on more than one pull request; 2 of them within 30 days.',
       '',
       'Said most often:',
       '  3 times on 3 pull requests: Reset the database for each test file.',
@@ -216,15 +216,21 @@ describe('groups and the 30-day window', () => {
     ]);
     expect(repeatsLines(repeatsOf('acme/api', 30, remarks.slice(5, 9)))).toEqual([
       'Read 4 review remarks on 3 pull requests of acme/api, from the last 30 days.',
-      '1 remark was made more than once within 30 days, on different pull requests.',
+      '1 remark was made on more than one pull request, within 30 days.',
       '',
       'Said most often:',
       '  2 times on 2 pull requests: Commit messages should say why, not what.',
     ]);
     expect(repeatsLines(repeatsOf('acme/api', 90, remarks.slice(7)))).toEqual([
       'Read 2 review remarks on 1 pull request of acme/api, from the last 90 days.',
-      '0 remarks were made more than once within 30 days, on different pull requests.',
       'No remark was made on more than one pull request.',
+    ]);
+    expect(repeatsLines(repeatsOf('acme/api', 90, remarks.slice(3, 5)))).toEqual([
+      'Read 2 review remarks on 2 pull requests of acme/api, from the last 90 days.',
+      '1 remark was made on more than one pull request, over 30 days apart.',
+      '',
+      'Said most often:',
+      '  2 times on 2 pull requests: Use `toBe` instead of `toEqual` here.',
     ]);
     expect(repeatsLines(repeatsOf('acme/api', 90, []))).toEqual([
       'No review remarks on acme/api in the last 90 days.',

@@ -307,23 +307,26 @@ export interface Repeats {
   days: number;
   remarks: number;
   pulls: number;
-  /** Remarks made more than once within `REPEAT_DAYS` days, on different pull requests. */
+  /** Remarks made on more than one pull request. */
+  repeated: number;
+  /** Of those, the ones made on two of them within `REPEAT_DAYS` days. */
   soon: number;
-  /** The remarks made on the most pull requests, most often first (`TOP` at most). */
+  /** The remarks made on more than one pull request, most often first (`TOP` at most). */
   top: RemarkGroup[];
   cut: boolean;
 }
 export function repeatsOf(repo: string, days: number, remarks: Remark[], cut = false): Repeats {
   const groups = groupRemarks(remarks);
   const latest = (g: RemarkGroup) => g.remarks.at(-1)!.at;
+  const repeated = groups.filter((g) => g.pulls > 1);
   return {
     repo,
     days,
     remarks: groups.reduce((n, g) => n + g.remarks.length, 0),
     pulls: new Set(groups.flatMap((g) => g.remarks.map((r) => r.pull))).size,
-    soon: groups.filter((g) => g.soon).length,
-    top: groups
-      .filter((g) => g.pulls > 1)
+    repeated: repeated.length,
+    soon: repeated.filter((g) => g.soon).length,
+    top: repeated
       .sort(
         (a, b) => b.remarks.length - a.remarks.length || b.pulls - a.pulls || latest(b) - latest(a),
       )
@@ -335,15 +338,25 @@ const times = (n: number) => (n === 1 ? 'once' : `${n} times`);
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** How often, on how many pull requests: "3 times on 2 pull requests". */
 const said = (g: RemarkGroup) => `${times(g.remarks.length)} on ${plural(g.pulls, 'pull request')}`;
-/** The printout: what was read, how many were said again within 30 days, then the top groups. */
+/**
+ * How many remarks were made on more than one pull request, and how many of those within 30 days:
+ * the same groups the list shows.
+ */
+function againLine(r: Repeats) {
+  if (!r.repeated) return 'No remark was made on more than one pull request.';
+  if (r.repeated === 1)
+    return `1 remark was made on more than one pull request, ${r.soon ? `within ${REPEAT_DAYS} days` : `over ${REPEAT_DAYS} days apart`}.`;
+  return `${r.repeated} remarks were made on more than one pull request; ${r.soon} of them within ${REPEAT_DAYS} days.`;
+}
+/** The printout: what was read, how many were said again, then the top groups. */
 export function repeatsLines(r: Repeats): string[] {
   if (!r.remarks) return [`No review remarks on ${r.repo} in the last ${r.days} days.`];
   const lines = [
     `Read ${plural(r.remarks, 'review remark')} on ${plural(r.pulls, 'pull request')} of ${r.repo}, from the last ${r.days} days.`,
     ...(r.cut ? ['That is as far as MyPi reads; older ones were left out.'] : []),
-    `${r.soon === 1 ? '1 remark was' : `${r.soon} remarks were`} made more than once within ${REPEAT_DAYS} days, on different pull requests.`,
+    againLine(r),
   ];
-  if (!r.top.length) return [...lines, 'No remark was made on more than one pull request.'];
+  if (!r.top.length) return lines;
   return [
     ...lines,
     '',

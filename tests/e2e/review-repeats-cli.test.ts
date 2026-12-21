@@ -124,7 +124,7 @@ function github(): FakeGh {
 /** The printout for the last 90 days. */
 const PRINTOUT = [
   'Read 11 review remarks on 8 pull requests of acme/api, from the last 90 days.',
-  '2 remarks were made more than once within 30 days, on different pull requests.',
+  '3 remarks were made on more than one pull request; 2 of them within 30 days.',
   '',
   'Said most often:',
   `  3 times on 3 pull requests: ${RESET}`,
@@ -265,7 +265,7 @@ describe('mypi team review-repeats', () => {
     const { out } = await run(ann, repo, 'team', 'review-repeats', '--days', '30');
     expect(out.split('\n').slice(0, 6)).toEqual([
       'Read 10 review remarks on 7 pull requests of acme/api, from the last 30 days.',
-      '2 remarks were made more than once within 30 days, on different pull requests.',
+      '2 remarks were made on more than one pull request; 2 of them within 30 days.',
       '',
       'Said most often:',
       `  3 times on 3 pull requests: ${RESET}`,
