@@ -5,7 +5,7 @@
 // acme/api.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdirSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
@@ -121,6 +121,13 @@ function github(): FakeGh {
     },
   };
 }
+/** The same reviews, for a repository with no clone on this computer. */
+function withOther(answers: FakeGh): FakeGh {
+  const pages = { ...answers.pages };
+  for (const [path, list] of Object.entries(answers.pages))
+    if (path.startsWith('repos/acme/api/')) pages[path.replace('acme/api', 'acme/other')] = list;
+  return { ...answers, pages };
+}
 /** The printout for the last 90 days. */
 const PRINTOUT = [
   'Read 11 review remarks on 8 pull requests of acme/api, from the last 90 days.',
@@ -131,7 +138,12 @@ const PRINTOUT = [
   `  2 times on 2 pull requests: ${WHY}`,
   `  2 times on 2 pull requests: ${TOBE}`,
   '',
-  'Nothing from these reviews was kept or sent.',
+];
+/** Each repeated remark as a terminal asks about it, for the repository's project. */
+const ASKS = [
+  `${RESET}\n  Said 3 times on 3 pull requests. It would apply to tests/, where it was said.\nMake this a rule for api? [y/N]`,
+  `${WHY}\n  Said 2 times on 2 pull requests. It would apply everywhere in api.\nMake this a rule for api? [y/N]`,
+  `${TOBE}\n  Said 2 times on 2 pull requests. It would apply to src/math/, where it was said.\nMake this a rule for api? [y/N]`,
 ];
 
 /** Run the command line and keep its exit code. */
@@ -154,14 +166,19 @@ function inTerminal(env: Env, ...args: string[]) {
   });
   return terminal;
 }
-/** Every note in Ann's memory, and the team's rules on the server. */
-function annNotes() {
-  const db = new DatabaseSync(join(pickContext(mypiPaths(ann))!.vault, 'mypi.sqlite'), {
-    readOnly: true,
-  });
+/** Every note in a person's memory (none before its background service first started). */
+function notes(env: Env) {
+  const file = join(pickContext(mypiPaths(env))!.vault, 'mypi.sqlite');
+  if (!existsSync(file)) return [];
+  const db = new DatabaseSync(file, { readOnly: true });
   try {
-    return db.prepare('SELECT id, text, paths FROM items ORDER BY id').all() as {
+    return db
+      .prepare('SELECT id, kind, type, project, text, paths FROM items ORDER BY id')
+      .all() as {
       id: number;
+      kind: string;
+      type: string;
+      project: string | null;
       text: string;
       paths: string | null;
     }[];
@@ -169,6 +186,12 @@ function annNotes() {
     db.close();
   }
 }
+/** The notes added since `before`. */
+const added = (env: Env, before: ReturnType<typeof notes>) => {
+  const after = notes(env);
+  expect(after.slice(0, before.length)).toEqual(before);
+  return after.slice(before.length);
+};
 /** Nothing a review said, nor the code beside it, ever reached the team's server. */
 function nothingSent() {
   const sent = JSON.stringify([server.fake.seen, [...server.fake.records.values()]]);
@@ -184,10 +207,17 @@ async function until<T>(read: () => Promise<T>, ok: (value: T) => boolean, ms = 
     await sleep(300);
   }
 }
+/** Ann's handbook notes. */
+const handbook = async () =>
+  (
+    JSON.parse(await mypi(ann, repo, 'team', 'handbook', '--json')) as {
+      notes: { id: number; type: string; text: string; paths: string[] | null }[];
+    }
+  ).notes;
 
 beforeAll(async () => {
   dir = await tempDir('mypi-review-repeats-');
-  gh = fakeGh(dir.path, github());
+  gh = fakeGh(dir.path, withOther(github()));
   server = await standInBackend('MyPi Cloud', { privateWorkspaces: true });
   const person = server.fake.addPerson('Ann', 'ann@example.com');
   server.fake.nextSignIn = person.id;
@@ -226,13 +256,14 @@ afterAll(async () => {
 
 describe('mypi team review-repeats', () => {
   it('not a terminal: the printout and one sentence; nothing kept, nothing sent', async () => {
-    const before = annNotes();
+    const before = notes(ann);
     const calls = gh.calls().length;
     const { code, out } = await run(ann, repo, 'team', 'review-repeats');
     expect(code).toBe(0);
     expect(out).toBe(
       [
         ...PRINTOUT,
+        'Nothing from these reviews was kept or sent.',
         'To make these team rules, run `mypi team review-repeats` yourself in a terminal.',
         '',
       ].join('\n'),
@@ -256,7 +287,7 @@ describe('mypi team review-repeats', () => {
         .map((n) => `repos/acme/api/pulls/${n}/reviews?per_page=100&page=1`)
         .sort(),
     );
-    expect(annNotes()).toEqual(before);
+    expect(notes(ann)).toEqual(before);
     nothingSent();
   }, 60_000);
 
@@ -303,7 +334,7 @@ describe('mypi team review-repeats', () => {
       out: '',
       err: "Install GitHub's `gh` command and sign in with `gh auth login`, then run this again.\n",
     });
-    gh.answer({ ...github(), signedOut: true });
+    gh.answer({ ...withOther(github()), signedOut: true });
     try {
       expect(await run(bob, repo, 'team', 'review-repeats')).toEqual({
         code: 1,
@@ -311,7 +342,7 @@ describe('mypi team review-repeats', () => {
         err: 'Sign in to GitHub with `gh auth login`, then run this again.\n',
       });
     } finally {
-      gh.answer(github());
+      gh.answer(withOther(github()));
     }
     const elsewhere = await gitRepo(join(dir.path, 'elsewhere'), { 'README.md': '# x\n' });
     git(elsewhere, 'remote', 'add', 'origin', 'git@gitlab.example:acme/api.git');
@@ -322,76 +353,134 @@ describe('mypi team review-repeats', () => {
   }, 60_000);
 
   it.skipIf(!haveTmux)(
-    'in a terminal, in no team: the printout, then how to join one',
+    'in a terminal: each repeated remark is offered for the repository; no keeps nothing',
     async () => {
-      const t = inTerminal(bob);
-      const screen = await t.waitFor('exit=0');
-      expect(screen).toContain(PRINTOUT.join('\n'));
-      expect(screen).toContain(
-        'To make these team rules, join a team first: `mypi team join LINK`.',
-      );
-      expect(screen).not.toContain('[y/N]');
-    },
-    60_000,
-  );
-
-  it.skipIf(!haveTmux)(
-    'in a terminal: each repeated remark is offered, with where it would apply; no keeps nothing',
-    async () => {
-      const before = annNotes();
+      const before = notes(ann);
       const t = inTerminal(ann);
-      await t.waitFor(
-        `${RESET}\n  Said 3 times on 3 pull requests. It would apply to tests/, where it was said.\nMake this a team rule? [y/N]`,
+      await t.waitFor(ASKS[0]!);
+      expect(t.screen()).toContain(
+        [...PRINTOUT, 'Nothing is kept or sent unless you say yes.', '', ASKS[0]].join('\n'),
       );
-      expect(t.screen()).toContain(PRINTOUT.join('\n'));
+      expect(t.screen()).not.toContain('Nothing from these reviews was kept or sent.');
       t.keys('Enter');
-      await t.waitFor(
-        `${WHY}\n  Said 2 times on 2 pull requests. It would apply everywhere.\nMake this a team rule? [y/N]`,
-      );
+      await t.waitFor(ASKS[1]!);
       t.line('n');
-      await t.waitFor(
-        `${TOBE}\n  Said 2 times on 2 pull requests. It would apply to src/math/, where it was said.\nMake this a team rule? [y/N]`,
-      );
+      await t.waitFor(ASKS[2]!);
       t.line('no');
-      await t.waitFor('exit=0');
-      expect(t.screen()).not.toContain('Saved #');
-      expect(annNotes()).toEqual(before);
+      const screen = await t.waitFor('exit=0');
+      expect(screen).toContain('[y/N] no\n\nNothing from these reviews was kept or sent.\nexit=0');
+      expect(screen).not.toContain('Saved #');
+      expect(notes(ann)).toEqual(before);
       nothingSent();
     },
     90_000,
   );
 
   it.skipIf(!haveTmux)(
-    'in a terminal: yes makes the rule, as `mypi remember --team --paths` does',
+    "in a terminal: yes makes a rule in the repository's project, as remember --project --paths does",
     async () => {
-      const before = annNotes();
+      const before = notes(ann);
       const t = inTerminal(ann);
-      await t.waitFor('It would apply to tests/, where it was said.\nMake this a team rule? [y/N]');
+      await t.waitFor(ASKS[0]!);
       t.line('y');
-      const saved = await t.waitFor(/Saved #(\d+) to Acme's handbook, for tests\/\./);
+      const saved = await t.waitFor(/Saved #(\d+) to api, for tests\/\./);
       const id = Number(/Saved #(\d+)/.exec(saved)![1]);
       expect(saved).toContain(
-        `Saved #${id} to Acme's handbook, for tests/. It goes to the team in a few minutes; keep it back with \`mypi memory private ${id}\`.`,
+        `${ASKS[0]} y\nSaved #${id} to api, for tests/. It reaches Acme in a few minutes; keep it back with \`mypi memory private ${id}\`.`,
       );
-      await t.waitFor('It would apply everywhere.\nMake this a team rule? [y/N]');
+      await t.waitFor(ASKS[1]!);
       t.line('n');
-      await t.waitFor(
-        'It would apply to src/math/, where it was said.\nMake this a team rule? [y/N]',
-      );
+      await t.waitFor(ASKS[2]!);
       t.keys('Enter');
-      await t.waitFor('exit=0');
-      // One note more: the rule, with where it applies; nothing else from the reviews.
-      const after = annNotes();
-      expect(after.slice(0, before.length)).toEqual(before);
-      expect(after.slice(before.length)).toEqual([{ id, text: RESET, paths: '["tests/"]' }]);
-      const book = JSON.parse(await mypi(ann, repo, 'team', 'handbook', '--json')) as {
-        notes: { id: number; type: string; text: string; paths: string[] | null }[];
-      };
-      expect(book.notes).toMatchObject([
-        { id, type: 'convention', text: RESET, paths: ['tests/'] },
+      const screen = await t.waitFor('exit=0');
+      expect(screen).toContain(
+        '[y/N]\n\nSaved 1 rule. Nothing else from these reviews was kept or sent.\nexit=0',
+      );
+      // One note more: a convention in the project of this repository (where Ann's own note
+      // about it is), with where it applies; nothing in the handbook.
+      const project = before.find((n) => n.text === 'The API listens on port 8080')!.project;
+      expect(added(ann, before)).toEqual([
+        { id, kind: 'project', type: 'convention', project, text: RESET, paths: '["tests/"]' },
       ]);
+      expect(await handbook()).toEqual([]);
       // It waits 10 minutes before it goes to the team, as any note does; the rest never goes.
       nothingSent();
+    },
+    90_000,
+  );
+
+  it.skipIf(!haveTmux)(
+    "in a terminal, with --handbook: yes makes a rule in the team's handbook, without paths",
+    async () => {
+      const before = notes(ann);
+      const t = inTerminal(ann, '--handbook');
+      const ask = (text: string, said: number) =>
+        `${text}\n  Said ${said} times on ${said} pull requests. In the handbook it applies to every repository.\nMake this a rule for every repository of your team? [y/N]`;
+      await t.waitFor(ask(RESET, 3));
+      t.line('yes');
+      const saved = await t.waitFor(/Saved #(\d+) to Acme's handbook/);
+      const id = Number(/Saved #(\d+)/.exec(saved)![1]);
+      expect(saved).toContain(
+        `Saved #${id} to Acme's handbook, for every repository. It reaches Acme in a few minutes; keep it back with \`mypi memory private ${id}\`.`,
+      );
+      await t.waitFor(ask(WHY, 2));
+      t.keys('Enter');
+      await t.waitFor(ask(TOBE, 2));
+      t.keys('Enter');
+      await t.waitFor('Saved 1 rule. Nothing else from these reviews was kept or sent.\nexit=0');
+      expect(t.screen()).not.toContain('It would apply to');
+      expect(added(ann, before)).toMatchObject([
+        { id, kind: 'project', type: 'convention', text: RESET, paths: null },
+      ]);
+      expect(await handbook()).toMatchObject([
+        { id, type: 'convention', text: RESET, paths: null },
+      ]);
+      nothingSent();
+    },
+    90_000,
+  );
+
+  it.skipIf(!haveTmux)(
+    'in a terminal, for another repository with no clone here: one sentence, nothing offered',
+    async () => {
+      const before = notes(ann);
+      const t = inTerminal(ann, '--repo', 'acme/other');
+      const screen = await t.waitFor('exit=0');
+      expect(screen).toContain(
+        [
+          'Read 11 review remarks on 8 pull requests of acme/other, from the last 90 days.',
+          ...PRINTOUT.slice(1),
+          'Nothing from these reviews was kept or sent.',
+          'To make rules for acme/other, run this in its clone; --handbook makes rules for every repository of your team.',
+          'exit=0',
+        ].join('\n'),
+      );
+      expect(screen).not.toContain('[y/N]');
+      expect(notes(ann)).toEqual(before);
+    },
+    60_000,
+  );
+
+  it.skipIf(!haveTmux)(
+    'in a terminal, in no team: the rule stays with the person until the project is shared',
+    async () => {
+      const before = notes(bob);
+      const t = inTerminal(bob);
+      await t.waitFor(ASKS[0]!);
+      t.line('y');
+      const saved = await t.waitFor(/Saved #(\d+) to api, for tests\/\./);
+      const id = Number(/Saved #(\d+)/.exec(saved)![1]);
+      expect(saved).toContain(
+        `Saved #${id} to api, for tests/. Only you have it until you share api with a team: \`mypi team share\`.`,
+      );
+      await t.waitFor(ASKS[1]!);
+      t.keys('Enter');
+      await t.waitFor(ASKS[2]!);
+      t.keys('Enter');
+      await t.waitFor('Saved 1 rule. Nothing else from these reviews was kept or sent.\nexit=0');
+      expect(added(bob, before)).toMatchObject([
+        { id, kind: 'project', type: 'convention', text: RESET, paths: '["tests/"]' },
+      ]);
     },
     90_000,
   );

@@ -8,9 +8,8 @@
  * `mypi remember --team --paths`. Finding "the same remark" uses words, never a model.
  */
 import { execFile } from 'node:child_process';
-import { remoteOf } from '@mypi/memory';
+import { projectIdentity, remoteOf } from '@mypi/memory';
 import { LIMITS, pathsProblem, truncate, UserError, withoutHidden } from '@mypi/shared';
-import { readLink } from './credentials.js';
 import type { Cli } from './cli.js';
 
 const DAY = 86_400_000;
@@ -434,10 +433,19 @@ export function repoOf(given: string | undefined, cwd: string): string {
   return repo;
 }
 const terminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
+interface TeamStatus {
+  projects: { project: string; personal: boolean; workspace: string | null }[];
+  workspaces: { id: string; name: string }[];
+}
 
-/** `mypi team review-repeats [--repo OWNER/NAME] [--days 90]`. */
+/**
+ * `mypi team review-repeats [--repo OWNER/NAME] [--days 90] [--handbook [TEAM]]`. In a terminal,
+ * each repeated remark can become a rule in this repository's project (STEP2 R4), saved as
+ * `mypi remember --project --paths` saves one; with `--handbook`, in the team's handbook instead.
+ */
 export async function reviewRepeats(cli: Cli, gh: GhApi = ghApi) {
-  const repo = repoOf(cli.flag('repo'), process.cwd());
+  const cwd = process.cwd();
+  const repo = repoOf(cli.flag('repo'), cwd);
   const days = Number(cli.flag('days') ?? 90);
   if (!Number.isInteger(days) || days < 1 || days > 365)
     throw new UserError('Give --days a whole number of days, from 1 to 365.');
@@ -445,39 +453,86 @@ export async function reviewRepeats(cli: Cli, gh: GhApi = ghApi) {
   const found = repeatsOf(repo, days, remarks, cut);
   cli.out(repeatsLines(found).join('\n'));
   if (!found.top.length) return;
-  cli.out('\nNothing from these reviews was kept or sent.');
   if (!terminal())
     return cli.out(
-      `To make these team rules, run \`${cli.command} team review-repeats\` yourself in a terminal.`,
-    );
-  if (!(await readLink(cli.state)))
-    return cli.out(
-      `To make these team rules, join a team first: \`${cli.command} team join LINK\`.`,
-    );
-  const team = cli.flag('team');
-  for (const group of found.top) {
-    const text = truncate(firstLine(group.example.text), LIMITS.noteText);
-    const folder = commonFolder(group.remarks.map((r) => r.path));
-    cli.out(
       [
         '',
-        text,
-        `  Said ${said(group)}. ${folder ? `It would apply to ${folder}, where it was said.` : 'It would apply everywhere.'}`,
+        'Nothing from these reviews was kept or sent.',
+        `To make these team rules, run \`${cli.command} team review-repeats\` yourself in a terminal.`,
       ].join('\n'),
     );
-    if (!(await cli.confirm('Make this a team rule?', false))) continue;
-    // The same as `mypi remember --team --paths …`.
-    const made = await cli.call<{ item: { id: number }; team: { name: string } }>(
-      '/team/handbook/add',
-      {
+  const handbook = cli.flags.values.get('handbook');
+  // A pattern such as `tests/` means a folder of one repository: the rule goes to its project, and
+  // only a clone of that repository knows which project that is.
+  const here = projectIdentity(cwd);
+  if (handbook === undefined && here.remote !== `github.com/${repo.toLowerCase()}`)
+    return cli.out(
+      [
+        '',
+        'Nothing from these reviews was kept or sent.',
+        `To make rules for ${repo}, run this in its clone; --handbook makes rules for every repository of your team.`,
+      ].join('\n'),
+    );
+  cli.out('\nNothing is kept or sent unless you say yes.');
+  let team: string | undefined;
+  let saved = 0;
+  for (const group of found.top) {
+    const text = truncate(firstLine(group.example.text), LIMITS.noteText);
+    // A handbook rule applies in every repository of the team, so a folder would mean nothing.
+    const folder = handbook === undefined ? commonFolder(group.remarks.map((r) => r.path)) : null;
+    const where =
+      handbook !== undefined
+        ? 'In the handbook it applies to every repository.'
+        : folder
+          ? `It would apply to ${folder}, where it was said.`
+          : `It would apply everywhere in ${here.name}.`;
+    cli.out(['', text, `  Said ${said(group)}. ${where}`].join('\n'));
+    const question =
+      handbook === undefined
+        ? `Make this a rule for ${here.name}?`
+        : 'Make this a rule for every repository of your team?';
+    if (!(await cli.confirm(question, false))) continue;
+    const keep = (id: number) => `keep it back with \`${cli.command} memory private ${id}\`.`;
+    if (handbook !== undefined) {
+      // The same as `mypi remember --team`, without paths.
+      const made = await cli.call<{ item: { id: number }; team: { name: string } }>(
+        '/team/handbook/add',
+        { text, cwd, ...(typeof handbook === 'string' ? { team: handbook } : {}) },
+      );
+      cli.out(
+        `Saved #${made.item.id} to ${made.team.name}'s handbook, for every repository. It reaches ${made.team.name} in a few minutes; ${keep(made.item.id)}`,
+      );
+    } else {
+      // The same as `mypi remember --project --paths …` in this repository.
+      const item = await cli.call<{ id: number; projectName?: string | null }>('/memory/save', {
         text,
-        cwd: process.cwd(),
-        ...(team ? { team } : {}),
+        cwd,
+        kind: 'project',
+        type: 'convention',
         ...(folder ? { paths: [folder] } : {}),
-      },
-    );
-    cli.out(
-      `Saved #${made.item.id} to ${made.team.name}'s handbook${folder ? `, for ${folder}` : ''}. It goes to the team in a few minutes; keep it back with \`${cli.command} memory private ${made.item.id}\`.`,
-    );
+      });
+      team ??= await teamOf(cli, here.id);
+      const name = item.projectName ?? here.name;
+      cli.out(
+        `Saved #${item.id} to ${name}${folder ? `, for ${folder}` : ''}. ${
+          team
+            ? `It reaches ${team} in a few minutes; ${keep(item.id)}`
+            : `Only you have it until you share ${name} with a team: \`${cli.command} team share\`.`
+        }`,
+      );
+    }
+    saved++;
   }
+  cli.out(
+    saved
+      ? `\nSaved ${saved === 1 ? '1 rule' : `${saved} rules`}. Nothing else from these reviews was kept or sent.`
+      : '\nNothing from these reviews was kept or sent.',
+  );
+}
+/** The name of the team a project is shared with, or '' when it is not shared with one. */
+async function teamOf(cli: Cli, project: string) {
+  const status = await cli.call<TeamStatus>('/team/status').catch(() => null);
+  const row = status?.projects.find((p) => p.project === project && !p.personal);
+  if (!row) return '';
+  return status!.workspaces.find((w) => w.id === row.workspace)?.name ?? 'the team';
 }
