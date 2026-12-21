@@ -223,7 +223,7 @@ describe('on this computer', () => {
         `evidence-question:${project}`,
         'evidence-question',
         'Post evidence on pull requests for api?',
-        'The card shows checks, numbers and changed file paths to anyone who can see the pull request, never your code or sessions.',
+        'The card shows checks, numbers and changed file paths to anyone who can see the pull request, never your code or sessions. On a private repository, it may also name team rules and teammates.',
         page,
       ],
       [
