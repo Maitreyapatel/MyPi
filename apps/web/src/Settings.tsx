@@ -33,6 +33,8 @@ interface Settings {
   cloudSyncMe?: boolean;
   /** 0.33: posting evidence on pull requests, in projects with no answer of their own. */
   evidencePost?: EvidencePost;
+  /** 0.34: counts of how team rules were used go to the team's server, as totals. */
+  teamShareUse?: boolean;
 }
 /** Why a project's own answer posts nothing here, in a few words; empty when it may. */
 const OFF: Record<string, string> = {
@@ -269,6 +271,21 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
           <strong>Share the results of finished runs</strong>
           <span className="muted small">
             Goal, result, what worked and what failed. Never transcripts or code.
+          </span>
+        </span>
+      </label>
+      <label className="setting">
+        <input
+          type="checkbox"
+          checked={settings.teamShareUse ?? true}
+          disabled={!host().canSet('teamShareUse')}
+          onChange={(e) => void save({ teamShareUse: e.target.checked })}
+        />
+        <span>
+          <strong>Share how team rules are used</strong>
+          <span className="muted small">
+            Send how often team rules reached and helped your agents. Only totals are shown, never
+            yours.
           </span>
         </span>
       </label>

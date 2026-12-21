@@ -144,6 +144,9 @@ describe('refusals', () => {
       // 0.33: whether evidence cards are posted decides what leaves the computer.
       { evidencePost: 'always' },
       { 'evidence-post': 'never' },
+      // 0.34: whether counts of how team rules are used leave the computer.
+      { teamShareUse: false },
+      { 'team-share-use': true },
     ])
       expect(refusal('memory/settings', { patch }, 'full', roots)).toBe(
         'That setting can only be changed at this computer.',

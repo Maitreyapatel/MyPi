@@ -1,6 +1,6 @@
 // The background service's `/memory/settings` (0.33, the third security review, F8): "post evidence
-// always" is the person's choice. A request that names an agent never changes it; every other
-// setting works as before.
+// always" is the person's choice, and so (0.34) is sending how team rules are used. A request that
+// names an agent never changes either; every other setting works as before.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { Memory } from '@mypi/memory';
@@ -41,6 +41,21 @@ describe('/memory/settings', () => {
       settings({ patch: { 'evidence-post': 'never', extraction: false }, agent: 'codex' }),
     ).toThrow('Only you choose');
     expect(settings({}).extraction).not.toBe(false);
+  });
+
+  it('refuses a change of team-share-use from a request that names an agent (0.34)', () => {
+    // On unless the person turns it off.
+    expect(settings({}).teamShareUse ?? true).toBe(true);
+    for (const agent of ['claude-code', 'codex', 'pi', ''])
+      for (const patch of [{ 'team-share-use': false }, { teamShareUse: false }])
+        expect(() => settings({ patch, agent }), `${agent} ${JSON.stringify(patch)}`).toThrow(
+          'Only you choose whether MyPi sends how team rules are used.',
+        );
+    expect(settings({}).teamShareUse ?? true).toBe(true);
+    // The person turns it off and on; an agent may read it.
+    expect(settings({ patch: { 'team-share-use': false } }).teamShareUse).toBe(false);
+    expect(settings({ agent: 'codex' }).teamShareUse).toBe(false);
+    expect(settings({ patch: { teamShareUse: true } }).teamShareUse).toBe(true);
   });
 
   it('takes it from the person, and other settings from anyone, as before', () => {

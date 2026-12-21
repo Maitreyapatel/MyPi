@@ -193,6 +193,7 @@ Change one with `mypi settings NAME VALUE`; `default` resets it.
 | `team-share-runs`        | on                                      | Share summaries of finished research runs in team projects                                         |
 | `team-digest-day`        | 1                                       | Day of the weekly team digest (1 Monday … 7 Sunday, 0 off)                                         |
 | `evidence-post`          | ask                                     | Post evidence cards on pull requests in projects with no answer of their own: ask, always or never |
+| `team-share-use`         | on                                      | Send how often team rules reached and helped your agents (only totals are shown, never yours)      |
 | `research-model`         | -                                       | Model for experiment agents: Pi's, claude-code/… or codex/… (empty: your Pi model)                 |
 | `lead-model`             | -                                       | Model for the lead (empty: the research model)                                                     |
 | `checker-model`          | -                                       | Second opinion on each run's changes: claude-code, codex, pi or a model (empty: off)               |

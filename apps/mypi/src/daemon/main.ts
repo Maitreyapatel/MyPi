@@ -343,10 +343,18 @@ export function memoryRoutes(d: DaemonContext) {
       const patch = validatePatch(b.patch as Record<string, unknown>);
       // 0.33: whether cards post by themselves is the person's choice. A request that names an
       // agent (its tools, its hooks) never changes it. A shell run as the person is not stopped.
-      if (b.agent !== undefined && b.agent !== null && 'evidencePost' in patch)
+      const asked = b.agent !== undefined && b.agent !== null;
+      if (asked && 'evidencePost' in patch)
         throw new UserError(
           'Only you choose whether MyPi posts evidence.',
           `Run \`${COMMAND} settings evidence-post\` yourself, in a terminal.`,
+          'BAD_REQUEST',
+        );
+      // 0.34: whether counts of team rules' use leave this computer is the person's choice too.
+      if (asked && 'teamShareUse' in patch)
+        throw new UserError(
+          'Only you choose whether MyPi sends how team rules are used.',
+          `Run \`${COMMAND} settings team-share-use\` yourself, in a terminal.`,
           'BAD_REQUEST',
         );
       memory.updateSettings(patch as never);
