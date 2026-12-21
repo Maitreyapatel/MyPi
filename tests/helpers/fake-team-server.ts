@@ -168,6 +168,11 @@ export class FakeTeamServer {
   noRunEvidence = false;
   /** A server from before 0.33: it posts no evidence cards (no `evidence-post`, no routes). */
   noEvidencePost = false;
+  /**
+   * A server from before 0.34: notes may not say where they apply. Like such a server, it refuses
+   * a note with `paths`.
+   */
+  noNotePaths = false;
   /** Open pull requests, by `${project} ${branch}` (the server project's id). */
   pulls = new Map<string, Pull>();
   /** The evidence cards the server holds, by `${project} ${author} ${branch}`. */
@@ -446,6 +451,8 @@ export class FakeTeamServer {
         return { opId, ok: false, error: 'A run has no field "tried".' };
       if (this.noRunEvidence && op.kind === 'run' && op.patch && 'evidence' in op.patch)
         return { opId, ok: false, error: 'A run has no field "evidence".' };
+      if (this.noNotePaths && op.kind === 'note' && op.patch && 'paths' in op.patch)
+        return { opId, ok: false, error: 'A note has no field "paths".' };
       const merged = mergeOp(old, op, {
         user,
         role: this.role(op.project, user),
@@ -956,6 +963,7 @@ export class FakeTeamServer {
                 ...(this.noRunTried ? [] : ['run-tried']),
                 ...(this.noRunEvidence ? [] : ['run-evidence']),
                 ...(this.noEvidencePost ? [] : ['evidence-post']),
+                ...(this.noNotePaths ? [] : ['note-paths']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),

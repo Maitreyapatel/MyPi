@@ -87,6 +87,59 @@ describe('your own computers', () => {
     expect(desktop.memory.items.get(note.id)).toBeUndefined();
   });
 
+  it("a note's paths reach your other computer: in your private workspace, and kept from a team (0.34)", async (ctx) => {
+    if (!server.privateWorkspaces || !server.joinTeam) return ctx.skip();
+    const a = await server.person('Alice', 'a@example.com');
+    const b = await server.person('Bob', 'b@example.com');
+    const team = (
+      await api<{ id: string }>(server.base, b.token, 'POST', 'teams', { name: 'Acme' }, 3)
+    ).body;
+    await api(server.base, b.token, 'POST', 'projects', {
+      name: 'api',
+      remote: 'github.com/acme/api',
+      team: team.id,
+    });
+    await server.joinTeam(team.id, a.id);
+    const solo = await gitRepo(join(dir.path, 'solo'), { 'a.txt': 'solo' });
+    git(solo, 'remote', 'add', 'origin', 'git@github.com:alice/solo.git');
+    const desktop = await person('desktop', a.token);
+    await desktop.sync.sync();
+    await desktop.route('/session/start', { cwd: solo });
+    await until(() => desktop.sync.projects().some((p) => p.personal), 'her own repository');
+    desktop.memory.remember('Bump the schema version with each migration', {
+      cwd: solo,
+      type: 'convention',
+      paths: ['db/migrations/'],
+    });
+    const shared = desktop.sync.projects().find((p) => !p.personal)!;
+    const kept = desktop.memory.items.add(
+      {
+        kind: 'project',
+        type: 'convention',
+        project: shared.project,
+        text: 'Run the slow tests before a release',
+        source: 'user',
+        paths: ['tests/slow/**'],
+      },
+      'user',
+    );
+    await desktop.route('/memory/private', { id: kept.id });
+    desktop.memory.db.prepare('UPDATE team_outbox SET due = 0').run();
+    await desktop.sync.sync();
+    const laptop = await person('laptop', a.token);
+    await laptop.sync.sync();
+    const on = (text: string) =>
+      laptop.memory.items.list({ kind: 'project', limit: 50 }).find((n) => n.text === text);
+    const offered = desktop.sync.features.has('note-paths');
+    expect(on('Bump the schema version with each migration')?.paths).toEqual(
+      offered ? ['db/migrations/'] : null,
+    );
+    expect(on('Run the slow tests before a release')).toMatchObject({
+      privateTo: 'me',
+      paths: offered ? ['tests/slow/**'] : null,
+    });
+  });
+
   it('with sync of notes about you off, they stay on this computer', async (ctx) => {
     if (!server.privateWorkspaces) return ctx.skip();
     const { token } = await server.person('Alice', 'a@example.com');
