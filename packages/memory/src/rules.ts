@@ -266,6 +266,62 @@ function fixedStart(pattern: string): string {
   const wild = pattern.search(/[*?]/);
   return wild < 0 ? pattern : pattern.slice(0, wild);
 }
+/** Whether one of a note's patterns matches one of the files; most are ruled out by their start. */
+function namesAny(paths: readonly string[] | null | undefined, files: string[]): boolean {
+  return (paths ?? []).some((pattern) => {
+    const start = fixedStart(pattern);
+    return files.some((file) => file.startsWith(start) && pathMatches(pattern, file));
+  });
+}
+
+/** At most this many team rules on an evidence card (0.34, STEP2 R10). */
+export const CHANGE_RULES = 5;
+/** A team rule for the files of a change, as its evidence names it (0.34, STEP2 R10). */
+export interface ChangeRule {
+  /** The note's uid, the same on every computer. */
+  uid: string;
+  /** Its first line. */
+  first: string;
+  /** Its author's name: a teammate's, or `me` for the person's own rule; null when unknown. */
+  author: string | null;
+  /** Where it applies. */
+  paths: string[];
+  /** It reached the agent that did the work: a `note_reach` row in that session. */
+  had: boolean;
+}
+/**
+ * The team rules for the files of a change (0.34, STEP2 R10): conventions in the project's team
+ * project or its handbook whose paths match a changed file, the newest first, at most 5. A rule
+ * with no paths is never one. `session` is the session that did the work, `research:<run id>` for
+ * a run: a rule had a `note_reach` row there when the agent had it. Reads only.
+ */
+export function rulesForChange(
+  db: Db,
+  items: Items,
+  request: { project: string | null; files: string[]; session: string; me?: string | null },
+): ChangeRule[] {
+  const team = teamRuleProjects(db, request.project);
+  const files = [...new Set(request.files)].filter(Boolean);
+  if (!team || !files.length) return [];
+  const reached = db.prepare('SELECT 1 FROM note_reach WHERE session = ? AND item = ?');
+  const out: ChangeRule[] = [];
+  for (const item of items.placed(team, 'convention')) {
+    if (!item.uid || !namesAny(item.paths, files)) continue;
+    out.push({
+      uid: item.uid,
+      first:
+        item.text
+          .split('\n')
+          .find((line) => line.trim())
+          ?.trim() ?? '',
+      author: item.author ? (item.authorName ?? null) : (request.me ?? null),
+      paths: item.paths ?? [],
+      had: reached.get(request.session, item.id) !== undefined,
+    });
+    if (out.length === CHANGE_RULES) break;
+  }
+  return out;
+}
 /**
  * The team rules for files a research run may change (0.34, STEP2 R7): those whose paths match one
  * of them, at most 3 in about 120 tokens, the most specific first, then the newest. Every lane's
