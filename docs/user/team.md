@@ -181,6 +181,18 @@ Claude Code and Codex [through a hook](other-agents.md), in Pi before its next s
 comes once a session, at most 3 at one edit, and the edit never waits for it. A rule with no paths
 applies everywhere and comes with prompts, as before.
 
+A rule also comes with a prompt when the session works where it applies: a file or folder the
+prompt names, the folder the session is in, or a file it edited. At most 3 come with one
+prompt, and still once a session. A rule for another place does not come unasked.
+
+The first message of a session has room for 3 team rules. They go first to rules for where the
+session works, then to the rules agents were given or cited most, then to pinned and other rules.
+When the team has more, one line says how many: `12 more team rules. Search memory when you work in
+a new area.`
+
+A research run's agents get the rules for the files the run may change, after their notes from
+memory. Each counts once for the run.
+
 ## Your team in the browser
 
 In `mypi ui`, the team's work is where your own is:

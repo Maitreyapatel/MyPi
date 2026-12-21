@@ -8,6 +8,10 @@
   and for agents.
 - **A team rule reaches the agent when it edits a file the rule names,** in Claude Code, Codex and
   Pi. A new hook before each edit adds it once a session and never blocks the edit.
+- **A team rule also comes with a prompt about where it applies:** a file the prompt names, the
+  session's folder or a file it edited. Research runs give it to agents for the files they may change.
+- **The first message's 3 team rules go first to rules for where you work,** then to the most used,
+  and one line says how many more the team has.
 - **For servers: a note may carry `paths`, where the server lists the feature `note-paths`.** It
   holds 1 to 8 patterns that `pathsProblem` accepts, or null to clear them; only the author changes it.
 - **For servers: `packages/protocol` adds `paths.ts`, the one matcher for those patterns.** It has
