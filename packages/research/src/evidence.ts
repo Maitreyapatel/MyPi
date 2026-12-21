@@ -20,7 +20,7 @@ import {
   type TriedRow,
 } from '@mypi/shared';
 import { checkKind, plainCommand, repoChecks, sameCommand } from './checks.js';
-import { contentIds, filesBetween } from './git.js';
+import { contentIds, filesBetween, isAncestor } from './git.js';
 import { detectGoals, TEST_GLOBS, type Detected } from './goals.js';
 import { confirmedResult } from './journal.js';
 import { mean } from './rigor.js';
@@ -85,6 +85,11 @@ export interface RunEvidenceInput {
   tried: TriedRow[];
   /** Every file that differs between the run's base and its result, with its id at the result. */
   files: EvidenceFile[];
+  /**
+   * The base `files` start from, when it is not where the run started: the base of the branch
+   * the result is on, which a pull request of it starts from. The run's start unless given.
+   */
+  base?: string | null;
   /** The repository's own checks (`detectGoals`); null when they could not be read. */
   detected: Detected | null;
   /** The project's key, such as `github.com/acme/api`, or null. */
@@ -178,7 +183,7 @@ export function buildRunEvidence(input: RunEvidenceInput): EvidenceV1 {
     goal: task.goal,
     repo: input.repo,
     branch: input.branch ?? task.branch,
-    base: task.baseCommit,
+    base: input.base ?? task.baseCommit,
     covers: { commit: task.bestCommit, files: input.files, total: input.files.length },
     checks,
     measure: measureOf(task),
@@ -220,6 +225,11 @@ export interface RunEvidenceDeps {
   repeats?: EvidenceRepeat[];
   /** The branch the result is on now, when it is not the run's own: merged into the one checked out. */
   branch?: string | null;
+  /**
+   * That branch's base. When it is an ancestor of the run's start, the record's base, its files
+   * and its test gap are taken from it: work on the branch before the run is in a pull request too.
+   */
+  base?: string | null;
   /** The repository's own checks: `detectGoals` unless given. */
   detect?: (repo: string) => Promise<Detected | null>;
   now?: () => number;
@@ -263,7 +273,17 @@ function whoWorked(db: DatabaseSync, task: TaskRecord) {
 export async function runEvidence(deps: RunEvidenceDeps, taskId: string): Promise<EvidenceV1> {
   const task = deps.store.get(taskId);
   if (!task) throw new UserError(`No run "${taskId}".`, undefined, 'NOT_FOUND');
-  const { baseCommit: base, bestCommit: best } = task;
+  const { baseCommit: start, bestCommit: best } = task;
+  // The branch's base, when the run started on top of it; else where the run started.
+  const from =
+    deps.base &&
+    start &&
+    deps.base !== start &&
+    keptSomething(task) &&
+    (await isAncestor(task.repo, deps.base, start))
+      ? deps.base
+      : null;
+  const base = from ?? start;
   // Without the result's commits there is no saying which code was checked: that is an error.
   const files =
     keptSomething(task) && base && best
@@ -282,6 +302,7 @@ export async function runEvidence(deps: RunEvidenceDeps, taskId: string): Promis
     experiments: deps.store.experiments(task.id),
     tried: runTried(deps.db, task.id),
     files,
+    ...(from ? { base: from } : {}),
     detected,
     repo: projectKey(deps.db, task.project),
     who: { person: deps.person ?? null, ...whoWorked(deps.db, task) },

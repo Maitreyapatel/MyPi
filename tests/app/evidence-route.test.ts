@@ -104,14 +104,17 @@ afterEach(async () => {
   await dir.cleanup();
 });
 
-/** A finished run of this repository that kept one change, confirmed, on its own branch. */
-function keptRun(name = 'speed') {
+/**
+ * A finished run of this repository that kept one change, confirmed, on its own branch. It starts
+ * from the commit checked out, and goes back to `back` after.
+ */
+function keptRun(name = 'speed', back = 'main') {
   const store = new TaskStore(memory.db);
   const base = git(repo, 'rev-parse', 'HEAD');
   git(repo, 'checkout', '-q', '-b', `mypi/${name}`);
   write('a.json', '{"x": 50}\n');
   const best = commit('halve x');
-  git(repo, 'checkout', '-q', 'main');
+  git(repo, 'checkout', '-q', back);
   const parsed = parseSpec(
     spec('experiments: 1   agents: 1'),
     join(repo, `.mypi/research/${name}.md`),
@@ -265,6 +268,29 @@ describe('which evidence', () => {
     git(repo, 'merge', '-q', '--ff-only', run.best);
     git(repo, 'checkout', '-q', 'ann/speed');
     expect((await get({ cwd: repo })).source).toBe('session');
+  });
+
+  it('takes a run card’s base from the branch: a test added before the run counts (B5 F2)', async () => {
+    const main = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-q', '-b', 'ann/speed');
+    write('a.test.js', 'test("a", () => {});\n');
+    const start = commit('a test for a');
+    const run = keptRun('speed', 'ann/speed');
+    expect(run.base).toBe(start);
+    git(repo, 'merge', '-q', '--ff-only', run.best);
+    const answer = await get({ cwd: repo });
+    expect(answer).toMatchObject({ source: 'run', status: 'complete', files: [] });
+    // What a pull request of this branch holds: the test, and the run's change.
+    expect(answer.evidence!.base).toBe(main);
+    expect(answer.evidence!.covers.files.map((f) => f.path)).toEqual(['a.json', 'a.test.js']);
+    expect(answer.evidence!.covers.total).toBe(2);
+    expect(answer.evidence!.gaps).not.toContainEqual({ kind: 'no-test-change' });
+    // Its result not checked out: judged from its own record, as before.
+    git(repo, 'checkout', '-q', 'main');
+    const named = await get({ cwd: repo, run: 'speed' });
+    expect(named.evidence!.base).toBe(start);
+    expect(named.evidence!.covers.files.map((f) => f.path)).toEqual(['a.json']);
+    expect(named.evidence!.gaps).toContainEqual({ kind: 'no-test-change' });
   });
 
   it('names what changed after the run’s check', async () => {

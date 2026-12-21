@@ -205,13 +205,13 @@ export function evidenceRoutes(
     if (task) {
       const best = task.bestCommit;
       const here = Boolean(cwd && code?.head && best && (await isAncestor(cwd, best, code.head)));
-      e = await runEvidence(runDeps(task, here ? code!.branch : null), task.id);
+      e = await runEvidence(runDeps(task, here ? code : null), task.id);
     } else if (explicit) {
       await fresh();
       e = await sessionEvidence(d, explicit);
     } else if (cwd && code && place) {
       task = await runHere(cwd, code, place);
-      if (task) e = await runEvidence(runDeps(task, code.branch), task.id);
+      if (task) e = await runEvidence(runDeps(task, code), task.id);
       else {
         await fresh();
         const session = sessionHere(code, place, own);
@@ -251,14 +251,19 @@ export function evidenceRoutes(
     };
   });
 
-  /** A run's record, on the branch checked out when its result is on it (`branch`). */
-  function runDeps(task: TaskRecord, branch: string | null) {
+  /**
+   * A run's record, on the branch checked out when its result is on it (`code`): from that
+   * branch's base, as a pull request of it holds the work (B5 F2).
+   */
+  function runDeps(task: TaskRecord, code: CodeNow | null) {
+    const branch = code?.branch;
     return {
       db,
       store,
       client: VERSION,
       person: personName(db),
       ...(branch && branch !== task.branch ? { branch } : {}),
+      ...(branch && code?.base ? { base: code.base } : {}),
     };
   }
 }
