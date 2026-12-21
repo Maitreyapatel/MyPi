@@ -183,7 +183,7 @@ describe('an optimize run', () => {
         gaps: [
           { kind: 'check-not-run', check: 'test', command: 'npm test' },
           { kind: 'check-not-run', check: 'lint', command: LINT },
-          { kind: 'check-not-run', check: 'other', command: 'npm run coverage' },
+          { kind: 'check-not-run', check: 'coverage', command: 'npm run coverage' },
           { kind: 'no-opinion' },
           { kind: 'not-repeated' },
           { kind: 'no-test-change' },
@@ -208,7 +208,7 @@ describe('an optimize run', () => {
       expect(own.checks[0]).toMatchObject({ kind: 'test', result: 'passed' });
       expect(own.gaps.map((g) => (g.kind === 'check-not-run' ? g.check : g.kind))).toEqual([
         'lint',
-        'other',
+        'coverage',
         'no-opinion',
         'not-repeated',
         'no-test-change',
@@ -333,7 +333,7 @@ console.log(JSON.stringify({ score }));`,
       expect(e.gaps).toEqual([
         { kind: 'check-not-run', check: 'test', command: 'npm test' },
         { kind: 'check-not-run', check: 'lint', command: LINT },
-        { kind: 'check-not-run', check: 'other', command: 'npm run coverage' },
+        { kind: 'check-not-run', check: 'coverage', command: 'npm run coverage' },
         { kind: 'no-opinion' },
         { kind: 'not-repeated' },
       ]);
@@ -714,11 +714,11 @@ describe('buildRunEvidence, from a stored run', () => {
       expect(timed.checks[0]).toMatchObject({ command: 'npm test', kind: 'test' });
       expect(timed.gaps.filter((g) => g.kind === 'check-not-run')).toEqual([
         { kind: 'check-not-run', check: 'lint', command: LINT },
-        { kind: 'check-not-run', check: 'other', command: 'npm run coverage' },
+        { kind: 'check-not-run', check: 'coverage', command: 'npm run coverage' },
       ]);
-      // "Raise test coverage" runs the tests too.
+      // "Raise test coverage" runs the tests too: neither is a gap.
       const covered = withCommand('node .mypi/research/coverage/coverage.mjs -- npm run coverage');
-      expect(covered.checks[0]).toMatchObject({ command: 'npm run coverage', kind: 'test' });
+      expect(covered.checks[0]).toMatchObject({ command: 'npm run coverage', kind: 'coverage' });
       expect(covered.gaps.filter((g) => g.kind === 'check-not-run')).toEqual([
         { kind: 'check-not-run', check: 'lint', command: LINT },
       ]);
@@ -727,7 +727,7 @@ describe('buildRunEvidence, from a stored run', () => {
       expect(linted.checks[0]).toMatchObject({ command: LINT, kind: 'lint' });
       expect(linted.gaps.filter((g) => g.kind === 'check-not-run')).toEqual([
         { kind: 'check-not-run', check: 'test', command: 'npm test' },
-        { kind: 'check-not-run', check: 'other', command: 'npm run coverage' },
+        { kind: 'check-not-run', check: 'coverage', command: 'npm run coverage' },
       ]);
       // A well-known runner needs no knowledge of the repository; anything else is "other".
       expect(withCommand('cargo bench', null).checks[0]).toMatchObject({ kind: 'bench' });
@@ -891,7 +891,7 @@ describe('evidenceGaps', () => {
   const repo = [
     { kind: 'test' as const, command: 'pnpm test' },
     { kind: 'lint' as const, command: 'pnpm lint' },
-    { kind: 'other' as const, command: 'pnpm run coverage' },
+    { kind: 'coverage' as const, command: 'pnpm run coverage' },
   ];
   const AGREED = { model: 'codex/default', verdict: 'pass' as const, reasons: [], commit: null };
   const gaps = (checks: EvidenceCheck[], paths = ['src/a.ts', 'tests/a.test.ts']) =>
@@ -906,21 +906,25 @@ describe('evidenceGaps', () => {
     });
   const TEST_GAP = { kind: 'check-not-run', check: 'test', command: 'pnpm test' };
   const LINT_GAP = { kind: 'check-not-run', check: 'lint', command: 'pnpm lint' };
-  const COVERAGE_GAP = { kind: 'check-not-run', check: 'other', command: 'pnpm run coverage' };
+  const COVERAGE_GAP = { kind: 'check-not-run', check: 'coverage', command: 'pnpm run coverage' };
 
   it("lists the repository's checks that did not run on this code", () => {
     expect(gaps([])).toEqual([TEST_GAP, LINT_GAP, COVERAGE_GAP]);
-    // A check of the same kind covers it, whatever its command; coverage only by its command.
+    // A check of the same kind covers it, whatever its command.
     expect(gaps([check('npx vitest run', 'test')])).toEqual([LINT_GAP, COVERAGE_GAP]);
     expect(gaps([check('pnpm lint', 'lint'), check('pnpm check', 'other')])).toEqual([
       TEST_GAP,
       COVERAGE_GAP,
     ]);
+    // A coverage run runs the tests, so it covers them too. A test run measures no coverage.
+    expect(gaps([check('npx vitest run --coverage', 'coverage')])).toEqual([LINT_GAP]);
+    expect(gaps([check('pnpm  test', 'test'), check('eslint .', 'lint')])).toEqual([COVERAGE_GAP]);
+    // The same command covers it, whatever kind it was read as.
     expect(
       gaps([
         check('pnpm  test', 'test'),
         check('eslint .', 'lint'),
-        check('pnpm run coverage', 'test'),
+        check('pnpm run coverage', 'other'),
       ]),
     ).toEqual([]);
     // A failed check ran: the gap is closed, and the failure is the check's own line.
@@ -928,6 +932,21 @@ describe('evidenceGaps', () => {
       LINT_GAP,
       COVERAGE_GAP,
     ]);
+  });
+
+  it('keeps a gap whose check has no command a person would type', () => {
+    const of = (checks: EvidenceCheck[]) =>
+      evidenceGaps({
+        checks,
+        repo: [{ kind: 'lint', command: '' }],
+        opinion: AGREED,
+        repeats: [{ by: 'Chen', at: NOW, base: 1, head: 1, noise: 0, verdict: 'passed' }],
+        paths: [],
+      });
+    expect(of([check('pnpm test', 'test')])).toEqual([
+      { kind: 'check-not-run', check: 'lint', command: '' },
+    ]);
+    expect(of([check('npx eslint .', 'lint')])).toEqual([]);
   });
 
   it('does not count a check before the last edit, a refused one or one with no result', () => {
@@ -962,7 +981,7 @@ describe('evidenceGaps', () => {
     const all = [
       check('pnpm test', 'test'),
       check('pnpm lint', 'lint'),
-      check('pnpm run coverage', 'test'),
+      check('pnpm run coverage', 'coverage'),
     ];
     const of = (more: Partial<Parameters<typeof evidenceGaps>[0]>) =>
       evidenceGaps({ checks: all, repo, opinion: AGREED, repeats: [], paths: [], ...more });

@@ -4,18 +4,22 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   checkKind,
+  checksIn,
   detectGoals,
   hidesResult,
   plainCommand,
+  readResult,
   repoChecks,
   sameCommand,
   scriptKind,
+  type CheckTells,
   type Detected,
 } from '@mypi/research';
 import type { EvidenceCheckKind } from '@mypi/shared';
 import { tempDir } from '../helpers/tmp.js';
 
 type Row = [command: string, kind: EvidenceCheckKind | null];
+type Found = [kind: EvidenceCheckKind, command: string, tells: CheckTells];
 
 /** Well-known runners, with no knowledge of the repository. */
 const CHECKS: Row[] = [
@@ -50,7 +54,11 @@ const CHECKS: Row[] = [
   ['npm run build --workspaces', 'build'],
   ['pnpm check', 'other'],
   ['npm run ci', 'other'],
-  ['pnpm coverage', 'test'],
+  ['pnpm coverage', 'coverage'],
+  ['npm run test:coverage', 'coverage'],
+  ['pnpm test --coverage', 'coverage'],
+  ['npm test -- --coverage', 'coverage'],
+  ['pnpm test -- --coverage=false', 'test'],
   ['turbo run build test --filter=web', 'test'],
   ['nx run web:lint', 'lint'],
   ['nx run-many -t lint,test', 'test'],
@@ -67,7 +75,10 @@ const CHECKS: Row[] = [
   ['npx playwright test', 'test'],
   ['cypress run', 'test'],
   ['node --test', 'test'],
-  ['c8 npm test', 'test'],
+  ['c8 npm test', 'coverage'],
+  ['npx nyc --reporter=text mocha', 'coverage'],
+  ['npx vitest run --coverage', 'coverage'],
+  ['jest --coverage --runInBand', 'coverage'],
   ['npx tsc --noEmit -p tsconfig.json', 'types'],
   ['tsc -b', 'build'],
   ['vue-tsc', 'types'],
@@ -91,7 +102,9 @@ const CHECKS: Row[] = [
   ['poetry run pytest', 'test'],
   ['pdm run test', 'test'],
   ['pipenv run python -m pytest', 'test'],
-  ['coverage run -m pytest', 'test'],
+  ['coverage run -m pytest', 'coverage'],
+  ['pytest --cov=src --cov-report=term', 'coverage'],
+  ['python -m pytest --cov', 'coverage'],
   ['python manage.py test', 'test'],
   ['tox', 'test'],
   ['tox -e py311', 'test'],
@@ -110,6 +123,8 @@ const CHECKS: Row[] = [
   ['cargo test', 'test'],
   ['cargo +nightly test --workspace --all-features', 'test'],
   ['cargo nextest run', 'test'],
+  ['cargo llvm-cov --workspace', 'coverage'],
+  ['cargo tarpaulin', 'coverage'],
   ['cargo bench', 'bench'],
   ["cargo bench --bench '*' -- --warm-up-time 1 --measurement-time 3", 'bench'],
   ['cargo clippy --all-targets -- -D warnings', 'lint'],
@@ -122,6 +137,8 @@ const CHECKS: Row[] = [
   ['go test -bench=. -benchmem ./...', 'bench'],
   ["go test -run '^$' -bench '^BenchmarkParse$' -count 1 ./parser", 'bench'],
   ["go test -bench '^$' ./...", 'test'],
+  ['go test -cover ./...', 'coverage'],
+  ['go test -coverprofile=cover.out ./...', 'coverage'],
   ['go vet ./...', 'lint'],
   ['golangci-lint run ./...', 'lint'],
   ['go build ./...', 'build'],
@@ -267,6 +284,8 @@ const NOT_CHECKS: string[] = [
   'make test-env',
   'make test-db',
   'pnpm test:report',
+  'coverage report',
+  'nyc report --reporter=html',
   'npm run test-data:seed',
   // A check, and then something else that decides the exit code
   'pnpm test && git push',
@@ -357,6 +376,269 @@ const HIDDEN: [string, boolean][] = [
   ['(cd apps/web && pnpm test && echo ok) | tail -20', true],
 ];
 
+/**
+ * [command, every check in it]. What the exit code tells of each: 'both' (0 passed, else failed),
+ * 'pass' (0 passed, else unknown), 'fail' (hidden, but a failure counts), 'nothing' (hidden).
+ */
+const CHAINS: [string, Found[]][] = [
+  // One check: the exit code is its own, whatever stands around it.
+  ['pnpm test', [['test', 'pnpm test', 'both']]],
+  ['cd apps/web && pnpm test', [['test', 'pnpm test', 'both']]],
+  ['pnpm install && pnpm test', [['test', 'pnpm test', 'both']]],
+  ['pnpm test && echo ok', [['test', 'pnpm test', 'both']]],
+  ['bash -lc "cd apps/web && pnpm test"', [['test', 'pnpm test', 'both']]],
+  ['for n in 1 2 3; do pnpm test; done', [['test', 'pnpm test', 'both']]],
+  ['make lint test', [['test', 'make lint test', 'both']]],
+  // Its own text: the words as typed, without what the shell does around them.
+  ['CI=1 pnpm test 2>&1', [['test', 'CI=1 pnpm test', 'both']]],
+  [
+    'timeout 600 pnpm test -- -t "due dates" > /tmp/test.log 2>&1',
+    [['test', 'timeout 600 pnpm test -- -t "due dates"', 'both']],
+  ],
+  [
+    "(cd api; go test -run '^TestDue$' ./... )",
+    [['test', "go test -run '^TestDue$' ./...", 'both']],
+  ],
+  // Joined only by &&: 0 means every check passed; a failure could be any of them.
+  [
+    'pnpm lint && pnpm test',
+    [
+      ['lint', 'pnpm lint', 'pass'],
+      ['test', 'pnpm test', 'pass'],
+    ],
+  ],
+  [
+    'pnpm build && pnpm test',
+    [
+      ['build', 'pnpm build', 'pass'],
+      ['test', 'pnpm test', 'pass'],
+    ],
+  ],
+  [
+    'pnpm typecheck && pnpm lint && pnpm test',
+    [
+      ['types', 'pnpm typecheck', 'pass'],
+      ['lint', 'pnpm lint', 'pass'],
+      ['test', 'pnpm test', 'pass'],
+    ],
+  ],
+  [
+    'cd api && cargo fmt --all -- --check && cargo clippy -- -D warnings && cargo test',
+    [
+      ['lint', 'cargo fmt --all -- --check', 'pass'],
+      ['lint', 'cargo clippy -- -D warnings', 'pass'],
+      ['test', 'cargo test', 'pass'],
+    ],
+  ],
+  [
+    'npx tsc --noEmit && npx eslint . && npx vitest run',
+    [
+      ['types', 'npx tsc --noEmit', 'pass'],
+      ['lint', 'npx eslint .', 'pass'],
+      ['test', 'npx vitest run', 'pass'],
+    ],
+  ],
+  [
+    'ruff check . && mypy src && pytest -q',
+    [
+      ['lint', 'ruff check .', 'pass'],
+      ['types', 'mypy src', 'pass'],
+      ['test', 'pytest -q', 'pass'],
+    ],
+  ],
+  [
+    'go vet ./... && go test ./...',
+    [
+      ['lint', 'go vet ./...', 'pass'],
+      ['test', 'go test ./...', 'pass'],
+    ],
+  ],
+  [
+    'pnpm test -- --watch=false && pnpm build',
+    [
+      ['test', 'pnpm test -- --watch=false', 'pass'],
+      ['build', 'pnpm build', 'pass'],
+    ],
+  ],
+  [
+    'bash -lc "pnpm lint && pnpm test"',
+    [
+      ['lint', 'pnpm lint', 'pass'],
+      ['test', 'pnpm test', 'pass'],
+    ],
+  ],
+  [
+    '(cd apps/web && pnpm lint && pnpm test)',
+    [
+      ['lint', 'pnpm lint', 'pass'],
+      ['test', 'pnpm test', 'pass'],
+    ],
+  ],
+  [
+    "git ls-files '*.ts' | xargs eslint && pnpm test",
+    [
+      ['lint', 'xargs eslint', 'pass'],
+      ['test', 'pnpm test', 'pass'],
+    ],
+  ],
+  // A check, then a command that is none: 0 still means it passed; a failure may be the other's.
+  ['pnpm test && git push', [['test', 'pnpm test', 'pass']]],
+  ['pnpm test && git commit -am "fix the due dates"', [['test', 'pnpm test', 'pass']]],
+  ['pnpm lint && pnpm dev', [['lint', 'pnpm lint', 'pass']]],
+  [
+    'pnpm test && pnpm test:e2e && git push origin main',
+    [
+      ['test', 'pnpm test', 'pass'],
+      ['test', 'pnpm test:e2e', 'pass'],
+    ],
+  ],
+  // Joined by ; or a new line: only the last part's result is known.
+  [
+    'pnpm lint; pnpm test',
+    [
+      ['lint', 'pnpm lint', 'nothing'],
+      ['test', 'pnpm test', 'both'],
+    ],
+  ],
+  [
+    'pnpm lint\npnpm test',
+    [
+      ['lint', 'pnpm lint', 'nothing'],
+      ['test', 'pnpm test', 'both'],
+    ],
+  ],
+  [
+    '{ pnpm lint; pnpm test; }',
+    [
+      ['lint', 'pnpm lint', 'nothing'],
+      ['test', 'pnpm test', 'both'],
+    ],
+  ],
+  [
+    'pnpm lint | tee lint.log; pnpm test',
+    [
+      ['lint', 'pnpm lint', 'nothing'],
+      ['test', 'pnpm test', 'both'],
+    ],
+  ],
+  [
+    'pnpm lint & pnpm test',
+    [
+      ['lint', 'pnpm lint', 'nothing'],
+      ['test', 'pnpm test', 'both'],
+    ],
+  ],
+  // ...unless the shell stops at the first failure: then it is a chain.
+  [
+    'set -e; pnpm lint; pnpm test',
+    [
+      ['lint', 'pnpm lint', 'pass'],
+      ['test', 'pnpm test', 'pass'],
+    ],
+  ],
+  [
+    'set -e\npnpm lint\npnpm test\necho done',
+    [
+      ['lint', 'pnpm lint', 'pass'],
+      ['test', 'pnpm test', 'pass'],
+    ],
+  ],
+  [
+    'pnpm lint || exit 1; pnpm test',
+    [
+      ['lint', 'pnpm lint', 'pass'],
+      ['test', 'pnpm test', 'pass'],
+    ],
+  ],
+  // Hidden, as hidesResult judges: 0 says nothing. A failure of the line still counts for the
+  // last command, when no other check could have failed in its place.
+  ['pnpm test | tail -20', [['test', 'pnpm test', 'fail']]],
+  ['CI=1 pnpm test 2>&1 | tail -5', [['test', 'CI=1 pnpm test', 'fail']]],
+  ['pnpm test || true', [['test', 'pnpm test', 'fail']]],
+  ['pnpm test; echo done', [['test', 'pnpm test', 'fail']]],
+  ['pnpm test; git status', [['test', 'pnpm test', 'fail']]],
+  ['if pnpm test; then echo ok; fi', [['test', 'pnpm test', 'fail']]],
+  ["bash -c 'pnpm test | tail -20'", [['test', 'pnpm test', 'fail']]],
+  ["bash -c 'pnpm test' | tail", [['test', 'pnpm test', 'fail']]],
+  [
+    'pnpm lint; pnpm test; echo done',
+    [
+      ['lint', 'pnpm lint', 'nothing'],
+      ['test', 'pnpm test', 'fail'],
+    ],
+  ],
+  [
+    'pnpm lint; pnpm test | tail -20',
+    [
+      ['lint', 'pnpm lint', 'nothing'],
+      ['test', 'pnpm test', 'fail'],
+    ],
+  ],
+  [
+    'pnpm lint && pnpm test; echo "exit=$?"',
+    [
+      ['lint', 'pnpm lint', 'nothing'],
+      ['test', 'pnpm test', 'fail'],
+    ],
+  ],
+  [
+    'pnpm lint && pnpm test || echo failed',
+    [
+      ['lint', 'pnpm lint', 'nothing'],
+      ['test', 'pnpm test', 'fail'],
+    ],
+  ],
+  [
+    '(pnpm lint && pnpm test) 2>&1 | tail -20',
+    [
+      ['lint', 'pnpm lint', 'nothing'],
+      ['test', 'pnpm test', 'fail'],
+    ],
+  ],
+  // A failure of this line may be the lint's, so it says nothing of the piped tests.
+  [
+    'pnpm lint && pnpm test | tail -20',
+    [
+      ['lint', 'pnpm lint', 'pass'],
+      ['test', 'pnpm test', 'nothing'],
+    ],
+  ],
+  // No check at all.
+  ['', []],
+  ['ls && git status', []],
+  ['echo "pnpm lint && pnpm test"', []],
+  ['pnpm install && pnpm dev', []],
+];
+
+/** Text no shell would take: nothing here may throw. */
+const ODD = [
+  "pnpm test 'unclosed",
+  'pnpm test "unclosed',
+  'pnpm test $(unclosed',
+  'pnpm test `unclosed',
+  'pnpm test \\',
+  '&& || ; | &',
+  '((((',
+  '))))',
+  '> > >',
+  'bash -c',
+  'bash -c bash -c bash -c bash -c "bash -c pnpm test"',
+  'bash -c \'bash -c "bash -c \\"bash -c pnpm\\\\ test\\""\'',
+  'env',
+  'timeout',
+  'npx',
+  'pnpm',
+  'pnpm run',
+  'pnpm --filter',
+  'nx run',
+  'python -m',
+  'coverage run',
+  'A=1',
+  '\u0000',
+  'x'.repeat(50_000),
+  'pnpm test | '.repeat(2_000),
+];
+
 describe('checkKind', () => {
   it.each(CHECKS)('%s is a check: %s', (command, kind) => {
     expect(checkKind(command)).toBe(kind);
@@ -371,41 +653,88 @@ describe('checkKind', () => {
     expect(new Set(all).size).toBe(all.length);
     // Every kind but none is in the table.
     expect(new Set(CHECKS.map(([, kind]) => kind))).toEqual(
-      new Set(['test', 'bench', 'lint', 'types', 'build', 'other']),
+      new Set(['test', 'bench', 'lint', 'types', 'build', 'coverage', 'other']),
     );
   });
   it('reads any text without throwing, however odd', () => {
-    const odd = [
-      "pnpm test 'unclosed",
-      'pnpm test "unclosed',
-      'pnpm test $(unclosed',
-      'pnpm test `unclosed',
-      'pnpm test \\',
-      '&& || ; | &',
-      '((((',
-      '))))',
-      '> > >',
-      'bash -c',
-      'bash -c bash -c bash -c bash -c "bash -c pnpm test"',
-      'bash -c \'bash -c "bash -c \\"bash -c pnpm\\\\ test\\""\'',
-      'env',
-      'timeout',
-      'npx',
-      'pnpm',
-      'pnpm run',
-      'pnpm --filter',
-      'nx run',
-      'python -m',
-      'coverage run',
-      'A=1',
-      '\u0000',
-      'x'.repeat(50_000),
-      'pnpm test | '.repeat(2_000),
-    ];
-    for (const command of odd) {
+    for (const command of ODD) {
       expect(() => checkKind(command)).not.toThrow();
       expect(typeof hidesResult(command)).toBe('boolean');
     }
+  });
+});
+
+describe('checksIn', () => {
+  it.each(CHAINS)('%j', (command, checks) => {
+    expect(checksIn(command).map((c) => [c.kind, c.command, c.tells])).toEqual(checks);
+  });
+  it('has a table of at least 30 chains, with no command twice', () => {
+    const several = CHAINS.filter(([command]) => /&&|;|\n|\|/.test(command));
+    expect(several.length).toBeGreaterThanOrEqual(30);
+    expect(new Set(CHAINS.map(([command]) => command)).size).toBe(CHAINS.length);
+    const tells = CHAINS.flatMap(([, checks]) => checks.map(([, , t]) => t));
+    expect(new Set(tells)).toEqual(new Set(['both', 'pass', 'fail', 'nothing']));
+  });
+  it('agrees with checkKind: a check there is the last check here', () => {
+    for (const [command, kind] of CHECKS) {
+      const found = checksIn(command);
+      expect(found.at(-1)?.kind, command).toBe(kind);
+      expect(found.every((c) => c.command.length > 0 && command.includes(c.command))).toBe(true);
+    }
+  });
+  it('finds no check in a look-alike, but for a check before a command that is none', () => {
+    const before = ['pnpm test && git push', 'pnpm lint && pnpm dev'];
+    for (const command of NOT_CHECKS) {
+      const found = checksIn(command);
+      if (before.includes(command) || command.startsWith('pnpm test && git commit'))
+        expect(found.map((c) => c.tells)).toEqual(['pass']);
+      else expect(found, command).toEqual([]);
+    }
+  });
+  it('agrees with hidesResult on the command that one judges', () => {
+    for (const [command, hidden] of HIDDEN) {
+      const last = checksIn(command).at(-1)!;
+      expect(last.kind, command).toBe(checkKind(command));
+      expect(['fail', 'nothing'].includes(last.tells), command).toBe(hidden);
+    }
+  });
+  it("knows the repository's own commands, in a chain too", () => {
+    const detected: Detected = {
+      tool: 'make',
+      test: 'make verify-all',
+      candidates: [],
+      problems: [],
+    };
+    expect(checksIn('make verify-all && make speed')).toEqual([
+      { kind: 'other', command: 'make verify-all', tells: 'pass' },
+    ]);
+    expect(checksIn('pnpm lint && make  verify-all V=1', detected)).toEqual([
+      { kind: 'lint', command: 'pnpm lint', tells: 'pass' },
+      { kind: 'test', command: 'make  verify-all V=1', tells: 'pass' },
+    ]);
+    // A repository command that is itself a chain is one check, whole.
+    const chained = { ...detected, test: 'cd api && make verify-all' };
+    expect(checksIn(' cd api  && make verify-all ', chained)).toEqual([
+      { kind: 'test', command: 'cd api  && make verify-all', tells: 'both' },
+    ]);
+  });
+  it('reads any text without throwing, however odd', () => {
+    for (const command of ODD) expect(Array.isArray(checksIn(command))).toBe(true);
+  });
+});
+
+describe('readResult', () => {
+  it.each<[CheckTells, boolean, boolean | null, string | null]>([
+    ['both', true, true, null],
+    ['both', false, false, null],
+    ['pass', true, true, null],
+    ['pass', false, null, 'no-result'],
+    ['fail', true, null, 'hidden'],
+    ['fail', false, false, null],
+    ['nothing', true, null, 'hidden'],
+    ['nothing', false, null, 'hidden'],
+  ])('%s, exit code 0 %s: %s %s', (tells, passed, ok, why) => {
+    expect(readResult(tells, passed)).toEqual({ ok, why });
   });
 });
 
@@ -415,6 +744,10 @@ describe('scriptKind', () => {
     ['test:unit', 'test'],
     ['e2e', 'test'],
     ['spec', 'test'],
+    ['coverage', 'coverage'],
+    ['test:coverage', 'coverage'],
+    ['cov', 'coverage'],
+    ['coverage:report', null],
     ['test:types', 'types'],
     ['check-types', 'types'],
     ['typecheck', 'types'],
@@ -489,8 +822,7 @@ describe("the repository's own commands", () => {
     expect(checkKind('make speed')).toBeNull();
     expect(checkKind('make speed', detected)).toBe('bench');
     expect(checkKind('./tools/cover --report "term missing"')).toBeNull();
-    // Coverage runs the tests: as a check that ran it is a test run.
-    expect(checkKind('./tools/cover --report "term missing"', detected)).toBe('test');
+    expect(checkKind('./tools/cover --report "term missing"', detected)).toBe('coverage');
     expect(checkKind("./tools/cover --report 'term' missing", detected)).toBeNull();
     // Extra arguments, a folder, a wrapper and MyPi's own helper are all fine.
     expect(checkKind('cd api && make  verify-all V=1 2>&1 | tail', detected)).toBe('test');
@@ -506,14 +838,61 @@ describe("the repository's own commands", () => {
     expect(checkKind('make speed', null)).toBeNull();
   });
 
-  it('lists them for "not checked": tests first, coverage as a kind of its own', () => {
+  it('lists them for "not checked": tests first, coverage a kind of its own', () => {
     expect(repoChecks(detected)).toEqual([
       { kind: 'test', command: 'make verify-all' },
       { kind: 'bench', command: 'make speed' },
-      { kind: 'other', command: "./tools/cover  --report 'term missing'" },
+      { kind: 'coverage', command: "./tools/cover  --report 'term missing'" },
     ]);
     expect(repoChecks(null)).toEqual([]);
-    expect(repoChecks({ tool: null, test: null, candidates: [], problems: [] })).toEqual([]);
+    expect(repoChecks({ test: null, candidates: [] })).toEqual([]);
+  });
+
+  it('names a command a person would type, or none', async () => {
+    const dir = await tempDir('mypi-checks-');
+    try {
+      const pkg = (scripts: Record<string, string>) =>
+        writeFileSync(
+          join(dir.path, 'package.json'),
+          JSON.stringify({
+            scripts: { test: 'node run-tests.js', ...scripts },
+            devDependencies: { eslint: '9.0.0', c8: '10.0.0' },
+          }),
+        );
+      writeFileSync(join(dir.path, 'eslint.config.js'), 'export default [];\n');
+      // MyPi counts lint problems from ESLint's JSON and measures coverage through c8: nobody
+      // types those. With no script of the repository's own, the gap names no command.
+      pkg({});
+      const bare = await detectGoals(dir.path);
+      expect(bare.own).toEqual({ coverage: null, lint: null });
+      expect(repoChecks(bare)).toEqual([
+        { kind: 'test', command: 'npm test' },
+        { kind: 'coverage', command: '' },
+        { kind: 'lint', command: '' },
+      ]);
+      // MyPi's own form is still known as the check it is.
+      const eslint = 'node_modules/.bin/eslint --no-inline-config --ignore-pattern .mypi/';
+      expect(checkKind(`${eslint} --format json .`, bare)).toBe('lint');
+      expect(checkKind('node_modules/.bin/c8 --reporter=text npm test', bare)).toBe('coverage');
+      // The repository's own scripts are what a person types.
+      pkg({ lint: 'eslint .', coverage: 'c8 npm test' });
+      const scripted = await detectGoals(dir.path);
+      expect(scripted.own).toEqual({ lint: 'npm run lint' });
+      expect(repoChecks(scripted)).toEqual([
+        { kind: 'test', command: 'npm test' },
+        { kind: 'coverage', command: 'npm run coverage' },
+        { kind: 'lint', command: 'npm run lint' },
+      ]);
+      // A hand-made list with no word on it names each goal's own command, as before.
+      const { own: _own, ...unsaid } = bare;
+      expect(repoChecks(unsaid).map((c) => c.command)).toEqual([
+        'npm test',
+        'node_modules/.bin/c8 --reporter=text npm test',
+        'node_modules/.bin/eslint --no-inline-config --ignore-pattern .mypi/ --format json .',
+      ]);
+    } finally {
+      await dir.cleanup();
+    }
   });
 
   it('reads the commands of a real repository from detectGoals', async () => {
@@ -530,9 +909,9 @@ describe("the repository's own commands", () => {
       expect(repoChecks(found)).toEqual([
         { kind: 'test', command: 'npm test' },
         { kind: 'bench', command: 'npm run bench' },
-        { kind: 'other', command: 'npm run coverage' },
+        { kind: 'coverage', command: 'npm run coverage' },
       ]);
-      expect(checkKind('npm run coverage', found)).toBe('test');
+      expect(checkKind('npm run coverage', found)).toBe('coverage');
       // Each candidate's own command, helper and all, is a check of the kind it measures.
       const kinds = found.candidates.map((c) => {
         const command = /^command: (.+)$/m.exec(c.text)![1]!;
@@ -542,7 +921,7 @@ describe("the repository's own commands", () => {
         ['tests-pass', 'test'],
         ['bench-time', 'bench'],
         ['test-time', 'test'],
-        ['coverage', 'test'],
+        ['coverage', 'coverage'],
       ]);
     } finally {
       await dir.cleanup();

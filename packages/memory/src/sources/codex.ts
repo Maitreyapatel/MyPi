@@ -1,7 +1,15 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { agentSessionId, stripRecall, truncate } from '@mypi/shared';
-import { firstLine, record, string, time, type SessionSource, type SourceEntry } from './types.js';
+import {
+  firstLine,
+  record,
+  string,
+  time,
+  type ParsedCall,
+  type SessionSource,
+  type SourceEntry,
+} from './types.js';
 
 const day = 24 * 3600 * 1000;
 const texts = (content: unknown) =>
@@ -9,6 +17,30 @@ const texts = (content: unknown) =>
     .map((c) => string(record(c).text))
     .filter(Boolean)
     .join('\n');
+/**
+ * How an item ended (0.33). Codex writes a call and its result as one item, with a `status`:
+ * `declined` when the person refused it, so it never ran, and `failed`. A command's exit code
+ * says the rest; an item with neither a code nor such a status has no known result.
+ */
+function ended(item: Record<string, unknown>): Pick<ParsedCall, 'ok' | 'why'> {
+  if (item.status === 'declined') return { ok: null, why: 'refused' };
+  const raw = item.exit_code ?? item.exitCode;
+  const code =
+    typeof raw === 'number' || (typeof raw === 'string' && raw.trim()) ? Number(raw) : NaN;
+  if (Number.isFinite(code)) return { ok: code === 0 };
+  if (item.status === 'failed') return { ok: false };
+  return { ok: null };
+}
+/** A folder as Codex writes it for a command: a path, or a `file://` address. */
+const folder = (value: unknown) => {
+  const text = string(value);
+  if (!text.startsWith('file://')) return text;
+  try {
+    return decodeURIComponent(new URL(text).pathname);
+  } catch {
+    return '';
+  }
+};
 /** Codex: ~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl; only clean `item_completed` events are read. */
 export const codexSource: SessionSource = {
   agent: 'codex',
@@ -42,6 +74,7 @@ export const codexSource: SessionSource = {
         at,
         ...(string(payload.cwd) ? { cwd: string(payload.cwd) } : {}),
         ...(string(git.repository_url) ? { remote: string(git.repository_url) } : {}),
+        ...(string(git.branch) ? { branch: string(git.branch) } : {}),
         ...(source && source !== 'user' ? { skip: true } : {}),
       };
     }
@@ -60,6 +93,7 @@ export const codexSource: SessionSource = {
     const item = record(payload.item);
     const id = string(item.id) || `o${String(line.ordinal ?? at)}`;
     const entries: SourceEntry[] = [];
+    const calls: ParsedCall[] = [];
     switch (item.type) {
       case 'UserMessage': {
         const text = stripRecall(texts(item.content))
@@ -88,15 +122,37 @@ export const codexSource: SessionSource = {
           kind: 'tool',
           text: `$ ${truncate(command.replace(/\s+/g, ' '), 200)}`,
         });
-        const code = Number(item.exit_code ?? item.exitCode ?? 0);
-        const first = firstLine(string(item.aggregated_output ?? item.aggregatedOutput));
-        if (code !== 0 && first) entries.push({ id: `${id}:e`, at, kind: 'error', text: first });
+        const end = ended(item);
+        const cwd = folder(item.cwd);
+        if (command)
+          calls.push({ call: id, at, tool: 'shell', command, ...(cwd ? { cwd } : {}), ...end });
+        // A command that was declined did not run: it must not read as one that passed.
+        const first =
+          end.why === 'refused'
+            ? 'Declined: the command did not run.'
+            : end.ok === false
+              ? firstLine(string(item.aggregated_output ?? item.aggregatedOutput)) ||
+                (item.status === 'failed' ? 'The command failed.' : '')
+              : '';
+        if (first) entries.push({ id: `${id}:e`, at, kind: 'error', text: first });
         break;
       }
-      case 'FileChange':
-        for (const path of Object.keys(record(item.changes)).slice(0, 10))
+      case 'FileChange': {
+        const paths = Object.keys(record(item.changes));
+        for (const path of paths.slice(0, 10))
           entries.push({ id: `${id}:${entries.length}`, at, kind: 'tool', text: `(edit ${path})` });
+        // An edit with no word on how it ended is taken as made: a check before it is then old.
+        const end = ended(item);
+        if (paths.length)
+          calls.push({
+            call: id,
+            at,
+            tool: 'edit',
+            paths: paths.slice(0, 50),
+            ...(end.why || end.ok === false ? end : { ok: true }),
+          });
         break;
+      }
       case 'McpToolCall':
         if (item.server !== 'mypi')
           entries.push({
@@ -107,6 +163,6 @@ export const codexSource: SessionSource = {
           });
         break;
     }
-    return { entries };
+    return { entries, ...(calls.length ? { calls } : {}) };
   },
 };

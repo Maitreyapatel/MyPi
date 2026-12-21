@@ -221,7 +221,7 @@ describe('evidenceProblem', () => {
       ['covers.total', changed((e) => (e.covers.total = 2))],
       ['covers.total', changed((e) => (e.covers.total = 3.5))],
       ['checks[0].command', changed((e) => (e.checks[0]!.command = ''))],
-      ['checks[0].kind', withField('checks[0].kind', 'coverage')],
+      ['checks[0].kind', withField('checks[0].kind', 'smoke')],
       ['checks[0].result', withField('checks[0].result', 'ok')],
       ['checks[0].why', changed((e) => (e.checks[0]!.why = 'hidden'))],
       ['checks[0].why', changed((e) => (e.checks[0]!.result = 'unknown'))],

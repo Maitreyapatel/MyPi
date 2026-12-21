@@ -333,6 +333,40 @@ const WATCHES = [
   `ALTER TABLE tasks ADD COLUMN checker TEXT`,
   `ALTER TABLE tasks ADD COLUMN opinion TEXT`,
 ];
+/**
+ * 0.33: evidence (STEP1 E4, E5), the release's only step. `session_checks` has one row for each
+ * shell command and each edit a session made, written when the call is seen and completed by
+ * `(session, call)` when its result arrives. A command line that holds several checks
+ * (`pnpm lint && pnpm test`) has a row for each, numbered by `part`.
+ *
+ * - `kind` is 'cmd' or 'edit'; `cmd` is the command, or the one check's own text.
+ * - `check_kind` is the kind of check, 'none' for a command that is no check, and null until the
+ *   command is read with the repository's own commands.
+ * - `tells` is what the line's one exit code says of this row: 'both', 'pass', 'fail', 'nothing'.
+ * - `ok` is 1, 0 or null; `why` says why it is unknown: 'hidden', 'refused', 'no-result'. Both
+ *   null: the result has not arrived.
+ * - `paths` is an edit's files, a JSON list.
+ * - The code a check saw, taken when its result is recorded; `files` is null until then:
+ *   `branch`, `head` and `base` (the commit the branch left the default branch at); `files`, a
+ *   JSON list of `{path, id}` for at most 200 paths changed against `base`; `total`, how many
+ *   changed in all; `clean`, 1 when each of them was committed in `head` as the check saw it.
+ *
+ * `evidence_choices` keeps a person's answer, for one project, to the question asked once:
+ * post evidence 'always', 'ask' each time, or 'never'.
+ */
+const EVIDENCE = [
+  `CREATE TABLE session_checks(id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL,
+     call TEXT, part INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, kind TEXT NOT NULL, cmd TEXT,
+     check_kind TEXT, tells TEXT, ok INTEGER, why TEXT, paths TEXT, cwd TEXT, branch TEXT,
+     head TEXT, base TEXT, files TEXT, total INTEGER, clean INTEGER)`,
+  `CREATE INDEX session_checks_session ON session_checks(session, id)`,
+  `CREATE UNIQUE INDEX session_checks_call ON session_checks(session, call, part)
+     WHERE call IS NOT NULL`,
+  // The rows the snapshot step still has to look at: few, so a pass with nothing to do is cheap.
+  `CREATE INDEX session_checks_open ON session_checks(id)
+     WHERE kind = 'cmd' AND files IS NULL AND check_kind IS NOT 'none'`,
+  `CREATE TABLE evidence_choices(project TEXT PRIMARY KEY, post TEXT NOT NULL, at INTEGER NOT NULL)`,
+];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -355,6 +389,7 @@ const MIGRATIONS: string[][] = [
   ATTEMPT_RECORD,
   TRIED,
   WATCHES,
+  EVIDENCE,
 ];
 
 /** The schema this code reads and writes: one step per entry of MIGRATIONS. */

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import {
   errorMessage,
+  EVIDENCE_CHECK_KINDS,
   fitEvidence,
   getMeta,
   isOtherAgent,
@@ -40,7 +41,8 @@ export const ranOnCode = (checks: EvidenceCheck[]) =>
  * "Not checked", computed (E1): the repository's own checks that did not run on this code, each
  * check whose result the shell hid, no second opinion, no repeat on a second computer, and no
  * test file among the changed ones. A repository check counts as run when a check of its kind
- * ran, or the same command; coverage (kind 'other') only by its command.
+ * ran, or the same command. A coverage run runs the tests, so it counts for them too; a plain
+ * test run does not count for coverage.
  */
 export function evidenceGaps(input: {
   checks: EvidenceCheck[];
@@ -58,7 +60,9 @@ export function evidenceGaps(input: {
   for (const check of input.repo) {
     const covered = ran.some(
       (r) =>
-        (check.kind !== 'other' && r.kind === check.kind) || sameCommand(r.command, check.command),
+        r.kind === check.kind ||
+        (check.kind === 'test' && r.kind === 'coverage') ||
+        sameCommand(r.command, check.command),
     );
     if (!covered) gaps.push({ kind: 'check-not-run', check: check.kind, command: check.command });
   }
@@ -277,5 +281,226 @@ export async function runEvidence(deps: RunEvidenceDeps, taskId: string): Promis
     ...(deps.repeats ? { repeats: deps.repeats } : {}),
     client: deps.client,
     made: (deps.now ?? Date.now)(),
+  });
+}
+
+/**
+ * What the work relied on (STEP1 E6), for a session and for a run alike: the notes it was shown
+ * and then cited or acted on. A shared note is named by its first line and its author. A private
+ * one is only counted: its text never enters a record.
+ */
+
+/** One `recalls` row: the notes shown, and which of them were cited or acted on (`m:12`). */
+export interface RecallRow {
+  refs: string[];
+  cited: string[];
+  applied: string[];
+}
+/** A note as memory keeps it, for `reliedOn`. */
+export interface ReliedNote {
+  id: number;
+  text: string;
+  /** It is shared with a team. Anything else is private to this computer. */
+  shared: boolean;
+  /** Its author's name, when it is known. */
+  author: string | null;
+  /** When it was written. */
+  at: number | null;
+}
+const noteRef = (ref: unknown): ref is string => typeof ref === 'string' && /^m:\d+$/.test(ref);
+const firstLine = (text: string) =>
+  text
+    .split('\n')
+    .find((line) => line.trim())
+    ?.trim() ?? '';
+/** Pure: the `relied` field from the rows of one session or run and the notes they name. */
+export function reliedOn(recalls: RecallRow[], notes: ReliedNote[]): EvidenceV1['relied'] {
+  const shown = new Set(recalls.flatMap((r) => r.refs).filter(noteRef));
+  const used = new Set(recalls.flatMap((r) => [...r.cited, ...r.applied]).filter(noteRef));
+  const byRef = new Map(notes.map((note) => [`m:${note.id}`, note]));
+  const shared: EvidenceV1['relied']['shared'] = [];
+  let unshared = 0;
+  for (const ref of used) {
+    const note = byRef.get(ref);
+    // A note that is gone since was relied on all the same: counted, and nothing of it quoted.
+    if (note?.shared && firstLine(note.text))
+      shared.push({ text: firstLine(note.text), author: note.author, at: note.at });
+    else unshared++;
+  }
+  return { shared, private: unshared, shown: new Set([...shown, ...used]).size };
+}
+/** The name the person's team knows them by, or null when they are in no team. */
+export function personName(db: DatabaseSync): string | null {
+  const me = getMeta<string>(db, 'team.me');
+  if (!me) return null;
+  const row = db.prepare('SELECT name FROM team_users WHERE id = ?').get(me) as
+    | { name?: string }
+    | undefined;
+  return row?.name ?? null;
+}
+const refsOf = (value: unknown): string[] => {
+  try {
+    const parsed: unknown = JSON.parse(String(value ?? '[]'));
+    return Array.isArray(parsed) ? parsed.filter(noteRef) : [];
+  } catch {
+    return [];
+  }
+};
+/**
+ * `relied` for one session id, read from memory: its `recalls` rows and the notes they name. A
+ * note counts as shared when its sharing state says so; a teammate's note has its author's name,
+ * and the person's own shared note has theirs.
+ */
+export function readRelied(db: DatabaseSync, session: string): EvidenceV1['relied'] {
+  const recalls = (
+    db
+      .prepare('SELECT refs, cited, applied FROM recalls WHERE session = ? ORDER BY id')
+      .all(session) as { refs?: unknown; cited?: unknown; applied?: unknown }[]
+  ).map((r) => ({ refs: refsOf(r.refs), cited: refsOf(r.cited), applied: refsOf(r.applied) }));
+  const used = [...new Set(recalls.flatMap((r) => [...r.cited, ...r.applied]))];
+  if (!used.length) return reliedOn(recalls, []);
+  const me = personName(db);
+  const read = db.prepare(
+    `SELECT i.id, i.text, i.share, i.author, i.created, u.name AS author_name
+     FROM items i LEFT JOIN team_users u ON u.id = i.author WHERE i.id = ?`,
+  );
+  const notes = used.flatMap((ref): ReliedNote[] => {
+    const row = read.get(Number(ref.slice(2))) as
+      | {
+          id: number;
+          text: string;
+          share?: string | null;
+          author?: string | null;
+          created?: number | null;
+          author_name?: string | null;
+        }
+      | undefined;
+    return row
+      ? [
+          {
+            id: Number(row.id),
+            text: String(row.text),
+            shared: row.share === 'shared',
+            author: row.author ? (row.author_name ?? null) : me,
+            at: row.created ?? null,
+          },
+        ]
+      : [];
+  });
+  return reliedOn(recalls, notes);
+}
+
+/**
+ * One row of a session's commands and edits, as memory keeps it (`session_checks`): plain
+ * values, so this package needs nothing of memory's.
+ */
+export interface SessionRow {
+  kind: 'cmd' | 'edit';
+  /** A check's own command text. */
+  cmd: string | null;
+  /** The kind of check; 'none' or null for a command that is no check, or not read yet. */
+  checkKind: string | null;
+  /** How it ended. With `why` null too, its result never arrived. */
+  ok: boolean | null;
+  why: 'hidden' | 'refused' | 'no-result' | null;
+  at: number;
+  branch: string | null;
+  /** The code a check saw (`codeNow`); `files` is null when nobody looked. */
+  head: string | null;
+  base: string | null;
+  files: EvidenceFile[] | null;
+  total: number | null;
+  clean: boolean | null;
+}
+export interface SessionEvidenceInput {
+  /** The session's id. */
+  session: string;
+  /** Its rows, in the order its calls were made. */
+  rows: SessionRow[];
+  /** Its `recalls` rows and the notes they name; or the field itself, when already read. */
+  recalls?: RecallRow[];
+  notes?: ReliedNote[];
+  relied?: EvidenceV1['relied'];
+  /** The repository's own checks (`detectGoals`); null when they could not be read. */
+  detected: Detected | null;
+  /** The project's key, such as `github.com/acme/api`, or null. */
+  repo: string | null;
+  who: EvidenceV1['who'];
+  repeats?: EvidenceRepeat[];
+  client: string;
+  made: number;
+}
+const isCheckKind = (kind: string | null): kind is EvidenceCheckKind =>
+  (EVIDENCE_CHECK_KINDS as readonly string[]).includes(kind ?? '');
+/** An edit that changed a file, as far as anyone knows: not one that failed or was refused. */
+const edited = (row: SessionRow) =>
+  row.kind === 'edit' && row.ok !== false && row.why !== 'refused';
+/**
+ * A plain session's evidence from its rows (STEP1 E1, E5). Pure: no clock, no git, no database.
+ *
+ * - `checks`: each distinct check command with its newest result. A call whose result never
+ *   arrived is unknown. `afterLastEdit` goes by the order of the calls.
+ * - `covers`: what the newest passed check after the last edit saw; with none, what the newest
+ *   passed check saw. Its commit is named only when the working tree was exactly that commit.
+ * - `gaps`: as for a run (`evidenceGaps`). With a file list that was cut, nobody can say that
+ *   no test changed, so that gap is left out.
+ * - A session has no goal of its own, no measure and no attempts.
+ */
+export function buildSessionEvidence(input: SessionEvidenceInput): EvidenceV1 {
+  const lastEdit = input.rows.findLastIndex(edited);
+  const ran = input.rows
+    .map((row, at) => ({ row, afterLastEdit: at > lastEdit }))
+    .filter(({ row }) => row.kind === 'cmd' && isCheckKind(row.checkKind) && row.cmd);
+  // The newest result of each command: a later row replaces an earlier one of the same words.
+  const checks: EvidenceCheck[] = [];
+  for (const { row, afterLastEdit } of ran) {
+    const result = row.ok === true ? 'passed' : row.ok === false ? 'failed' : 'unknown';
+    const command = row.cmd!.trim();
+    const earlier = checks.findIndex((check) => sameCommand(check.command, command));
+    if (earlier >= 0) checks.splice(earlier, 1);
+    checks.push({
+      command,
+      kind: row.checkKind as EvidenceCheckKind,
+      result,
+      why: result === 'unknown' ? (row.why ?? 'no-result') : null,
+      afterLastEdit,
+      at: row.at,
+    });
+  }
+  const passed = ran.filter(({ row }) => row.ok === true);
+  const seen = (passed.findLast((p) => p.afterLastEdit) ?? passed.at(-1))?.row;
+  const files = seen?.files ?? [];
+  const total = Math.max(seen?.total ?? 0, files.length);
+  const repeats = input.repeats ?? [];
+  const gaps = evidenceGaps({
+    checks,
+    repo: repoChecks(input.detected),
+    opinion: null,
+    repeats,
+    paths: files.map((f) => f.path),
+  }).filter((gap) => gap.kind !== 'no-test-change' || total === files.length);
+  return fitEvidence({
+    v: 1,
+    source: 'session',
+    ref: input.session,
+    goal: null,
+    repo: input.repo,
+    // The branch the covered code was on; else the one the session last named.
+    branch: seen?.branch ?? input.rows.findLast((row) => row.branch)?.branch ?? null,
+    base: seen?.base ?? null,
+    covers: { commit: seen?.clean && seen.head ? seen.head : null, files, total },
+    // Newest call first: two results of the same moment keep the order they were made in.
+    checks: [...checks].reverse(),
+    measure: null,
+    tried: [],
+    attempts: 0,
+    kept: 0,
+    opinion: null,
+    relied: input.relied ?? reliedOn(input.recalls ?? [], input.notes ?? []),
+    repeats,
+    gaps,
+    who: input.who,
+    made: input.made,
+    client: input.client,
   });
 }

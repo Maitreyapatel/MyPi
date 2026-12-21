@@ -149,6 +149,21 @@ export async function mergeBase(cwd: string, a: string, b: string): Promise<stri
   return (await git(cwd, 'merge-base', a, b).catch(() => '')) || null;
 }
 /**
+ * The commit a branch's work starts from (0.33): where `head` left the remote's default branch
+ * (`origin/HEAD`), else `main`, else `master`, each as the remote has it and then as this
+ * repository does. Null when none of them is there, or none shares history with `head`.
+ */
+export async function baseOf(cwd: string, head = 'HEAD'): Promise<string | null> {
+  const remote = await git(cwd, 'symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD').catch(
+    () => '',
+  );
+  for (const ref of [remote, 'origin/main', 'main', 'origin/master', 'master']) {
+    const base = ref ? await mergeBase(cwd, ref, head) : null;
+    if (base) return base;
+  }
+  return null;
+}
+/**
  * Everything but the spec's folder (0.32). The spec and its helper files under `.mypi/` are a
  * run's inputs, read-only in it: MyPi never stages or commits them, so merging a result branch
  * brings none, and never meets the person's own untracked copy.
@@ -270,6 +285,41 @@ export async function contentIds(
   for (const path of files)
     if (!ids.has(path)) ids.set(path, (await hash(['--', path]).catch(() => ['']))[0] ?? '');
   return paths.map((path) => ({ path, id: ids.get(path) ?? '' }));
+}
+/** The code in a folder as it is at one moment: what a check that just ended saw (0.33). */
+export interface CodeNow {
+  branch: string | null;
+  /** The commit checked out, and the one the branch's work starts from (`baseOf`). */
+  head: string | null;
+  base: string | null;
+  /**
+   * The paths that differ from `base`, committed or not, in path order, each with the id of its
+   * content now: at most `most` of them. `total` counts them all. Both are empty with no base.
+   */
+  files: EvidenceFile[];
+  total: number;
+  /** The working tree is exactly `head`: nothing uncommitted, no untracked file. */
+  clean: boolean;
+}
+/**
+ * Read the code as it is now, for evidence: the branch, HEAD, where the branch left the default
+ * branch, and every path changed since, with its content's id. Null when the folder is no git
+ * repository. It reads only: not the index, not an object, not a file is written.
+ */
+export async function codeNow(cwd: string, most = 200): Promise<CodeNow | null> {
+  const top = await git(cwd, 'rev-parse', '--show-toplevel').catch(() => '');
+  if (!top) return null;
+  const head = (await git(top, 'rev-parse', '--verify', '-q', 'HEAD').catch(() => '')) || null;
+  const base = head ? await baseOf(top) : null;
+  const paths = base ? await filesBetween(top, base) : [];
+  return {
+    branch: await currentBranch(top),
+    head,
+    base,
+    files: await contentIds(top, paths.slice(0, most)),
+    total: paths.length,
+    clean: head !== null && (await filesBetween(top, head)).length === 0,
+  };
 }
 /** The change since `base`, `.mypi/` aside. */
 export async function diff(cwd: string, base: string): Promise<string> {

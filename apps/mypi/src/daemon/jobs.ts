@@ -20,6 +20,11 @@ export interface JobsOptions {
   backups: string;
   log: (line: string) => void;
   idleMs?: number;
+  /**
+   * Runs after each index pass of the loop (0.33: what the checks that just ended saw). It is
+   * outside the pass's transaction, so it may take its time and ask git.
+   */
+  afterIndex?: () => Promise<unknown>;
 }
 /** Background work: index sessions, learn from idle sessions, embed, tidy and back up daily. */
 export class Jobs {
@@ -75,6 +80,10 @@ export class Jobs {
     const indexed = await memory.index();
     if (indexed.messages || indexed.episodes)
       this.options.events.emit('memory.indexed', { ...indexed });
+    // Every time, not only when this pass read something: another caller's pass may have.
+    await this.options
+      .afterIndex?.()
+      .catch((error: unknown) => this.options.log(`after indexing: ${errorMessage(error)}`));
     await memory
       .embedPending(16)
       .catch((error) => this.options.log(`embedding failed: ${errorMessage(error)}`));

@@ -13,7 +13,14 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { contentIds, currentBranch, filesBetween, mergeBase } from '@mypi/research';
+import {
+  baseOf,
+  codeNow,
+  contentIds,
+  currentBranch,
+  filesBetween,
+  mergeBase,
+} from '@mypi/research';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
@@ -27,6 +34,7 @@ const commit = (message: string) => {
   git(repo, 'commit', '-q', '-m', message);
   return git(repo, 'rev-parse', 'HEAD');
 };
+const commitEmpty = (message: string) => git(repo, 'commit', '-q', '--allow-empty', '-m', message);
 /**
  * What must stay as it is: the index file, what git says changed, and the stored objects. The
  * status is asked without the lock, or asking would itself rewrite the index.
@@ -290,4 +298,130 @@ describe('contentIds', () => {
     const differ = now.filter((f, i) => f.id !== at[i]!.id).map((f) => f.path);
     expect(differ.sort()).toEqual(changed);
   }, 60_000);
+});
+
+describe('baseOf', () => {
+  it("finds where the work left the default branch: the remote's, then main, then master", async () => {
+    const start = git(repo, 'rev-parse', 'HEAD');
+    // On the default branch itself the work starts at its tip.
+    expect(await baseOf(repo)).toBe(start);
+    git(repo, 'checkout', '-q', '-b', 'ann/fix-due-dates');
+    write('src/a.ts', 'export const a = 10;\n');
+    commit('the fix');
+    expect(await baseOf(repo)).toBe(start);
+    expect(await baseOf(join(repo, 'src'))).toBe(start);
+    // main moves on: the base is still where the branch left it.
+    git(repo, 'checkout', '-q', 'main');
+    write('src/b.ts', 'export const b = 20;\n');
+    const later = commit('main moves on');
+    git(repo, 'checkout', '-q', 'ann/fix-due-dates');
+    expect(await baseOf(repo)).toBe(start);
+    // The remote's default branch comes first: here it is `trunk`, at the later commit.
+    git(repo, 'update-ref', 'refs/remotes/origin/trunk', later);
+    git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+    git(repo, 'merge', '-q', '--no-edit', 'main');
+    expect(await baseOf(repo)).toBe(later);
+  });
+
+  it('falls back to master, and is null when no default branch is there', async () => {
+    const start = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'branch', '-m', 'main', 'master');
+    git(repo, 'checkout', '-q', '-b', 'work');
+    commitEmpty('work');
+    expect(await baseOf(repo)).toBe(start);
+    git(repo, 'branch', '-m', 'master', 'develop');
+    expect(await baseOf(repo)).toBeNull();
+    expect(await baseOf(dir.path)).toBeNull();
+  });
+});
+
+describe('codeNow', () => {
+  it('reads a change as it is: committed, uncommitted, untracked and deleted files', async () => {
+    const start = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-q', '-b', 'ann/fix-due-dates');
+    // Committed on the branch.
+    write('src/a.ts', 'export const a = 10;\n');
+    const head = commit('the fix');
+    // Not committed: a changed file, a staged one changed again, a new file, a deleted file.
+    write('src/b.ts', 'export const b = 20;\n');
+    git(repo, 'add', 'src/b.ts');
+    write('src/b.ts', 'export const b = 200;\n');
+    write('tests/due.test.ts', 'test\n');
+    unlinkSync(join(repo, 'src/gone.ts'));
+    // Ignored files and MyPi's own folder are no part of the change.
+    write('dist/built.js', 'ignored\n');
+    write('.mypi/research/speed.md', '# Goal\n');
+    const before = state();
+    const now = await codeNow(join(repo, 'src'));
+    expect(now).toEqual({
+      branch: 'ann/fix-due-dates',
+      head,
+      base: start,
+      files: [
+        { path: 'src/a.ts', id: git(repo, 'rev-parse', 'HEAD:src/a.ts') },
+        { path: 'src/b.ts', id: git(repo, 'hash-object', 'src/b.ts') },
+        { path: 'src/gone.ts', id: '' },
+        { path: 'tests/due.test.ts', id: git(repo, 'hash-object', 'tests/due.test.ts') },
+      ],
+      total: 4,
+      // Some of it is not in the commit: the commit is not what a check would have seen.
+      clean: false,
+    });
+    // The staged content of src/b.ts is not what is there now.
+    expect(now!.files[1]!.id).not.toBe(git(repo, 'rev-parse', ':src/b.ts'));
+    expect(state()).toEqual(before);
+
+    // All of it committed: the same paths, and the working tree is exactly the commit.
+    const all = commit('all of it');
+    const committed = await codeNow(repo);
+    expect(committed).toMatchObject({ head: all, base: start, total: 4, clean: true });
+    expect(committed!.files.map((f) => f.path)).toEqual(now!.files.map((f) => f.path));
+    expect(committed!.files).toEqual(
+      await contentIds(
+        repo,
+        committed!.files.map((f) => f.path),
+        all,
+      ),
+    );
+    // One untracked file is enough: the commit no longer says it all.
+    write('notes.md', 'later\n');
+    expect(await codeNow(repo)).toMatchObject({ head: all, total: 5, clean: false });
+  });
+
+  it('cuts a long list and still counts every path', async () => {
+    git(repo, 'checkout', '-q', '-b', 'many');
+    for (let i = 0; i < 12; i++) write(`gen/f${String(i).padStart(2, '0')}.txt`, `${i}\n`);
+    const now = await codeNow(repo, 5);
+    expect(now!.files.map((f) => f.path)).toEqual([
+      'gen/f00.txt',
+      'gen/f01.txt',
+      'gen/f02.txt',
+      'gen/f03.txt',
+      'gen/f04.txt',
+    ]);
+    expect(now).toMatchObject({ total: 12, clean: false });
+  });
+
+  it('is null outside a repository, and lists nothing when no base is found', async () => {
+    expect(await codeNow(dir.path)).toBeNull();
+    expect(await codeNow(join(dir.path, 'no-such-folder'))).toBeNull();
+    // A detached HEAD on a repository whose default branch has another name.
+    git(repo, 'branch', '-m', 'main', 'develop');
+    write('src/a.ts', 'export const a = 10;\n');
+    const head = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-q', '--detach');
+    expect(await codeNow(repo)).toEqual({
+      branch: null,
+      head,
+      base: null,
+      files: [],
+      total: 0,
+      clean: false,
+    });
+    // A repository with no commit yet.
+    const empty = join(dir.path, 'empty');
+    mkdirSync(empty);
+    git(empty, 'init', '-q');
+    expect(await codeNow(empty)).toMatchObject({ head: null, base: null, files: [], clean: false });
+  });
 });

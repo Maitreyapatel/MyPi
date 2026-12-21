@@ -51,6 +51,7 @@ import { contextLlm } from '../models.js';
 import { quietPi } from '../pi.js';
 import { BUILD, COMMAND, VERSION } from '../version.js';
 import { bool, int, optStr, str, strList } from './body.js';
+import { snapshotChecks } from './evidence.js';
 import { Jobs } from './jobs.js';
 import {
   channels,
@@ -459,7 +460,15 @@ export async function runDaemon(
     llmCache = { at: Date.now(), value };
     return value;
   };
-  const jobs = new Jobs({ memory, events, llm, backups: join(context.dirs.state, 'backups'), log });
+  const jobs = new Jobs({
+    memory,
+    events,
+    llm,
+    backups: join(context.dirs.state, 'backups'),
+    log,
+    // 0.33: the code each session's check saw, kept while it is still that code.
+    afterIndex: () => snapshotChecks(memory.db, { log }),
+  });
   const routes = new Map<string, Handler>();
   const busyChecks: (() => boolean)[] = [];
   const aliveChecks: (() => boolean)[] = [];

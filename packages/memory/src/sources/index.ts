@@ -11,5 +11,5 @@ export const SOURCES: Record<Agent, SessionSource> = {
 };
 export { messageText } from './pi.js';
 export { clean as cleanClaudeText, INJECTED as CLAUDE_INJECTED } from './claude-code.js';
-export type { ParsedLine, SessionSource, SourceEntry } from './types.js';
+export type { ParsedCall, ParsedLine, ParsedResult, SessionSource, SourceEntry } from './types.js';
 export { previewHistory, type HistoryPreview } from './preview.js';
