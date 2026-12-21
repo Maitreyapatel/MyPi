@@ -142,6 +142,8 @@ export class FakeTeamServer {
   teams = new Map<string, Workspace>();
   /** Every request received, for tests that check what a client sends. */
   seen: Seen[] = [];
+  /** The sign-ins ended with `auth/revoke`, by their token. */
+  revoked: string[] = [];
   /** Play a proxy that holds the live channel back: it opens and nothing ever arrives. */
   holdEvents = false;
   /** Who the next sign-in from a computer is approved as (the person "at the browser"). */
@@ -1028,6 +1030,11 @@ export class FakeTeamServer {
       });
     if (this.signIn(path, url, body, res)) return;
     const token = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+    // A sign-in that ends (signing out, or a new sign-in in its place): noted, as servers revoke it.
+    if (method === 'POST' && path === 'auth/revoke') {
+      this.revoked.push(token ?? '');
+      return answer(200, { ok: true });
+    }
     const person = [...this.people.values()].find((p) => p.token === token);
     if (!person) return fail(401, 'Sign in again: mypi login');
     if (this.tooOld) return fail(426, 'This server needs a newer MyPi.');

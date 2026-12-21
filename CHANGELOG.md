@@ -19,6 +19,8 @@
   `patternUnder` says whether a pattern may name files in a folder; servers need not use it.
 - **Each team rule shows three numbers: reached, cited and said again,** as the team's totals and
   never a person's. `mypi settings team-share-use off` stops this computer sending its counts.
+- **Signing in again ends the sign-in this computer held for that server,** so it is not left
+  valid and unused. A token in `MYPI_TEAM_TOKEN` is never ended this way.
 - **For servers: the feature `note-use`.** `POST /v1/notes/use` takes a computer's own totals by
   uid (`NoteUseBody`, checked by `noteUseProblem`), and `GET /v1/projects/:id/notes/use` reads a
   project's sums; both answer `NoteUseAnswer`, sums only. `teamShareUse` joins `STANDING_POLICIES`.

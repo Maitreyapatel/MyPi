@@ -63,7 +63,13 @@ async function compatible(server: string) {
   if (problem) throw new UserError(problem);
 }
 async function signedIn(cli: Cli, server: string, result: SignedIn) {
+  // The sign-in this computer held for the server ends once the new one is kept, so it does not
+  // stay valid unused, and the computer is counted once (0.34). A token from the environment is
+  // the person's to manage.
+  const before = process.env.MYPI_TEAM_TOKEN ? null : await loadToken(cli.config, server);
   const where = await saveToken(cli.config, server, result.token);
+  if (before && before !== result.token)
+    await new TeamApi(server, before).post('auth/revoke', { all: false }).catch(() => {});
   const link: TeamLink = { server, team: result.team, user: result.user, joined: Date.now() };
   await writeLink(cli.state, link);
   // Start the background service so your team's notes arrive before your next prompt.
