@@ -91,6 +91,19 @@ describe('the operation list', () => {
     expect(classOf('memory/used', { session: 'research:r1', cited: ['m:1'] })).toBeNull();
     expect(offeredOps('full')).not.toContain('memory/used');
   });
+
+  it('team rules at an edit are for this computer’s own agents: never offered (0.34)', () => {
+    // It keeps a session's edited paths and counts rules as reached: only a hook here calls it.
+    const args = { agent: 'claude-code', session: 's1', cwd: '/work/api', paths: ['tests/a.ts'] };
+    expect(classOf('rules/at', args)).toBeNull();
+    expect(EXPOSED_ROUTES).not.toContain('rules/at');
+    for (const mode of ['view', 'full'] as const) {
+      expect(offeredOps(mode, true)).not.toContain('rules/at');
+      expect(refusal('rules/at', args, mode, roots)).toBe(
+        'This computer does not offer that here.',
+      );
+    }
+  });
 });
 
 describe('refusals', () => {

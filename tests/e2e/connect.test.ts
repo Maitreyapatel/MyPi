@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -7,7 +8,9 @@ import {
   hookCommand,
   withAllowed,
   withHooks,
+  withNewHooks,
 } from '../../apps/mypi/src/agents/config.js';
+import { mypiPaths, pickContext } from '@mypi/shared';
 import { MYPI, mypi, testEnv, type Env } from '../helpers/cli.js';
 import { claude, writeClaudeSession } from '../helpers/sessions.js';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
@@ -22,8 +25,23 @@ test('hooks merge next to the person’s own, once, and come out cleanly', () =>
   expect(prompts).toHaveLength(2);
   expect(prompts[0]).toEqual(mine);
   expect(Object.keys(twice.hooks as object).sort()).toEqual(
-    ['PreCompact', 'SessionEnd', 'SessionStart', 'Stop', 'UserPromptSubmit'].sort(),
+    ['PreCompact', 'PreToolUse', 'SessionEnd', 'SessionStart', 'Stop', 'UserPromptSubmit'].sort(),
   );
+  // 0.34: the edit hook runs only for the agent's editing tools.
+  expect((twice.hooks as Record<string, unknown[]>).PreToolUse).toEqual([
+    {
+      matcher: 'Edit|Write|MultiEdit|NotebookEdit',
+      hooks: [{ type: 'command', command: '/bin/mypi hook claude-code', timeout: 2 }],
+    },
+  ]);
+  expect(
+    (withHooks({}, 'codex', '/bin/mypi hook codex').hooks as Record<string, unknown[]>).PreToolUse,
+  ).toEqual([
+    {
+      matcher: 'apply_patch|Edit|Write',
+      hooks: [{ type: 'command', command: '/bin/mypi hook codex', timeout: 2 }],
+    },
+  ]);
   expect(withHooks(twice, 'claude-code', null)).toEqual(start);
   // Codex's hooks are a separate agent's: removing Claude's leaves them.
   const both = withHooks(once, 'codex', '/bin/mypi hook codex');
@@ -33,6 +51,27 @@ test('hooks merge next to the person’s own, once, and come out cleanly', () =>
   const allowed = withAllowed({ permissions: { allow: ['Bash(ls)'] } }, true);
   expect((allowed.permissions as { allow: string[] }).allow).toContain('mcp__mypi__memory_search');
   expect(withAllowed(allowed, false)).toEqual({ permissions: { allow: ['Bash(ls)'] } });
+});
+
+test('an agent an older MyPi connected gets the new hooks only, where nothing moves (0.34)', () => {
+  const mine = { matcher: 'Bash', hooks: [{ type: 'command', command: 'check-bash' }] };
+  // As 0.33 wrote it: MyPi's five hooks, and the person's own before a shell command.
+  const older = withHooks({ hooks: { PreToolUse: [mine] } }, 'codex', '/bin/mypi hook codex');
+  (older.hooks as Record<string, unknown[]>).PreToolUse = [mine];
+  const next = withNewHooks(older, 'codex')!;
+  const hooks = next.hooks as Record<string, unknown[]>;
+  expect(hooks.PreToolUse).toEqual([
+    mine,
+    {
+      matcher: 'apply_patch|Edit|Write',
+      hooks: [{ type: 'command', command: '/bin/mypi hook codex', timeout: 2 }],
+    },
+  ]);
+  expect({ ...hooks, PreToolUse: [mine] }).toEqual(older.hooks);
+  expect(withNewHooks(next, 'codex')).toBeNull();
+  // Not connected by MyPi: nothing to bring up to date.
+  expect(withNewHooks({ hooks: { PreToolUse: [mine] } }, 'codex')).toBeNull();
+  expect(withNewHooks({}, 'claude-code')).toBeNull();
 });
 
 test('Codex: MyPi’s tools run without asking, except starting a research run', () => {
@@ -149,7 +188,38 @@ test('mypi connect: dry run, connect both, run again, then remove', async () => 
   expect(settingsOut).toMatch(/learn-from-codex\s+on/);
   // doctor exits 1 here (no model login in a test), so read its output directly.
   const doctor = spawnSync(MYPI, ['doctor'], { env, cwd: repo, encoding: 'utf8' }).stdout;
-  expect(doctor).toMatch(/✓ Claude Code: connected/);
+  expect(doctor).toMatch(
+    /✓ Claude Code: connected \(tools, notes with each prompt, team rules at each edit\)/,
+  );
+  // 0.34: the edit hook as Claude Code runs it, from its own settings: its matcher names Write,
+  // and its command keeps the path the edit names for the session.
+  const edit = claudeSettings.hooks.PreToolUse!.find((e) =>
+    JSON.stringify(e).includes('hook claude-code'),
+  ) as { matcher: string; hooks: { command: string; timeout: number }[] };
+  expect(edit.matcher.split('|')).toContain('Write');
+  const ran = spawnSync('sh', ['-c', edit.hooks[0]!.command], {
+    env,
+    cwd: repo,
+    encoding: 'utf8',
+    input: JSON.stringify({
+      session_id: 'cc-edit',
+      cwd: repo,
+      hook_event_name: 'PreToolUse',
+      tool_name: 'Write',
+      tool_input: { file_path: join(repo, 'tests', 'a.test.ts'), content: 'x' },
+    }),
+  });
+  expect({ status: ran.status, out: ran.stdout }).toEqual({ status: 0, out: '' });
+  const db = new DatabaseSync(join(pickContext(mypiPaths(env))!.vault, 'mypi.sqlite'), {
+    readOnly: true,
+  });
+  try {
+    expect(
+      db.prepare("SELECT path FROM session_edits WHERE session = 'claude:cc-edit'").all(),
+    ).toEqual([{ path: 'tests/a.test.ts' }]);
+  } finally {
+    db.close();
+  }
 
   // Connecting again changes nothing: one MyPi hook per event.
   await mypi(env, repo, 'connect', '--no-backfill');

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { agentModels, detect, detectAll, forgetDetected } from '@mypi/harness';
 import {
   agentHomes,
@@ -17,9 +17,23 @@ import {
   type RecallResponse,
   type SessionAgentChoice,
 } from '@mypi/shared';
-import { cachedProjectIdentity, previewHistory, SEARCH_ROW, type Row } from '@mypi/memory';
-import { connection } from '../agents/config.js';
-import { applySteps, planConnect } from '../agents/connect.js';
+import {
+  cachedProjectIdentity,
+  cachedRepoTop,
+  EDIT_PATH_LENGTH,
+  EDIT_PATHS,
+  getMeta,
+  pathInRepo,
+  previewHistory,
+  recordEdit,
+  rulesAt,
+  SEARCH_ROW,
+  setMeta,
+  transaction,
+  type Row,
+} from '@mypi/memory';
+import { connection, HOOK_EVENTS } from '../agents/config.js';
+import { addNewHooks, applySteps, planConnect } from '../agents/connect.js';
 import { optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
 
@@ -74,9 +88,39 @@ function lastHook(state: string, agent: OtherAgent) {
     return null;
   }
 }
+/** The paths of one edit (0.34): 1 to 20, each at most 4,096 characters. */
+function editPaths(value: unknown): string[] {
+  if (
+    !Array.isArray(value) ||
+    !value.length ||
+    value.length > EDIT_PATHS ||
+    value.some((p) => typeof p !== 'string' || !p.trim() || p.length > EDIT_PATH_LENGTH)
+  )
+    throw new UserError(
+      `Give the paths of the files the edit changes, 1 to ${EDIT_PATHS}.`,
+      undefined,
+      'BAD_REQUEST',
+    );
+  return [...new Set(value as string[])];
+}
+/** The hooks this MyPi installs, as a key: an agent is brought up to them once. */
+const HOOK_SET = HOOK_EVENTS.map(([event]) => event).join(',');
+/**
+ * After an upgrade (0.34): each agent an older MyPi connected gets the hooks this one adds, such as
+ * the edit hook. Once for each set of hooks, so one the person took out again stays out.
+ */
+async function upgradeHooks(d: DaemonContext) {
+  for (const agent of OTHER_AGENTS) {
+    const key = `agent-hooks.${agent}`;
+    if (getMeta<string>(d.memory.db, key) === HOOK_SET) continue;
+    if (await addNewHooks(agent)) d.log(`hooks: added MyPi's new hooks to ${AGENT_LABEL[agent]}`);
+    setMeta(d.memory.db, key, HOOK_SET);
+  }
+}
 /** Routes the `mypi hook` command calls from Claude Code and Codex. */
 export function agentRoutes(d: DaemonContext) {
   const { memory, routes, jobs } = d;
+  d.lead(() => void upgradeHooks(d).catch((error: unknown) => d.log(`hooks: ${String(error)}`)));
   const served = new Map<string, Served>();
   const state = (session: string): Served => {
     let known = served.get(session);
@@ -86,8 +130,15 @@ export function agentRoutes(d: DaemonContext) {
       const rows = memory.db
         .prepare(`SELECT refs FROM recalls WHERE session = ? AND NOT ${SEARCH_ROW}`)
         .all(session) as Row[];
+      // 0.34: and the team rules it was given at an edit.
+      const reached = memory.db
+        .prepare('SELECT item FROM note_reach WHERE session = ?')
+        .all(session) as Row[];
       known = {
-        refs: new Set(rows.flatMap((r) => JSON.parse(String(r.refs)) as string[])),
+        refs: new Set([
+          ...rows.flatMap((r) => JSON.parse(String(r.refs)) as string[]),
+          ...reached.map((r) => `m:${Number(r.item)}`),
+        ]),
         briefed: rows.length > 0,
       };
       served.set(session, known);
@@ -173,6 +224,37 @@ export function agentRoutes(d: DaemonContext) {
     const first = !state(session).briefed;
     if (!first && contentWords(prompt) < 3) return { context: '' };
     return recall(agent, session, cwd, prompt, first);
+  });
+  /**
+   * Team rules for the files an agent is about to edit (0.34, STEP2 R7). The edit hook of Claude
+   * Code and Codex asks, and MyPi's extension in Pi. Only paths come, never what the edit writes.
+   * Each path is kept for the session, also while learning from that agent is off.
+   */
+  routes.set('/rules/at', (b) => {
+    const pi = b.agent === 'pi';
+    const { session, cwd } = pi
+      ? { session: str(b, 'session', 200), cwd: str(b, 'cwd', 4000) }
+      : read(b);
+    const paths = editPaths(b.paths);
+    const project = memory.project(cwd).id;
+    const top = cachedRepoTop(cwd);
+    const inRepo = paths.map((path) => pathInRepo(cwd, path, top));
+    // A paused or forgotten session keeps nothing, as with the edits in its transcript.
+    const quiet = memory.db
+      .prepare('SELECT 1 FROM sessions WHERE id = ? AND (paused = 1 OR forgotten = 1)')
+      .get(session);
+    if (!quiet)
+      transaction(memory.db, () =>
+        paths.forEach((path, i) => recordEdit(memory.db, session, inRepo[i] ?? resolve(cwd, path))),
+      );
+    const answer = rulesAt(memory.db, memory.items, {
+      session,
+      project,
+      paths: inRepo.filter((path): path is string => path !== null),
+    });
+    // The next prompt's notes leave them out: each note is added once a session.
+    if (!pi) for (const line of answer.lines) state(session).refs.add(line.ref);
+    return answer;
   });
   const agentOf = (b: Record<string, unknown>): OtherAgent => {
     if (!isOtherAgent(b.agent))
