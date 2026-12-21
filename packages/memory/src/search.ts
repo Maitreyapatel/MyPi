@@ -376,8 +376,14 @@ export function searchArchive(db: Db, query: string, limit = 8): ArchiveHit[] {
     agent: String(r.agent),
   }));
 }
+/** Where a note applies (0.34), for its line: " · for tests/**, src/db/*.ts and 2 more". */
+function appliesTo(paths: string[] | null | undefined): string {
+  if (!paths?.length) return '';
+  const more = paths.length - 2;
+  return ` · for ${paths.slice(0, 2).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+}
 export const itemLine = (item: MemoryItem, now = Date.now()) =>
-  `[m:${item.id}] ${item.type} · ${ago(item.updated, now)}${item.project?.startsWith('handbook:') ? ' · team handbook' : ''}${item.author ? ` · from ${item.authorName ?? 'a teammate'}` : ''} — ${item.text}${item.review?.reason === 'missing' ? ' (some files it names are gone)' : ''}`;
+  `[m:${item.id}] ${item.type} · ${ago(item.updated, now)}${item.project?.startsWith('handbook:') ? ' · team handbook' : ''}${item.author ? ` · from ${item.authorName ?? 'a teammate'}` : ''}${appliesTo(item.paths)} — ${item.text}${item.review?.reason === 'missing' ? ' (some files it names are gone)' : ''}`;
 /** One line for a session; `next` adds its planned next step (only the latest, recent one). */
 export const episodeLine = (episode: Episode, now = Date.now(), next = true) =>
   `[e:${episode.id}] earlier session · ${ago(episode.ended ?? episode.started, now)} — ${truncate(
