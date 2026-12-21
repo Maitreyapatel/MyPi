@@ -22,6 +22,13 @@
 - **For servers: the feature `note-use`.** `POST /v1/notes/use` takes a computer's own totals by
   uid (`NoteUseBody`, checked by `noteUseProblem`), and `GET /v1/projects/:id/notes/use` reads a
   project's sums; both answer `NoteUseAnswer`, sums only. `teamShareUse` joins `STANDING_POLICIES`.
+- **The evidence card names the team rules for the changed files,** with whether each reached the
+  agent, and up to 2 teammates who know the area: see [Evidence](docs/user/evidence.md).
+- **A card that counts notes gives the team rules as a count,** names nobody, and keeps neither
+  list in its hidden record.
+- **For servers: the feature `evidence-2`.** `EvidenceV2` adds `rules` (at most 5, numbered from 1)
+  and `knows` (at most 2); `evidenceProblem` takes each version with exactly its own fields. A
+  computer sends version 2, in a card and in a run's evidence, only where the server lists it.
 
 ## 0.33.0 (2026-12-21)
 
