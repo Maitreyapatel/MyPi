@@ -108,6 +108,9 @@ export {
   type EvidencePostBody,
   type EvidenceRepeatBody,
   type EvidenceStateAnswer,
+  notePathsMatch,
+  pathMatches,
+  pathsProblem,
 } from '@mypi/protocol';
 /**
  * The local project id for a project key (the same rule as projectIdentity): `git:<hash>` for a

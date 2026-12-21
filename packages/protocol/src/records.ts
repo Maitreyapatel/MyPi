@@ -1,5 +1,5 @@
-import { evidenceProblem } from './evidence.js';
-import { findSecret } from './secrets.js';
+import { evidenceProblem, hasHidden } from './evidence.js';
+import { findSecret, secretInPath } from './secrets.js';
 
 /** What syncs between a person's computers and between teammates. */
 export type RecordKind = 'note' | 'vote' | 'run' | 'comment' | 'summary' | 'handoff';
@@ -50,6 +50,9 @@ export const LIMITS = {
   topicsPerCall: 500,
   /** A topic's name. */
   topicName: 80,
+  /** Patterns in a note's `paths` (0.34, feature `note-paths`), and the characters of each. */
+  notePaths: 8,
+  notePath: 200,
 };
 /** A record as the server stores and returns it. */
 export interface TeamRecord {
@@ -164,6 +167,10 @@ export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p
  * `POST /v1/projects/:id/evidence` (`EvidencePostBody`, answered with `EvidencePostAnswer`),
  * `GET /v1/projects/:id/evidence?branch=…` (`EvidenceStateAnswer`) and the live event
  * `evidence` (`EvidenceEvent`). A client sends nothing there unless the server lists it.
+ * `note-paths` (0.34): a note may carry `paths`, where it applies: 1 to 8 patterns that
+ * `pathsProblem` accepts (matched by `pathMatches`), or null to clear them. As with `run-agent`,
+ * clients send the field only where it is offered. Clients before 0.34 keep it in the record's
+ * shadow and ignore it: the note applies everywhere there.
  */
 export const SYNC_FEATURES = [
   'keys',
@@ -177,6 +184,7 @@ export const SYNC_FEATURES = [
   'run-tried',
   'run-evidence',
   'evidence-post',
+  'note-paths',
 ] as const;
 /** The kinds of run: `ResearchKind` in @mypi/shared, copied here so this package needs nothing. */
 export const RUN_KINDS = ['optimize', 'build', 'explore'] as const;
@@ -205,6 +213,40 @@ const plain: Check = (v) => v === null || ['string', 'number', 'boolean'].includ
 /** An object whose values are text, numbers or flags (one row of a table). */
 const row: Check = (v) =>
   !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(plain);
+/** Why one pattern of a note's `paths` cannot be kept, or null. */
+function patternProblem(pattern: unknown): string | null {
+  if (typeof pattern !== 'string' || !pattern.length || pattern.length > LIMITS.notePath)
+    return `A pattern has 1 to ${LIMITS.notePath} characters.`;
+  if (hasHidden(pattern)) return 'A pattern holds a control character or one that hides text.';
+  if (pattern.startsWith('/') || /^[A-Za-z]:/.test(pattern))
+    return `"${pattern}" is not inside the repository. Start it with a folder or file name.`;
+  if (pattern.includes('\\')) return `"${pattern}" uses \\. Put / between folders.`;
+  // A last `/` means everything under that folder; anywhere else a part must have a name.
+  const parts = (pattern.endsWith('/') ? pattern.slice(0, -1) : pattern).split('/');
+  if (parts.includes('..') || parts.includes('.'))
+    return `"${pattern}" has a . or .. part. Name the folders from the repository's top.`;
+  if (parts.includes('')) return `"${pattern}" has an empty part between two slashes.`;
+  const secret = secretInPath(pattern);
+  return secret ? `A pattern seems to contain ${secret}.` : null;
+}
+/**
+ * Why a list cannot be a note's `paths` (0.34, feature `note-paths`), or null: 1 to 8 patterns,
+ * each 1 to 200 characters, relative to the repository's top folder (no leading `/`, no drive
+ * letter), with `/` between folders, no `.`, `..` or empty part, no control or hidden character,
+ * and no secret. The same pattern twice is refused. `pathMatches` (paths.ts) reads them.
+ */
+export function pathsProblem(list: unknown): string | null {
+  if (!Array.isArray(list) || !list.length || list.length > LIMITS.notePaths)
+    return `Give 1 to ${LIMITS.notePaths} patterns.`;
+  const seen = new Set<unknown>();
+  for (const pattern of list) {
+    const problem = patternProblem(pattern);
+    if (problem) return problem;
+    if (seen.has(pattern)) return `"${String(pattern)}" is there twice.`;
+    seen.add(pattern);
+  }
+  return null;
+}
 /** The fields each kind may carry, and what each must look like. Anything else is refused. */
 export const FIELDS: Record<RecordKind, Record<string, Check>> = {
   note: {
@@ -219,6 +261,8 @@ export const FIELDS: Record<RecordKind, Record<string, Check>> = {
     // In your `me:` project only: the project key a kept note belongs to ('' for notes about you).
     scope: (v) => v === '' || (typeof v === 'string' && keyKind(v) !== null),
     scopeName: textOrNull(200),
+    /** Where it applies (0.34, feature `note-paths`); null clears them: it applies everywhere. */
+    paths: (v) => v === null || pathsProblem(v) === null,
   },
   vote: { note: (v) => typeof v === 'string' && UID.test(v), value: oneOf(-1, 0, 1) },
   // A finished research run, as its author's computer summarised it. Shapes only: text is shown as text.
@@ -303,8 +347,9 @@ export function patchProblem(kind: RecordKind, patch: Record<string, unknown>): 
     if (!check) return `A ${kind} has no field "${key}".`;
     if (!check(value)) return `The ${kind} field "${key}" is not valid.`;
   }
-  // A run's evidence was judged by `evidenceProblem`, which reads its paths one folder at a time.
-  const judged = kind === 'run' ? ['evidence'] : [];
+  // A run's evidence was judged by `evidenceProblem`, and a note's paths by `pathsProblem`: both
+  // read paths one folder at a time.
+  const judged = kind === 'run' ? ['evidence'] : kind === 'note' ? ['paths'] : [];
   const secret = strings(
     Object.entries(patch).flatMap(([key, v]) => (judged.includes(key) ? [] : [v])),
   )

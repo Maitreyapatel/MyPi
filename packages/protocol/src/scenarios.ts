@@ -133,6 +133,56 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    // 0.34 (`note-paths`): where a note applies. Only its author changes it; null clears it.
+    name: 'a note may name where it applies; only its author changes that, and bad patterns are refused (0.34)',
+    people: { ann: 'owner', bob: 'member' },
+    steps: [
+      {
+        as: 'ann',
+        op: note('n1', {
+          ...base,
+          type: 'convention',
+          text: 'Reset the database for each test file.',
+          paths: ['tests/**', 'src/db/*.ts'],
+        }),
+        ok: true,
+        data: { paths: ['tests/**', 'src/db/*.ts'] },
+        version: 1,
+      },
+      // A change of the paths alone is an ordinary update.
+      {
+        as: 'ann',
+        op: note('n1', { paths: ['tests/'] }, { paths: ['tests/**', 'src/db/*.ts'] }),
+        ok: true,
+        data: { paths: ['tests/'], text: 'Reset the database for each test file.' },
+        version: 2,
+      },
+      { as: 'bob', op: note('n1', { paths: ['src/**'] }), ok: false, error: "note's paths" },
+      { as: 'ann', op: note('n1', { paths: null }), ok: true, data: { paths: null }, version: 3 },
+      ...[
+        ['/etc/**'],
+        ['C:/repo/**'],
+        ['src\\db'],
+        ['../other/**'],
+        ['src/./db'],
+        ['src//db'],
+        [''],
+        ['x'.repeat(201)],
+        ['tests/**', 'tests/**'],
+        Array.from({ length: 9 }, (_, i) => `src/m${i}/**`),
+        [],
+        ['tests/\u202e**'],
+        [`keys/${['ghp', 'abcdefghij0123456789'].join('_')}/**`],
+        'tests/**',
+      ].map((paths, i) => ({
+        as: 'ann',
+        op: note(`n${i + 2}`, { ...base, text: 'Keep it short.', paths }),
+        ok: false,
+        error: 'not valid',
+      })),
+    ],
+  },
+  {
     name: 'someone outside the project is refused',
     people: { ann: 'owner', out: null },
     steps: [
