@@ -252,6 +252,11 @@ describe('the check a repeat measures comes from the card alone', () => {
     expect(repeatableCheck(runCard('node bench.js', 'p50 latency ms')())).toEqual({
       refused: REPEAT_WORDS.noReader,
     });
+    // A name every object has is no reader either.
+    for (const metric of ['constructor', '__proto__', 'to_string', 'hasOwnProperty'])
+      expect(repeatableCheck(runCard('node bench.js', metric)()), metric).toEqual({
+        refused: REPEAT_WORDS.noReader,
+      });
     // A Build: no pairs at its end check, and a result.
     const build = runCard('pnpm test', 'passes', 'maximize')();
     build.measure = { ...build.measure!, pairs: 0, verdict: 'confirmed' };
@@ -345,6 +350,13 @@ describe.skipIf(!sandboxed)('a repeat in the sandbox', () => {
     expect(body.pr).toBe(7);
     expect(body.head).toBe(head);
     expect(Object.keys(body.repeat).sort()).toEqual(['at', 'base', 'head', 'noise', 'verdict']);
+    // The numbers as the card shows them, 3 figures: the code that ran chooses no more (0.33).
+    const sent = body.repeat as { base: number; head: number; noise: number };
+    expect([sent.base, sent.head, sent.noise]).toEqual(
+      [done!.result.base!, done!.result.head!, done!.result.noise!].map((n) =>
+        Number(n.toPrecision(3)),
+      ),
+    );
     const card = cardOn(7);
     expect(card.evidence.repeats).toEqual([
       expect.objectContaining({ by: 'Chen', verdict: 'confirmed' }),

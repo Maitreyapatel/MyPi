@@ -529,11 +529,14 @@ export async function sendRepeat(sync: TeamSync, input: RepeatInput): Promise<Re
   const team = sync.teamOf(input.project!);
   const api = sync.api;
   if (!team || !api) return { state: 'held', why: 'no-server' };
+  // As the card shows them (0.33): more digits would let the code that ran choose what is sent.
+  const figure = (n: number | null) => (n === null ? null : Number(n.toPrecision(3)));
+  const r = input.repeat;
   try {
     const answer = await postRepeat(api, String(team.id), {
       pr: input.pr,
       head: input.head,
-      repeat: input.repeat,
+      repeat: { ...r, base: figure(r.base), head: figure(r.head), noise: figure(r.noise) },
     });
     return { state: 'posted', ...answer };
   } catch (error) {

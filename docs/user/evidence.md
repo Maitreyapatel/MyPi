@@ -134,7 +134,9 @@ It runs code from someone else's pull request, so:
 - **You start it, in a terminal.** No agent's tool, MCP tool or paired browser can, and there is
   no setting that does it for you. A shell you let an agent use as you is you, as above.
 - **It runs only in the sandbox.** The code gets no network and none of your keys. Your home
-  folder is hidden, apart from toolchains such as nvm, read-only. A link the pull request brings
+  folder is hidden. Only toolchains such as nvm and the folders on your PATH show, read-only. A
+  folder on PATH shows alone, or with its parent for a `bin` folder. Secret files in them stay
+  hidden, as for a [research run](research.md#safety-and-cost). A link the pull request brings
   leads nowhere outside its copy. Without a sandbox (macOS, or Linux without bubblewrap), it
   refuses, and nothing overrides that.
 - **The check is the card's own.** The command and the base commit come from the record on MyPi's
@@ -185,7 +187,7 @@ project.
 
 | Goes with a card                                    | Never goes                                  |
 | --------------------------------------------------- | ------------------------------------------- |
-| Check commands and their results                    | Your code and its changes                   |
+| Check command lines and their results               | Your code and its changes                   |
 | Numbers measured, and short lines on what was tried | Session transcripts, and what you typed     |
 | The first lines of the shared notes it relied on    | The checks' output                          |
 | The paths of changed files, with their content ids  | Private notes, notes about you              |
@@ -194,8 +196,14 @@ project.
 MyPi's server keeps, for each card: the project, the branch, the pull request's number, the commit,
 the word and the card's record. Everyone who can see the pull request can read the card.
 
+A card is refused when a command line, a path or a note holds what looks like a key or a password.
+That covers known key formats and long random strings. It also covers values of flags such as
+`--token`, `Authorization` headers, and `user:password` pairs. Text that hides characters, such as
+control codes or right-to-left marks, is refused too.
+
 **A repeat** sends the pull request's number, its head commit, the two numbers (or passed or
-failed), the noise and the verdict. The check's output stays on your computer.
+failed), the noise and the verdict. The numbers go to 3 figures, as the card shows them. The
+check's output stays on your computer.
 
 **A run's evidence** goes with its result to the project's server, as run results do
 (`team-share-runs`). It reaches your team or your private workspace, not a pull request, and

@@ -60,8 +60,11 @@ const READERS: Record<string, Reader> = {
   'lint problems': { script: 'count.mjs', content: COUNT_SCRIPT },
   'bench ms': { script: 'bench.mjs', content: PYTEST_BENCH_SCRIPT },
 };
-const readerOf = (metric: string | null) =>
-  metric ? READERS[metric.toLowerCase().replace(/[_-]+/g, ' ').trim()] : undefined;
+const readerOf = (metric: string | null) => {
+  const name = metric?.toLowerCase().replace(/[_-]+/g, ' ').trim();
+  // A record's own name: `constructor` is no reader (0.33).
+  return name && Object.hasOwn(READERS, name) ? READERS[name] : undefined;
+};
 
 /**
  * The check to repeat, from the card's record alone, or why there is none.
@@ -334,7 +337,13 @@ export async function measureRepeat(o: RepeatOptions): Promise<RepeatResult> {
       spec,
       // A pull request's commit: no link of it followed, and no network.
       foreign: true,
-      sandbox: (copy) => ({ ...o.sandbox(copy), cache, network: false, links: false }),
+      sandbox: (copy) => ({
+        ...o.sandbox(copy),
+        cache,
+        network: false,
+        links: false,
+        foreign: true,
+      }),
       logDir: join(o.dir, 'logs'),
       signal: o.signal,
     });
