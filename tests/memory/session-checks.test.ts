@@ -307,6 +307,18 @@ describe('the session index keeps a row for each command and edit', () => {
       ['test', true],
     ]);
     expect(stored[0]!.cmd).toMatch(/^API_TOKEN=\[REDACTED\] pnpm test$/);
+    // The third security review (F6): what the computer keeps of a line holds none of these.
+    const hex = '0123456789abcdef0123456789abcdef';
+    await writeSession(root, 's2', '/work/api', [
+      bash('d1', 'pnpm test -- --token Zx81kq0PLm3nB7'),
+      bash('d2', 'curl -u admin:S3cretPassw0rd https://example.invalid/run && pnpm test'),
+      bash('d3', 'curl -H "Authorization: Basic YWRtaW46aHVudGVyMg==" https://example.invalid'),
+      bash('d4', `pnpm test --api ${hex}`),
+    ]);
+    await indexSessions(db, pi(root));
+    const kept = JSON.stringify(sessionChecks(db, 's2'));
+    for (const secret of ['Zx81kq0PLm3nB7', 'S3cretPassw0rd', 'YWRtaW46aHVudGVyMg', hex])
+      expect(kept).not.toContain(secret);
     expect(stored[2]!.cmd).toMatch(/…$/);
     expect(stored[3]!.cmd).toBe('pnpm test');
   });

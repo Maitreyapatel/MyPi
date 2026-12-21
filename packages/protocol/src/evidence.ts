@@ -1,5 +1,5 @@
 import { keyKind } from './records.js';
-import { findSecret, forTeam } from './secrets.js';
+import { findSecret, forTeam, secretInPath } from './secrets.js';
 
 /**
  * Evidence for one change (0.33): what was checked, on exactly which code, and what nobody
@@ -216,17 +216,6 @@ const isBranch = (v: unknown): v is string =>
   !/\s/.test(v);
 const isRepo = (v: unknown): v is string =>
   typeof v === 'string' && v.length <= L.repo && keyKind(v) !== null;
-/**
- * The secret in a path, a branch or a project key, or null. These are known to be paths, so each
- * folder name is judged alone (as 0.32.1 judges a path): a long path with capitals in it is not
- * "a long random string", and a random folder name still is.
- */
-const secretInPath = (path: string) =>
-  path
-    .split('/')
-    .map(findSecret)
-    .find((s) => s) ?? null;
-
 type Rule = (value: unknown, at: string) => string | null;
 const bad = (at: string) => `The evidence field "${at}" is not valid.`;
 const when =
