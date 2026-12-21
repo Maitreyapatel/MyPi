@@ -75,11 +75,13 @@ to 7 days, with their GitHub number. The people who run the server can read thes
 evidence card it keeps. The cloud's privacy page lists each one, and says when it goes.
 
 If you link your GitHub account under Account → Security, the server keeps its number and login
-until you unlink it or delete your account. MyPi's answer to a rule line shows the rule and your
+until you unlink it or delete your account. On MyPi Cloud, linking asks for your MyPi password first,
+when you have one. MyPi's answer to a rule line shows the rule and your
 name in MyPi, and stays on GitHub as posted.
 
 For the notes a team shares, each computer also sends how often they reached and helped its
-agents, as numbers. The server shows only the totals. `mypi settings team-share-use off` stops it.
+agents, as numbers. The server shows only the totals. In a small team, a total can still tell one person's
+part. `mypi settings team-share-use off` stops it.
 What was already sent stays until this computer signs out, signs in again or is removed.
 
 Only you see your private workspace. It is plain sync, without end-to-end encryption: the people

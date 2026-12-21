@@ -207,8 +207,9 @@ sessions it was given to, at an edit or with a prompt. **Cited** counts how ofte
 as something it relied on. **Said again** counts how often a reviewer had to say it again.
 
 They are the team's totals. Each computer sends its own counts for the notes the team shares, once
-an hour at most. The server adds them up and shows only the sums, never yours or a teammate's.
-Before the server has sums, the row shows this computer's own counts, `on this computer`.
+an hour at most. The server adds them up and never shows one person's by themselves. In a small
+team, or when someone signs out, a total can still tell one person's part. Before the server has
+sums, the row shows this computer's own counts, `on this computer`.
 
 A session you paused with `/memory pause` counts nothing.
 
@@ -243,9 +244,14 @@ that waits up to 7 days, with your GitHub number, the repository, the pull reque
 its words. Linking adds it. It goes sooner once no connected team has a project for its repository.
 
 MyPi reads at most 3 such lines in one review, and only in a review's summary: not in a comment on
-a line, and not in the conversation. It keeps nothing else of the review. Only people on the
-project's team can add a rule. A line that holds a secret, or reads like a note about a person, is
-not added, and the answer says why.
+a line, not in the conversation, and not inside an HTML comment. It keeps nothing else of the
+review. Only people on the project's team can add a rule. A line that holds a secret, or reads like
+a note about a person, is not added, and the answer says why.
+
+If you are on two teams of one repository, the rule goes to both, and the answer says so. On a
+private repository, the answer to `/mypi again 2` shows that rule's first words. MyPi answers only
+teammates, and people GitHub calls the repository's owner, a member or a collaborator. Anyone else's
+line does nothing.
 
 ### Rules from what reviewers already said
 

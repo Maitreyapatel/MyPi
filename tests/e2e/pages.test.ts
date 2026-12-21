@@ -1128,7 +1128,7 @@ function shows(name: string): string | undefined {
     settings: both(
       has('main section.settings h2'),
       // 0.34: sending how team rules are used is on, and says what it sends.
-      `[...document.querySelectorAll('main label.setting')].some((l) => l.innerText.includes('Share how team rules are used') && l.innerText.includes('Only totals are shown, never yours.') && l.querySelector("input[type='checkbox']")?.checked === true)`,
+      `[...document.querySelectorAll('main label.setting')].some((l) => l.innerText.includes('Share how team rules are used') && l.innerText.includes('The team sees totals.') && l.querySelector("input[type='checkbox']")?.checked === true)`,
     ),
     help: both(has('main .help article.paper h2'), guide('welcome')),
     'help-guide': both(has('main .help article.paper table'), guide('commands')),

@@ -284,8 +284,7 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
         <span>
           <strong>Share how team rules are used</strong>
           <span className="muted small">
-            Send how often team rules reached and helped your agents. Only totals are shown, never
-            yours.
+            Send how often team rules reached and helped your agents. The team sees totals.
           </span>
         </span>
       </label>
