@@ -150,6 +150,41 @@ describe('where a note applies, on the wire (note-paths)', () => {
     expect(sent(note.uid!)).toHaveLength(after);
   });
 
+  it('a rule dated in the future is dated when the server got it, so it comes in its turn', async () => {
+    const early = rule(['tests/**']);
+    // Alice's computer says any date it likes.
+    const FUTURE = 9e15;
+    alice.memory.db.prepare('UPDATE items SET created = ? WHERE id = ?').run(FUTURE, early.id);
+    await flush();
+    const record = stored(early.uid!)!;
+    if (server.fake) expect(record.data.learned).toBe(FUTURE);
+    const theirs = onBob(early.uid!)!;
+    expect(theirs.created).toBe(record.created);
+    expect(theirs.created).toBeLessThanOrEqual(Date.now());
+    // A later rule comes before it: rules are read newest first, up to a limit.
+    await new Promise((r) => setTimeout(r, 5));
+    const later = alice.memory.remember('Name each test after the behaviour.', {
+      cwd: repo,
+      type: 'convention',
+      paths: ['tests/**'],
+    });
+    await flush();
+    expect(bob.memory.items.placed([theirs.project!], 'convention').map((i) => i.uid)).toEqual([
+      later.uid,
+      early.uid,
+    ]);
+    // A copy with such a date from before 0.34 is put right when the note changes.
+    bob.memory.db.prepare('UPDATE items SET created = ? WHERE uid = ?').run(FUTURE, early.uid!);
+    alice.memory.items.update(early.id, { type: 'lesson' }, 'edit', 'user');
+    await flush();
+    expect(onBob(early.uid!)).toMatchObject({ type: 'lesson', created: record.created });
+    // A note from before it was shared keeps its own, earlier date.
+    alice.memory.db.prepare('UPDATE items SET created = 5 WHERE id = ?').run(later.id);
+    alice.memory.items.update(later.id, { type: 'lesson' }, 'edit', 'user');
+    await flush();
+    expect(onBob(later.uid!)!.created).toBe(5);
+  });
+
   it('the handbook route refuses a bad list of paths in words, and adds nothing', () => {
     const add = (paths: unknown) => () =>
       alice.route('/team/handbook/add', { text: RULE, cwd: repo, paths });

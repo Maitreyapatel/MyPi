@@ -522,6 +522,48 @@ describe('a memory made by MyPi 0.33.0 (the release before 0.34)', () => {
   });
 });
 
+describe('dates of teammates’ notes, from a memory of MyPi 0.33.0', () => {
+  it('a note dated later than the server got it is dated then; the others keep their dates', () => {
+    const copy = join(dir.path, 'mypi-0.33.0.sqlite');
+    copyFileSync(
+      fileURLToPath(new URL('../fixtures/vault/mypi-0.33.0.sqlite', import.meta.url)),
+      copy,
+    );
+    const before = raw(copy);
+    const note = (uid: string, author: string | null, created: number, record: number | null) => {
+      before
+        .prepare(
+          `INSERT INTO items(uid, kind, type, project, text, source, author, confidence, created, updated)
+           VALUES (?, 'project', 'convention', 'git:x', ?, 'team', ?, 0.8, ?, 1)`,
+        )
+        .run(uid, `Rule ${uid}.`, author, created);
+      if (record !== null)
+        before
+          .prepare(
+            `INSERT INTO team_records(kind, uid, team, author, updated_by, version, data, seq, created, updated)
+             VALUES ('note', ?, 'p_api', 'u_ann', 'u_ann', 1, '{}', 1, ?, 1)`,
+          )
+          .run(uid, record);
+    };
+    note('n_future', 'u_ann', 9e15, 1000);
+    note('n_early', 'u_ann', 500, 1000);
+    note('n_mine', null, 9e15, 1000);
+    note('n_unknown', 'u_ann', 9e15, null);
+    before.close();
+    const db = openDb(copy, { backups, release: 'MyPi test' });
+    expect(
+      db.prepare("SELECT uid, created FROM items WHERE project = 'git:x' ORDER BY uid").all(),
+    ).toEqual([
+      { uid: 'n_early', created: 500 },
+      { uid: 'n_future', created: 1000 },
+      { uid: 'n_mine', created: 9e15 },
+      { uid: 'n_unknown', created: 9e15 },
+    ]);
+    expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
+    db.close();
+  });
+});
+
 describe('a memory made by MyPi 0.15.1', () => {
   it('opens with every note, a clean check, and records compat and who wrote it', () => {
     const db = openDb(vault, { backups, release: 'MyPi test' });

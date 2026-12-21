@@ -103,6 +103,7 @@ export interface RemoteNote {
   held: boolean;
   /** null: your own note (from another computer). */
   author: string | null;
+  /** When it was learned. A note already here takes it only when it is earlier (0.34). */
   created: number;
   /**
    * Where it applies (0.34): a list, or null when they were cleared. Left out (undefined): the
@@ -456,6 +457,7 @@ export class Items {
           .prepare(
             `UPDATE items SET text = ?, type = ?, status = ?, superseded_by = ?, held = ?, updated = ?,
                kind = ?, project = ?, private_to = ?, ${paths === undefined ? '' : 'paths = ?,'}
+               created = min(created, ?),
                share = CASE WHEN author IS NULL AND ? = 'shared' THEN share ELSE ? END WHERE id = ?`,
           )
           .run(
@@ -465,6 +467,7 @@ export class Items {
             project,
             note.privateTo ?? null,
             ...(paths === undefined ? [] : [paths]),
+            note.created,
             share,
             share,
             before.id,

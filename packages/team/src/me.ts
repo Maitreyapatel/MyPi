@@ -21,7 +21,7 @@ import {
   type TeamRecord,
 } from '@mypi/shared';
 import { sourceKind } from './guard.js';
-import { remotePaths, samePaths } from './apply.js';
+import { learnedAt, remotePaths, samePaths } from './apply.js';
 import type { TeamSync } from './sync.js';
 
 /** Your `me:` project here, once the server made it. */
@@ -229,7 +229,7 @@ export function applyMe(sync: TeamSync, r: TeamRecord, batch: string): number {
     supersededBy: superseding == null ? null : Number(superseding),
     held: false,
     author: null,
-    created: Number(r.data.learned ?? r.created),
+    created: learnedAt(r),
     ...remotePaths(r.data),
   };
   const here = local ? sync.items.get(Number(local.id)) : undefined;

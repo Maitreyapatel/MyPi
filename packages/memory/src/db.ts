@@ -383,6 +383,8 @@ const EVIDENCE = [
  * - `note_use`: a team's sums for a shared note, as the server last gave them.
  * - `note_use_sent`: this computer's own counts for a shared note as last sent, so unchanged
  *   counts are not sent again.
+ * - A teammate's note is never dated later than the server first got it, as from now on
+ *   (`learnedAt`): the date is its author's word, and rules are read newest first.
  */
 const NOTE_PATHS = [
   `ALTER TABLE items ADD COLUMN paths TEXT`,
@@ -396,6 +398,10 @@ const NOTE_PATHS = [
      cited INTEGER NOT NULL DEFAULT 0, again INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`,
   `CREATE TABLE note_use_sent(uid TEXT PRIMARY KEY, reached INTEGER NOT NULL DEFAULT 0,
      cited INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`,
+  `UPDATE items SET created = (SELECT r.created FROM team_records r
+       WHERE r.kind = 'note' AND r.uid = items.uid)
+     WHERE author IS NOT NULL AND created > (SELECT r.created FROM team_records r
+       WHERE r.kind = 'note' AND r.uid = items.uid AND r.created > 0)`,
 ];
 const MIGRATIONS: string[][] = [
   SCHEMA,
