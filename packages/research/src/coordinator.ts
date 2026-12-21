@@ -77,6 +77,7 @@ export interface CoordinatorDeps {
   signal?: AbortSignal;
   memorySearch?: (query: string) => Promise<string>;
   teamPlaybook?: RunContext['teamPlaybook'];
+  teamRules?: RunContext['teamRules'];
   summarize?: (
     task: TaskRecord,
     experiments: ExperimentView[],
@@ -452,6 +453,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       agent: deps.agent ?? runAgent,
       memorySearch: deps.memorySearch,
       teamPlaybook: deps.teamPlaybook,
+      teamRules: deps.teamRules,
       findings: new Findings(board.db),
       canary: async () => {
         const lane = await ensureLane(99, false);

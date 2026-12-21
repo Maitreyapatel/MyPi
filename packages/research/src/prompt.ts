@@ -13,6 +13,8 @@ export function experimentPrompt(
   history: ExperimentView[],
   extra: {
     lessons?: string;
+    /** The team rules for the files the run may change (0.34), one a line. */
+    rules?: string;
     directions?: string[];
     idea?: IdeaView | null;
     others?: string[];
@@ -69,6 +71,7 @@ export function experimentPrompt(
     extra.lessons
       ? `# Notes from memory\nIf a note shaped your change, name it in your summary by its [m:ID].\n${extra.lessons}`
       : '',
+    extra.rules ? `# Team rules for the files you may edit\n${extra.rules}` : '',
     extra.answers ?? '',
     spec.ideas ? `# Ideas from the owner\n${spec.ideas}` : '',
     extra.paused?.length

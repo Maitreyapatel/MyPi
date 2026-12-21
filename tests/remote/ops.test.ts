@@ -92,6 +92,19 @@ describe('the operation list', () => {
     expect(offeredOps('full')).not.toContain('memory/used');
   });
 
+  it('team rules for a run’s files are for this computer’s own runs: never offered (0.34)', () => {
+    // It counts rules as reached for the run: only a run's worker here calls it.
+    const args = { session: 'research:r1', cwd: '/work/api', editable: ['tests/**'] };
+    expect(classOf('rules/lane', args)).toBeNull();
+    expect(EXPOSED_ROUTES).not.toContain('rules/lane');
+    for (const mode of ['view', 'full'] as const) {
+      expect(offeredOps(mode, true)).not.toContain('rules/lane');
+      expect(refusal('rules/lane', args, mode, roots)).toBe(
+        'This computer does not offer that here.',
+      );
+    }
+  });
+
   it('team rules at an edit are for this computer’s own agents: never offered (0.34)', () => {
     // It keeps a session's edited paths and counts rules as reached: only a hook here calls it.
     const args = { agent: 'claude-code', session: 's1', cwd: '/work/api', paths: ['tests/a.ts'] };

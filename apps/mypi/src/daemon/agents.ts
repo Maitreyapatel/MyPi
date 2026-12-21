@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { agentModels, detect, detectAll, forgetDetected } from '@mypi/harness';
+import { git, globMatcher } from '@mypi/research';
 import {
   agentHomes,
   agentSessionId,
@@ -10,6 +11,7 @@ import {
   contentWords,
   HOOK_BRIEF,
   isOtherAgent,
+  isRunSession,
   RECALL_CLOSE,
   RECALL_OPEN,
   UserError,
@@ -23,12 +25,15 @@ import {
   EDIT_PATH_LENGTH,
   EDIT_PATHS,
   getMeta,
+  itemLine,
   pathInRepo,
   previewHistory,
   recordEdit,
   rulesAt,
+  rulesForFiles,
   SEARCH_ROW,
   setMeta,
+  teamRuleProjects,
   transaction,
   type Row,
 } from '@mypi/memory';
@@ -102,6 +107,24 @@ function editPaths(value: unknown): string[] {
       'BAD_REQUEST',
     );
   return [...new Set(value as string[])];
+}
+/** A run's files that may change, as far as its lanes' rules go (0.34). */
+const LANE_FILES = 5000;
+const NO_LANE_RULES = { text: null, rules: [] };
+/** A run's editable patterns (0.34): 1 to 50, each 1 to 400 characters. */
+function laneScope(value: unknown): string[] {
+  if (
+    !Array.isArray(value) ||
+    !value.length ||
+    value.length > 50 ||
+    value.some((p) => typeof p !== 'string' || !p.trim() || p.length > 400)
+  )
+    throw new UserError(
+      'Give the patterns of the files the run may change.',
+      undefined,
+      'BAD_REQUEST',
+    );
+  return value as string[];
 }
 /** The hooks this MyPi installs, as a key: an agent is brought up to them once. */
 const HOOK_SET = HOOK_EVENTS.map(([event]) => event).join(',');
@@ -259,6 +282,31 @@ export function agentRoutes(d: DaemonContext) {
     // The next prompt's notes leave them out: each note is added once a session.
     if (!pi) for (const line of answer.lines) state(session).refs.add(line.ref);
     return answer;
+  });
+  /**
+   * Team rules for the files a research run may change (0.34, STEP2 R7): its editable patterns,
+   * applied to the repository's tracked files. The run puts them in each lane's prompt.
+   */
+  routes.set('/rules/lane', async (b) => {
+    const session = str(b, 'session', 200);
+    if (!isRunSession(session))
+      throw new UserError('Give the session of a run (research:ID).', undefined, 'BAD_REQUEST');
+    const cwd = str(b, 'cwd', 4000);
+    const editable = laneScope(b.editable);
+    const project = memory.project(cwd).id;
+    const team = teamRuleProjects(memory.db, project);
+    if (!team || !memory.items.placed(team, 'convention').length) return NO_LANE_RULES;
+    const may = globMatcher(editable);
+    const files = (await git(cwd, 'ls-files', '-z'))
+      .split('\0')
+      .filter((file) => file && may(file))
+      .slice(0, LANE_FILES);
+    const chosen = rulesForFiles(memory.db, memory.items, { session, project, files });
+    if (!chosen.length) return NO_LANE_RULES;
+    return {
+      text: chosen.map((item) => `- ${itemLine(item)}`).join('\n'),
+      rules: chosen.map((item) => item.uid).filter((uid): uid is string => !!uid),
+    };
   });
   const agentOf = (b: Record<string, unknown>): OtherAgent => {
     if (!isOtherAgent(b.agent))

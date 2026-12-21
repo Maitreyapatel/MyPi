@@ -73,6 +73,11 @@ export interface RunContext {
   sandbox: (lanePath: string) => SandboxConfig;
   agent: (options: AgentOptions) => Promise<AgentResult>;
   memorySearch?: ((query: string) => Promise<string>) | undefined;
+  /**
+   * The team rules for the files the run may change (0.34): one a line, or nothing. Asked with
+   * the spec's editable patterns.
+   */
+  teamRules?: ((editable: string[]) => Promise<string>) | undefined;
   /** What teammates' runs in this project learned (failures first). */
   teamPlaybook?:
     | ((
@@ -229,6 +234,14 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
           .memorySearch(`${spec.goal} ${idea?.title ?? ''} ${spec.ideas}`.slice(0, 500))
           .catch(() => '')
       : '';
+    // The team rules for the files the run may change (0.34), less those its notes show already.
+    const rules = (ctx.teamRules ? await ctx.teamRules(spec.scope.editable).catch(() => '') : '')
+      .split('\n')
+      .filter((line) => {
+        const ref = /^- (\[m:\d+\])/.exec(line)?.[1];
+        return line && !(ref && lessons.includes(`${ref} `));
+      })
+      .join('\n');
     let submission: Submission | null = null;
     let withdrawal: string | null = null;
     let lastWrite = 0;
@@ -243,6 +256,7 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
       system: systemPrompt(),
       prompt: experimentPrompt(store.get(ctx.id)!, spec, n, history, {
         lessons,
+        rules,
         directions: board.directions(ctx.id),
         idea,
         others: ctx.others(lane.k),
