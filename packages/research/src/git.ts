@@ -1,5 +1,15 @@
 import { lstatSync } from 'node:fs';
-import { copyFile, lstat, mkdir, mkdtemp, readFile, readlink, rm } from 'node:fs/promises';
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  utimes,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { sha256, UserError, type EvidenceFile } from '@mypi/shared';
@@ -261,9 +271,19 @@ async function withIndexCopy<T>(top: string, work: (env: NodeJS.ProcessEnv) => P
   const index = resolve(top, await git(top, 'rev-parse', '--git-path', 'index'));
   const dir = await mkdtemp(join(tmpdir(), 'mypi-index-'));
   try {
+    const copy = join(dir, 'index');
     // No index yet (nothing was ever added): git reads a missing file as an empty one.
-    await copyFile(index, join(dir, 'index')).catch(() => undefined);
-    return await work({ ...READ_ONLY, GIT_INDEX_FILE: join(dir, 'index') });
+    const info = await stat(index).catch(() => null);
+    if (info) {
+      await copyFile(index, copy);
+      // Git trusts a file's size and time only when the file is older than the index; otherwise
+      // it reads the content. A fresh copy would be newer than everything, so a file changed in
+      // the very moment it was staged, at the same size, would read as unchanged (racy git).
+      // The copy keeps the index's own time, a second earlier: some files are read, none missed.
+      const time = info.mtimeMs / 1000 - 1;
+      await utimes(copy, time, time);
+    }
+    return await work({ ...READ_ONLY, GIT_INDEX_FILE: copy });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
