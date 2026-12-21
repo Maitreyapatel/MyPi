@@ -164,7 +164,7 @@ export function evidenceWord(status: string): Word {
 export const evidenceQuestion = (name: string) => `Post evidence on pull requests for ${name}?`;
 /** What the question says is sent. */
 export const EVIDENCE_SENT =
-  'The card shows checks, numbers and changed file paths to anyone who can see the pull request, never your code or sessions.';
+  'The card shows checks, numbers and changed file paths to anyone who can see the pull request, never your code or sessions. On a private repository, it may also name team rules and teammates.';
 /** What Post asks first, on Today and on a run's or a session's page. */
 export const EVIDENCE_POST_CONFIRM =
   'Post this card? Anyone who can see the pull request can read it.';

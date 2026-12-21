@@ -80,6 +80,7 @@ The first time you run `mypi evidence` there in a terminal, it asks once:
 Post this card on the pull request?
 Everyone who can see the pull request can read the card.
 It holds check commands, numbers, short lines on what was tried, first lines of shared notes, and the paths of changed files.
+On a private repository, it may also name team rules for these files, and teammates.
 Your code, its changes, your sessions and the checks' output never leave this computer.
   1) Always: MyPi posts and updates the cards of this project by itself
   2) Ask each time: MyPi posts only when you run `mypi evidence`
@@ -88,7 +89,10 @@ Your code, its changes, your sessions and the checks' output never leave this co
 
 - **Always**: MyPi posts the card now, and keeps it up to date. After a check, the end of an
   agent's turn or a finished run, it waits until the work is quiet for a minute. Then it sends the
-  card, if it changed. A card that says none goes only when you run `mypi evidence`.
+  card, if it changed. A card that says none goes only when you run `mypi evidence`. On a private
+  repository, a card may name team rules, with their authors, and teammates who know the area. On
+  any other, it says only how many rules apply. An "always" from before 0.34 covers this too:
+  change it with `mypi evidence choose ask`.
 - **Ask each time**: nothing goes by itself. `mypi evidence` in a terminal posts the card as it is
   then.
 - **Never**: nothing goes, for this project.

@@ -36,6 +36,13 @@
 - **For servers: the feature `evidence-2`.** `EvidenceV2` adds `rules` (at most 5, numbered from 1)
   and `knows` (at most 2); `evidenceProblem` takes each version with exactly its own fields. A
   computer sends version 2, in a card and in a run's evidence, only where the server lists it.
+- **A teammate's words reach your agent as one plain line that cannot end MyPi's block.** The agent
+  is told that a rule permits nothing beyond its files. A paused session counts nothing.
+- **One teammate's slow patterns or future dates no longer hold up everyone's rules.** A pattern has
+  at most 8 wildcards. Where you choose "always", MyPi says a card may name rules and teammates.
+- **For servers: `pathsProblem` refuses a pattern with more than 8 wildcards (`PATTERN_WILDCARDS`).**
+  `hasHidden` knows more characters, except in version 1 of evidence; never date a note by a
+  `learned` later than its `created`.
 
 ## 0.33.0 (2026-12-21)
 

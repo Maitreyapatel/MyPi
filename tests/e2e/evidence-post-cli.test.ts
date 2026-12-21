@@ -161,6 +161,9 @@ describe('mypi evidence and the pull request', () => {
       expect(screen).toContain(
         'It holds check commands, numbers, short lines on what was tried, first lines of shared notes, and the paths of changed files.',
       );
+      expect(screen).toContain(
+        'On a private repository, it may also name team rules for these files, and teammates.',
+      );
       expect(screen).toContain('1) Always: MyPi posts and updates the cards of this project by');
       expect(screen).toContain('2) Ask each time: MyPi posts only when you run `mypi evidence`');
       expect(screen).toContain('3) Never, for this project');

@@ -173,15 +173,18 @@ mypi remember --team --paths "tests/**,src/db/*.ts" "Reset the database for each
 ```
 
 Write up to 8 patterns from the repository's top. `**` is any folders, `*` is any characters but
-`/`, and `tests/` is everything under `tests`. A name without `/`, like `*.sql`, matches in any
-folder, as in `.gitignore`. The browser shows **Applies to** under the rule; **Correct** (or
-**Edit** in the handbook) changes it, and an empty field clears it. Only the author changes where
-their rule applies. A computer on MyPi 0.33 or older gets the rule without its paths.
+`/`, `?` is one, and `tests/` is everything under `tests`. One pattern has at most 8 of these
+wildcards. A name without `/`, like `*.sql`, matches in any folder, as in `.gitignore`.
+
+The browser shows **Applies to** under the rule; **Correct** (or **Edit** in the handbook) changes
+it, and an empty field clears it. Only the author changes where their rule applies. A computer on
+MyPi 0.33 or older gets the rule without its paths.
 
 When a teammate's agent is about to edit a file the rule names, MyPi adds the rule for it: in
 Claude Code and Codex [through a hook](other-agents.md), in Pi before its next step. Each rule
-comes once a session, at most 3 at one edit, and the edit never waits for it. A rule with no paths
-applies everywhere and comes with prompts, as before.
+comes once a session, at most 3 at one edit, and the edit never waits for it. MyPi tells the agent
+to follow it in those files, and that it permits nothing else: your own words come first. A rule
+with no paths applies everywhere and comes with prompts, as before.
 
 A rule also comes with a prompt when the session works where it applies: a file or folder the
 prompt names, the folder the session is in, or a file it edited. At most 3 come with one
@@ -206,6 +209,8 @@ as something it relied on. **Said again** counts how often a reviewer had to say
 They are the team's totals. Each computer sends its own counts for the notes the team shares, once
 an hour at most. The server adds them up and shows only the sums, never yours or a teammate's.
 Before the server has sums, the row shows this computer's own counts, `on this computer`.
+
+A session you paused with `/memory pause` counts nothing.
 
 Sending is on unless you turn it off at this computer: `mypi settings team-share-use off`. Off, this
 computer sends nothing, and still shows the team's sums. Notes you keep private and notes about you

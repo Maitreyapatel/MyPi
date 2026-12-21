@@ -176,41 +176,41 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 
 Change one with `mypi settings NAME VALUE`; `default` resets it.
 
-| Setting                  | Default                                 | What it does                                                                                       |
-| ------------------------ | --------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `learning`               | on                                      | Learn notes from your sessions automatically                                                       |
-| `learning-calls-per-day` | 30                                      | Model calls per day for learning                                                                   |
-| `recall-tokens`          | Most tokens of notes added to a message | undefined                                                                                          |
-| `learning-model`         | -                                       | Model for learning and organizing: Pi's, claude-code/… or codex/… (empty: your Pi model)           |
-| `topic-updates-per-day`  | 12                                      | Model calls per day for organizing topics                                                          |
-| `learn-from-claude-code` | off                                     | Read and learn from Claude Code sessions (mypi connect turns it on)                                |
-| `learn-from-codex`       | off                                     | Read and learn from Codex sessions (mypi connect turns it on)                                      |
-| `backfill-calls-per-day` | 20                                      | Model calls per day for learning from the 30 days before you connected                             |
-| `relevant-brief`         | on                                      | Start a session with notes that match its first message (off: the most used notes)                 |
-| `last-session-days`      | 7                                       | Mention the last session only if it ended this many days ago or less                               |
-| `cloud-sync`             | on                                      | Sync every project you work in to your private workspace (off: only those you turn on)             |
-| `cloud-sync-me`          | on                                      | Sync notes about you and session summaries to your other computers (off: they stay here)           |
-| `team-publish-delay`     | 10                                      | Minutes before a new note goes to your team (time to keep it private)                              |
-| `team-share-runs`        | on                                      | Share summaries of finished research runs in team projects                                         |
-| `team-digest-day`        | 1                                       | Day of the weekly team digest (1 Monday … 7 Sunday, 0 off)                                         |
-| `evidence-post`          | ask                                     | Post evidence cards on pull requests in projects with no answer of their own: ask, always or never |
-| `team-share-use`         | on                                      | Send how often team rules reached and helped your agents (only totals are shown, never yours)      |
-| `research-model`         | -                                       | Model for experiment agents: Pi's, claude-code/… or codex/… (empty: your Pi model)                 |
-| `lead-model`             | -                                       | Model for the lead (empty: the research model)                                                     |
-| `checker-model`          | -                                       | Second opinion on each run's changes: claude-code, codex, pi or a model (empty: off)               |
-| `max-agents`             | 6                                       | Most agents working at once in one run                                                             |
-| `question-minutes`       | 30                                      | In Auto mode, minutes before a question takes its default                                          |
-| `chat-model`             | -                                       | Model for Ask MyPi and the setup chat: Pi's, claude-code/… or codex/… (empty: research model)      |
-| `chat-replies-per-day`   | 200                                     | Most chat replies per day                                                                          |
-| `summary-hour`           | 8                                       | Hour of the daily summary (-1 turns it off)                                                        |
-| `desktop-alerts`         | on                                      | Desktop pop-ups                                                                                    |
-| `ntfy-topic`             | -                                       | ntfy topic for phone alerts (empty: off)                                                           |
-| `ntfy-server`            | https://ntfy.sh                         | ntfy server                                                                                        |
-| `ntfy-token`             | -                                       | ntfy access token, for private servers                                                             |
-| `ntfy-details`           | off                                     | Include question text in phone alerts                                                              |
-| `alert-kept`             | off                                     | Alert on every kept change                                                                         |
-| `alert-progress`         | on                                      | Alert with progress updates                                                                        |
-| `alert-summary`          | on                                      | Alert with the daily summary                                                                       |
-| `alert-team`             | on                                      | Alert when a teammate comments on your run or note                                                 |
-| `ui-port`                | 0                                       | Port for mypi ui (0: keep the last one)                                                            |
-| `get-started`            | on                                      | Show the Get started steps on Today                                                                |
+| Setting                  | Default                                 | What it does                                                                                                                                                          |
+| ------------------------ | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `learning`               | on                                      | Learn notes from your sessions automatically                                                                                                                          |
+| `learning-calls-per-day` | 30                                      | Model calls per day for learning                                                                                                                                      |
+| `recall-tokens`          | Most tokens of notes added to a message | undefined                                                                                                                                                             |
+| `learning-model`         | -                                       | Model for learning and organizing: Pi's, claude-code/… or codex/… (empty: your Pi model)                                                                              |
+| `topic-updates-per-day`  | 12                                      | Model calls per day for organizing topics                                                                                                                             |
+| `learn-from-claude-code` | off                                     | Read and learn from Claude Code sessions (mypi connect turns it on)                                                                                                   |
+| `learn-from-codex`       | off                                     | Read and learn from Codex sessions (mypi connect turns it on)                                                                                                         |
+| `backfill-calls-per-day` | 20                                      | Model calls per day for learning from the 30 days before you connected                                                                                                |
+| `relevant-brief`         | on                                      | Start a session with notes that match its first message (off: the most used notes)                                                                                    |
+| `last-session-days`      | 7                                       | Mention the last session only if it ended this many days ago or less                                                                                                  |
+| `cloud-sync`             | on                                      | Sync every project you work in to your private workspace (off: only those you turn on)                                                                                |
+| `cloud-sync-me`          | on                                      | Sync notes about you and session summaries to your other computers (off: they stay here)                                                                              |
+| `team-publish-delay`     | 10                                      | Minutes before a new note goes to your team (time to keep it private)                                                                                                 |
+| `team-share-runs`        | on                                      | Share summaries of finished research runs in team projects                                                                                                            |
+| `team-digest-day`        | 1                                       | Day of the weekly team digest (1 Monday … 7 Sunday, 0 off)                                                                                                            |
+| `evidence-post`          | ask                                     | Post evidence cards on pull requests in projects with no answer of their own: ask, always or never. On a private repository, a card may name team rules and teammates |
+| `team-share-use`         | on                                      | Send how often team rules reached and helped your agents (only totals are shown, never yours)                                                                         |
+| `research-model`         | -                                       | Model for experiment agents: Pi's, claude-code/… or codex/… (empty: your Pi model)                                                                                    |
+| `lead-model`             | -                                       | Model for the lead (empty: the research model)                                                                                                                        |
+| `checker-model`          | -                                       | Second opinion on each run's changes: claude-code, codex, pi or a model (empty: off)                                                                                  |
+| `max-agents`             | 6                                       | Most agents working at once in one run                                                                                                                                |
+| `question-minutes`       | 30                                      | In Auto mode, minutes before a question takes its default                                                                                                             |
+| `chat-model`             | -                                       | Model for Ask MyPi and the setup chat: Pi's, claude-code/… or codex/… (empty: research model)                                                                         |
+| `chat-replies-per-day`   | 200                                     | Most chat replies per day                                                                                                                                             |
+| `summary-hour`           | 8                                       | Hour of the daily summary (-1 turns it off)                                                                                                                           |
+| `desktop-alerts`         | on                                      | Desktop pop-ups                                                                                                                                                       |
+| `ntfy-topic`             | -                                       | ntfy topic for phone alerts (empty: off)                                                                                                                              |
+| `ntfy-server`            | https://ntfy.sh                         | ntfy server                                                                                                                                                           |
+| `ntfy-token`             | -                                       | ntfy access token, for private servers                                                                                                                                |
+| `ntfy-details`           | off                                     | Include question text in phone alerts                                                                                                                                 |
+| `alert-kept`             | off                                     | Alert on every kept change                                                                                                                                            |
+| `alert-progress`         | on                                      | Alert with progress updates                                                                                                                                           |
+| `alert-summary`          | on                                      | Alert with the daily summary                                                                                                                                          |
+| `alert-team`             | on                                      | Alert when a teammate comments on your run or note                                                                                                                    |
+| `ui-port`                | 0                                       | Port for mypi ui (0: keep the last one)                                                                                                                               |
+| `get-started`            | on                                      | Show the Get started steps on Today                                                                                                                                   |
