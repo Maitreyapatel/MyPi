@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { join } from 'node:path';
-import { normalizeRemote, projectIdentity } from '@mypi/memory';
+import { normalizeRemote, projectIdentity, remoteOf } from '@mypi/memory';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 
 test('remote URLs normalize across ssh/https/credentials', () => {
@@ -12,6 +12,29 @@ test('remote URLs normalize across ssh/https/credentials', () => {
     'ssh://git@github.com/me/repo',
   ])
     expect(normalizeRemote(url)).toBe(expected);
+});
+
+// 0.33: evidence names a change's repository by the same remote a project is keyed by.
+test("remoteOf reads a repository's remote: origin, or the only one, never one on this disk", async () => {
+  const dir = await tempDir();
+  try {
+    const repo = await gitRepo(join(dir.path, 'api'), { 'a.txt': 'a' });
+    expect(remoteOf(repo)).toBeNull();
+    expect(remoteOf(dir.path)).toBeNull();
+    // Without the sign-in, and the same for ssh and https: the key a project is matched by.
+    git(repo, 'remote', 'add', 'upstream', 'https://ann:made-up@github.com/acme/api.git');
+    expect(remoteOf(repo)).toBe('github.com/acme/api');
+    expect(projectIdentity(repo).key).toBe(remoteOf(repo));
+    // Two remotes and none called origin: there is no telling which one it is.
+    git(repo, 'remote', 'add', 'fork', 'git@github.com:bob/api.git');
+    expect(remoteOf(repo)).toBeNull();
+    git(repo, 'remote', 'add', 'origin', 'git@github.com:Acme/API.git');
+    expect(remoteOf(join(repo, '.git'))).toBe(normalizeRemote('git@github.com:Acme/API.git'));
+    git(repo, 'remote', 'set-url', 'origin', join(dir.path, 'elsewhere'));
+    expect(remoteOf(repo)).toBeNull();
+  } finally {
+    await dir.cleanup();
+  }
 });
 
 test('git worktrees of one repo share a project id', async () => {

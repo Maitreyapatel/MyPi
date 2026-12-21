@@ -66,6 +66,21 @@ export {
   type SessionLive,
   type SessionOutput,
   toolLabel,
+  EVIDENCE_CHECK_KINDS,
+  EVIDENCE_LIMITS,
+  EVIDENCE_VERSION,
+  evidenceProblem,
+  fitEvidence,
+  type EvidenceCheck,
+  type EvidenceCheckKind,
+  type EvidenceFile,
+  type EvidenceGap,
+  type EvidenceMeasure,
+  type EvidenceNote,
+  type EvidenceOpinion,
+  type EvidenceRepeat,
+  type EvidenceTried,
+  type EvidenceV1,
 } from '@mypi/protocol';
 /**
  * The local project id for a project key (the same rule as projectIdentity): `git:<hash>` for a

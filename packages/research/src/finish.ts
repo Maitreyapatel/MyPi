@@ -72,7 +72,12 @@ async function confirmResult(id: string, deps: CoordinatorDeps, ctx: RunContext,
           ? last
           : await askOpinion(ctx, { experiment: null, commit: task.bestCommit, output });
     }
-    const confirmation: ConfirmationView = buildConfirmation(passed, round);
+    // The commit the three runs measured (0.33): evidence names the code a check saw.
+    const confirmation: ConfirmationView = {
+      ...buildConfirmation(passed, round),
+      commit: task.bestCommit,
+      baseCommit: null,
+    };
     store.update(id, { confirmation });
     ctx.emit('research.confirmed', { verdict: confirmation.verdict, line: confirmation.line });
     return;
@@ -83,7 +88,8 @@ async function confirmResult(id: string, deps: CoordinatorDeps, ctx: RunContext,
 }
 /**
  * Measure baseline and best alternately for `n` more pairs, after `earlier` ones. A failed
- * measurement (after one retry) stops early: the pairs so far are kept with the error.
+ * measurement (after one retry) stops early: the pairs so far are kept with the error. The
+ * result names the two commits it measured (0.33).
  */
 export async function runPairs(
   ctx: Pick<RunContext, 'sandbox' | 'record' | 'retry' | 'signal' | 'dir'>,
@@ -99,6 +105,7 @@ export async function runPairs(
   const once = { ...spec, metric: { ...spec.metric, repeat: 1 } };
   const pairs = [...earlier];
   const planned = earlier.length + n;
+  const measured = { commit: best, baseCommit: cal.commit };
   const margin = spec.metric.minImprovement.percent
     ? (spec.metric.minImprovement.value / 100) * Math.abs(cal.mean)
     : spec.metric.minImprovement.value;
@@ -113,18 +120,21 @@ export async function runPairs(
         ...(ctx.record ? { onRun: ctx.record('confirm', { commit }) } : {}),
       });
       if (!m.ok || m.mean === null)
-        return incomplete(
-          pairs,
-          planned,
-          `the metric failed: ${m.error ?? 'no value'}`,
-          spec.metric.direction,
-          margin,
-        );
+        return {
+          ...incomplete(
+            pairs,
+            planned,
+            `the metric failed: ${m.error ?? 'no value'}`,
+            spec.metric.direction,
+            margin,
+          ),
+          ...measured,
+        };
       results[commit] = m.mean;
     }
     pairs.push([results[cal.commit]!, results[best]!]);
   }
-  return confirm(pairs, spec.metric.direction, margin);
+  return { ...confirm(pairs, spec.metric.direction, margin), ...measured };
 }
 /** Lessons, report and cleanup. Uses its own time budget, so it also runs after a stop. */
 export async function finish(
@@ -143,13 +153,17 @@ export async function finish(
       const task = store.get(id)!;
       const spec = task.spec!;
       if (spec.kind !== 'optimize' || !task.calibration) return;
-      const confirmation = incomplete(
-        task.confirmation?.pairs ?? [],
-        confirmationPairs(task.maxHours ?? spec.budget.hours, task.calibration.runMs),
-        `MyPi hit an error: ${errorMessage(error)}`,
-        spec.metric.direction,
-        0,
-      );
+      const confirmation: ConfirmationView = {
+        ...incomplete(
+          task.confirmation?.pairs ?? [],
+          confirmationPairs(task.maxHours ?? spec.budget.hours, task.calibration.runMs),
+          `MyPi hit an error: ${errorMessage(error)}`,
+          spec.metric.direction,
+          0,
+        ),
+        commit: task.bestCommit,
+        baseCommit: task.calibration.commit,
+      };
       store.update(id, { confirmation });
       ctx.emit('research.confirmed', { verdict: confirmation.verdict, line: confirmation.line });
     });

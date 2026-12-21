@@ -11,3 +11,4 @@ export * from './scenarios.js';
 export * from './release.js';
 export * from './remote.js';
 export * from './sessions.js';
+export * from './evidence.js';

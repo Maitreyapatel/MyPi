@@ -66,10 +66,11 @@ const real = (path: string) => {
   }
 };
 /**
- * The repository's remote: `origin`, or the only one. A remote on this disk (a path or file://)
- * says nothing on another computer, so it counts as none.
+ * The repository's remote: `origin`, or the only one, as `normalizeRemote` writes it. A remote
+ * on this disk (a path or file://) says nothing on another computer, so it counts as none.
+ * Exported (0.33): evidence names the repository of a change by this same key.
  */
-function remoteOf(cwd: string): string | null {
+export function remoteOf(cwd: string): string | null {
   let url = git(cwd, ['config', '--get', 'remote.origin.url']);
   if (!url) {
     const names = (git(cwd, ['remote']) ?? '').split('\n').filter(Boolean);

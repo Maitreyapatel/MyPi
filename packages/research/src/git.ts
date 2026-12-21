@@ -1,8 +1,8 @@
 import { lstatSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { sha256, UserError } from '@mypi/shared';
+import { dirname, join, resolve } from 'node:path';
+import { sha256, UserError, type EvidenceFile } from '@mypi/shared';
 import { run } from './process.js';
 import { globMatcher } from './spec.js';
 
@@ -24,6 +24,15 @@ export async function gitWith(
   args: string[],
   input?: string,
 ): Promise<string> {
+  return (await gitRaw(cwd, extra, args, input)).trim();
+}
+/** As gitWith, with the output as git wrote it: a list ended by NUL keeps every byte of a name. */
+async function gitRaw(
+  cwd: string,
+  extra: NodeJS.ProcessEnv,
+  args: string[],
+  input?: string,
+): Promise<string> {
   const result = await run('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
     cwd,
     env: { ...env(), ...extra },
@@ -35,7 +44,7 @@ export async function gitWith(
     throw new UserError(
       `git ${args[0]} failed: ${(result.stderr || result.stdout).trim().split('\n').slice(-3).join(' ')}`,
     );
-  return result.stdout.trim();
+  return result.stdout;
 }
 export async function repoRoot(cwd: string): Promise<string> {
   try {
@@ -131,6 +140,14 @@ export async function commitOnto(
   }
 }
 export const head = (cwd: string) => git(cwd, 'rev-parse', 'HEAD');
+/** The branch that is checked out, or null when HEAD is detached or this is no repository. */
+export async function currentBranch(cwd: string): Promise<string | null> {
+  return (await git(cwd, 'symbolic-ref', '--short', '-q', 'HEAD').catch(() => '')) || null;
+}
+/** The newest commit both `a` and `b` descend from, or null when they share none. */
+export async function mergeBase(cwd: string, a: string, b: string): Promise<string | null> {
+  return (await git(cwd, 'merge-base', a, b).catch(() => '')) || null;
+}
 /**
  * Everything but the spec's folder (0.32). The spec and its helper files under `.mypi/` are a
  * run's inputs, read-only in it: MyPi never stages or commits them, so merging a result branch
@@ -144,6 +161,115 @@ export async function changedFiles(cwd: string, base: string): Promise<string[]>
     await git(cwd, 'ls-files', '--others', '--exclude-standard', ...NO_INPUTS)
   ).split('\n');
   return [...new Set([...tracked, ...untracked].filter(Boolean))];
+}
+/** Reading only: git takes no lock it can do without. */
+const READ_ONLY = { GIT_OPTIONAL_LOCKS: '0' };
+const listed = (output: string) => output.split('\0').filter(Boolean);
+/**
+ * Run `work` on a copy of the index. `git diff` against the working tree notes what it learns of
+ * each file in the index it reads, whatever it is told about locks: this way it writes to the
+ * copy, and the repository's own index stays byte for byte as it was.
+ */
+async function withIndexCopy<T>(top: string, work: (env: NodeJS.ProcessEnv) => Promise<T>) {
+  const index = resolve(top, await git(top, 'rev-parse', '--git-path', 'index'));
+  const dir = await mkdtemp(join(tmpdir(), 'mypi-index-'));
+  try {
+    // No index yet (nothing was ever added): git reads a missing file as an empty one.
+    await copyFile(index, join(dir, 'index')).catch(() => undefined);
+    return await work({ ...READ_ONLY, GIT_INDEX_FILE: join(dir, 'index') });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+/**
+ * The paths whose content differs between two commits, or between a commit and the working tree
+ * when `to` is left out (tracked and untracked files), `.mypi/` aside. Sorted, from the
+ * repository's root. A renamed file is two paths: the old one and the new one. Unlike `diff()`,
+ * it leaves the index and the working tree as they are.
+ */
+export async function filesBetween(cwd: string, from: string, to?: string): Promise<string[]> {
+  const top = await git(cwd, 'rev-parse', '--show-toplevel');
+  const names = (env: NodeJS.ProcessEnv, ...args: string[]) =>
+    gitRaw(top, env, [...args, ...NO_INPUTS]).then(listed);
+  const differ = ['diff', '--name-only', '-z', '--no-renames'];
+  const paths =
+    to !== undefined
+      ? await names(READ_ONLY, ...differ, from, to)
+      : await withIndexCopy(top, async (index) => [
+          ...(await names(index, ...differ, from)),
+          ...(await names(index, 'ls-files', '--others', '--exclude-standard', '-z')),
+        ]);
+  return [...new Set(paths)].sort();
+}
+/** Paths in groups small enough to pass to one git command. */
+function groupsOf(paths: string[], most = 200, bytes = 100_000): string[][] {
+  const groups: string[][] = [[]];
+  let size = 0;
+  for (const path of paths) {
+    if (groups.at(-1)!.length >= most || size + path.length > bytes) {
+      groups.push([]);
+      size = 0;
+    }
+    groups.at(-1)!.push(path);
+    size += path.length + 1;
+  }
+  return groups.filter((group) => group.length);
+}
+/**
+ * The git blob id of each path's content, in the order given: at `commit`, or in the working
+ * tree as `git add` would store it now. A file that is not there has id ''. A link's id is that
+ * of its target's name, and a repository inside this one (a submodule) has its commit's id, as
+ * git records both. Nothing is written: not an object, not the index, not a file.
+ */
+export async function contentIds(
+  cwd: string,
+  paths: string[],
+  commit?: string,
+): Promise<EvidenceFile[]> {
+  const top = await git(cwd, 'rev-parse', '--show-toplevel');
+  const ids = new Map<string, string>();
+  if (commit !== undefined) {
+    for (const group of groupsOf([...new Set(paths)])) {
+      const entries = listed(
+        await gitRaw(top, READ_ONLY, ['ls-tree', '-z', '--full-tree', commit, '--', ...group]),
+      );
+      for (const entry of entries) {
+        // `<mode> <type> <id>\t<path>`: a folder (tree) is not a file's content.
+        const tab = entry.indexOf('\t');
+        const [, type, id] = entry.slice(0, tab).split(' ');
+        if (type !== 'tree' && id) ids.set(entry.slice(tab + 1), id);
+      }
+    }
+    return paths.map((path) => ({ path, id: ids.get(path) ?? '' }));
+  }
+  const hash = (args: string[], input?: string) =>
+    gitRaw(top, READ_ONLY, ['hash-object', ...args], input).then((out) => out.trim().split('\n'));
+  const files: string[] = [];
+  for (const path of new Set(paths)) {
+    const stat = await lstat(join(top, path)).catch(() => null);
+    if (!stat) continue;
+    if (stat.isSymbolicLink())
+      ids.set(path, (await hash(['--stdin'], await readlink(join(top, path))))[0] ?? '');
+    else if (stat.isDirectory()) {
+      // Only a folder with a repository of its own: git asked in a plain folder answers for ours.
+      const own = await lstat(join(top, path, '.git')).catch(() => null);
+      if (own)
+        ids.set(path, await git(join(top, path), 'rev-parse', '--verify', 'HEAD').catch(() => ''));
+    } else if (stat.isFile()) files.push(path);
+  }
+  // One call for every file, one name a line. Git reads a line that starts with a quote as a
+  // quoted name and drops a line's last carriage return, so such names are asked one by one.
+  const lines = files.filter((path) => !/[\n\r]/.test(path) && !path.startsWith('"'));
+  if (lines.length) {
+    const answers = await hash(['--stdin-paths'], lines.map((path) => `${path}\n`).join('')).catch(
+      () => null,
+    );
+    if (answers?.length === lines.length) lines.forEach((path, i) => ids.set(path, answers[i]!));
+  }
+  // A file that went away or cannot be read meanwhile fails the whole call: ask the rest singly.
+  for (const path of files)
+    if (!ids.has(path)) ids.set(path, (await hash(['--', path]).catch(() => ['']))[0] ?? '');
+  return paths.map((path) => ({ path, id: ids.get(path) ?? '' }));
 }
 /** The change since `base`, `.mypi/` aside. */
 export async function diff(cwd: string, base: string): Promise<string> {
