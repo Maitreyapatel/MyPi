@@ -112,6 +112,7 @@ export {
   notePathsMatch,
   pathMatches,
   pathsProblem,
+  patternUnder,
 } from '@mypi/protocol';
 /**
  * The local project id for a project key (the same rule as projectIdentity): `git:<hash>` for a

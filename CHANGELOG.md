@@ -12,6 +12,7 @@
   holds 1 to 8 patterns that `pathsProblem` accepts, or null to clear them; only the author changes it.
 - **For servers: `packages/protocol` adds `paths.ts`, the one matcher for those patterns.** It has
   no imports, so a server vendors it as it is; `escapeText` is now exported from the card.
+  `patternUnder` says whether a pattern may name files in a folder; servers need not use it.
 
 ## 0.33.0 (2026-12-21)
 

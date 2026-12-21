@@ -8,6 +8,7 @@ import {
   pathMatches,
   pathsProblem,
   patchProblem,
+  patternUnder,
   SYNC_FEATURES,
 } from '@mypi/protocol';
 
@@ -132,6 +133,52 @@ describe('pathMatches', () => {
     );
     expect(source).not.toMatch(/^\s*import\b/m);
     expect(source).not.toMatch(/new RegExp|RegExp\(/);
+  });
+});
+
+// Where a session works (0.34, STEP2 R7): its folder names the rules that may name files there.
+const UNDER: [pattern: string, folder: string, under: boolean][] = [
+  ['tests/**', 'tests', true],
+  ['tests/', 'tests', true],
+  ['tests/', 'tests/', true],
+  ['tests/**', 'tests/db', true],
+  ['tests/**', './tests/db', true],
+  ['tests/*.ts', 'tests', true],
+  ['tests/*.ts', 'tests/db', false],
+  ['tests/db/', 'tests', true],
+  ['tests/db/*.ts', 'tests', true],
+  ['tests/db/*.ts', 'tests/db', true],
+  ['tests/db/*.ts', 'tests/api', false],
+  ['src/**/db/*.ts', 'src/a/b', true],
+  ['*/README.md', 'docs', true],
+  ['*/README.md', 'docs/api', false],
+  ['tests/a.test.ts', 'tests', true],
+  ['tests/a.test.ts', 'tests/a.test.ts', false],
+  ['tests/**', 'tested', false],
+  ['tests/**', 'src/tests', false],
+  ['src/db/schema.ts', 'src', true],
+  // A name in any folder is about no folder in particular.
+  ['*.sql', 'db', false],
+  ['fixtures', 'tests', false],
+  ['**', 'src', false],
+  ['**/fixtures/', 'tests', false],
+  // No folder: the repository's top is no place of its own.
+  ['tests/**', '', false],
+  ['tests/**', '/', false],
+];
+
+describe('patternUnder', () => {
+  for (const [pattern, folder, under] of UNDER)
+    it(`${JSON.stringify(pattern)} ${under ? 'may' : 'may not'} name files in ${JSON.stringify(folder)}`, () =>
+      expect(patternUnder(pattern, folder)).toBe(under));
+
+  it('answers at once for a hostile pattern and the longest folder', () => {
+    const longFolder = 'a/'.repeat(PATH_MATCH_LIMIT / 2 - 1).slice(0, -1);
+    const started = performance.now();
+    expect(patternUnder(`${'a/**/'.repeat(39)}b`, longFolder)).toBe(true);
+    expect(patternUnder('a/*b', longFolder)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(patternUnder('a/**', 'a'.repeat(PATH_MATCH_LIMIT))).toBe(false);
   });
 });
 

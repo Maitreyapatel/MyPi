@@ -71,16 +71,10 @@ const mayBeEmpty = (step: Step) =>
   step.kind === 'star' || step.kind === 'dirs' || step.kind === 'under';
 
 /**
- * Whether a path matches one pattern. The path is relative to the repository's top folder, with
- * `/` between folders. An empty pattern matches nothing.
+ * Read a path through a pattern's steps: the places it can be at after the last character, or null
+ * once no place is left (nothing that starts with this path can match).
  */
-export function pathMatches(pattern: string, path: string): boolean {
-  if (typeof pattern !== 'string' || typeof path !== 'string') return false;
-  if (path.length > PATH_MATCH_LIMIT) return false;
-  let rest = path;
-  while (rest.startsWith('./')) rest = rest.slice(2);
-  const steps = compile(pattern);
-  if (!steps || !rest) return false;
+function walk(steps: Step[], path: string): { at: Uint8Array; inside: Uint8Array } | null {
   const n = steps.length;
   // `at[i]`: about to start step i. `inside[i]`: part way through step i (only for steps that
   // repeat). Every move without a character goes from a step to the next, so one pass in order
@@ -98,7 +92,7 @@ export function pathMatches(pattern: string, path: string): boolean {
   };
   at[0] = 1;
   close();
-  for (const char of Array.from(rest)) {
+  for (const char of Array.from(path)) {
     nextAt.fill(0);
     nextInside.fill(0);
     let alive = false;
@@ -139,9 +133,44 @@ export function pathMatches(pattern: string, path: string): boolean {
     [inside, nextInside] = [nextInside, inside];
     close();
     for (let i = 0; i <= n && !alive; i++) alive = !!(at[i] || inside[i]);
-    if (!alive) return false;
+    if (!alive) return null;
   }
-  return !!at[n];
+  return { at, inside };
+}
+/** The path as patterns read it: without a leading `./`. */
+function plain(path: string): string {
+  let rest = path;
+  while (rest.startsWith('./')) rest = rest.slice(2);
+  return rest;
+}
+
+/**
+ * Whether a path matches one pattern. The path is relative to the repository's top folder, with
+ * `/` between folders. An empty pattern matches nothing.
+ */
+export function pathMatches(pattern: string, path: string): boolean {
+  if (typeof pattern !== 'string' || typeof path !== 'string') return false;
+  if (path.length > PATH_MATCH_LIMIT) return false;
+  const rest = plain(path);
+  const steps = compile(pattern);
+  if (!steps || !rest) return false;
+  return !!walk(steps, rest)?.at[steps.length];
+}
+/**
+ * Whether a pattern may name files in this folder or below it (0.34). For the folder `tests`,
+ * `tests/**`, `tests/*.ts` and `tests/db/` may; for `tests/db`, `tests/**` may and `tests/*.ts`
+ * may not. The folder is relative to the repository's top folder. A pattern for a name in any
+ * folder (`*.sql`, `**` followed by `/fixtures/`) is about no folder in particular: false.
+ */
+export function patternUnder(pattern: string, folder: string): boolean {
+  if (typeof pattern !== 'string' || typeof folder !== 'string') return false;
+  if (folder.length >= PATH_MATCH_LIMIT) return false;
+  let rest = plain(folder);
+  while (rest.endsWith('/')) rest = rest.slice(0, -1);
+  if (!rest || !pattern.includes('/') || pattern === '**' || pattern.startsWith('**/'))
+    return false;
+  const steps = compile(pattern);
+  return !!steps && walk(steps, `${rest}/`) !== null;
 }
 /**
  * Whether a note's paths name this path: one of its patterns matches. A note with no paths names
