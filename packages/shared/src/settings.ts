@@ -25,7 +25,7 @@ export interface SettingSpec {
 const TABLE = `
 Memory    extraction         learning                bool    -        true             Learn notes from your sessions automatically
 Memory    dailyExtractions   learning-calls-per-day  int     0-500    30               Model calls per day for learning
-Memory    recallTokens       recall-tokens           int     100-4000 800              Most tokens of notes added to a message
+Memory    recallTokens       recall-tokens           int     100-4000  800             Most tokens of notes added to a message
 Memory    model              learning-model          model   -        -                Model for learning and organizing: Pi's, claude-code/… or codex/… (empty: your Pi model)
 Memory    curateDaily        topic-updates-per-day   int     0-100    12               Model calls per day for organizing topics
 Memory    learnClaudeCode    learn-from-claude-code  bool    -        false            Read and learn from Claude Code sessions (mypi connect turns it on)

@@ -21,6 +21,8 @@
   never a person's. `mypi settings team-share-use off` stops this computer sending its counts.
 - **`mypi connect` works with Claude Code 2.1.352 and newer when MyPi passes a setting on,** such as
   a second memory's name. It failed with "Invalid environment variable format".
+- **`mypi settings recall-tokens` takes 100 to 4000, as it says.** It took any number, and the list
+  of commands did not show its default, 800.
 - **MyPi builds on a Mac again.** Two files of 0.33.0 differed only in case, which a Mac cannot tell
   apart, so 0.33.0 has no Mac version.
 - **Signing in again ends the sign-in this computer held for that server,** so it is not left
