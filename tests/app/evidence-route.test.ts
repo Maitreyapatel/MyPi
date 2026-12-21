@@ -242,7 +242,34 @@ describe('which evidence', () => {
     expect((await get({ cwd: repo, agent: 'pi', session: 's-claude' })).ref).toBe('s-claude');
     expect((await get({ cwd: repo, agent: 'pi', session: 's-none' })).ref).toBe('s-other');
     // A session named by a person is that session, whatever it checked.
-    expect((await get({ cwd: repo, session: 's-none' })).evidence!.checks).toEqual([]);
+    await writeSession(sessions, 's-quiet', repo, ran('git status'));
+    expect((await get({ cwd: repo, session: 's-quiet' })).evidence!.checks).toEqual([]);
+  });
+
+  it('finds a session named by its agent’s own id, and says so when there is none (B5 F3)', async () => {
+    git(repo, 'checkout', '-q', '-b', 'ann/due');
+    // Claude Code's own id, as a person sees it; MyPi keeps the session as `claude:<id>`.
+    const own = '74fb8e55-1c2d-4e3f-9a0b-1c2d3e4f5a6b';
+    memory.db
+      .prepare("INSERT INTO sessions(id, file, cwd, agent) VALUES (?, 'c.jsonl', ?, 'claude-code')")
+      .run(`claude:${own}`, repo);
+    memory.db
+      .prepare(
+        `INSERT INTO session_checks(session, at, kind, cmd, check_kind, ok, cwd, branch)
+         VALUES (?, ?, 'cmd', 'pnpm test', 'test', 1, ?, 'ann/due')`,
+      )
+      .run(`claude:${own}`, Date.now(), repo);
+    const answer = await get({ cwd: repo, session: own });
+    expect(answer).toMatchObject({ source: 'session', ref: `claude:${own}` });
+    expect(answer.evidence!.checks).toMatchObject([{ command: 'pnpm test', result: 'passed' }]);
+    // Its full id works as before.
+    expect((await get({ cwd: repo, session: `claude:${own}` })).ref).toBe(`claude:${own}`);
+    // An id that names no session: an error, not an empty card.
+    await expect(get({ cwd: repo, session: 'nobody' })).rejects.toThrow(
+      'No session "nobody" on this computer.',
+    );
+    // An agent's own session is only preferred, as before: no error.
+    expect((await get({ cwd: repo, agent: 'pi', session: 'nobody' })).ref).toBe(`claude:${own}`);
   });
 
   it('takes a run whose result is on this branch and not yet in main, before any session', async () => {

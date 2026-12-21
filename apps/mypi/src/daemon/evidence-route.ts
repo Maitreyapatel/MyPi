@@ -14,10 +14,12 @@ import {
   type TaskRecord,
 } from '@mypi/research';
 import {
+  agentSessionId,
   cardStatus,
   cardSummary,
   EVIDENCE_CHECK_KINDS,
   isOtherAgent,
+  OTHER_AGENTS,
   renderCard,
   uncoveredFiles,
   UserError,
@@ -150,6 +152,16 @@ export function evidenceRoutes(
     const found = here.find((row) => row.ok === 1) ?? here[0];
     return found ? String(found.session) : null;
   }
+  /**
+   * A session named by a person: the row in `sessions`, else the agent's own id with each agent's
+   * prefix, as its source names them (`74fb…` → `claude:74fb…`). Null when none is known.
+   */
+  function sessionNamed(id: string) {
+    const known = db.prepare('SELECT id FROM sessions WHERE id = ?');
+    for (const name of [id, ...OTHER_AGENTS.map((agent) => agentSessionId(agent, id))])
+      if (known.get(name)) return name;
+    return null;
+  }
 
   /**
    * What the evidence is judged against, and what is sent with it: the code committed here now,
@@ -208,7 +220,14 @@ export function evidenceRoutes(
       e = await runEvidence(runDeps(task, here ? code : null), task.id);
     } else if (explicit) {
       await fresh();
-      e = await sessionEvidence(d, explicit);
+      const session = sessionNamed(explicit);
+      if (!session)
+        throw new UserError(
+          `No session "${explicit}" on this computer.`,
+          'The Work page of `mypi ui` lists your sessions. Leave out `--session` for the newest check on this branch.',
+          'NOT_FOUND',
+        );
+      e = await sessionEvidence(d, session);
     } else if (cwd && code && place) {
       task = await runHere(cwd, code, place);
       if (task) e = await runEvidence(runDeps(task, code), task.id);
