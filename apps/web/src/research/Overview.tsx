@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ChartSpec, ExperimentView, ResearchSnapshot, TaskView } from '@mypi/shared';
-import { EvidenceSection, NoEvidence, useEvidence } from '../evidence/Evidence.js';
+import { EvidenceSection, NoEvidence, useEvidence } from '../evidence/EvidenceSection.js';
 import { noEvidenceLine } from '../evidence/evidence.js';
 import { host } from '../host.js';
 import { href, replacePage } from '../routes.js';

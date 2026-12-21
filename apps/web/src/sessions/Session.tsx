@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SessionView } from '@mypi/shared';
 import { api, ApiError } from '../api.js';
-import { EvidenceSection, useEvidence } from '../evidence/Evidence.js';
+import { EvidenceSection, useEvidence } from '../evidence/EvidenceSection.js';
 import { sessionShows } from '../evidence/evidence.js';
 import { host } from '../host.js';
 import { Markdown } from '../markdown.js';
