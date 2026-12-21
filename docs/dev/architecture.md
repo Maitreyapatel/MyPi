@@ -144,6 +144,16 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
     whole run, and only a note one of its own searches found.
   - `runEvidence` reads those rows with `readRelied`, the reader a plain session uses. A shared
     note is named by its first line and its author; a private note is only counted.
+- **The evidence card (0.33).**
+  - `packages/protocol/src/evidence-card.ts` renders a record as markdown and judges it:
+    `cardStatus` against what is known of the code now (`CardNow`), `renderCard`, `readCard`. It is
+    pure, so a server vendors it and renders the same text.
+  - Text from a record is escaped so GitHub shows it as plain text: commands and paths in code
+    spans, the rest with markdown and HTML escaped. A zero-width space stops mentions,
+    references and links.
+  - `/evidence/get` (`apps/mypi/src/daemon/evidence-route.ts`, class `read`) picks the evidence:
+    a run or session named, a run whose result is on this branch, else the session that checked
+    this branch. It indexes first, and compares files from the base the record names.
 - **Sessions from anywhere (ADR 0003).** The extension keeps a channel to the service
   (`packages/extension/src/live.ts`, `apps/mypi/src/daemon/live.ts`): state always, live detail
   while watched. History is read from the session file (`daemon/session-files.ts`); the feed

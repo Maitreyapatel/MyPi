@@ -1,6 +1,7 @@
 // Daemon feature modules register their routes here.
 import { agentRoutes } from './agents.js';
 import { chatPlugin } from './chat.js';
+import { evidenceRoutes } from './evidence-route.js';
 import { homePlugin } from './home.js';
 import { UserError } from '@mypi/shared';
 import { int, optStr } from './body.js';
@@ -15,6 +16,7 @@ import { VERSION } from '../version.js';
 
 registerDaemonPlugin((d) => agentRoutes(d));
 registerDaemonPlugin((d) => void researchPlugin(d));
+registerDaemonPlugin((d) => evidenceRoutes(d));
 registerDaemonPlugin((d) => notifier(d));
 registerDaemonPlugin((d) => memoryMapPlugin(d));
 registerDaemonPlugin((d) => void chatPlugin(d));

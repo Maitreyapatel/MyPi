@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **`mypi evidence` shows the evidence card of the work on a branch.** It says complete, partial or
+  none, why, and what nobody checked: see [Evidence](docs/user/evidence.md).
+- **Agents can ask for it with `evidence_show`.** The tool reads only, in Claude Code, Codex and Pi,
+  and Claude Code may call it without asking.
+- **A run's pull request starts with its evidence card.** `mypi research pr` folds the report away
+  below it, without the chart, and counts the notes the run relied on without quoting them.
+- **For servers: `packages/protocol` adds the card (`evidence-card.ts`); the sync API is unchanged.**
+  A server that posts cards vendors this file as it is, renders with `notes: 'count'`, and reads a
+  card's record back with `readCard`.
+
 ## 0.32.1
 
 - **A run's result is no longer refused as "a long random string" for its branch name.** A branch

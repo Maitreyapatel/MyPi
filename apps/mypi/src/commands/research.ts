@@ -4,8 +4,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
+  codeAt,
+  commitOf,
   currentBranch,
   describeEvent,
+  reportForPullRequest,
   repoRoot,
   scheduleText,
   setupPrompt,
@@ -19,25 +22,29 @@ import {
   isOtherAgent,
   ago,
   attemptResult,
+  errorMessage,
   ipcStream,
   noteWords,
   providerWaitLine,
   providerWaitWords,
   readableNumber,
   readableNumbers,
+  renderCard,
   runState,
   startToBest,
   truncate,
   UserError,
   waitsForProvider,
   watchState,
+  type CardNow,
   type DaemonEvent,
   type ExperimentView,
   type QuestionView,
   type TaskView,
   type WatchView,
 } from '@mypi/shared';
-import type { Contexts } from '../context.js';
+import type { Contexts, ResolvedContext } from '../context.js';
+import type { EvidenceAnswer } from '../daemon/evidence-route.js';
 import { call, ensureDaemon } from '../daemon/client.js';
 import { launchPi } from '../launch.js';
 import { modelStatus } from '../models.js';
@@ -216,6 +223,51 @@ function checkerFlag(flags: ReturnType<typeof parseFlags>) {
       'Name the second opinion: --checker claude-code, codex, pi or provider/model, or off.',
     );
   return { checker: value };
+}
+/** A run's pull request title: its name, and its numbers when it measured a metric. */
+export function pullRequestTitle(
+  t: Pick<TaskView, 'name' | 'kind' | 'metricName' | 'baseline' | 'best'>,
+) {
+  const measured =
+    t.kind !== 'build' && t.metricName && t.baseline !== null && t.best !== null
+      ? ` (${t.metricName} ${startToBest(t.baseline, t.best)})`
+      : '';
+  return `research: ${t.name}${measured}`;
+}
+/** GitHub keeps at most 65 536 characters of a pull request's body. */
+const BODY_MAX = 65_000;
+/**
+ * A run's pull request body (0.33): its evidence card, then its report folded away, without the
+ * chart and the names of files that stay on this computer. A report too long to fit is cut.
+ */
+export function pullRequestBody(card: string | null, report: string, name: string): string {
+  const text = reportForPullRequest(report);
+  if (!card) return text;
+  const fold = (inside: string) =>
+    `<details><summary>Full report</summary>\n\n${inside}\n\n</details>\n`;
+  const room = BODY_MAX - card.length - fold('').length - 1;
+  const more = `\n\nThe report goes on: \`${COMMAND} research report ${name}\` shows all of it.`;
+  const fits = text.length <= room ? text : `${text.slice(0, room - more.length - 1)}…${more}`;
+  return `${card}\n${fold(fits)}`;
+}
+/**
+ * The run's evidence card for its pull request: judged against the branch as it is pushed, with
+ * the team's notes only counted.
+ */
+async function prCard(context: ResolvedContext, repo: string, t: TaskView) {
+  const { evidence } = await call<EvidenceAnswer>(
+    context,
+    '/evidence/get',
+    { cwd: repo, run: t.id },
+    60_000,
+  );
+  if (!evidence) return null;
+  const tip = t.branch ? await commitOf(repo, t.branch) : null;
+  const now: CardNow =
+    tip && evidence.base
+      ? { by: 'computer', ...(await codeAt(repo, tip, evidence.base)) }
+      : { by: 'record' };
+  return renderCard(evidence, { now, title: null, pr: null, notes: 'count' });
 }
 export async function researchCommand(contexts: Contexts, args: string[]) {
   const [sub = 'status', ...rest] = args;
@@ -673,6 +725,11 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       const report = await call<{ text: string | null }>(context, '/research/report', {
         task: t.id,
       });
+      // 0.33: the run's evidence card first, as anyone who can read the pull request may see it.
+      const card = await prCard(context, detail.repo, t).catch((error: unknown) => {
+        out(`The pull request has no evidence card: ${errorMessage(error)}`);
+        return null;
+      });
       try {
         execFileSync('git', ['push', '-u', 'origin', t.branch], {
           cwd: detail.repo,
@@ -687,9 +744,9 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
             '--head',
             t.branch,
             '--title',
-            `research: ${t.name} (${t.metricName} ${startToBest(t.baseline, t.best)})`,
+            pullRequestTitle(t),
             '--body',
-            report.text ?? '',
+            pullRequestBody(card, report.text ?? '', t.name),
           ],
           { cwd: detail.repo, stdio: 'inherit' },
         );

@@ -145,8 +145,9 @@ and server is open: see `packages/protocol` and the
 ## Docs
 
 - [Get started](docs/user/get-started.md) · [Install](docs/user/install.md) ·
-  [Today](docs/user/today.md) · [Runs](docs/user/research.md) · [Knowledge](docs/user/memory.md) ·
-  [Assistant](docs/user/assistant.md) · [Claude Code and Codex](docs/user/other-agents.md) ·
+  [Today](docs/user/today.md) · [Runs](docs/user/research.md) · [Evidence](docs/user/evidence.md) ·
+  [Knowledge](docs/user/memory.md) · [Assistant](docs/user/assistant.md) ·
+  [Claude Code and Codex](docs/user/other-agents.md) ·
   [MyPi Cloud](docs/user/cloud.md) · [Teams](docs/user/team.md) · [Pi packages and settings](docs/user/packages-and-settings.md) ·
   [All commands](docs/user/commands.md) · [Troubleshooting](docs/user/troubleshooting.md)
 - For developers: [architecture](docs/dev/architecture.md), [rules for changes](AGENTS.md),

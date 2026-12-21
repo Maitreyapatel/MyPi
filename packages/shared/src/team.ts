@@ -81,6 +81,22 @@ export {
   type EvidenceRepeat,
   type EvidenceTried,
   type EvidenceV1,
+  CARD_LIMIT,
+  CARD_MARKER,
+  cardDate,
+  cardNumber,
+  cardNumbers,
+  cardStatus,
+  cardSummary,
+  cardText,
+  readCard,
+  renderCard,
+  uncoveredFiles,
+  type CardNow,
+  type CardStatus,
+  type CardVerdict,
+  type CardView,
+  type CardWhy,
 } from '@mypi/protocol';
 /**
  * The local project id for a project key (the same rule as projectIdentity): `git:<hash>` for a

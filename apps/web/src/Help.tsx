@@ -13,6 +13,7 @@ const ORDER = [
   'install',
   'today',
   'research',
+  'evidence',
   'memory',
   'assistant',
   'other-agents',

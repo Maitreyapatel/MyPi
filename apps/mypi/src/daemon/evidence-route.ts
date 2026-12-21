@@ -1,0 +1,273 @@
+import { realpathSync } from 'node:fs';
+import { sep } from 'node:path';
+import { cachedProjectIdentity, type Row } from '@mypi/memory';
+import {
+  codeAt,
+  codeNow,
+  commitOf,
+  isAncestor,
+  personName,
+  repoRoot,
+  runEvidence,
+  TaskStore,
+  type CodeNow,
+  type TaskRecord,
+} from '@mypi/research';
+import {
+  cardStatus,
+  cardSummary,
+  EVIDENCE_CHECK_KINDS,
+  isOtherAgent,
+  renderCard,
+  uncoveredFiles,
+  UserError,
+  type CardNow,
+  type CardStatus,
+  type CardWhy,
+  type EvidenceV1,
+} from '@mypi/shared';
+import { optStr } from './body.js';
+import { sessionEvidence, snapshotChecks } from './evidence.js';
+import type { DaemonContext } from './main.js';
+import { VERSION } from '../version.js';
+
+/**
+ * The evidence of the work in a folder (0.33, STEP1 E2), for `mypi evidence`, the agents'
+ * `evidence_show` and `mypi research pr`. It reads only: not the repository, not its index, not
+ * a worktree is written, and nothing is stored.
+ */
+
+/** How long an answer waits for the index pass and the snapshot step to finish. */
+export const FRESH_MS = 4000;
+
+export interface EvidenceAnswer {
+  /** Null when there is no evidence of the work here. */
+  evidence: EvidenceV1 | null;
+  status: CardStatus;
+  why: CardWhy[];
+  /** The card as this computer shows it: the team's notes by their first lines. */
+  card: string | null;
+  /** The word, the reasons and "Not checked" as short lines; with no evidence, what makes some. */
+  summary: string[];
+  source: EvidenceV1['source'] | null;
+  ref: string | null;
+  /** The branch checked out in the folder, or null (no repository, or no branch). */
+  branch: string | null;
+  /** The files that differ from what the evidence covered. */
+  files: string[];
+  /** What the card was judged against: the code here now, or the record alone. */
+  now: CardNow;
+}
+
+const real = (path: string) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+const inside = (path: string | null | undefined, top: string) =>
+  typeof path === 'string' && (real(path) === top || real(path).startsWith(`${top}${sep}`));
+/** The run kept a change, and measured or checked it: there is a result to show. */
+const kept = (task: TaskRecord) =>
+  task.kind !== 'explore' &&
+  Boolean(task.bestCommit && task.baseCommit && task.bestCommit !== task.baseCommit);
+const KINDS = EVIDENCE_CHECK_KINDS.map(() => '?').join(', ');
+
+export function evidenceRoutes(
+  d: Pick<DaemonContext, 'memory' | 'jobs' | 'routes' | 'log' | 'resolveSession'>,
+  options: { freshMs?: number } = {},
+) {
+  const { memory, jobs, routes, log } = d;
+  const { db } = memory;
+  const store = new TaskStore(db);
+
+  /**
+   * Fresh first: an index pass and the snapshot step, so a check that ended a moment ago counts.
+   * In the jobs queue, as every pass is; an answer waits a few seconds for it at most.
+   */
+  const fresh = async () => {
+    let timer: NodeJS.Timeout | undefined;
+    const work = jobs.queue('evidence', async () => {
+      await memory.index();
+      await snapshotChecks(db, { log });
+    });
+    await Promise.race([
+      work,
+      new Promise((done) => {
+        timer = setTimeout(done, options.freshMs ?? FRESH_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+  };
+
+  /** The project of a folder: its id, and its repository's folders (a worktree's and the main one). */
+  const placeOf = async (cwd: string, code: CodeNow | null) => {
+    if (!code) return null;
+    const identity = cachedProjectIdentity(cwd);
+    const top = await repoRoot(cwd).catch(() => cwd);
+    return {
+      id: identity.id,
+      roots: [...new Set([real(top), ...(identity.root ? [real(identity.root)] : [])])],
+    };
+  };
+  type Place = NonNullable<Awaited<ReturnType<typeof placeOf>>>;
+  const under = (path: unknown, place: Place) =>
+    place.roots.some((root) => inside(path as string | null, root));
+  const sameProject = (task: TaskRecord, place: Place) =>
+    task.project === place.id || under(task.repo, place);
+
+  /** Step 2: the newest run of this project whose result is on this branch and not yet in its base. */
+  async function runHere(cwd: string, code: CodeNow, place: Place) {
+    if (!code.head || !code.base) return null;
+    for (const task of store.list(200)) {
+      if (!kept(task) || !sameProject(task, place)) continue;
+      const best = task.bestCommit!;
+      if ((await isAncestor(cwd, best, code.head)) && !(await isAncestor(cwd, best, code.base)))
+        return task;
+    }
+    return null;
+  }
+  /**
+   * Step 3: the session with the newest passed check on this branch, else the newest with any
+   * check on it. The session of the agent that asked comes first when it has a check here.
+   */
+  function sessionHere(code: CodeNow, place: Place, own: string | undefined) {
+    if (!code.branch) return null;
+    const rows = db
+      .prepare(
+        `SELECT c.session AS session, c.ok AS ok, c.cwd AS cwd, s.cwd AS start, s.project AS project
+         FROM session_checks c LEFT JOIN sessions s ON s.id = c.session
+         WHERE c.kind = 'cmd' AND c.branch = ? AND c.check_kind IN (${KINDS})
+           AND coalesce(s.forgotten, 0) = 0
+         ORDER BY c.at DESC, c.id DESC LIMIT 5000`,
+      )
+      .all(code.branch, ...EVIDENCE_CHECK_KINDS) as Row[];
+    const here = rows.filter(
+      (row) => row.project === place.id || under(row.cwd, place) || under(row.start, place),
+    );
+    if (own && here.some((row) => row.session === own)) return own;
+    const found = here.find((row) => row.ok === 1) ?? here[0];
+    return found ? String(found.session) : null;
+  }
+
+  /** What the evidence is judged against: the code in the folder now, or the run's own branch. */
+  async function nowOf(
+    cwd: string,
+    code: CodeNow | null,
+    e: EvidenceV1,
+    task: TaskRecord | null,
+  ): Promise<CardNow> {
+    if (!code?.head) return { by: 'record' };
+    const best = task?.bestCommit;
+    if (task && best && !(await isAncestor(cwd, best, code.head))) {
+      // The result is not in the code checked out: judge what a pull request from its branch holds.
+      const tip = task.branch ? await commitOf(cwd, task.branch) : null;
+      const base = e.base ?? code.base;
+      if (!tip || !base) return { by: 'record' };
+      return { by: 'computer', ...(await codeAt(cwd, tip, base)) };
+    }
+    // Both lists of files start from the base the record names.
+    const here = e.base && e.base !== code.base ? await codeNow(cwd, 200, e.base) : code;
+    if (!here?.base) return { by: 'record' };
+    return { by: 'computer', head: here.head, files: here.files, total: here.total };
+  }
+
+  routes.set('/evidence/get', async (b): Promise<EvidenceAnswer> => {
+    const asked = optStr(b, 'cwd', 4096);
+    const named = optStr(b, 'run', 200);
+    const hint = optStr(b, 'session', 200);
+    // Claude Code and Codex: the hooks know which session is asking better than the caller does.
+    const own = isOtherAgent(b.agent) ? (d.resolveSession?.(b.agent, asked, hint) ?? hint) : hint;
+    // A session named by a person; an agent's own session is only preferred (step 3).
+    const explicit = b.agent === undefined || b.agent === null ? hint : undefined;
+
+    let task: TaskRecord | null = null;
+    if (named) {
+      task = store.find(named) ?? null;
+      if (!task)
+        throw new UserError(
+          `No run "${named}".`,
+          'List them with `mypi research status`.',
+          'NOT_FOUND',
+        );
+    }
+    // A run named from another folder is judged in its own repository.
+    const cwd = asked && (!task || inside(asked, real(task.repo))) ? asked : (task?.repo ?? asked);
+    const code = cwd ? await codeNow(cwd).catch(() => null) : null;
+    const place = cwd ? await placeOf(cwd, code) : null;
+
+    let e: EvidenceV1 | null = null;
+    if (task) {
+      const best = task.bestCommit;
+      const here = Boolean(cwd && code?.head && best && (await isAncestor(cwd, best, code.head)));
+      e = await runEvidence(runDeps(task, here ? code!.branch : null), task.id);
+    } else if (explicit) {
+      await fresh();
+      e = await sessionEvidence(d, explicit);
+    } else if (cwd && code && place) {
+      task = await runHere(cwd, code, place);
+      if (task) e = await runEvidence(runDeps(task, code.branch), task.id);
+      else {
+        await fresh();
+        const session = sessionHere(code, place, own);
+        if (session) e = await sessionEvidence(d, session);
+      }
+    }
+    const branch = code?.branch ?? null;
+    if (!e)
+      return {
+        evidence: null,
+        status: 'none',
+        why: ['no-check'],
+        card: null,
+        summary: nothing(Boolean(code)),
+        source: null,
+        ref: null,
+        branch,
+        files: [],
+        now: { by: 'record' },
+      };
+    const now = cwd
+      ? await nowOf(cwd, code, e, task).catch(() => ({ by: 'record' }) as const)
+      : ({ by: 'record' } as const);
+    const verdict = cardStatus(e, now);
+    const view = { now, title: null, pr: null, notes: 'lines' } as const;
+    return {
+      evidence: e,
+      status: verdict.status,
+      why: verdict.why,
+      card: renderCard(e, view),
+      summary: cardSummary(e, view),
+      source: e.source,
+      ref: e.ref,
+      branch,
+      files: uncoveredFiles(e, now),
+      now,
+    };
+  });
+
+  /** A run's record, on the branch checked out when its result is on it (`branch`). */
+  function runDeps(task: TaskRecord, branch: string | null) {
+    return {
+      db,
+      store,
+      client: VERSION,
+      person: personName(db),
+      ...(branch && branch !== task.branch ? { branch } : {}),
+    };
+  }
+}
+
+/** With nothing to show: why, and what makes evidence. */
+function nothing(repo: boolean): string[] {
+  return repo
+    ? [
+        'MyPi has no evidence of the work on this branch yet.',
+        'Run a check here in an agent session, such as the tests, or start a run with `mypi research setup`.',
+      ]
+    : [
+        'This folder is not in a git repository, so MyPi cannot tell which work is here.',
+        'Run `mypi evidence` in a repository, or name a run with `--run`.',
+      ];
+}

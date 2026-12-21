@@ -156,6 +156,7 @@ test('memory_search and memory_brief name their agent and send their session as 
   ]);
   // No new route for it: the server may call what it could before.
   expect([...ROUTES].sort()).toEqual([
+    '/evidence/get',
     '/memory/edit',
     '/memory/episodes',
     '/memory/forget',
@@ -171,5 +172,42 @@ test('memory_search and memory_brief name their agent and send their session as 
     '/research/report',
     '/research/start',
   ]);
+  await client.close();
+});
+
+test('evidence_show asks for this folder’s evidence, and gives the word, the reasons, then the card', async () => {
+  const calls: [string, Record<string, unknown>][] = [];
+  let answer: Record<string, unknown> = {
+    status: 'partial',
+    card: '<!-- mypi-evidence v1 -->\n### MyPi evidence: partial\n\n<sub>x</sub>\n\n<!-- mypi-evidence-record\n{"v":1}\n-->\n',
+    summary: ['MyPi evidence: partial', '- 1 file changed after the check: `a.ts`.'],
+  };
+  const call = (async (route: string, body: Record<string, unknown>) => {
+    calls.push([route, body]);
+    return answer;
+  }) as Call;
+  const { client } = await connect(memoryTools('claude-code', call, 'claude:s-1'));
+  const tool = (await client.listTools()).find((t) => t.name === 'evidence_show')!;
+  expect(tool.inputSchema.required ?? []).toEqual([]);
+  expect(tool.annotations).toMatchObject({ readOnlyHint: true });
+  // When to call it, in two sentences.
+  expect(tool.description!.split(/(?<=\.)\s+/)).toHaveLength(2);
+  const text = async () =>
+    ((await client.callTool('evidence_show', {})).content as { text: string }[])[0]!.text;
+  // The record kept at the card's end is for servers: an agent reads the card.
+  expect(await text()).toBe(
+    'MyPi evidence: partial\n- 1 file changed after the check: `a.ts`.\n\n<!-- mypi-evidence v1 -->\n### MyPi evidence: partial\n\n<sub>x</sub>',
+  );
+  expect(calls).toEqual([
+    ['/evidence/get', { cwd: '/start', agent: 'claude-code', session: 'claude:s-1' }],
+  ]);
+  answer = {
+    status: 'none',
+    card: null,
+    summary: ['MyPi has no evidence of the work on this branch yet.', 'Run a check here.'],
+  };
+  expect(await text()).toBe(
+    'MyPi has no evidence of the work on this branch yet.\nRun a check here.',
+  );
   await client.close();
 });

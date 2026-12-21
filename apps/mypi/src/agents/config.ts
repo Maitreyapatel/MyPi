@@ -14,7 +14,7 @@ export const HOOK_EVENTS: [string, number][] = [
   ['Stop', 5],
   ['SessionEnd', 3],
 ];
-/** Tools Claude Code may call without asking: reading memory and runs, and saving a note. */
+/** Tools Claude Code may call without asking: reading memory, runs and evidence, and saving a note. */
 export const CLAUDE_ALLOWED = [
   'memory_search',
   'memory_brief',
@@ -23,6 +23,8 @@ export const CLAUDE_ALLOWED = [
   'research_status',
   'research_report',
   'research_inbox',
+  // 0.33: the evidence card reads only.
+  'evidence_show',
 ].map((t) => `mcp__mypi__${t}`);
 /** Settings MyPi passes on to the agent's MCP server and hooks when they are set here. */
 const PASS_ENV = ['MYPI_CONTEXT', 'MYPI_CONFIG_DIR', 'MYPI_DATA_DIR', 'MYPI_COMMAND_NAME'];

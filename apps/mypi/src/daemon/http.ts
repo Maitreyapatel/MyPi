@@ -140,6 +140,8 @@ export const EXPOSED_ROUTES = [
     'end',
     'answer',
   ].map((r) => `sessions/${r}`),
+  // 0.33: the evidence of the work in a folder, and its card.
+  'evidence/get',
   ...[
     'status',
     'view',

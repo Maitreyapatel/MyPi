@@ -88,6 +88,11 @@ const TABLE = `
     --sessions N                With --learning: how many recent sessions (default 10)
   memory install-search         Download the local search model (about 90 MB; better matching)
 - memory settings               The same as settings
+# Evidence
+* evidence                      The evidence card of the work on this branch: what was checked, and what was not
+    --print                     Print the card's markdown, as a pull request would show it
+    --run NAME                  The card of a run
+    --session ID                The card of a session
 # Research
 * research setup [GOAL]         Agree on a goal and a metric with an agent; it starts the run
   research init [NAME]          Write a spec template to .mypi/research/NAME.md

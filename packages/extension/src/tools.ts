@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
-import { agentNote, ago, type MemoryItem } from '@mypi/shared';
+import { agentNote, ago, cardText, type MemoryItem } from '@mypi/shared';
 import type { Daemon } from './client.js';
 
 interface SearchResult {
@@ -91,6 +91,36 @@ export function registerMemoryTools(
     async execute(_id, params) {
       await daemon.call('/memory/forget', { id: params.id });
       return text(`Forgot [m:${params.id}]. The user can undo with /memory undo.`);
+    },
+  });
+}
+
+/**
+ * `evidence_show` (0.33): the evidence of the work in this folder, as MCP gives it to Claude Code
+ * and Codex. It reads only.
+ */
+export function registerEvidenceTool(
+  pi: ExtensionAPI,
+  daemon: Daemon,
+  getCwd: () => string,
+  getSession: () => string,
+) {
+  pi.registerTool({
+    name: 'evidence_show',
+    label: 'Evidence of this work',
+    description:
+      "What was checked on the code here now, and what was not: the word, its reasons and MyPi's evidence card. Call it before you say the work is done, tested or ready, and when the user asks what was checked.",
+    parameters: Type.Object({}),
+    async execute() {
+      const session = getSession();
+      const answer = await daemon.call<{ card: string | null; summary: string[] }>(
+        '/evidence/get',
+        { cwd: getCwd(), agent: 'pi', ...(session ? { session } : {}) },
+        { timeout: 60_000 },
+      );
+      return text(
+        [...answer.summary, ...(answer.card ? ['', cardText(answer.card)] : [])].join('\n'),
+      );
     },
   });
 }

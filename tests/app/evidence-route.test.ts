@@ -1,0 +1,325 @@
+// `/evidence/get` (0.33, STEP1 E2): which evidence a folder's work has, and its card. A run named,
+// a session named, a run whose result is on this branch, a session that checked this branch, or
+// nothing. It reads only: the repository, its index and its worktree stay as they were.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { Memory } from '@mypi/memory';
+import { parseSpec, TaskStore } from '@mypi/research';
+import { evidenceProblem, readCard, type ConfirmationView } from '@mypi/shared';
+import { forgetFolders } from '../../apps/mypi/src/daemon/evidence.js';
+import { evidenceRoutes, type EvidenceAnswer } from '../../apps/mypi/src/daemon/evidence-route.js';
+import type { DaemonContext } from '../../apps/mypi/src/daemon/main.js';
+import { spec } from '../helpers/research.js';
+import { git, gitRepo, tempDir, writeSession } from '../helpers/tmp.js';
+
+let dir: Awaited<ReturnType<typeof tempDir>>;
+let memory: Memory;
+let repo: string;
+let sessions: string;
+let routes: Map<string, (body: Record<string, unknown>) => unknown>;
+let queued: string[];
+let resolved: [string, string | undefined, string | undefined][];
+let n = 0;
+
+const write = (path: string, content: string) => {
+  mkdirSync(dirname(join(repo, path)), { recursive: true });
+  writeFileSync(join(repo, path), content);
+};
+const commit = (message: string) => {
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', message);
+  return git(repo, 'rev-parse', 'HEAD');
+};
+/** A shell call and its result, as Pi writes them. */
+const ran = (command: string, isError = false, at = Date.now()) => {
+  const id = `c${++n}`;
+  const timestamp = new Date(at).toISOString();
+  return [
+    {
+      type: 'message',
+      id: `a-${id}`,
+      timestamp,
+      message: {
+        role: 'assistant',
+        content: [{ type: 'toolCall', id, name: 'bash', arguments: { command } }],
+      },
+    },
+    {
+      type: 'message',
+      id: `r-${id}`,
+      timestamp,
+      message: {
+        role: 'toolResult',
+        toolCallId: id,
+        toolName: 'bash',
+        content: [{ type: 'text', text: isError ? 'Tests 1 failed' : 'ok' }],
+        isError,
+      },
+    },
+  ];
+};
+const get = async (body: Record<string, unknown>) =>
+  (await routes.get('/evidence/get')!(body)) as EvidenceAnswer;
+/** Index what was written and keep the code each check saw: what the jobs loop does. */
+const settle = () => get({ cwd: repo });
+
+beforeEach(async () => {
+  dir = await tempDir('mypi-evidence-route-');
+  sessions = join(dir.path, 'sessions');
+  mkdirSync(join(dir.path, 'vault'));
+  memory = Memory.open({ vault: join(dir.path, 'vault'), sessions });
+  repo = await gitRepo(join(dir.path, 'api'), {
+    'src/due.ts': 'export const due = 1;\n',
+    'a.json': '{"x": 100}\n',
+    'b.json': '{"y": 100}\n',
+    'metric.js': 'console.log(JSON.stringify({ score: 1 }));\n',
+  });
+  routes = new Map();
+  queued = [];
+  resolved = [];
+  forgetFolders();
+  evidenceRoutes(
+    {
+      memory,
+      routes,
+      log: () => undefined,
+      // One job at a time, as the daemon's loop runs them: here, at once.
+      jobs: {
+        queue: async (name: string, fn: () => Promise<unknown>) => {
+          queued.push(name);
+          return fn();
+        },
+      },
+      resolveSession: (agent: string, cwd: string | undefined, hint: string | undefined) => {
+        resolved.push([agent, cwd, hint]);
+        return 's-claude';
+      },
+    } as unknown as DaemonContext,
+    { freshMs: 15_000 },
+  );
+});
+afterEach(async () => {
+  memory.close();
+  await dir.cleanup();
+});
+
+/** A finished run of this repository that kept one change, confirmed, on its own branch. */
+function keptRun(name = 'speed') {
+  const store = new TaskStore(memory.db);
+  const base = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'checkout', '-q', '-b', `mypi/${name}`);
+  write('a.json', '{"x": 50}\n');
+  const best = commit('halve x');
+  git(repo, 'checkout', '-q', 'main');
+  const parsed = parseSpec(
+    spec('experiments: 1   agents: 1'),
+    join(repo, `.mypi/research/${name}.md`),
+  );
+  const task = store.create({
+    id: `${name}-1`,
+    name,
+    project: null,
+    repo,
+    specPath: `.mypi/research/${name}.md`,
+    specHash: 'h',
+    spec: parsed,
+    kind: 'optimize',
+    isolation: 'worktree',
+    direction: 'minimize',
+    agents: 1,
+    autonomy: 'auto',
+  });
+  const confirmation: ConfirmationView = {
+    pairs: [
+      [200, 150],
+      [202, 151],
+      [198, 149],
+    ],
+    effect: 50,
+    relative: 25,
+    ci: [47.5, 52.5],
+    verdict: 'confirmed',
+    note: null,
+    line: '200 → 150 (-25% ± 1.2%, 95% CI, 3 pairs): confirmed',
+    commit: best,
+    baseCommit: base,
+  };
+  store.update(task.id, {
+    state: 'done',
+    branch: `mypi/${name}`,
+    baseCommit: base,
+    bestCommit: best,
+    baseline: 199,
+    best: 148,
+    confirmation,
+    ended: Date.now(),
+  });
+  return { id: task.id, base, best };
+}
+
+describe('which evidence', () => {
+  it('has none in a folder that is no repository, and says why', async () => {
+    const plain = join(dir.path, 'plain');
+    mkdirSync(plain);
+    expect(await get({ cwd: plain })).toEqual({
+      evidence: null,
+      status: 'none',
+      why: ['no-check'],
+      card: null,
+      summary: [
+        'This folder is not in a git repository, so MyPi cannot tell which work is here.',
+        'Run `mypi evidence` in a repository, or name a run with `--run`.',
+      ],
+      source: null,
+      ref: null,
+      branch: null,
+      files: [],
+      now: { by: 'record' },
+    });
+  });
+
+  it('has none for a branch nobody checked, and says what makes some', async () => {
+    git(repo, 'checkout', '-q', '-b', 'ann/due');
+    const answer = await get({ cwd: repo });
+    expect(answer).toMatchObject({ evidence: null, status: 'none', card: null, branch: 'ann/due' });
+    expect(answer.summary).toEqual([
+      'MyPi has no evidence of the work on this branch yet.',
+      'Run a check here in an agent session, such as the tests, or start a run with `mypi research setup`.',
+    ]);
+  });
+
+  it('reads a check that ended a moment ago: an index pass and the snapshot step come first', async () => {
+    git(repo, 'checkout', '-q', '-b', 'ann/due');
+    write('src/due.ts', 'export const due = 2;\n');
+    const head = commit('the fix');
+    await writeSession(sessions, 's1', repo, ran('pnpm test'));
+    // Nothing indexed yet: the route does it.
+    const answer = await get({ cwd: repo });
+    expect(queued).toEqual(['evidence']);
+    expect(answer).toMatchObject({
+      status: 'complete',
+      why: [],
+      source: 'session',
+      ref: 's1',
+      branch: 'ann/due',
+      files: [],
+      now: { by: 'computer', head, total: 1 },
+    });
+    expect(evidenceProblem(answer.evidence)).toBeNull();
+    expect(answer.evidence!.covers).toMatchObject({ commit: head, total: 1 });
+    expect(readCard(answer.card!)).toEqual(answer.evidence);
+    expect(answer.summary[0]).toBe('MyPi evidence: complete');
+  });
+
+  it('takes the session with the newest passed check on this branch, else the newest with a check', async () => {
+    git(repo, 'checkout', '-q', '-b', 'ann/due');
+    const t = Date.now();
+    await writeSession(sessions, 's-passed', repo, ran('pnpm test', false, t - 60_000));
+    await writeSession(sessions, 's-failed', repo, ran('pnpm test', true, t - 30_000));
+    expect((await get({ cwd: repo })).ref).toBe('s-passed');
+    // On another branch, neither checked anything.
+    git(repo, 'checkout', '-q', '-b', 'ann/other');
+    expect((await get({ cwd: repo })).evidence).toBeNull();
+    await writeSession(sessions, 's-late', repo, ran('pnpm test', true, t - 10_000));
+    await writeSession(sessions, 's-later', repo, ran('pnpm lint', true, t - 5_000));
+    const answer = await get({ cwd: repo });
+    expect(answer).toMatchObject({ ref: 's-later', status: 'none', why: ['no-pass', 'failed'] });
+  });
+
+  it('prefers the session of the agent that asks, when it checked this branch', async () => {
+    git(repo, 'checkout', '-q', '-b', 'ann/due');
+    const t = Date.now();
+    await writeSession(sessions, 's-claude', repo, ran('pnpm test', true, t - 60_000));
+    await writeSession(sessions, 's-other', repo, ran('pnpm test', false, t - 30_000));
+    expect((await get({ cwd: repo })).ref).toBe('s-other');
+    expect((await get({ cwd: repo, agent: 'claude-code', session: 'hint' })).ref).toBe('s-claude');
+    expect(resolved).toEqual([['claude-code', repo, 'hint']]);
+    // Pi knows its session itself: it is preferred too, and only when it checked this branch.
+    expect((await get({ cwd: repo, agent: 'pi', session: 's-claude' })).ref).toBe('s-claude');
+    expect((await get({ cwd: repo, agent: 'pi', session: 's-none' })).ref).toBe('s-other');
+    // A session named by a person is that session, whatever it checked.
+    expect((await get({ cwd: repo, session: 's-none' })).evidence!.checks).toEqual([]);
+  });
+
+  it('takes a run whose result is on this branch and not yet in main, before any session', async () => {
+    const run = keptRun();
+    git(repo, 'checkout', '-q', '-b', 'ann/speed');
+    git(repo, 'merge', '-q', '--ff-only', run.best);
+    await writeSession(sessions, 's1', repo, ran('pnpm test'));
+    const answer = await get({ cwd: repo });
+    expect(answer).toMatchObject({
+      source: 'run',
+      ref: 'speed',
+      status: 'complete',
+      branch: 'ann/speed',
+      now: { by: 'computer', head: run.best, total: 1 },
+    });
+    // Built on the branch it is on now.
+    expect(answer.evidence!.branch).toBe('ann/speed');
+    expect(answer.evidence!.covers.commit).toBe(run.best);
+    // No session was asked about: the run came first.
+    expect(queued).toEqual([]);
+    // Once merged into main, it is no longer this branch's work.
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'merge', '-q', '--ff-only', run.best);
+    git(repo, 'checkout', '-q', 'ann/speed');
+    expect((await get({ cwd: repo })).source).toBe('session');
+  });
+
+  it('names what changed after the run’s check', async () => {
+    const run = keptRun();
+    git(repo, 'checkout', '-q', '-b', 'ann/speed');
+    git(repo, 'merge', '-q', '--ff-only', run.best);
+    write('b.json', '{"y": 1}\n');
+    const answer = await get({ cwd: repo });
+    expect(answer).toMatchObject({ status: 'partial', why: ['files-changed'], files: ['b.json'] });
+    expect(answer.card).toContain('**1 file changed after the check:** `b.json`.');
+  });
+
+  it('gives a run or a session that is named, wherever its work is', async () => {
+    const run = keptRun();
+    git(repo, 'checkout', '-q', '-b', 'ann/due');
+    await writeSession(sessions, 's1', repo, ran('pnpm test'));
+    await settle();
+    git(repo, 'checkout', '-q', 'main');
+    // The run's result is not checked out: it is judged as its branch holds it.
+    const named = await get({ cwd: repo, run: 'speed' });
+    expect(named).toMatchObject({
+      source: 'run',
+      ref: 'speed',
+      status: 'complete',
+      branch: 'main',
+      now: { by: 'computer', head: run.best },
+    });
+    expect(named.evidence!.branch).toBe('mypi/speed');
+    // From a folder that is no repository too.
+    const plain = join(dir.path, 'plain');
+    mkdirSync(plain);
+    expect(await get({ cwd: plain, run: run.id })).toMatchObject({
+      ref: 'speed',
+      status: 'complete',
+    });
+    expect(await get({ cwd: repo, session: 's1' })).toMatchObject({ source: 'session', ref: 's1' });
+    await expect(get({ cwd: repo, run: 'nope' })).rejects.toThrow('No run "nope".');
+  });
+
+  it('reads only: the index, the worktree and HEAD stay as they were', async () => {
+    const run = keptRun();
+    git(repo, 'checkout', '-q', '-b', 'ann/speed');
+    git(repo, 'merge', '-q', '--ff-only', run.best);
+    write('b.json', '{"y": 1}\n');
+    write('new.txt', 'new\n');
+    await writeSession(sessions, 's1', repo, ran('pnpm test'));
+    // `git status` may refresh the index itself: read it first.
+    const status = git(repo, 'status', '--porcelain');
+    const head = git(repo, 'rev-parse', 'HEAD');
+    const index = readFileSync(join(repo, '.git', 'index'));
+    await get({ cwd: repo });
+    await get({ cwd: repo, run: 'speed' });
+    await get({ cwd: repo, session: 's1' });
+    expect(readFileSync(join(repo, '.git', 'index')).equals(index)).toBe(true);
+    expect(git(repo, 'status', '--porcelain')).toBe(status);
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(head);
+  });
+});
