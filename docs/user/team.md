@@ -211,6 +211,37 @@ Sending is on unless you turn it off at this computer: `mypi settings team-share
 computer sends nothing, and still shows the team's sums. Notes you keep private and notes about you
 are never counted for the team.
 
+The server keeps each computer's newest totals, with no time, and replaces them with the next. They
+stay until that computer signs out, signs in again or is removed, or until the note, its project or
+your account is deleted.
+
+### Rules from a review on GitHub
+
+Say it once, in the review you are already writing. In a repository your team
+[connected to GitHub](evidence.md#posting-the-card-on-the-pull-request), put a line that starts with
+`/mypi` in the review's summary:
+
+| Line                                                               | What it does                                                               |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `/mypi rule Reset the database for each test file.`                | A team rule for this repository, in your name                              |
+| `/mypi rule in tests/, src/db/*.ts: Reset the database each time.` | The same, for those files only                                             |
+| `/mypi rule for the team: Say why in a commit message.`            | A rule in the team's handbook, for every repository                        |
+| `/mypi again 2`                                                    | Rule 2 on the pull request's evidence card had to be said again: it counts |
+
+MyPi answers on the pull request with what it added and a link to edit or undo it. Everyone who can
+see the pull request can read the answer: the rule's words, your name in MyPi and where the rule
+applies. Undoing the rule leaves the answer on GitHub. Writing a rule MyPi already has counts as
+saying it again.
+
+**Link GitHub first,** once: on the dashboard, under Account → Security. A line you write before
+that waits up to 7 days, with your GitHub number, the repository, the pull request's number and
+its words. Linking adds it. It goes sooner once no connected team has a project for its repository.
+
+MyPi reads at most 3 such lines in one review, and only in a review's summary: not in a comment on
+a line, and not in the conversation. It keeps nothing else of the review. Only people on the
+project's team can add a rule. A line that holds a secret, or reads like a note about a person, is
+not added, and the answer says why.
+
 ### Rules from what reviewers already said
 
 A team's first rules are often remarks its reviewers already made twice. In a clone of the
