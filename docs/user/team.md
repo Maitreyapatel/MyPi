@@ -210,6 +210,34 @@ Sending is on unless you turn it off at this computer: `mypi settings team-share
 computer sends nothing, and still shows the team's sums. Notes you keep private and notes about you
 are never counted for the team.
 
+### Rules from what reviewers already said
+
+A team's first rules are often remarks its reviewers already made twice. In a clone of the
+repository on GitHub, run:
+
+```sh
+mypi team review-repeats                       # the last 90 days of this folder's origin
+mypi team review-repeats --repo acme/api --days 30
+```
+
+It reads the review summaries and inline review comments of the repository's pull requests with
+your own [`gh`](https://cli.github.com), as the account it is signed in to. Of each remark it uses
+the text, the pull request's number, the time and, for an inline comment, the file. Replies in a
+thread and bots' comments are left out. If `gh` is missing or signed out, it says how to sign in.
+
+Remarks that share at least 3 in 5 of their words count as the same. Case, punctuation and filler
+words do not count, and code in backticks is one word. No model reads them. The printout says how
+many remarks were made again on another pull request within 30 days, then the 10 made most often,
+each with how many times and on how many pull requests.
+
+In a terminal, it then offers each of those as a team rule: `Make this a team rule? [y/N]`. First
+it shows where the rule would apply: the folder its inline comments share, such as `tests/`. Yes
+saves it as `mypi remember --team --paths` does, in your team's handbook. A script gets only the
+printout.
+
+Nothing it reads is kept or sent anywhere. A rule you say yes to is a handbook note like any other:
+it goes to the team after the 10-minute wait, and you can edit it or keep it back.
+
 ## Your team in the browser
 
 In `mypi ui`, the team's work is where your own is:
