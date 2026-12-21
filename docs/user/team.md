@@ -161,6 +161,21 @@ Handbook notes follow the rules of other team notes: the 10-minute wait, the sec
 OK for notes from a run or the web. Anyone in the team adds notes. Authors edit their own, and
 team owners can remove anyone's.
 
+### Where a rule applies
+
+A convention in a team project or in the handbook is a **team rule**. It can name the files it is
+about:
+
+```sh
+mypi remember --team --paths "tests/**,src/db/*.ts" "Reset the database for each test file"
+```
+
+Write up to 8 patterns from the repository's top. `**` is any folders, `*` is any characters but
+`/`, and `tests/` is everything under `tests`. A name without `/`, like `*.sql`, matches in any
+folder, as in `.gitignore`. The browser shows **Applies to** under the rule; **Correct** (or
+**Edit** in the handbook) changes it, and an empty field clears it. Only the author changes where
+their rule applies. A computer on MyPi 0.33 or older gets the rule without its paths.
+
 ## Your team in the browser
 
 In `mypi ui`, the team's work is where your own is:
