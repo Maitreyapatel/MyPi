@@ -93,6 +93,8 @@ const NOTES = [
 ];
 /** A note that names a file the repository does not have: the daily job flags it for a look. */
 const GONE = 'The old settings lived in conf/settings.yaml';
+/** Where the first note applies (0.34). */
+const PATHS = 'tests/**,scripts/test.sh';
 /** What the finished run's lead asked, still open: Today lists it under Needs you. */
 const QUESTION = 'Try 250 iterations next?';
 const ASKED = 'What do I know about this project?';
@@ -426,7 +428,10 @@ async function seed(): Promise<PageIds> {
     mypi(env, repo, 'research', 'run', 'speed', '--worktree-only'),
     // The first two are about the project, the third about the person: said outside the repo.
     Promise.all([
-      ...NOTES.map((text, i) => mypi(env, i < 2 ? repo : dir.path, 'remember', text)),
+      // The first names where it applies (0.34): its row says so.
+      ...NOTES.map((text, i) =>
+        mypi(env, i < 2 ? repo : dir.path, 'remember', ...(i ? [] : ['--paths', PATHS]), text),
+      ),
       mypi(env, repo, 'remember', GONE),
       mypi(env, repo, 'remember', ANN_NOTE),
       mypi(env, site, 'remember', SITE_NOTE),
@@ -785,6 +790,8 @@ function shows(name: string): string | undefined {
       has('main article.note'),
       `[...document.querySelectorAll('main article.note .note-meta .badge')].some((b) => b.innerText === 'measured')`,
       `[...document.querySelectorAll('main article.note .note-meta .badge')].some((b) => b.innerText === 'from Ann')`,
+      // Where the first note applies, under its text (0.34).
+      `[...document.querySelectorAll('main article.note .note-paths')].map((p) => p.innerText).join('|') === 'Applies to tests/**, scripts/test.sh'`,
     ),
     // Its filters (0.30): how the project works, commands, notes that need a look, and yours.
     'project-knowledge-how': knowledge('how', '', ['preference', 'convention', 'decision']),

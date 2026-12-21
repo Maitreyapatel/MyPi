@@ -8,6 +8,7 @@ import { href } from '../routes.js';
 import { onEvent } from '../store.js';
 import { useCloud } from '../today/cloud.js';
 import { toast, undoable } from '../ui/Toast.js';
+import { AppliesTo, noteLabel, parsePaths, pathsChanged, PathsField, pathsText } from './paths.js';
 
 /** A team's handbook: notes for the whole team, recalled in every one of its projects (0.20). */
 export interface Handbook {
@@ -29,9 +30,59 @@ export const inATeam = (cloud: {
   projects: { personal: boolean }[];
 }) => !!cloud.workspaces?.some((w) => !w.personal) || cloud.projects.some((p) => !p.personal);
 
+/** Your own rule's edit form: its words and where it applies (0.34). */
+function EditRule({ note, onDone }: { note: MemoryItem; onDone: (changed: boolean) => void }) {
+  const [text, setText] = useState(note.text);
+  const [paths, setPaths] = useState(pathsText(note.paths));
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="handbook-edit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const words = text.trim();
+        const moved = pathsChanged(note.paths, paths);
+        if (!words) return;
+        if (!moved && words === note.text) return onDone(false);
+        setBusy(true);
+        api<{ batch?: string }>('memory/edit', {
+          id: note.id,
+          text: words,
+          ...(moved ? { paths: parsePaths(paths) } : {}),
+        })
+          .then(
+            (r) => {
+              undoable(words === note.text ? 'Saved where it applies.' : 'Saved.', r.batch);
+              onDone(true);
+            },
+            (error: Error) => toast(error.message),
+          )
+          .finally(() => setBusy(false));
+      }}
+    >
+      <input
+        value={text}
+        maxLength={600}
+        onChange={(e) => setText(e.target.value)}
+        aria-label="The rule's words"
+      />
+      <PathsField value={paths} onChange={setPaths} />
+      <div className="actions">
+        <button className="primary" disabled={busy || !text.trim()}>
+          Save
+        </button>
+        <button type="button" onClick={() => onDone(false)}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
 /** One team's handbook: its notes with who wrote them, a way to add one, and to take one out. */
 function HandbookCard({ book, onChange }: { book: Handbook; onChange: () => void }) {
   const [text, setText] = useState('');
+  const [paths, setPaths] = useState('');
+  const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const notes = book.notes.filter((n) => n.status === 'active' || n.status === 'pinned');
   const can = (route: string) => host().can(route);
@@ -54,50 +105,81 @@ function HandbookCard({ book, onChange }: { book: Handbook; onChange: () => void
       </div>
       {notes.length ? (
         <ul className="handbook-notes">
-          {notes.map((n) => (
-            <li key={n.id}>
-              <span>{n.text}</span>{' '}
-              <span className="small muted">
-                · {n.author ? (n.authorName ?? 'a teammate') : 'you'}
-              </span>{' '}
-              {n.author
-                ? can('memory/wrong') && (
-                    <button
-                      className="link small"
-                      onClick={() =>
-                        void change('memory/wrong', n.id, 'Marked wrong for the team.')
-                      }
-                    >
-                      Wrong
-                    </button>
-                  )
-                : can('memory/forget') && (
-                    <button
-                      className="link small"
-                      onClick={() =>
-                        void change('memory/forget', n.id, 'Removed from the handbook.')
-                      }
-                    >
-                      Remove
-                    </button>
-                  )}
-            </li>
-          ))}
+          {notes.map((n) =>
+            editing === n.id ? (
+              <li key={n.id}>
+                <EditRule
+                  note={n}
+                  onDone={(changed) => {
+                    setEditing(null);
+                    if (changed) onChange();
+                  }}
+                />
+              </li>
+            ) : (
+              <li key={n.id}>
+                {n.type === 'convention' && (
+                  <>
+                    <span className="badge convention">{noteLabel(n, true)}</span>{' '}
+                  </>
+                )}
+                <span>{n.text}</span>{' '}
+                <span className="small muted">
+                  · {n.author ? (n.authorName ?? 'a teammate') : 'you'}
+                </span>{' '}
+                {!n.author && can('memory/edit') && (
+                  <>
+                    <button className="link small" onClick={() => setEditing(n.id)}>
+                      Edit
+                    </button>{' '}
+                  </>
+                )}
+                {n.author
+                  ? can('memory/wrong') && (
+                      <button
+                        className="link small"
+                        onClick={() =>
+                          void change('memory/wrong', n.id, 'Marked wrong for the team.')
+                        }
+                      >
+                        Wrong
+                      </button>
+                    )
+                  : can('memory/forget') && (
+                      <button
+                        className="link small"
+                        onClick={() =>
+                          void change('memory/forget', n.id, 'Removed from the handbook.')
+                        }
+                      >
+                        Remove
+                      </button>
+                    )}
+                <AppliesTo paths={n.paths} />
+              </li>
+            ),
+          )}
         </ul>
       ) : (
         <p className="small muted">No notes yet. Add what everyone on the team should know.</p>
       )}
       {can('team/handbook/add') && (
         <form
-          className="row"
+          className="handbook-add"
           onSubmit={(e) => {
             e.preventDefault();
             if (!text.trim()) return;
+            const where = parsePaths(paths);
             setBusy(true);
-            api('team/handbook/add', { text: text.trim(), team: book.workspace ?? undefined })
+            api('team/handbook/add', {
+              text: text.trim(),
+              team: book.workspace ?? undefined,
+              ...(where.length ? { paths: where } : {}),
+            })
               .then(
                 () => {
                   setText('');
+                  setPaths('');
                   toast(`Added to the ${book.name} handbook.`);
                   onChange();
                 },
@@ -106,15 +188,19 @@ function HandbookCard({ book, onChange }: { book: Handbook; onChange: () => void
               .finally(() => setBusy(false));
           }}
         >
-          <input
-            className="grow"
-            value={text}
-            maxLength={600}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="A convention, command or decision for the whole team"
-            aria-label={`New note for the ${book.name} handbook`}
-          />
-          <button disabled={busy || !text.trim()}>Add</button>
+          <div className="row">
+            <input
+              className="grow"
+              value={text}
+              maxLength={600}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="A convention, command or decision for the whole team"
+              aria-label={`New note for the ${book.name} handbook`}
+            />
+            <button disabled={busy || !text.trim()}>Add</button>
+          </div>
+          {/* Where it applies, once there is something to add (0.34). */}
+          {text.trim() && <PathsField value={paths} onChange={setPaths} />}
         </form>
       )}
     </li>
