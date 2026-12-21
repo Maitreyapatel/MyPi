@@ -1,4 +1,4 @@
-import { getMeta, setMeta, type Memory, type Row } from '@mypi/memory';
+import { getMeta, setMeta, withRuleUse, type Memory, type Row } from '@mypi/memory';
 import { UserError, type MemoryItem } from '@mypi/shared';
 import type { TeamSync } from './sync.js';
 
@@ -111,9 +111,13 @@ export const handbooksOf = (sync: TeamSync, memory: Memory) =>
     project: p.project,
     workspace: p.workspace,
     name: sync.workspaces.find((w) => w.id === p.workspace)?.name ?? p.name,
-    notes: memory.items
-      .list({ project: p.project, kind: 'project', limit: 500, recall: true })
-      .filter((n) => n.share !== 'blocked'),
+    // A team rule comes with its three numbers (0.34).
+    notes: withRuleUse(
+      memory.db,
+      memory.items
+        .list({ project: p.project, kind: 'project', limit: 500, recall: true })
+        .filter((n) => n.share !== 'blocked'),
+    ),
   }));
 /**
  * Notes that may belong in a team's handbook, from what is here (no call to the server): Today

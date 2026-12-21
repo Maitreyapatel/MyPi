@@ -57,6 +57,22 @@ export interface MemoryItem {
    * Null: everywhere. An older service leaves it out.
    */
   paths?: string[] | null;
+  /**
+   * A team rule's three numbers (0.34, STEP2 R9), only on a convention the team shares. An older
+   * service leaves it out; null or left out: nothing to show.
+   */
+  use?: RuleUse | null;
+}
+/**
+ * How a team rule was used (0.34): how many agents' sessions it reached, how often an agent cited
+ * it, and how often a reviewer said it again. `here` false: the team's sums, from its server.
+ * `here` true: this computer's own counts, when the server has given no sums; `again` is null then.
+ */
+export interface RuleUse {
+  reached: number;
+  cited: number;
+  again: number | null;
+  here: boolean;
 }
 export interface ReviewFlag {
   /**

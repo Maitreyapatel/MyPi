@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { ago, truncate, type MemoryItem } from '@mypi/shared';
+import { ago, ruleUseLine, truncate, type MemoryItem } from '@mypi/shared';
 
 export interface Flags {
   json: boolean;
@@ -95,6 +95,8 @@ export function itemDetail(item: MemoryItem): string[] {
     `  status ${item.status}${item.supersededBy ? ` → replaced by #${item.supersededBy}` : ''} · confidence ${item.confidence.toFixed(2)}`,
     `  source ${item.source}${item.measured ? ' · measured' : ''} · added ${ago(item.created)}`,
     `  recalled ${item.injected}× · cited ${item.cited ?? 0} · acted on ${item.applied ?? 0} · confirmed ${confirmed(item)} · last used ${ago(item.lastUsed)}`,
+    // A team rule's three numbers (0.34): the team's sums, or this computer's own counts.
+    ...(item.use ? [`  ${ruleUseLine(item.use)}`] : []),
   ];
 }
 /** Ask a yes/no question on the terminal. Non-interactive runs need --yes. */

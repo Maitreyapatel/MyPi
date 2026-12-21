@@ -1,4 +1,6 @@
+import type { MemoryItem, RuleUse } from '@mypi/shared';
 import type { Db, Row } from './db.js';
+import { reachCounts } from './reach.js';
 
 /**
  * A team's sums for a shared note (0.34, STEP2 R9), as the server last gave them: how many times
@@ -58,4 +60,57 @@ export function markNoteUseSent(
      ON CONFLICT(uid) DO UPDATE SET reached = excluded.reached, cited = excluded.cited,
        at = excluded.at`,
   ).run(uid, count(sent.reached), count(sent.cited), at);
+}
+
+/** The projects whose shared conventions are team rules here: a team's projects and handbooks. */
+function teamProjects(db: Db): Set<string> {
+  return new Set(
+    (
+      db
+        .prepare("SELECT project FROM team_projects WHERE personal = 0 AND remote != 'me:'")
+        .all() as Row[]
+    ).map((row) => String(row.project)),
+  );
+}
+/**
+ * A team rule (0.34, STEP2 R1): a convention the team shares, in one of its projects or its
+ * handbook. A note kept from the team, or about you, is not one.
+ */
+function isTeamRule(item: MemoryItem, teams: Set<string>): boolean {
+  return (
+    item.kind === 'project' &&
+    item.type === 'convention' &&
+    !!item.uid &&
+    !!item.project &&
+    teams.has(item.project) &&
+    !item.privateTo &&
+    item.share !== 'private' &&
+    item.share !== 'blocked'
+  );
+}
+/**
+ * Each team rule among these notes with its three numbers (0.34, STEP2 R9), as `use`: the team's
+ * sums when its server gave some, else this computer's own counts (none: nothing to show). Other
+ * notes are left as they are.
+ */
+export function withRuleUse<T extends MemoryItem>(db: Db, items: T[]): T[] {
+  if (!items.some((item) => item.type === 'convention' && item.uid)) return items;
+  const teams = teamProjects(db);
+  const rules = items.filter((item) => isTeamRule(item, teams));
+  if (!rules.length) return items;
+  const reached = reachCounts(
+    db,
+    rules.map((item) => item.id),
+  );
+  for (const item of rules) {
+    const sums = noteUse(db, item.uid!);
+    const own = { reached: reached.get(item.id) ?? 0, cited: item.cited ?? 0 };
+    const use: RuleUse | null = sums
+      ? { reached: sums.reached, cited: sums.cited, again: sums.again, here: false }
+      : own.reached || own.cited
+        ? { ...own, again: null, here: true }
+        : null;
+    item.use = use;
+  }
+  return items;
 }

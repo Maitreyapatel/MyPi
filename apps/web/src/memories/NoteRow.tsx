@@ -8,7 +8,7 @@ import { toast, undoable } from '../ui/Toast.js';
 import { ago, viaAgent } from '../util.js';
 import { AppliesTo, PathsField } from './paths.js';
 import { noteLabel, parsePaths, pathsChanged, pathsText, takesPaths } from './where.js';
-import { noteRecord } from './record.js';
+import { noteRecord, ruleUseText } from './record.js';
 
 // Which projects sync and which are a team's: read once for every note, again when sync changes.
 let place: NotePlace = { synced: new Set(), teams: new Set(), signedIn: false };
@@ -124,6 +124,7 @@ export function NoteRow({
   ];
   const scope = item.project ?? 'profile';
   const record = noteRecord(item);
+  const use = ruleUseText(item);
   return (
     <article id={`note-${item.id}`} className={`note ${item.status}${highlight ? ' kept' : ''}`}>
       <div className="note-meta">
@@ -196,6 +197,7 @@ export function NoteRow({
         <p className="note-text">{item.text}</p>
       )}
       {!editing && <AppliesTo paths={item.paths} />}
+      {use && !editing && <p className="note-use">{use}</p>}
       {item.quote && !editing && <p className="quote">“{item.quote}”</p>}
       {record && !editing && <p className="note-record">{record}</p>}
       {!editing && live && item.review && (

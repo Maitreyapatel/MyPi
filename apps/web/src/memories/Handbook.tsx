@@ -9,6 +9,7 @@ import { onEvent } from '../store.js';
 import { useCloud } from '../today/cloud.js';
 import { toast, undoable } from '../ui/Toast.js';
 import { AppliesTo, PathsField } from './paths.js';
+import { ruleUseText } from './record.js';
 import { noteLabel, parsePaths, pathsChanged, pathsText } from './where.js';
 
 /** A team's handbook: notes for the whole team, recalled in every one of its projects (0.20). */
@@ -157,6 +158,8 @@ function HandbookCard({ book, onChange }: { book: Handbook; onChange: () => void
                       </button>
                     )}
                 <AppliesTo paths={n.paths} />
+                {/* A team rule's three numbers (0.34): the team's sums, never a person's. */}
+                {n.use && <p className="note-use">{ruleUseText(n)}</p>}
               </li>
             ),
           )}

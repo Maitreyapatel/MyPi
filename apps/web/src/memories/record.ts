@@ -1,7 +1,7 @@
 // A note's track record (0.30), as the note row shows it. Pure, so MyPi Cloud's copy of the page
 // shows the same words. A service older than 0.30 sends no `cited` or `applied`: those parts are
 // left out, as any part that is zero.
-import type { MemoryItem } from '@mypi/shared';
+import { ruleUseLine, type MemoryItem } from '@mypi/shared';
 import { ago } from '../util.js';
 
 type Usage = Pick<MemoryItem, 'injected' | 'cited' | 'applied' | 'helpful' | 'votes' | 'lastUsed'>;
@@ -29,3 +29,10 @@ export function noteRecord(item: Usage): string | null {
   const line = parts.map((part) => part.replaceAll(' ', '\u00a0')).join('\u00a0· ');
   return line ? line.charAt(0).toUpperCase() + line.slice(1) : null;
 }
+
+/**
+ * A team rule's three numbers (0.34, STEP2 R9): "Reached 14 · Cited 3 · Said again 1" from the
+ * team's sums, or "Reached 2 · Cited 1 on this computer". Null for any other note, and for a rule
+ * nothing has counted yet. Nothing about people.
+ */
+export const ruleUseText = (item: Pick<MemoryItem, 'use'>) => ruleUseLine(item.use);

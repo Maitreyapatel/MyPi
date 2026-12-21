@@ -26,6 +26,7 @@ import {
   memoryProblem,
   newBatch,
   verifyEmbeddingModel,
+  withRuleUse,
   latestEpisode,
   resetSession,
   toEpisode,
@@ -203,20 +204,24 @@ export function memoryRoutes(d: DaemonContext) {
     memory.workIn(str(b, 'cwd'));
     return { ...item, batch };
   });
-  routes.set('/memory/get', (b) => memory.items.require(int(b, 'id')));
+  // A team rule comes with its three numbers (0.34).
+  routes.set('/memory/get', (b) => withRuleUse(memory.db, [memory.items.require(int(b, 'id'))])[0]);
   routes.set('/memory/list', (b) => {
     const cwd = optStr(b, 'cwd');
     const statuses = bool(b, 'all')
       ? (['active', 'pinned', 'retired', 'superseded'] as const)
       : (['active', 'pinned'] as const);
-    return memory.items.list({
-      ...(cwd && !bool(b, 'everywhere') ? { project: memory.project(cwd).id } : {}),
-      status: [...statuses],
-      ...(kind(b.kind) ? { kind: kind(b.kind)! } : {}),
-      ...(optStr(b, 'query') ? { query: optStr(b, 'query')! } : {}),
-      ...(bool(b, 'review') ? { review: true } : {}),
-      limit: Math.min(1000, Number(b.limit ?? 200)),
-    });
+    return withRuleUse(
+      memory.db,
+      memory.items.list({
+        ...(cwd && !bool(b, 'everywhere') ? { project: memory.project(cwd).id } : {}),
+        status: [...statuses],
+        ...(kind(b.kind) ? { kind: kind(b.kind)! } : {}),
+        ...(optStr(b, 'query') ? { query: optStr(b, 'query')! } : {}),
+        ...(bool(b, 'review') ? { review: true } : {}),
+        limit: Math.min(1000, Number(b.limit ?? 200)),
+      }),
+    );
   });
   /** A note flagged for a look: keep it as it is, retire it, or let the newer note replace it. */
   routes.set('/memory/review', (b) => {
