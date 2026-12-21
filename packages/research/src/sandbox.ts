@@ -20,6 +20,11 @@ export interface SandboxConfig {
   /** Extra private paths that must never be visible (vault, MyPi data/config). */
   protect: string[];
   gitCommonDir?: string | undefined;
+  /**
+   * Whether the copy's top-level links out of it stay readable (a toolchain or dataset link): yes
+   * unless false. A pull request's copy (0.33) gets false: its links could point anywhere.
+   */
+  links?: boolean | undefined;
   /** Run commands on this machine over ssh instead of here. */
   host?: Host | undefined;
   /** CUDA_VISIBLE_DEVICES for this lane on that host. */
@@ -255,9 +260,10 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
   };
   for (const dir of config.data) ro(real(dir));
   // Top-level links out of the copy (a toolchain or dataset link) stay readable.
-  for (const entry of readdirSync(worktree, { withFileTypes: true }))
-    if (entry.isSymbolicLink() && !inside(real(join(worktree, entry.name)), worktree))
-      ro(real(join(worktree, entry.name)));
+  if (config.links !== false)
+    for (const entry of readdirSync(worktree, { withFileTypes: true }))
+      if (entry.isSymbolicLink() && !inside(real(join(worktree, entry.name)), worktree))
+        ro(real(join(worktree, entry.name)));
   for (const entry of (config.path ?? []).filter((p) => p.startsWith('/')).map(real))
     ro(/^\.?bin$/.test(basename(entry)) ? dirname(entry) : entry);
   args.push('--chdir', worktree);

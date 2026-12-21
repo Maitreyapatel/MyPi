@@ -1,5 +1,5 @@
 import type { CardStatus, CardWhy } from './evidence-card.js';
-import type { EvidenceFile, EvidenceV1 } from './evidence.js';
+import type { EvidenceFile, EvidenceRepeat, EvidenceV1 } from './evidence.js';
 import type { TeamRecord } from './records.js';
 
 /** What a server says about itself at `GET /v1/info`, before anyone signs in. */
@@ -227,6 +227,26 @@ export interface EvidenceStateAnswer {
   url: string | null;
   head: string | null;
   marked: boolean;
+  /**
+   * Only with `?pr=N` (0.33, for a repeat on a second computer, STEP1 E7): the card's record as
+   * the server keeps it, whoever sent it (null with no card). A repeat takes its command and its
+   * base commit from here, never from the pull request.
+   */
+  evidence?: EvidenceV1 | null;
+  /** Only with `?pr=N`: this sign-in sent the card's evidence, so it may not repeat it. */
+  mine?: boolean;
+}
+/**
+ * A teammate's computer repeated a card's check (0.33, STEP1 E7):
+ * `POST /v1/projects/:id/evidence/repeat`, by a member, from another sign-in than the one that
+ * sent the card. `head` is the commit measured, which must be in the pull request. `repeat` has
+ * exactly these five keys: the server names the person and sets `at` itself. The answer is the
+ * `posted` form of `EvidencePostAnswer`; a refusal is an `ErrorBody` with one plain sentence.
+ */
+export interface EvidenceRepeatBody {
+  pr: number;
+  head: string;
+  repeat: Omit<EvidenceRepeat, 'by'>;
 }
 /**
  * The live event `evidence` (on `GET /v1/events`), sent when a card of `author` changed on the

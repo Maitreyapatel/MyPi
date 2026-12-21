@@ -67,6 +67,8 @@ export interface HeldCard {
   url: string | null;
   head: string | null;
   marked: boolean;
+  /** The sign-in (token) that sent its evidence: a repeat must come from another (0.33). */
+  device?: string;
 }
 /** A pull request on the code host, as the GitHub App would tell the server about it. */
 export interface Pull {
@@ -74,6 +76,38 @@ export interface Pull {
   /** Its newest commit, and every commit in it. */
   head: string;
   commits: string[];
+  /** It comes from a fork: MyPi posts nothing on it. */
+  fork?: boolean;
+}
+const FORK =
+  'That pull request comes from a fork. MyPi posts cards only on branches of the repository itself.';
+const REPEAT_VERDICTS = ['confirmed', 'not confirmed', 'worse', 'incomplete', 'passed', 'failed'];
+const measured = (value: unknown) =>
+  value === null || (typeof value === 'number' && Number.isFinite(value));
+const whole = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 2_000_000_000;
+/** Why a repeat's body cannot be taken, or null: the server's own checks and sentences. */
+function repeatProblem(body: Record<string, unknown>): string | null {
+  if (!whole(body.pr)) return 'Give the pull request as a whole number.';
+  if (
+    typeof body.head !== 'string' ||
+    !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(body.head.toLowerCase())
+  )
+    return 'Give the commit the repeat measured.';
+  const repeat = body.repeat;
+  if (!repeat || typeof repeat !== 'object' || Array.isArray(repeat))
+    return 'Say what the repeat measured.';
+  if (Object.keys(repeat).sort().join() !== 'at,base,head,noise,verdict')
+    return 'Say what the repeat measured.';
+  const r = repeat as Record<string, unknown>;
+  if (!measured(r.base) || !measured(r.head) || !measured(r.noise))
+    return 'A measured value of the repeat is not a number.';
+  if (typeof r.noise === 'number' && r.noise < 0)
+    return 'The noise of a repeat cannot be negative.';
+  if (!REPEAT_VERDICTS.includes(r.verdict as string))
+    return 'The verdict of the repeat is not one MyPi knows.';
+  if (typeof r.at !== 'number' || !Number.isFinite(r.at)) return 'Say when the repeat ran.';
+  return null;
 }
 export interface Seen {
   method: string;
@@ -140,8 +174,19 @@ export class FakeTeamServer {
   cards = new Map<string, HeldCard>();
   /** Refuse the next post of evidence with this status, sentence and code. */
   refuseEvidence: { status: number; message: string; code?: string } | null = null;
-  /** Repeats sent to `POST /v1/projects/:id/evidence/repeat` (the repeat on a second computer). */
+  /** Repeats the server took at `POST /v1/projects/:id/evidence/repeat` (0.33, STEP1 E7). */
   repeats: Record<string, unknown>[] = [];
+  /** Cards and repeats one person, and one pull request, may send in an hour (shared). */
+  cardLimits = { person: 30, pull: 20 };
+  private spent = new Map<string, number>();
+  /** Play a server that does not post on this repository (no App, or not covered). */
+  notServed = false;
+  /** Count one more card or repeat against a limit; true once it is passed. */
+  private over(key: string, max: number) {
+    const n = (this.spent.get(key) ?? 0) + 1;
+    this.spent.set(key, n);
+    return n > max;
+  }
   /** A pull request opens for a branch: the cards waiting for it are posted. */
   openPull(project: string, branch: string, number: number, head: string, commits = [head]) {
     this.pulls.set(`${project} ${branch}`, { number, head, commits });
@@ -545,6 +590,7 @@ export class FakeTeamServer {
     parts: string[],
     body: Record<string, unknown>,
     url?: URL,
+    device = '',
   ): [number, unknown] {
     const fail = (status: number, message: string): [number, unknown] => [
       status,
@@ -653,7 +699,7 @@ export class FakeTeamServer {
       return [200, this.info(into.id, me)];
     }
     if (parts[2] === 'evidence' && !this.noEvidencePost)
-      return this.evidence(me, project, method, parts, body, url);
+      return this.evidence(me, project, method, parts, body, url, device);
     if (method === 'POST' && parts[2] === 'invites')
       return project.personal
         ? fail(409, 'This project is private to you. Move it to a team to work on it with others.')
@@ -674,6 +720,14 @@ export class FakeTeamServer {
     return fail(404, 'Not found.');
   }
 
+  /** The card posted on pull request `number` of a project, whoever sent it. */
+  private cardOfPull(project: string, number: number) {
+    return (
+      [...this.cards.values()].find(
+        (c) => c.project === project && c.state === 'posted' && c.pr === number,
+      ) ?? null
+    );
+  }
   /** Evidence cards (0.33, `evidence-post`): post one, read one, send a repeat. */
   private evidence(
     me: string,
@@ -682,14 +736,42 @@ export class FakeTeamServer {
     parts: string[],
     body: Record<string, unknown>,
     url?: URL,
+    device = '',
   ): [number, unknown] {
     const fail = (status: number, message: string, code?: string): [number, unknown] => [
       status,
       { error: { message, ...(code ? { code } : {}) } },
     ];
-    if (method === 'POST' && parts[3] === 'repeat') {
-      this.repeats.push(body);
-      return [200, { ok: true }];
+    if (method === 'POST' && parts[3] === 'repeat' && parts.length === 4)
+      return this.repeat(me, device, project, body);
+    const asked = url?.searchParams.get('pr') ?? null;
+    if (method === 'GET' && parts.length === 3 && asked !== null) {
+      if (url?.searchParams.has('branch'))
+        return fail(400, 'Ask for one branch or one pull request.');
+      if (!/^[1-9]\d{0,9}$/.test(asked) || Number(asked) > 2_000_000_000)
+        return fail(400, 'Give the pull request as a whole number.');
+      // The card on that pull request, whoever sent it, with its record (for a repeat).
+      const card = this.cardOfPull(project.id, Number(asked));
+      if (!card)
+        return [
+          200,
+          {
+            state: 'none',
+            status: null,
+            why: [],
+            pr: null,
+            url: null,
+            head: null,
+            marked: false,
+            evidence: null,
+            mine: false,
+          },
+        ];
+      const { state, status, why, pr, url: link, head, marked, evidence } = card;
+      return [
+        200,
+        { state, status, why, pr, url: link, head, marked, evidence, mine: card.device === device },
+      ];
     }
     if (method === 'GET' && parts.length === 3) {
       const card = this.cards.get(`${project.id} ${me} ${url?.searchParams.get('branch') ?? ''}`);
@@ -728,6 +810,16 @@ export class FakeTeamServer {
         `The checked commit is not in pull request ${pull.number} yet. Push the branch, and MyPi tries again.`,
         EVIDENCE_NOT_PUSHED,
       );
+    if (this.over(`person:${me}`, this.cardLimits.person))
+      return fail(
+        429,
+        `You sent ${this.cardLimits.person} cards in the last hour. MyPi tries again later.`,
+      );
+    if (pull && this.over(`pull:${project.id}#${pull.number}`, this.cardLimits.pull))
+      return fail(
+        429,
+        `Pull request ${pull.number} got ${this.cardLimits.pull} cards in the last hour. MyPi tries again later.`,
+      );
     const card: HeldCard = {
       project: project.id,
       author: me,
@@ -741,11 +833,85 @@ export class FakeTeamServer {
       url: null,
       head: null,
       marked: false,
+      device,
     };
     this.cards.set(`${project.id} ${me} ${e.branch}`, this.judge(card));
     return card.state === 'posted'
       ? [200, { state: 'posted', status: card.status, pr: card.pr, url: card.url }]
       : [200, { state: 'waiting' }];
+  }
+
+  /**
+   * A repeat of a card's check from a teammate's computer (0.33, STEP1 E7), checked in the order
+   * the server checks it: the project, the body, the place, the card, another sign-in than the
+   * card's, the hourly limits (shared with posts), the pull request, and its commit.
+   */
+  private repeat(
+    me: string,
+    device: string,
+    project: Project,
+    body: Record<string, unknown>,
+  ): [number, unknown] {
+    const fail = (status: number, message: string): [number, unknown] => [
+      status,
+      { error: { message } },
+    ];
+    if (project.mergedInto) return fail(409, 'This project was merged into another one.');
+    const problem = repeatProblem(body);
+    if (problem) return fail(400, problem);
+    if (this.notServed)
+      return fail(
+        409,
+        'MyPi does not post on this repository yet. A team owner can see why in Settings.',
+      );
+    const number = body.pr as number;
+    const card = this.cardOfPull(project.id, number);
+    if (!card) return fail(409, `Pull request ${number} has no MyPi card here yet.`);
+    if (card.device === device)
+      return fail(409, 'This computer sent the card’s evidence. Repeat it on another computer.');
+    if (this.over(`person:${me}`, this.cardLimits.person))
+      return fail(
+        429,
+        `You sent ${this.cardLimits.person} cards in the last hour. MyPi tries again later.`,
+      );
+    if (this.over(`pull:${project.id}#${number}`, this.cardLimits.pull))
+      return fail(
+        429,
+        `Pull request ${number} got ${this.cardLimits.pull} cards in the last hour. MyPi tries again later.`,
+      );
+    const pull = this.pulls.get(`${project.id} ${card.branch}`);
+    if (!pull || pull.number !== number)
+      return fail(409, `Pull request ${number} has no MyPi card here yet.`);
+    if (pull.fork) return fail(409, FORK);
+    const head = String(body.head).toLowerCase();
+    if (!pull.commits.includes(head))
+      return fail(409, `That commit is not in pull request ${number}.`);
+    const named = this.people.get(me)?.name.trim() ?? '';
+    const r = body.repeat as Omit<EvidenceV1['repeats'][number], 'by'>;
+    const evidence: EvidenceV1 = {
+      ...card.evidence,
+      repeats: [
+        ...card.evidence.repeats,
+        {
+          by: named && named.length <= 120 ? named : 'A teammate',
+          // The server's time, not the computer's.
+          at: Date.now(),
+          base: r.base,
+          head: r.head,
+          noise: r.noise,
+          verdict: r.verdict,
+        },
+      ]
+        .sort((a, b) => b.at - a.at)
+        .slice(0, 5),
+      gaps: card.evidence.gaps.filter((gap) => gap.kind !== 'not-repeated'),
+    };
+    const wrong = evidenceProblem(evidence);
+    if (wrong) return fail(400, wrong);
+    card.evidence = evidence;
+    this.judge(card);
+    this.repeats.push(body);
+    return [200, { state: 'posted', status: card.status, pr: card.pr, url: card.url }];
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse) {
@@ -838,7 +1004,8 @@ export class FakeTeamServer {
         ? answer(200, this.info(made.project.id, me))
         : fail(made.status, made.message);
     }
-    if (parts[0] === 'projects') return answer(...this.project(me, method, parts, body, url));
+    if (parts[0] === 'projects')
+      return answer(...this.project(me, method, parts, body, url, person.token));
     if (route === 'POST push') return answer(200, { results: this.push(me, body.ops as PushOp[]) });
     if (route === 'GET pull')
       return answer(

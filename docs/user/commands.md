@@ -54,10 +54,11 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 
 ## Evidence
 
-| Command                       | What it does                                                                                                                                                                                                                                                    |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mypi evidence`               | The evidence card of the work on this branch; posts it on the pull request where you said yes<br>`--print` print the card's markdown, as a pull request would show it (posts nothing)<br>`--run NAME` the card of a run<br>`--session ID` the card of a session |
-| `mypi evidence choose ANSWER` | Post this project's cards on pull requests: always, ask (each time) or never                                                                                                                                                                                    |
+| Command                       | What it does                                                                                                                                                                                                                                                                     |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mypi evidence`               | The evidence card of the work on this branch; posts it on the pull request where you said yes<br>`--print` print the card's markdown, as a pull request would show it (posts nothing)<br>`--run NAME` the card of a run<br>`--session ID` the card of a session                  |
+| `mypi evidence choose ANSWER` | Post this project's cards on pull requests: always, ask (each time) or never                                                                                                                                                                                                     |
+| `mypi evidence repeat PR`     | Repeat a pull request's check on its base and head, in the sandbox, and add the result to its card<br>`--pairs N` pairs to measure a number with (default: as many as a run's end check, 3 to 8)<br>`--yes` run it without asking (the command and both commits are still shown) |
 
 ## Research
 

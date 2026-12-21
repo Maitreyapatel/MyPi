@@ -21,6 +21,7 @@ import {
   type CardStatus,
   type EvidencePostAnswer,
   type EvidencePostBody,
+  type EvidenceRepeatBody,
   type EvidenceStateAnswer,
   type EvidenceV1,
 } from '@mypi/shared';
@@ -437,6 +438,126 @@ export async function evidenceState(
       };
     return null;
   }
+}
+
+// ─── A repeat on a second computer (STEP1 E7) ───────────────────────────────────────────────────
+
+/** The server's card on a pull request, for a repeat: its record, and whether this sign-in sent it. */
+export type PullCard = EvidenceStateAnswer & { evidence: EvidenceV1 | null; mine: boolean };
+/**
+ * The card on pull request `pr` of a project, whoever sent it (`GET …/evidence?pr=N`, reading
+ * only). Null when the project has no server that posts cards. A refusal of the server throws
+ * its sentence, for the person to read.
+ */
+export async function evidenceOfPull(
+  sync: TeamSync,
+  project: string,
+  pr: number,
+): Promise<PullCard | null> {
+  const team = sync.teamOf(project);
+  if (!team || !sync.api || !sync.features.has('evidence-post')) return null;
+  let answer: EvidenceStateAnswer;
+  try {
+    answer = await sync.api.get<EvidenceStateAnswer>(
+      `projects/${encodeURIComponent(String(team.id))}/evidence?pr=${pr}`,
+    );
+  } catch (error) {
+    throw new UserError(errorMessage(error));
+  }
+  if (!answer || typeof answer.state !== 'string')
+    throw new UserError('The server answered in a way this MyPi does not read.');
+  // The record is checked here as the server checks it: a card that is not one is no card.
+  const evidence =
+    answer.evidence && evidenceProblem(answer.evidence) === null ? answer.evidence : null;
+  return { ...answer, evidence, mine: answer.mine === true };
+}
+
+/** The repeat a person measured, as the route takes it. */
+export interface RepeatInput {
+  project: string | null;
+  pr: number;
+  head: string;
+  repeat: EvidenceRepeatBody['repeat'];
+}
+export type RepeatSent =
+  | { state: 'posted'; status: CardStatus; pr: number; url: string }
+  | { state: 'refused'; message: string }
+  | { state: 'held'; why: Off | 'question' };
+const REPEAT_VERDICTS = [
+  'confirmed',
+  'not confirmed',
+  'worse',
+  'incomplete',
+  'passed',
+  'failed',
+] as const;
+const measured = (value: unknown) =>
+  value === null || (typeof value === 'number' && Number.isFinite(value));
+/** Why a repeat is not one the server takes (as the server checks it), or null. */
+export function repeatProblem(input: Omit<RepeatInput, 'project'>): string | null {
+  if (!Number.isInteger(input.pr) || input.pr < 1 || input.pr > 2_000_000_000)
+    return 'Give the pull request as a whole number.';
+  if (typeof input.head !== 'string' || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(input.head))
+    return 'Give the commit the repeat measured.';
+  const r = input.repeat as Record<string, unknown> | null;
+  if (!r || typeof r !== 'object' || Object.keys(r).sort().join() !== 'at,base,head,noise,verdict')
+    return 'Say what the repeat measured.';
+  if (!measured(r.base) || !measured(r.head) || !measured(r.noise))
+    return 'A measured value of the repeat is not a number.';
+  if (typeof r.noise === 'number' && r.noise < 0)
+    return 'The noise of a repeat cannot be negative.';
+  if (!(REPEAT_VERDICTS as readonly unknown[]).includes(r.verdict))
+    return 'The verdict of the repeat is not one MyPi knows.';
+  if (typeof r.at !== 'number' || !Number.isFinite(r.at)) return 'Say when the repeat ran.';
+  return null;
+}
+/**
+ * Send a repeat the person measured, for the card of a pull request. It asks `maySend` first: a
+ * repeat is the person's own act, so "ask each time" sends, and "never" sends nothing. The
+ * one-time question must be answered.
+ */
+export async function sendRepeat(sync: TeamSync, input: RepeatInput): Promise<RepeatSent> {
+  const may = maySend(sync, input.project);
+  const decided = decide(sync, input.project);
+  if (may === 'no') return { state: 'held', why: decided.off ?? 'no-server' };
+  if (decided.open) return { state: 'held', why: 'question' };
+  const problem = repeatProblem(input);
+  if (problem) throw new UserError(problem, undefined, 'BAD_REQUEST');
+  const team = sync.teamOf(input.project!);
+  const api = sync.api;
+  if (!team || !api) return { state: 'held', why: 'no-server' };
+  try {
+    const answer = await postRepeat(api, String(team.id), {
+      pr: input.pr,
+      head: input.head,
+      repeat: input.repeat,
+    });
+    return { state: 'posted', ...answer };
+  } catch (error) {
+    return { state: 'refused', message: errorMessage(error) };
+  }
+}
+/**
+ * The one call to the server's repeat route. Call it only from `sendRepeat`, behind `maySend`:
+ * a test reads the source and fails on any other caller.
+ */
+async function postRepeat(
+  api: TeamApi,
+  team: string,
+  body: EvidenceRepeatBody,
+): Promise<{ status: CardStatus; pr: number; url: string }> {
+  const answer = await api.post<EvidencePostAnswer>(
+    `projects/${encodeURIComponent(team)}/evidence/repeat`,
+    body,
+  );
+  if (
+    answer?.state === 'posted' &&
+    ['complete', 'partial', 'none'].includes(answer.status) &&
+    Number.isInteger(answer.pr) &&
+    typeof answer.url === 'string'
+  )
+    return { status: answer.status, pr: answer.pr, url: answer.url };
+  throw new TeamError(502, 'The server answered in a way this MyPi does not read.');
 }
 
 /** A project named in a body: its id, or the project of a folder. */

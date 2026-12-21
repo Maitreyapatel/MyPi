@@ -101,6 +101,7 @@ export {
   type EvidenceEvent,
   type EvidencePostAnswer,
   type EvidencePostBody,
+  type EvidenceRepeatBody,
   type EvidenceStateAnswer,
 } from '@mypi/protocol';
 /**

@@ -21,7 +21,7 @@ type Answer = EvidenceAnswer & {
 type PostAnswer = EvidenceSent & { choice: EvidenceChoice };
 
 /** Only a person at a terminal answers the question or posts: never an agent, never a script. */
-const terminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
+export const terminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
 /**
  * `mypi evidence` (0.33, STEP1 E2 and E4): the card of the work on this branch, as markdown. In a
@@ -30,8 +30,12 @@ const terminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
  * terminal.
  */
 export async function evidenceCommand(contexts: Contexts, args: string[]) {
-  const flags = parseFlags(args, ['print']);
+  const flags = parseFlags(args, ['print', 'yes', 'json']);
   if (flags.positionals[0] === 'choose') return chooseCommand(contexts, flags);
+  if (flags.positionals[0] === 'repeat') {
+    const { repeatCommand } = await import('./evidence-repeat.js');
+    return repeatCommand(contexts, flags);
+  }
   const usage = `Usage: ${COMMAND} evidence [--print] [--json] [--run NAME] [--session ID]`;
   const run = flag(flags, 'run');
   const session = flag(flags, 'session');
@@ -101,7 +105,7 @@ export async function evidenceCommand(contexts: Contexts, args: string[]) {
 }
 
 /** Why nothing is posted here, in one sentence; '' to say nothing; undefined when it may be. */
-function offLine(choice: EvidenceChoice): string | undefined {
+export function offLine(choice: Pick<EvidenceChoice, 'off' | 'choice'>): string | undefined {
   switch (choice.off) {
     case null:
       return undefined;
@@ -123,7 +127,7 @@ const ANSWERS: { post: EvidencePost; text: string }[] = [
   { post: 'never', text: 'Never, for this project' },
 ];
 /** The one-time question for a project (T14). No answer, or one not on the list, posts nothing. */
-async function ask(): Promise<EvidencePost | null> {
+export async function ask(): Promise<EvidencePost | null> {
   out('');
   out('Post this card on the pull request?');
   out('Everyone who can see the pull request can read the card.');

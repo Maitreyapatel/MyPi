@@ -19,6 +19,7 @@ import {
   defaultPost,
   evidenceChoiceOf,
   evidenceHash,
+  evidenceOfPull,
   evidenceState,
   keepPost,
   keptPost,
@@ -27,9 +28,13 @@ import {
   projectIn,
   projectOf,
   sendEvidence,
+  sendRepeat,
   type EvidenceChoice,
   type Kept,
   type Posted,
+  type PullCard,
+  type RepeatInput,
+  type RepeatSent,
 } from './evidence.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
@@ -102,6 +107,14 @@ export interface EvidencePending {
   questions: PendingCard[];
 }
 
+/** What `evidence/card` answers: the project's answer, its repository, and the server's card. */
+export interface RepeatCard {
+  choice: EvidenceChoice;
+  /** The project's key on its server, such as `github.com/acme/api`; null with no server. */
+  repo: string | null;
+  /** Null when the server was not asked, or posts no cards. */
+  card: PullCard | null;
+}
 /** What `evidence/get` says of a card the server knows of: no `head` and no `retry`. */
 export const postedView = (posted: Posted | null) =>
   posted
@@ -213,6 +226,40 @@ export function evidencePlugin(host: TeamHost, sync: TeamSync, options: Evidence
       branch: built.evidence?.branch ?? built.branch,
       choice: evidenceChoiceOf(sync, projectOf(built.evidence)),
     };
+  });
+  // A repeat on a second computer (STEP1 E7). Only the person at this computer starts one, in a
+  // terminal (class `never` for remote use); this service never runs the check itself.
+  /** The pull request a body names. */
+  const pullOf = (b: Record<string, unknown>) => {
+    const pr = Number(b.pr);
+    if (!Number.isInteger(pr) || pr <= 0 || pr > 2_000_000_000)
+      throw new UserError('A pull request is a number, like 482.', undefined, 'BAD_REQUEST');
+    return pr;
+  };
+  // The card on a pull request of the folder's project, whoever sent it: the record the repeat
+  // takes its command from, and whether this computer sent it.
+  routes.set('/evidence/card', async (b): Promise<RepeatCard> => {
+    personOnly(b);
+    const pr = pullOf(b);
+    const project = projectIn(memory, b);
+    const choice = evidenceChoiceOf(sync, project);
+    const team = sync.teamOf(project);
+    const repo = team && typeof team.remote === 'string' ? team.remote : null;
+    // Nothing is asked of a server that takes nothing from this computer, or before the person
+    // answered the one-time question: the pull request's number is the person's too.
+    if (choice.may === 'no' || choice.open) return { choice, repo, card: null };
+    return { choice, repo, card: await evidenceOfPull(sync, project, pr) };
+  });
+  // Send what the person measured. `sendRepeat` asks `maySend` first.
+  routes.set('/evidence/repeat', async (b): Promise<RepeatSent> => {
+    personOnly(b);
+    const project = projectIn(memory, b);
+    return sendRepeat(sync, {
+      project,
+      pr: pullOf(b),
+      head: typeof b.head === 'string' ? b.head : '',
+      repeat: (b.repeat ?? null) as RepeatInput['repeat'],
+    });
   });
   routes.set('/evidence/pending', (): EvidencePending => {
     const out: EvidencePending = { waiting: [], marked: [], refused: [], questions: [] };

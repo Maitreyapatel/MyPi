@@ -94,6 +94,9 @@ const TABLE = `
     --run NAME                  The card of a run
     --session ID                The card of a session
   evidence choose ANSWER        Post this project's cards on pull requests: always, ask (each time) or never
+  evidence repeat PR            Repeat a pull request's check on its base and head, in the sandbox, and add the result to its card
+    --pairs N                   Pairs to measure a number with (default: as many as a run's end check, 3 to 8)
+    --yes                       Run it without asking (the command and both commits are still shown)
 # Research
 * research setup [GOAL]         Agree on a goal and a metric with an agent; it starts the run
   research init [NAME]          Write a spec template to .mypi/research/NAME.md

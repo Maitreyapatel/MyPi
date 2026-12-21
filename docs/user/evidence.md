@@ -94,6 +94,54 @@ starts, and when you work in the project again.
 Nothing goes while this computer is signed out, or where the server does not post cards. MyPi
 says so: "Posting cards on pull requests is not set up on this project's MyPi server."
 
+## Repeat it on your computer
+
+A card says "not repeated on another computer" until a teammate measures its check again. To do
+that, run this in your own clone of the repository:
+
+```sh
+mypi evidence repeat 482             # pull request 482
+mypi evidence repeat 482 --pairs 5   # a number, measured in 5 pairs
+```
+
+MyPi fetches the pull request and measures the card's check on its base and its head. A number,
+such as test seconds, is measured in pairs, base and head taking turns. It is judged as a run's
+end check judges it: confirmed, not confirmed or worse, with the noise between identical runs. A
+check that passes or fails, such as a session's tests, runs once on the head.
+
+The result goes to the card, under **Repeated on**, with your name. It needs a "yes" to posting
+for this project, as above: "ask each time" will do. After "never", nothing goes, and MyPi says how
+to change it.
+
+It runs code from someone else's pull request, so:
+
+- **You start it, in a terminal.** No agent, MCP tool or paired browser can, and there is no
+  setting that does it for you.
+- **It runs only in the sandbox.** The code gets no network and none of your keys. Your home
+  folder is hidden, apart from toolchains such as nvm, read-only. A link the pull request brings
+  leads nowhere outside its copy. Without a sandbox (macOS, or Linux without bubblewrap), it
+  refuses, and nothing overrides that.
+- **The check is the card's own.** The command and the base commit come from the record on MyPi's
+  server, never from the pull request: a spec, script or package file in it changes nothing.
+- **You see it first.** MyPi shows the command and both commits and asks `Run it?` before anything
+  runs. `--yes` skips the question; it still shows them.
+- **Your clone stays as it is.** It measures in two copies that MyPi removes afterwards, with the
+  pull request under a ref of its own. Your branch, index and files are not touched, also after
+  Ctrl-C.
+
+It refuses, before anything runs, when:
+
+- the pull request has no MyPi card;
+- the card has no check MyPi can repeat, such as a session whose results are all unknown;
+- the card's number is read in a way MyPi cannot tell from the card (it repeats test and bench
+  seconds, bench ops/sec and ms, and lint problems);
+- the card covers an older commit: "The card covers an older commit. Ask its author to refresh it.";
+- this computer sent the card's evidence: a repeat counts only from another one.
+
+`--pairs N` sets the number of pairs, from 2 to 8. By default it is what a run's end check
+measures: 3 to 8, by how long one pair takes. All pairs take at most 2 hours, and one command at
+most 10 minutes. A repeat that measured nothing sends nothing. `--json` prints the result as data.
+
 ## In the app
 
 - A run's **Overview** has an **Evidence** section. It shows the word, why when it is not
@@ -129,6 +177,9 @@ project.
 
 MyPi's server keeps, for each card: the project, the branch, the pull request's number, the commit,
 the word and the card's record. Everyone who can see the pull request can read the card.
+
+**A repeat** sends the pull request's number, its head commit, the two numbers (or passed or
+failed), the noise and the verdict. The check's output stays on your computer.
 
 **A run's evidence** goes with its result to the project's server, as run results do
 (`team-share-runs`). It reaches your team or your private workspace, not a pull request, and
