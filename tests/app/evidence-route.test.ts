@@ -278,9 +278,9 @@ describe('which evidence', () => {
     commit('plan');
     const other = join(dir.path, 'web');
     mkdirSync(other);
-    for (const [id, cwd] of [
-      ['claude:mine', repo],
-      ['claude:theirs', other],
+    for (const { id, cwd } of [
+      { id: 'claude:mine', cwd: repo },
+      { id: 'claude:theirs', cwd: other },
     ]) {
       memory.db
         .prepare(
