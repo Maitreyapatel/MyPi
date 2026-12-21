@@ -41,6 +41,7 @@ you said yes.
 - **A run's card counts from where its branch meets the main line.** A test the branch added
   before the run counts, on the card and on the run teammates see.
 - **`--session` takes the id that Claude Code or Codex shows,** and names an id it cannot find.
+  A session of another project is judged on its own record, and sends nothing about this folder.
 - **A newer check in a session refreshes a card that a run's result started.**
 - **Uncommitted work is never read as committed,** even when it changed in the same second.
 - **The terminal shows a server's words as plain text.** The app links only to the project's own
