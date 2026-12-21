@@ -3,6 +3,7 @@ import {
   commandName,
   ITEM_KINDS,
   ITEM_TYPES,
+  pathsProblem,
   UserError,
   redact,
   type ItemKind,
@@ -27,6 +28,8 @@ export interface NewItem {
   created?: number;
   /** Built by code from what a run measured (0.30). */
   measured?: boolean;
+  /** Where it applies (0.34): 1 to 8 patterns; none or an empty list: everywhere. */
+  paths?: readonly string[] | null;
 }
 export type ItemPatch = Partial<
   Pick<
@@ -42,6 +45,7 @@ export type ItemPatch = Partial<
     | 'share'
     | 'privateTo'
     | 'held'
+    | 'paths'
   >
 >;
 const columns: Record<string, string> = {
@@ -56,7 +60,33 @@ const columns: Record<string, string> = {
   share: 'share',
   held: 'held',
   privateTo: 'private_to',
+  paths: 'paths',
 };
+/**
+ * A note's paths as the table keeps them (0.34): a JSON list, or null for none, which an empty list
+ * also means. A list that cannot be kept is refused in words.
+ */
+export function storedPaths(paths: readonly string[] | null | undefined): string | null {
+  if (!paths || !paths.length) return null;
+  const problem = pathsProblem(paths);
+  if (problem) throw new UserError(problem, 'Write paths like tests/** or src/db/*.ts.');
+  return JSON.stringify(paths);
+}
+/** A note's paths from the table: the list, or null when there is none or it cannot be read. */
+function readPaths(value: unknown): string[] | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const list: unknown = JSON.parse(value);
+    return Array.isArray(list) && list.length && list.every((p) => typeof p === 'string')
+      ? (list as string[])
+      : null;
+  } catch {
+    return null;
+  }
+}
+/** Paths from elsewhere (a server, the journal), kept when valid: never an error mid-pull. */
+const remotePaths = (paths: readonly string[] | null) =>
+  paths && paths.length && !pathsProblem(paths) ? JSON.stringify(paths) : null;
 /** What a person may change on a teammate's note (the rest is theirs). */
 const TEAMMATE_FIELDS = new Set(['status', 'supersededBy', 'held', 'share']);
 /** A note as it arrives from a server: a teammate's, or your own from another computer. */
@@ -74,6 +104,11 @@ export interface RemoteNote {
   /** null: your own note (from another computer). */
   author: string | null;
   created: number;
+  /**
+   * Where it applies (0.34): a list, or null when they were cleared. Left out (undefined): the
+   * server said nothing about them, and the paths here stay as they are.
+   */
+  paths?: string[] | null;
 }
 const SELECT = `SELECT i.*, coalesce(p.label, p.name) AS project_name, u.name AS author_name FROM items i
   LEFT JOIN projects p ON p.id = i.project LEFT JOIN team_users u ON u.id = i.author`;
@@ -110,6 +145,7 @@ export function toItem(row: Row): MemoryItem {
     votes: Number(row.votes ?? 0),
     review: reviewFlag(row.review),
     measured: !!row.measured,
+    paths: readPaths(row.paths),
   };
 }
 export function cleanText(text: string, max = 600): string {
@@ -206,8 +242,8 @@ export class Items {
       const result = this.db
         .prepare(
           `INSERT INTO items(kind, type, project, text, quote, source, status, confidence, created, updated,
-             measured)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             measured, paths)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.kind,
@@ -221,6 +257,7 @@ export class Items {
           input.created ?? now,
           now,
           Number(input.measured ?? false),
+          storedPaths(input.paths),
         );
       const item = this.require(Number(result.lastInsertRowid));
       this.log(batch, 'add', item.id, null, item, cause);
@@ -258,9 +295,11 @@ export class Items {
         params.push(
           key === 'text'
             ? cleanText(String(value))
-            : typeof value === 'boolean'
-              ? Number(value)
-              : (value as string | number | null),
+            : key === 'paths'
+              ? storedPaths(value as string[] | null)
+              : typeof value === 'boolean'
+                ? Number(value)
+                : (value as string | number | null),
         );
       }
       if (sets.length) {
@@ -288,7 +327,10 @@ export class Items {
       batch,
     );
   }
-  /** Replace an item with corrected text: the old one is kept as superseded. */
+  /**
+   * Replace an item with corrected text: the old one is kept as superseded. The new one applies
+   * where the old one did, unless `paths` says otherwise (0.34; null or an empty list: everywhere).
+   */
   supersede(
     id: number,
     text: string,
@@ -296,6 +338,7 @@ export class Items {
     batch = newBatch('supersede'),
     quote?: string | null,
     source?: string,
+    paths?: readonly string[] | null,
   ) {
     return transaction(this.db, () => {
       const old = this.require(id);
@@ -313,6 +356,7 @@ export class Items {
           source: from,
           status: old.status === 'pinned' ? 'pinned' : 'active',
           confidence: Math.max(old.confidence, 0.8),
+          paths: paths === undefined ? (old.paths ?? null) : paths,
         },
         cause,
         batch,
@@ -375,6 +419,8 @@ export class Items {
         return null;
       }
       const fields = [note.text, note.type, note.status, note.supersededBy, Number(note.held)];
+      // Paths the server said nothing about stay as they are here (0.34).
+      const paths = note.paths === undefined ? undefined : remotePaths(note.paths);
       const kind = note.kind ?? 'project';
       const project = kind === 'profile' ? null : note.project;
       const share = note.privateTo === 'me' ? 'private' : 'shared';
@@ -383,7 +429,7 @@ export class Items {
         this.db
           .prepare(
             `UPDATE items SET text = ?, type = ?, status = ?, superseded_by = ?, held = ?, updated = ?,
-               kind = ?, project = ?, private_to = ?,
+               kind = ?, project = ?, private_to = ?, ${paths === undefined ? '' : 'paths = ?,'}
                share = CASE WHEN author IS NULL AND ? = 'shared' THEN share ELSE ? END WHERE id = ?`,
           )
           .run(
@@ -392,6 +438,7 @@ export class Items {
             kind,
             project,
             note.privateTo ?? null,
+            ...(paths === undefined ? [] : [paths]),
             share,
             share,
             before.id,
@@ -401,8 +448,8 @@ export class Items {
           this.db
             .prepare(
               `INSERT INTO items(uid, kind, project, text, type, status, superseded_by, held, source, author,
-                 share, private_to, confidence, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'team', ?, ?, ?, 0.8, ?, ?)`,
+                 share, private_to, confidence, created, updated, paths)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'team', ?, ?, ?, 0.8, ?, ?, ?)`,
             )
             .run(
               uid,
@@ -414,6 +461,7 @@ export class Items {
               note.privateTo ?? null,
               note.created,
               Date.now(),
+              paths ?? null,
             ).lastInsertRowid,
         );
       this.log(batch, 'sync', id!, before, this.require(id!), 'team');
@@ -543,12 +591,13 @@ export class Items {
       .prepare(
         `INSERT INTO items(id, kind, type, project, text, quote, source, status, superseded_by, confidence,
            created, updated, last_used, use_count, injected, helpful, unhelpful, uid, author, share, held, hidden,
-           measured, cited, applied, votes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           measured, cited, applied, votes, paths)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, type = excluded.type, project = excluded.project,
            text = excluded.text, quote = excluded.quote, status = excluded.status,
            superseded_by = excluded.superseded_by, confidence = excluded.confidence, updated = excluded.updated,
-           share = excluded.share, held = excluded.held, hidden = excluded.hidden`,
+           share = excluded.share, held = excluded.held, hidden = excluded.hidden,
+           paths = CASE WHEN ? THEN excluded.paths ELSE items.paths END`,
       )
       .run(
         item.id,
@@ -578,6 +627,9 @@ export class Items {
         item.cited ?? 0,
         item.applied ?? 0,
         item.votes ?? 0,
+        remotePaths(item.paths ?? null),
+        // A copy from before 0.34 says nothing of paths: the note keeps the ones it has.
+        Number(item.paths !== undefined),
       );
   }
 }

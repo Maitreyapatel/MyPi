@@ -52,6 +52,11 @@ export interface MemoryItem {
    * copies on others do not say it.
    */
   measured?: boolean;
+  /**
+   * Where the note applies (0.34): 1 to 8 patterns such as `tests/**`, matched by `pathMatches`.
+   * Null: everywhere. An older service leaves it out.
+   */
+  paths?: string[] | null;
 }
 export interface ReviewFlag {
   /**
