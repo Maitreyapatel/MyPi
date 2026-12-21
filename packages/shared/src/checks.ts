@@ -905,7 +905,9 @@ const NOWHERE = '/\u0000';
 function startOf(place: CheckPlace | null | undefined): Before {
   const absolute = (p: string | null | undefined) => (p && p.startsWith('/') ? p : null);
   const cwd = absolute(place?.cwd);
-  const root = absolute(place?.root) ?? cwd ?? NOWHERE;
+  const given = absolute(place?.root);
+  // A root the folder is not in, as written (a link on the way): the folder is all that is known.
+  const root = (given && (!cwd || inside(cwd, given)) ? given : cwd) ?? NOWHERE;
   return { tainted: false, dir: cwd ?? root, root };
 }
 /** `to` from `from`, as the shell would reach it: `.` and `..` read, no link followed. */

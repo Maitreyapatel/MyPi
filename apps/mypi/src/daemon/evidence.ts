@@ -1,6 +1,7 @@
 import {
   openChecks,
   remoteOf,
+  repositoryOf,
   sessionChecks,
   setChecks,
   setSnapshot,
@@ -119,7 +120,11 @@ async function pass(db: Db, deps: SnapshotDeps): Promise<RecordedCheck[]> {
               db,
               row,
               folder?.repo
-                ? checksIn(row.cmd ?? '', folder.goals, { cwd: row.cwd, root: folder.root })
+                ? checksIn(row.cmd ?? '', folder.goals, {
+                    cwd: row.cwd,
+                    // Found from the folder up, as it is written: git's own is its real path.
+                    root: repositoryOf(row.cwd) ?? folder.root,
+                  })
                 : [],
             )
           : [row];

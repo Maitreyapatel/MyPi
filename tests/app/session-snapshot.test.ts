@@ -3,7 +3,7 @@
 // with its content's id. It asks git only when there is something to record, never for a folder
 // that is no repository, and it never throws.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { appendFileSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { indexSessions, Memory, openChecks, openDb, sessionChecks, type Db } from '@mypi/memory';
 import { codeNow, type CodeNow, type Detected } from '@mypi/research';
@@ -233,6 +233,26 @@ describe('the snapshot step', () => {
       ['./tools/other', 'none', true, null, false],
     ]);
     expect(step.asked.detect).toEqual([repo]);
+  });
+
+  it('a repository’s own check run elsewhere says nothing, read from a folder reached by a link', async () => {
+    const goals: Detected = { tool: 'make', test: './tools/verify', candidates: [], problems: [] };
+    mkdirSync(join(repo, 'web'));
+    // The session names the folder through a link; git names its real path.
+    const linked = join(dir.path, 'linked');
+    symlinkSync(repo, linked);
+    await writeSession(sessions, 's1', linked, [
+      ...ran('cd web && ./tools/verify'),
+      ...ran('cd /tmp && ./tools/verify'),
+      ...ran('true || ./tools/verify'),
+    ]);
+    await index();
+    await snapshotChecks(db, { detect: async () => goals });
+    expect(rows('s1').map((r) => [r.cmd, r.checkKind, r.ok, r.why])).toEqual([
+      ['cd web && ./tools/verify', 'test', true, null],
+      ['cd /tmp && ./tools/verify', 'test', null, 'hidden'],
+      ['true || ./tools/verify', 'test', null, 'hidden'],
+    ]);
   });
 
   it('reads a real repository’s commands when none are given', async () => {

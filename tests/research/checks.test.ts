@@ -1076,6 +1076,13 @@ describe('a check that may not have run, or ran elsewhere, is no pass', () => {
     expect(checksIn('cd web && cd .. && pnpm test')[0]!.tells).toBe('both');
   });
 
+  it('a folder reached through a link, with its root as git names it: what is known is the folder', () => {
+    // git names the real path; the session wrote the folder through a link.
+    const linked = { cwd: '/home/ann/api', root: '/data/ann/api' };
+    expect(checksIn('cd web && pnpm test', null, linked)[0]!.tells).toBe('both');
+    expect(checksIn('cd /tmp && pnpm test', null, linked)[0]!.tells).toBe('nothing');
+  });
+
   it('keeps the whole line with each check, as it was typed', () => {
     const line = 'cd web && pnpm lint && pnpm test 2>&1 | tail -5';
     expect(checksIn(`  ${line}\n`).map((c) => [c.command, c.line])).toEqual([
