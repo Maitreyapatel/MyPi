@@ -69,6 +69,22 @@ test('an agent an older MyPi connected gets the new hooks only, where nothing mo
   ]);
   expect({ ...hooks, PreToolUse: [mine] }).toEqual(older.hooks);
   expect(withNewHooks(next, 'codex')).toBeNull();
+  // A hook of 0.33's set the person took out stays out: only events new since then are added.
+  const without = { hooks: { ...(older.hooks as Record<string, unknown[]>) } };
+  delete without.hooks.SessionStart;
+  const added = withNewHooks(without, 'codex')!.hooks as Record<string, unknown[]>;
+  expect(added.SessionStart).toBeUndefined();
+  expect(added.PreToolUse).toEqual(hooks.PreToolUse);
+  // Events already in the set this memory recorded are never added again.
+  const all = [
+    'SessionStart',
+    'UserPromptSubmit',
+    'PreCompact',
+    'Stop',
+    'SessionEnd',
+    'PreToolUse',
+  ];
+  expect(withNewHooks(older, 'codex', all)).toBeNull();
   // Not connected by MyPi: nothing to bring up to date.
   expect(withNewHooks({ hooks: { PreToolUse: [mine] } }, 'codex')).toBeNull();
   expect(withNewHooks({}, 'claude-code')).toBeNull();

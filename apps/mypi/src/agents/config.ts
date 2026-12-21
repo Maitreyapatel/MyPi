@@ -16,6 +16,14 @@ export const HOOK_EVENTS: [string, number][] = [
   // 0.34: before an edit, the team rules for its files. The hook gives up by itself after 0.4 s.
   ['PreToolUse', 2],
 ];
+/** The hook events of MyPi 0.33 and older: an upgrade adds only events not in this set. */
+export const HOOK_EVENTS_BEFORE_034 = [
+  'SessionStart',
+  'UserPromptSubmit',
+  'PreCompact',
+  'Stop',
+  'SessionEnd',
+];
 /** The edit hook's event (0.34). It runs only for the agent's editing tools. */
 export const EDIT_HOOK = 'PreToolUse';
 /**
@@ -95,17 +103,25 @@ export const hasHooks = (settings: Json, agent: OtherAgent) =>
 export const hasEditHook = (settings: Json, agent: OtherAgent) =>
   hasOurs(settings, agent, EDIT_HOOK);
 /**
- * Hooks a newer MyPi adds, for an agent an older MyPi connected (0.34: the edit hook). Each
- * missing one is added at the end of its event, with the command MyPi's prompt hook already
- * runs. Nothing else moves, so hooks Codex already trusts stay trusted. Null: nothing to add.
+ * Hooks a newer MyPi adds, for an agent an older MyPi connected (0.34: the edit hook). `known` is
+ * the set of events the older MyPi had. Only events not in it are added, and only where MyPi's
+ * hook is missing: a hook of an older set the person took out stays out. Each goes at the end of
+ * its event, with the command MyPi's prompt hook already runs. Nothing else moves, so hooks Codex
+ * already trusts stay trusted. Null: nothing to add.
  */
-export function withNewHooks(settings: Json, agent: OtherAgent): Json | null {
+export function withNewHooks(
+  settings: Json,
+  agent: OtherAgent,
+  known: readonly string[] = HOOK_EVENTS_BEFORE_034,
+): Json | null {
   if (!hasHooks(settings, agent)) return null;
   const prompt = (settings.hooks as Json).UserPromptSubmit as unknown[];
   const command = (prompt.find(ours(agent)) as { hooks: Json[] }).hooks
     .map((h) => String(h.command ?? ''))
     .find((c) => c.endsWith(` hook ${agent}`))!;
-  const missing = HOOK_EVENTS.filter(([event]) => !hasOurs(settings, agent, event));
+  const missing = HOOK_EVENTS.filter(
+    ([event]) => !known.includes(event) && !hasOurs(settings, agent, event),
+  );
   if (!missing.length) return null;
   const hooks = { ...(settings.hooks as Json) };
   for (const [event, timeout] of missing)

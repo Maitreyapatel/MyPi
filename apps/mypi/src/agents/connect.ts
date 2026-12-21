@@ -117,16 +117,18 @@ export async function applySteps(steps: Step[], say: (line: string) => void = ()
 }
 /**
  * After an upgrade (0.34): the hooks this MyPi adds, for an agent an older one connected. Only
- * missing hooks of MyPi's are added; the person's own and MyPi's others stay as they are. The file
- * is backed up first, as `mypi connect` does. True when something was added.
+ * hooks of events not in `known` (the older MyPi's set) are added, where they are missing; the
+ * person's own and MyPi's others stay as they are. The file is backed up first, as `mypi connect`
+ * does. True when something was added.
  */
 export async function addNewHooks(
   agent: OtherAgent,
+  known: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<boolean> {
   const { hooks: path } = agentFiles(agent, env);
   if (!existsSync(path)) return false;
-  const next = withNewHooks(readJsonFile(path), agent);
+  const next = withNewHooks(readJsonFile(path), agent, known);
   if (!next) return false;
   if (!existsSync(`${path}.before-mypi`)) copyFileSync(path, `${path}.before-mypi`);
   await writeFileAtomic(path, json(next), statSync(path).mode & 0o777);

@@ -32,7 +32,7 @@ import {
   transaction,
   type Row,
 } from '@mypi/memory';
-import { connection, HOOK_EVENTS } from '../agents/config.js';
+import { connection, HOOK_EVENTS, HOOK_EVENTS_BEFORE_034 } from '../agents/config.js';
 import { addNewHooks, applySteps, planConnect } from '../agents/connect.js';
 import { optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
@@ -106,14 +106,18 @@ function editPaths(value: unknown): string[] {
 /** The hooks this MyPi installs, as a key: an agent is brought up to them once. */
 const HOOK_SET = HOOK_EVENTS.map(([event]) => event).join(',');
 /**
- * After an upgrade (0.34): each agent an older MyPi connected gets the hooks this one adds, such as
- * the edit hook. Once for each set of hooks, so one the person took out again stays out.
+ * After an upgrade (0.34): each agent an older MyPi connected gets the hooks new since the set this
+ * memory last recorded (none recorded: the set of 0.33), such as the edit hook. Only those, and
+ * once, so any hook of MyPi's the person took out stays out.
  */
 async function upgradeHooks(d: DaemonContext) {
   for (const agent of OTHER_AGENTS) {
     const key = `agent-hooks.${agent}`;
-    if (getMeta<string>(d.memory.db, key) === HOOK_SET) continue;
-    if (await addNewHooks(agent)) d.log(`hooks: added MyPi's new hooks to ${AGENT_LABEL[agent]}`);
+    const recorded = getMeta<string>(d.memory.db, key);
+    if (recorded === HOOK_SET) continue;
+    const known = recorded ? recorded.split(',') : HOOK_EVENTS_BEFORE_034;
+    if (await addNewHooks(agent, known))
+      d.log(`hooks: added MyPi's new hooks to ${AGENT_LABEL[agent]}`);
     setMeta(d.memory.db, key, HOOK_SET);
   }
 }

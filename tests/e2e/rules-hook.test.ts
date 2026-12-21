@@ -22,12 +22,15 @@ let rule: number;
 const RULE = 'Reset the database for each test file.';
 /** A line of code in a patch: it must never be kept anywhere. */
 const CODE = 'const marker = "only-in-the-patch-7f3a";';
-/** Claude Code's settings as an older MyPi connected them, next to the person's own hook. */
+/**
+ * Claude Code's settings as an older MyPi connected them, next to the person's own hook. The person
+ * took out MyPi's SessionStart hook since.
+ */
 const old = (command: string) => ({
   model: 'opus',
   hooks: {
     ...Object.fromEntries(
-      ['SessionStart', 'UserPromptSubmit', 'PreCompact', 'Stop', 'SessionEnd'].map((event) => [
+      ['UserPromptSubmit', 'PreCompact', 'Stop', 'SessionEnd'].map((event) => [
         event,
         [{ hooks: [{ type: 'command', command, timeout: 5 }] }],
       ]),
@@ -140,7 +143,8 @@ const ruleText = (file: string) =>
   `Team rules for ${file}: [m:${rule}] ${RULE.slice(0, -1)} (Ann).`;
 const readDb = () => new DatabaseSync(join(vault, 'mypi.sqlite'), { readOnly: true });
 
-test('after an upgrade, an agent an older MyPi connected gets the edit hook, once', async () => {
+test('after an upgrade, an agent an older MyPi connected gets the edit hook only, once', async () => {
+  // The memory had no record of MyPi's hooks: the set of 0.33 is taken as known.
   const settings = JSON.parse(readFileSync(claudeSettings(), 'utf8')) as {
     hooks: Record<string, unknown[]>;
   };
@@ -153,12 +157,19 @@ test('after an upgrade, an agent an older MyPi connected gets the edit hook, onc
       hooks: [{ type: 'command', command: '/opt/mypi hook claude-code', timeout: 2 }],
     },
   ]);
+  // The SessionStart hook the person took out stays out.
+  expect(settings.hooks.SessionStart).toBeUndefined();
   expect({
     ...settings,
     hooks: { ...settings.hooks, PreToolUse: before.hooks.PreToolUse },
   }).toEqual(before);
   expect(JSON.parse(readFileSync(`${claudeSettings()}.before-mypi`, 'utf8'))).toEqual(before);
-  // Taken out by the person: the next start leaves it out.
+  // A second start adds nothing.
+  const upgraded = readFileSync(claudeSettings(), 'utf8');
+  await mypi(env, repo, 'daemon', 'stop');
+  await mypi(env, repo, 'status');
+  expect(readFileSync(claudeSettings(), 'utf8')).toBe(upgraded);
+  // The edit hook taken out by the person: the next start leaves it out.
   writeFileSync(claudeSettings(), JSON.stringify(before));
   await mypi(env, repo, 'daemon', 'stop');
   await mypi(env, repo, 'status');
