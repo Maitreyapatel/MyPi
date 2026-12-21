@@ -6,15 +6,8 @@ import { onEvent } from '../store.js';
 import { keepActions, keptLabel, type NotePlace } from '../sync.js';
 import { toast, undoable } from '../ui/Toast.js';
 import { ago, viaAgent } from '../util.js';
-import {
-  AppliesTo,
-  noteLabel,
-  parsePaths,
-  pathsChanged,
-  PathsField,
-  pathsText,
-  takesPaths,
-} from './paths.js';
+import { AppliesTo, PathsField } from './paths.js';
+import { noteLabel, parsePaths, pathsChanged, pathsText, takesPaths } from './where.js';
 import { noteRecord } from './record.js';
 
 // Which projects sync and which are a team's: read once for every note, again when sync changes.

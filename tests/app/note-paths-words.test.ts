@@ -9,7 +9,7 @@ import {
   pathsChanged,
   pathsText,
   takesPaths,
-} from '../../apps/web/src/memories/paths.js';
+} from '../../apps/web/src/memories/where.js';
 
 const note = (extra: Partial<MemoryItem>) =>
   ({

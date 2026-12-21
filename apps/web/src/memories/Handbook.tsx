@@ -8,7 +8,8 @@ import { href } from '../routes.js';
 import { onEvent } from '../store.js';
 import { useCloud } from '../today/cloud.js';
 import { toast, undoable } from '../ui/Toast.js';
-import { AppliesTo, noteLabel, parsePaths, pathsChanged, PathsField, pathsText } from './paths.js';
+import { AppliesTo, PathsField } from './paths.js';
+import { noteLabel, parsePaths, pathsChanged, pathsText } from './where.js';
 
 /** A team's handbook: notes for the whole team, recalled in every one of its projects (0.20). */
 export interface Handbook {
