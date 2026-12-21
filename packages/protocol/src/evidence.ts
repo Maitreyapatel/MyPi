@@ -197,6 +197,30 @@ export const showHidden = (text: string): string =>
     const code = ch.codePointAt(0)!;
     return code < 0x100 ? `\\x${code.toString(16).padStart(2, '0')}` : `\\u{${code.toString(16)}}`;
   });
+/** A terminal's escape sequences whole: CSI (`ESC [ … m`, or C1 CSI) and OSC (`ESC ] … BEL`). */
+const ESCAPES =
+  /\u001b\[[0-?]*[ -/]*[@-~]|\u009b[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b[@-_]/g;
+/**
+ * Text from a server, fit to print on a terminal: one line, no control character and no mark
+ * that hides or turns text around (0.33). For a message, an address, a live event.
+ */
+export const serverText = (text: unknown): string =>
+  withoutHidden((typeof text === 'string' ? text : '').replace(ESCAPES, ''))
+    .replace(/\s+/g, ' ')
+    .trim();
+/**
+ * The address of a pull request of the project, fit to link to, or null (0.33). Only
+ * `https://HOST/OWNER/REPO/pull/N`, with an optional `#…`, where `HOST/OWNER/REPO` is the
+ * project's key. Anything else a server sends is shown as plain text, never as a link.
+ */
+export function pullLink(url: unknown, key: string | null | undefined): string | null {
+  if (typeof url !== 'string' || typeof key !== 'string' || hasHidden(url)) return null;
+  if (keyKind(key) !== 'address') return null;
+  const match = /^https:\/\/([^\s/?#]+\/[^\s?#]+)\/pull\/[1-9]\d{0,9}(?:#[\w.-]{1,200})?$/.exec(
+    url,
+  );
+  return match && match[1]!.toLowerCase() === key.toLowerCase() ? url : null;
+}
 /** A path inside the repository: relative, without `..` or hidden characters. */
 const isPath = (v: unknown): v is string =>
   typeof v === 'string' &&

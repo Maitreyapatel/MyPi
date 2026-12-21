@@ -15,6 +15,7 @@ import {
   evidenceProblem,
   keyKind,
   localProjectId,
+  serverText,
   sha256,
   UserError,
   type CardNow,
@@ -408,7 +409,7 @@ async function postEvidence(
     Number.isInteger(answer.pr) &&
     typeof answer.url === 'string'
   )
-    return { state: 'posted', status: answer.status, pr: answer.pr, url: answer.url };
+    return { state: 'posted', status: answer.status, pr: answer.pr, url: serverText(answer.url) };
   throw new TeamError(502, 'The server answered in a way this MyPi does not read.');
 }
 
@@ -424,7 +425,9 @@ export async function evidenceState(
     const answer = await sync.api.get<EvidenceStateAnswer>(
       `projects/${encodeURIComponent(String(team.id))}/evidence?branch=${encodeURIComponent(branch)}`,
     );
-    return answer && typeof answer.state === 'string' ? answer : null;
+    return answer && typeof answer.state === 'string'
+      ? { ...answer, url: typeof answer.url === 'string' ? serverText(answer.url) : null }
+      : null;
   } catch (error) {
     if (error instanceof TeamError && error.status === 404)
       return {
@@ -556,7 +559,7 @@ async function postRepeat(
     Number.isInteger(answer.pr) &&
     typeof answer.url === 'string'
   )
-    return { status: answer.status, pr: answer.pr, url: answer.url };
+    return { status: answer.status, pr: answer.pr, url: serverText(answer.url) };
   throw new TeamError(502, 'The server answered in a way this MyPi does not read.');
 }
 

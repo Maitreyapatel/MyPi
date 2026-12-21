@@ -72,6 +72,8 @@ export {
   evidenceProblem,
   fitEvidence,
   hasHidden,
+  pullLink,
+  serverText,
   showHidden,
   withoutHidden,
   type EvidenceCheck,

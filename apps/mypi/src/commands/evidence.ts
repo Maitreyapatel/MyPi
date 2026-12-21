@@ -1,5 +1,5 @@
 import type { EvidencePost } from '@mypi/memory';
-import { UserError, type CardStatus } from '@mypi/shared';
+import { pullLink, serverText, UserError, type CardStatus } from '@mypi/shared';
 import type { EvidenceChoice, EvidenceSent } from '@mypi/team';
 import type { Contexts } from '../context.js';
 import { call } from '../daemon/client.js';
@@ -99,7 +99,7 @@ export async function evidenceCommand(contexts: Contexts, args: string[]) {
     { cwd: process.cwd(), ...named },
     90_000,
   );
-  out(sentLines(sent).join('\n'));
+  out(sentLines(sent, answer.evidence.repo).join('\n'));
   if (sent.state === 'refused' || (sent.state === 'held' && sent.why === 'not-valid'))
     process.exitCode = 1;
 }
@@ -148,19 +148,33 @@ export async function ask(): Promise<EvidencePost | null> {
     : null;
 }
 
+/**
+ * The address the server gave for a pull request, as a terminal shows it (0.33). The project's
+ * own pull request as it is, so the terminal makes it a link. Anything else as plain text, with
+ * no `https://` anywhere in it that a terminal would make a link of.
+ */
+export function addressLine(url: unknown, key: string | null | undefined): string | null {
+  const text = serverText(url);
+  if (!text) return null;
+  return (
+    pullLink(text, key) ??
+    `MyPi's server gave another address, not this project's pull request: ${text.replace(/[a-z][\w+.-]*:\/\//gi, '')}`
+  );
+}
+
 /** What became of a card the person posted, in their words. */
-function sentLines(sent: PostAnswer): string[] {
+export function sentLines(sent: PostAnswer, key: string | null): string[] {
   switch (sent.state) {
     case 'posted':
       return [
         `${sent.same ? 'Already posted' : 'Posted'} on pull request ${sent.pr}: ${sent.status}.`,
-        sent.url,
+        ...[addressLine(sent.url, key)].filter((line) => line !== null),
       ];
     case 'waiting':
       return ["No pull request for this branch yet. MyPi's server posts the card when one opens."];
-    // The server's own sentence, as it is.
+    // The server's own sentence, as text: no control character reaches the terminal.
     case 'refused':
-      return [sent.message];
+      return [serverText(sent.message) || "MyPi's server refused it, and gave no reason."];
     case 'held':
       switch (sent.why) {
         case 'no-code':
@@ -168,7 +182,9 @@ function sentLines(sent: PostAnswer): string[] {
             "MyPi could not compare the card with this branch's code, so nothing was posted.",
           ];
         case 'not-valid':
-          return [`Nothing was posted: ${sent.message ?? 'the card is not one a server takes.'}`];
+          return [
+            `Nothing was posted: ${serverText(sent.message) || 'the card is not one a server takes.'}`,
+          ];
         case 'question':
           return [`Nothing was posted. Run \`${COMMAND} evidence\` in a terminal to answer first.`];
         default:

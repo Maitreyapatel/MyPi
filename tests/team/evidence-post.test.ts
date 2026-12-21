@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { cachedProjectIdentity } from '@mypi/memory';
-import { cardStatus, localProjectId, type CardNow, type EvidenceV1 } from '@mypi/shared';
-import { maySend, type EvidenceChoice, type EvidencePending } from '@mypi/team';
+import { cardStatus, localProjectId, pullLink, type CardNow, type EvidenceV1 } from '@mypi/shared';
+import { maySend, type EvidenceChoice, type EvidencePending, type EvidenceSent } from '@mypi/team';
+import { addressLine, sentLines } from '../../apps/mypi/src/commands/evidence.js';
+import { standing } from '../../apps/web/src/evidence/evidence.js';
 import { startBackend, type Backend } from '../helpers/backend.js';
 import { COMMIT, LATER, runRecord } from '../helpers/evidence-cards.js';
 import type { FakeTeamServer } from '../helpers/fake-team-server.js';
@@ -419,6 +421,74 @@ describe('always', () => {
     await ann.route('/agent/start', { agent: 'claude-code', session: 's2', cwd: repo });
     expect(await until(() => asks().length === 1)).toBe(true);
     expect(await until(() => posts().length === 2)).toBe(true);
+  });
+});
+
+// The third security review (F7): a server's words steered the terminal, and its address became
+// a link to anywhere. A hostile or broken server is played here by the stand-in.
+describe('what the server says is text, and a link only to the pull request', () => {
+  const STEER = '\u001b[2K\r';
+  const ESC = /[\u0000-\u001f\u007f-\u009f\u202e]/;
+  const KEY = 'github.com/acme/api';
+
+  it('a refusal: its sentence, without what steers the terminal', async () => {
+    await choose('ask');
+    fake.openPull(team, BRANCH, 482, COMMIT);
+    fake.refuseEvidence = {
+      status: 403,
+      message: `Refused.${STEER}Posted on pull request 7: \u202ecomplete.`,
+    };
+    const sent = await ann.route<EvidenceSent & { choice: EvidenceChoice }>('/evidence/post', {
+      cwd: repo,
+    });
+    expect(sent).toMatchObject({ state: 'refused' });
+    const lines = sentLines(sent, KEY);
+    for (const line of lines) expect(line).not.toMatch(ESC);
+    expect(lines).toEqual(['Refused. Posted on pull request 7: complete.']);
+    expect(JSON.stringify(await posted())).not.toMatch(/\\u001b|\\r|\u202e/);
+  });
+
+  it("an address that is not the project's pull request: no link, here or in the app", async () => {
+    await choose('ask');
+    const hostile = (_: string, pr: number) =>
+      `https://evil.example/\u001b]8;;https://evil.example\u0007https://${KEY}/pull/${pr}\u001b]8;;\u0007\u001b[2J`;
+    fake.pullAddress = hostile;
+    fake.openPull(team, BRANCH, 482, COMMIT);
+    const sent = await ann.route<EvidenceSent & { choice: EvidenceChoice }>('/evidence/post', {
+      cwd: repo,
+    });
+    expect(sent).toMatchObject({ state: 'posted', pr: 482 });
+    const lines = sentLines(sent, KEY);
+    for (const line of lines) expect(line).not.toMatch(ESC);
+    expect(lines[1]).toMatch(
+      /^MyPi's server gave another address, not this project's pull request: evil\.example\//,
+    );
+    expect(lines.join('\n')).not.toContain('https://');
+    // What the live event and the server's state left: text, and the app makes no link of it.
+    expect(await postedIs({ state: 'posted' })).toBe(true);
+    const now = await posted();
+    expect(JSON.stringify(now)).not.toMatch(/\\u001b|\\u0007/);
+    const answer = { evidence: record(), posted: now as never };
+    expect(standing(answer)!.pr).toEqual({ label: 'pull request 482', url: null });
+    // Another repository on the same host, a query, plain http: no link either.
+    for (const url of [
+      'https://github.com/acme/other/pull/482',
+      'https://github.com/acme/api/pull/482?x=1',
+      'http://github.com/acme/api/pull/482',
+      'https://github.com/acme/api/pull/482/../../../evil',
+      'https://github.com/acme/api.evil.example/pull/482',
+    ]) {
+      expect(pullLink(url, KEY), url).toBeNull();
+      expect(addressLine(url, KEY), url).not.toContain('https://');
+    }
+    // The project's own pull request is a link, with a place on its page or not.
+    for (const url of [
+      'https://github.com/acme/api/pull/482',
+      'https://GitHub.com/Acme/API/pull/482#issuecomment-1',
+    ]) {
+      expect(pullLink(url, KEY), url).toBe(url);
+      expect(addressLine(url, KEY)).toBe(url);
+    }
   });
 });
 

@@ -183,9 +183,19 @@ describe('the Evidence section, state by state', () => {
       label: 'pull request 7',
       url: null,
     });
-    expect(webUrl('https://github.com/acme/api/pull/1')).toBe('https://github.com/acme/api/pull/1');
-    expect(webUrl('data:text/html,x')).toBeNull();
-    expect(webUrl('https://x.example/"onmouseover="x')).toBeNull();
+    const key = 'github.com/acme/api';
+    expect(webUrl('https://github.com/acme/api/pull/1', key)).toBe(
+      'https://github.com/acme/api/pull/1',
+    );
+    expect(webUrl('data:text/html,x', key)).toBeNull();
+    expect(webUrl('https://x.example/"onmouseover="x', key)).toBeNull();
+    // 0.33, the third security review (F7): only this project's pull request is a link.
+    expect(webUrl('https://evil.example/acme/api/pull/1', key)).toBeNull();
+    expect(webUrl('https://github.com/acme/api/pull/1', null)).toBeNull();
+    expect(at({ ...sent, state: 'posted', pr: 7, url: 'https://evil.example/login' })!.pr).toEqual({
+      label: 'pull request 7',
+      url: null,
+    });
     // A project with no server or no remote: posting is not a thing there, so nothing is said.
     expect(at(null, choiceOf({ off: 'no-server', may: 'no', connected: false }))).toBeNull();
     expect(at(null, choiceOf({ off: 'never', may: 'no', choice: 'never' }))).toEqual({
