@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   evidenceChoice,
+  lastReset,
   markNoteUseSent,
   memoryProblem,
   noteUse,
@@ -15,6 +16,7 @@ import {
   reachedIn,
   reachNote,
   recordEdit,
+  resetSession,
   SCHEMA_COMPAT,
   SCHEMA_VERSION,
   sessionEdits,
@@ -443,10 +445,17 @@ describe('a memory made by MyPi 0.33.0 (the release before 0.34)', () => {
     expect(columns('items')).toContain('paths');
     expect(one(db, 'SELECT COUNT(*) FROM items WHERE paths IS NOT NULL')).toBe(0);
     expect(columns('session_edits')).toEqual(['at', 'path', 'session']);
-    expect(columns('note_reach')).toEqual(['at', 'how', 'item', 'session']);
+    expect(columns('note_reach')).toEqual(['at', 'given', 'how', 'item', 'session']);
+    expect(columns('session_resets')).toEqual(['at', 'session']);
     expect(columns('note_use')).toEqual(['again', 'at', 'cited', 'reached', 'uid']);
     expect(columns('note_use_sent')).toEqual(['at', 'cited', 'reached', 'uid']);
-    for (const table of ['session_edits', 'note_reach', 'note_use', 'note_use_sent'])
+    for (const table of [
+      'session_edits',
+      'note_reach',
+      'session_resets',
+      'note_use',
+      'note_use_sent',
+    ])
       expect(one(db, `SELECT COUNT(*) FROM ${table}`)).toBe(0);
     expect(
       one(
@@ -471,10 +480,23 @@ describe('a memory made by MyPi 0.33.0 (the release before 0.34)', () => {
     expect(reachNote(db, 's2', first!.id, 'prompt', 12)).toBe(true);
     expect(reachNote(db, 's2', second!.id, 'lane', 13)).toBe(true);
     expect(() => reachNote(db, 's3', first!.id, 'mail' as 'edit')).toThrow(/not a way/);
-    expect(db.prepare("SELECT how, at FROM note_reach WHERE session = 's1'").all()).toEqual([
-      { how: 'edit', at: 10 },
+    expect(db.prepare("SELECT how, at, given FROM note_reach WHERE session = 's1'").all()).toEqual([
+      { how: 'edit', at: 10, given: 10 },
     ]);
     expect([...reachedIn(db, 's2')].sort()).toEqual([first!.id, second!.id].sort());
+    // After compaction or /clear the agent forgot it: it may be given again, still one row.
+    expect(lastReset(db, 's1')).toBeNull();
+    resetSession(db, 's1', 15);
+    resetSession(db, 's1', 14);
+    expect(lastReset(db, 's1')).toBe(15);
+    expect([...reachedIn(db, 's1')]).toEqual([]);
+    expect([...reachedIn(db, 's1', 12)]).toEqual([first!.id]);
+    expect(reachNote(db, 's1', first!.id, 'prompt', 16)).toBe(true);
+    expect(reachNote(db, 's1', first!.id, 'edit', 17)).toBe(false);
+    expect([...reachedIn(db, 's1')]).toEqual([first!.id]);
+    expect(db.prepare("SELECT how, at, given FROM note_reach WHERE session = 's1'").all()).toEqual([
+      { how: 'edit', at: 10, given: 16 },
+    ]);
     expect(reachCounts(db, [first!.id, second!.id, 999])).toEqual(
       new Map([
         [first!.id, 2],

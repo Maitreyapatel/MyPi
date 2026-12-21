@@ -121,7 +121,8 @@ export async function recall(
       text: line(item),
     });
   };
-  // 0.34: a note reaches a session once. A team rule given at an edit is not given again here.
+  // 0.34: a note reaches a session once, or again after its agent compacted or cleared what it
+  // was shown. A team rule given at an edit is not given again here.
   for (const id of reachedIn(db, request.session, now)) used.add(id);
   // The team's rules here (STEP2 R7, R8), and those for where this session works. A rule with
   // paths elsewhere does not come unasked: it comes where it applies.

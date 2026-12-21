@@ -375,7 +375,10 @@ const EVIDENCE = [
  * - `session_edits`: the paths an agent's edit hook reported in a session, relative to the
  *   repository's top folder when the edit is inside one. One row a path; `at` is the latest edit.
  * - `note_reach`: a note given to an agent in a session; `how` is 'edit', 'prompt' or 'lane'. One
- *   row a session, so a note is given once a session.
+ *   row a session, so a note is given once a session. `at` and `how` are the first time; `given`
+ *   is the latest, as a note is given again after the agent forgot it.
+ * - `session_resets`: when an agent last forgot what it was shown in a session (compaction or
+ *   /clear). What it was given before then no longer counts as given.
  * - `note_use`: a team's sums for a shared note, as the server last gave them.
  * - `note_use_sent`: this computer's own counts for a shared note as last sent, so unchanged
  *   counts are not sent again.
@@ -385,8 +388,9 @@ const NOTE_PATHS = [
   `CREATE TABLE session_edits(session TEXT NOT NULL, path TEXT NOT NULL, at INTEGER NOT NULL,
      PRIMARY KEY(session, path))`,
   `CREATE TABLE note_reach(session TEXT NOT NULL, item INTEGER NOT NULL, at INTEGER NOT NULL,
-     how TEXT NOT NULL, PRIMARY KEY(session, item))`,
+     how TEXT NOT NULL, given INTEGER NOT NULL, PRIMARY KEY(session, item))`,
   `CREATE INDEX note_reach_item ON note_reach(item)`,
+  `CREATE TABLE session_resets(session TEXT PRIMARY KEY, at INTEGER NOT NULL)`,
   `CREATE TABLE note_use(uid TEXT PRIMARY KEY, reached INTEGER NOT NULL DEFAULT 0,
      cited INTEGER NOT NULL DEFAULT 0, again INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`,
   `CREATE TABLE note_use_sent(uid TEXT PRIMARY KEY, reached INTEGER NOT NULL DEFAULT 0,
