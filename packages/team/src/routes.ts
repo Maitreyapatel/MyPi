@@ -439,7 +439,15 @@ export async function teamPlugin(host: TeamHost) {
     useSuggestion(sync, memory, text(b, 'uid'), b.apply === true);
     return { ok: true };
   });
-  routes.set('/team/experts', (b) => experts(sync, memory, text(b, 'query')));
+  // `paths` (0.34, optional): who knows the area of these files, by name, in `project` (a local
+  // id) and its handbook when given. Then `query` may be left out.
+  routes.set('/team/experts', (b) => {
+    if (b.paths === undefined || b.paths === null) return experts(sync, memory, text(b, 'query'));
+    if (!Array.isArray(b.paths) || b.paths.some((p) => typeof p !== 'string'))
+      throw new UserError('Give "paths" as a list of file paths.', undefined, 'BAD_REQUEST');
+    const project = typeof b.project === 'string' && b.project ? b.project : null;
+    return experts(sync, memory, '', { paths: b.paths as string[], project });
+  });
   // The weekly digest goes out once on the chosen day after the summary hour.
   routes.set('/team/digest', () => {
     const joined = sync

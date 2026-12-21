@@ -1,5 +1,12 @@
-import { getMeta, setMeta, withRuleUse, type Memory, type Row } from '@mypi/memory';
-import { UserError, type MemoryItem } from '@mypi/shared';
+import {
+  getMeta,
+  setMeta,
+  teamRuleProjects,
+  withRuleUse,
+  type Memory,
+  type Row,
+} from '@mypi/memory';
+import { notePathsMatch, pathWords, UserError, type MemoryItem } from '@mypi/shared';
 import type { TeamSync } from './sync.js';
 
 interface Conflict {
@@ -305,8 +312,125 @@ export function useSuggestion(sync: TeamSync, memory: Memory, uid: string, apply
   }
   dismiss(memory, uid);
 }
-/** Who knows about something: authors of matching team notes and runs, most first. */
-export function experts(sync: TeamSync, memory: Memory, query: string) {
+/** One teammate who knows about something. */
+export interface Expert {
+  name: string;
+  notes: number;
+  runs: number;
+  examples: string[];
+  /** With paths (0.34): their rules whose paths meet the files. */
+  rules?: number;
+  /** With paths (0.34): why, such as "wrote 2 rules for tests/". */
+  why?: string;
+}
+/** The most files `experts` takes as an area, and the length of one (as evidence lists them). */
+export const AREA_FILES = 200;
+const AREA_PATH = 300;
+/** Whether a path a note names (`pathWords`) is one of the files, a folder of one, or its end. */
+const namesFile = (named: string, file: string) =>
+  file === named || file.startsWith(`${named}/`) || file.endsWith(`/${named}`);
+/**
+ * The file when there is one, else the folder the files share, such as `tests/`, or "these files"
+ * when they share none.
+ */
+export function areaOf(files: string[]): string {
+  const unique = [...new Set(files)];
+  if (unique.length === 1) return unique[0]!;
+  const folders = unique.map((f) => f.slice(0, f.lastIndexOf('/') + 1));
+  let common = folders[0] ?? '';
+  for (const folder of folders)
+    while (common && !folder.startsWith(common))
+      common = common.slice(0, common.lastIndexOf('/', common.length - 2) + 1);
+  return common || 'these files';
+}
+/** An area: files in a repository, and the local id of its project when it is known. */
+export interface Area {
+  paths: string[];
+  project?: string | null;
+}
+/**
+ * Who knows an area (0.34, STEP2 R11): teammates who wrote a team rule whose paths meet the files,
+ * or shared notes that name files there (by their paths, or by a path in their words). With a
+ * project, only its notes and its team's handbook count; else every team project's and handbook's.
+ * Handbook notes count. Never the person asking, whose work it is. No score and no order of
+ * merit: by name.
+ */
+function areaExperts(sync: TeamSync, memory: Memory, area: Area): Expert[] {
+  const files = [...new Set(area.paths)]
+    .filter((p) => typeof p === 'string' && p && p.length <= AREA_PATH)
+    .slice(0, AREA_FILES);
+  if (!files.length) return [];
+  const teams = new Set(
+    area.project
+      ? (teamRuleProjects(memory.db, area.project) ?? [])
+      : [
+          ...sync
+            .projects()
+            .filter((p) => !p.personal)
+            .map((p) => p.project),
+          ...sync.handbookProjects().map((p) => p.project),
+        ],
+  );
+  if (!teams.size) return [];
+  const people = new Map<
+    string,
+    { name: string; rules: number; notes: number; files: Set<string>; examples: string[] }
+  >();
+  for (const item of memory.items.list({ limit: 10_000, recall: true })) {
+    if (!item.project || !teams.has(item.project) || !item.author || item.author === sync.me)
+      continue;
+    if (item.share === 'private' || item.share === 'blocked' || item.privateTo) continue;
+    const byPaths = files.filter((file) => notePathsMatch(item.paths, file));
+    const rule = item.type === 'convention' && byPaths.length > 0;
+    const words = rule ? [] : pathWords(item.text);
+    const named = rule
+      ? byPaths
+      : files.filter((file) => byPaths.includes(file) || words.some((w) => namesFile(w, file)));
+    if (!named.length) continue;
+    const known = memory.db.prepare('SELECT name FROM team_users WHERE id = ?').get(item.author) as
+      | Row
+      | undefined;
+    // A card names a teammate: one with no known name is no help.
+    if (typeof known?.name !== 'string' || !known.name.trim()) continue;
+    const p = people.get(item.author) ?? {
+      name: known.name.trim(),
+      rules: 0,
+      notes: 0,
+      files: new Set<string>(),
+      examples: [],
+    };
+    if (rule) p.rules++;
+    else p.notes++;
+    for (const file of named) p.files.add(file);
+    if (p.examples.length < 3) p.examples.push(item.text.slice(0, 160));
+    people.set(item.author, p);
+  }
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  return [...people.values()]
+    .sort((a, b) => a.name.localeCompare(b.name, 'en'))
+    .slice(0, 8)
+    .map((p) => {
+      const did = [
+        ...(p.rules ? [`wrote ${plural(p.rules, 'rule')}`] : []),
+        ...(p.notes ? [`shared ${plural(p.notes, 'note')}`] : []),
+      ].join(' and ');
+      return {
+        name: p.name,
+        notes: p.notes,
+        runs: 0,
+        rules: p.rules,
+        examples: p.examples,
+        why: `${did} ${p.notes ? 'about' : 'for'} ${areaOf([...p.files])}`,
+      };
+    });
+}
+
+/**
+ * Who knows about something: authors of matching team notes and runs, most first. With an area's
+ * paths (0.34), who knows those files instead (`areaExperts`), by name; the query is not read.
+ */
+export function experts(sync: TeamSync, memory: Memory, query: string, area?: Area): Expert[] {
+  if (area) return areaExperts(sync, memory, area);
   const want = query.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [];
   if (!want.length) throw new UserError('Say what about, for example "deploys".');
   const hit = (text: string) => want.some((w) => text.toLowerCase().includes(w));
@@ -325,12 +449,14 @@ export function experts(sync: TeamSync, memory: Memory, query: string) {
     if (p.examples.length < 3) p.examples.push(example.slice(0, 160));
     people.set(id, p);
   };
-  const teams = new Set(
-    sync
+  // Handbook notes count too (0.34, STEP2 R11).
+  const teams = new Set([
+    ...sync
       .projects()
       .filter((p) => !p.personal)
       .map((p) => p.project),
-  );
+    ...sync.handbookProjects().map((p) => p.project),
+  ]);
   for (const item of memory.items.list({ limit: 10_000, recall: true }))
     if (item.project && teams.has(item.project) && item.share !== 'private' && hit(item.text))
       add(item.author ?? sync.me, 'notes', item.text);
