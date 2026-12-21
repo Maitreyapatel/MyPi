@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.33.0 (2026-12-21)
+
+Evidence on every change: a card that says what was checked, posted on the pull request where
+you said yes.
+
 - **`mypi evidence` shows the evidence card of the work on a branch.** It says complete, partial or
   none, why, and what nobody checked: see [Evidence](docs/user/evidence.md).
 - **Agents can ask for it with `evidence_show`.** The tool reads only, in Claude Code, Codex and Pi,
@@ -21,19 +26,10 @@
 - **What next offers a pull request with evidence** beside the merge line: `mypi research pr`.
 - **A run's result carries its evidence, where the server takes it.** Teammates see its card on
   the run; an older server receives the result without it.
-- **For servers: `packages/protocol` adds the card (`evidence-card.ts`); the sync API is unchanged.**
-  A server that posts cards vendors this file as it is, renders with `notes: 'count'`, and reads a
-  card's record back with `readCard`.
-- **For servers: a run record may carry `evidence`, where the server lists the feature `run-evidence`.**
-  The field holds one record that `evidenceProblem` accepts, at most `LIMITS.evidence` characters.
-- **For servers: the feature `evidence-post` posts a person's card on a pull request.** It needs
-  `POST` and `GET /v1/projects/:id/evidence` and the live event `evidence` (types in `api.ts`).
 - **`mypi evidence repeat PR` repeats a teammate's check on your computer.** It measures the
   card's own command on the pull request's base and head, in the sandbox, and adds the result.
 - **A repeat runs only where it is safe.** You start it in a terminal, it shows the command and
   both commits first, and it refuses without a sandbox; your clone stays as it is, also after Ctrl-C.
-- **For servers: `GET /v1/projects/:id/evidence?pr=N` may answer `evidence` and `mine`.** A repeat
-  reads the card's record there, and `POST …/evidence/repeat` takes `EvidenceRepeatBody` (`api.ts`).
 - **A check that may not have run, or ran elsewhere, is no pass.** That covers `true || pnpm test`,
   `exit 0;` or `cd /tmp &&` before it, `-C` or `--prefix` with another folder, and `git stash`.
 - **A card shows each check's whole line, and is judged on the committed code.** A check of work
@@ -42,8 +38,25 @@
   never show; a pull request's copy sees only the exact folders on your PATH.
 - **A pull request's checkout runs none of your git filters, such as Git LFS.** A repeat sends its
   numbers to 3 figures, as the card shows them.
+- **A run's card counts from where its branch meets the main line.** A test the branch added
+  before the run counts, on the card and on the run teammates see.
+- **`--session` takes the id that Claude Code or Codex shows,** and names an id it cannot find.
+  A session of another project is judged on its own record, and sends nothing about this folder.
+- **A newer check in a session refreshes a card that a run's result started.**
+- **Uncommitted work is never read as committed,** even when it changed in the same second.
 - **The terminal shows a server's words as plain text.** The app links only to the project's own
   pull request; an agent's request cannot change `evidence-post`.
+- **One migration, additive (22): `session_checks` and `evidence_choices`.** A session's checks
+  are kept on this computer only; 0.32.1 still runs on the new data.
+- **For servers: `packages/protocol` adds the card (`evidence-card.ts`); the sync API is unchanged.**
+  A server that posts cards vendors this file as it is, renders with `notes: 'count'`, and reads a
+  card's record back with `readCard`.
+- **For servers: a run record may carry `evidence`, where the server lists the feature `run-evidence`.**
+  The field holds one record that `evidenceProblem` accepts, at most `LIMITS.evidence` characters.
+- **For servers: the feature `evidence-post` posts a person's card on a pull request.** It needs
+  `POST` and `GET /v1/projects/:id/evidence` and the live event `evidence` (types in `api.ts`).
+- **For servers: `GET /v1/projects/:id/evidence?pr=N` may answer `evidence` and `mine`.** A repeat
+  reads the card's record there, and `POST …/evidence/repeat` takes `EvidenceRepeatBody` (`api.ts`).
 - **For servers: `evidenceProblem` refuses text that hides characters, in every field.** That is
   C0 and C1 controls, DEL, bidi and zero-width characters. Run it again on what you receive.
 - **For servers: `findSecret` and `secretInPath` catch more.** They catch secret flag values,

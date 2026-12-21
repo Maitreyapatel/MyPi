@@ -71,8 +71,13 @@ git has nothing a teammate's computer can match: they link theirs with `mypi clo
 | Your votes, comments and corrections                        | Notes containing a secret                        |
 | Evidence of runs you share, as their card shows it          | Evidence of your sessions                        |
 
-A card posted on a pull request is not shared with the team: it goes only where you said yes,
-for that project. See [Evidence](evidence.md#posting-the-card-on-the-pull-request).
+A card goes on a pull request only where you said yes, for that project. See
+[Evidence](evidence.md#posting-the-card-on-the-pull-request). Once posted, the server keeps it
+with the project. Its members can download it, without the computer that sent it. Everyone who
+can see the pull request on GitHub can read the card, its hidden evidence record included.
+
+A team's owner connects GitHub in the team's Settings. Members see each connected account and how
+many repositories it covers, never their names.
 
 On MyPi Cloud, notes about you, your summaries and notes you keep from the team go to your own
 [private workspace](cloud.md#your-private-workspace) instead. Only you see it. Transcripts, the

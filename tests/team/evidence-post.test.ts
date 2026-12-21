@@ -10,7 +10,14 @@ import { maySend, type EvidenceChoice, type EvidencePending, type EvidenceSent }
 import { addressLine, sentLines } from '../../apps/mypi/src/commands/evidence.js';
 import { standing } from '../../apps/web/src/evidence/evidence.js';
 import { startBackend, type Backend } from '../helpers/backend.js';
-import { COMMIT, LATER, runRecord } from '../helpers/evidence-cards.js';
+import {
+  codeHere,
+  COMMIT,
+  LATER,
+  runRecord,
+  SESSION_COMMIT,
+  sessionRecord,
+} from '../helpers/evidence-cards.js';
 import type { FakeTeamServer } from '../helpers/fake-team-server.js';
 import { teamPerson } from '../helpers/team-person.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
@@ -26,6 +33,8 @@ let team: string;
 let project: string;
 /** What `/evidence/get` builds now: Ann's run on `ann/test-speed`, judged on the code here. */
 let built: { evidence: EvidenceV1 | null; now: CardNow };
+/** What a folder's work builds, when it is not the run's card (a newer session check): else `built`. */
+let inFolder: { evidence: EvidenceV1 | null; now: CardNow } | null;
 const BRANCH = 'ann/test-speed';
 /** Tell the team plugin of checks the snapshot step recorded, as the background service does. */
 let recorded: (
@@ -41,9 +50,9 @@ const code = (changed = false): CardNow => {
   );
   return { by: 'computer', head: changed ? LATER : COMMIT, files, total: files.length };
 };
-const answerOf = () => {
-  const e = built.evidence;
-  const verdict = e ? cardStatus(e, built.now) : { status: 'none' as const, why: [] };
+const answerOf = (b: Record<string, unknown> = {}) => {
+  const { evidence: e, now } = (b.run ? null : inFolder) ?? built;
+  const verdict = e ? cardStatus(e, now) : { status: 'none' as const, why: [] };
   return {
     evidence: e,
     status: verdict.status,
@@ -54,7 +63,7 @@ const answerOf = () => {
     ref: e?.ref ?? null,
     branch: e?.branch ?? BRANCH,
     files: [],
-    now: built.now,
+    now,
   };
 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -101,10 +110,11 @@ beforeEach(async (ctx) => {
   repo = await gitRepo(join(dir.path, 'api'), { 'a.txt': 'a' });
   git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/api.git');
   built = { evidence: record(), now: code() };
+  inFolder = null;
   const a = await server.person('Ann', 'ann@example.com');
   ann = await teamPerson(dir.path, server.base, 'ann', a.token, repo, {
     setup: (routes) => {
-      routes.set('/evidence/get', () => answerOf());
+      routes.set('/evidence/get', (b) => answerOf(b));
       // The hook route as the background service has it: it answers at once.
       routes.set('/agent/stop', () => ({ ok: true }));
       routes.set('/agent/start', () => ({ ok: true }));
@@ -405,6 +415,27 @@ describe('always', () => {
     fake.markPartial(team, BRANCH, LATER);
     await wait(QUIET * 3);
     expect(posts()).toHaveLength(2);
+  });
+
+  it("a run's card is not built again once a newer session check covers the branch (B5 F4)", async () => {
+    await choose('always');
+    fake.openPull(team, BRANCH, 482, COMMIT);
+    // The run finished: its card goes, kept as built from the run.
+    ann.fire({ type: 'research.done', task: 'test-speed' });
+    expect(await until(() => posts().length === 1)).toBe(true);
+    expect(await postedIs({ state: 'posted' })).toBe(true);
+    // A new commit, and the tests passed on it: the folder's card is now the session's.
+    const session = { ...sessionRecord(), ref: 'claude:s1', branch: BRANCH };
+    inFolder = { evidence: session, now: codeHere(session) };
+    fake.openPull(team, BRANCH, 482, SESSION_COMMIT, [COMMIT, SESSION_COMMIT]);
+    checked();
+    expect(await until(() => posts().length === 2)).toBe(true);
+    expect((posts()[1]!.body as { evidence: EvidenceV1 }).evidence.source).toBe('session');
+    expect(await postedIs({ state: 'posted', status: 'complete' })).toBe(true);
+    // A push marks it partial: the refresh builds the folder's card, not the run's again.
+    fake.markPartial(team, BRANCH, LATER);
+    expect(await until(() => posts().length === 3)).toBe(true);
+    expect((posts()[2]!.body as { evidence: EvidenceV1 }).evidence.source).toBe('session');
   });
 
   it('asks the server when the project is used again, and refreshes a card marked meanwhile', async () => {

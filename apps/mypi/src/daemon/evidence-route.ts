@@ -2,6 +2,7 @@ import { realpathSync } from 'node:fs';
 import { sep } from 'node:path';
 import { cachedProjectIdentity, type Row } from '@mypi/memory';
 import {
+  baseOf,
   codeAt,
   codeNow,
   commitOf,
@@ -14,10 +15,12 @@ import {
   type TaskRecord,
 } from '@mypi/research';
 import {
+  agentSessionId,
   cardStatus,
   cardSummary,
   EVIDENCE_CHECK_KINDS,
   isOtherAgent,
+  OTHER_AGENTS,
   renderCard,
   uncoveredFiles,
   UserError,
@@ -131,12 +134,14 @@ export function evidenceRoutes(
   /**
    * Step 3: the session with the newest passed check on this branch, else the newest with any
    * check on it. The session of the agent that asked comes first when it has a check here.
+   * `passed` is when its newest passed check here ran, or null with none.
    */
   function sessionHere(code: CodeNow, place: Place, own: string | undefined) {
     if (!code.branch) return null;
     const rows = db
       .prepare(
-        `SELECT c.session AS session, c.ok AS ok, c.cwd AS cwd, s.cwd AS start, s.project AS project
+        `SELECT c.session AS session, c.ok AS ok, c.at AS at, c.cwd AS cwd, s.cwd AS start,
+           s.project AS project
          FROM session_checks c LEFT JOIN sessions s ON s.id = c.session
          WHERE c.kind = 'cmd' AND c.branch = ? AND c.check_kind IN (${KINDS})
            AND coalesce(s.forgotten, 0) = 0
@@ -146,9 +151,34 @@ export function evidenceRoutes(
     const here = rows.filter(
       (row) => row.project === place.id || under(row.cwd, place) || under(row.start, place),
     );
-    if (own && here.some((row) => row.session === own)) return own;
-    const found = here.find((row) => row.ok === 1) ?? here[0];
-    return found ? String(found.session) : null;
+    const found =
+      own && here.some((row) => row.session === own)
+        ? own
+        : (here.find((row) => row.ok === 1) ?? here[0])?.session;
+    if (found === undefined || found === null) return null;
+    const passed = here.find((row) => row.session === found && row.ok === 1);
+    return { session: String(found), passed: typeof passed?.at === 'number' ? passed.at : null };
+  }
+  /** When a run's own check ran last: its record's newest check, else when the run ended. */
+  const checkedAt = (e: EvidenceV1, task: TaskRecord) =>
+    e.checks.length ? Math.max(...e.checks.map((c) => c.at)) : (task.ended ?? 0);
+  /**
+   * A session named by a person: the row in `sessions`, else the agent's own id with each agent's
+   * prefix, as its source names them (`74fb…` → `claude:74fb…`). Null when none is known.
+   */
+  function sessionNamed(id: string) {
+    const known = db.prepare('SELECT id FROM sessions WHERE id = ?');
+    for (const name of [id, ...OTHER_AGENTS.map((agent) => agentSessionId(agent, id))])
+      if (known.get(name)) return name;
+    return null;
+  }
+  /** Whether a session belongs to the project of the folder it was named from. */
+  function sessionIn(id: string, place: Place | null) {
+    if (!place) return false;
+    const row = db.prepare('SELECT project, cwd FROM sessions WHERE id = ?').get(id) as
+      | Row
+      | undefined;
+    return Boolean(row && (row.project === place.id || under(row.cwd, place)));
   }
 
   /**
@@ -202,21 +232,44 @@ export function evidenceRoutes(
     const place = cwd ? await placeOf(cwd, code) : null;
 
     let e: EvidenceV1 | null = null;
+    // A record judged on itself alone: this folder's code is not what it describes.
+    let alone = false;
     if (task) {
       const best = task.bestCommit;
       const here = Boolean(cwd && code?.head && best && (await isAncestor(cwd, best, code.head)));
-      e = await runEvidence(runDeps(task, here ? code!.branch : null), task.id);
+      // Its result not checked out: a pull request of the run's own branch starts where that
+      // branch meets the main line. Its record (sent to the team too) counts from there (B5 F6).
+      const own = !here && best ? await baseOf(task.repo, best).catch(() => null) : null;
+      e = await runEvidence(
+        { ...runDeps(task, here ? code : null), ...(own ? { base: own } : {}) },
+        task.id,
+      );
     } else if (explicit) {
       await fresh();
-      e = await sessionEvidence(d, explicit);
+      const session = sessionNamed(explicit);
+      if (!session)
+        throw new UserError(
+          `No session "${explicit}" on this computer.`,
+          'The Work page of `mypi ui` lists your sessions. Leave out `--session` for the newest check on this branch.',
+          'NOT_FOUND',
+        );
+      e = await sessionEvidence(d, session);
+      // A session of another project says nothing of the code here, and sends none of it
+      // under that project's answer (the fourth review's F6).
+      alone = !sessionIn(session, place);
     } else if (cwd && code && place) {
-      task = await runHere(cwd, code, place);
-      if (task) e = await runEvidence(runDeps(task, code.branch), task.id);
-      else {
-        await fresh();
-        const session = sessionHere(code, place, own);
-        if (session) e = await sessionEvidence(d, session);
-      }
+      // Steps 2 and 3: of a run whose result is on this branch and a session that checked it,
+      // the newer evidence wins. The session does when a check passed after the run's own.
+      const run = await runHere(cwd, code, place);
+      const ofRun = run ? await runEvidence(runDeps(run, code), run.id) : null;
+      await fresh();
+      const session = sessionHere(code, place, own);
+      const newer =
+        session && session.passed !== null && (!run || session.passed > checkedAt(ofRun!, run));
+      if (run && !newer) {
+        task = run;
+        e = ofRun;
+      } else if (session) e = await sessionEvidence(d, session.session);
     }
     const branch = code?.branch ?? null;
     if (!e)
@@ -232,9 +285,10 @@ export function evidenceRoutes(
         files: [],
         now: { by: 'record' },
       };
-    const now = cwd
-      ? await nowOf(cwd, code, e, task).catch(() => ({ by: 'record' }) as const)
-      : ({ by: 'record' } as const);
+    const now =
+      cwd && !alone
+        ? await nowOf(cwd, code, e, task).catch(() => ({ by: 'record' }) as const)
+        : ({ by: 'record' } as const);
     const verdict = cardStatus(e, now);
     const view = { now, title: null, pr: null, notes: 'lines' } as const;
     return {
@@ -251,14 +305,19 @@ export function evidenceRoutes(
     };
   });
 
-  /** A run's record, on the branch checked out when its result is on it (`branch`). */
-  function runDeps(task: TaskRecord, branch: string | null) {
+  /**
+   * A run's record, on the branch checked out when its result is on it (`code`): from that
+   * branch's base, as a pull request of it holds the work (B5 F2).
+   */
+  function runDeps(task: TaskRecord, code: CodeNow | null) {
+    const branch = code?.branch;
     return {
       db,
       store,
       client: VERSION,
       person: personName(db),
       ...(branch && branch !== task.branch ? { branch } : {}),
+      ...(branch && code?.base ? { base: code.base } : {}),
     };
   }
 }

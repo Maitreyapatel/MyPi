@@ -66,6 +66,12 @@ Research results carry their run's evidence. Where you said yes for a project, t
 keeps the evidence cards it posts on its pull requests: see
 [Evidence](evidence.md#what-leaves-this-computer).
 
+When a team connects GitHub, the server keeps the connection, the repositories the connecting
+person can write to, and pull request facts. Pull request facts are numbers, branches, commits and
+times: never code, titles, review text or who reviewed. The people who run the server can read
+these too, and every evidence card it keeps. The cloud's privacy page lists each one, and says
+when it goes.
+
 Only you see your private workspace. It is plain sync, without end-to-end encryption: the people
 who run the server can read what is stored there, notes about you and summaries included. They
 cannot read your password or your sign-in tokens.

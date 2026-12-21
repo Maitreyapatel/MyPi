@@ -104,14 +104,17 @@ afterEach(async () => {
   await dir.cleanup();
 });
 
-/** A finished run of this repository that kept one change, confirmed, on its own branch. */
-function keptRun(name = 'speed') {
+/**
+ * A finished run of this repository that kept one change, confirmed, on its own branch. It starts
+ * from the commit checked out, and goes back to `back` after.
+ */
+function keptRun(name = 'speed', back = 'main') {
   const store = new TaskStore(memory.db);
   const base = git(repo, 'rev-parse', 'HEAD');
   git(repo, 'checkout', '-q', '-b', `mypi/${name}`);
   write('a.json', '{"x": 50}\n');
   const best = commit('halve x');
-  git(repo, 'checkout', '-q', 'main');
+  git(repo, 'checkout', '-q', back);
   const parsed = parseSpec(
     spec('experiments: 1   agents: 1'),
     join(repo, `.mypi/research/${name}.md`),
@@ -239,14 +242,77 @@ describe('which evidence', () => {
     expect((await get({ cwd: repo, agent: 'pi', session: 's-claude' })).ref).toBe('s-claude');
     expect((await get({ cwd: repo, agent: 'pi', session: 's-none' })).ref).toBe('s-other');
     // A session named by a person is that session, whatever it checked.
-    expect((await get({ cwd: repo, session: 's-none' })).evidence!.checks).toEqual([]);
+    await writeSession(sessions, 's-quiet', repo, ran('git status'));
+    expect((await get({ cwd: repo, session: 's-quiet' })).evidence!.checks).toEqual([]);
   });
 
-  it('takes a run whose result is on this branch and not yet in main, before any session', async () => {
+  it('finds a session named by its agent’s own id, and says so when there is none (B5 F3)', async () => {
+    git(repo, 'checkout', '-q', '-b', 'ann/due');
+    // Claude Code's own id, as a person sees it; MyPi keeps the session as `claude:<id>`.
+    const own = '74fb8e55-1c2d-4e3f-9a0b-1c2d3e4f5a6b';
+    memory.db
+      .prepare("INSERT INTO sessions(id, file, cwd, agent) VALUES (?, 'c.jsonl', ?, 'claude-code')")
+      .run(`claude:${own}`, repo);
+    memory.db
+      .prepare(
+        `INSERT INTO session_checks(session, at, kind, cmd, check_kind, ok, cwd, branch)
+         VALUES (?, ?, 'cmd', 'pnpm test', 'test', 1, ?, 'ann/due')`,
+      )
+      .run(`claude:${own}`, Date.now(), repo);
+    const answer = await get({ cwd: repo, session: own });
+    expect(answer).toMatchObject({ source: 'session', ref: `claude:${own}` });
+    expect(answer.evidence!.checks).toMatchObject([{ command: 'pnpm test', result: 'passed' }]);
+    // Its full id works as before.
+    expect((await get({ cwd: repo, session: `claude:${own}` })).ref).toBe(`claude:${own}`);
+    // An id that names no session: an error, not an empty card.
+    await expect(get({ cwd: repo, session: 'nobody' })).rejects.toThrow(
+      'No session "nobody" on this computer.',
+    );
+    // An agent's own session is only preferred, as before: no error.
+    expect((await get({ cwd: repo, agent: 'pi', session: 'nobody' })).ref).toBe(`claude:${own}`);
+  });
+
+  it('judges a session of another project, named here, on its record alone (review 4)', async () => {
+    git(repo, 'checkout', '-q', '-b', 'ann/due');
+    write('secret-plan.ts', 'export const plan = 1;\n');
+    commit('plan');
+    const other = join(dir.path, 'web');
+    mkdirSync(other);
+    for (const { id, cwd } of [
+      { id: 'claude:mine', cwd: repo },
+      { id: 'claude:theirs', cwd: other },
+    ]) {
+      memory.db
+        .prepare(
+          "INSERT INTO sessions(id, file, cwd, agent) VALUES (?, 'c.jsonl', ?, 'claude-code')",
+        )
+        .run(id, cwd);
+      memory.db
+        .prepare(
+          `INSERT INTO session_checks(session, at, kind, cmd, check_kind, ok, cwd, branch)
+           VALUES (?, ?, 'cmd', 'pnpm test', 'test', 1, ?, 'ann/due')`,
+        )
+        .run(id, Date.now(), cwd);
+    }
+    // This project's session is judged against the code here.
+    expect((await get({ cwd: repo, session: 'claude:mine' })).now).toMatchObject({
+      by: 'computer',
+    });
+    // Another project's: this folder's commit and files are not its, so none of them go with it.
+    const theirs = await get({ cwd: repo, session: 'claude:theirs' });
+    expect(theirs).toMatchObject({
+      source: 'session',
+      ref: 'claude:theirs',
+      now: { by: 'record' },
+    });
+    expect(JSON.stringify(theirs.now)).not.toContain('secret-plan');
+  });
+
+  it('takes a run whose result is on this branch and not yet in main, before an older session', async () => {
     const run = keptRun();
     git(repo, 'checkout', '-q', '-b', 'ann/speed');
     git(repo, 'merge', '-q', '--ff-only', run.best);
-    await writeSession(sessions, 's1', repo, ran('pnpm test'));
+    await writeSession(sessions, 's1', repo, ran('pnpm test', false, Date.now() - 60_000));
     const answer = await get({ cwd: repo });
     expect(answer).toMatchObject({
       source: 'run',
@@ -258,13 +324,69 @@ describe('which evidence', () => {
     // Built on the branch it is on now.
     expect(answer.evidence!.branch).toBe('ann/speed');
     expect(answer.evidence!.covers.commit).toBe(run.best);
-    // No session was asked about: the run came first.
-    expect(queued).toEqual([]);
+    // The sessions were read too, fresh: a check that passed after the run's would come first.
+    expect(queued).toEqual(['evidence']);
     // Once merged into main, it is no longer this branch's work.
     git(repo, 'checkout', '-q', 'main');
     git(repo, 'merge', '-q', '--ff-only', run.best);
     git(repo, 'checkout', '-q', 'ann/speed');
     expect((await get({ cwd: repo })).source).toBe('session');
+  });
+
+  it('takes a session whose check passed after the run’s, on the same branch (B5 F4)', async () => {
+    const t = Date.now();
+    const run = keptRun();
+    new TaskStore(memory.db).update(run.id, { ended: t - 30_000 });
+    git(repo, 'checkout', '-q', '-b', 'ann/speed');
+    git(repo, 'merge', '-q', '--ff-only', run.best);
+    await writeSession(sessions, 's-before', repo, ran('pnpm test', false, t - 60_000));
+    // A check that failed after the run is no newer evidence of the work: the run stays.
+    await writeSession(sessions, 's-failed', repo, ran('pnpm test', true, t - 10_000));
+    expect(await get({ cwd: repo })).toMatchObject({ source: 'run', ref: 'speed' });
+    // A new commit, and the tests pass on it after the run ended: the session's card.
+    write('README.md', 'Read me.\n');
+    const head = commit('a readme');
+    await writeSession(sessions, 's-after', repo, ran('pnpm test', false, t));
+    const answer = await get({ cwd: repo });
+    expect(answer).toMatchObject({
+      source: 'session',
+      ref: 's-after',
+      status: 'complete',
+      branch: 'ann/speed',
+      now: { by: 'computer', head },
+    });
+    // A run named is that run, whatever came after.
+    expect(await get({ cwd: repo, run: 'speed' })).toMatchObject({ source: 'run', ref: 'speed' });
+  });
+
+  it('takes a run card’s base from the branch: a test added before the run counts (B5 F2)', async () => {
+    const main = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-q', '-b', 'ann/speed');
+    write('a.test.js', 'test("a", () => {});\n');
+    const start = commit('a test for a');
+    const run = keptRun('speed', 'ann/speed');
+    expect(run.base).toBe(start);
+    git(repo, 'merge', '-q', '--ff-only', run.best);
+    const answer = await get({ cwd: repo });
+    expect(answer).toMatchObject({ source: 'run', status: 'complete', files: [] });
+    // What a pull request of this branch holds: the test, and the run's change.
+    expect(answer.evidence!.base).toBe(main);
+    expect(answer.evidence!.covers.files.map((f) => f.path)).toEqual(['a.json', 'a.test.js']);
+    expect(answer.evidence!.covers.total).toBe(2);
+    expect(answer.evidence!.gaps).not.toContainEqual({ kind: 'no-test-change' });
+    // Its result not checked out (as when its record is sent to the team): from where the run's
+    // own branch meets the main line, so the test still counts (B5 F6).
+    git(repo, 'checkout', '-q', 'main');
+    const named = await get({ cwd: repo, run: 'speed' });
+    expect(named.evidence!.branch).toBe('mypi/speed');
+    expect(named.evidence!.base).toBe(main);
+    expect(named.evidence!.covers.files.map((f) => f.path)).toEqual(['a.json', 'a.test.js']);
+    expect(named.evidence!.gaps).not.toContainEqual({ kind: 'no-test-change' });
+    // A repository with no main line to meet: from where the run started, as before.
+    git(repo, 'branch', '-q', '-m', 'main', 'trunk');
+    const alone = await get({ cwd: repo, run: 'speed' });
+    expect(alone.evidence!.base).toBe(start);
+    expect(alone.evidence!.covers.files.map((f) => f.path)).toEqual(['a.json']);
   });
 
   it('names what changed after the run’s check', async () => {
