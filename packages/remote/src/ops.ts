@@ -121,6 +121,7 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'evidence/get': 'read',
   // 0.33: a project's answer to "post evidence on pull requests?", and the cards waiting.
   'evidence/choice': 'read',
+  'evidence/choices': 'read',
   'evidence/pending': 'read',
   // Sends the card of the work, where the person said yes for that project.
   'evidence/post': 'change',

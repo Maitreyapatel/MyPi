@@ -7,12 +7,12 @@ import { specKeptLine } from '../../../../packages/shared/src/research-types.js'
 import { api, type ApiError } from '../api.js';
 import { host } from '../host.js';
 import { href } from '../routes.js';
-import { refreshTasks } from '../store.js';
+import { refreshTasks, useStore } from '../store.js';
 import { withCode } from '../today/GetStarted.js';
 import { CopyLine } from '../ui/Copy.js';
 import { WatchThis } from '../watch/Watch.js';
 import { agentsSaid, agentsSaidLine, confirmedLine, mostlyWithdrawn } from '../words.js';
-import { endingOf, whatWorked } from './ending.js';
+import { endingOf, pullRequestCommand, whatWorked } from './ending.js';
 
 /** Whether the run's spec is still in its repository, of the run's kind. A run has its spec's name. */
 function useSpecHere(task: TaskView, ask: boolean): boolean {
@@ -113,6 +113,7 @@ export function WhatNext({
   experiments?: readonly ExperimentView[];
 }) {
   const ending = endingOf(task);
+  const tasks = useStore((s) => s.tasks);
   const [report, setReport] = useState<string | null>(null);
   // The line the run itself wrote: its check again, or the report's "What worked".
   const asks = ending === 'none' && !task.confirmation;
@@ -143,6 +144,8 @@ export function WhatNext({
     );
   if (!ending) return null;
   const honest = (task.confirmation && confirmedLine(task.confirmation)) ?? whatWorked(report);
+  // 0.33: beside the merge line, a pull request with the run's evidence card first.
+  const pr = pullRequestCommand(task, tasks);
   const said = ending === 'none' && task.kept === 0 ? agentsSaid(experiments) : null;
   // The agents said the number cannot move here (0.32): more of the same would not help.
   const stuck = ending === 'none' && task.kept === 0 && mostlyWithdrawn(experiments);
@@ -178,6 +181,15 @@ export function WhatNext({
             branch:
           </p>
           <CopyLine command={`git merge ${task.branch}`} where={`in ${task.repo}`} />
+          {pr && (
+            <>
+              <p>
+                Or open a pull request with evidence: its card comes first. It needs <code>gh</code>
+                .
+              </p>
+              <CopyLine command={pr} where={`in ${task.repo}`} />
+            </>
+          )}
         </>
       )}
       {/* One row of equal buttons (0.32): Watch this and another goal, or another goal and Run

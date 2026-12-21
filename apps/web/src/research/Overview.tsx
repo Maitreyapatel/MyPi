@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { ChartSpec, ExperimentView, ResearchSnapshot, TaskView } from '@mypi/shared';
+import { EvidenceSection, NoEvidence, useEvidence } from '../evidence/Evidence.js';
+import { noEvidenceLine } from '../evidence/evidence.js';
+import { host } from '../host.js';
 import { href, replacePage } from '../routes.js';
 import { useStore } from '../store.js';
 import { Chart } from '../ui/Chart.js';
@@ -214,6 +217,27 @@ function Timeline({ snap, limit = 30 }: { snap: ResearchSnapshot; limit?: number
   );
 }
 /**
+ * The evidence of a run that ended (0.33, STEP1 E9): the card's word, what it covers and what
+ * nobody checked, and where it stands. A run with none says so in one sentence; nothing shows
+ * while it is read, and a question run (no change) or an older computer shows nothing.
+ */
+function RunEvidence({ task, open }: { task: TaskView; open: boolean }) {
+  const shows = !isLive(task) && task.kind !== 'explore' && host().can('evidence/get');
+  const { answer, failed, loaded, reload } = useEvidence(shows ? { run: task.id } : null);
+  if (!shows || !loaded) return null;
+  const none = noEvidenceLine(answer, task, failed);
+  if (none || !answer) return <NoEvidence id="run-evidence" line={none ?? ''} />;
+  return (
+    <EvidenceSection
+      answer={answer}
+      post={{ run: task.id }}
+      reload={reload}
+      id="run-evidence"
+      open={open}
+    />
+  );
+}
+/**
  * A first run, opened from the first-run page (0.32): what happens now, until it is hidden. Hiding
  * takes `?first=1` out of the address, so it stays hidden.
  */
@@ -231,9 +255,10 @@ function FirstNote({ task }: { task: TaskView }) {
   );
 }
 /**
- * A run at a glance: what next once it has ended, the chart, how sure the result is, where the run
- * is, its latest attempts, what it learned, and the playbook its agents read. `item` is `playbook`
- * to open at the playbook; `first` is a first run, with a note on what happens.
+ * A run at a glance: what next once it has ended, the chart, how sure the result is, its evidence
+ * (0.33), where the run is, its latest attempts, what it learned, and the playbook its agents
+ * read. `item` is `playbook` or `evidence` to open at that part; `first` is a first run, with a
+ * note on what happens.
  */
 export function OverviewTab({
   snap,
@@ -255,6 +280,7 @@ export function OverviewTab({
       <WhatNext task={task} experiments={snap.experiments} />
       {task.kind !== 'explore' && <RunChart task={task} experiments={snap.experiments} />}
       <RigorCard task={task} />
+      <RunEvidence task={task} open={item === 'evidence'} />
       <Focus snap={snap} />
       <Latest snap={snap} />
       <Learned snap={snap} />

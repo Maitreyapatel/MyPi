@@ -1,0 +1,150 @@
+/* Evidence (0.33): the section on a run's Overview and on a session's page, a panel as "How sure"
+   is, and the card in it as GitHub shows it. */
+.evidence {
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.evidence h3 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.4rem;
+}
+/* On a session's page: its heading, which opens the rest, with its mark beside it. */
+.evidence.folded summary {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  cursor: pointer;
+  list-style: none;
+}
+.evidence.folded summary::-webkit-details-marker {
+  display: none;
+}
+.evidence.folded summary::before {
+  content: '▸';
+  color: var(--ink-dim);
+}
+.evidence.folded details[open] > summary::before {
+  content: '▾';
+}
+.evidence.folded h3 {
+  margin-bottom: 0;
+}
+.evidence.folded details[open] > summary {
+  margin-bottom: 0.4rem;
+}
+/* Once open, the section says it itself. */
+.evidence.folded details[open] .evidence-waits {
+  display: none;
+}
+.evidence .evidence-waits {
+  color: var(--ink-dim);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+/* A link that opens the card, in line with the text above it. */
+.evidence button.link {
+  padding-inline: 0;
+}
+/* The word keeps its own spacing: the heading's is tight. */
+.evidence h3 .badge {
+  letter-spacing: 0;
+}
+.evidence p {
+  margin: 0.3rem 0;
+}
+.evidence h4 {
+  margin: 0.7rem 0 0.1rem;
+  color: var(--ink-dim);
+  font-size: 0.86rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.evidence :is(.evidence-checks, .evidence-gaps) {
+  margin: 0.3rem 0;
+  padding-left: 1.2rem;
+}
+.evidence .evidence-checks {
+  display: grid;
+  gap: 0.25rem;
+  padding-left: 0;
+  list-style: none;
+}
+.evidence :is(code, .evidence-message, .evidence-said) {
+  overflow-wrap: anywhere;
+}
+.evidence .actions {
+  align-items: center;
+  margin: 0.5rem 0 0.3rem;
+}
+.evidence .actions > span {
+  flex-basis: 100%;
+}
+/* The one question, in the waiting colours as a question of a run is. */
+.evidence-question {
+  margin: 0.6rem 0 0.3rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+}
+.evidence-question p {
+  margin: 0.2rem 0;
+}
+/* The card, as a comment on the pull request reads: inset, on the page's own colour. */
+.evidence-card {
+  margin: 0.3rem 0 0.2rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.evidence-card .markdown > :first-child {
+  margin-top: 0;
+}
+.evidence-card .markdown > :last-child {
+  margin-bottom: 0;
+}
+.evidence-card h4 {
+  margin: 0 0 0.6rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 1.05rem;
+}
+.evidence-card :is(p, ul, details) {
+  margin: 0.5rem 0;
+}
+.evidence-card ul {
+  padding-left: 1.3rem;
+}
+.evidence-card summary {
+  cursor: pointer;
+}
+.evidence-card table {
+  width: auto;
+  overflow-wrap: normal;
+}
+/* Its columns as the card aligns them. Figures keep to one line, and so do headings. */
+.evidence-card .align-left {
+  text-align: left;
+}
+.evidence-card .align-center {
+  text-align: center;
+}
+.evidence-card .align-right {
+  text-align: right;
+}
+.evidence-card :is(th, .align-right) {
+  white-space: nowrap;
+}
+.evidence-card sub {
+  color: var(--ink-dim);
+  font-size: 0.8rem;
+  vertical-align: baseline;
+}

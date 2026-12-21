@@ -14,6 +14,11 @@
   quiet for a minute, and never posts one that says none by itself.
 - **An agent never posts a card, nor answers for you.** It gets the card and one sentence saying
   you can post it; the setting `evidence-post` is the answer for projects you never answered.
+- **The app shows evidence.** A run's Overview and a session that ran a check have an Evidence
+  section, with the card and Post. Today lists the question and cards that need you.
+- **Settings has the answer on evidence for each project.** It changes only at the computer; a
+  paired browser shows it, and the question, and says where they are answered.
+- **What next offers a pull request with evidence** beside the merge line: `mypi research pr`.
 - **A run's result carries its evidence, where the server takes it.** Teammates see its card on
   the run; an older server receives the result without it.
 - **For servers: `packages/protocol` adds the card (`evidence-card.ts`); the sync API is unchanged.**

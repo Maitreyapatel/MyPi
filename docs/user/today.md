@@ -50,10 +50,14 @@ run's question, or a session waiting for an answer. The rest follow, newest firs
 | Teammate's note | A teammate's note that waits for an OK                     | **OK it** or **Wrong**                               |
 | Conflict        | A note changed in two places at once                       | **Keep yours**, **Use theirs** or **Keep both**      |
 | Comment         | A teammate's comment or suggestion on your note or run     | Apply it, use it as a direction, or dismiss it       |
+| Post evidence?  | The one question on evidence for a project                 | **Always**, **Ask each time** or **Never**           |
+| Evidence        | A card turned partial, is ready to post, or was refused    | Run the command shown, **Post**, or open it          |
 
-The last four come only in a team. In a team, a note found in two of its projects is also
-suggested for the team's handbook. Signed in, a folder that may be the same project as one on
-another computer asks here before it links.
+Hand-off, Teammate's note, Conflict and Comment come only in a team. The evidence items come where
+a project syncs to a MyPi server that posts cards: see [Evidence](evidence.md#in-the-app).
+
+In a team, a note found in two of its projects is also suggested for the team's handbook. Signed
+in, a folder that may be the same project as one on another computer asks here before it links.
 
 Each item has **Open**, which goes to where the thing is shown. Most actions ask you first, for
 example: "Answer “yes”? The agents act on it." Once done, the item leaves the list. Where the change

@@ -26,3 +26,9 @@ export function setEvidenceChoice(db: Db, project: string, post: EvidencePost, a
      ON CONFLICT(project) DO UPDATE SET post = excluded.post, at = excluded.at`,
   ).run(project, post, at);
 }
+/** The projects with an answer of their own (0.33: Settings lists them). */
+export function chosenProjects(db: Db): string[] {
+  return (db.prepare('SELECT project FROM evidence_choices ORDER BY project').all() as Row[]).map(
+    (row) => String(row.project),
+  );
+}

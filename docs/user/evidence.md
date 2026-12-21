@@ -76,7 +76,8 @@ and that is all.
 
 Change the answer in the project with `mypi evidence choose always`, `ask` or `never`. For
 projects you never answered, the setting `evidence-post` is the answer, `ask` unless you change
-it. Only you change either, in a terminal; a paired browser cannot.
+it. Only you change either, at this computer: in a terminal, or in the app there. A paired browser
+cannot.
 
 `mypi evidence` then says what happened:
 
@@ -92,6 +93,25 @@ starts, and when you work in the project again.
 
 Nothing goes while this computer is signed out, or where the server does not post cards. MyPi
 says so: "Posting cards on pull requests is not set up on this project's MyPi server."
+
+## In the app
+
+- A run's **Overview** has an **Evidence** section. It shows the word, why when it is not
+  complete, the code it covers, the checks and what nobody checked.
+- It says where the card stands: not sent, waiting for a pull request, posted (with a link),
+  marked partial after a push, or refused, in the server's own words.
+- After "ask each time", **Post evidence** posts it. After "always" there is nothing to press.
+  After "never" it says posting is off.
+- **Show the card** opens the card as the pull request shows it.
+- **What next** offers `mypi research pr NAME` beside the merge line. It opens a pull request with
+  the run's card first, and needs `gh`.
+- A session's page has the same section, folded under its heading, when the session ran a check.
+- **Today** lists the question for a project, and a card that turned partial with the command
+  that checks again. It also lists a card ready to post, and one the server refused.
+- **Settings** has the answer for projects you never answered, and each project's own answer.
+
+Through a paired browser, the question and the answers show, and the page says where they are
+answered: at the computer.
 
 ## What leaves this computer
 

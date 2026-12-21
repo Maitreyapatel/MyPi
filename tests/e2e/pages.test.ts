@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { flagMissingPaths, openDb } from '@mypi/memory';
 import { confirm, describeEvent, Inbox, TaskStore, WatchStore } from '@mypi/research';
+import { EVIDENCE_AT_COMPUTER, EVIDENCE_SENT } from '@mypi/shared';
 import type {
   GoalReportView,
   GoalView,
@@ -34,6 +35,7 @@ import {
   type FakeOpenAI,
   type FakeRequest,
 } from '../helpers/fake-openai.js';
+import { codeHere, evidenceAnswer, runRecord, sessionRecord } from '../helpers/evidence-cards.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 import { login, uiLink } from '../helpers/web.js';
 
@@ -953,6 +955,8 @@ function shows(name: string): string | undefined {
     'run-nothing-kept': run(
       both(
         says('Nothing beat the baseline.'),
+        // 0.33: no evidence, in one sentence, never an empty box.
+        `document.querySelector('main #run-evidence p')?.innerText === 'No evidence: this run kept no change.'`,
         `!${has('main .what-next .copy-line')}`,
         // Watch this stays where 0.31 put it, above the tabs.
         `!${has('main .what-next .watch-this')}`,
@@ -1003,6 +1007,58 @@ function shows(name: string): string | undefined {
         `document.querySelectorAll('main .rigor .notice.error').length === 1`,
         `document.querySelectorAll('main .rigor .review-notes .notice').length === 1`,
       ),
+    ),
+    // 0.33: the run's evidence, in its Overview, where Today's evidence lines open it.
+    'run-evidence': run(both(tab('Overview'), has('main .overview #run-evidence h3'))),
+    // Its states, with canned answers (see the test of them). Complete, sent by itself, and posted
+    // on its pull request: the word, the code and the checks, what nobody checked, a plain link.
+    'run-evidence-complete': run(
+      both(
+        tab('Overview'),
+        `document.querySelector('main #run-evidence h3 .badge.good')?.innerText === 'complete'`,
+        `!${has('main #run-evidence .evidence-why')}`,
+        `document.querySelector('main #run-evidence p.small')?.innerText === 'Covers commit 9c41e07, 2 changed files.'`,
+        `document.querySelector('main #run-evidence .evidence-checks')?.innerText.includes('pnpm test')`,
+        `document.querySelectorAll('main #run-evidence .evidence-gaps > li').length === 3`,
+        `document.querySelector("main #run-evidence a[href='https://github.com/acme/api/pull/482']")?.innerText === 'pull request 482'`,
+        says('MyPi posts and updates this card by itself.'),
+        `!${has('main #run-evidence button.primary')}`,
+        `[...document.querySelectorAll('main #run-evidence button')].some((b) => b.innerText === 'Show the card')`,
+      ),
+    ),
+    // Partial: why in one sentence, marked by the server after a push, and Post after "ask".
+    'run-evidence-partial': run(
+      both(
+        tab('Overview'),
+        `document.querySelector('main #run-evidence h3 .badge.warn')?.innerText === 'partial'`,
+        `document.querySelector('main #run-evidence .evidence-why')?.innerText === '1 file changed after the check: src/test/setup.ts.'`,
+        says("Marked partial by MyPi's server after a push to pull request 482."),
+        `document.querySelector('main #run-evidence button.primary')?.innerText === 'Post evidence'`,
+      ),
+    ),
+    // A session that ran checks: the same section, folded to its heading above the transcript,
+    // which says the one question for its project waits.
+    'session-evidence': both(
+      h1(PI_SESSION),
+      has('main .s-item.s-assistant'),
+      `document.querySelector('main #session-evidence summary h3 .badge')?.innerText === 'complete'`,
+      `document.querySelector('main #session-evidence summary .evidence-waits')?.innerText === 'One question waits for you'`,
+      `!document.querySelector('main #session-evidence details').open`,
+    ),
+    // Today with every evidence line (0.33): the question first, then the newest.
+    'home-evidence': both(
+      h1('Today'),
+      `[...document.querySelectorAll('main ul.needs > li .need-top .tag')].map((b) => b.innerText).filter((t) => t.startsWith('Post evidence') || t.startsWith('Evidence')).join('|') === 'Post evidence?|Evidence partial|Evidence ready|Evidence refused'`,
+      `document.querySelector('main ul.needs .copy-line code')?.innerText === 'mypi evidence --run speed'`,
+      says('The App is not installed on acme/api.'),
+    ),
+    // Settings (0.33): the answer for new projects, and each project with its own.
+    'settings-evidence': both(
+      has('main section.settings h2'),
+      `document.querySelector("main select[aria-label='Post evidence on pull requests']")?.value === 'ask'`,
+      `document.querySelector("main select[aria-label='Post evidence for api']")?.value === 'always'`,
+      `document.querySelector("main select[aria-label='Post evidence for web']")?.value === 'never'`,
+      says('It syncs to no MyPi server, so nothing is posted.'),
     ),
     // Today (0.32): the waiting run is running now, and says until when.
     'home-waiting': both(
@@ -1430,11 +1486,14 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       'of 2 · 1 kept',
     ]);
     // Overview: what next, as the run has finished (0.32); under the chart, how sure the result
-    // is, the latest attempts, and the playbook, which was a tab of its own. (What the run learned
-    // is listed when it wrote findings down.)
-    expect(await texts('main .overview h3')).toEqual([
+    // is, its evidence (0.33, read after the page is drawn), the latest attempts, and the
+    // playbook, which was a tab of its own. (What the run learned is listed when it wrote findings
+    // down.) A heading's first line: Evidence's word is beside it.
+    await chrome.waitFor(has('main .overview #run-evidence h3'));
+    expect((await texts('main .overview h3')).map((h) => h.split('\n')[0])).toEqual([
       'What next',
       'How sure',
+      'Evidence',
       'Latest attempts',
       'Playbook',
       'Timeline',
@@ -2349,9 +2408,11 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
         `UPDATE tasks SET state = 'done', stop_reason = 'the acceptance command passes',
            confirmation = ?, created = ?, started = ?, ended = ? WHERE id = ?`,
       ).run(
+        // As a Build's check again keeps it: no pairs to measure (0.33: its evidence reads them).
         JSON.stringify({
           verdict: 'confirmed',
           line: 'The acceptance command passed 3 of 3 times: confirmed.',
+          pairs: [],
         }),
         at,
         at,
@@ -2680,6 +2741,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
         answers: {
           'research/snapshot': none,
           'research/report': { text: NOTHING_KEPT, path: null, dir: null },
+          'evidence/get': evidenceAnswer(null, { by: 'record' }),
         },
       },
       {
@@ -3299,6 +3361,265 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       await chrome.answer({});
     }
   }, 180_000);
+
+  it("a run's and a session's evidence, Today's evidence lines, and the answers in Settings (0.33)", async () => {
+    const pull = 'https://github.com/acme/api/pull/482';
+    const hour = 3_600_000;
+    const choice = (patch: Record<string, unknown>) => ({
+      project: ids.project,
+      name: 'api',
+      choice: 'ask',
+      default: 'ask',
+      open: false,
+      connected: true,
+      offered: true,
+      may: 'ask',
+      off: null,
+      ...patch,
+    });
+    const posted = (patch: Record<string, unknown>) => ({
+      state: 'posted',
+      status: 'complete',
+      pr: 482,
+      url: pull,
+      marked: false,
+      at: Date.now() - hour,
+      ...patch,
+    });
+    const record = runRecord();
+    const complete = {
+      ...evidenceAnswer(record, codeHere(record)),
+      posted: posted({}),
+      choice: choice({ choice: 'always', may: 'yes' }),
+      ready: false,
+    };
+    const partial = {
+      ...evidenceAnswer(record, codeHere(record, true)),
+      posted: posted({ marked: true }),
+      choice: choice({}),
+      ready: true,
+    };
+    const checked = sessionRecord();
+    const session = {
+      ...evidenceAnswer(checked, codeHere(checked)),
+      posted: null,
+      choice: choice({ choice: null, open: true }),
+      ready: true,
+    };
+    // Today with a line of each kind, above what is there already.
+    const feed = (await post('today', {})).body as unknown as TodayFeed;
+    const where = { name: 'toy', scope: ids.project };
+    const line = (kind: string, at: number, more: Record<string, unknown>) =>
+      ({
+        id: `${kind}:${ids.project}:${at}`,
+        kind,
+        project: where,
+        at: Date.now() - at,
+        href: `${runAt()}/overview/evidence`,
+        actions: [],
+        ...more,
+      }) as unknown as TodayFeed['needs'][number];
+    const today: TodayFeed = {
+      ...feed,
+      needs: [
+        line('evidence-question', 60_000, {
+          title: 'Post evidence on pull requests for toy?',
+          detail: EVIDENCE_SENT,
+          actions: ['always', 'ask', 'never'].map((post) => ({
+            label: post === 'ask' ? 'Ask each time' : post[0]!.toUpperCase() + post.slice(1),
+            route: 'evidence/choose',
+            body: { project: ids.project, post },
+            confirm: 'Sure?',
+          })),
+          atComputer: EVIDENCE_AT_COMPUTER,
+        }),
+        line('evidence-partial', 2 * 60_000, {
+          title: 'The evidence on pull request 482 turned partial',
+          detail:
+            'New commits came after the checked one on mypi/speed. Run the checks on them, then send the card again:',
+          command: { line: 'mypi evidence --run speed', where: 'in a terminal' },
+        }),
+        line('evidence-ready', 3 * 60_000, {
+          title: 'The evidence of ann/retry is ready to post',
+          detail:
+            "It reads complete. Post sends it to MyPi's server, which puts it on the pull request once one opens.",
+          actions: [
+            { label: 'Post', route: 'evidence/post', body: { run: ids.run }, done: 'Sent.' },
+          ],
+        }),
+        line('evidence-refused', 4 * 60_000, {
+          title: "MyPi's server did not post the evidence of ann/docs",
+          detail: 'The App is not installed on acme/api.',
+        }),
+        ...feed.needs,
+      ],
+    };
+    const choices = {
+      default: 'ask',
+      projects: [
+        choice({ choice: 'always', may: 'yes' }),
+        choice({ project: 'git:b1', name: 'web', choice: 'never', may: 'no', off: 'never' }),
+        choice({ project: 'git:c2', name: 'docs', connected: false, may: 'no', off: 'no-server' }),
+      ],
+    };
+    const at = (name: string, page: PageEntry['page'], hash: string): PageEntry => ({
+      name,
+      page,
+      hash,
+    });
+    const states: { entry: PageEntry; answers: Record<string, unknown> }[] = [
+      {
+        entry: at('run-evidence-complete', 'run', runAt('/overview/evidence')),
+        answers: { 'evidence/get': complete },
+      },
+      {
+        entry: at('run-evidence-partial', 'run', runAt('/overview/evidence')),
+        answers: { 'evidence/get': partial },
+      },
+      {
+        entry: at('session-evidence', 'session', `#/sessions/${encodeURIComponent(ids.session)}`),
+        answers: { 'evidence/get': session },
+      },
+      { entry: at('home-evidence', 'home', '#/'), answers: { today } },
+      {
+        entry: at('settings-evidence', 'settings', '#/settings'),
+        answers: { 'evidence/choices': choices },
+      },
+    ];
+    try {
+      const problems: string[] = [];
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        for (const { entry, answers } of states) {
+          await chrome.answer(answers);
+          problems.push(...(await visit(entry, size)));
+        }
+        // The card opened, as GitHub shows it: its tables scroll in their box, never the page.
+        await chrome.answer({ 'evidence/get': complete });
+        await open(runAt('/overview/evidence'));
+        await shown('run-evidence-complete');
+        await press('Show the card', 'main #run-evidence');
+        await chrome.waitFor(has('main #run-evidence .evidence-card table'));
+        for (const scheme of SCHEMES) {
+          await chrome.setScheme(scheme);
+          await chrome.evaluate(PAINTED);
+          const seen = await chrome.evaluate<Measured>(MEASURED);
+          if (seen.scrollWidth > seen.clientWidth)
+            problems.push(`the card at ${size.width}, ${scheme}: scrolls sideways`);
+          if (SHOTS) {
+            await chrome.evaluate(`scrollTo(0, 0), ${PAINTED}`);
+            await writeFile(
+              join(SHOTS, `run-evidence-card-${scheme}-${size.width}.png`),
+              await chrome.screenshot(true),
+            );
+          }
+        }
+        // The session's section opened: the question, its answers, and the checks.
+        await chrome.answer({ 'evidence/get': session });
+        await open(`#/sessions/${encodeURIComponent(ids.session)}`);
+        await shown('session-evidence');
+        await chrome.evaluate(`document.querySelector('main #session-evidence summary').click()`);
+        await chrome.waitFor(
+          `[...document.querySelectorAll('main #session-evidence .evidence-question button')].map((b) => b.innerText).join('|') === 'Always|Ask each time|Never'`,
+        );
+        expect(
+          await chrome.evaluate<string>(
+            `document.querySelector('main #session-evidence .evidence-question strong').innerText`,
+          ),
+        ).toBe('Post evidence on pull requests for api?');
+        expect(await texts('main #session-evidence .evidence-checks > li')).toEqual([
+          'pnpm test passed',
+          'pnpm typecheck passed',
+          'pnpm lint unknown the shell hid its exit code',
+        ]);
+        for (const scheme of SCHEMES) {
+          await chrome.setScheme(scheme);
+          await chrome.evaluate(PAINTED);
+          const seen = await chrome.evaluate<Measured>(MEASURED);
+          if (seen.scrollWidth > seen.clientWidth)
+            problems.push(`the session's evidence at ${size.width}, ${scheme}: scrolls sideways`);
+          if (SHOTS) {
+            await chrome.evaluate(
+              `document.querySelector('main #session-evidence').scrollIntoView({ block: 'start' }), ${PAINTED}`,
+            );
+            await writeFile(
+              join(SHOTS, `session-evidence-open-${scheme}-${size.width}.png`),
+              await chrome.screenshot(false),
+            );
+          }
+        }
+      }
+      expect(problems).toEqual([]);
+
+      await chrome.resize(SIZES[0]!);
+      await chrome.setScheme('light');
+      await chrome.answer({ 'evidence/get': complete });
+      await open(runAt('/overview/evidence'));
+      await shown('run-evidence-complete');
+      await press('Show the card', 'main #run-evidence');
+      await chrome.waitFor(has('main #run-evidence .evidence-card table'));
+      // The card's text: the record is not shown, the hidden marker neither, and a zero-width
+      // space still keeps a name from being a mention. No element the card did not ask for.
+      const card = await chrome.evaluate<{ text: string; tags: string[] }>(`(() => {
+        const box = document.querySelector('main #run-evidence .evidence-card');
+        return { text: box.innerText, tags: [...new Set([...box.querySelectorAll('*')].map((e) => e.localName))].sort() };
+      })()`);
+      expect(card.text).toContain('MyPi evidence: complete');
+      expect(card.text).not.toContain('mypi-evidence');
+      expect(card.text).toContain('Dara, 21 Oct 2026');
+      expect(card.tags).toEqual(
+        expect.not.arrayContaining(['script', 'img', 'iframe', 'a', 'style']),
+      );
+      expect(card.tags).toEqual(expect.arrayContaining(['details', 'summary', 'table', 'sub']));
+
+      // Post, after "ask each time": what became of it, in one line, from the computer's answer.
+      await chrome.answer({
+        'evidence/get': partial,
+        'evidence/post': { state: 'posted', status: 'partial', pr: 482, url: pull, same: false },
+      });
+      await open(runAt('/overview/evidence'));
+      await shown('run-evidence-partial');
+      chrome.asked.length = 0;
+      await press('Post evidence', 'main #run-evidence');
+      // Asked first, as Today asks it.
+      await chrome.waitFor(
+        says('Post this card? Anyone who can see the pull request can read it.'),
+      );
+      expect(chrome.asked.some((a) => a.route === 'evidence/post')).toBe(false);
+      await press('Post', 'main #run-evidence');
+      await chrome.waitFor(
+        `document.querySelector('main #run-evidence .evidence-said')?.innerText === 'Posted on pull request 482: partial.'`,
+      );
+      expect(chrome.asked.find((a) => a.route === 'evidence/post')?.body).toEqual({ run: ids.run });
+
+      // At this computer the question is answered on the page, asked first; the line that says
+      // where it is answered instead shows only where the page may not answer it.
+      await chrome.answer({ today, 'evidence/choose': choice({ choice: 'ask' }) });
+      await open('#/');
+      await shown('home-evidence');
+      expect(await chrome.evaluate<boolean>(has('main ul.needs .need-elsewhere'))).toBe(false);
+      await chrome.answer({
+        'evidence/get': session,
+        'evidence/choose': choice({ choice: 'ask' }),
+      });
+      await open(`#/sessions/${encodeURIComponent(ids.session)}`);
+      await shown('session-evidence');
+      chrome.asked.length = 0;
+      await chrome.evaluate(`document.querySelector('main #session-evidence summary').click()`);
+      await press('Ask each time', 'main #session-evidence');
+      await chrome.waitFor(says('Post the evidence of api only when you say so?'));
+      await press('Ask each time', 'main #session-evidence');
+      for (let t = 0; t < 50 && !chrome.asked.some((a) => a.route === 'evidence/choose'); t++)
+        await sleep(100);
+      expect(chrome.asked.find((a) => a.route === 'evidence/choose')?.body).toEqual({
+        project: ids.project,
+        post: 'ask',
+      });
+    } finally {
+      await open('#/');
+      await chrome.answer({});
+    }
+  }, 240_000);
 
   it('Watch this: on a finished run and on a spec of the form, which opens the new watch; Stop watching asks first', async () => {
     await chrome.resize(SIZES[0]!);

@@ -41,6 +41,7 @@ import './watch/watch.css';
 import './team/team.css';
 import './chat/chat.css';
 import './sessions/sessions.css';
+import './evidence/evidence.css';
 import './ui/chart.css';
 
 /** Where the page around MyPi keeps teams or the guides (MyPi Cloud), they are pages there. */

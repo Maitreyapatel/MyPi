@@ -168,7 +168,9 @@ function touchesToday(event: DaemonEvent): boolean {
     /^team\.(changed|comment|handoff)$/.test(type) ||
     type.startsWith('sessions.') ||
     type === 'mypi.summary' ||
-    type === 'memory.changed'
+    type === 'memory.changed' ||
+    // 0.33: a project's answer on evidence, or a card's state, changed.
+    type === 'evidence.changed'
   );
 }
 /** Load a run's snapshot and keep it fresh while mounted. */

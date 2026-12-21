@@ -460,7 +460,13 @@ export type TodayKind =
   | 'failed'
   | 'review'
   // 0.31: a watch that got worse or could not measure (ADR 0010).
-  | 'watch';
+  | 'watch'
+  // 0.33 (STEP1 E4, E9): evidence on pull requests. The one question for a project, a card the
+  // server turned partial after a push, a card ready for the person's yes, a card it refused.
+  | 'evidence-question'
+  | 'evidence-partial'
+  | 'evidence-ready'
+  | 'evidence-refused';
 /** A project as Today names it, and its scope on the computer that sent it, when known. */
 export interface TodayProject {
   name: string;
@@ -499,6 +505,16 @@ export interface TodayItem {
   /** The page that has it: Open. */
   href: string;
   actions: TodayAction[];
+  /**
+   * 0.33: a command for the person to run at the computer, shown to copy (`where` says where),
+   * such as the one that checks a branch again.
+   */
+  command?: { line: string; where?: string };
+  /**
+   * 0.33: where its actions are taken when this page may take none of them, said in their place.
+   * The one question on evidence is answered only at the computer (`evidence/choose`).
+   */
+  atComputer?: string;
 }
 /** A run at work or a live session. The page says its state in the words of `words.ts`. */
 export interface TodayRunning {

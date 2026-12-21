@@ -25,6 +25,11 @@ export const KIND_LABEL: Record<TodayKind, string> = {
   failed: 'Run stopped',
   review: 'To review',
   watch: 'Watch',
+  // 0.33: evidence on pull requests.
+  'evidence-question': 'Post evidence?',
+  'evidence-partial': 'Evidence partial',
+  'evidence-ready': 'Evidence ready',
+  'evidence-refused': 'Evidence refused',
 };
 /** What the page calls a kind: a kind a newer computer or server sends still gets a label. */
 export const kindLabel = (kind: string): string =>
@@ -72,6 +77,15 @@ export function inProject<T extends { project?: { name: string; scope?: string }
  */
 export const actionsFor = (item: TodayItem, can: (route: string) => boolean): TodayAction[] =>
   item.actions.filter((action) => can(action.route));
+/**
+ * What an item says in place of its actions when this page may take none of them (0.33): where
+ * they are taken instead, such as the one question on evidence, answered only at the computer.
+ * Null when the page may take one of them, or the item says nothing of it.
+ */
+export const atComputerLine = (item: TodayItem, can: (route: string) => boolean): string | null =>
+  item.atComputer && item.actions.length > 0 && !actionsFor(item, can).length
+    ? item.atComputer
+    : null;
 /** Agents wait on questions and sessions: those come first, then the newest. */
 const waits = (kind: TodayKind) => kind === 'question' || kind === 'approval';
 export const orderNeeds = (items: TodayItem[]): TodayItem[] =>
