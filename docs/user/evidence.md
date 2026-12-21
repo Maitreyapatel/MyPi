@@ -26,12 +26,16 @@ counts the moment it ends: MyPi reads the session and keeps what the code looked
 
 ## The three words
 
-- **complete**: a check passed, or a run's result was confirmed, on exactly the code there is now.
+- **complete**: a check passed, or a run's result was confirmed, on exactly the code committed now.
 - **partial**: something was checked, but not all of this. A file changed after the check, a check
   failed, a file was edited after the last check that passed, or a run's result was not confirmed.
   The card says which, and names the files.
 - **none**: no check passed, and nothing was measured. A result MyPi cannot see, such as a test
   piped through `tail`, is unknown, and unknown is not a pass.
+
+A card is judged on the commit checked out, as a pull request holds it, not on files only in your
+folder. A check of work you have not committed reads partial. It reads complete once that same
+content is committed.
 
 A check that may not have run is unknown too. That is a check after `||`, or inside an `if` or a
 loop. So is a check after `exit`, `trap`, a shell function or an `alias` on its line. A check run

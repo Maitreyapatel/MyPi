@@ -91,16 +91,20 @@ test('--json gives the word, its reasons and the record', async () => {
   expect(Object.keys(answer)).toEqual(['status', 'why', 'evidence']);
   expect(answer).toMatchObject({ status: 'complete', why: [] });
   expect(answer.evidence.covers).toMatchObject({ commit: head, total: 1 });
-  // A change after the check makes it partial, and names the file.
+  // A change after the check makes it partial once committed, and names the file. Before, it
+  // is only in the folder, and no pull request holds it (0.33).
   writeFileSync(join(repo, 'src/due.ts'), 'export const due = 3;\n');
   try {
+    const folder = JSON.parse(await mypi(env, repo, 'evidence', '--json')) as { why: string[] };
+    expect(folder.why).toEqual([]);
+    git(repo, 'commit', '-q', '-am', 'later');
     const later = JSON.parse(await mypi(env, repo, 'evidence', '--json')) as { why: string[] };
     expect(later.why).toEqual(['files-changed']);
     expect(await mypi(env, repo, 'evidence')).toContain(
       '**1 file changed after the check:** `src/due.ts`.',
     );
   } finally {
-    git(repo, 'checkout', '-q', '--', 'src/due.ts');
+    git(repo, 'reset', '-q', '--hard', head);
   }
 });
 

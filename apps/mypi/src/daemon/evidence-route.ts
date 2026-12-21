@@ -151,7 +151,11 @@ export function evidenceRoutes(
     return found ? String(found.session) : null;
   }
 
-  /** What the evidence is judged against: the code in the folder now, or the run's own branch. */
+  /**
+   * What the evidence is judged against, and what is sent with it: the code committed here now,
+   * or the run's own branch. Never what is only in the folder (0.33, the third review's F2): a
+   * pull request holds commits, so a check of uncommitted work reads partial until it is committed.
+   */
   async function nowOf(
     cwd: string,
     code: CodeNow | null,
@@ -168,9 +172,9 @@ export function evidenceRoutes(
       return { by: 'computer', ...(await codeAt(cwd, tip, base)) };
     }
     // Both lists of files start from the base the record names.
-    const here = e.base && e.base !== code.base ? await codeNow(cwd, 200, e.base) : code;
-    if (!here?.base) return { by: 'record' };
-    return { by: 'computer', head: here.head, files: here.files, total: here.total };
+    const base = (e.base ? await commitOf(cwd, e.base) : null) ?? code.base;
+    if (!base) return { by: 'record' };
+    return { by: 'computer', ...(await codeAt(cwd, code.head, base)) };
   }
 
   routes.set('/evidence/get', async (b): Promise<EvidenceAnswer> => {
