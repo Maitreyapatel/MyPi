@@ -338,12 +338,19 @@ describe('which evidence', () => {
     expect(answer.evidence!.covers.files.map((f) => f.path)).toEqual(['a.json', 'a.test.js']);
     expect(answer.evidence!.covers.total).toBe(2);
     expect(answer.evidence!.gaps).not.toContainEqual({ kind: 'no-test-change' });
-    // Its result not checked out: judged from its own record, as before.
+    // Its result not checked out (as when its record is sent to the team): from where the run's
+    // own branch meets the main line, so the test still counts (B5 F6).
     git(repo, 'checkout', '-q', 'main');
     const named = await get({ cwd: repo, run: 'speed' });
-    expect(named.evidence!.base).toBe(start);
-    expect(named.evidence!.covers.files.map((f) => f.path)).toEqual(['a.json']);
-    expect(named.evidence!.gaps).toContainEqual({ kind: 'no-test-change' });
+    expect(named.evidence!.branch).toBe('mypi/speed');
+    expect(named.evidence!.base).toBe(main);
+    expect(named.evidence!.covers.files.map((f) => f.path)).toEqual(['a.json', 'a.test.js']);
+    expect(named.evidence!.gaps).not.toContainEqual({ kind: 'no-test-change' });
+    // A repository with no main line to meet: from where the run started, as before.
+    git(repo, 'branch', '-q', '-m', 'main', 'trunk');
+    const alone = await get({ cwd: repo, run: 'speed' });
+    expect(alone.evidence!.base).toBe(start);
+    expect(alone.evidence!.covers.files.map((f) => f.path)).toEqual(['a.json']);
   });
 
   it('names what changed after the run’s check', async () => {

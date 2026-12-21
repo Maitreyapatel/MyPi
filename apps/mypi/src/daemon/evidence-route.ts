@@ -2,6 +2,7 @@ import { realpathSync } from 'node:fs';
 import { sep } from 'node:path';
 import { cachedProjectIdentity, type Row } from '@mypi/memory';
 import {
+  baseOf,
   codeAt,
   codeNow,
   commitOf,
@@ -226,7 +227,13 @@ export function evidenceRoutes(
     if (task) {
       const best = task.bestCommit;
       const here = Boolean(cwd && code?.head && best && (await isAncestor(cwd, best, code.head)));
-      e = await runEvidence(runDeps(task, here ? code : null), task.id);
+      // Its result not checked out: a pull request of the run's own branch starts where that
+      // branch meets the main line. Its record (sent to the team too) counts from there (B5 F6).
+      const own = !here && best ? await baseOf(task.repo, best).catch(() => null) : null;
+      e = await runEvidence(
+        { ...runDeps(task, here ? code : null), ...(own ? { base: own } : {}) },
+        task.id,
+      );
     } else if (explicit) {
       await fresh();
       const session = sessionNamed(explicit);
