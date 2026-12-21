@@ -104,6 +104,8 @@ export async function confirm(question: string, yes: boolean): Promise<boolean> 
   if (yes) return true;
   if (!process.stdin.isTTY) return false;
   process.stdout.write(`${question} [y/N] `);
+  // A question after another: the stream was paused after the last answer (0.34).
+  process.stdin.resume();
   const answer = await new Promise<string>((resolve) =>
     process.stdin.once('data', (data) => resolve(String(data))),
   );
