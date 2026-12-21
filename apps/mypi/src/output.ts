@@ -28,6 +28,28 @@ export function parseFlags(args: string[], switches: string[] = []): Flags {
   }
   return { json: values.has('json'), values, positionals };
 }
+/**
+ * Every value of a flag that may be given more than once (`--paths a --paths=b`), and the other
+ * arguments. A flag with no value after it stays among them.
+ */
+export function takeRepeated(args: string[], key: string): { values: string[]; rest: string[] } {
+  const values: string[] = [];
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === '--') {
+      rest.push(...args.slice(i));
+      break;
+    }
+    const next = args[i + 1];
+    if (arg === `--${key}` && next !== undefined && !next.startsWith('--')) {
+      values.push(next);
+      i++;
+    } else if (arg.startsWith(`--${key}=`)) values.push(arg.slice(key.length + 3));
+    else rest.push(arg);
+  }
+  return { values, rest };
+}
 export const flag = (flags: Flags, key: string) => {
   const value = flags.values.get(key);
   return typeof value === 'string' ? value : undefined;
@@ -68,6 +90,7 @@ export function itemDetail(item: MemoryItem): string[] {
   return [
     `#${item.id} ${item.type} about ${item.kind === 'profile' ? 'you (all projects)' : (item.projectName ?? item.project)}`,
     `  ${item.text}`,
+    ...(item.paths?.length ? [`  applies to ${item.paths.join(', ')}`] : []),
     ...(item.quote ? [`  from: "${item.quote}"`] : []),
     `  status ${item.status}${item.supersededBy ? ` → replaced by #${item.supersededBy}` : ''} · confidence ${item.confidence.toFixed(2)}`,
     `  source ${item.source}${item.measured ? ' · measured' : ''} · added ${ago(item.created)}`,

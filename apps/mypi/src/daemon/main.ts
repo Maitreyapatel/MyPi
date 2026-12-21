@@ -20,6 +20,7 @@ import { holdLock } from './lock.js';
 import {
   LocalEmbedder,
   Memory,
+  cleanText,
   consolidateWithModel,
   keepReviewed,
   memoryProblem,
@@ -38,6 +39,7 @@ import {
   ITEM_TYPES,
   isOtherAgent,
   isPrivateFolder,
+  pathsField,
   UserError,
   writeJsonAtomic,
   type FeedProvider,
@@ -181,10 +183,13 @@ export function memoryRoutes(d: DaemonContext) {
       /^(tool|user|tool:(claude-code|codex)|research:[\w-]+)$/.test(b.source)
         ? b.source
         : 'user';
+    // Where it applies (0.34): a note with paths is a project note.
+    const paths = pathsField(b.paths);
     const item = memory.remember(str(b, 'text', 600), {
       cwd: str(b, 'cwd'),
       ...(kind(b.kind) ? { kind: kind(b.kind)! } : {}),
       ...(type(b.type) ? { type: type(b.type)! } : {}),
+      ...(paths ? { paths } : {}),
       source,
       // A run's note built from what it measured (0.30); only a run's notes can say so.
       ...(b.measured === true && source.startsWith('research:') ? { measured: true } : {}),
@@ -245,7 +250,25 @@ export function memoryRoutes(d: DaemonContext) {
   routes.set('/memory/edit', (b) => {
     const old = int(b, 'id');
     const batch = newBatch('edit');
-    const next = memory.items.supersede(old, str(b, 'text', 600), 'user correction', batch);
+    // 0.34: `paths` changes where it applies ([] clears them); the text may then be left out.
+    const paths = pathsField(b.paths);
+    const before = paths === undefined ? null : memory.items.require(old);
+    const text = before ? (optStr(b, 'text', 600) ?? before.text) : str(b, 'text', 600);
+    // Only the paths of your own note changed: it changes in place, as an ordinary update.
+    if (before && !before.author && cleanText(text) === before.text) {
+      const item = memory.items.update(old, { paths: paths ?? null }, 'edit', 'user', batch);
+      events.emit('memory.changed', { op: 'edit', id: old });
+      return { ...item, batch };
+    }
+    const next = memory.items.supersede(
+      old,
+      text,
+      'user correction',
+      batch,
+      undefined,
+      undefined,
+      paths,
+    );
     events.emit('memory.changed', { op: 'edit', id: next.id, old });
     return { ...next, batch };
   });

@@ -41,6 +41,7 @@ const TABLE = `
     --project                   Only for this repository
     --team                      For your whole team: the handbook every team project recalls (--team=NAME picks a team)
     --type TYPE                 preference, convention, decision, lesson, fact or command
+    --paths PATTERNS            Where it applies, like "tests/**,src/db/*.ts" (give it again to add more)
 * recall "WORDS"                Search your notes
     --all                       Also search past conversations
   memory list                   Notes for this project and about you

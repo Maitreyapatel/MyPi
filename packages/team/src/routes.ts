@@ -1,5 +1,11 @@
 import { getMeta, setMeta, type Memory } from '@mypi/memory';
-import { UserError, type DaemonEvent, type MemoryItem, type TeamProjectInfo } from '@mypi/shared';
+import {
+  pathsField,
+  UserError,
+  type DaemonEvent,
+  type MemoryItem,
+  type TeamProjectInfo,
+} from '@mypi/shared';
 import { TeamError } from './api.js';
 import { cloudRoutes, mergeIntoProject, moveToTeam, upgradeNotice } from './cloud.js';
 import { dismissHandoff, draftHandoff, handoffs, sendHandoff } from './handoff.js';
@@ -331,8 +337,9 @@ export async function teamPlugin(host: TeamHost) {
       notes: memory.items.list({ project, kind: 'project', limit: 1000 }),
     };
   });
-  /** A note for the whole team (`mypi remember --team`). */
+  /** A note for the whole team (`mypi remember --team`); `paths` says where it applies (0.34). */
   routes.set('/team/handbook/add', (b) => {
+    const paths = pathsField(b.paths);
     const { workspace, project } = handbookOf(b);
     const item = memory.items.add(
       {
@@ -342,6 +349,7 @@ export async function teamPlugin(host: TeamHost) {
         text: text(b, 'text'),
         source: typeof b.source === 'string' ? b.source : 'user',
         confidence: 0.9,
+        ...(paths ? { paths } : {}),
       },
       'user',
     );
@@ -365,6 +373,8 @@ export async function teamPlugin(host: TeamHost) {
         text: item.text,
         source: 'user',
         confidence: item.confidence,
+        // It applies where it did (0.34).
+        paths: item.paths ?? null,
       },
       'user',
     );
