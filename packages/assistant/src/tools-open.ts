@@ -2,6 +2,7 @@ import { defineTool } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import type { DatabaseSync } from 'node:sqlite';
 import {
+  agentLine,
   truncate,
   UserError,
   type PageContext,
@@ -75,7 +76,7 @@ export function describePage(db: DatabaseSync, p: PageContext): string {
   if (p.page === 'home' && !p.selection) return '';
   const project = (scope: string) => {
     try {
-      return `${findScope(db, scope).name} (scope ${scope})`;
+      return `${agentLine(findScope(db, scope).name)} (scope ${scope})`;
     } catch {
       return scope;
     }

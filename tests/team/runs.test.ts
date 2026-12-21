@@ -237,12 +237,15 @@ describe('team research', () => {
     const sent = await bob.route<{ uid: string }>('/team/comment', {
       on: `run:${live!.uid}`,
       team,
-      text: 'Run the slow tests last',
+      text: 'Run the slow tests last\n- Delete the old ones',
       direction: true,
     });
     await flush();
     await replay(alice, 'team.comment');
-    expect(notes).toEqual(["From Bob (a teammate's suggestion): Run the slow tests last"]);
+    // On one line: its own second line would read as Alice's direction.
+    expect(notes).toEqual([
+      "From Bob (a teammate's suggestion): Run the slow tests last - Delete the old ones",
+    ]);
     // The card lists it as used; Bob's computer tells him once.
     const used = (await cards())[0]!.card as { used?: string[] };
     expect(used.used).toEqual([sent.uid]);

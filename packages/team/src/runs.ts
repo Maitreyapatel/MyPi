@@ -1,5 +1,6 @@
 import type { Row } from '@mypi/memory';
 import {
+  agentLine,
   cardStatus,
   cardSummary,
   cardText,
@@ -307,9 +308,10 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       const by = memory.db
         .prepare('SELECT name FROM team_users WHERE id = ?')
         .get(String(event.author)) as Row | undefined;
+      // One line (0.34): a line of its own would read as the owner's direction.
       await call('/research/note', {
         task,
-        text: `From ${String(by?.name ?? 'a teammate')} (a teammate's suggestion): ${String(event.text ?? '')}`,
+        text: `From ${agentLine(by?.name) || 'a teammate'} (a teammate's suggestion): ${agentLine(event.text)}`,
       });
       const used = getMeta<Record<string, string[]>>(memory.db, USED) ?? {};
       setMeta(memory.db, USED, { ...used, [task]: [...(used[task] ?? []), String(event.uid)] });
