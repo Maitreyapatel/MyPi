@@ -95,5 +95,11 @@ describe('/memory/edit', () => {
     expect(() => call('/memory/edit', { id: both.id, paths: ['/abs'] })).toThrow(
       /not inside the repository/,
     );
+    // A note about you has none, here either; clearing them is no change.
+    const you = call('/memory/save', { text: 'I like short answers.', cwd: repo, kind: 'profile' });
+    expect(() => call('/memory/edit', { id: you.id, paths: ['tests/**'] })).toThrow(
+      /a note about you applies everywhere/i,
+    );
+    expect(memory.items.get(you.id)!.paths).toBeNull();
   });
 });

@@ -253,6 +253,8 @@ export function memoryRoutes(d: DaemonContext) {
     // 0.34: `paths` changes where it applies ([] clears them); the text may then be left out.
     const paths = pathsField(b.paths);
     const before = paths === undefined ? null : memory.items.require(old);
+    if (paths && before?.kind === 'profile')
+      throw new UserError('A note about you applies everywhere, so it has no paths.');
     const text = before ? (optStr(b, 'text', 600) ?? before.text) : str(b, 'text', 600);
     // Only the paths of your own note changed: it changes in place, as an ordinary update.
     if (before && !before.author && cleanText(text) === before.text) {
