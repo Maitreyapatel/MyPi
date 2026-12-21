@@ -216,8 +216,9 @@ const MARKDOWN = /[\\`*_[\]<>|~&$#]/g;
  * with markdown and HTML escaped. A zero-width space goes where GitHub would otherwise make a
  * mention or a team mention (`@`), a reference (`#12`, `GH-12`, a commit's id), an emoji, or a
  * link (`https://`, `www.`). Text that starts a list item (`start`) cannot start a list in it.
+ * Exported (0.34): a server escapes a rule's words in its reply exactly as the card does (K2).
  */
-function escapeText(value: string, start = false): string {
+export function escapeText(value: string, start = false): string {
   const broken = value
     .replace(/@/g, `@${ZW}`)
     .replace(/#/g, `#${ZW}`)

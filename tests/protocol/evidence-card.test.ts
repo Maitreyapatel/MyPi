@@ -14,6 +14,7 @@ import {
   cardStatus,
   cardSummary,
   cardText,
+  escapeText,
   EVIDENCE_LIMITS,
   evidenceProblem,
   readCard,
@@ -1112,6 +1113,13 @@ describe('purity', () => {
       else process.env.TZ = zone;
       vi.useRealTimers();
     }
+  });
+
+  it('exports escapeText, so a server escapes a rule in its reply as the card does (0.34)', () => {
+    expect(escapeText('Ask @ann about #12 at https://x.io, not `rm`.')).toBe(
+      'Ask @\u200bann about \\#\u200b12 at https:\u200b//x.io, not \\`rm\\`.',
+    );
+    expect(escapeText('- a list', true)).toBe('\\- a list');
   });
 
   it('reads no clock, locale or environment, and imports nothing from outside the package', () => {
