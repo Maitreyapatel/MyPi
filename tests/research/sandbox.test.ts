@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readlinkSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
@@ -309,6 +309,48 @@ test('new copies get the installed packages and top-level links of the checkout,
     expect(existsSync(join(lane, 'pkg', 'node_modules', 'b', 'index.js'))).toBe(true);
     expect(readlinkSync(join(lane, 'tool'))).toBe(join(dir.path, 'toolchain'));
     expect(existsSync(join(lane, 'dist'))).toBe(false);
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+// 0.33, the third security review (F4): a pull request's .gitattributes picked the person's
+// git-lfs filter, which ran on the computer against an address the pull request chose. A copy of
+// someone else's commit runs no filter driver; one of the person's own commits still does.
+test("a foreign commit's checkout runs none of the person's filters", async () => {
+  const dir = await tempDir();
+  try {
+    const repo = join(dir.path, 'repo');
+    const ran = join(dir.path, 'filter-ran');
+    await mkdir(repo, { recursive: true });
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+        cwd: repo,
+        encoding: 'utf8',
+      });
+    git('init', '-q');
+    await writeFile(
+      join(repo, '.gitattributes'),
+      '*.bin filter=fetchy\n*.dat filter=dotted.name\n',
+    );
+    await writeFile(join(repo, 'model.bin'), 'version https://git-lfs.example/spec/v1\noid x\n');
+    await writeFile(join(repo, 'data.dat'), 'rows\n');
+    git('add', '-A');
+    git('commit', '-qm', 'pr');
+    // An lfs-like driver, as `git lfs install` sets one up: required, a smudge and a process.
+    git('config', 'filter.fetchy.smudge', `sh -c 'echo smudge >> "${ran}"; cat'`);
+    git('config', 'filter.fetchy.process', `sh -c 'echo process >> "${ran}"; exit 1'`);
+    git('config', 'filter.fetchy.required', 'true');
+    git('config', 'filter.fetchy.clean', 'cat');
+    git('config', 'filter.dotted.name.smudge', `sh -c 'echo dotted >> "${ran}"; cat'`);
+    const copy = join(dir.path, 'copy');
+    await addDetachedWorktree(repo, copy, 'HEAD', { foreign: true });
+    expect(existsSync(ran)).toBe(false);
+    expect(readFileSync(join(copy, 'model.bin'), 'utf8')).toContain('git-lfs.example');
+    expect(readFileSync(join(copy, 'data.dat'), 'utf8')).toBe('rows\n');
+    // The person's own commit: the driver runs, as git runs it in their clone.
+    await addDetachedWorktree(repo, join(dir.path, 'own'), 'HEAD').catch(() => undefined);
+    expect(readFileSync(ran, 'utf8')).toMatch(/process|smudge/);
   } finally {
     await dir.cleanup();
   }
