@@ -128,6 +128,9 @@ ${body}`;
     script(`const file = path.join(process.env.HOME, '.claude.json');
 const j = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
 j.mcpServers ??= {};
+// As Claude Code 2.1.352 reads it: \`-e\` takes every word up to \`--\`, so the name comes first.
+const named = args[1] === 'add' && args[args[2] === '--scope' ? 4 : 2] === 'mypi';
+if (args[1] === 'add' && !named) { console.error('Invalid environment variable format: mypi'); process.exit(1); }
 if (args[1] === 'add') j.mcpServers.mypi = { command: args[args.indexOf('--') + 1], args: args.slice(args.indexOf('--') + 2) };
 if (args[1] === 'remove') { if (!j.mcpServers.mypi) process.exit(1); delete j.mcpServers.mypi; }
 fs.writeFileSync(file, JSON.stringify(j));`),

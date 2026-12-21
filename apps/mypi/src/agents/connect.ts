@@ -54,8 +54,10 @@ export function planConnect(
               'mcp',
               'add',
               ...scope,
-              ...pass.flatMap((p) => ['-e', p]),
+              // The name before `-e`: from Claude Code 2.1.352, `-e` takes every word after it,
+              // so a name after it is read as a variable and the add fails.
               'mypi',
+              ...pass.flatMap((p) => ['-e', p]),
               '--',
               ...server,
             ]
