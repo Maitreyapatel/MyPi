@@ -29,7 +29,8 @@
 - **A card that counts notes gives the team rules as a count,** names nobody, and keeps neither
   list in its hidden record.
 - **`mypi team review-repeats` finds the review remarks your team made more than once,** read with
-  your own `gh`, and offers each as a team rule in a terminal. Nothing it reads leaves the computer.
+  your own `gh`. In a terminal each can become a rule in the repository's project; nothing else it
+  reads leaves the computer.
 - **For servers: the feature `evidence-2`.** `EvidenceV2` adds `rules` (at most 5, numbered from 1)
   and `knows` (at most 2); `evidenceProblem` takes each version with exactly its own fields. A
   computer sends version 2, in a card and in a run's evidence, only where the server lists it.

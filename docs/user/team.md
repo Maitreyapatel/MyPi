@@ -217,8 +217,9 @@ A team's first rules are often remarks its reviewers already made twice. In a cl
 repository on GitHub, run:
 
 ```sh
-mypi team review-repeats                       # the last 90 days of this folder's origin
-mypi team review-repeats --repo acme/api --days 30
+mypi team review-repeats              # the last 90 days of this folder's origin
+mypi team review-repeats --days 30
+mypi team review-repeats --handbook   # rules for every repository of your team
 ```
 
 It reads the review summaries and inline review comments of the repository's pull requests with
@@ -228,16 +229,22 @@ thread and bots' comments are left out. If `gh` is missing or signed out, it say
 
 Remarks that share at least 3 in 5 of their words count as the same. Case, punctuation and filler
 words do not count, and code in backticks is one word. No model reads them. The printout says how
-many remarks were made again on another pull request within 30 days, then the 10 made most often,
-each with how many times and on how many pull requests.
+many remarks were made on more than one pull request, and how many of those within 30 days. Then
+it lists the 10 made most often, each with how many times and on how many pull requests.
 
-In a terminal, it then offers each of those as a team rule: `Make this a team rule? [y/N]`. First
-it shows where the rule would apply: the folder its inline comments share, such as `tests/`. Yes
-saves it as `mypi remember --team --paths` does, in your team's handbook. A script gets only the
-printout.
+In a terminal, it then offers each of those as a rule for the repository:
+`Make this a rule for api? [y/N]`. First it shows where the rule would apply: the folder its inline
+comments share, such as `tests/`. Yes saves it in the repository's project, as
+`mypi remember --project --paths` does. When the project is shared with a team, it reaches the
+team like any of its notes, after the 10-minute wait. Until then only you have it. A script gets
+only the printout.
 
-Nothing it reads is kept or sent anywhere. A rule you say yes to is a handbook note like any other:
-it goes to the team after the 10-minute wait, and you can edit it or keep it back.
+`--handbook` (`--handbook=NAME` picks a team) puts the rules in your team's handbook instead. A
+handbook rule applies in every repository, so it has no folder. `--repo OWNER/NAME` reads another
+repository; it offers rules only with `--handbook`, or in a clone of that repository.
+
+Nothing it reads is kept or sent anywhere, except a rule you say yes to. You can edit it, or keep it
+back with `mypi memory private N`.
 
 ## Your team in the browser
 
