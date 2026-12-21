@@ -20,12 +20,15 @@ export function recordEdit(db: Db, session: string, path: string, at = Date.now(
      ON CONFLICT(session, path) DO UPDATE SET at = max(at, excluded.at)`,
   ).run(session, path, at);
 }
-/** The paths a session edited, the latest first. */
-export function sessionEdits(db: Db, session: string, limit = 200): string[] {
+/** The paths a session edited, the latest first; with `until`, those edited by then (replays). */
+export function sessionEdits(db: Db, session: string, limit = 200, until?: number): string[] {
   return (
     db
-      .prepare('SELECT path FROM session_edits WHERE session = ? ORDER BY at DESC, path LIMIT ?')
-      .all(session, limit) as Row[]
+      .prepare(
+        `SELECT path FROM session_edits WHERE session = ? AND at <= ?
+         ORDER BY at DESC, path LIMIT ?`,
+      )
+      .all(session, until ?? Number.MAX_SAFE_INTEGER, limit) as Row[]
   ).map((row) => String(row.path));
 }
 /**
@@ -48,12 +51,14 @@ export function reachNote(
     .run(session, item, at, way);
   return Number(result.changes) === 1;
 }
-/** The notes a session was given already. */
-export function reachedIn(db: Db, session: string): Set<number> {
+/** The notes a session was given already; with `until`, those given by then (replays). */
+export function reachedIn(db: Db, session: string, until?: number): Set<number> {
   return new Set(
-    (db.prepare('SELECT item FROM note_reach WHERE session = ?').all(session) as Row[]).map((row) =>
-      Number(row.item),
-    ),
+    (
+      db
+        .prepare('SELECT item FROM note_reach WHERE session = ? AND at <= ?')
+        .all(session, until ?? Number.MAX_SAFE_INTEGER) as Row[]
+    ).map((row) => Number(row.item)),
   );
 }
 /** How many sessions each of these notes reached (its "reached" count); none is left out. */

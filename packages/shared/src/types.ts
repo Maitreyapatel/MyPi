@@ -193,7 +193,11 @@ export interface RecallWhy {
     /** Work a teammate handed you in this project (0.26). */
     | 'handoff'
     /** The agent searched for it (0.27): logged so a citation has a row to credit, never shown unasked. */
-    | 'search';
+    | 'search'
+    /** A team rule for where the agent works (0.34): a file or folder it names, edited or is in. */
+    | 'here';
+  /** For a team rule that came for where the agent works (0.34): the file or folder (`tests/`). */
+  where?: string;
   /** Words of the message found in it, of how many. */
   matched?: number;
   terms?: number;

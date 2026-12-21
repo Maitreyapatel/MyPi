@@ -144,6 +144,14 @@ export const RECALL_OPEN = '<mypi-recall>';
 export const RECALL_CLOSE = '</mypi-recall>';
 export const stripRecall = (text: string) =>
   text.replace(/<mypi-recall>[\s\S]*?<\/mypi-recall>\s*/g, '');
+/**
+ * The last line of a first prompt's notes when the team has rules the session was not given
+ * (0.34): "12 more team rules. Search memory when you work in a new area." It is no note.
+ */
+export const moreRules = (n: number) =>
+  `${n} more team rule${n === 1 ? '' : 's'}. Search memory when you work in a new area.`;
+export const isMoreRules = (line: string) =>
+  /^\d+ more team rules?\. Search memory when you work in a new area\.$/.test(line);
 /** ", in Claude Code" for a hit from another agent's session; nothing for Pi's own. */
 export const agentNote = (agent: string | undefined) =>
   agent && agent !== 'pi' && agent in AGENT_LABEL ? `, in ${AGENT_LABEL[agent as Agent]}` : '';

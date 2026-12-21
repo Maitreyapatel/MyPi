@@ -38,9 +38,11 @@ export function whyText(w: RecallWhy | undefined): string {
     'earlier session': 'an earlier session that matched',
     handoff: 'brief: work a teammate handed you',
     search: 'found by a search the agent ran',
+    here: 'a team rule for where the agent works',
   };
   return [
     how[w.via],
+    w.where ? `for ${w.where}` : '',
     w.matched !== undefined && w.terms ? `${w.matched} of ${w.terms} words` : '',
     w.similarity !== undefined ? `similarity ${w.similarity.toFixed(2)}` : '',
     days(w.ageDays),

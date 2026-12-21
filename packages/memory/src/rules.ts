@@ -1,14 +1,18 @@
+import { statSync } from 'node:fs';
+import { isAbsolute, join, resolve } from 'node:path';
 import {
   estimateTokens,
   notePathsMatch,
   pathMatches,
+  patternUnder,
   type MemoryItem,
   type RecallLine,
 } from '@mypi/shared';
 import { transaction, type Db, type Row } from './db.js';
 import type { Items } from './items.js';
+import { pathInRepo } from './projects.js';
 import { reachedIn, reachNote } from './reach.js';
-import { handbookFor } from './search.js';
+import { fitTokens, handbookFor, itemLine } from './search.js';
 
 /**
  * Team rules where an agent edits (0.34, STEP2 R7). Claude Code and Codex ask from a hook before
@@ -42,6 +46,20 @@ export interface RulesAt {
   lines: RecallLine[];
 }
 const NONE: RulesAt = { text: null, rules: [], lines: [] };
+
+/**
+ * Where a folder's team rules are: its project, when a team shares it, and that team's handbook.
+ * Null for a folder no team shares, which has no team rules.
+ */
+export function teamRuleProjects(db: Db, project: string | null | undefined): string[] | null {
+  if (!project) return null;
+  const team = db
+    .prepare('SELECT 1 FROM team_projects WHERE project = ? AND personal = 0')
+    .get(project) as Row | undefined;
+  if (!team) return null;
+  const handbook = handbookFor(db, project);
+  return [project, ...(handbook ? [handbook] : [])];
+}
 
 /**
  * How specific a pattern is: its folder and file names, `**` not counted. `src/db/*.ts` is 3,
@@ -121,16 +139,10 @@ export function rulesAt(db: Db, items: Items, request: RulesAtRequest): RulesAt 
   const now = request.now ?? Date.now();
   const paths = [...new Set(request.paths)].filter(Boolean);
   if (!paths.length) return NONE;
-  const team = db
-    .prepare('SELECT 1 FROM team_projects WHERE project = ? AND personal = 0')
-    .get(request.project) as Row | undefined;
+  const team = teamRuleProjects(db, request.project);
   if (!team) return NONE;
-  const handbook = handbookFor(db, request.project);
   const given = reachedIn(db, request.session);
-  const found = rulesFor(
-    items.placed([request.project, ...(handbook ? [handbook] : [])], 'convention'),
-    paths,
-  )
+  const found = rulesFor(items.placed(team, 'convention'), paths)
     .filter((rule) => !given.has(rule.item.id))
     .slice(0, EDIT_RULES);
   if (!found.length) return NONE;
@@ -156,4 +168,136 @@ export function rulesAt(db: Db, items: Items, request: RulesAtRequest): RulesAt 
       text: `[m:${item.id}] ${said(item.text, author(item))}`,
     })),
   };
+}
+
+/**
+ * Where a session works (0.34, STEP2 R7): files and folders, relative to the repository's top
+ * folder with `/` between folders.
+ */
+export interface Place {
+  files?: string[];
+  folders?: string[];
+}
+/** A team rule for where a session works, with the file or folder (`tests/`) that named it. */
+export interface RuleHere {
+  item: MemoryItem;
+  where: string;
+}
+/**
+ * The rules among `items` for where a session works. Places come in their order (what the prompt
+ * names, the files edited, the session's folder); within one, the most specific pattern first,
+ * then the newest rule. A file names a rule when one of its patterns matches it; a folder, when one
+ * of its patterns may name files in it (`patternUnder`).
+ */
+export function rulesHere(items: MemoryItem[], places: Place[]): RuleHere[] {
+  const out: RuleHere[] = [];
+  const seen = new Set<number>();
+  for (const place of places) {
+    const found = rulesFor(items, place.files ?? []).map((rule) => ({
+      ...rule,
+      where: rule.paths[0]!,
+    }));
+    const folders = place.folders ?? [];
+    if (folders.length)
+      for (const item of items) {
+        const reaching = (item.paths ?? []).filter((p) => folders.some((f) => patternUnder(p, f)));
+        if (!reaching.length) continue;
+        const folder = folders.find((f) => reaching.some((p) => patternUnder(p, f)))!;
+        found.push({
+          item,
+          parts: Math.max(...reaching.map(patternParts)),
+          paths: [],
+          where: `${folder}/`,
+        });
+      }
+    found.sort(
+      (a, b) => b.parts - a.parts || b.item.created - a.item.created || b.item.id - a.item.id,
+    );
+    for (const rule of found)
+      if (!seen.has(rule.item.id)) {
+        seen.add(rule.item.id);
+        out.push({ item: rule.item, where: rule.where });
+      }
+  }
+  return out;
+}
+
+/** At most this many words of a prompt are tried as paths. */
+const PROMPT_PATHS = 20;
+/** A file name with an extension (`README.md`, `db.test.ts`): a word that may be a file. */
+const FILE_NAME = /^[\w@-][\w.@-]*\.[A-Za-z][\w-]{0,9}$/;
+/**
+ * The files and folders a prompt names (0.34): words that look like a path, relative or absolute,
+ * and name something that exists inside the repository. A relative one is looked for from the
+ * session's folder, then from the repository's top. At most 20 words are tried.
+ */
+export function promptPlace(prompt: string, cwd: string, top: string): Place {
+  const words: string[] = [];
+  for (const raw of prompt.slice(0, 4000).split(/[\s`'"()<>[\]{},;|]+/)) {
+    if (!raw || raw.length > 1000) continue;
+    const word = raw
+      .replace(/[.,:;!?]+$/, '')
+      .replace(/(?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)$/, '')
+      .replace(/[.,:;!?]+$/, '');
+    if (!word || word.includes('://') || word.startsWith('~')) continue;
+    if (!word.includes('/') && !FILE_NAME.test(word)) continue;
+    if (!words.includes(word)) words.push(word);
+    if (words.length === PROMPT_PATHS) break;
+  }
+  const files: string[] = [];
+  const folders: string[] = [];
+  for (const word of words) {
+    const tries = isAbsolute(word) ? [word] : [resolve(cwd, word), resolve(top, word)];
+    for (const path of tries) {
+      const inRepo = pathInRepo(cwd, path, top);
+      const found = inRepo ? statSync(join(top, inRepo), { throwIfNoEntry: false }) : undefined;
+      if (!inRepo || !found) continue;
+      const list = found.isDirectory() ? folders : files;
+      if (!list.includes(inRepo)) list.push(inRepo);
+      break;
+    }
+  }
+  return { files, folders };
+}
+
+/** The characters every path a pattern matches starts with: `tests/db/` for `tests/db/*.ts`. */
+function fixedStart(pattern: string): string {
+  if (!pattern.includes('/')) return '';
+  const wild = pattern.search(/[*?]/);
+  return wild < 0 ? pattern : pattern.slice(0, wild);
+}
+/**
+ * The team rules for files a research run may change (0.34, STEP2 R7): those whose paths match one
+ * of them, at most 3 in about 120 tokens, the most specific first, then the newest. Every lane's
+ * prompt carries them; each counts as reached once for the run, in its session (`research:<id>`).
+ */
+export function rulesForFiles(
+  db: Db,
+  items: Items,
+  request: { session: string; project: string; files: string[]; now?: number },
+): MemoryItem[] {
+  const team = teamRuleProjects(db, request.project);
+  if (!team || !request.files.length) return [];
+  const found: { item: MemoryItem; parts: number }[] = [];
+  for (const item of items.placed(team, 'convention')) {
+    // A run may change thousands of files: a pattern's fixed start rules most out at once.
+    const matching = (item.paths ?? []).filter((pattern) => {
+      const start = fixedStart(pattern);
+      return request.files.some((file) => file.startsWith(start) && pathMatches(pattern, file));
+    });
+    if (matching.length) found.push({ item, parts: Math.max(...matching.map(patternParts)) });
+  }
+  found.sort(
+    (a, b) => b.parts - a.parts || b.item.created - a.item.created || b.item.id - a.item.id,
+  );
+  const chosen = fitTokens(
+    found.slice(0, EDIT_RULES).map((rule) => rule.item),
+    (item) => itemLine(item, request.now),
+    EDIT_RULE_TOKENS,
+  );
+  const now = request.now ?? Date.now();
+  transaction(db, () => {
+    for (const item of chosen) reachNote(db, request.session, item.id, 'lane', now);
+  });
+  return chosen;
 }

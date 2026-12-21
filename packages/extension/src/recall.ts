@@ -1,4 +1,4 @@
-import type { RecallLine } from '@mypi/shared';
+import { isMoreRules, type RecallLine } from '@mypi/shared';
 
 /** A recall block bound to the user message (by timestamp) it was computed for. */
 export interface RecallBlock {
@@ -19,13 +19,18 @@ export const RECALL_TYPE = 'mypi.recall';
  */
 export const RULES_TYPE = 'mypi.rules';
 
-/** Rebuild block text without lines the user has since forgotten or corrected. */
+/**
+ * Rebuild block text without lines the user has since forgotten or corrected. The line that says
+ * how many more team rules there are (0.34) stays at the end.
+ */
 export function liveText(block: RecallBlock, dropped: Set<string>): string {
   if (!block.refs.some((ref) => dropped.has(ref))) return block.text;
   const lines = block.lines.filter((line) => !dropped.has(line.ref));
   if (!lines.length) return '';
-  const header = block.text.split('\n')[0] ?? '';
-  return `${header}\n${lines.map((line) => `- ${line.text}`).join('\n')}`;
+  const all = block.text.split('\n');
+  const header = all[0] ?? '';
+  const more = all.length > 1 && isMoreRules(all.at(-1)!) ? `\n${all.at(-1)!}` : '';
+  return `${header}\n${lines.map((line) => `- ${line.text}`).join('\n')}${more}`;
 }
 /**
  * Insert every known recall block right after the user message it belongs to, then the team rules

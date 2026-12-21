@@ -238,6 +238,33 @@ test('Codex: a patch of three files gives three paths, and its text is kept nowh
   expect((await hook('codex', codexPatch('th-1', ['tests/d.test.ts']))).out).toBe('');
 });
 
+test('a prompt that names a file there brings the rule, and the edit after it does not again', async () => {
+  const prompt = await hook('claude-code', {
+    session_id: 'cc-p1',
+    transcript_path: join(dir.path, 'cc-p1.jsonl'),
+    cwd: repo,
+    permission_mode: 'default',
+    hook_event_name: 'UserPromptSubmit',
+    prompt: 'Please fix the flaky check in tests/a.test.ts today.',
+  });
+  expect(prompt.code).toBe(0);
+  const context = (JSON.parse(prompt.out) as { hookSpecificOutput: { additionalContext: string } })
+    .hookSpecificOutput.additionalContext;
+  const line = context.split('\n').find((l) => l.startsWith(`- [m:${rule}] `));
+  expect(line).toMatch(/^- \[m:\d+\] convention · .+ · from Ann · for tests\/ — /);
+  expect(line?.endsWith(` — ${RULE}`)).toBe(true);
+  // Given with the prompt: once a session, so the edit there adds nothing.
+  expect((await hook('claude-code', claudeWrite('cc-p1', 'tests/a.test.ts'))).out).toBe('');
+  const db = readDb();
+  try {
+    expect(
+      db.prepare("SELECT item, how FROM note_reach WHERE session = 'claude:cc-p1'").all(),
+    ).toEqual([{ item: rule, how: 'prompt' }]);
+  } finally {
+    db.close();
+  }
+});
+
 test('the edit hook never gets in the way: bad input, other events, no daemon, a slow one', async () => {
   expect(await hook('claude-code', 'not json')).toMatchObject({ code: 0, out: '' });
   expect(

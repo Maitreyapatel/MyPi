@@ -31,6 +31,11 @@ test('blocks are inserted after their anchor message and track visible refs', ()
 });
 test('dropped notes disappear from re-materialized blocks; empty blocks vanish', () => {
   expect(liveText(block, new Set(['m:1']))).toBe('Header\n- [m:2] b');
+  // The first prompt's line about more team rules (0.34) stays at the end; it is no note.
+  const more = '4 more team rules. Search memory when you work in a new area.';
+  const brief = { ...block, text: `${block.text}\n${more}` };
+  expect(liveText(brief, new Set(['m:1']))).toBe(`Header\n- [m:2] b\n${more}`);
+  expect(liveText(brief, new Set(['m:1', 'm:2']))).toBe('');
   const result = materialize(messages, new Map([[2, block]]), new Set(['m:1', 'm:2']));
   expect(result.messages).toHaveLength(3);
   expect(result.visible.size).toBe(0);
