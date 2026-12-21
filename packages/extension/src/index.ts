@@ -328,7 +328,8 @@ export default function mypi(pi: ExtensionAPI) {
 
   pi.on('message_end', (event) => {
     const message = event.message;
-    if (message.role !== 'assistant') return;
+    // A paused session counts nothing (0.34).
+    if (message.role !== 'assistant' || paused) return;
     const text = message.content
       .filter((part) => part.type === 'text')
       .map((part) => (part as { text: string }).text)

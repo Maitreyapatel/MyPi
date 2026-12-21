@@ -67,8 +67,11 @@ function projectFor(db: Db, cwd: string | undefined, remote: string | undefined)
  * its own searches found, or (0.34) a team rule its lanes were given, and each note once for the
  * whole run. Its agents repeat themselves (an attempt, the lead's notebook, the report), and an id
  * nobody showed them counts for nothing.
+ *
+ * A paused session counts nothing (0.34): its citations are not kept, so no team gets them.
  */
 export function recordCitations(db: Db, session: string, cited: string[]): number {
+  if (sessionPaused(db, session)) return 0;
   const run = isRunSession(session);
   const ids = [
     ...new Set(cited.filter((ref) => ref.startsWith('m:')).map((ref) => Number(ref.slice(2)))),
@@ -414,6 +417,11 @@ export function markExtracted(db: Db, session: string, entry: string | null, off
     'UPDATE sessions SET extracted_entry = coalesce(?, extracted_entry), extracted_offset = ?, extracted_at = ? WHERE id = ?',
   ).run(entry, offset, Date.now(), session);
 }
+/** Whether a session keeps nothing: the person paused learning from it, or forgot it. */
+export const sessionPaused = (db: Db, session: string): boolean =>
+  db
+    .prepare('SELECT 1 FROM sessions WHERE id = ? AND (paused = 1 OR forgotten = 1)')
+    .get(session) !== undefined;
 export function setSessionFlags(db: Db, session: string, flags: { paused?: boolean }) {
   if (flags.paused !== undefined)
     db.prepare('UPDATE sessions SET paused = ? WHERE id = ?').run(flags.paused ? 1 : 0, session);

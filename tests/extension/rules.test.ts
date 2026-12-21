@@ -18,11 +18,13 @@ async function setup(delay = 0) {
   const dir = mkdtempSync(join(tmpdir(), 'mypi-ext-rules-'));
   const socket = join(dir, 'd.sock');
   const asked: Record<string, unknown>[] = [];
+  const used: unknown[] = [];
   const server: Server = createServer((req, res) => {
     let body = '';
     req.on('data', (part) => (body += String(part)));
     req.on('end', () => {
       if (req.url === '/events') return void res.writeHead(200);
+      if (req.url === '/memory/used') used.push(JSON.parse(body));
       if (req.url !== '/rules/at') return void res.end('{}');
       const b = JSON.parse(body) as { paths: string[] };
       asked.push(b);
@@ -50,8 +52,13 @@ async function setup(delay = 0) {
   });
   const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
   const entries: [string, unknown][] = [];
+  const commands = new Map<string, (args: string, ctx: unknown) => Promise<void>>();
   const pi = new Proxy(
     {
+      registerCommand: (
+        name: string,
+        command: { handler: (args: string, ctx: unknown) => Promise<void> },
+      ) => commands.set(name, command.handler),
       on: (name: string, fn: (event: unknown, ctx: unknown) => unknown) =>
         handlers.set(name, [...(handlers.get(name) ?? []), fn]),
       events: { on: () => {}, emit: () => {} },
@@ -79,7 +86,8 @@ async function setup(delay = 0) {
     return result;
   };
   await emit('session_start');
-  return { emit, asked, entries };
+  const command = (name: string, args: string) => commands.get(name)!(args, ctx);
+  return { emit, asked, entries, used, command };
 }
 const turn = [
   { role: 'user', content: 'fix the tests', timestamp: 5 },
@@ -128,6 +136,20 @@ test('only edit and write ask, and a file with no rule adds nothing', async () =
   expect(await pi.emit('context', { messages: turn })).toBeUndefined();
   expect(pi.asked.map((b) => b.paths)).toEqual([['src/a.ts']]);
   expect(pi.entries).toEqual([]);
+});
+
+test('a paused session asks for no rules and tells of no citation; one that goes on does', async () => {
+  const pi = await setup();
+  const answer = {
+    message: { role: 'assistant', content: [{ type: 'text', text: 'As the team asks [m:7].' }] },
+  };
+  await pi.command('memory', 'pause');
+  await pi.emit('tool_call', edit('tests/a.test.ts'));
+  await pi.emit('message_end', answer);
+  await pi.command('memory', 'resume');
+  await pi.emit('message_end', answer);
+  await expect.poll(() => pi.used).toEqual([{ session: 's1', cited: ['m:7'] }]);
+  expect(pi.asked).toEqual([]);
 });
 
 test('a daemon that does not answer in time holds the next request at most 0.4 s', async () => {

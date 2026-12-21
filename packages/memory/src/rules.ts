@@ -35,6 +35,11 @@ export interface RulesAtRequest {
   project: string;
   /** The files about to change, relative to the repository's top folder. */
   paths: string[];
+  /**
+   * The session is paused: nothing is counted. The caller remembers what it gave, and these are the
+   * notes it gave before.
+   */
+  paused?: { given: ReadonlySet<number> };
   now?: number;
 }
 export interface RulesAt {
@@ -110,7 +115,7 @@ function render(chosen: Found[], paths: string[], cutLast = false): string {
  * The team rules for files an agent is about to change, each given once a session: at most 3, in
  * about 120 tokens, then one line on what they are for (`RULES_NOTE`). The third is left out first,
  * then the second; a rule is never cut mid-sentence. Each rule given is counted as reached at an
- * edit. Rules only in a folder a team shares.
+ * edit, but for a paused session. Rules only in a folder a team shares.
  */
 export function rulesAt(db: Db, items: Items, request: RulesAtRequest): RulesAt {
   const now = request.now ?? Date.now();
@@ -118,9 +123,10 @@ export function rulesAt(db: Db, items: Items, request: RulesAtRequest): RulesAt 
   if (!paths.length) return NONE;
   const team = teamRuleProjects(db, request.project);
   if (!team) return NONE;
-  const given = reachedIn(db, request.session);
+  const reachedHere = reachedIn(db, request.session);
+  const given = (id: number) => reachedHere.has(id) || !!request.paused?.given.has(id);
   const found = notesNaming(
-    items.placed(team, 'convention').filter((item) => !given.has(item.id)),
+    items.placed(team, 'convention').filter((item) => !given(item.id)),
     paths,
   )
     .found.sort(specificFirst)
@@ -130,9 +136,11 @@ export function rulesAt(db: Db, items: Items, request: RulesAtRequest): RulesAt 
   while (chosen.length > 1 && estimateTokens(render(chosen, paths)) > EDIT_RULE_TOKENS)
     chosen = chosen.slice(0, -1);
   // Each rule once a session, also when two edits ask at the same moment: only the first counts.
-  const reached = transaction(db, () =>
-    chosen.filter((rule) => reachNote(db, request.session, rule.item.id, 'edit', now)),
-  );
+  const reached = request.paused
+    ? chosen
+    : transaction(db, () =>
+        chosen.filter((rule) => reachNote(db, request.session, rule.item.id, 'edit', now)),
+      );
   if (!reached.length) return NONE;
   const text = render(reached, paths, estimateTokens(render(reached, paths)) > EDIT_RULE_TOKENS);
   return {

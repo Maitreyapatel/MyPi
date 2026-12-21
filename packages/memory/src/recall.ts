@@ -24,6 +24,7 @@ import {
   type Place,
   type RuleHere,
 } from './rules.js';
+import { sessionPaused } from './sessions.js';
 import {
   episodeLine,
   episodeMatches,
@@ -320,9 +321,10 @@ export async function recall(
   const tokens = estimateTokens(text);
   if (!options.dryRun) {
     const ids = lines.filter((l) => l.ref.startsWith('m:')).map((l) => Number(l.ref.slice(2)));
-    // Each team rule given with a prompt reached this session (0.34): not again at an edit.
+    // Each team rule given with a prompt reached this session (0.34): not again at an edit. A
+    // paused session counts nothing.
     const given = ids.filter((id) => ruleIds.has(id));
-    if (given.length)
+    if (given.length && !sessionPaused(db, request.session))
       transaction(db, () => {
         for (const id of given) reachNote(db, request.session, id, 'prompt', now);
       });

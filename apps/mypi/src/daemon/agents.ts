@@ -35,6 +35,7 @@ import {
   rulesAt,
   rulesForFiles,
   SEARCH_ROW,
+  sessionPaused,
   setMeta,
   teamRuleProjects,
   transaction,
@@ -66,6 +67,9 @@ interface Served {
   briefed: boolean;
 }
 const MAX_SESSIONS = 200;
+/** The notes among refs (`m:12`), by id. */
+const noteIds = (refs: Iterable<string>) =>
+  new Set([...refs].filter((ref) => ref.startsWith('m:')).map((ref) => Number(ref.slice(2))));
 /** A session a hook spoke for (0.27): tool calls from its agent are counted under it. */
 interface Heard {
   agent: OtherAgent;
@@ -270,11 +274,10 @@ export function agentRoutes(d: DaemonContext) {
     const project = memory.project(cwd).id;
     const top = cachedRepoTop(cwd);
     const inRepo = paths.map((path) => pathInRepo(cwd, path, top));
-    // A paused or forgotten session keeps nothing, as with the edits in its transcript.
-    const quiet = memory.db
-      .prepare('SELECT 1 FROM sessions WHERE id = ? AND (paused = 1 OR forgotten = 1)')
-      .get(session);
-    if (!quiet)
+    // A paused or forgotten session keeps nothing, as with the edits in its transcript. It still
+    // gets each rule once: what it was given is remembered here, and not counted.
+    const paused = sessionPaused(memory.db, session);
+    if (!paused)
       transaction(memory.db, () =>
         paths.forEach((path, i) => recordEdit(memory.db, session, inRepo[i] ?? resolve(cwd, path))),
       );
@@ -282,9 +285,10 @@ export function agentRoutes(d: DaemonContext) {
       session,
       project,
       paths: inRepo.filter((path): path is string => path !== null),
+      ...(paused ? { paused: { given: noteIds(state(session).refs) } } : {}),
     });
     // The next prompt's notes leave them out: each note is added once a session.
-    if (!pi) for (const line of answer.lines) state(session).refs.add(line.ref);
+    if (!pi || paused) for (const line of answer.lines) state(session).refs.add(line.ref);
     return answer;
   });
   /**
