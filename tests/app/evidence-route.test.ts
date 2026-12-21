@@ -272,11 +272,11 @@ describe('which evidence', () => {
     expect((await get({ cwd: repo, agent: 'pi', session: 'nobody' })).ref).toBe(`claude:${own}`);
   });
 
-  it('takes a run whose result is on this branch and not yet in main, before any session', async () => {
+  it('takes a run whose result is on this branch and not yet in main, before an older session', async () => {
     const run = keptRun();
     git(repo, 'checkout', '-q', '-b', 'ann/speed');
     git(repo, 'merge', '-q', '--ff-only', run.best);
-    await writeSession(sessions, 's1', repo, ran('pnpm test'));
+    await writeSession(sessions, 's1', repo, ran('pnpm test', false, Date.now() - 60_000));
     const answer = await get({ cwd: repo });
     expect(answer).toMatchObject({
       source: 'run',
@@ -288,13 +288,39 @@ describe('which evidence', () => {
     // Built on the branch it is on now.
     expect(answer.evidence!.branch).toBe('ann/speed');
     expect(answer.evidence!.covers.commit).toBe(run.best);
-    // No session was asked about: the run came first.
-    expect(queued).toEqual([]);
+    // The sessions were read too, fresh: a check that passed after the run's would come first.
+    expect(queued).toEqual(['evidence']);
     // Once merged into main, it is no longer this branch's work.
     git(repo, 'checkout', '-q', 'main');
     git(repo, 'merge', '-q', '--ff-only', run.best);
     git(repo, 'checkout', '-q', 'ann/speed');
     expect((await get({ cwd: repo })).source).toBe('session');
+  });
+
+  it('takes a session whose check passed after the run’s, on the same branch (B5 F4)', async () => {
+    const t = Date.now();
+    const run = keptRun();
+    new TaskStore(memory.db).update(run.id, { ended: t - 30_000 });
+    git(repo, 'checkout', '-q', '-b', 'ann/speed');
+    git(repo, 'merge', '-q', '--ff-only', run.best);
+    await writeSession(sessions, 's-before', repo, ran('pnpm test', false, t - 60_000));
+    // A check that failed after the run is no newer evidence of the work: the run stays.
+    await writeSession(sessions, 's-failed', repo, ran('pnpm test', true, t - 10_000));
+    expect(await get({ cwd: repo })).toMatchObject({ source: 'run', ref: 'speed' });
+    // A new commit, and the tests pass on it after the run ended: the session's card.
+    write('README.md', 'Read me.\n');
+    const head = commit('a readme');
+    await writeSession(sessions, 's-after', repo, ran('pnpm test', false, t));
+    const answer = await get({ cwd: repo });
+    expect(answer).toMatchObject({
+      source: 'session',
+      ref: 's-after',
+      status: 'complete',
+      branch: 'ann/speed',
+      now: { by: 'computer', head },
+    });
+    // A run named is that run, whatever came after.
+    expect(await get({ cwd: repo, run: 'speed' })).toMatchObject({ source: 'run', ref: 'speed' });
   });
 
   it('takes a run card’s base from the branch: a test added before the run counts (B5 F2)', async () => {

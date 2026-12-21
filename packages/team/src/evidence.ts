@@ -322,10 +322,11 @@ async function send(sync: TeamSync, input: SendInput, card: Sending): Promise<Ev
     if (input.by === 'refresh' && !last.retry)
       return { state: 'refused', message: last.message ?? '', retry: false, same };
   }
-  const from = {
-    cwd: input.from?.cwd ?? kept?.cwd ?? null,
-    run: input.from?.run ?? kept?.run ?? null,
-  };
+  // Where this card was built, as a whole: a card built from a folder after a run's (a newer
+  // session check, B5 F4) is refreshed from the folder, not from the run again.
+  const from = input.from
+    ? { cwd: input.from.cwd ?? null, run: input.from.run ?? null }
+    : { cwd: kept?.cwd ?? null, run: kept?.run ?? null };
   let posted: Posted;
   let sent: EvidenceSent;
   try {
