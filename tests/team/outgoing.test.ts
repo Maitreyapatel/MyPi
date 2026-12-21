@@ -74,14 +74,19 @@ it('only project notes leave, with known fields; notes about you and secrets nev
     for (const key of Object.keys(op.patch ?? {}))
       expect(Object.keys(FIELDS[op.kind]), `${op.kind}.${key}`).toContain(key);
   // Requests go to the sync API only, and a project of one asks for no member list. `info` is
-  // the daily question "which MyPi is newest?" and carries nothing.
+  // the daily question "which MyPi is newest?" and carries nothing. So does the hourly read of
+  // the team's sums for its team rules (0.34); no rule was used here, so no counts are sent.
   const paths = new Set(
-    server.fake.seen.map((r) => `${r.method} ${r.path.replace(/[?/].*$/, '')}`),
+    server.fake.seen.map(
+      (r) =>
+        `${r.method} ${/^projects\/[^/]+\/notes\/use$/.test(r.path) ? 'projects/:id/notes/use' : r.path.replace(/[?/].*$/, '')}`,
+    ),
   );
   expect([...paths].sort()).toEqual([
     'GET events',
     'GET info',
     'GET me',
+    'GET projects/:id/notes/use',
     'GET pull',
     'POST projects',
     'POST push',
