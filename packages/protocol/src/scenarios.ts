@@ -94,6 +94,24 @@ const evidence = () => ({
   client: '0.33.0',
 });
 
+/**
+ * The same evidence as version 2 (0.34, `evidence-2`): with `n` team rules for its file and one
+ * teammate who knows the area.
+ */
+const evidence2 = (n = 1) => ({
+  ...evidence(),
+  v: 2,
+  rules: Array.from({ length: n }, (_, i) => ({
+    n: i + 1,
+    uid: `n_rule${i + 1}`,
+    first: 'Reset the database for each test file.',
+    author: 'Ann',
+    paths: ['src/components/'],
+    had: i === 0,
+  })),
+  knows: [{ name: 'Ann', why: 'wrote 1 rule for src/components/' }],
+});
+
 /** The sync rules as examples. Every server (and the stand-in used in client tests) must pass them. */
 export const SCENARIOS: Scenario[] = [
   {
@@ -379,6 +397,19 @@ export const SCENARIOS: Scenario[] = [
             },
           },
         },
+        ok: false,
+        error: 'not valid',
+      },
+      // 0.34 (`evidence-2`): the evidence may be version 2, with at most 5 team rules.
+      {
+        as: 'bob',
+        op: { kind: 'run', uid: '$bob:r10', patch: { name: 'tests', evidence: evidence2(2) } },
+        ok: true,
+        data: { evidence: evidence2(2) },
+      },
+      {
+        as: 'bob',
+        op: { kind: 'run', uid: '$bob:r11', patch: { name: 'tests', evidence: evidence2(6) } },
         ok: false,
         error: 'not valid',
       },

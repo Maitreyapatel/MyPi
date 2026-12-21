@@ -21,7 +21,7 @@ import {
   type CardStatus,
   type CardWhy,
   type EvidencePostBody,
-  type EvidenceV1,
+  type Evidence,
   type LiveCard,
   type NoteUseCount,
   type NoteUseSum,
@@ -61,7 +61,7 @@ export interface HeldCard {
   project: string;
   author: string;
   branch: string;
-  evidence: EvidenceV1;
+  evidence: Evidence;
   now: EvidencePostBody['now'];
   state: 'posted' | 'waiting';
   status: CardStatus | null;
@@ -940,8 +940,8 @@ export class FakeTeamServer {
     if (!pull.commits.includes(head))
       return fail(409, `That commit is not in pull request ${number}.`);
     const named = this.people.get(me)?.name.trim() ?? '';
-    const r = body.repeat as Omit<EvidenceV1['repeats'][number], 'by'>;
-    const evidence: EvidenceV1 = {
+    const r = body.repeat as Omit<Evidence['repeats'][number], 'by'>;
+    const evidence: Evidence = {
       ...card.evidence,
       repeats: [
         ...card.evidence.repeats,

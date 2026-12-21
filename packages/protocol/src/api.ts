@@ -1,5 +1,5 @@
 import type { CardStatus, CardWhy } from './evidence-card.js';
-import type { EvidenceFile, EvidenceRepeat, EvidenceV1 } from './evidence.js';
+import type { Evidence, EvidenceFile, EvidenceRepeat } from './evidence.js';
 import type { TeamRecord } from './records.js';
 
 /** What a server says about itself at `GET /v1/info`, before anyone signs in. */
@@ -236,10 +236,11 @@ export interface ErrorBody {
  * record. `now` is the code on that computer: the commit checked out (null before the first one)
  * and every file changed against the base with its content id (200 at most; `total` counts all).
  * `pr` names the pull request when the person gave one; else the server finds the one open for
- * `evidence.branch`. The server renders the card itself, with `renderCard`.
+ * `evidence.branch`. The server renders the card itself, with `renderCard`. The record is an
+ * `EvidenceV2` (0.34) only where the server lists `evidence-2`, else an `EvidenceV1`.
  */
 export interface EvidencePostBody {
-  evidence: EvidenceV1;
+  evidence: Evidence;
   now: { head: string | null; files: EvidenceFile[]; total: number };
   pr?: number;
 }
@@ -269,7 +270,7 @@ export interface EvidenceStateAnswer {
    * the server keeps it, whoever sent it (null with no card). A repeat takes its command and its
    * base commit from here, never from the pull request.
    */
-  evidence?: EvidenceV1 | null;
+  evidence?: Evidence | null;
   /** Only with `?pr=N`: this sign-in sent the card's evidence, so it may not repeat it. */
   mine?: boolean;
 }

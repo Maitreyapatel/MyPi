@@ -13,7 +13,7 @@ import {
   setMeta,
   UserError,
   type DaemonEvent,
-  type EvidenceV1,
+  type Evidence,
   type ResearchSnapshot,
 } from '@mypi/shared';
 import type { TeamHost } from './routes.js';
@@ -49,7 +49,7 @@ const TOLD = 'team.steer.told';
  */
 function evidenceView(evidence: unknown) {
   if (evidence === undefined || evidence === null || evidenceProblem(evidence)) return {};
-  const e = evidence as EvidenceV1;
+  const e = evidence as Evidence;
   const view = { now: { by: 'record' }, title: null, pr: null, notes: 'count' } as const;
   const { status, why } = cardStatus(e, view.now);
   return {
@@ -140,12 +140,12 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     return rows.length ? { tried: rows } : {};
   };
   /** A run's evidence, as `/evidence/get` builds it, when a server would take it. */
-  const evidenceOf = async (task: string): Promise<{ evidence?: EvidenceV1 }> => {
+  const evidenceOf = async (task: string): Promise<{ evidence?: Evidence }> => {
     // Where the background service builds no evidence (a test, an older one), there is none.
     const route = routes.get('/evidence/get');
     const built = route
       ? await Promise.resolve()
-          .then(() => route({ run: task }) as { evidence: EvidenceV1 | null } | null)
+          .then(() => route({ run: task }) as { evidence: Evidence | null } | null)
           .catch(() => null)
       : null;
     const e = built?.evidence;

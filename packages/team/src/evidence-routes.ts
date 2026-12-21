@@ -12,8 +12,8 @@ import {
   type CardNow,
   type CardStatus,
   type DaemonEvent,
+  type Evidence,
   type EvidenceStateAnswer,
-  type EvidenceV1,
 } from '@mypi/shared';
 import {
   chooseEvidence,
@@ -55,7 +55,7 @@ const STATUSES: readonly CardStatus[] = ['complete', 'partial', 'none'];
 
 /** What `/evidence/get` answers (`apps/mypi/src/daemon/evidence-route.ts`), as far as read here. */
 interface Built {
-  evidence: EvidenceV1 | null;
+  evidence: Evidence | null;
   status: CardStatus;
   branch: string | null;
   now: CardNow;

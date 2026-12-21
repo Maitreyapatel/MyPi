@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { EvidenceCheck, EvidenceRepeat, EvidenceV1 } from '@mypi/shared';
+import type { Evidence, EvidenceCheck, EvidenceRepeat } from '@mypi/shared';
 import { checksIn, hidesResult } from './checks.js';
 import { codeAt, commitOf, git, isAncestor } from './git.js';
 import { COUNT_SCRIPT, OPS_SCRIPT, PYTEST_BENCH_SCRIPT, TIME_SCRIPT } from './goal-scripts.js';
@@ -74,7 +74,7 @@ const readerOf = (metric: string | null) => {
  *   Only its own words run (`pnpm test` of `pnpm test && git push`). A session whose checks are
  *   all unknown has nothing to repeat.
  */
-export function repeatableCheck(e: EvidenceV1): RepeatCheck | { refused: string } {
+export function repeatableCheck(e: Evidence): RepeatCheck | { refused: string } {
   if (e.source === 'run') {
     const check = e.checks[0];
     const m = e.measure;
@@ -123,11 +123,7 @@ function ownWords(c: EvidenceCheck): string | null {
  * (work not committed when the check ran) the same changed files with the same content.
  * Null when it is; else the sentence that says why not.
  */
-export async function coversHead(
-  repo: string,
-  e: EvidenceV1,
-  head: string,
-): Promise<string | null> {
+export async function coversHead(repo: string, e: Evidence, head: string): Promise<string | null> {
   const covered = e.covers.commit?.toLowerCase();
   if (covered) return covered === head.toLowerCase() ? null : REPEAT_WORDS.older;
   if (!e.base || e.covers.total > e.covers.files.length) return REPEAT_WORDS.noCode;
@@ -143,7 +139,7 @@ export async function coversHead(
 /** The record's base commit, here and in the head's history; else the sentence that says why not. */
 export async function repeatBase(
   repo: string,
-  e: EvidenceV1,
+  e: Evidence,
   head: string,
 ): Promise<{ base: string } | { refused: string }> {
   const base = e.base ? await commitOf(repo, e.base) : null;

@@ -1,4 +1,4 @@
-import { keyKind } from './records.js';
+import { keyKind, pathsProblem, UID } from './records.js';
 import { findSecret, forTeam, secretInPath } from './secrets.js';
 
 /**
@@ -7,6 +7,12 @@ import { findSecret, forTeam, secretInPath } from './secrets.js';
  * server renders the card from its fields. Every line is computed; none is written by an agent.
  */
 export const EVIDENCE_VERSION = 1;
+/**
+ * The second version (0.34, STEP2 R10, feature `evidence-2`): version 1 and two lists, the team
+ * rules for the changed files and the teammates who know the area. A computer sends it only to
+ * a server that lists `evidence-2`; any other gets version 1 (`evidenceV1`).
+ */
+export const EVIDENCE_VERSION_2 = 2;
 
 /** One changed file and the git blob id of its content ('' when the file was deleted). */
 export interface EvidenceFile {
@@ -136,6 +142,49 @@ export interface EvidenceV1 {
   client: string;
 }
 
+/**
+ * A team rule for the changed files (0.34): a convention the team shares, in the project or its
+ * handbook, whose paths match a changed file.
+ */
+export interface EvidenceRule {
+  /**
+   * Its number on the card, for `/mypi again N`: always its place in the list, from 1. A server
+   * reads rule N as `rules[N - 1]`.
+   */
+  n: number;
+  /** The note's uid: the same on every computer and on the server. */
+  uid: string;
+  /** Its first line. */
+  first: string;
+  /** Its author's name, when it is known. */
+  author: string | null;
+  /** Where it applies: its patterns, 1 to 8, as `pathsProblem` takes them. */
+  paths: string[];
+  /**
+   * It reached the agent that did the work: given at an edit, with a prompt, or in a run's lane.
+   * Not the same as "Relied on", which is cited or acted on.
+   */
+  had: boolean;
+}
+/**
+ * A teammate who knows the area of the change (0.34, STEP2 R11): a plain name, never a mention,
+ * and why, such as "wrote 2 rules for tests/". Never the work's own author.
+ */
+export interface EvidenceKnows {
+  name: string;
+  why: string;
+}
+/** Version 2 (0.34): every field of version 1, and the two lists. */
+export interface EvidenceV2 extends Omit<EvidenceV1, 'v'> {
+  v: 2;
+  /** At most 5, the newest first; a rule with no paths is never one. */
+  rules: EvidenceRule[];
+  /** At most 2, by name: no score and no order of merit. */
+  knows: EvidenceKnows[];
+}
+/** A record of either version. */
+export type Evidence = EvidenceV1 | EvidenceV2;
+
 /** The most a record may hold. `fitEvidence` cuts to these; `evidenceProblem` refuses more. */
 export const EVIDENCE_LIMITS = {
   /** The whole record, in JSON characters. */
@@ -165,6 +214,16 @@ export const EVIDENCE_LIMITS = {
   branch: 300,
   repo: 300,
   client: 40,
+  /**
+   * Version 2 (0.34): team rules for the changed files, a rule's first line, and its patterns.
+   * The patterns are as a note's `paths` (`pathsProblem`): 1 to 8, each 1 to 200 characters.
+   */
+  rules: 5,
+  rule: 200,
+  rulePaths: 8,
+  /** Teammates who know the area, and the reason given for each. */
+  knows: 2,
+  why: 200,
 };
 const L = EVIDENCE_LIMITS;
 
@@ -309,7 +368,7 @@ const GAPS: Record<EvidenceGap['kind'], Rule> = {
   'not-repeated': shape({ kind: oneOf('not-repeated') }),
   'no-test-change': shape({ kind: oneOf('no-test-change') }),
 };
-const RECORD = shape({
+const V1_FIELDS: Record<keyof EvidenceV1, Rule> = {
   v: oneOf(EVIDENCE_VERSION),
   source: oneOf('run', 'session'),
   ref: text(L.ref),
@@ -395,7 +454,34 @@ const RECORD = shape({
   }),
   made: number,
   client: text(L.client),
+};
+const RECORD = shape(V1_FIELDS);
+/** A note's uid, as a record names it (`UID`, read when a record is checked). */
+const isUid = (v: unknown): v is string => typeof v === 'string' && UID.test(v);
+const rule = shape({
+  n: count,
+  uid: when(isUid),
+  first: text(L.rule, 1),
+  author: orNull(text(L.name)),
+  paths: when((v) => pathsProblem(v) === null),
+  had: flag,
 });
+const RECORD_V2 = shape({
+  ...V1_FIELDS,
+  v: oneOf(EVIDENCE_VERSION_2),
+  // A rule's number is its place in the list: a server reads rule N as `rules[N - 1]`.
+  rules: (v, at) => {
+    const problem = list(L.rules, rule)(v, at);
+    const wrong = problem ? -1 : (v as EvidenceRule[]).findIndex((r, i) => r.n !== i + 1);
+    return problem ?? (wrong < 0 ? null : bad(`${at}[${wrong}].n`));
+  },
+  knows: list(L.knows, shape({ name: text(L.name, 1), why: text(L.why, 1) })),
+});
+/** Version 2 is judged as version 2; anything else as version 1, which refuses its `v`. */
+const recordShape = (value: unknown) =>
+  value && typeof value === 'object' && (value as { v?: unknown }).v === EVIDENCE_VERSION_2
+    ? RECORD_V2
+    : RECORD;
 
 /** Every string in a value, with where it is: `checks[0].command`. */
 function strings(value: unknown, at = '', out: [string, string][] = []): [string, string][] {
@@ -405,19 +491,24 @@ function strings(value: unknown, at = '', out: [string, string][] = []): [string
     for (const [key, v] of Object.entries(value)) strings(v, at ? `${at}.${key}` : key, out);
   return out;
 }
-/** Fields that hold a path, a branch or a project key: judged one folder name at a time. */
-const PATH_FIELD = /^(?:repo|branch|covers\.files\[\d+\]\.path)$/;
+/**
+ * Fields that hold a path, a branch, a project key or a rule's pattern: judged one folder name at
+ * a time.
+ */
+const PATH_FIELD = /^(?:repo|branch|covers\.files\[\d+\]\.path|rules\[\d+\]\.paths\[\d+\])$/;
 
 /**
  * Why a value cannot be taken as evidence, in one sentence that names the first problem, or null
- * when it is a well-formed `EvidenceV1` within `EVIDENCE_LIMITS`. Refused: a field it does not
- * know, a missing field, a wrong type, a list or a string over its limit, a session's record with
- * a goal (a card never quotes what the person typed), and any string that seems to hold a secret.
+ * when it is a well-formed `EvidenceV1` or `EvidenceV2` within `EVIDENCE_LIMITS`, each with
+ * exactly its own fields. Refused: a field it does not know, a missing field, a wrong type, a list
+ * or a string over its limit, a rule whose number is not its place, a session's record with a goal
+ * (a card never quotes what the person typed), and any string that holds a hidden character or
+ * seems to hold a secret.
  */
 export function evidenceProblem(value: unknown): string | null {
-  const problem = RECORD(value, '');
+  const problem = recordShape(value)(value, '');
   if (problem) return problem;
-  const e = value as EvidenceV1;
+  const e = value as Evidence;
   if (e.source === 'session' && e.goal !== null) return 'The evidence of a session has no goal.';
   for (const [at, string] of strings(e)) {
     if (hasHidden(string))
@@ -461,6 +552,45 @@ const unique = <T>(items: T[], key: (item: T) => string) => {
   return items.filter((item) => !seen.has(key(item)) && seen.add(key(item)));
 };
 
+const listOf = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+/** Version 2's rules fit to share, numbered from 1 in their order (0.34). */
+function fitRules(given: unknown): EvidenceRule[] {
+  const rules = listOf<EvidenceRule>(given).flatMap((r): EvidenceRule[] => {
+    const first = clean(r?.first, L.rule);
+    const uid = isUid(r?.uid) && !findSecret(r.uid) ? r.uid : null;
+    const paths = unique(
+      listOf<unknown>(r?.paths).filter(
+        (p): p is string => typeof p === 'string' && pathsProblem([p]) === null,
+      ),
+      (p) => p,
+    ).slice(0, L.rulePaths);
+    return first && uid && paths.length
+      ? [{ n: 0, uid, first, author: clean(r.author, L.name), paths, had: r.had === true }]
+      : [];
+  });
+  return unique(rules, (r) => r.uid)
+    .slice(0, L.rules)
+    .map((r, i) => ({ ...r, n: i + 1 }));
+}
+/** Version 2's teammates fit to share, once each (0.34). */
+function fitKnows(given: unknown): EvidenceKnows[] {
+  const knows = listOf<EvidenceKnows>(given).flatMap((k): EvidenceKnows[] => {
+    const name = clean(k?.name, L.name);
+    const why = clean(k?.why, L.why);
+    return name && why ? [{ name, why }] : [];
+  });
+  return unique(knows, (k) => k.name).slice(0, L.knows);
+}
+/**
+ * The record as version 1 (0.34): without the two lists of version 2. For a server that does not
+ * list `evidence-2`, which refuses version 2 as a whole. A version 1 record is returned as it is.
+ */
+export function evidenceV1(e: Evidence): EvidenceV1 {
+  if (e.v !== EVIDENCE_VERSION_2) return e;
+  const { v: _v, rules: _rules, knows: _knows, ...rest } = e;
+  return { v: EVIDENCE_VERSION, ...rest };
+}
+
 /**
  * The record cut down to `EVIDENCE_LIMITS`, so a builder never makes one `evidenceProblem`
  * refuses. Text passes through `forTeam` and is cut with an ellipsis. Lists keep what matters
@@ -472,8 +602,16 @@ const unique = <T>(items: T[], key: (item: T) => string) => {
  *
  * A path, a branch and the project's key are identifiers, so they are kept exact or left out,
  * never rewritten: a rewritten one would no longer match the repository.
+ *
+ * Version 2 stays version 2 (0.34). A rule keeps the patterns `pathsProblem` takes, and is left
+ * out with none, with a uid that is not one, or with a first line that seems to hold a secret;
+ * the rules left are numbered again from 1. A teammate whose name or reason cannot be shared is
+ * left out.
  */
-export function fitEvidence(e: EvidenceV1): EvidenceV1 {
+export function fitEvidence(e: EvidenceV1): EvidenceV1;
+export function fitEvidence(e: EvidenceV2): EvidenceV2;
+export function fitEvidence(e: Evidence): Evidence;
+export function fitEvidence(e: Evidence): Evidence {
   const session = e.source === 'session';
   const id = (value: string | null | undefined) => (isId(value) ? value : null);
   const files = unique(
@@ -556,7 +694,7 @@ export function fitEvidence(e: EvidenceV1): EvidenceV1 {
   const named = gaps.filter((g) => 'command' in g).slice(0, L.gaps - plain.length);
   const m = e.measure;
   const noise = finite(m?.noise);
-  const out: EvidenceV1 = {
+  const base: EvidenceV1 = {
     v: EVIDENCE_VERSION,
     source: session ? 'session' : 'run',
     ref: clean(e.ref, L.ref) ?? '',
@@ -613,8 +751,14 @@ export function fitEvidence(e: EvidenceV1): EvidenceV1 {
     made: finite(e.made) ?? 0,
     client: clean(e.client, L.client) ?? '',
   };
+  const second = e.v === EVIDENCE_VERSION_2;
+  const rules = second ? fitRules(e.rules) : [];
+  const knows = second ? fitKnows(e.knows) : [];
+  // `v` stays the first field.
+  const out: Evidence = second ? { ...base, v: EVIDENCE_VERSION_2, rules, knows } : base;
   // The whole record has a limit too. What goes first: attempts, notes and reasons down to a
-  // few, then files from the end of the list. The rest only goes for text made to be long.
+  // few, then files from the end of the list. The rest only goes for text made to be long. A
+  // rule goes from the end of the list, so the numbers of the others stay.
   const over = () => JSON.stringify(out).length > L.record;
   const reasons = out.opinion?.reasons ?? [];
   const cuts: [unknown[], number][] = [
@@ -626,6 +770,8 @@ export function fitEvidence(e: EvidenceV1): EvidenceV1 {
     [out.relied.shared, 0],
     [reasons, 0],
     [out.repeats, 0],
+    [knows, 0],
+    [rules, 0],
   ];
   for (const [items, keep] of cuts) while (items.length > keep && over()) items.pop();
   for (const gap of out.gaps) if ('command' in gap && over()) gap.command = '';

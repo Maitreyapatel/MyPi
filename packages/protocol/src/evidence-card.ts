@@ -1,6 +1,7 @@
 import {
   evidenceProblem,
   withoutHidden,
+  type Evidence,
   type EvidenceCheck,
   type EvidenceCheckKind,
   type EvidenceFile,
@@ -11,7 +12,8 @@ import {
 
 /**
  * The evidence card (0.33, STEP1 E2, E3): the markdown a computer prints with `mypi evidence
- * --print` and a server posts on a pull request, rendered from an `EvidenceV1` record.
+ * --print` and a server posts on a pull request, rendered from an `EvidenceV1` or (0.34) an
+ * `EvidenceV2` record.
  *
  * Servers vendor this file and render with it, so it is pure: no clock, no locale, no
  * environment, and nothing imported from outside this package. The same input gives the same
@@ -262,18 +264,18 @@ function differing(covered: EvidenceFile[], now: EvidenceFile[]): string[] {
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 /** A list that was cut short cannot show, file by file, that nothing else changed. */
-const cutShort = (e: EvidenceV1, now: CardNow) =>
+const cutShort = (e: Evidence, now: CardNow) =>
   now.by === 'computer' && (e.covers.files.length < e.covers.total || now.files.length < now.total);
 /**
  * The changed files a check did not see as they are now, in path order: on the author's computer
  * only, and only when both lists are whole. Empty when nothing differs or nobody can compare.
  */
-export function uncoveredFiles(e: EvidenceV1, now: CardNow): string[] {
+export function uncoveredFiles(e: Evidence, now: CardNow): string[] {
   if (now.by !== 'computer' || cutShort(e, now)) return [];
   return differing(e.covers.files, now.files);
 }
 /** A run measured its result: it kept a change, or measured it again at the end. */
-const measured = (e: EvidenceV1) =>
+const measured = (e: Evidence) =>
   e.source === 'run' &&
   e.measure !== null &&
   (e.measure.verdict !== null || (e.checks.length > 0 && e.measure.best !== null));
@@ -286,7 +288,7 @@ const measured = (e: EvidenceV1) =>
  *   run's result was not confirmed.
  * - complete: a check passed, or a result was confirmed, on exactly this code.
  */
-export function cardStatus(e: EvidenceV1, now: CardNow): CardVerdict {
+export function cardStatus(e: Evidence, now: CardNow): CardVerdict {
   const passed = e.checks.filter((c) => c.result === 'passed');
   const failed = e.checks.some((c) => c.result === 'failed');
   if (!passed.length && !measured(e))
@@ -349,7 +351,7 @@ interface Reason {
 }
 /** Everything a card is written from, worked out once. */
 interface Facts {
-  e: EvidenceV1;
+  e: Evidence;
   view: CardView;
   room: Room;
   verdict: CardVerdict;
@@ -362,7 +364,7 @@ interface Facts {
   code: (value: string | null | undefined, cell?: boolean) => string;
 }
 
-function facts(e: EvidenceV1, view: CardView, room: Room): Facts {
+function facts(e: Evidence, view: CardView, room: Room): Facts {
   const verdict = cardStatus(e, view.now);
   const show = (value: string | null | undefined) => cut(oneLine(value), room.show);
   return {
@@ -812,7 +814,7 @@ function lastLine(f: Facts): string {
 }
 
 /** The record as the card keeps it: with `count`, no note's text and no author. */
-function kept(e: EvidenceV1, view: CardView): EvidenceV1 {
+function kept(e: Evidence, view: CardView): Evidence {
   if (view.notes !== 'count') return e;
   return {
     ...e,
@@ -827,13 +829,13 @@ function kept(e: EvidenceV1, view: CardView): EvidenceV1 {
  * The record in an HTML comment, as JSON on one line. No string in it can end the comment or
  * open a tag: `<` and `>` are written as JSON escapes, which `JSON.parse` reads back.
  */
-function hidden(e: EvidenceV1 | null): string {
+function hidden(e: Evidence | null): string {
   if (!e) return '';
   const json = JSON.stringify(e).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
   return `${RECORD_OPEN}\n${json}\n-->`;
 }
 
-function build(e: EvidenceV1, view: CardView, room: Room, record: EvidenceV1 | null): string {
+function build(e: Evidence, view: CardView, room: Room, record: Evidence | null): string {
   const f = facts(e, view, room);
   const parts: string[] = [`${CARD_MARKER}\n### MyPi evidence: ${f.verdict.status}`];
   const said = reasons(f);
@@ -854,7 +856,7 @@ function build(e: EvidenceV1, view: CardView, room: Room, record: EvidenceV1 | n
 }
 
 /** Ways to make the kept record smaller, in order, each on top of the one before. */
-const SMALLER: ((e: EvidenceV1) => void)[] = [
+const SMALLER: ((e: Evidence) => void)[] = [
   (e) => void (e.covers.files = []),
   (e) => void (e.tried = []),
   (e) => {
@@ -874,14 +876,14 @@ const SMALLER: ((e: EvidenceV1) => void)[] = [
  * It stays under `CARD_LIMIT` characters: when a record would make it longer, shown text is cut
  * shorter first, then the kept record loses its file list and the other long lists.
  */
-export function renderCard(e: EvidenceV1, view: CardView): string {
+export function renderCard(e: Evidence, view: CardView): string {
   // With `count`, what is shown is only numbers; what is kept has no note at all.
   const record = kept(e, view);
   for (const show of [Number.POSITIVE_INFINITY, 120, 40]) {
     const card = build(e, view, { show }, record);
     if (card.length < CARD_LIMIT) return card;
   }
-  const smaller = JSON.parse(JSON.stringify(record)) as EvidenceV1;
+  const smaller = JSON.parse(JSON.stringify(record)) as Evidence;
   for (const step of SMALLER) {
     step(smaller);
     const card = build(e, view, { show: 40 }, smaller);
@@ -894,7 +896,7 @@ export function renderCard(e: EvidenceV1, view: CardView): string {
  * The card's word, its reasons and "Not checked" as short lines, for an agent or a terminal
  * (`evidence_show`): "MyPi evidence: partial", then one line for each.
  */
-export function cardSummary(e: EvidenceV1, view: CardView): string[] {
+export function cardSummary(e: Evidence, view: CardView): string[] {
   const f = facts(e, view, { show: 120 });
   const gaps = notChecked(f);
   return [
@@ -914,7 +916,7 @@ export function cardText(card: string): string {
  * The record inside a card's text, or null. For tools, and for the server's own edits. Only a
  * record that `evidenceProblem` accepts is returned.
  */
-export function readCard(markdown: string): EvidenceV1 | null {
+export function readCard(markdown: string): Evidence | null {
   if (typeof markdown !== 'string') return null;
   // A comment edited on GitHub may come back with Windows line ends.
   markdown = markdown.replace(/\r\n?/g, '\n');
@@ -927,7 +929,7 @@ export function readCard(markdown: string): EvidenceV1 | null {
   if (end < 0) return null;
   try {
     const value: unknown = JSON.parse(markdown.slice(from, end));
-    return evidenceProblem(value) === null ? (value as EvidenceV1) : null;
+    return evidenceProblem(value) === null ? (value as Evidence) : null;
   } catch {
     return null;
   }

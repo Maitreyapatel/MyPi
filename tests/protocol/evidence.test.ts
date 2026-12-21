@@ -201,7 +201,9 @@ describe('evidenceProblem', () => {
 
   it('refuses a wrong type or value, and names the field', () => {
     const cases: [string, unknown][] = [
-      ['v', withField('v', 2)],
+      // Version 2 (0.34) is a record of its own: a version 1 record with `v: 2` lacks its lists.
+      ['v', withField('v', 3)],
+      ['v', withField('v', '1')],
       ['source', withField('source', 'agent')],
       ['ref', withField('ref', null)],
       ['goal', withField('goal', 7)],

@@ -182,6 +182,11 @@ export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p
  * `noteUseProblem`) and reads the sums with `GET /v1/projects/:id/notes/use`; both are answered
  * with `NoteUseAnswer`. A server shows only sums, never one computer's or person's counts. A
  * client calls neither unless the server lists it.
+ * `evidence-2` (0.34, STEP2 R10): evidence may be an `EvidenceV2`, version 1 with the team rules
+ * for the changed files and up to 2 teammates who know the area, wherever version 1 goes: the
+ * body of `POST /v1/projects/:id/evidence`, and a run record's `evidence`. `evidenceProblem` takes
+ * both versions. A client sends version 2 only where the server lists it, and version 1 (the two
+ * lists dropped, `evidenceV1`) to any other. A server reads rule N of a card as `rules[N - 1]`.
  */
 export const SYNC_FEATURES = [
   'keys',
@@ -197,6 +202,7 @@ export const SYNC_FEATURES = [
   'evidence-post',
   'note-paths',
   'note-use',
+  'evidence-2',
 ] as const;
 /** The kinds of run: `ResearchKind` in @mypi/shared, copied here so this package needs nothing. */
 export const RUN_KINDS = ['optimize', 'build', 'explore'] as const;
@@ -308,7 +314,8 @@ export const FIELDS: Record<RecordKind, Record<string, Check>> = {
     tried: list(LIMITS.tried, row),
     /**
      * Its evidence (0.33, feature `run-evidence`): one `EvidenceV1` that `evidenceProblem`
-     * accepts, so a teammate's computer and the server can show its card.
+     * accepts, so a teammate's computer and the server can show its card. From 0.34 it may be an
+     * `EvidenceV2`, sent only where the server offers `evidence-2`.
      */
     evidence: (v) => evidenceProblem(v) === null && JSON.stringify(v).length <= LIMITS.evidence,
   },
