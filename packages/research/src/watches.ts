@@ -509,7 +509,7 @@ export interface CopyOptions {
   spec?: Spec;
   /**
    * The commit is someone else's, from a pull request (0.33): nothing is copied in through its
-   * links, and the sandbox follows none of them.
+   * links, and the sandbox follows none of them. It mounts no whole folder of the home either.
    */
   foreign?: boolean;
 }
@@ -524,7 +524,7 @@ export async function openCopy(o: CopyOptions): Promise<WatchCopy> {
   if (spec.kind === 'explore')
     throw new UserError('The spec has no metric or acceptance command now: nothing to measure.');
   const sandbox = o.sandbox(o.path, spec);
-  if (o.foreign) sandbox.links = false;
+  if (o.foreign) Object.assign(sandbox, { links: false, foreign: true });
   const readOnly = globMatcher(spec.scope.readOnly);
   sandbox.readOnly = (await git(o.path, 'ls-files'))
     .split('\n')

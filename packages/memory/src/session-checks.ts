@@ -10,6 +10,8 @@ import {
   type EvidenceCheckKind,
   type EvidenceFile,
 } from '@mypi/shared';
+import { existsSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
 import { transaction, type Db, type Row } from './db.js';
 import type { ParsedCall, ParsedResult } from './sources/types.js';
 
@@ -34,7 +36,10 @@ export interface SessionCheck {
   /** When the call was made; when its result arrived, once it has. */
   at: number;
   kind: 'cmd' | 'edit';
-  /** The command; for a check, its own text (`pnpm test` of `cd web && pnpm test`). */
+  /**
+   * The command line. For a check too (0.33): the whole line it ran in, so a card shows where and
+   * how it ran. Only a line too long to keep gives way to the check's own words (`pnpm test`).
+   */
   cmd: string | null;
   /** The kind of check, 'none' for a command that is no check, null until that is known. */
   checkKind: EvidenceCheckKind | typeof NO_CHECK | null;
@@ -117,6 +122,29 @@ const long = (command: string) => Array.from(command).length > MOST;
 function stored(command: string): string {
   const safe = Array.from(redactLive(command.trim()));
   return safe.length <= MOST ? safe.join('') : `${safe.slice(0, MOST - 1).join('')}…`;
+}
+/** What a check's row keeps (0.33): its whole line, or its own words when the line is too long. */
+const shownOf = (check: CommandCheck) => (long(check.line) ? check.command : check.line);
+const roots = new Map<string, string | null>();
+/**
+ * The root of the git repository a folder is in, or null: the nearest folder up the way with a
+ * `.git` (0.33). A check that ran out of it (`cd /tmp && pnpm test`) says nothing of its code.
+ */
+export function repositoryOf(cwd: string | null): string | null {
+  if (!cwd || !isAbsolute(cwd)) return null;
+  const known = roots.get(cwd);
+  if (known !== undefined) return known;
+  let root: string | null = null;
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, '.git'))) {
+      root = dir;
+      break;
+    }
+    if (dirname(dir) === dir) break;
+  }
+  if (roots.size >= 256) roots.clear();
+  roots.set(cwd, root);
+  return root;
 }
 /** The checks one line may hold. More is no command a person or an agent types. */
 const PARTS = 12;
@@ -202,9 +230,9 @@ export function recordCalls(
     if (call.tool === 'edit') add(0, 'edit', null, null, null, (call.paths ?? []).slice(0, PATHS));
     else {
       const command = call.command ?? '';
-      const checks = checksIn(command).slice(0, PARTS);
+      const checks = checksIn(command, null, { cwd, root: repositoryOf(cwd) }).slice(0, PARTS);
       checks.forEach((check, part) =>
-        add(part, 'cmd', stored(check.command), check.kind, check.tells, null),
+        add(part, 'cmd', stored(shownOf(check)), check.kind, check.tells, null),
       );
       // A command cut short cannot be read again later: it is no check anyone can name.
       if (!checks.length)
@@ -294,7 +322,7 @@ export function setChecks(db: Db, row: SessionCheck, checks: CommandCheck[]): Se
     if (part === 0)
       db.prepare(
         'UPDATE session_checks SET cmd = ?, check_kind = ?, tells = ?, ok = ?, why = ? WHERE id = ?',
-      ).run(stored(check.command), check.kind, check.tells, ok, why, row.id);
+      ).run(stored(shownOf(check)), check.kind, check.tells, ok, why, row.id);
     else
       db.prepare(
         `INSERT OR IGNORE INTO session_checks(session, call, part, at, kind, cmd, check_kind,
@@ -304,7 +332,7 @@ export function setChecks(db: Db, row: SessionCheck, checks: CommandCheck[]): Se
         row.call,
         part,
         row.at,
-        stored(check.command),
+        stored(shownOf(check)),
         check.kind,
         check.tells,
         ok,

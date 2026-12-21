@@ -4,6 +4,9 @@ import {
   evidenceProblem,
   findSecret,
   fitEvidence,
+  hasHidden,
+  showHidden,
+  withoutHidden,
   type EvidenceV1,
 } from '@mypi/protocol';
 import { evidenceProblem as fromShared, fitEvidence as fitFromShared } from '@mypi/shared';
@@ -397,6 +400,210 @@ describe('evidenceProblem', () => {
     expect(evidenceProblem(changed((e) => (e.branch = `fix/${RANDOM}`)))).toBe(
       'The evidence field "branch" seems to contain a long random string.',
     );
+  });
+});
+
+// 0.33, the third security review (F6): these secrets once reached a card. All are made up, and
+// put together here so the file itself holds none.
+describe('secrets the review found on a card', () => {
+  const j = (...parts: string[]) => parts.join('');
+  const GITLAB = j('glpat-', 'AbCdEfGhIjKlMnOpQrSt');
+  const HEX32 = '0123456789abcdef0123456789abcdef';
+  /** A made-up key with slashes in it, as a cloud's secret keys are written. */
+  const SLASHED = j('q8ZrLk2mPx7', '/Tn4vB9wHy3cJ6', '/dF1sG5aK0eRu2Wq');
+  const COMMANDS: [string, string][] = [
+    ['pnpm test -- --token Zx81kq0PLm3nB7', 'a password or secret'],
+    ['pytest --password hunter2hunter2', 'a password or secret'],
+    ['pnpm test --password=hunter2hunter2', 'a password or secret'],
+    ['node deploy.js --api-key Zx81kq0PLm3nB7', 'a password or secret'],
+    ['node deploy.js --client-secret Zx81kq0PLm3nB7', 'a password or secret'],
+    ['node deploy.js --secret Zx81kq0PLm3nB7', 'a password or secret'],
+    ['node deploy.js --auth Zx81kq0PLm3nB7', 'a password or secret'],
+    ['node deploy.js --auth-token Zx81kq0PLm3nB7', 'a password or secret'],
+    ['aws-run --access-key Zx81kq0PLm3nB7 pnpm test', 'a password or secret'],
+    ['pnpm test -H "Authorization: Basic YWRtaW46aHVudGVyMg=="', 'a password or token in a header'],
+    [
+      'curl -H "Authorization: token Zx81kq0PLm3n" https://ci.example',
+      'a password or token in a header',
+    ],
+    [
+      'curl -u admin:S3cretPassw0rd https://ci.example/run && pnpm test',
+      'a user name and password',
+    ],
+    ['curl --user=admin:S3cretPassw0rd https://ci.example/run', 'a user name and password'],
+    [
+      j('DATABASE_URL=postgresql+psycopg2://app', ':hunter22@db/app pnpm test'),
+      'a password in a link',
+    ],
+    [`GITLAB=${GITLAB} pnpm test`, 'an API key or token'],
+    [`pnpm test --key ${GITLAB}`, 'an API key or token'],
+    [j('STRIPE=sk_live_', '51HxAbCdEfGhIjKlMnOpQrSt pnpm test'), 'an API key or token'],
+    [
+      j('npm test --//registry.npmjs.org/:_authToken npm_', 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789'),
+      'an API key or token',
+    ],
+    [j('TWILIO=SK', HEX32, ' pnpm test'), 'an API key or token'],
+    [j('HF=hf_', 'AbCdEfGhIjKlMnOpQrStUvWxYz01234 pnpm test'), 'an API key or token'],
+    [j('AWS=ASIA', 'ABCDEFGHIJKLMNOP pnpm test'), 'an API key or token'],
+    [`pnpm test --api ${HEX32}`, 'a long random string'],
+    [`node check.js ${HEX32.toUpperCase()}aa`, 'a long random string'],
+  ];
+  it.each(COMMANDS)('%s: %s', (command, kind) => {
+    expect(findSecret(command)).toBe(kind);
+    const e = changed((x) => (x.checks[0]!.command = command));
+    expect(evidenceProblem(e)).toBe(
+      `The evidence field "checks[0].command" seems to contain ${kind}.`,
+    );
+    // fitEvidence leaves the check out: the card never shows it.
+    expect(JSON.stringify(fitEvidence(e))).not.toContain(command);
+  });
+
+  it('a note that says the password in words, or holds a GitLab key', () => {
+    for (const text of [
+      'Staging password is hunter2hunter2, user admin',
+      'The password for the staging db was P4ssw0rd!',
+      `The deploy key: ${GITLAB}`,
+    ]) {
+      expect(findSecret(text), text).not.toBeNull();
+      const e = changed((x) => (x.relied.shared[0]!.text = text));
+      expect(evidenceProblem(e), text).toMatch(/^The evidence field "relied\.shared\[0\]\.text"/);
+      expect(fitEvidence(e).relied.shared, text).toEqual([]);
+    }
+  });
+
+  it('a path or a branch: the whole is checked before each folder name', () => {
+    for (const branch of [`fix/${SLASHED}`, `feat/${GITLAB}`, `fix/Zx81/${HEX32}`]) {
+      const e = changed((x) => (x.branch = branch));
+      expect(evidenceProblem(e), branch).toMatch(/^The evidence field "branch" seems to contain/);
+      expect(fitEvidence(e).branch, branch).toBeNull();
+    }
+    const path = `config/${SLASHED}.json`;
+    const e = changed((x) => (x.covers.files[0]!.path = path));
+    expect(evidenceProblem(e)).toBe(
+      'The evidence field "covers.files[0].path" seems to contain a long random string.',
+    );
+    expect(fitEvidence(e).covers.files.map((f) => f.path)).not.toContain(path);
+  });
+
+  it('keeps flags, names, ids and words that only look like one', () => {
+    for (const text of [
+      'mkdir -p dir',
+      'pytest -p no:cache',
+      'pnpm test -- --reporter dot',
+      'git log --author=Ann --format=%H',
+      'docker run -u 1000:1000 node pnpm test',
+      'git push -u origin ann/fix',
+      'curl -u "$CI_USER:$CI_TOKEN" https://ci.example',
+      'node deploy.js --token "$TOKEN" --password-file ./pw --token-file .token',
+      'gh auth login --with-token < token.txt',
+      'node send.js --auth-type basic --max-tokens 4096 --secret-name prod-db',
+      'pnpm vitest --passWithNoTests --sort-key name',
+      'curl -H "Authorization: Bearer $TOKEN" https://ci.example',
+      `git checkout ${COMMIT}`,
+      `docker pull node@sha256:${COMMIT}${COMMIT.slice(0, 24)}`,
+      'The password is stored in the team vault.',
+      'Rotate the token when it expires, every 90 days.',
+      'Session 0b9c2f3e-6d1a-4b7e-9f52-3c8d7a1e5b40 ran the tests.',
+    ])
+      expect(findSecret(text), text).toBeNull();
+    // Long paths with capitals and digits in them, read as a whole and one folder at a time.
+    for (const path of [
+      'apps/Web2/src/Components/ResearchOverviewPanel.tsx',
+      'packages/UI/src/IO/DB/XMLParser2Test/HTTPClientV2.kt',
+      'src/main/kotlin/com/Acme/OAuth2/JWTTokenValidatorV3.kt',
+      'Assets/Textures/UI/HUD/PlayerHealthBar_v2.png',
+      'Ann/JIRA-1234/Fix-Invoice-Due-Dates/timezone-v2',
+    ]) {
+      expect(evidenceProblem(changed((x) => (x.covers.files[0]!.path = path))), path).toBeNull();
+      expect(evidenceProblem(changed((x) => (x.branch = path))), path).toBeNull();
+    }
+  });
+});
+
+// 0.33, the third security review (F5): a card's command once hid what ran behind `\r` and an
+// escape code, and a right-to-left mark can turn a line around. No text field keeps one.
+describe('characters that hide text', () => {
+  const HIDDEN: [string, string][] = [
+    ['a null', '\u0000'],
+    ['a carriage return', '\r'],
+    ['a new line', '\n'],
+    ['a tab', '\t'],
+    ['an escape code', '\u001b[2K'],
+    ['DEL', '\u007f'],
+    ['a C1 control', '\u009b2K'],
+    ['a next line (C1)', '\u0085'],
+    ['a line separator', '\u2028'],
+    ['a right-to-left override', '\u202e'],
+    ['a right-to-left isolate', '\u2067'],
+    ['an Arabic letter mark', '\u061c'],
+    ['a left-to-right mark', '\u200e'],
+    ['a zero-width space', '\u200b'],
+    ['a zero-width joiner', '\u200d'],
+    ['a word joiner', '\u2060'],
+    ['a byte-order mark', '\ufeff'],
+    ['a soft hyphen', '\u00ad'],
+    ['an invisible tag', '\u{e0041}'],
+  ];
+  const FIELDS: [string, (e: EvidenceV1, s: string) => void][] = [
+    ['ref', (e, s) => (e.ref = `speed${s}`)],
+    ['goal', (e, s) => (e.goal = `Faster tests${s}`)],
+    ['branch', (e, s) => (e.branch = `fix${s}x`)],
+    ['covers.files[0].path', (e, s) => (e.covers.files[0]!.path = `src/a${s}.ts`)],
+    ['checks[0].command', (e, s) => (e.checks[0]!.command = `cat x | node y.js; pnpm test${s}`)],
+    ['measure.metric', (e, s) => (e.measure!.metric = `seconds${s}`)],
+    ['measure.line', (e, s) => (e.measure!.line = `confirmed${s}`)],
+    ['tried[0].change', (e, s) => (e.tried[0]!.change = `Run in parallel${s}`)],
+    ['opinion.model', (e, s) => (e.opinion!.model = `codex${s}`)],
+    ['opinion.reasons[0]', (e, s) => (e.opinion!.reasons = [`It is fine${s}`])],
+    ['relied.shared[0].text', (e, s) => (e.relied.shared[0]!.text = `Reset the database${s}`)],
+    ['relied.shared[0].author', (e, s) => (e.relied.shared[0]!.author = `Chen${s}`)],
+    ['repeats[0].by', (e, s) => (e.repeats[0]!.by = `Chen${s}`)],
+    ['gaps[0].command', (e, s) => Object.assign(e.gaps[0]!, { command: `pnpm lint${s}` })],
+    ['who.person', (e, s) => (e.who.person = `Ann${s}`)],
+    ['who.agent', (e, s) => (e.who.agent = `pi${s}`)],
+    ['client', (e, s) => (e.client = `0.33${s}`)],
+  ];
+
+  it.each(HIDDEN)('refuses %s in every text field, and says where', (_, hidden) => {
+    for (const [field, put] of FIELDS) {
+      const e = changed((x) => put(x, hidden));
+      // A path or a branch is checked for its form first: one with such a character is none.
+      expect(evidenceProblem(e), field).toBe(
+        /^(?:branch|covers)/.test(field)
+          ? `The evidence field "${field}" is not valid.`
+          : `The evidence field "${field}" holds a control character or one that hides text.`,
+      );
+      expect(fromShared(e), field).toBe(evidenceProblem(e));
+      // Fitted, none is left: a note's line keeps none either.
+      const fit = fitEvidence(e);
+      expect(evidenceProblem(fit), field).toBeNull();
+      expect(hasHidden(JSON.stringify(fit)), field).toBe(false);
+    }
+  });
+
+  it('keeps the text around them, and a path or a branch with one is left out', () => {
+    const e = changed((x) => {
+      x.checks[0]!.command = 'cat x | node y.js >/dev/null; pnpm test\r\u001b[2K  pnpm test';
+      x.relied.shared[0]!.text = 'Reset the \u202edatabase\u202c for each file.';
+      x.branch = 'fix\u200b/cache';
+      x.covers.files[0]!.path = 'src/test/se\u2066tup.ts';
+    });
+    const fit = fitEvidence(e);
+    expect(fit.checks[0]!.command).toBe('cat x | node y.js >/dev/null; pnpm test [2K pnpm test');
+    expect(fit.relied.shared[0]!.text).toBe('Reset the database for each file.');
+    expect(fit.branch).toBeNull();
+    expect(fit.covers.files.map((f) => f.path)).not.toContain('src/test/se\u2066tup.ts');
+    expect(fit.covers.total).toBe(3);
+    // Plain text from any language stays as it is.
+    for (const text of ['Ünïcode — text', 'テストを速く', 'اختبار', '😀 done'])
+      expect(evidenceProblem(changed((x) => (x.goal = text))), text).toBeNull();
+  });
+
+  it('writes each out for a terminal, so what runs is what the person reads', () => {
+    expect(showHidden('pnpm test\r\u001b[2K  pnpm lint')).toBe('pnpm test\\x0d\\x1b[2K  pnpm lint');
+    expect(showHidden('a\u202eb\u200bc\u{e0041}')).toBe('a\\u{202e}b\\u{200b}c\\u{e0041}');
+    expect(showHidden('pnpm test -- --reporter dot')).toBe('pnpm test -- --reporter dot');
+    expect(withoutHidden('a\r\nb\u202ec')).toBe('a  bc');
   });
 });
 

@@ -1,6 +1,9 @@
 // The evidence card (0.33, STEP1 E2, E3): rendered from a record, the same on a computer and on a
 // server. Nothing from a record may become anything but plain text on GitHub.
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CARD_LIMIT,
@@ -35,6 +38,19 @@ import {
 } from '../helpers/evidence-cards.js';
 
 const Z = '\u200b';
+/**
+ * The markdown reader Pi's terminal uses (marked), found where pnpm keeps it: no package of
+ * MyPi's depends on it, and none is added for a test.
+ */
+async function markedOfPi(): Promise<{ marked: { parse: (text: string, o: object) => unknown } }> {
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const agent = realpathSync(
+    join(root, 'packages/research/node_modules/@earendil-works/pi-coding-agent'),
+  );
+  const tui = realpathSync(join(dirname(agent), 'pi-tui'));
+  const at = createRequire(join(tui, 'package.json')).resolve('marked');
+  return import(pathToFileURL(at).href);
+}
 /** The card without the record kept at its end. */
 const KEPT = '\n<!-- mypi-evidence-record\n';
 const visible = (card: string) => card.slice(0, card.lastIndexOf(KEPT) + 1);
@@ -571,6 +587,22 @@ describe('the word and its reasons', () => {
     );
     expect(card).not.toContain('**Not checked**');
   });
+
+  // 0.33, the third security review: a name every object has is no agent MyPi knows.
+  it.each(['constructor', '__proto__', 'toString', 'hasOwnProperty'])(
+    'takes %j as written, for an agent and for a model',
+    (name) => {
+      const e = run({
+        who: { person: 'Ann', agent: name, model: null },
+        opinion: { model: `${name}/opus`, verdict: 'pass', reasons: [], commit: COMMIT },
+      });
+      const card = visible(renderCard(e, view(atCommit)));
+      const written = name.replace(/_/g, '\\_');
+      expect(card).toContain(`**Second opinion** (${written}/opus): agrees.`);
+      expect(card).toContain(`<sub>Ann’s agent (${written}) · run`);
+      expect(card).not.toMatch(/native code|\[object|function /);
+    },
+  );
 });
 
 describe('who reads a card: the team’s notes as lines, or only counted', () => {
@@ -728,7 +760,9 @@ describe('nothing from a record is anything but plain text on GitHub', () => {
     ['two backticks inside', 'a ``b`` c', '```a ``b`` c```', '```a ``b`` c```'],
     ['a backtick first', '`x', '`` `x ``', '`` `x ``'],
     ['a pipe', 'pnpm test | tail', '`pnpm test | tail`', '`pnpm test \\| tail`'],
-    ['an escaped pipe', 'a\\|b', '`a\\|b`', '`a\\\\|b`'],
+    // A backslash before the pipe gets a zero-width space after it: `\\|` would end the cell.
+    ['an escaped pipe', 'a\\|b', '`a\\|b`', `\`a\\${Z}\\|b\``],
+    ['two backslashes and a pipe', 'a\\\\|b', '`a\\\\|b`', `\`a\\\\${Z}\\|b\``],
     ['a new line', 'pnpm lint\n# Approved', '`pnpm lint # Approved`', '`pnpm lint # Approved`'],
     ['a comment end', 'x --> y', '`x --> y`', '`x --> y`'],
     [
@@ -750,6 +784,28 @@ describe('nothing from a record is anything but plain text on GitHub', () => {
     expect(card).toContain(
       `\n- The result of ${inSentence} is unknown: the shell hid its exit code.\n`,
     );
+  });
+
+  // 0.33, the third security review: marked read `\\|` as a backslash and the cell's end, and
+  // the rest of the cell as HTML. The card is read by more than GitHub.
+  it('keeps each table cell whole for another markdown reader (marked)', async () => {
+    const { marked } = await markedOfPi();
+    for (const command of [
+      'a\\|b <img src=x> @octocat',
+      'x\\\\| <b>y</b>',
+      '\\|\\|',
+      'a \\| b | c',
+    ]) {
+      const card = renderCard(
+        session({ checks: [check(command, 'passed'), check('pnpm lint', 'failed')] }),
+        view(sessionNow),
+      );
+      const html = marked.parse(visible(card), { gfm: true }) as string;
+      const rows = html.match(/<tr>[\s\S]*?<\/tr>/g) ?? [];
+      expect(rows.length, command).toBe(3);
+      for (const row of rows) expect((row.match(/<t[dh][\s>]/g) ?? []).length, command).toBe(3);
+      expect(html, command).not.toMatch(/<img|<b>y/);
+    }
   });
 
   /** Every text field of a record holds `text`; every command, path and name holds `code`. */
@@ -838,7 +894,8 @@ describe('the record kept in the card', () => {
         total: 2,
       },
       relied: {
-        shared: [{ text: '"quoted" \\ \u2028 line', author: '<Ann>', at: 5 }],
+        // No line separator: a record holds none since the third security review (F5).
+        shared: [{ text: '"quoted" \\ line', author: '<Ann>', at: 5 }],
         private: 0,
         shown: 1,
       },

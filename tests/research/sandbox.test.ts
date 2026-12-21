@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readlinkSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
@@ -11,6 +11,7 @@ import {
   realPathList,
   runIsolated,
   sandboxEnv,
+  secretsIn,
   systemDirs,
   toolchainDirs,
   withOwnNode,
@@ -314,6 +315,48 @@ test('new copies get the installed packages and top-level links of the checkout,
   }
 });
 
+// 0.33, the third security review (F4): a pull request's .gitattributes picked the person's
+// git-lfs filter, which ran on the computer against an address the pull request chose. A copy of
+// someone else's commit runs no filter driver; one of the person's own commits still does.
+test("a foreign commit's checkout runs none of the person's filters", async () => {
+  const dir = await tempDir();
+  try {
+    const repo = join(dir.path, 'repo');
+    const ran = join(dir.path, 'filter-ran');
+    await mkdir(repo, { recursive: true });
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+        cwd: repo,
+        encoding: 'utf8',
+      });
+    git('init', '-q');
+    await writeFile(
+      join(repo, '.gitattributes'),
+      '*.bin filter=fetchy\n*.dat filter=dotted.name\n',
+    );
+    await writeFile(join(repo, 'model.bin'), 'version https://git-lfs.example/spec/v1\noid x\n');
+    await writeFile(join(repo, 'data.dat'), 'rows\n');
+    git('add', '-A');
+    git('commit', '-qm', 'pr');
+    // An lfs-like driver, as `git lfs install` sets one up: required, a smudge and a process.
+    git('config', 'filter.fetchy.smudge', `sh -c 'echo smudge >> "${ran}"; cat'`);
+    git('config', 'filter.fetchy.process', `sh -c 'echo process >> "${ran}"; exit 1'`);
+    git('config', 'filter.fetchy.required', 'true');
+    git('config', 'filter.fetchy.clean', 'cat');
+    git('config', 'filter.dotted.name.smudge', `sh -c 'echo dotted >> "${ran}"; cat'`);
+    const copy = join(dir.path, 'copy');
+    await addDetachedWorktree(repo, copy, 'HEAD', { foreign: true });
+    expect(existsSync(ran)).toBe(false);
+    expect(readFileSync(join(copy, 'model.bin'), 'utf8')).toContain('git-lfs.example');
+    expect(readFileSync(join(copy, 'data.dat'), 'utf8')).toBe('rows\n');
+    // The person's own commit: the driver runs, as git runs it in their clone.
+    await addDetachedWorktree(repo, join(dir.path, 'own'), 'HEAD').catch(() => undefined);
+    expect(readFileSync(ran, 'utf8')).toMatch(/process|smudge/);
+  } finally {
+    await dir.cleanup();
+  }
+});
+
 test.skipIf(!bwrapAvailable())(
   'a linked toolchain and path folders work in the sandbox, with credentials hidden',
   async () => {
@@ -450,3 +493,218 @@ test("MyPi's own Node folder goes last on a run's PATH, once", async () => {
     await dir.cleanup();
   }
 });
+
+// 0.33, the third security review (F1): a PATH folder under the home mounted its whole top-level
+// folder, `~/.claude` among them, and secrets below a folder's first level were not hidden. A
+// made-up home: a tool on PATH in ~/work, a client's `.env` beside it, nvm's own npmrc deep down.
+async function madeUpHome(root: string) {
+  const home = join(root, 'home');
+  const files: Record<string, string> = {
+    'work/tools/bin/hello': '#!/bin/sh\necho hello-from-tools\n',
+    'work/tools/lib/credentials.py': 'def read(): pass\n',
+    'work/tools/lib/certs/cacert.pem': 'PUBLIC-CERT\n',
+    'work/tools/node_modules/pkg/.env': 'PACKAGED\n',
+    'work/client-x/.env': ['MADE_UP_DB', '_PASSWORD=not-real-1\n'].join(''),
+    'work/client-x/deploy/id_ed25519': 'MADE-UP-KEY-2\n',
+    'work/client-x/deploy/tls/server.pem': 'MADE-UP-KEY-3\n',
+    '.nvm/versions/node/v20.0.0/bin/nodeish': '#!/bin/sh\necho nodeish\n',
+    '.nvm/versions/node/v20.0.0/etc/npmrc': ['//registry/:_auth', 'Token=not-real-4\n'].join(''),
+    '.nvm/versions/node/v20.0.0/lib/.credentials.json': '{"made":"up-5"}\n',
+    '.claude/rm-guard/bin/guard': '#!/bin/sh\necho guard\n',
+    '.claude/.credentials.json': '{"made":"up-6"}\n',
+    '.codex/bin/codexish': '#!/bin/sh\necho codexish\n',
+    '.codex/auth.json': '{"made":"up-7"}\n',
+  };
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(home, path)), { recursive: true });
+    await writeFile(join(home, path), text, { mode: path.includes('/bin/') ? 0o755 : 0o644 });
+  }
+  await mkdir(join(home, 'work', 'client-x', 'nested', '.aws'), { recursive: true });
+  await writeFile(join(home, 'work', 'client-x', 'nested', '.aws', 'config'), 'MADE-UP-8\n');
+  const path = [
+    'work/tools/bin',
+    '.nvm/versions/node/v20.0.0/bin',
+    '.claude/rm-guard/bin',
+    '.codex/bin',
+  ].map((p) => join(home, p));
+  return { home, path: [...path, '/usr/bin', '/bin'].join(':') };
+}
+const SECRETS_SEEN = [
+  'not-real-1',
+  'MADE-UP-KEY-2',
+  'MADE-UP-KEY-3',
+  'not-real-4',
+  'up-5',
+  'up-6',
+  'up-7',
+  'MADE-UP-8',
+];
+
+test("the agents' folders and MyPi's are never mounted, in a run or for a pull request", async () => {
+  const dir = await tempDir();
+  const old = process.env.CLAUDE_CONFIG_DIR;
+  try {
+    const { home, path } = await madeUpHome(dir.path);
+    const protect = protectedPaths(home);
+    for (const name of ['.claude', '.claude.json', '.codex', '.pi', '.pi/agent'])
+      expect(protect, name).toContain(join(home, name));
+    // Where the agent's settings put its folder.
+    process.env.CLAUDE_CONFIG_DIR = join(home, 'elsewhere', 'claude');
+    expect(protectedPaths(home)).toContain(join(home, 'elsewhere', 'claude'));
+    for (const foreign of [false, true]) {
+      const found = toolchainDirs(home, path, protect, foreign);
+      expect(
+        found.some((p) => p.includes('.claude') || p.includes('.codex')),
+        `${foreign}`,
+      ).toBe(false);
+    }
+  } finally {
+    if (old === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = old;
+    await dir.cleanup();
+  }
+});
+
+test("a pull request's copy mounts the exact PATH folders, never a whole home folder", async () => {
+  const dir = await tempDir();
+  try {
+    const { home, path } = await madeUpHome(dir.path);
+    const protect = protectedPaths(home);
+    // A research run, as before: the home folder a PATH folder is in.
+    expect(toolchainDirs(home, path, protect)).toEqual([join(home, '.nvm'), join(home, 'work')]);
+    // A pull request's copy: a `bin` folder's parent, and the named toolchains.
+    // nvm's version folder is in its named folder: mounted once, with it.
+    expect(toolchainDirs(home, path, protect, true)).toEqual([
+      join(home, '.nvm'),
+      join(home, 'work', 'tools'),
+    ]);
+    // A PATH folder that is no `bin` is mounted itself; one right in the home, alone.
+    await mkdir(join(home, 'scripts'), { recursive: true });
+    await mkdir(join(home, 'bin'), { recursive: true });
+    const more = `${join(home, 'scripts')}:${join(home, 'bin')}`;
+    expect(toolchainDirs(home, more, protect, true)).toEqual(
+      [join(home, '.nvm'), join(home, 'bin'), join(home, 'scripts')].sort(),
+    );
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('secret files are hidden at any depth in a home folder the sandbox mounts', async () => {
+  const dir = await tempDir();
+  const oldPath = process.env.PATH;
+  try {
+    const { home, path } = await madeUpHome(dir.path);
+    await mkdir(join(dir.path, 'project'), { recursive: true });
+    process.env.PATH = path;
+    const args = (foreign: boolean) =>
+      bwrapArgs(
+        {
+          isolation: 'bwrap',
+          worktree: join(dir.path, 'project'),
+          readOnly: [],
+          data: [],
+          network: false,
+          cache: join(dir.path, 'cache'),
+          protect: [],
+          foreign,
+        },
+        home,
+      );
+    const hidden = (list: string[], path: string) =>
+      list.some((_, i) => list[i + 1] === path && ['/dev/null', '--tmpfs'].includes(list[i]!));
+    const run = args(false);
+    for (const path of [
+      'work/client-x/.env',
+      'work/client-x/deploy/id_ed25519',
+      'work/client-x/deploy/tls/server.pem',
+      'work/client-x/nested/.aws',
+      '.nvm/versions/node/v20.0.0/etc/npmrc',
+      '.nvm/versions/node/v20.0.0/lib/.credentials.json',
+    ])
+      expect(hidden(run, join(home, path)), path).toBe(true);
+    // Code and certificates stay, and installed packages are not looked through.
+    for (const path of [
+      'work/tools/lib/credentials.py',
+      'work/tools/lib/certs/cacert.pem',
+      'work/tools/node_modules/pkg/.env',
+    ])
+      expect(hidden(run, join(home, path)), path).toBe(false);
+    // A pull request's copy never mounts ~/work: nothing of client-x to hide.
+    const pr = args(true);
+    expect(pr.join(' ')).not.toContain(join(home, 'work', 'client-x'));
+    expect(hidden(pr, join(home, '.nvm/versions/node/v20.0.0/etc/npmrc'))).toBe(true);
+    expect(pr.join(' ')).not.toContain('.claude');
+  } finally {
+    process.env.PATH = oldPath;
+    await dir.cleanup();
+  }
+});
+
+test('a folder too big to look through says so', async () => {
+  const dir = await tempDir();
+  try {
+    for (const n of [1, 2, 3, 4, 5, 6]) await writeFile(join(dir.path, `f${n}`), '');
+    await writeFile(join(dir.path, '.env'), 'x');
+    expect(secretsIn(dir.path, [], 3).whole).toBe(false);
+    const all = secretsIn(dir.path);
+    expect(all).toMatchObject({ whole: true, files: [join(dir.path, '.env')], dirs: [] });
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+for (const foreign of [false, true])
+  test.skipIf(!bwrapAvailable())(
+    `in the sandbox (${foreign ? "a pull request's copy" : 'a run'}): the tools run, and no secret reads`,
+    async () => {
+      const dir = await tempDir();
+      const oldHome = process.env.HOME;
+      const oldPath = process.env.PATH;
+      try {
+        const { home, path } = await madeUpHome(dir.path);
+        const worktree = join(dir.path, 'copy');
+        await mkdir(worktree, { recursive: true });
+        process.env.HOME = home;
+        process.env.PATH = path;
+        const read = [
+          'work/client-x/.env',
+          'work/client-x/deploy/id_ed25519',
+          'work/client-x/deploy/tls/server.pem',
+          'work/client-x/nested/.aws/config',
+          '.nvm/versions/node/v20.0.0/etc/npmrc',
+          '.nvm/versions/node/v20.0.0/lib/.credentials.json',
+          '.claude/.credentials.json',
+          '.codex/auth.json',
+        ]
+          .map((p) => `cat "$HOME/${p}" 2>/dev/null`)
+          .join('; ');
+        const out = await runIsolated(
+          {
+            isolation: 'bwrap',
+            worktree,
+            readOnly: [],
+            data: [],
+            network: false,
+            cache: join(dir.path, 'cache'),
+            protect: [],
+            links: !foreign,
+            foreign,
+          },
+          `hello; nodeish; cat "$HOME/work/tools/lib/certs/cacert.pem"; ${read}; ls "$HOME/work"; echo end`,
+          { timeout: 30_000 },
+        );
+        expect(out.stdout).toContain('hello-from-tools');
+        expect(out.stdout).toContain('nodeish');
+        expect(out.stdout).toContain('PUBLIC-CERT');
+        expect(out.stdout).toContain('end');
+        for (const secret of SECRETS_SEEN) expect(out.stdout, secret).not.toContain(secret);
+        // A run sees the rest of ~/work, its secrets blank; a pull request's copy only the tools.
+        expect(out.stdout.includes('client-x')).toBe(!foreign);
+      } finally {
+        process.env.HOME = oldHome;
+        process.env.PATH = oldPath;
+        await dir.cleanup();
+      }
+    },
+  );

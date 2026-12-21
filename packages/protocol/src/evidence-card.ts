@@ -1,5 +1,6 @@
 import {
   evidenceProblem,
+  withoutHidden,
   type EvidenceCheck,
   type EvidenceCheckKind,
   type EvidenceFile,
@@ -188,17 +189,15 @@ const withUnit = (written: string, unit: string) =>
 // Escaping: every string from a record is plain text on GitHub.
 
 const ZW = '\u200b';
-/** Marks that turn text around (bidirectional controls): dropped, so text reads as it is. */
-const BIDI = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
-/** One line: control characters and line breaks become spaces, runs of space one space. */
+/**
+ * One line: control characters and line breaks become spaces, and the marks that hide or turn
+ * text around are dropped (`withoutHidden`, the rule `evidenceProblem` keeps). Runs of space
+ * become one space.
+ */
 function oneLine(value: unknown): string {
-  let out = '';
-  for (const ch of String(value ?? '')) {
-    const code = ch.codePointAt(0)!;
-    out +=
-      code < 32 || (code >= 127 && code < 160) || code === 0x2028 || code === 0x2029 ? ' ' : ch;
-  }
-  return out.replace(BIDI, '').replace(/\s+/g, ' ').trim();
+  return withoutHidden(String(value ?? ''))
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 /** At most `max` characters, the last one an ellipsis when it was cut. */
 function cut(value: string, max: number): string {
@@ -237,7 +236,9 @@ function escapeText(value: string, start = false): string {
  * than any run of backticks inside. In a table cell a pipe is escaped, as GitHub reads it there.
  */
 function codeSpan(value: string, cell = false): string {
-  const content = cell ? value.replace(/\|/g, '\\|') : value;
+  // A backslash just before a pipe gets a zero-width space after it, so no reader takes `\\|` as
+  // an escaped backslash and the cell's end (0.33).
+  const content = cell ? value.replace(/\\(?=\|)/g, `\\${ZW}`).replace(/\|/g, '\\|') : value;
   const longest = Math.max(0, ...(content.match(/`+/g) ?? []).map((run) => run.length));
   const fence = '`'.repeat(longest + 1);
   const pad = content.startsWith('`') || content.endsWith('`') ? ' ' : '';
@@ -330,6 +331,9 @@ const KIND: Record<EvidenceCheckKind, string> = {
   other: 'A check',
 };
 const AGENTS: Record<string, string> = { pi: 'Pi', 'claude-code': 'Claude Code', codex: 'Codex' };
+/** A table's own entry for a name from a record: `constructor` or `__proto__` is no entry (0.33). */
+const known = <T>(table: Record<string, T>, name: string): T | undefined =>
+  Object.hasOwn(table, name) ? table[name] : undefined;
 /** Changes to the code after the check: the record's numbers are for other code. */
 const MOVED: CardWhy[] = ['files-changed', 'files-uncounted', 'commits-after', 'uncommitted'];
 const AGAIN = 'Run the checks again, then run `mypi evidence`.';
@@ -511,7 +515,7 @@ function notChecked(f: Facts): string[] {
   for (const gap of e.gaps) {
     if (gap.kind === 'check-not-run') {
       const command = f.code(gap.command);
-      const kind = KIND[gap.check] ?? KIND.other;
+      const kind = known(KIND, gap.check) ?? KIND.other;
       lines.push(
         `${kind}${command ? ` (${command})` : ''} ${gap.check === 'coverage' ? 'was not measured' : 'did not run'} on this code.`,
       );
@@ -622,6 +626,8 @@ function sessionResult(f: Facts): string[] {
   const { e, view } = f;
   const out: string[] = [];
   if (view.title) out.push(`**Pull request:** ${f.text(view.title)}`);
+  // One line that held several checks shows once for each: its kind tells them apart (0.33).
+  const twice = (c: EvidenceCheck) => e.checks.filter((o) => o.command === c.command).length > 1;
   if (e.checks.length)
     out.push(
       [
@@ -629,9 +635,9 @@ function sessionResult(f: Facts): string[] {
         '|:--|:--|:--|',
         ...e.checks.map(
           (c) =>
-            `| ${f.code(c.command, true)} | ${c.result} | ${
+            `| ${twice(c) ? `${known(KIND, c.kind) ?? KIND.other}: ` : ''}${f.code(c.command, true)} | ${c.result} | ${
               c.result === 'unknown'
-                ? (UNKNOWN[c.why ?? 'no-result'] ?? UNKNOWN['no-result'])
+                ? (known(UNKNOWN, c.why ?? 'no-result') ?? UNKNOWN['no-result'])
                 : c.afterLastEdit
                   ? 'after the last edit'
                   : 'before the last edit'
@@ -689,7 +695,7 @@ function triedPart(f: Facts): string[] {
 /** An agent's or a model's name: Claude Code and Codex by their names, any other as written. */
 function modelName(f: Facts, model: string): string {
   const [first = '', ...rest] = model.split('/');
-  const label = AGENTS[first];
+  const label = known(AGENTS, first);
   if (!label) return f.text(model);
   const tail = rest.join('/');
   return tail && tail !== 'default' ? `${label}, ${f.text(tail)}` : label;
@@ -775,7 +781,7 @@ function repeatPart(f: Facts): string[] {
           ...(head !== null ? [`${withUnit(head, f.unit)} after`] : []),
           ...(r.noise !== null ? [`noise ±${withUnit(cardNumber(r.noise), f.unit)}`] : []),
         ];
-        return `- On ${f.text(r.by)}’s computer, ${cardDate(r.at)}${numbers.length ? `: ${numbers.join(', ')}` : ''}. ${REPEAT_VERDICT[r.verdict] ?? 'Done'}.`;
+        return `- On ${f.text(r.by)}’s computer, ${cardDate(r.at)}${numbers.length ? `: ${numbers.join(', ')}` : ''}. ${known(REPEAT_VERDICT, r.verdict) ?? 'Done'}.`;
       }),
     ].join('\n'),
   ];
@@ -784,7 +790,7 @@ function repeatPart(f: Facts): string[] {
 function lastLine(f: Facts): string {
   const { e, view, verdict } = f;
   const who = e.who.person ? `${f.text(e.who.person)}’s agent` : 'An agent';
-  const agent = e.who.agent ? (AGENTS[e.who.agent] ?? f.text(e.who.agent)) : '';
+  const agent = e.who.agent ? (known(AGENTS, e.who.agent) ?? f.text(e.who.agent)) : '';
   const model = e.who.model ? f.text(e.who.model) : '';
   const by = agent || model ? ` (${[agent, model].filter(Boolean).join(', ')})` : '';
   const what =

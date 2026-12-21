@@ -420,7 +420,15 @@ without a password prompt; `mypi research hosts test gpu1` checks it.
 - **Toolchains in the sandbox,** all read-only: the system folders, Nix and Linuxbrew. In your
   home: conda, pyenv, uv, nvm, fnm, Volta, mise, asdf, pnpm, rustup and cargo, Go, Bun, Deno,
   rbenv, SDKMAN and `~/.local/bin`. Folders of your home on the PATH MyPi runs with are readable
-  too. A folder that holds credentials, such as `.ssh`, is never one of them.
+  too, with the home folder each is in. A folder that holds credentials, such as `.ssh`, is never
+  one of them. Nor are the folders of Claude Code, Codex, Pi and MyPi.
+- **Secret files stay hidden** at any depth in a home folder the sandbox shows. They read as empty
+  files, and secret folders as empty folders. The files: `.env*`, `.npmrc`, `.netrc`, `.pypirc`,
+  `.git-credentials`, `.pgpass`, `.my.cnf`, `.yarnrc.yml`, `bunfig.toml`, `pip.conf`,
+  `auth.json`, `credentials*`, `id_*`, and `*.key`, `*.p12`, `*.pfx`, `*.jks` and `*.pem`. The
+  folders: `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker` and `.azure`. Code such as
+  `credentials.py` stays, and so do certificates such as `cacert.pem`. MyPi does not look inside
+  `node_modules`, `site-packages` or `.git`.
 - **MyPi's own Node comes last on a run's PATH,** so `node` works in a run even on a computer with
   no Node of its own. Your own tools come first and win.
 - All agents share your model login. When the provider limits you, MyPi lowers the number of agents,

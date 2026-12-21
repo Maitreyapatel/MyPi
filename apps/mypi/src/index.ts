@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { errorMessage, ipc, UserError } from '@mypi/shared';
+import { errorMessage, ipc, UserError, withoutHidden } from '@mypi/shared';
 import { Contexts } from './context.js';
 import { PI_COMMANDS, piCommand } from './pi.js';
 import { contextCommand, doctor, settingsCommand, setup, status } from './commands/basics.js';
@@ -278,9 +278,18 @@ async function main(argv: string[]) {
   const socket = await ensureDaemon(context);
   process.exitCode = await launchPi(context, socket, args);
 }
+/**
+ * A message as the terminal shows it: its lines, with no control character or hidden mark. A
+ * message can hold a server's words, and those never steer the terminal (0.33).
+ */
+const printable = (text: string) =>
+  text
+    .split('\n')
+    .map((line) => withoutHidden(line).trimEnd())
+    .join('\n');
 main(process.argv.slice(2)).catch((error) => {
   if (error instanceof UserError) {
-    process.stderr.write(`${error.message}${error.fix ? `\n${error.fix}` : ''}\n`);
-  } else process.stderr.write(`MyPi failed: ${errorMessage(error)}\n`);
+    process.stderr.write(`${printable(`${error.message}${error.fix ? `\n${error.fix}` : ''}`)}\n`);
+  } else process.stderr.write(`MyPi failed: ${printable(errorMessage(error))}\n`);
   process.exitCode = 1;
 });

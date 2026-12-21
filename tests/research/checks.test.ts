@@ -18,6 +18,8 @@ import {
 import type { EvidenceCheckKind } from '@mypi/shared';
 import { tempDir } from '../helpers/tmp.js';
 
+const saysPass = (tells: CheckTells) => tells === 'both' || tells === 'pass';
+
 type Row = [command: string, kind: EvidenceCheckKind | null];
 type Found = [kind: EvidenceCheckKind, command: string, tells: CheckTells];
 
@@ -330,11 +332,12 @@ const HIDDEN: [string, boolean][] = [
   ['set -e; pnpm test; echo done', false],
   ["bash -ec 'pnpm test; echo done'", false],
   ['bash -lc "cd apps/web && pnpm test"', false],
-  ['for n in 1 2 3; do pnpm test; done', false],
   ['set -o pipefail; { pnpm test; } | tee test.log', false],
   ['(pnpm test && echo ok | tee done.log)', false],
   // Hidden
   ['pnpm test | tail', true],
+  // 0.33: a loop's body may not run, and its exit code is the last turn's.
+  ['for n in 1 2 3; do pnpm test; done', true],
   ['pnpm test | tail -20', true],
   ['pnpm test | head -50', true],
   ['pnpm test | grep -c FAIL', true],
@@ -387,7 +390,8 @@ const CHAINS: [string, Found[]][] = [
   ['pnpm install && pnpm test', [['test', 'pnpm test', 'both']]],
   ['pnpm test && echo ok', [['test', 'pnpm test', 'both']]],
   ['bash -lc "cd apps/web && pnpm test"', [['test', 'pnpm test', 'both']]],
-  ['for n in 1 2 3; do pnpm test; done', [['test', 'pnpm test', 'both']]],
+  // 0.33: a loop's body may not run at all (an empty list), and 0 is only its last turn.
+  ['for n in 1 2 3; do pnpm test; done', [['test', 'pnpm test', 'fail']]],
   ['make lint test', [['test', 'make lint test', 'both']]],
   // Its own text: the words as typed, without what the shell does around them.
   ['CI=1 pnpm test 2>&1', [['test', 'CI=1 pnpm test', 'both']]],
@@ -705,17 +709,24 @@ describe('checksIn', () => {
       candidates: [],
       problems: [],
     };
-    expect(checksIn('make verify-all && make speed')).toEqual([
-      { kind: 'other', command: 'make verify-all', tells: 'pass' },
+    const line = 'make verify-all && make speed';
+    expect(checksIn(line)).toEqual([
+      { kind: 'other', command: 'make verify-all', line, tells: 'pass' },
     ]);
-    expect(checksIn('pnpm lint && make  verify-all V=1', detected)).toEqual([
-      { kind: 'lint', command: 'pnpm lint', tells: 'pass' },
-      { kind: 'test', command: 'make  verify-all V=1', tells: 'pass' },
+    const two = 'pnpm lint && make  verify-all V=1';
+    expect(checksIn(two, detected)).toEqual([
+      { kind: 'lint', command: 'pnpm lint', line: two, tells: 'pass' },
+      { kind: 'test', command: 'make  verify-all V=1', line: two, tells: 'pass' },
     ]);
     // A repository command that is itself a chain is one check, whole.
     const chained = { ...detected, test: 'cd api && make verify-all' };
     expect(checksIn(' cd api  && make verify-all ', chained)).toEqual([
-      { kind: 'test', command: 'cd api  && make verify-all', tells: 'both' },
+      {
+        kind: 'test',
+        command: 'cd api  && make verify-all',
+        line: 'cd api  && make verify-all',
+        tells: 'both',
+      },
     ]);
   });
   it('reads any text without throwing, however odd', () => {
@@ -952,5 +963,136 @@ describe('plainCommand and sameCommand', () => {
     expect(sameCommand('pnpm test', 'pnpm test --watch')).toBe(false);
     expect(sameCommand('pnpm lint && pnpm test', 'pnpm lint; pnpm test')).toBe(false);
     expect(sameCommand('pnpm test', 'pnpm "test "')).toBe(false);
+  });
+});
+
+// 0.33, the third security review (F3): each of these lines read "pnpm test: passed", though the
+// check never ran, ran on other code, or ran a stand-in. Each line exits 0 when the real check
+// fails. Made-up folders: the repository is /work/api.
+describe('a check that may not have run, or ran elsewhere, is no pass', () => {
+  const place = { cwd: '/work/api', root: '/work/api' };
+  /** [line, what its exit code tells of `pnpm test`] */
+  const LINES: [string, CheckTells][] = [
+    // Right of `||`: it runs only when the left side failed. A failure still counts.
+    ['true || pnpm test', 'fail'],
+    [': || pnpm test', 'fail'],
+    ['pnpm lint || pnpm test', 'fail'],
+    ['true || pnpm test | tee test.log', 'fail'],
+    // Something before it can end the line with 0, or put a stand-in in its place.
+    ['exit 0; pnpm test', 'nothing'],
+    ['exit; pnpm test', 'nothing'],
+    ['return 0 2>/dev/null || exit 0; pnpm test', 'nothing'],
+    ['[ -d node_modules ] && exit 0; pnpm test', 'nothing'],
+    ['trap "exit 0" EXIT; pnpm test', 'nothing'],
+    ['trap "exit 0" ERR; set -e; pnpm test', 'nothing'],
+    ['pnpm() { :; }; pnpm test', 'nothing'],
+    ['pnpm () { :; }; pnpm test', 'nothing'],
+    ['function pnpm { :; }; pnpm test', 'nothing'],
+    ['alias pnpm=true; pnpm test', 'nothing'],
+    // Another folder, or other code in this one.
+    ['cd /tmp/empty && pnpm test', 'nothing'],
+    ['pushd /tmp/empty && pnpm test', 'nothing'],
+    ['cd .. && cd other-repo && pnpm test', 'nothing'],
+    ['cd ~ && pnpm test', 'nothing'],
+    ['cd "$OTHER" && pnpm test', 'nothing'],
+    ['cd - && pnpm test', 'nothing'],
+    ['cd && pnpm test', 'nothing'],
+    ['pushd web && popd && popd && pnpm test', 'nothing'],
+    ['git worktree add /tmp/w main && cd /tmp/w && pnpm test', 'nothing'],
+    ['git checkout main -- . && pnpm test', 'nothing'],
+    ['git switch main && pnpm test', 'nothing'],
+    ['git restore . && pnpm test', 'nothing'],
+    ['git stash && pnpm test && git stash pop', 'nothing'],
+    ['git stash; pnpm test; git stash pop', 'nothing'],
+    ['pnpm --dir /tmp/empty test', 'nothing'],
+    ['pnpm --dir=/tmp/empty test', 'nothing'],
+    ['pnpm -C /tmp/empty test', 'nothing'],
+    ['pnpm -C/tmp/empty test', 'nothing'],
+    ['npm --prefix /tmp/empty test', 'nothing'],
+    ['env -C /tmp/empty pnpm test', 'nothing'],
+    ['yarn --cwd ../other test', 'nothing'],
+    // In a script: what came before it on the line counts there too.
+    ['cd /tmp && bash -c "pnpm test"', 'nothing'],
+    ['bash -c "cd /tmp && pnpm test"', 'nothing'],
+    ["bash -lc 'exit 0; pnpm test'", 'nothing'],
+    // In the body of an `if` or a loop: it may not run, and the line still ends with 0.
+    ['if false; then pnpm test; fi', 'fail'],
+    ['while false; do pnpm test; done', 'fail'],
+  ];
+  it.each(LINES)('%j', (line, tells) => {
+    const found = checksIn(line, null, place);
+    expect(found.at(-1)!.tells).toBe(tells);
+    // A 0 from the line never reads as a pass.
+    expect(readResult(found.at(-1)!.tells, true).ok).toBeNull();
+    // Nor where the place is not known.
+    expect(saysPass(checksIn(line).at(-1)!.tells), line).toBe(false);
+  });
+
+  it('other checks of the same kind: other code', () => {
+    for (const line of ['make -C /tmp/empty test', 'cargo test --manifest-path /tmp/x/Cargo.toml'])
+      expect(
+        checksIn(line, null, place).map((c) => c.tells),
+        line,
+      ).toEqual(['nothing']);
+  });
+
+  /** [line, what its exit code tells of each check in it] */
+  const KEPT: [string, CheckTells[]][] = [
+    // Handled before, as the review found: a hidden result is no pass, a failure still counts.
+    ['pnpm test || true', ['fail']],
+    ['pnpm test; exit 0', ['fail']],
+    ['pnpm test\nexit 0', ['fail']],
+    ['pnpm test & wait', ['fail']],
+    ['pnpm test | tail', ['fail']],
+    // A guard hands a failure on: what follows it ran only when it passed.
+    ['pnpm lint || exit 1; pnpm test', ['pass', 'pass']],
+    ['pnpm lint || exit 1 && pnpm test', ['pass', 'pass']],
+    ['pnpm build || true && pnpm test', ['nothing', 'both']],
+    ['sh -c "exit 0" && pnpm test', ['both']],
+    // Inside the repository, and back.
+    ['cd web && pnpm test', ['both']],
+    ['cd web && cd .. && pnpm test', ['both']],
+    ['cd /work/api/web && pnpm test', ['both']],
+    ['cd "$(git rev-parse --show-toplevel)" && pnpm test', ['both']],
+    ['pushd web && pnpm test && popd', ['both']],
+    ['pnpm --dir web test', ['both']],
+    ['make -C web test', ['both']],
+    ['git stash list && pnpm test', ['both']],
+    ['git status && pnpm test', ['both']],
+    ['pnpm test && git push', ['pass']],
+  ];
+  it.each(KEPT)('%j', (line, tells) => {
+    expect(checksIn(line, null, place).map((c) => c.tells)).toEqual(tells);
+  });
+
+  it('from a folder inside the repository, `..` stays in it; from its root, it leaves', () => {
+    const line = 'cd .. && pnpm test';
+    expect(checksIn(line, null, { cwd: '/work/api/web', root: '/work/api' })[0]!.tells).toBe(
+      'both',
+    );
+    expect(checksIn(line, null, place)[0]!.tells).toBe('nothing');
+    // Where nothing is known, `..` may leave it.
+    expect(checksIn(line)[0]!.tells).toBe('nothing');
+    expect(checksIn('cd web && cd .. && pnpm test')[0]!.tells).toBe('both');
+  });
+
+  it('a folder reached through a link, with its root as git names it: what is known is the folder', () => {
+    // git names the real path; the session wrote the folder through a link.
+    const linked = { cwd: '/home/ann/api', root: '/data/ann/api' };
+    expect(checksIn('cd web && pnpm test', null, linked)[0]!.tells).toBe('both');
+    expect(checksIn('cd /tmp && pnpm test', null, linked)[0]!.tells).toBe('nothing');
+  });
+
+  it('keeps the whole line with each check, as it was typed', () => {
+    const line = 'cd web && pnpm lint && pnpm test 2>&1 | tail -5';
+    expect(checksIn(`  ${line}\n`).map((c) => [c.command, c.line])).toEqual([
+      ['pnpm lint', line],
+      ['pnpm test', line],
+    ]);
+    expect(checksIn("bash -lc 'pnpm test'")[0]!.line).toBe("bash -lc 'pnpm test'");
+  });
+
+  it('agrees with hidesResult and checkKind on the command they judge', () => {
+    for (const [line] of LINES) expect(hidesResult(line), line).toBe(true);
   });
 });

@@ -34,6 +34,26 @@
   both commits first, and it refuses without a sandbox; your clone stays as it is, also after Ctrl-C.
 - **For servers: `GET /v1/projects/:id/evidence?pr=N` may answer `evidence` and `mine`.** A repeat
   reads the card's record there, and `POST …/evidence/repeat` takes `EvidenceRepeatBody` (`api.ts`).
+- **A check that may not have run, or ran elsewhere, is no pass.** That covers `true || pnpm test`,
+  `exit 0;` or `cd /tmp &&` before it, `-C` or `--prefix` with another folder, and `git stash`.
+- **A card shows each check's whole line, and is judged on the committed code.** A check of work
+  you have not committed reads partial until that same content is committed.
+- **The sandbox hides more.** Secret files are hidden at any depth; the agents' and MyPi's folders
+  never show; a pull request's copy sees only the exact folders on your PATH.
+- **A pull request's checkout runs none of your git filters, such as Git LFS.** A repeat sends its
+  numbers to 3 figures, as the card shows them.
+- **The terminal shows a server's words as plain text.** The app links only to the project's own
+  pull request; an agent's request cannot change `evidence-post`.
+- **For servers: `evidenceProblem` refuses text that hides characters, in every field.** That is
+  C0 and C1 controls, DEL, bidi and zero-width characters. Run it again on what you receive.
+- **For servers: `findSecret` and `secretInPath` catch more.** They catch secret flag values,
+  `Authorization` headers, `user:password` pairs, more key formats and lone hex keys.
+- **For servers: a card's pull request link must be `https://KEY/pull/N`, where `KEY` is the project.**
+  `pullLink` tests it, and `serverText` cleans what a server says; give only such links.
+- **For servers: a repeat's `base`, `head` and `noise` arrive rounded to 3 significant figures.**
+  Store them as they come; a card already shows them that way.
+- **For servers: vendor `packages/protocol` again for the card's changes.** `renderCard` names a
+  check's kind when one line holds several, and keeps a table cell whole after a backslash.
 
 ## 0.32.1
 

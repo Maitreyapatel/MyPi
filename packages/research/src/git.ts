@@ -61,10 +61,36 @@ export async function removeWorktree(repo: string, path: string) {
 }
 /**
  * Where a copy holds someone else's commit (0.33, a repeat of a pull request's check): nothing is
- * copied in through a link it brings. (No git hook runs for any copy: `git` turns them off.)
+ * copied in through a link it brings, and no filter driver runs on its checkout. (No git hook
+ * runs for any copy: `git` turns them off.)
  */
 export interface Foreign {
   foreign?: boolean | undefined;
+}
+/**
+ * What turns off every filter driver the person's git config names (`filter.NAME.*`), for the
+ * checkout of someone else's commit (0.33). Its `.gitattributes` could pick git-lfs, whose smudge
+ * fetches from an address the commit chooses. Each driver gets no smudge and no process, and is
+ * not required: the file is checked out as it is stored.
+ */
+export async function filtersOff(
+  repo: string,
+): Promise<{ args: string[]; env: NodeJS.ProcessEnv }> {
+  const listed = await git(repo, 'config', '--get-regexp', '^filter\\.').catch(() => '');
+  const names = new Set<string>();
+  for (const line of listed.split('\n')) {
+    const key = /^filter\.(.+)\.(?:clean|smudge|process|required)(?:\s|$)/i.exec(line);
+    if (key) names.add(key[1]!);
+  }
+  const args = [...names].flatMap((name) => [
+    '-c',
+    `filter.${name}.smudge=`,
+    '-c',
+    `filter.${name}.process=`,
+    '-c',
+    `filter.${name}.required=false`,
+  ]);
+  return { args, env: { GIT_LFS_SKIP_SMUDGE: '1' } };
 }
 /** A worktree with a detached HEAD at `commit` (lanes never hold the result branch). */
 export async function addDetachedWorktree(
@@ -74,7 +100,18 @@ export async function addDetachedWorktree(
   o: Foreign = {},
 ) {
   await git(repo, 'worktree', 'prune').catch(() => {});
-  await git(repo, 'worktree', 'add', '-q', '--detach', '-f', path, commit);
+  // Someone else's commit: none of the person's filters runs on it (review 3, F4).
+  const off = o.foreign ? await filtersOff(repo) : { args: [], env: {} };
+  await gitWith(repo, off.env, [
+    ...off.args,
+    'worktree',
+    'add',
+    '-q',
+    '--detach',
+    '-f',
+    path,
+    commit,
+  ]);
   await seedWorktree(repo, path, o);
 }
 /**

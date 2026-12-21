@@ -19,13 +19,13 @@ import {
   type RepeatCheck,
   type RepeatResult,
 } from '@mypi/research';
-import { confirmedLine, readableNumber, UserError } from '@mypi/shared';
+import { confirmedLine, readableNumber, serverText, showHidden, UserError } from '@mypi/shared';
 import type { EvidenceChoice, RepeatCard, RepeatSent } from '@mypi/team';
 import type { Contexts } from '../context.js';
 import { call } from '../daemon/client.js';
 import { confirm, flag, out, type Flags } from '../output.js';
 import { COMMAND } from '../version.js';
-import { ask, offLine, terminal } from './evidence.js';
+import { addressLine, ask, offLine, terminal } from './evidence.js';
 
 /**
  * `mypi evidence repeat PR` (0.33, STEP1 E7): measure a pull request's check on its base and its
@@ -114,10 +114,11 @@ const short = (commit: string) => commit.slice(0, 12);
 const ms = (value: number) => `${Math.round(value / 60_000)} minutes`;
 
 /** What the person reads before anything runs: the record's command, and both commits. */
-function plan(pr: number, check: RepeatCheck, base: string, head: string, pairs?: number) {
+export function plan(pr: number, check: RepeatCheck, base: string, head: string, pairs?: number) {
   return [
     `The card of pull request ${pr} names this check, on MyPi's server:`,
-    `  ${check.command}`,
+    // Written out: a control character could hide what runs (review 3, F5).
+    `  ${showHidden(check.command)}`,
     `  base ${short(base)}  (where the change started)`,
     `  head ${short(head)}  (the pull request now)`,
     check.kind === 'numbers'
@@ -138,13 +139,16 @@ function resultLines(check: RepeatCheck, r: RepeatResult): string[] {
   ];
 }
 /** What became of the repeat on the server, in the person's words. */
-function sentLines(pr: number, sent: RepeatSent | null): string[] {
+function sentLines(pr: number, sent: RepeatSent | null, key: string | null): string[] {
   if (!sent) return ['Nothing was sent.'];
   switch (sent.state) {
     case 'posted':
-      return [`Added to the card on pull request ${pr}.`, sent.url];
+      return [
+        `Added to the card on pull request ${pr}.`,
+        ...[addressLine(sent.url, key)].filter((line) => line !== null),
+      ];
     case 'refused':
-      return [`Nothing was sent: ${sent.message}`];
+      return [`Nothing was sent: ${serverText(sent.message) || 'the server gave no reason.'}`];
     case 'held':
       return sent.why === 'question'
         ? [`Nothing was sent. Run \`${COMMAND} evidence choose ask\` to answer first.`]
@@ -267,7 +271,7 @@ export async function repeatPull(
               at: Date.now(),
             },
           });
-    for (const line of sentLines(pr, sent)) deps.out(line);
+    for (const line of sentLines(pr, sent, asked.repo ?? e.repo)) deps.out(line);
     return { pr, command: check.command, base, head, result, sent };
   } catch (error) {
     if (error instanceof RepeatStopped || deps.signal.aborted)

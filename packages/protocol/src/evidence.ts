@@ -1,5 +1,5 @@
 import { keyKind } from './records.js';
-import { findSecret, forTeam } from './secrets.js';
+import { findSecret, forTeam, secretInPath } from './secrets.js';
 
 /**
  * Evidence for one change (0.33): what was checked, on exactly which code, and what nobody
@@ -171,20 +171,63 @@ const L = EVIDENCE_LIMITS;
 /** A full commit or blob id (SHA-1 or SHA-256): too regular to read as a secret. */
 const HEX = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const isId = (v: unknown): v is string => typeof v === 'string' && HEX.test(v);
-const hasControl = (text: string) => {
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-};
-/** A path inside the repository: relative, without `..` or control characters. */
+/**
+ * Control characters (C0 with tab and line breaks, DEL, C1, the line and paragraph separators),
+ * and formatting characters no one sees: bidirectional marks, embeddings, overrides and isolates,
+ * zero-width spaces and joiners, the soft hyphen, the byte-order mark and invisible tags. Each can
+ * make text show other than it is, on a terminal or a page (0.33).
+ */
+const CONTROL = '\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029';
+const INVISIBLE =
+  '\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ufeff\\ufff9-\\ufffb\\u{e0000}-\\u{e007f}';
+const HIDDEN = new RegExp(`[${CONTROL}${INVISIBLE}]`, 'u');
+/** Whether text holds a character that hides or turns text around (`CONTROL`, `INVISIBLE`). */
+export const hasHidden = (text: string): boolean => HIDDEN.test(text);
+/** The text without them: a control character becomes a space, a formatting one goes. */
+export const withoutHidden = (text: string): string =>
+  text
+    .replace(new RegExp(`[${CONTROL}]`, 'gu'), ' ')
+    .replace(new RegExp(`[${INVISIBLE}]`, 'gu'), '');
+/**
+ * The text with each such character written out (`\x1b`, `\u{202e}`), for a terminal that shows a
+ * command before it runs: what runs is what the person reads.
+ */
+export const showHidden = (text: string): string =>
+  text.replace(new RegExp(`[${CONTROL}${INVISIBLE}]`, 'gu'), (ch) => {
+    const code = ch.codePointAt(0)!;
+    return code < 0x100 ? `\\x${code.toString(16).padStart(2, '0')}` : `\\u{${code.toString(16)}}`;
+  });
+/** A terminal's escape sequences whole: CSI (`ESC [ … m`, or C1 CSI) and OSC (`ESC ] … BEL`). */
+const ESCAPES =
+  /\u001b\[[0-?]*[ -/]*[@-~]|\u009b[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b[@-_]/g;
+/**
+ * Text from a server, fit to print on a terminal: one line, no control character and no mark
+ * that hides or turns text around (0.33). For a message, an address, a live event.
+ */
+export const serverText = (text: unknown): string =>
+  withoutHidden((typeof text === 'string' ? text : '').replace(ESCAPES, ''))
+    .replace(/\s+/g, ' ')
+    .trim();
+/**
+ * The address of a pull request of the project, fit to link to, or null (0.33). Only
+ * `https://HOST/OWNER/REPO/pull/N`, with an optional `#…`, where `HOST/OWNER/REPO` is the
+ * project's key. Anything else a server sends is shown as plain text, never as a link.
+ */
+export function pullLink(url: unknown, key: string | null | undefined): string | null {
+  if (typeof url !== 'string' || typeof key !== 'string' || hasHidden(url)) return null;
+  if (keyKind(key) !== 'address') return null;
+  const match = /^https:\/\/([^\s/?#]+\/[^\s?#]+)\/pull\/[1-9]\d{0,9}(?:#[\w.-]{1,200})?$/.exec(
+    url,
+  );
+  return match && match[1]!.toLowerCase() === key.toLowerCase() ? url : null;
+}
+/** A path inside the repository: relative, without `..` or hidden characters. */
 const isPath = (v: unknown): v is string =>
   typeof v === 'string' &&
   v.length > 0 &&
   v.length <= L.path &&
   !v.startsWith('/') &&
-  !hasControl(v) &&
+  !hasHidden(v) &&
   !v.split('/').includes('..');
 /** A git branch: no spaces, and never a path from the root of a disk. */
 const isBranch = (v: unknown): v is string =>
@@ -193,21 +236,10 @@ const isBranch = (v: unknown): v is string =>
   v.length <= L.branch &&
   !v.startsWith('/') &&
   !v.endsWith('/') &&
-  !hasControl(v) &&
+  !hasHidden(v) &&
   !/\s/.test(v);
 const isRepo = (v: unknown): v is string =>
   typeof v === 'string' && v.length <= L.repo && keyKind(v) !== null;
-/**
- * The secret in a path, a branch or a project key, or null. These are known to be paths, so each
- * folder name is judged alone (as 0.32.1 judges a path): a long path with capitals in it is not
- * "a long random string", and a random folder name still is.
- */
-const secretInPath = (path: string) =>
-  path
-    .split('/')
-    .map(findSecret)
-    .find((s) => s) ?? null;
-
 type Rule = (value: unknown, at: string) => string | null;
 const bad = (at: string) => `The evidence field "${at}" is not valid.`;
 const when =
@@ -388,6 +420,8 @@ export function evidenceProblem(value: unknown): string | null {
   const e = value as EvidenceV1;
   if (e.source === 'session' && e.goal !== null) return 'The evidence of a session has no goal.';
   for (const [at, string] of strings(e)) {
+    if (hasHidden(string))
+      return `The evidence field "${at}" holds a control character or one that hides text.`;
     const secret = PATH_FIELD.test(at) ? secretInPath(string) : findSecret(string);
     if (secret) return `The evidence field "${at}" seems to contain ${secret}.`;
   }
@@ -401,9 +435,7 @@ function line(value: string, max: number): string {
   // Until nothing changes: one pass can leave a home folder that the next one finds.
   let team = forTeam(String(value));
   while (forTeam(team) !== team) team = forTeam(team);
-  let out = '';
-  for (const ch of team) out += hasControl(ch) ? ' ' : ch;
-  out = out.replace(/\s+/g, ' ').trim();
+  const out = withoutHidden(team).replace(/\s+/g, ' ').trim();
   if (out.length <= max) return out;
   // Never half of a character that takes two code units.
   const half = (code: number) => code >= 0xd800 && code <= 0xdbff;

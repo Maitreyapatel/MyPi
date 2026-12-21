@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { EvidenceRepeat, EvidenceV1 } from '@mypi/shared';
+import type { EvidenceCheck, EvidenceRepeat, EvidenceV1 } from '@mypi/shared';
+import { checksIn, hidesResult } from './checks.js';
 import { codeAt, commitOf, git, isAncestor } from './git.js';
 import { COUNT_SCRIPT, OPS_SCRIPT, PYTEST_BENCH_SCRIPT, TIME_SCRIPT } from './goal-scripts.js';
 import { measure, type MeasureOptions, type MetricRun } from './metric.js';
@@ -59,15 +60,19 @@ const READERS: Record<string, Reader> = {
   'lint problems': { script: 'count.mjs', content: COUNT_SCRIPT },
   'bench ms': { script: 'bench.mjs', content: PYTEST_BENCH_SCRIPT },
 };
-const readerOf = (metric: string | null) =>
-  metric ? READERS[metric.toLowerCase().replace(/[_-]+/g, ' ').trim()] : undefined;
+const readerOf = (metric: string | null) => {
+  const name = metric?.toLowerCase().replace(/[_-]+/g, ' ').trim();
+  // A record's own name: `constructor` is no reader (0.33).
+  return name && Object.hasOwn(READERS, name) ? READERS[name] : undefined;
+};
 
 /**
  * The check to repeat, from the card's record alone, or why there is none.
  * - A run: its own check. A number is repeated when one of MyPi's helpers reads it. A Build's
  *   acceptance command passes or fails: its end check measured no pairs, and gave a result.
  * - A session: the newest check with a known result, one that passed after the last edit first.
- *   A session whose checks are all unknown has nothing to repeat.
+ *   Only its own words run (`pnpm test` of `pnpm test && git push`). A session whose checks are
+ *   all unknown has nothing to repeat.
  */
 export function repeatableCheck(e: EvidenceV1): RepeatCheck | { refused: string } {
   if (e.source === 'run') {
@@ -86,12 +91,31 @@ export function repeatableCheck(e: EvidenceV1): RepeatCheck | { refused: string 
     if (!m.pairs && check.result !== 'unknown') return { kind: 'pass', command: check.command };
     return { refused: REPEAT_WORDS.noReader };
   }
+  // A session's check is its whole line (0.33): only the check's own words run again, never what
+  // stood around it (`git push` in `pnpm test && git push`).
   const known = e.checks.filter((c) => c.result !== 'unknown');
-  const pick =
-    known.find((c) => c.afterLastEdit && c.result === 'passed') ??
-    known.find((c) => c.afterLastEdit) ??
-    known[0];
-  return pick ? { kind: 'pass', command: pick.command } : { refused: REPEAT_WORDS.noCheck };
+  const order = [
+    ...known.filter((c) => c.afterLastEdit && c.result === 'passed'),
+    ...known.filter((c) => c.afterLastEdit),
+    ...known,
+  ];
+  for (const check of order) {
+    const command = ownWords(check);
+    if (command) return { kind: 'pass', command };
+  }
+  return { refused: REPEAT_WORDS.noCheck };
+}
+/**
+ * A check's own words in its line, read again; null when the line says nothing of it (it may not
+ * have run, or ran elsewhere). A repository's own command (`./tools/verify`) is known only by
+ * its goals: it counts when it is alone on its line.
+ */
+function ownWords(c: EvidenceCheck): string | null {
+  const found = checksIn(c.command);
+  const mine = found.filter((one) => one.kind === c.kind).at(-1);
+  if (mine) return mine.tells === 'nothing' ? null : mine.command;
+  const alone = !/[;&|\n]/.test(c.command) && !hidesResult(c.command);
+  return alone && found.every((one) => one.tells === 'both') ? c.command.trim() : null;
 }
 
 /**
@@ -313,7 +337,13 @@ export async function measureRepeat(o: RepeatOptions): Promise<RepeatResult> {
       spec,
       // A pull request's commit: no link of it followed, and no network.
       foreign: true,
-      sandbox: (copy) => ({ ...o.sandbox(copy), cache, network: false, links: false }),
+      sandbox: (copy) => ({
+        ...o.sandbox(copy),
+        cache,
+        network: false,
+        links: false,
+        foreign: true,
+      }),
       logDir: join(o.dir, 'logs'),
       signal: o.signal,
     });

@@ -3,7 +3,7 @@
 // with its content's id. It asks git only when there is something to record, never for a folder
 // that is no repository, and it never throws.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { appendFileSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { indexSessions, Memory, openChecks, openDb, sessionChecks, type Db } from '@mypi/memory';
 import { codeNow, type CodeNow, type Detected } from '@mypi/research';
@@ -195,10 +195,11 @@ describe('the snapshot step', () => {
     expect(
       rows('s1').map((r) => [r.cmd, r.ok, r.why, r.branch, r.files?.map((f) => f.path)]),
     ).toEqual([
-      ['pnpm lint', true, null, 'work', ['src/due.ts']],
-      ['pnpm test', true, null, 'work', ['src/due.ts']],
+      // 0.33: each row keeps its whole line.
+      ['pnpm lint && pnpm test', true, null, 'work', ['src/due.ts']],
+      ['pnpm lint && pnpm test', true, null, 'work', ['src/due.ts']],
       ['pnpm typecheck', false, null, 'work', ['src/due.ts']],
-      ['pnpm test', null, 'hidden', 'work', ['src/due.ts']],
+      ['pnpm test | tail -3', null, 'hidden', 'work', ['src/due.ts']],
       ['pnpm build', null, 'refused', 'work', ['src/due.ts']],
     ]);
   });
@@ -227,11 +228,31 @@ describe('the snapshot step', () => {
     await step.run();
     expect(rows('s1').map((r) => [r.cmd, r.checkKind, r.ok, r.why, r.files !== null])).toEqual([
       ['./tools/verify --all', 'test', true, null, true],
-      ['./tools/verify', 'test', null, 'hidden', true],
+      ['./tools/verify | tail -2', 'test', null, 'hidden', true],
       ['git status', 'none', true, null, false],
       ['./tools/other', 'none', true, null, false],
     ]);
     expect(step.asked.detect).toEqual([repo]);
+  });
+
+  it('a repository’s own check run elsewhere says nothing, read from a folder reached by a link', async () => {
+    const goals: Detected = { tool: 'make', test: './tools/verify', candidates: [], problems: [] };
+    mkdirSync(join(repo, 'web'));
+    // The session names the folder through a link; git names its real path.
+    const linked = join(dir.path, 'linked');
+    symlinkSync(repo, linked);
+    await writeSession(sessions, 's1', linked, [
+      ...ran('cd web && ./tools/verify'),
+      ...ran('cd /tmp && ./tools/verify'),
+      ...ran('true || ./tools/verify'),
+    ]);
+    await index();
+    await snapshotChecks(db, { detect: async () => goals });
+    expect(rows('s1').map((r) => [r.cmd, r.checkKind, r.ok, r.why])).toEqual([
+      ['cd web && ./tools/verify', 'test', true, null],
+      ['cd /tmp && ./tools/verify', 'test', null, 'hidden'],
+      ['true || ./tools/verify', 'test', null, 'hidden'],
+    ]);
   });
 
   it('reads a real repository’s commands when none are given', async () => {
@@ -471,7 +492,7 @@ describe('sessionEvidence', () => {
           at: expect.any(Number),
         },
         {
-          command: 'pnpm lint',
+          command: 'pnpm lint | tail -5',
           kind: 'lint',
           result: 'unknown',
           why: 'hidden',
@@ -491,7 +512,7 @@ describe('sessionEvidence', () => {
       },
       repeats: [],
       gaps: [
-        { kind: 'result-hidden', command: 'pnpm lint' },
+        { kind: 'result-hidden', command: 'pnpm lint | tail -5' },
         { kind: 'no-opinion' },
         { kind: 'not-repeated' },
       ],

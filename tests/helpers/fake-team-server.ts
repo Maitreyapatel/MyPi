@@ -174,6 +174,8 @@ export class FakeTeamServer {
   cards = new Map<string, HeldCard>();
   /** Refuse the next post of evidence with this status, sentence and code. */
   refuseEvidence: { status: number; message: string; code?: string } | null = null;
+  /** A server that lies about where it posted (0.33): the address it gives for a pull request. */
+  pullAddress: ((remote: string, pr: number) => string) | null = null;
   /** Repeats the server took at `POST /v1/projects/:id/evidence/repeat` (0.33, STEP1 E7). */
   repeats: Record<string, unknown>[] = [];
   /** Cards and repeats one person, and one pull request, may send in an hour (shared). */
@@ -227,7 +229,7 @@ export class FakeTeamServer {
       status,
       why,
       pr: pull.number,
-      url: `https://${remote}/pull/${pull.number}`,
+      url: this.pullAddress?.(remote, pull.number) ?? `https://${remote}/pull/${pull.number}`,
       head: pull.head,
     });
   }

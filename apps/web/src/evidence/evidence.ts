@@ -4,6 +4,7 @@
 // app's own markdown component: nothing here makes HTML.
 import type { CardNow, CardStatus, CardWhy, EvidenceV1 } from '@mypi/shared';
 import { cardText } from '../../../../packages/protocol/src/evidence-card.js';
+import { pullLink } from '../../../../packages/protocol/src/evidence.js';
 
 /** The answer to "post evidence on pull requests?" (packages/memory, evidence-choice.ts). */
 export type EvidencePost = 'always' | 'ask' | 'never';
@@ -130,9 +131,14 @@ export function checkRows(e: EvidenceV1): CheckRow[] {
           : 'before the last edit',
   }));
 }
-/** A server's address as a link only when it is a web address: anything else stays text. */
-export const webUrl = (url: string | null | undefined): string | null =>
-  typeof url === 'string' && /^https?:\/\/[^\s"'<>]+$/i.test(url) ? url : null;
+/**
+ * A server's address as a link only when it is a pull request of this project (`pullLink`, 0.33):
+ * anything else stays text.
+ */
+export const webUrl = (
+  url: string | null | undefined,
+  key: string | null | undefined,
+): string | null => pullLink(url, key);
 /**
  * Where the card stands, from what the server last said: words, and a pull request to link to.
  * The server's message is text, never markup. Null where nothing is posted from here at all.
@@ -153,7 +159,10 @@ export function standing(
     if (!answer.evidence || !choice || (choice.off && choice.off !== 'never')) return null;
     return { text: 'Not sent to a pull request yet.' };
   }
-  const pr = posted.pr ? { label: `pull request ${posted.pr}`, url: webUrl(posted.url) } : null;
+  const key = answer.evidence?.repo ?? null;
+  const pr = posted.pr
+    ? { label: `pull request ${posted.pr}`, url: webUrl(posted.url, key) }
+    : null;
   if (posted.state === 'waiting')
     return { text: "Sent. MyPi's server posts it once the branch has a pull request." };
   if (posted.state === 'refused')

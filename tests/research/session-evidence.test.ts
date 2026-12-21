@@ -13,7 +13,7 @@ import {
   type SessionEvidenceInput,
   type SessionRow,
 } from '@mypi/research';
-import { evidenceProblem, type EvidenceFile } from '@mypi/shared';
+import { evidenceProblem, renderCard, type EvidenceFile } from '@mypi/shared';
 import { tempDir } from '../helpers/tmp.js';
 
 const NOW = Date.UTC(2026, 11, 19, 12);
@@ -337,6 +337,33 @@ describe('buildSessionEvidence', () => {
     expect(cut.gaps).toEqual([LINT_GAP, ...ALONE]);
     // No file changed at all: there is no test to miss.
     expect(gaps({ files: [], total: 0 })).toEqual(ALONE);
+  });
+
+  it('one line with several checks: one for each kind, its whole line shown on the card', () => {
+    const line = 'cd web && pnpm lint && pnpm test 2>&1 | tail -5';
+    const e = build([
+      edit(),
+      check(line, 'lint', { ok: true }),
+      check(line, 'test', { ok: null, why: 'hidden' }),
+    ]);
+    expect(e.checks.map((c) => [c.command, c.kind, c.result])).toEqual([
+      [line, 'test', 'unknown'],
+      [line, 'lint', 'passed'],
+    ]);
+    // The card names each one's kind, so the two rows read apart.
+    const view = {
+      now: { by: 'computer' as const, files: FILES, head: HEAD, total: 2 },
+      title: null,
+      pr: null,
+    };
+    const card = renderCard(e, { ...view, notes: 'count' });
+    const cell = line.replace('|', '\\|');
+    expect(card).toContain(`| Tests: \`${cell}\` | unknown |`);
+    expect(card).toContain(`| Lint: \`${cell}\` | passed |`);
+    // A line that held one check shows as before.
+    expect(renderCard(build([check('pnpm test', 'test')]), { ...view, notes: 'count' })).toContain(
+      '| `pnpm test` | passed |',
+    );
   });
 
   it('keeps coverage and a check MyPi cannot name closer, and closes the test gap by coverage', () => {

@@ -1,4 +1,4 @@
-import { API_HEADER, CLIENT_HEADER, TEAM_API, UserError } from '@mypi/shared';
+import { API_HEADER, CLIENT_HEADER, serverText, TEAM_API, UserError } from '@mypi/shared';
 
 export class TeamError extends Error {
   constructor(
@@ -70,7 +70,8 @@ export class TeamApi {
     if (res.ok || (res.status === 400 && path === 'auth/token')) return data as T;
     const error = data.error as { message?: string; code?: unknown } | undefined;
     const code = typeof error?.code === 'string' ? error.code : undefined;
-    throw new TeamError(res.status, error?.message ?? res.statusText, code);
+    // The server's own words, never a control character that steers the terminal (0.33).
+    throw new TeamError(res.status, serverText(error?.message) || res.statusText, code);
   }
   get = <T>(path: string) => this.request<T>('GET', path);
   post = <T>(path: string, body: unknown = {}) => this.request<T>('POST', path, body);
@@ -102,7 +103,10 @@ export class TeamApi {
     });
     if (!res.ok || !res.body) {
       const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-      throw new TeamError(res.status, data.error?.message ?? 'The live channel was refused.');
+      throw new TeamError(
+        res.status,
+        serverText(data.error?.message) || 'The live channel was refused.',
+      );
     }
     const decoder = new TextDecoder();
     let buffer = '';

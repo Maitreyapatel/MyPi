@@ -9,10 +9,11 @@ import { chmod, mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { ROUTES } from '@mypi/mcp';
 import { bwrapAvailable, codeAt, repeatableCheck, REPEAT_WORDS } from '@mypi/research';
-import type { CardNow, EvidenceV1 } from '@mypi/shared';
+import type { CardNow, EvidenceCheck, EvidenceCheckKind, EvidenceV1 } from '@mypi/shared';
 import type { RepeatSent } from '@mypi/team';
 import {
   noSandbox,
+  plan,
   repeatPull,
   untilStopped,
   type RepeatDeps,
@@ -251,6 +252,11 @@ describe('the check a repeat measures comes from the card alone', () => {
     expect(repeatableCheck(runCard('node bench.js', 'p50 latency ms')())).toEqual({
       refused: REPEAT_WORDS.noReader,
     });
+    // A name every object has is no reader either.
+    for (const metric of ['constructor', '__proto__', 'to_string', 'hasOwnProperty'])
+      expect(repeatableCheck(runCard('node bench.js', metric)()), metric).toEqual({
+        refused: REPEAT_WORDS.noReader,
+      });
     // A Build: no pairs at its end check, and a result.
     const build = runCard('pnpm test', 'passes', 'maximize')();
     build.measure = { ...build.measure!, pairs: 0, verdict: 'confirmed' };
@@ -262,6 +268,49 @@ describe('the check a repeat measures comes from the card alone', () => {
     unknown.checks = unknown.checks.map((c) => ({ ...c, result: 'unknown', why: 'hidden' }));
     expect(repeatableCheck(unknown)).toEqual({ refused: REPEAT_WORDS.noCheck });
     expect(repeatableCheck({ ...runRecord(), checks: [] })).toEqual({
+      refused: REPEAT_WORDS.noCheck,
+    });
+  });
+
+  it("a session check's whole line: only the check's own words run again (0.33)", () => {
+    const session = (...checks: [string, EvidenceCheckKind, EvidenceCheck['result']][]) => {
+      const r = sessionRecord();
+      r.checks = checks.map(([command, kind, result]) => ({
+        command,
+        kind,
+        result,
+        why: result === 'unknown' ? 'hidden' : null,
+        afterLastEdit: true,
+        at: 1,
+      }));
+      return r;
+    };
+    // Never what stood around it.
+    expect(repeatableCheck(session(['pnpm test && git push', 'test', 'passed']))).toEqual({
+      kind: 'pass',
+      command: 'pnpm test',
+    });
+    expect(repeatableCheck(session(['pnpm lint && pnpm test', 'lint', 'passed']))).toEqual({
+      kind: 'pass',
+      command: 'pnpm lint',
+    });
+    // A line that says nothing of its check is never repeated, whatever the record says.
+    for (const line of ['exit 0; pnpm test', 'cd /tmp/empty && pnpm test', 'pnpm -C /tmp/x test'])
+      expect(repeatableCheck(session([line, 'test', 'passed'])), line).toEqual({
+        refused: REPEAT_WORDS.noCheck,
+      });
+    // The next check with a result is taken instead.
+    expect(
+      repeatableCheck(
+        session(['git stash && pnpm test', 'test', 'passed'], ['pnpm lint', 'lint', 'passed']),
+      ),
+    ).toEqual({ kind: 'pass', command: 'pnpm lint' });
+    // A repository's own command, alone on its line.
+    expect(repeatableCheck(session(['./tools/verify', 'test', 'failed']))).toEqual({
+      kind: 'pass',
+      command: './tools/verify',
+    });
+    expect(repeatableCheck(session(['./tools/verify; ./tools/cover', 'test', 'passed']))).toEqual({
       refused: REPEAT_WORDS.noCheck,
     });
   });
@@ -301,6 +350,13 @@ describe.skipIf(!sandboxed)('a repeat in the sandbox', () => {
     expect(body.pr).toBe(7);
     expect(body.head).toBe(head);
     expect(Object.keys(body.repeat).sort()).toEqual(['at', 'base', 'head', 'noise', 'verdict']);
+    // The numbers as the card shows them, 3 figures: the code that ran chooses no more (0.33).
+    const sent = body.repeat as { base: number; head: number; noise: number };
+    expect([sent.base, sent.head, sent.noise]).toEqual(
+      [done!.result.base!, done!.result.head!, done!.result.noise!].map((n) =>
+        Number(n.toPrecision(3)),
+      ),
+    );
     const card = cardOn(7);
     expect(card.evidence.repeats).toEqual([
       expect.objectContaining({ by: 'Chen', verdict: 'confirmed' }),
@@ -531,6 +587,28 @@ describe('refusals, each before anything runs', () => {
       'MyPi cannot tell from the card how its check reads a number, so it cannot repeat it.',
     );
     expect(git(chenRepo, 'for-each-ref', 'refs/mypi')).toBe('');
+  });
+
+  // The third security review (F5): `\r` and an escape code made "Run it?" show `pnpm test`
+  // over the command that would run.
+  it('a card whose command hides what runs: no card, and nothing printed raw', async () => {
+    await chen.route('/evidence/choose', { cwd: chenRepo, post: 'ask' });
+    await publish('ann/hidden', 19, { 'README.md': 'api 8\n' }, sessionCard());
+    const hiding = 'sh send.sh >/dev/null; sh test.sh';
+    // A server from before the rule, or one that lies, holds it anyway.
+    cardOn(19).evidence.checks[0]!.command = `${hiding}\r\u001b[2K  sh test.sh`;
+    const before = snapshot(chenRepo);
+    await expect(repeat(19)).rejects.toThrow('Pull request 19 has no MyPi card here yet.');
+    expect(lines.join('\n')).not.toMatch(/[\r\u001b]/);
+    expect(snapshot(chenRepo)).toEqual(before);
+    // Where a command is shown before it runs, each such character is written out.
+    const shown = plan(
+      19,
+      { kind: 'pass', command: `${hiding}\r\u001b[2K  sh test.sh` },
+      base,
+      base,
+    );
+    expect(shown[1]).toBe(`  ${hiding}\\x0d\\x1b[2K  sh test.sh`);
   });
 
   it('a card for an older commit: its author refreshes it first', async () => {

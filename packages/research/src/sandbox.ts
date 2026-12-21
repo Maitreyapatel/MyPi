@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, realpathSync, mkdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { agentHomes, mypiPaths, piAgentDir } from '@mypi/shared';
 import { runOnHost, type Host } from './hosts.js';
 import { run, type RunOptions, type RunResult } from './process.js';
 
@@ -25,6 +26,12 @@ export interface SandboxConfig {
    * unless false. A pull request's copy (0.33) gets false: its links could point anywhere.
    */
   links?: boolean | undefined;
+  /**
+   * A pull request's copy (0.33): only the exact folders on PATH (a `bin` folder's parent) and
+   * the named toolchains are mounted, never a whole folder of the home. A home folder too big
+   * to look through for secret files stops the command.
+   */
+  foreign?: boolean | undefined;
   /** Run commands on this machine over ssh instead of here. */
   host?: Host | undefined;
   /** CUDA_VISIBLE_DEVICES for this lane on that host. */
@@ -80,16 +87,26 @@ const SECRETS = [
   'pip.conf',
   'auth.json',
 ];
+/**
+ * Folders never mounted, in a run or a repeat: keys, sign-ins, and since 0.33 the agents' own
+ * folders (Claude Code's, Codex's, Pi's) and MyPi's, wherever their settings put them.
+ */
 export function protectedPaths(
   home = process.env.HOME ?? homedir(),
   extra: string[] = [],
 ): string[] {
+  const env = { ...process.env, HOME: home };
+  const agents = Object.values(agentHomes(env)).flatMap((agent) => [agent.home, agent.config]);
+  const mypi = mypiPaths(env);
   const names = [
     '.ssh',
     '.gnupg',
     '.config',
     '.local/share',
     '.pi',
+    '.claude',
+    '.claude.json',
+    '.codex',
     '.aws',
     '.azure',
     '.kube',
@@ -101,7 +118,14 @@ export function protectedPaths(
     '.password-store',
     '.mozilla',
   ];
-  return [...names.map((n) => join(home, n)), ...extra].map(real);
+  return [
+    ...names.map((n) => join(home, n)),
+    ...agents,
+    piAgentDir(env),
+    mypi.config,
+    mypi.data,
+    ...extra,
+  ].map(real);
 }
 /**
  * Toolchain folders under $HOME, read-only in a run when they exist: conda, rustup and cargo,
@@ -131,34 +155,47 @@ const TOOLCHAINS = [
   '.sdkman',
   'go',
 ];
-/** Toolchain directories under $HOME that commands need: those on PATH, and TOOLCHAINS. */
+/**
+ * Toolchain directories under $HOME that commands need: those on PATH, and TOOLCHAINS. In a run,
+ * a PATH folder brings the home folder it is in (`~/work` for `~/work/tools/bin`). For a pull
+ * request's copy (`foreign`), only that folder itself, or a `bin` folder's parent (0.33).
+ */
 export function toolchainDirs(
   home = process.env.HOME ?? homedir(),
   path = process.env.PATH ?? '',
   protect: string[] = [],
+  foreign = false,
 ): string[] {
   const homeReal = real(home);
   // A toolchain named above may sit in ~/.local/share, which is hidden as a whole.
   const shared = real(join(homeReal, '.local', 'share'));
   const found = new Set<string>();
   const add = (dir: string, named = false) => {
-    if (!existsSync(dir)) return;
+    if (!existsSync(dir)) return false;
     const resolved = real(dir);
-    if (!inside(resolved, homeReal) || resolved === homeReal) return;
+    if (!inside(resolved, homeReal) || resolved === homeReal) return false;
     if (
       protect.some((p) => inside(p, resolved) || (inside(resolved, p) && !(named && p === shared)))
     )
-      return;
+      return false;
     found.add(resolved);
+    return true;
   };
   for (const entry of [...path.split(':'), dirname(process.execPath)]) {
     const resolved = real(entry);
     if (!inside(resolved, homeReal)) continue;
+    if (foreign) {
+      const parent = /^\.?bin$/.test(basename(resolved)) ? dirname(resolved) : null;
+      if (!(parent && add(parent))) add(resolved);
+      continue;
+    }
     const parts = relative(homeReal, resolved).split(sep);
     add(join(homeReal, ...(parts[0] === '.local' ? parts.slice(0, 2) : parts.slice(0, 1))));
   }
   for (const name of TOOLCHAINS) add(join(homeReal, name), true);
-  return [...found].sort();
+  // A folder inside another is mounted with it. Mounted again, it would show what was hidden.
+  const dirs = [...found].sort();
+  return dirs.filter((dir) => !dirs.some((other) => other !== dir && inside(dir, other)));
 }
 /** System folders a run reads: the system's own, and the Nix store and Homebrew on Linux. */
 const SYSTEM = [
@@ -212,6 +249,116 @@ export function sandboxEnv(home: string): NodeJS.ProcessEnv {
       env[key] = value;
   return env;
 }
+/**
+ * Files that hold secrets, hidden at any depth in a home folder a run or a repeat sees (0.33):
+ * `.env*`, npm's and pip's settings, `.netrc`, `credentials*`, keys (`id_*`, `*.key`, `*.pem`).
+ */
+const SECRET_FILE = new RegExp(
+  `^(?:${[
+    '\\.env.*',
+    '\\.?npmrc',
+    '[._]netrc',
+    '\\.pypirc',
+    '\\.git-credentials',
+    '\\.pgpass',
+    '\\.my\\.cnf',
+    '\\.yarnrc\\.yml',
+    'bunfig\\.toml',
+    'pip\\.conf',
+    'auth\\.json',
+    '\\.?credentials.*',
+    'id_.+',
+    '.+\\.(?:key|p12|pfx|jks|keystore)',
+  ].join('|')})$`,
+  'i',
+);
+/** Folders of keys and sign-ins, hidden whole at any depth. */
+const SECRET_DIRS = new Set([
+  '.ssh',
+  '.aws',
+  '.gnupg',
+  '.kube',
+  '.docker',
+  'docker-config',
+  '.azure',
+]);
+/** Code is no secret: `credentials.py` in an SDK, `id_map.js`. Never for `.env*`. */
+const CODE =
+  /\.(?:c|cc|cpp|cs|go|h|hpp|java|jsx?|cjs|mjs|kt|lua|php|pl|pm|pyc?|pyi|rb|rs|scala|swift|tsx?|cts|mts)$/i;
+/** A certificate is public: `cacert.pem`, `ca-bundle.pem`, `fullchain.pem`. A key never is. */
+const CERTIFICATE = /cert|bundle|chain|root|(?:^|[-_.])ca(?:[-_.]|$)/i;
+export function secretName(name: string): boolean {
+  if (/\.pem$/i.test(name)) return /key|priv|secret/i.test(name) || !CERTIFICATE.test(name);
+  if (!SECRET_FILE.test(name)) return false;
+  return /^\.env/i.test(name) || !CODE.test(name);
+}
+/** Not looked through for secrets: installed packages and history, often very large. */
+const SKIPPED = new Set([
+  'node_modules',
+  '.git',
+  '.hg',
+  '.svn',
+  '__pycache__',
+  'site-packages',
+  'dist-packages',
+]);
+/** The most entries looked at in one folder. Past it, a pull request's copy does not run. */
+export const SECRET_SCAN_LIMIT = 500_000;
+const SCAN_MS = 5 * 60_000;
+export interface SecretScan {
+  at: number;
+  files: string[];
+  dirs: string[];
+  /** Every entry was looked at. */
+  whole: boolean;
+}
+const scans = new Map<string, SecretScan>();
+/**
+ * The secret files and folders at any depth in `root`, without following links out of it. A
+ * link named like a secret is hidden at its target, when that is in `root` too. Kept 5 minutes.
+ */
+export function secretsIn(
+  root: string,
+  skip: string[] = [],
+  limit = SECRET_SCAN_LIMIT,
+): SecretScan {
+  const known = scans.get(root);
+  if (known && Date.now() - known.at < SCAN_MS && known.whole) return known;
+  const scan: SecretScan = { at: Date.now(), files: [], dirs: [], whole: true };
+  const hideAt = (path: string) => {
+    const target = real(path);
+    if (!inside(target, root) || !existsSync(target)) return;
+    (statSync(target).isDirectory() ? scan.dirs : scan.files).push(target);
+  };
+  const stack = [root];
+  let seen = 0;
+  while (stack.length) {
+    const dir = stack.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (++seen > limit) {
+        scan.whole = false;
+        stack.length = 0;
+        break;
+      }
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (SECRET_DIRS.has(entry.name)) scan.dirs.push(path);
+        else if (!SKIPPED.has(entry.name) && !skip.includes(path)) stack.push(path);
+      } else if (entry.isSymbolicLink()) {
+        if (SECRET_DIRS.has(entry.name) || secretName(entry.name)) hideAt(path);
+      } else if (entry.isFile() && secretName(entry.name)) scan.files.push(path);
+    }
+  }
+  if (scans.size >= 256) scans.clear();
+  scans.set(root, scan);
+  return scan;
+}
 /** bubblewrap arguments: system read-only, $HOME hidden, toolchains read-only, only the worktree writable. */
 export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? homedir()): string[] {
   const protect = protectedPaths(home, config.protect);
@@ -231,23 +378,47 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
     ? readdirSync('/dev').filter((n) => n.startsWith('nvidia'))
     : [])
     args.push('--dev-bind-try', `/dev/${name}`, `/dev/${name}`);
-  // Bound after a folder, a credential file inside it is replaced by an empty one.
+  // Bound after a folder, a credential file inside it is replaced by an empty one. Each time the
+  // folder is bound: a later bind of it shows again what an earlier one hid.
+  let hidden = new Set<string>();
   const hide = (dir: string) => {
-    for (const secret of SECRETS.map((name) => join(dir, name)).filter((p) => existsSync(p)))
+    hidden = new Set();
+    for (const secret of SECRETS.map((name) => join(dir, name)).filter((p) => existsSync(p))) {
+      hidden.add(secret);
       args.push(
         ...(statSync(secret).isDirectory()
           ? ['--tmpfs', secret]
           : ['--ro-bind', '/dev/null', secret]),
       );
+    }
+  };
+  const homeReal = real(home);
+  const worktree = real(config.worktree);
+  // In a folder of the home, at any depth (0.33). The copy itself and its cache are its own.
+  const hideDeep = (dir: string) => {
+    const scan = secretsIn(dir, [worktree, real(config.cache)]);
+    if (!scan.whole && config.foreign)
+      throw new Error(
+        `MyPi could not look through ${dir} for secret files: it holds more than ${SECRET_SCAN_LIMIT} entries.`,
+      );
+    // Kept from an earlier look: one gone since has no place to hide over.
+    for (const file of scan.files.filter((f) => !hidden.has(f) && existsSync(f))) {
+      hidden.add(file);
+      args.push('--ro-bind', '/dev/null', file);
+    }
+    for (const folder of scan.dirs.filter((f) => !hidden.has(f) && existsSync(f))) {
+      hidden.add(folder);
+      args.push('--tmpfs', folder);
+    }
   };
   args.push('--tmpfs', '/tmp', '--tmpfs', home);
-  for (const dir of toolchainDirs(home, process.env.PATH, protect)) {
+  for (const dir of toolchainDirs(home, process.env.PATH, protect, config.foreign === true)) {
     args.push('--ro-bind', dir, dir);
     hide(dir);
+    hideDeep(dir);
   }
   mkdirSync(config.cache, { recursive: true, mode: 0o700 });
   args.push('--bind', config.cache, join(home, '.cache'));
-  const worktree = real(config.worktree);
   args.push('--bind', worktree, worktree);
   if (config.gitCommonDir && existsSync(config.gitCommonDir))
     args.push('--ro-bind', real(config.gitCommonDir), real(config.gitCommonDir));
@@ -257,6 +428,7 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
     if (!existsSync(dir) || protect.some((p) => inside(dir, p) || inside(p, dir))) return;
     args.push('--ro-bind', dir, dir);
     hide(dir);
+    if (inside(dir, homeReal)) hideDeep(dir);
   };
   for (const dir of config.data) ro(real(dir));
   // Top-level links out of the copy (a toolchain or dataset link) stay readable.

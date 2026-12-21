@@ -310,8 +310,18 @@ export function memoryRoutes(d: DaemonContext) {
     });
   });
   routes.set('/memory/settings', (b) => {
-    if (b.patch && typeof b.patch === 'object')
-      memory.updateSettings(validatePatch(b.patch as Record<string, unknown>) as never);
+    if (b.patch && typeof b.patch === 'object') {
+      const patch = validatePatch(b.patch as Record<string, unknown>);
+      // 0.33: whether cards post by themselves is the person's choice. A request that names an
+      // agent (its tools, its hooks) never changes it. A shell run as the person is not stopped.
+      if (b.agent !== undefined && b.agent !== null && 'evidencePost' in patch)
+        throw new UserError(
+          'Only you choose whether MyPi posts evidence.',
+          `Run \`${COMMAND} settings evidence-post\` yourself, in a terminal.`,
+          'BAD_REQUEST',
+        );
+      memory.updateSettings(patch as never);
+    }
     return memory.settings();
   });
   /** Socket only: `memory install-search` loads the new model without a restart. */

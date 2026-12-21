@@ -7,6 +7,7 @@ import {
 } from '@mypi/memory';
 import {
   errorMessage,
+  serverText,
   UserError,
   type CardNow,
   type CardStatus,
@@ -38,6 +39,8 @@ import {
 } from './evidence.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
+
+const STATUSES: readonly CardStatus[] = ['complete', 'partial', 'none'];
 
 /**
  * Evidence on pull requests, on this computer (0.33, STEP1 E4): the routes for the person and
@@ -406,9 +409,12 @@ export function evidencePlugin(host: TeamHost, sync: TeamSync, options: Evidence
         ? {
             posted: {
               state: state.state as 'posted' | 'waiting',
-              status: state.status ?? null,
+              status: STATUSES.includes(state.status as CardStatus)
+                ? (state.status as CardStatus)
+                : null,
               pr: typeof state.pr === 'number' ? state.pr : null,
-              url: typeof state.url === 'string' ? state.url : null,
+              // The live event's text is the server's: no control character stays (0.33).
+              url: typeof state.url === 'string' ? serverText(state.url) : null,
               marked,
               head,
               at: Date.now(),

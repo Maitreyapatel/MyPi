@@ -447,8 +447,8 @@ const edited = (row: SessionRow) =>
 /**
  * A plain session's evidence from its rows (STEP1 E1, E5). Pure: no clock, no git, no database.
  *
- * - `checks`: each distinct check command with its newest result. A call whose result never
- *   arrived is unknown. `afterLastEdit` goes by the order of the calls.
+ * - `checks`: each distinct check, by its line and its kind, with its newest result. A call whose
+ *   result never arrived is unknown. `afterLastEdit` goes by the order of the calls.
  * - `covers`: what the newest passed check after the last edit saw; with none, what the newest
  *   passed check saw. Its commit is named only when the working tree was exactly that commit.
  * - `gaps`: as for a run (`evidenceGaps`). With a file list that was cut, nobody can say that
@@ -465,7 +465,10 @@ export function buildSessionEvidence(input: SessionEvidenceInput): EvidenceV1 {
   for (const { row, afterLastEdit } of ran) {
     const result = row.ok === true ? 'passed' : row.ok === false ? 'failed' : 'unknown';
     const command = row.cmd!.trim();
-    const earlier = checks.findIndex((check) => sameCommand(check.command, command));
+    // One line may hold several checks (0.33: each row keeps its whole line): one for each kind.
+    const earlier = checks.findIndex(
+      (check) => check.kind === row.checkKind && sameCommand(check.command, command),
+    );
     if (earlier >= 0) checks.splice(earlier, 1);
     checks.push({
       command,

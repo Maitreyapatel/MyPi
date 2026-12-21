@@ -415,15 +415,32 @@ export const migrationsFor = (path: string, options: OpenOptions = {}) => ({
   prefix: 'mypi',
   what: 'memory',
 });
+/**
+ * Switch to WAL. SQLite may answer "locked" at once, without the busy wait, while another
+ * process opening the same file holds its lock: try again for up to 5 seconds.
+ */
+function toWal(db: Db) {
+  const until = Date.now() + 5000;
+  for (;;) {
+    try {
+      db.exec('PRAGMA journal_mode=WAL;');
+      return;
+    } catch (error) {
+      const busy = [5, 6].includes((error as { errcode?: number }).errcode ?? 0);
+      if (!busy || Date.now() > until) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+}
 /** Open (and create/migrate) MyPi's own database. Refuses a memory a newer MyPi made unusable. */
 export function openDb(path: string, options: OpenOptions = {}): Db {
   closeSync(openSync(path, 'a', 0o600));
   const db = new DatabaseSync(path);
   // The wait first: switching to WAL needs a lock that another opener may hold for a moment.
-  db.exec(
-    'PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;',
-  );
+  db.exec('PRAGMA busy_timeout=5000;');
   try {
+    toWal(db);
+    db.exec('PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;');
     migrate(db, migrationsFor(path, options));
   } catch (error) {
     db.close();

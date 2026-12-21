@@ -272,9 +272,44 @@ describe('which evidence', () => {
     git(repo, 'checkout', '-q', '-b', 'ann/speed');
     git(repo, 'merge', '-q', '--ff-only', run.best);
     write('b.json', '{"y": 1}\n');
+    // Only in the folder: no pull request holds it, so the card is as it was (0.33).
+    expect(await get({ cwd: repo })).toMatchObject({ status: 'complete', files: [] });
+    commit('change b');
     const answer = await get({ cwd: repo });
     expect(answer).toMatchObject({ status: 'partial', why: ['files-changed'], files: ['b.json'] });
     expect(answer.card).toContain('**1 file changed after the check:** `b.json`.');
+  });
+
+  it('judges the committed code: a check of uncommitted work is partial until it is committed', async () => {
+    // The third security review (F2): tests passed on a fix that was never committed, and the
+    // card read complete while the pull request held none of it.
+    git(repo, 'checkout', '-q', '-b', 'ann/due');
+    write('src/due.ts', 'export const due = 2;\n');
+    await writeSession(sessions, 's1', repo, ran('pnpm test'));
+    const uncommitted = await get({ cwd: repo });
+    const head = git(repo, 'rev-parse', 'HEAD');
+    expect(uncommitted).toMatchObject({
+      source: 'session',
+      status: 'partial',
+      why: ['files-changed'],
+      files: ['src/due.ts'],
+      // What is judged and what would be sent: the commit, which lacks the fix.
+      now: { by: 'computer', head, files: [], total: 0 },
+    });
+    expect(uncommitted.evidence!.covers).toMatchObject({ commit: null, total: 1 });
+    // The same content, committed: the check covers exactly the code there is.
+    const fix = commit('the fix');
+    const committed = await get({ cwd: repo });
+    expect(committed).toMatchObject({
+      status: 'complete',
+      why: [],
+      files: [],
+      now: { by: 'computer', head: fix, total: 1 },
+    });
+    // Other content committed in its place: partial again.
+    write('src/due.ts', 'export const due = 3;\n');
+    commit('another fix');
+    expect(await get({ cwd: repo })).toMatchObject({ status: 'partial', why: ['files-changed'] });
   });
 
   it('gives a run or a session that is named, wherever its work is', async () => {
