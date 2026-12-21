@@ -10,3 +10,4 @@ export * from './cloud.js';
 export * from './views.js';
 export * from './evidence.js';
 export * from './evidence-routes.js';
+export * from './note-use.js';

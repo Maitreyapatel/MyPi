@@ -22,6 +22,7 @@ import { loadToken, readLink, type TeamLink } from './credentials.js';
 import { applyRecord } from './apply.js';
 import { sweep } from './workspaces.js';
 import { forgetTopics, sendTopics, topicsFor } from './topics.js';
+import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
 import { shareCheck, sourceKind } from './guard.js';
 
@@ -133,6 +134,7 @@ export class TeamSync {
     this.lookTries = 0;
     this.api = new TeamApi(this.link.server, token);
     topicsFor(this, this.link.server, token);
+    useFor(this, this.link.server, token);
     this.items.onChange = (before, after) => this.changed(before, after);
     this.items.onSuggest = (item, patch, cause) => this.suggest(item, patch, cause);
     this.abort = new AbortController();
@@ -204,6 +206,11 @@ export class TeamSync {
       await this.push();
       // This computer's topics for the notes the server now has (never fails the sync).
       await sendTopics(this);
+      // How often team rules reached and helped agents, and the team's sums (0.34): at most once
+      // an hour, and never fails the sync either.
+      await shareUse(this).catch((error: unknown) =>
+        this.options.log(`team: team rules' counts: ${errorMessage(error)}`),
+      );
     });
     this.onSynced?.();
   }
@@ -947,6 +954,7 @@ export class TeamSync {
       this.db.exec('UPDATE team_records SET version = 0');
       setMeta(this.db, `team.resend:${server}`, true);
       forgetTopics(this);
+      forgetUse(this);
     });
     if (seen)
       this.options.log('team: the server was restored from a copy; pulling everything again');

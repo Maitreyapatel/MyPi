@@ -12,6 +12,7 @@ import {
   LEGACY_KINDS,
   LIMITS,
   mergeOp,
+  noteUseProblem,
   OP_ID,
   OWN_KEYS,
   PERSONAL_KEYS,
@@ -22,6 +23,8 @@ import {
   type EvidencePostBody,
   type EvidenceV1,
   type LiveCard,
+  type NoteUseCount,
+  type NoteUseSum,
   type PushOp,
   type PushResult,
   type TeamRecord,
@@ -173,6 +176,42 @@ export class FakeTeamServer {
    * a note with `paths`.
    */
   noNotePaths = false;
+  /** A server from before 0.34: it takes no counts of use and gives no sums (no `note-use`). */
+  noNoteUse = false;
+  /**
+   * Each signed-in computer's counts for shared notes (0.34): `${token}` → note uid → counts.
+   * Only sums ever leave the server.
+   */
+  noteUse = new Map<string, Map<string, { reached: number; cited: number }>>();
+  /** How often a reviewer said each note again (by uid), as a review's `/mypi again` would. */
+  saidAgain = new Map<string, number>();
+  /** The live note with this uid in a project that is not private, if the caller can read it. */
+  private sharedNote(uid: string, user: string): TeamRecord | undefined {
+    const record = [...this.records.values()].find(
+      (r) => r.kind === 'note' && r.uid === uid && !r.deleted,
+    );
+    const project = record && this.projects.get(record.project);
+    return project && !project.personal && this.role(project.id, user) ? record : undefined;
+  }
+  /** The sums for the notes of these projects that have any: never one computer's counts. */
+  private useSums(projects: Set<string>): NoteUseSum[] {
+    const sums = new Map<string, NoteUseSum>();
+    const add = (uid: string, part: Partial<NoteUseSum>) => {
+      const record = [...this.records.values()].find(
+        (r) => r.kind === 'note' && r.uid === uid && !r.deleted,
+      );
+      if (!record || !projects.has(record.project)) return;
+      const sum = sums.get(uid) ?? { uid, reached: 0, cited: 0, again: 0 };
+      sum.reached += part.reached ?? 0;
+      sum.cited += part.cited ?? 0;
+      sum.again += part.again ?? 0;
+      sums.set(uid, sum);
+    };
+    for (const counts of this.noteUse.values())
+      for (const [uid, c] of counts) add(uid, { reached: c.reached, cited: c.cited });
+    for (const [uid, again] of this.saidAgain) add(uid, { again });
+    return [...sums.values()];
+  }
   /** Open pull requests, by `${project} ${branch}` (the server project's id). */
   pulls = new Map<string, Pull>();
   /** The evidence cards the server holds, by `${project} ${author} ${branch}`. */
@@ -709,6 +748,11 @@ export class FakeTeamServer {
     }
     if (parts[2] === 'evidence' && !this.noEvidencePost)
       return this.evidence(me, project, method, parts, body, url, device);
+    // The team's sums for one project's notes (0.34): it takes nothing from the computer.
+    if (method === 'GET' && parts[2] === 'notes' && parts[3] === 'use' && !this.noNoteUse)
+      return project.personal
+        ? [200, { sums: [] }]
+        : [200, { sums: this.useSums(new Set([project.id])) }];
     if (method === 'POST' && parts[2] === 'invites')
       return project.personal
         ? fail(409, 'This project is private to you. Move it to a team to work on it with others.')
@@ -964,6 +1008,7 @@ export class FakeTeamServer {
                 ...(this.noRunEvidence ? [] : ['run-evidence']),
                 ...(this.noEvidencePost ? [] : ['evidence-post']),
                 ...(this.noNotePaths ? [] : ['note-paths']),
+                ...(this.noNoteUse ? [] : ['note-use']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),
@@ -1059,6 +1104,22 @@ export class FakeTeamServer {
       return answer(200, { ok: true });
     }
     if (route === 'GET activity') return answer(200, []);
+    // One computer's counts of use for shared notes (0.34): kept per sign-in, answered with sums.
+    if (method === 'POST' && path === 'notes/use' && !this.noNoteUse && !this.legacy) {
+      const problem = noteUseProblem(body);
+      if (problem) return fail(400, problem);
+      const held =
+        this.noteUse.get(person.token) ?? new Map<string, { reached: number; cited: number }>();
+      const projects = new Set<string>();
+      for (const c of body.counts as NoteUseCount[]) {
+        const note = this.sharedNote(c.uid, me);
+        if (!note) continue;
+        held.set(c.uid, { reached: c.reached, cited: c.cited });
+        projects.add(note.project);
+      }
+      this.noteUse.set(person.token, held);
+      return answer(200, { sums: this.useSums(projects) });
+    }
     // One computer's topic names for notes in one project (0.22): stored per sign-in, never pulled.
     if (route === 'PUT topics' && !this.noTopics && !this.legacy) {
       const project = parts[1] ?? '';
