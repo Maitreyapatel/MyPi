@@ -27,6 +27,7 @@ import {
   newBatch,
   verifyEmbeddingModel,
   latestEpisode,
+  resetSession,
   toEpisode,
   type Row,
   setSessionFlags,
@@ -138,7 +139,10 @@ export function memoryRoutes(d: DaemonContext) {
   });
   routes.set('/session/idle', () => ({ ok: true }));
   routes.set('/session/compact', (b) => {
-    jobs.extractSoon(str(b, 'session'));
+    const session = str(b, 'session');
+    // Pi compacted: its agent forgot what MyPi showed it, so team rules may come again (0.34).
+    resetSession(memory.db, session);
+    jobs.extractSoon(session);
     return { ok: true };
   });
   routes.set('/session/end', (b) => {

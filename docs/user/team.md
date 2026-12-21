@@ -183,7 +183,8 @@ applies everywhere and comes with prompts, as before.
 
 A rule also comes with a prompt when the session works where it applies: a file or folder the
 prompt names, the folder the session is in, or a file it edited. At most 3 come with one
-prompt, and still once a session. A rule for another place does not come unasked.
+prompt, and still once a session. A rule for another place does not come unasked. After the agent
+compacts or clears its context, its rules may come again.
 
 The first message of a session has room for 3 team rules. They go first to rules for where the
 session works, then to the rules agents were given or cited most, then to pinned and other rules.

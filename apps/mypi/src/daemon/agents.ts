@@ -26,9 +26,12 @@ import {
   EDIT_PATHS,
   getMeta,
   itemLine,
+  lastReset,
   pathInRepo,
   previewHistory,
+  reachedIn,
   recordEdit,
+  resetSession,
   rulesAt,
   rulesForFiles,
   SEARCH_ROW,
@@ -153,18 +156,16 @@ export function agentRoutes(d: DaemonContext) {
     let known = served.get(session);
     if (!known) {
       // After a daemon restart, what this session saw is still in the recalls table. A search the
-      // agent ran (0.27) is not something MyPi showed: it is no brief and hides no note.
+      // agent ran (0.27) is not something MyPi showed: it is no brief and hides no note. What it
+      // saw before its last compaction or /clear it has forgotten (0.34).
       const rows = memory.db
-        .prepare(`SELECT refs FROM recalls WHERE session = ? AND NOT ${SEARCH_ROW}`)
-        .all(session) as Row[];
-      // 0.34: and the team rules it was given at an edit.
-      const reached = memory.db
-        .prepare('SELECT item FROM note_reach WHERE session = ?')
-        .all(session) as Row[];
+        .prepare(`SELECT refs FROM recalls WHERE session = ? AND at >= ? AND NOT ${SEARCH_ROW}`)
+        .all(session, lastReset(memory.db, session) ?? 0) as Row[];
+      // 0.34: and the team rules it was given at an edit, since then.
       known = {
         refs: new Set([
           ...rows.flatMap((r) => JSON.parse(String(r.refs)) as string[]),
-          ...reached.map((r) => `m:${Number(r.item)}`),
+          ...[...reachedIn(memory.db, session)].map((id) => `m:${id}`),
         ]),
         briefed: rows.length > 0,
       };
@@ -233,9 +234,12 @@ export function agentRoutes(d: DaemonContext) {
   routes.set('/agent/start', (b) => {
     live('start', b);
     const { agent, session, cwd } = read(b);
-    // After compaction or /clear the agent has forgotten what it was shown: start over.
-    if (['compact', 'clear'].includes(optStr(b, 'source', 40) ?? ''))
+    // After compaction or /clear the agent has forgotten what it was shown: start over. Kept, so
+    // that team rules come again also after a restart (0.34); each still counts once a session.
+    if (['compact', 'clear'].includes(optStr(b, 'source', 40) ?? '')) {
       served.set(session, { refs: new Set(), briefed: false });
+      resetSession(memory.db, session);
+    }
     void jobs.queue('index', () => memory.index());
     // Working in a folder is what makes its project join your private workspace (0.20).
     memory.workIn(cwd);
