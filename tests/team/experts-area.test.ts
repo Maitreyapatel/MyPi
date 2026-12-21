@@ -4,7 +4,7 @@
 // by name. It runs on the computer, from the notes it holds.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { areaOf, type Expert } from '@mypi/team';
+import { areaOf, filesByName, type Expert } from '@mypi/team';
 import { startBackend, type Backend } from '../helpers/backend.js';
 import { teamPerson } from '../helpers/team-person.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
@@ -144,6 +144,22 @@ describe('who knows an area', () => {
     await expect(async () => ann.route('/team/experts', { paths: 'tests/' })).rejects.toThrow(
       'Give "paths" as a list of file paths.',
     );
+  });
+});
+
+describe('filesByName', () => {
+  it('finds a file by its path, a folder of it, or its end, and by nothing else', () => {
+    const files = ['src/db/pool.ts', 'src/app.ts', 'pool.ts'];
+    const found = (name: string) => filesByName(files).get(name) ?? [];
+    expect(found('src/db/pool.ts')).toEqual(['src/db/pool.ts']);
+    expect(found('src')).toEqual(['src/db/pool.ts', 'src/app.ts']);
+    expect(found('src/db')).toEqual(['src/db/pool.ts']);
+    expect(found('db/pool.ts')).toEqual(['src/db/pool.ts']);
+    expect(found('pool.ts')).toEqual(['src/db/pool.ts', 'pool.ts']);
+    expect(found('sr')).toEqual([]);
+    expect(found('ool.ts')).toEqual([]);
+    // Each file has two names for each folder it is in, and its own: little to keep.
+    expect(filesByName(['a/b/c/d.ts']).size).toBe(7);
   });
 });
 

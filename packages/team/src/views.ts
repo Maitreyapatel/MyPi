@@ -327,9 +327,22 @@ export interface Expert {
 /** The most files `experts` takes as an area, and the length of one (as evidence lists them). */
 export const AREA_FILES = 200;
 const AREA_PATH = 300;
-/** Whether a path a note names (`pathWords`) is one of the files, a folder of one, or its end. */
-const namesFile = (named: string, file: string) =>
-  file === named || file.startsWith(`${named}/`) || file.endsWith(`/${named}`);
+/**
+ * The files for each path a note may name in its words (`pathWords`): a file, a folder of one, or
+ * the end of one. Made once for the files, so a note with many such words costs one look each.
+ */
+export function filesByName(files: string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const file of new Set(files)) {
+    const names = new Set([file]);
+    for (let i = file.indexOf('/'); i >= 0; i = file.indexOf('/', i + 1)) {
+      names.add(file.slice(0, i));
+      names.add(file.slice(i + 1));
+    }
+    for (const name of names) out.set(name, [...(out.get(name) ?? []), file]);
+  }
+  return out;
+}
 /**
  * The file when there is one, else the folder the files share, such as `tests/`, or "these files"
  * when they share none.
@@ -392,13 +405,13 @@ function areaExperts(sync: TeamSync, memory: Memory, area: Area): Expert[] {
   const placed = new Map(
     notesNaming(shared, files).found.map(({ item, named }) => [item.id, named] as const),
   );
+  const byName = filesByName(files);
   for (const item of shared) {
     const byPaths = placed.get(item.id) ?? [];
     const rule = item.type === 'convention' && byPaths.length > 0;
-    const words = rule ? [] : pathWords(item.text);
     const named = rule
       ? byPaths
-      : files.filter((file) => byPaths.includes(file) || words.some((w) => namesFile(w, file)));
+      : [...byPaths, ...pathWords(item.text).flatMap((word) => byName.get(word) ?? [])];
     if (!named.length) continue;
     const known = memory.db.prepare('SELECT name FROM team_users WHERE id = ?').get(item.author) as
       | Row
