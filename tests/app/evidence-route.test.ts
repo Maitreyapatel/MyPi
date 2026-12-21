@@ -272,6 +272,42 @@ describe('which evidence', () => {
     expect((await get({ cwd: repo, agent: 'pi', session: 'nobody' })).ref).toBe(`claude:${own}`);
   });
 
+  it('judges a session of another project, named here, on its record alone (review 4)', async () => {
+    git(repo, 'checkout', '-q', '-b', 'ann/due');
+    write('secret-plan.ts', 'export const plan = 1;\n');
+    commit('plan');
+    const other = join(dir.path, 'web');
+    mkdirSync(other);
+    for (const [id, cwd] of [
+      ['claude:mine', repo],
+      ['claude:theirs', other],
+    ]) {
+      memory.db
+        .prepare(
+          "INSERT INTO sessions(id, file, cwd, agent) VALUES (?, 'c.jsonl', ?, 'claude-code')",
+        )
+        .run(id, cwd);
+      memory.db
+        .prepare(
+          `INSERT INTO session_checks(session, at, kind, cmd, check_kind, ok, cwd, branch)
+           VALUES (?, ?, 'cmd', 'pnpm test', 'test', 1, ?, 'ann/due')`,
+        )
+        .run(id, Date.now(), cwd);
+    }
+    // This project's session is judged against the code here.
+    expect((await get({ cwd: repo, session: 'claude:mine' })).now).toMatchObject({
+      by: 'computer',
+    });
+    // Another project's: this folder's commit and files are not its, so none of them go with it.
+    const theirs = await get({ cwd: repo, session: 'claude:theirs' });
+    expect(theirs).toMatchObject({
+      source: 'session',
+      ref: 'claude:theirs',
+      now: { by: 'record' },
+    });
+    expect(JSON.stringify(theirs.now)).not.toContain('secret-plan');
+  });
+
   it('takes a run whose result is on this branch and not yet in main, before an older session', async () => {
     const run = keptRun();
     git(repo, 'checkout', '-q', '-b', 'ann/speed');

@@ -172,6 +172,14 @@ export function evidenceRoutes(
       if (known.get(name)) return name;
     return null;
   }
+  /** Whether a session belongs to the project of the folder it was named from. */
+  function sessionIn(id: string, place: Place | null) {
+    if (!place) return false;
+    const row = db.prepare('SELECT project, cwd FROM sessions WHERE id = ?').get(id) as
+      | Row
+      | undefined;
+    return Boolean(row && (row.project === place.id || under(row.cwd, place)));
+  }
 
   /**
    * What the evidence is judged against, and what is sent with it: the code committed here now,
@@ -224,6 +232,8 @@ export function evidenceRoutes(
     const place = cwd ? await placeOf(cwd, code) : null;
 
     let e: EvidenceV1 | null = null;
+    // A record judged on itself alone: this folder's code is not what it describes.
+    let alone = false;
     if (task) {
       const best = task.bestCommit;
       const here = Boolean(cwd && code?.head && best && (await isAncestor(cwd, best, code.head)));
@@ -244,6 +254,9 @@ export function evidenceRoutes(
           'NOT_FOUND',
         );
       e = await sessionEvidence(d, session);
+      // A session of another project says nothing of the code here, and sends none of it
+      // under that project's answer (the fourth review's F6).
+      alone = !sessionIn(session, place);
     } else if (cwd && code && place) {
       // Steps 2 and 3: of a run whose result is on this branch and a session that checked it,
       // the newer evidence wins. The session does when a check passed after the run's own.
@@ -272,9 +285,10 @@ export function evidenceRoutes(
         files: [],
         now: { by: 'record' },
       };
-    const now = cwd
-      ? await nowOf(cwd, code, e, task).catch(() => ({ by: 'record' }) as const)
-      : ({ by: 'record' } as const);
+    const now =
+      cwd && !alone
+        ? await nowOf(cwd, code, e, task).catch(() => ({ by: 'record' }) as const)
+        : ({ by: 'record' } as const);
     const verdict = cardStatus(e, now);
     const view = { now, title: null, pr: null, notes: 'lines' } as const;
     return {
