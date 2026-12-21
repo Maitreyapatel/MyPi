@@ -79,6 +79,12 @@ projects you never answered, the setting `evidence-post` is the answer, `ask` un
 it. Only you change either, at this computer: in a terminal, or in the app there. A paired browser
 cannot.
 
+**What this stops, and what it cannot.** The question, the answer and the setting stop agents'
+own tools and hooks: MyPi refuses any request that names an agent. They do not stop a shell you
+let an agent use as you. Such a shell runs as you, so it can do what you can: answer the question,
+change the setting, post or repeat. Keep that in mind before you let an agent run commands
+unwatched.
+
 `mypi evidence` then says what happened:
 
 - `Posted on pull request 482: complete.`, with its address;
@@ -115,8 +121,8 @@ to change it.
 
 It runs code from someone else's pull request, so:
 
-- **You start it, in a terminal.** No agent, MCP tool or paired browser can, and there is no
-  setting that does it for you.
+- **You start it, in a terminal.** No agent's tool, MCP tool or paired browser can, and there is
+  no setting that does it for you. A shell you let an agent use as you is you, as above.
 - **It runs only in the sandbox.** The code gets no network and none of your keys. Your home
   folder is hidden, apart from toolchains such as nvm, read-only. A link the pull request brings
   leads nowhere outside its copy. Without a sandbox (macOS, or Linux without bubblewrap), it
