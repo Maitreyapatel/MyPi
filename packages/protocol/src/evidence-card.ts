@@ -813,17 +813,51 @@ function lastLine(f: Facts): string {
   return `<sub>${who}${by} · ${what} · ${when} · MyPi${client}</sub>`;
 }
 
-/** The record as the card keeps it: with `count`, no note's text and no author. */
+/**
+ * "Team rules for these files" (0.34, STEP2 R10): each rule by its number, for `/mypi again N`,
+ * with its author and whether it reached the agent. With `count`, one line with how many.
+ */
+function rulesPart(f: Facts): string[] {
+  const { e, view } = f;
+  if (e.v !== 2 || !e.rules.length) return [];
+  const n = e.rules.length;
+  if (view.notes === 'count')
+    return [`${plural(n, 'team rule')} ${n === 1 ? 'applies' : 'apply'} to these files.`];
+  return [
+    [
+      '**Team rules for these files**',
+      ...e.rules.map((rule, i) => {
+        // The rule's own full stop goes: the author and the line's end follow it.
+        const words = f.text(oneLine(rule.first).replace(/\.+$/, ''), true);
+        const by = rule.author ? ` (${f.text(rule.author)})` : '';
+        return `${i + 1}. ${words}${by} — the agent ${rule.had ? 'had' : 'did not have'} it.`;
+      }),
+    ].join('\n'),
+  ];
+}
+/**
+ * "Knows this area" (0.34, STEP2 R10, R11): up to 2 teammates by plain name, with why. Left out
+ * with `count`.
+ */
+function knowsPart(f: Facts): string[] {
+  const { e, view } = f;
+  if (e.v !== 2 || !e.knows.length || view.notes === 'count') return [];
+  const people = e.knows.map((k) => `${f.text(k.name)} (${f.text(k.why)})`);
+  return [`**Knows this area:** ${and(people)}.`];
+}
+
+/**
+ * The record as the card keeps it: with `count`, no note's text and no author, and (0.34) none of
+ * version 2's lists.
+ */
 function kept(e: Evidence, view: CardView): Evidence {
   if (view.notes !== 'count') return e;
-  return {
-    ...e,
-    relied: {
-      shared: [],
-      private: e.relied.shared.length + e.relied.private,
-      shown: e.relied.shown,
-    },
+  const relied = {
+    shared: [],
+    private: e.relied.shared.length + e.relied.private,
+    shown: e.relied.shown,
   };
+  return e.v === 2 ? { ...e, relied, rules: [], knows: [] } : { ...e, relied };
 }
 /**
  * The record in an HTML comment, as JSON on one line. No string in it can end the comment or
@@ -849,6 +883,7 @@ function build(e: Evidence, view: CardView, room: Room, record: Evidence | null)
   parts.push(...triedPart(f), ...opinionPart(f), ...reliedPart(f), ...repeatPart(f));
   const gaps = notChecked(f);
   if (gaps.length) parts.push(['**Not checked**', ...gaps.map((line) => `- ${line}`)].join('\n'));
+  parts.push(...rulesPart(f), ...knowsPart(f));
   parts.push(lastLine(f));
   const keep = hidden(record);
   if (keep) parts.push(keep);
@@ -866,12 +901,18 @@ const SMALLER: ((e: Evidence) => void)[] = [
   (e) => void (e.opinion &&= { ...e.opinion, reasons: [] }),
   (e) => void (e.repeats = []),
   (e) => void (e.gaps = e.gaps.map((g) => ('command' in g ? { ...g, command: '' } : g))),
+  (e) => {
+    if (e.v !== 2) return;
+    e.knows = [];
+    e.rules = [];
+  },
 ];
 
 /**
  * The card for a record, as markdown: the marker, the word, the reasons when partial, the goal or
  * the pull request's title, the result, what else was tried, a second opinion, the notes relied
- * on, repeats, what nobody checked, a small last line, and the record in an HTML comment.
+ * on, repeats, what nobody checked, (0.34, version 2) the team rules for these files and who knows
+ * the area, a small last line, and the record in an HTML comment.
  *
  * It stays under `CARD_LIMIT` characters: when a record would make it longer, shown text is cut
  * shorter first, then the kept record loses its file list and the other long lists.
