@@ -175,6 +175,15 @@ export const EXPOSED_ROUTES = [
     'handoffs',
     'handoff/dismiss',
     'steer',
+    // 0.35: Your MyPi: reading it, saving its page, a first draft of the page, and the choices
+    // of who gets what, which are for the person at this computer only (class `never`).
+    'agent',
+    'agent/page',
+    'agent/draft',
+    'agent/switch',
+    'agent/use',
+    'agent/allow',
+    'agent/disallow',
   ].map((r) => `team/${r}`),
   ...['status', 'screen', 'link', 'me'].map((r) => `cloud/${r}`),
   'agents/status',

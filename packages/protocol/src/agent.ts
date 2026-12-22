@@ -1,5 +1,5 @@
 import { sha256Hex } from './digest.js';
-import { hasHidden } from './evidence.js';
+import { hasHidden, withoutHidden } from './evidence.js';
 import { keyKind, LIMITS } from './records.js';
 
 /**
@@ -87,6 +87,17 @@ export const isRuleProject = (v: unknown): v is string =>
 /** Text of several lines with no other control character, and none that hides or turns text. */
 export const isPlainText = (v: unknown, max: number): v is string =>
   typeof v === 'string' && v.length <= max && !hasHidden(v.replace(/[\n\t]/g, ' '));
+/**
+ * Text as a person typed or pasted it, made fit for `isPlainText`: line breaks as `\n`, what hides
+ * or turns text removed, other control characters as spaces, and no space at the ends of lines.
+ */
+export const cleanLines = (text: string): string =>
+  text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.split('\t').map(withoutHidden).join('\t').trimEnd())
+    .join('\n')
+    .trim();
 export const isPageText = (v: unknown) => isPlainText(v, LIMITS.agentPage);
 const isWhat = (v: unknown): v is AgentWhat => (AGENT_WHATS as readonly unknown[]).includes(v);
 

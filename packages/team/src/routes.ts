@@ -7,6 +7,7 @@ import {
   type TeamProjectInfo,
 } from '@mypi/shared';
 import { TeamError } from './api.js';
+import { agentRoutes } from './agent-routes.js';
 import { cloudRoutes, mergeIntoProject, moveToTeam, upgradeNotice } from './cloud.js';
 import { dismissHandoff, draftHandoff, handoffs, sendHandoff } from './handoff.js';
 import { progressRoute } from './progress.js';
@@ -473,5 +474,7 @@ export async function teamPlugin(host: TeamHost) {
     return { ok: true };
   });
   routes.set('/team/progress', progressRoute(sync));
+  // Your MyPi (0.35): your page, its switch for each team and your rules.
+  agentRoutes(host, sync);
   return sync;
 }

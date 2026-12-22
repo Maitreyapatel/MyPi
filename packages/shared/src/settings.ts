@@ -40,6 +40,7 @@ Team      teamShareRuns      team-share-runs         bool    -        true      
 Team      teamDigestDay      team-digest-day         int     0-7      1                Day of the weekly team digest (1 Monday … 7 Sunday, 0 off)
 Team      evidencePost       evidence-post           choice  ask|always|never  ask    Post evidence cards on pull requests in projects with no answer of their own: ask, always or never. On a private repository, a card may name team rules and teammates
 Team      teamShareUse       team-share-use          bool    -        true             Send how often team rules reached and helped your agents (the team sees totals)
+Team      agentAnswersPerDay  agent-answers-per-day  int  0-500    40               Answers your MyPi may send teammates by itself each day (0: every question comes to you)
 Research  researchModel      research-model          model   -        -                Model for experiment agents: Pi's, claude-code/… or codex/… (empty: your Pi model)
 Research  researchLeadModel  lead-model              model   -        -                Model for the lead (empty: the research model)
 Research  researchCheckerModel  checker-model        agent   -        -                Second opinion on each run's changes: claude-code, codex, pi or a model (empty: off)

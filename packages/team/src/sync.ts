@@ -24,6 +24,7 @@ import { sweep } from './workspaces.js';
 import { forgetTopics, sendTopics, topicsFor } from './topics.js';
 import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
+import { applyAgent, buildAgentOp, keepTeams, sweepAgent } from './agent.js';
 import { shareCheck, sourceKind } from './guard.js';
 
 /** Suggestions this computer already left on teammates' notes (0.24), so none repeats. */
@@ -201,6 +202,7 @@ export class TeamSync {
       for (const p of this.allProjects())
         if (p.personal && !/^(me|handbook):/.test(p.remote)) sweep(this, p.id);
       sweepMe(this);
+      sweepAgent(this);
       this.sweepPaths();
       queueSummaries(this);
       await this.push();
@@ -327,6 +329,7 @@ export class TeamSync {
       if (missing.length) me = await this.api!.get<MeResponse>(mePath);
     }
     this.workspaces = me.teams ?? [];
+    keepTeams(this);
     // Who you are on the server, for recall to find hand-offs to you (0.26).
     if (getMeta<string>(this.db, 'team.me') !== me.user.id) setMeta(this.db, 'team.me', me.user.id);
     this.upsertUsers({ [me.user.id]: me.user.name });
@@ -653,6 +656,8 @@ export class TeamSync {
         : {}),
     };
     if (kind === 'note' && target?.remote === 'me:') return this.buildMeOp(row, base, shadow);
+    // Your MyPi's page and rules (0.35): from their own table, never from the copy of the server's.
+    if (kind === 'agent') return buildAgentOp(this, base, shadow);
     const old = shadow ? (JSON.parse(String(shadow.data)) as Record<string, unknown>) : null;
     const live = shadow && !shadow.deleted && Number(shadow.version) > 0;
     if (kind !== 'note') {
@@ -833,6 +838,16 @@ export class TeamSync {
           if (result.record) this.saveRecord(result.record);
           if (op.kind === 'summary') {
             summaryPushed(this, op.uid, result.ok, result.error);
+            continue;
+          }
+          if (op.kind === 'agent') {
+            // The server answers with what it has: a newer one made elsewhere stays, there and here.
+            if (result.record) applyAgent(this, result.record);
+            else if (!result.ok)
+              this.options.log(`team: a rule of your MyPi not synced: ${result.error}`);
+            // Changed here while this was on its way: that goes next.
+            const next = { ...op, team: op.project, op: opId(), base: null };
+            if (result.ok && this.buildOp(next)) this.queue(op.kind, op.uid, op.project, 0);
             continue;
           }
           const toMe = meRow(this)?.id === op.project;

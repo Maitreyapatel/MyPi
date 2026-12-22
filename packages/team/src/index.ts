@@ -3,6 +3,8 @@ export * from './api.js';
 export * from './auth.js';
 export * from './credentials.js';
 export * from './guard.js';
+export * from './agent.js';
+export * from './agent-routes.js';
 export * from './sync.js';
 export * from './routes.js';
 export * from './cli.js';

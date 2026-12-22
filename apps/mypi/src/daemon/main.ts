@@ -362,6 +362,13 @@ export function memoryRoutes(d: DaemonContext) {
           `Run \`${COMMAND} settings team-share-use\` yourself, in a terminal.`,
           'BAD_REQUEST',
         );
+      // 0.35: how many answers go to teammates without the person is theirs to choose as well.
+      if (asked && 'agentAnswersPerDay' in patch)
+        throw new UserError(
+          'Only you choose how many answers your MyPi sends by itself.',
+          `Run \`${COMMAND} settings agent-answers-per-day\` yourself, in a terminal.`,
+          'BAD_REQUEST',
+        );
       memory.updateSettings(patch as never);
     }
     return memory.settings();

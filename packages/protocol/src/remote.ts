@@ -36,6 +36,8 @@ export const STANDING_POLICIES = [
   'evidencePost',
   // 0.34: whether this computer sends how often team rules reached and helped its agents.
   'teamShareUse',
+  // 0.35: how many answers your MyPi may send teammates by itself in a day.
+  'agentAnswersPerDay',
   'learnClaudeCode',
   'learnCodex',
   'notifyDesktop',

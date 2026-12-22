@@ -1,4 +1,4 @@
-import { ITEM_STATUSES, ITEM_TYPES, type SessionAgent } from '@mypi/protocol';
+import { ITEM_STATUSES, ITEM_TYPES, type AgentUse, type SessionAgent } from '@mypi/protocol';
 import type { ResearchKind, TaskState } from './research-types.js';
 import type { StateWord } from './words.js';
 
@@ -584,4 +584,78 @@ export interface TodayFeed {
   start: GetStarted | null;
   /** MyPi Cloud: the person's computers that did not answer, by name. */
   offline?: string[];
+}
+
+/** Your MyPi for teammates (0.35, STEP3 A1), as the route `team/agent` gives it. */
+export interface MyPiView {
+  /** The page about you, or null when there is none. */
+  page: { text: string; at: number } | null;
+  /** Your page and rules reach your other computers. False: they stay on this one. */
+  synced: boolean;
+  /** When your page or any rule last changed, one taken back included; 0 with none. */
+  stamp: number;
+  teams: MyPiTeamView[];
+  /** The projects of your private workspace. */
+  own: MyPiProjectView[];
+}
+/** One team's switch, the rules that hold there, and its other people. */
+export interface MyPiTeamView {
+  id: string;
+  name: string;
+  slug: string;
+  on: boolean;
+  answers: boolean;
+  code: boolean;
+  work: boolean;
+  /** Its projects here, its handbook included. */
+  projects: MyPiProjectView[];
+  /** "Who gets more". */
+  allow: MyPiAllowView[];
+  /** By name. As last known when the server cannot be asked. */
+  people: { id: string; name: string }[];
+}
+export interface MyPiProjectView {
+  /** Its key, as rules name it (`github.com/acme/web`). */
+  key: string;
+  name: string;
+  use: AgentUse;
+  /** You chose this. False: it is how a project starts. */
+  chosen: boolean;
+}
+export interface MyPiAllowView {
+  /** A person's id, or `people` for everyone in the project. */
+  person: string;
+  name: string;
+  project: string;
+  projectName: string;
+  /** Your private notes and the session summaries of the project. */
+  notes: boolean;
+  /** Notes about you. */
+  about: boolean;
+  /** It opens something as things are: not for a project set to never, or one that is gone. */
+  holds: boolean;
+  at: number;
+}
+/** What a "who gets more" rule opens, for the person to read before they say yes. */
+export interface MyPiOpens {
+  /** Your private notes of the project. */
+  notes: MyPiOpenNote[];
+  summaries: MyPiOpenSummary[];
+  /** Notes about you. */
+  about: MyPiOpenNote[];
+}
+export interface MyPiOpenNote {
+  id: number;
+  type: ItemType;
+  text: string;
+  created: number;
+}
+export interface MyPiOpenSummary {
+  id: number;
+  at: number | null;
+  goal: string | null;
+  summary: string;
+  decisions: string[];
+  openThreads: string[];
+  nextStep: string | null;
 }

@@ -159,6 +159,16 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'team/handoffs': 'read',
   'team/handoff/dismiss': 'change',
   'team/steer': 'run', // lets teammates' suggestions reach a run's agents
+  // 0.35: Your MyPi. A paired browser may read it, edit the page's text and ask for a first draft
+  // (a model call). Who gets what is chosen at this computer, as with evidence/choose. That goes
+  // for looking too: what a rule would open is a list of private notes.
+  'team/agent': 'read',
+  'team/agent/page': 'change',
+  'team/agent/draft': 'run',
+  'team/agent/switch': 'never',
+  'team/agent/use': 'never',
+  'team/agent/allow': 'never',
+  'team/agent/disallow': 'never',
   'cloud/status': 'read',
   'cloud/screen': 'read',
   'cloud/link': 'change',
@@ -173,10 +183,26 @@ export { STANDING_POLICIES };
 const HIDDEN = ['ntfyToken', 'ntfyTopic'];
 /** Arguments that name a folder on this computer. */
 const PATHS = ['cwd', 'repo', 'root', 'dir', 'path', 'file'];
-/** Routes whose text the browser edits and sends back: not masked (specs; notes are masked when saved). */
-const EDITABLE = new Set(['research/specs', 'research/get', 'research/parse-spec']);
+/**
+ * Routes whose text the browser edits and sends back: not masked (specs; notes are masked when
+ * saved). A page of Your MyPi (0.35) holds no secret when it is saved, and a mark in it would be.
+ */
+const EDITABLE = new Set([
+  'research/specs',
+  'research/get',
+  'research/parse-spec',
+  'team/agent',
+  'team/agent/page',
+  'team/agent/draft',
+]);
 /** Calls that may take minutes: a model's answer, or commands run in a copy of a repository. */
-const SLOW = new Set(['memory/curate', 'chat/send', 'research/check', 'research/goals']);
+const SLOW = new Set([
+  'memory/curate',
+  'chat/send',
+  'research/check',
+  'research/goals',
+  'team/agent/draft',
+]);
 /** How long a call may run here before it answers. */
 export const opTime = (op: string) => (SLOW.has(op) ? 600_000 : 60_000);
 /**

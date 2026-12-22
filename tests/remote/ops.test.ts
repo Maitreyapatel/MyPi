@@ -55,6 +55,34 @@ describe('the operation list', () => {
       );
   });
 
+  it('Your MyPi: a browser may read it and edit its page; who gets what is chosen here (0.35)', () => {
+    expect(classOf('team/agent', { team: 'acme' })).toBe('read');
+    expect(classOf('team/agent/page', { text: 'I own the web app.' })).toBe('change');
+    expect(classOf('team/agent/draft', {})).toBe('run');
+    expect(offeredOps('view')).toContain('team/agent');
+    expect(offeredOps('view')).not.toContain('team/agent/page');
+    expect(offeredOps('full')).toContain('team/agent/page');
+    for (const [op, args] of [
+      ['team/agent/switch', { team: 'acme', on: true }],
+      ['team/agent/use', { project: 'web', use: 'team' }],
+      ['team/agent/allow', { person: 'u_ben', project: 'web' }],
+      // Looking first would send private notes through the server: not that either.
+      ['team/agent/allow', { person: 'u_ben', project: 'web', preview: true }],
+      ['team/agent/disallow', { person: 'u_ben', project: 'web' }],
+    ] as const) {
+      expect(EXPOSED_ROUTES).toContain(op);
+      for (const mode of ['view', 'full'] as const) {
+        expect(offeredOps(mode)).not.toContain(op);
+        expect(refusal(op, args, mode, roots)).toBe(
+          'Only the person at this computer can do that.',
+        );
+      }
+    }
+    // The page comes back as it is, to be edited and saved again: a mark in it would be saved.
+    const text = 'Bring to me\npassword: ask Ben';
+    expect(maskResult('team/agent', { page: { text, at: 1 } })).toEqual({ page: { text, at: 1 } });
+  });
+
   it('a repeat of a pull request is for the person at this computer only (0.33)', () => {
     // It runs code from a pull request: no browser reads the card for it or sends its result.
     for (const op of ['evidence/card', 'evidence/repeat']) {
@@ -147,6 +175,9 @@ describe('refusals', () => {
       // 0.34: whether counts of how team rules are used leave the computer.
       { teamShareUse: false },
       { 'team-share-use': true },
+      // 0.35: how many answers your MyPi may send teammates by itself.
+      { agentAnswersPerDay: 500 },
+      { 'agent-answers-per-day': 1 },
     ])
       expect(refusal('memory/settings', { patch }, 'full', roots)).toBe(
         'That setting can only be changed at this computer.',

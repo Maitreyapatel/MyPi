@@ -189,6 +189,11 @@ export class FakeTeamServer {
    */
   noEvidence2 = false;
   /**
+   * A server from before 0.35: it takes no page and no rules of anyone's MyPi (no `agent-page`).
+   * Like such a server, it refuses records of kind `agent`.
+   */
+  noAgentPage = false;
+  /**
    * Each signed-in computer's counts for shared notes (0.34): `${token}` → note uid → counts.
    * Only sums ever leave the server.
    */
@@ -504,6 +509,8 @@ export class FakeTeamServer {
         return { opId, ok: false, error: 'The run field "evidence" is not valid.' };
       if (this.noNotePaths && op.kind === 'note' && op.patch && 'paths' in op.patch)
         return { opId, ok: false, error: 'A note has no field "paths".' };
+      if (this.noAgentPage && op.kind === 'agent')
+        return { opId, ok: false, error: 'Unknown record kind.' };
       const merged = mergeOp(old, op, {
         user,
         role: this.role(op.project, user),
@@ -1024,6 +1031,7 @@ export class FakeTeamServer {
                 ...(this.noNotePaths ? [] : ['note-paths']),
                 ...(this.noNoteUse ? [] : ['note-use']),
                 ...(this.noEvidence2 ? [] : ['evidence-2']),
+                ...(this.noAgentPage ? [] : ['agent-page']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),
@@ -1057,6 +1065,22 @@ export class FakeTeamServer {
         ),
         version: 'stand-in',
         ...(this.teams.size ? { teams: this.teamsOf(me) } : {}),
+      });
+    }
+    // A team and its people, for anyone in it.
+    if (route === 'GET teams' && parts.length === 2) {
+      const team = this.findTeam(parts[1]);
+      if (!team?.members.has(me)) return fail(404, 'No such team, or you are not in it.');
+      return answer(200, {
+        team: this.teamsOf(me).find((t) => t.id === team.id),
+        members: [...team.members].map(([u, role]) => ({
+          id: u,
+          name: this.people.get(u)?.name ?? '',
+          role,
+          joined: 0,
+        })),
+        invites: [],
+        projects: [],
       });
     }
     if (method === 'POST' && parts[0] === 'teams' && parts[2] === 'handbook') {
