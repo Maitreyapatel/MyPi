@@ -246,6 +246,7 @@ it('Pi: the whole call is this request, and nothing of Pi’s own folder', async
       person: 'Ben',
       asker: 'Ann',
       question: QUESTION,
+      project: null,
       earlier: [],
       page: 'I own\n- The API',
       notes: [{ text: 'Staging uses port 4310.', project: 'api', at: 1_700_000_000_001 }],
@@ -317,6 +318,77 @@ describe('it calls no model', () => {
     };
     // What the error says stays in no reason.
     expect((await ask(QUESTION, [fails])).answer).toEqual({ pass: 'model-failed' });
+  });
+});
+
+describe('the project a thread names', () => {
+  const KEY = 'github.com/acme/api';
+  /** What the model reads of it, when Ann reads these projects. */
+  const named = async (reads: string[], patch: Partial<ThreadDetail> = { project: KEY }) => {
+    const { calls } = await ask(QUESTION, [json({ covered: false })], { reads, thread: patch });
+    return (JSON.parse(calls.at(-1)!.user) as { project?: string }).project;
+  };
+  beforeEach(() => {
+    ben.page('I own\n- The API');
+  });
+
+  it('is told by its name in the team, to someone who may know it', async () => {
+    expect(await named([])).toBe('api');
+    ben.use('api', 'people');
+    expect(await named(['p_api'])).toBe('api');
+    expect(await named(['p_api'], { project: null })).toBeUndefined();
+    ben.allow('api', { notes: true, about: false });
+    expect(await named([])).toBe('api');
+  });
+
+  it('is not told when it would say to her that there is such a project', async () => {
+    ben.use('api', 'people');
+    // The server names it to Ben, who is in it. She guessed its address.
+    expect(await named([])).toBeUndefined();
+    ben.allow('api', { notes: true, about: false }, 'u_chen');
+    expect(await named([])).toBeUndefined();
+    ben.use('api', 'never');
+    expect(await named(['p_api'])).toBeUndefined();
+    // One of another team, or of his own, or one this computer does not have.
+    for (const key of ['github.com/beta/shop', 'github.com/ben/notes', 'github.com/acme/none'])
+      expect(await named(['p_shop', 'p_own'], { project: key }), key).toBeUndefined();
+  });
+});
+
+describe('the day’s model calls', () => {
+  it('are three for each answer that may go, counted also when nothing came of them', async () => {
+    ben.shared('Staging uses port 4310.');
+    ben.memory.updateSettings({ agentAnswersPerDay: 2 } as never);
+    const fails = () => {
+      throw new Error('broken');
+    };
+    const says = [json({ covered: false }), 'no JSON', fails, json({ cites: [] }), json(), json()];
+    const passes = [];
+    for (const say of says) {
+      const { answer, calls } = await ask(QUESTION, [say]);
+      passes.push(['pass' in answer ? answer.pass : 'sent', calls.length]);
+    }
+    expect(passes).toEqual([
+      ['not-covered', 1],
+      ['unreadable', 1],
+      ['model-failed', 1],
+      ['no-cite', 1],
+      ['sent', 1],
+      ['sent', 1],
+    ]);
+    const { answer, calls } = await ask(QUESTION);
+    expect([answer, calls]).toEqual([{ pass: 'call-limit' }, []]);
+    // A new day, and it answers again.
+    ben.db.exec("UPDATE budget SET day = '2026-01-01'");
+    expect('send' in (await ask(QUESTION)).answer).toBe(true);
+  });
+
+  it('are not spent where no model is asked', async () => {
+    ben.shared('Staging uses port 4310.');
+    await ask(QUESTION, [], { deps: { llm: async () => null } });
+    ben.on('t_acme', { answers: false });
+    await ask(QUESTION);
+    expect(ben.db.prepare("SELECT * FROM budget WHERE purpose = 'answer'").all()).toEqual([]);
   });
 });
 

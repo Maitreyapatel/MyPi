@@ -8,6 +8,8 @@ characters):
 - `person`: whose MyPi you are.
 - `asker`: the teammate who asks, or whose agent asks.
 - `question`: what they ask now.
+- `project`: the project it is about, when they said so. Two projects often have similar notes: then only
+  a source of this one answers it.
 - `earlier`: the last messages of this thread, oldest first. `from` is `asker`, `person`, or `mypi`
   for your own.
 - `sources`: numbered by `n`. One may have `"page": true`: what the person wrote about their work and

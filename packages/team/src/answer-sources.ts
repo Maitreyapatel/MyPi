@@ -90,6 +90,25 @@ export function answerSources(
   };
 }
 
+/**
+ * Whether an answer that goes by itself may name a project of this team: the asker reads it, or your
+ * rules give them something of it. To anyone else its name would say that there is such a project.
+ */
+export function mayName(
+  sync: TeamSync,
+  { team, asker, reads }: { team: string; asker: string; reads: readonly string[] },
+  key: string,
+): boolean {
+  const rules = rulesFor(sync, team);
+  const project = rules.projects.find((p) => p.key === key);
+  if (!project || project.use === 'never') return false;
+  if (Array.isArray(reads) && reads.includes(project.id)) return true;
+  return (
+    project.use === 'team' ||
+    rules.allow.some((r) => r.project === key && r.person === asker && (r.notes || r.about))
+  );
+}
+
 export interface DraftSources {
   /** False: there is no draft in this team, and nothing is listed. */
   page: boolean;

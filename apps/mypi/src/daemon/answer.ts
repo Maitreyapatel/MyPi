@@ -10,11 +10,14 @@ import {
 } from '@mypi/assistant';
 import { answersAlone } from '@mypi/harness';
 import {
+  callsToday,
+  countBudget,
   parseJsonLoose,
   retrievalParams,
   retrieveItems,
   retrieveSummaries,
   today,
+  transaction,
   type Llm,
   type Row,
 } from '@mypi/memory';
@@ -30,8 +33,10 @@ import {
 } from '@mypi/shared';
 import {
   answerSources,
+  mayName,
   noteWords,
   pageOf,
+  useOf,
   type AnswerSources,
   type NoteWords,
   type SourceWhy,
@@ -46,6 +51,8 @@ const ANSWER_SUMMARIES = 3;
 export const ANSWER_LENGTH = 2000;
 /** Answers a day for one asker that held anything only a "who gets more" rule opens. */
 export const OPENED_PER_DAY = 10;
+/** Model calls a day for each answer that may go: most questions cost one, also those passed on. */
+export const CALLS_PER_ANSWER = 3;
 /** How long the one call may take. */
 const ANSWER_MS = 120_000;
 
@@ -61,6 +68,8 @@ export type PassReason =
   | 'agent-not-alone'
   | 'day-limit'
   | 'asker-limit'
+  /** The day's model calls are used up, so there is no draft either. */
+  | 'call-limit'
   | 'no-model'
   | 'model-failed'
   | 'unreadable'
@@ -113,9 +122,20 @@ export function askedIn(sync: TeamSync, thread: ThreadDetail): AskedQuestion | n
     person: sync.link?.user.name ?? '',
     asker: thread.askerName,
     question: last.text,
+    project: askedAbout(sync, thread),
     earlier,
     page: pageText(sync),
   };
+}
+/**
+ * The project a thread is about, by the name its team gives it. A server shows the person asked its
+ * key only for a project of this team they are in. None for one they set to never.
+ */
+function askedAbout(sync: TeamSync, { team, project }: ThreadDetail): string | null {
+  const row = sync
+    .allProjects()
+    .find((p) => project && p.remote === project && p.workspace === team && !p.personal);
+  return row && useOf(sync, row.remote) !== 'never' ? serverText(row.name) || null : null;
 }
 /** Your page. One that came from another computer with a secret in it counts as none. */
 function pageText(sync: TeamSync): string | null {
@@ -173,6 +193,20 @@ async function pick(sync: TeamSync, sources: AnswerSources, question: string): P
 }
 const isOpened = (source: Given) => source.kind !== 'page' && source.why === 'opened';
 
+/** The answers that may go by themselves in a day. With 0 every question comes to the person. */
+export const answersPerDay = (sync: TeamSync) =>
+  (sync.options.memory.settings() as { agentAnswersPerDay?: number }).agentAnswersPerDay ?? 40;
+/**
+ * Take one of the day's model calls for answers, or say that none is left. It is counted before the
+ * call, whatever comes of it: a computer that stops in the middle, again and again, stays within it.
+ */
+function takeCall(sync: TeamSync): boolean {
+  return transaction(sync.db, () => {
+    if (callsToday(sync.db, 'answer') >= CALLS_PER_ANSWER * answersPerDay(sync)) return false;
+    countBudget(sync.db, 'answer', {});
+    return true;
+  });
+}
 /** Which of the day's limits is reached, counted from the answers that went out (`keepAnswer`). */
 export function answerLimit(
   sync: TeamSync,
@@ -187,8 +221,7 @@ export function answerLimit(
           .get(from, ...values) as Row
       ).n,
     );
-  const settings = sync.options.memory.settings() as { agentAnswersPerDay?: number };
-  if (count('') >= (settings.agentAnswersPerDay ?? 40)) return 'day-limit';
+  if (count('') >= answersPerDay(sync)) return 'day-limit';
   return opened && count('AND opened = 1 AND asker = ?', asker) >= OPENED_PER_DAY
     ? 'asker-limit'
     : null;
@@ -288,11 +321,17 @@ export async function composeAnswer(
 
   const request = answerRequest({
     ...question,
+    // To someone who cannot read that project its name would say that it is there.
+    project:
+      thread.project && mayName(sync, { ...thread, reads }, thread.project)
+        ? question.project
+        : null,
     notes: notes.flatMap((source) => (source.kind === 'page' ? [] : [source.words])),
   });
   const model = deps.llm ?? ((r) => contextLlm(deps.agentDir, r, { alone: true }));
   const llm = await model(ref).catch(() => null);
   if (!llm) return { pass: 'no-model' };
+  if (!takeCall(sync)) return { pass: 'call-limit' };
   const late = AbortSignal.timeout(ANSWER_MS);
   const said = await llm
     .complete(request.system, request.user, signal ? AbortSignal.any([signal, late]) : late)

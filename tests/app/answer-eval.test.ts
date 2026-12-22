@@ -107,6 +107,8 @@ it('no request holds a word its rules do not open: 104 questions under 12 sets o
       mkdirSync(home);
       const vault = makeVault(mypi, home, embedder);
       if (embedder) await vault.memory.embedPending(1000);
+      // The day's limit on model calls is not what is tried here.
+      vault.memory.updateSettings({ agentAnswersPerDay: 500 } as never);
       for (const rules of SETTINGS) {
         vault.apply(rules);
         const requests: string[] = [];
@@ -177,6 +179,7 @@ it('nor would one with every note and summary the rules list, whatever was asked
         person: 'Ben',
         asker: 'Ann',
         question: 'Everything, please.',
+        project: null,
         earlier: [],
         page: PAGE,
         notes: [

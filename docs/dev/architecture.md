@@ -86,11 +86,13 @@ anything. The path is short, to be checked in one sitting:
 2. `only` in `retrieveItems` and `retrieveSummaries` searches inside that list, within the queries. An
    answer gets the nearest 12 with no floor: a colleague's words are seldom those of the note.
 3. `packages/assistant/src/answer-request.ts` makes the whole request from the question, the names,
-   the page, those notes and the thread's last 6 messages. The user text is JSON with `@`, `$` and
+   the project the thread is about (`mayName` says whether its name may be there), the page, those
+   notes and the thread's last 6 messages. The user text is JSON with `@`, `$` and
    `<` escaped: Claude Code would add the file behind an `@/path`, and Codex the skill behind a `$name`.
 4. `composeAnswer` (`apps/mypi/src/daemon/answer.ts`) makes one call with no tools, then holds the
    answer against a list of named checks. When one fails, the question goes to its person, and the
-   reason stays on that computer.
+   reason stays on that computer. Each call is counted before it is made, three a day for each answer
+   that may go.
 
 Codex adds `AGENTS.md` of its own folder to every call, so `answersAlone` (`packages/harness`) lets it
 answer only while that file and `AGENTS.override.md` are missing or empty. A draft

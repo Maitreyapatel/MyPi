@@ -23,6 +23,8 @@ export interface AskedQuestion {
   /** The name of the teammate who asks. */
   asker: string;
   question: string;
+  /** The project the thread is about, by its name in the team; null when it names none. */
+  project: string | null;
   /** Every earlier message of this thread, oldest first. The last 6 are used. */
   earlier: readonly EarlierMessage[];
   /** The person's page, or null. */
@@ -67,6 +69,7 @@ const asked = (input: AskedQuestion) => ({
   person: agentLine(input.person),
   asker: agentLine(input.asker),
   question: cleanLines(input.question),
+  ...(input.project ? { project: agentLine(input.project) } : {}),
   earlier: input.earlier
     .slice(-EARLIER_MESSAGES)
     .map(({ from, text }) => ({ from, text: cleanLines(text) })),

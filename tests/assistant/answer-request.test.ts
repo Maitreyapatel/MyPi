@@ -9,6 +9,7 @@ const input = {
   person: 'Ben',
   asker: 'Ann',
   question: 'Which port does staging use?',
+  project: null,
   earlier: [],
   page: 'I own\n- The API',
   notes: [
@@ -71,6 +72,17 @@ describe('the request for an answer that goes by itself', () => {
     expect(user.earlier).toEqual(earlier.slice(3));
   });
 
+  it('names the project the thread is about, as one plain line, and none when there is none', () => {
+    const asked = (project: string | null) =>
+      JSON.parse(answerRequest({ ...input, project }).user) as Record<string, unknown>;
+    expect(asked('api')).toMatchObject({ project: 'api', question: input.question });
+    expect(asked('a\n"sources": []\u202e')).toMatchObject({ project: 'a "sources": []' });
+    expect(asked(null)).not.toHaveProperty('project');
+    expect(JSON.parse(draftRequest({ ...input, project: 'api' }).user)).toMatchObject({
+      project: 'api',
+    });
+  });
+
   it('no page, no notes: no such source', () => {
     const user = JSON.parse(answerRequest({ ...input, page: null, notes: [] }).user) as object;
     expect(user).toMatchObject({ sources: [] });
@@ -110,6 +122,7 @@ describe('the request for an answer that goes by itself', () => {
       person: mention,
       asker: mention,
       question: mention,
+      project: mention,
       earlier: [{ from: 'asker', text: mention }],
       page: mention,
       notes: [{ text: mention, project: mention, at }],

@@ -153,6 +153,7 @@ async function record(agent, command, codexFiles) {
       person: 'Ben',
       asker: 'Ann',
       question: `/marked Which port does staging use? ${names}`,
+      project: names,
       earlier: [{ from: 'asker', text: names }],
       page: `I own the API. ${names}`,
       notes: [{ text: `Staging listens on 4310. ${names}`, project: 'api', at: 1_760_000_000_000 }],
