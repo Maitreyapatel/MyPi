@@ -54,12 +54,14 @@ export async function teamPerson(
     return {};
   });
   options.setup?.(routes, memory);
+  /** What the background service would write in its log. */
+  const logged: string[] = [];
   const sync = await teamPlugin({
     memory,
     routes,
     state: join(root, 'state'),
     config: join(root, 'config'),
-    log: () => {},
+    log: (line) => void logged.push(line),
     emit: (type, data) => void emitted.push({ type, ...data }),
     addAlive: () => {},
     on: (listener) => void listeners.push(listener as never),
@@ -70,8 +72,8 @@ export async function teamPerson(
   const fire = (event: Record<string, unknown>) => {
     for (const l of listeners) (l as (e: unknown) => void)({ at: Date.now(), ...event });
   };
-  const route = <T = unknown>(path: string, body: Record<string, unknown> = {}) =>
-    Promise.resolve(routes.get(path)!(body) as T);
+  const route = async <T = unknown>(path: string, body: Record<string, unknown> = {}) =>
+    (await routes.get(path)!(body)) as T;
   void repo;
-  return { memory, sync, routes, route, fire, emitted, id: me.body.user.id };
+  return { memory, sync, routes, route, fire, emitted, logged, root, id: me.body.user.id };
 }

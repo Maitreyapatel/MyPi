@@ -135,7 +135,7 @@ export class Threads {
   /** Rows whose writer waits for what becomes of them. */
   private readonly watched = new Map<number, (refusal: TeamError) => void>();
   private inFlight: number | null = null;
-  /** The threads the last pull brought. */
+  /** The threads the last pull listed, also those that were here already as they are. */
   private brought = new Set<string>();
   /** Threads someone waits on right now, in a terminal or an agent: they get no alert of the answer. */
   readonly waitedOn = new Map<string, number>();
@@ -377,6 +377,7 @@ export class Threads {
     const api = this.api();
     if (!api) return;
     this.brought = new Set();
+    const changed = new Set<string>();
     let left = false;
     try {
       const place = this.place();
@@ -405,7 +406,8 @@ export class Threads {
         transaction(this.db, () => {
           for (const t of answer.threads.filter(isThread)) {
             listed.add(t.id);
-            if (this.keep(t, news)) this.brought.add(t.id);
+            this.brought.add(t.id);
+            if (this.keep(t, news)) changed.add(t.id);
           }
           for (const id of answer.gone ?? []) this.wentAway(String(id));
           Object.assign(place, { epoch, cursor: Math.max(place.cursor, answer.cursor) });
@@ -419,8 +421,8 @@ export class Threads {
       if (this.sync.api === api) this.log(`not pulled: ${errorMessage(error)}`);
     }
     if (this.sync.api !== api) return;
-    if (left || this.brought.size > 1) this.tell();
-    else for (const id of this.brought) this.tell(id);
+    if (left || changed.size > 1) this.tell();
+    else for (const id of changed) this.tell(id);
   }
   /** A thread was deleted, for both. Nothing more is sent to it. */
   private wentAway(id: string) {
