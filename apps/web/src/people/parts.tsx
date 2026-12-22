@@ -24,17 +24,18 @@ export function Sure({
   question,
   yes = label,
   onYes,
-  quiet = false,
-  danger = false,
+  look,
+  loses = false,
   disabled = false,
 }: {
   label: string;
   question: string;
   yes?: string;
   onYes: () => Promise<unknown> | void;
-  /** A link in the text's own line, not a button. */
-  quiet?: boolean;
-  danger?: boolean;
+  /** How it looks before it asks: a link in the text's own line, or a warning. */
+  look?: 'link small' | 'danger';
+  /** The yes takes something away: it never looks like the page's main button. */
+  loses?: boolean;
   disabled?: boolean;
 }) {
   const [asking, setAsking] = useState(false);
@@ -55,7 +56,7 @@ export function Sure({
       <button
         ref={button}
         type="button"
-        className={quiet ? 'link small' : danger ? 'danger' : undefined}
+        className={look}
         disabled={disabled}
         onClick={() => setAsking(true)}
       >
@@ -75,7 +76,7 @@ export function Sure({
         <button
           autoFocus
           type="button"
-          className={danger ? 'danger' : 'primary'}
+          className={loses ? 'danger' : 'primary'}
           disabled={busy}
           onClick={() => {
             setBusy(true);

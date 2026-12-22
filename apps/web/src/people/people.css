@@ -64,6 +64,9 @@
 .people-teams h2 {
   margin-bottom: 0.4rem;
 }
+.people-teams section > p {
+  margin-top: 0.6rem;
+}
 .person-rows,
 .thread-rows,
 .shared-notes,
@@ -158,6 +161,7 @@
 .person-parts {
   display: grid;
   gap: 1.75rem;
+  align-content: start;
 }
 .shared-notes a,
 .areas a {
@@ -193,7 +197,7 @@
   background: var(--surface);
 }
 .person {
-  min-height: calc(100vh - 8rem);
+  min-height: calc(100dvh - 8rem);
   grid-template-rows: auto 1fr auto;
 }
 .ask-box {
@@ -209,6 +213,10 @@
 }
 .ask-box .notice {
   background: none;
+}
+.ask-off {
+  display: grid;
+  gap: 0.6rem;
 }
 .ask-row {
   display: flex;
@@ -275,6 +283,11 @@
 }
 .said-by strong {
   color: var(--ink);
+}
+/* A link in the line it belongs to, without a button's room around it */
+.people button.link.small {
+  min-height: 0;
+  padding: 0;
 }
 .said-text {
   color: var(--ink);
@@ -453,6 +466,10 @@
 .keep-note {
   display: grid;
   gap: 0.35rem;
+}
+.keep-note textarea {
+  field-sizing: content;
+  max-height: 18rem;
 }
 .own-words {
   display: grid;
@@ -722,5 +739,10 @@ fieldset.team-switch {
   }
   .my-page-state {
     margin-left: 0;
+  }
+}
+@media (max-width: 760px) {
+  .person {
+    min-height: calc(100dvh - var(--tabs-h) - 6.9rem);
   }
 }

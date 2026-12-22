@@ -36,7 +36,7 @@ import {
   type FakeRequest,
 } from '../helpers/fake-openai.js';
 import { codeHere, evidenceAnswer, runRecord, sessionRecord } from '../helpers/evidence-cards.js';
-import { ALLOW, BEN, PEOPLE_STATES, type PeopleState } from '../helpers/people-pages.js';
+import { ALLOW, ASKING, BEN, peopleStates } from '../helpers/people-pages.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 import { login, uiLink } from '../helpers/web.js';
 
@@ -1231,7 +1231,7 @@ async function shown(name: string) {
 const ANSWERS: Record<string, Record<string, unknown>> = Object.fromEntries(
   Object.entries({ person: 'person', thread: 'thread-answered' }).map(([page, state]) => [
     page,
-    PEOPLE_STATES.find((s) => s.name === state)!.answers,
+    peopleStates().find((s) => s.name === state)!.answers,
   ]),
 );
 /** Set a field's text as typing would, and press a button or a tick by its words. */
@@ -1255,7 +1255,8 @@ async function tall(size: (typeof SIZES)[number], see: () => Promise<void>) {
   await chrome.resize(size);
 }
 /** One state of a page about people (0.35), in both schemes; returns what is wrong with it. */
-async function seePeople(state: PeopleState, size: (typeof SIZES)[number]) {
+async function seePeople(name: string, size: (typeof SIZES)[number]) {
+  const state = peopleStates().find((s) => s.name === name)!;
   const problems: string[] = [];
   const where = `${state.name} at ${size.width}`;
   const before = chrome.errors.length;
@@ -1292,7 +1293,7 @@ async function seePeople(state: PeopleState, size: (typeof SIZES)[number]) {
   return problems;
 }
 /** Controls of the page with no name for a screen reader, and words that do not fit their button. */
-const NAMELESS = `[...document.querySelectorAll('main :is(button, a[href], input, select, textarea)')]
+const NAMELESS = `[...document.querySelectorAll('main .people :is(button, a[href], input, select, textarea)')]
   .filter((el) => el.getClientRects().length)
   .flatMap((el) => {
     const label = el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.innerText?.trim() || el.closest('label')?.innerText.trim() ||
@@ -1465,7 +1466,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     try {
       for (const size of SIZES) {
         await chrome.resize(size);
-        for (const state of PEOPLE_STATES) problems.push(...(await seePeople(state, size)));
+        for (const { name } of peopleStates()) problems.push(...(await seePeople(name, size)));
       }
       expect(problems).toEqual([]);
     } finally {
@@ -1473,6 +1474,51 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       await chrome.answer({});
     }
   }, 400_000);
+
+  it('Ask MyPi shows the whole question for a teammate before the click; the click sends it and opens its page (0.35)', async () => {
+    try {
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        await chrome.answer(ASKING.answers());
+        await open('#/people');
+        // On a phone the panel opens over the page.
+        await chrome.waitFor(says('Nothing is open. Choose a person to ask.'));
+        if (size.mobile) await chrome.evaluate(`document.querySelector('.shell-ask').click()`);
+        const card = `document.querySelector('.rail .proposal')`;
+        await chrome.waitFor(`!!${card}`);
+        for (const scheme of SCHEMES) {
+          await chrome.setScheme(scheme);
+          await chrome.evaluate(PAINTED);
+          if (SHOTS)
+            await writeFile(
+              join(SHOTS, `people-ask-mypi-${scheme}-${size.width}.png`),
+              await chrome.screenshot(false),
+            );
+        }
+        // All of it is in sight, with who will read it.
+        expect(await chrome.evaluate<boolean>(`${card}.querySelector('details').open`)).toBe(true);
+        expect(await chrome.evaluate<string>(`${card}.querySelector('pre').innerText`)).toBe(
+          ASKING.question,
+        );
+        expect(await chrome.evaluate<string>(`${card}.innerText`)).toContain(
+          'They will read this, with your name',
+        );
+        chrome.asked.length = 0;
+        await chrome.evaluate(
+          `[...${card}.querySelectorAll('button')].find((b) => b.innerText === 'Ask').click()`,
+        );
+        await chrome.waitFor(`location.hash === '#/threads/th_example0000000001'`);
+        expect(chrome.asked.find((a) => a.route === 'chat/decide')?.body).toEqual({
+          chat: 'c_1',
+          action: 1,
+          apply: true,
+        });
+      }
+    } finally {
+      await open('#/');
+      await chrome.answer({});
+    }
+  }, 60_000);
 
   it('who gets more: all that a rule opens is there to read before the yes, and only the yes opens it (0.35)', async () => {
     const asked = () =>

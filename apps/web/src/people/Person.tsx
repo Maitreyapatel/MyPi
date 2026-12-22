@@ -42,8 +42,8 @@ function AskBox({ person }: { person: PersonView }) {
     return <p className="notice small">This browser can read here. It cannot ask.</p>;
   if (!chosen)
     return (
-      <div className="ask-box">
-        <p className="notice small ask-off">
+      <div className="ask-off">
+        <p className="notice">
           {name}'s MyPi is not answering yet. {name} turns it on under <strong>Your MyPi</strong>.
         </p>
         {/* Turned off while you were typing: your words stay in sight. */}

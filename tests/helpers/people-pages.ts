@@ -4,6 +4,9 @@
 // same ways with two real services.
 import type {
   AnswerDone,
+  ChatDetail,
+  ChatView,
+  MemoryStatus,
   MyPiAllowView,
   MyPiOpens,
   MyPiTeamView,
@@ -481,6 +484,98 @@ const TODAY: TodayFeed = {
   start: null,
 };
 
+// ─── Models that were refused, and Ask MyPi ─────────────────────────────────────────────────────
+
+const STATUS: MemoryStatus = {
+  command: 'mypi',
+  context: 'Personal',
+  vault: '~/MyPi/Personal',
+  items: { active: 312, pinned: 4, retired: 20, superseded: 11 },
+  episodes: 90,
+  sessions: 120,
+  archived: 5400,
+  extraction: {
+    enabled: true,
+    model: 'openai/gpt-6.1-sol',
+    callsToday: 3,
+    dailyLimit: 50,
+    pending: 2,
+  },
+  embeddings: 'on',
+  lastRecall: null,
+  troubles: [
+    {
+      agent: 'pi',
+      ref: 'openai',
+      kind: 'login',
+      at: ago(2 * HOUR),
+      text: "openai refused Pi's sign-in.",
+      fix: 'Start `mypi` and type /login to sign in again.',
+    },
+    {
+      agent: 'codex',
+      ref: 'codex/default',
+      kind: 'model',
+      at: ago(DAY),
+      text: "Your account may not use Codex's default model.",
+      fix: 'Change `model` in ~/.codex/config.toml to one your account has.',
+    },
+  ],
+};
+/** A chat in which Ask MyPi wrote a question for Ben, and what the click answers. */
+export const ASKING = {
+  question: `${QUESTION}\nI need it for the upload page.`,
+  answers: () => {
+    const chat: ChatView = {
+      id: 'c_1',
+      scope: 'global',
+      ref: null,
+      title: 'Ask Ben about uploads',
+      state: 'idle',
+      turns: 1,
+      tokensIn: 1200,
+      tokensOut: 90,
+      created: ago(MINUTE),
+      updated: ago(MINUTE),
+    };
+    const detail: ChatDetail = {
+      chat,
+      messages: [
+        { at: ago(MINUTE), turn: 1, role: 'user', text: 'Ask Ben how often uploads are retried' },
+        {
+          at: ago(MINUTE),
+          turn: 1,
+          role: 'assistant',
+          text: 'I wrote the question for Ben. It goes when you press Ask.',
+        },
+      ],
+      actions: [
+        {
+          id: 1,
+          chat: 'c_1',
+          turn: 1,
+          at: ago(MINUTE),
+          kind: 'team.ask',
+          summary: "Ask Ben's MyPi about api",
+          status: 'proposed',
+          undoable: false,
+          detail: ASKING.question,
+        },
+      ],
+      live: null,
+      queued: 0,
+    };
+    return {
+      ...thread(asked({ state: 'passed' })),
+      'threads/people': { teams: [people] },
+      'threads/list': { threads: [] },
+      'chat/list': { chats: [chat] },
+      'chat/get': detail,
+      'chat/decide': { action: detail.actions[0], task: null, thread: 'th_example0000000001' },
+    };
+  },
+};
+
 export interface PeopleState {
   name: string;
   hash: string;
@@ -497,7 +592,8 @@ export interface PeopleState {
 }
 const T = '#/threads/th_example0000000001';
 const NO_THREADS = 'This server does not have threads yet.';
-export const PEOPLE_STATES: PeopleState[] = [
+/** Made anew at each call, so what is "8 seconds ago" is so when a page opens. */
+export const peopleStates = (): PeopleState[] => [
   {
     name: 'people',
     hash: '#/people',
@@ -984,6 +1080,18 @@ export const PEOPLE_STATES: PeopleState[] = [
     hash: '#/you/agent/did',
     says: 'Nothing yet.',
     answers: { ...IN_ACME, 'team/agent': mypi(), 'threads/answers': { answers: [] } },
+  },
+  {
+    name: 'settings-refused-models',
+    hash: '#/settings',
+    says: "Your account may not use Codex's default model.",
+    answers: { ...IN_ACME, status: STATUS },
+  },
+  {
+    name: 'about-you',
+    hash: '#/memories/you',
+    says: 'Your team does not see these notes.',
+    answers: IN_ACME,
   },
   {
     name: 'today-threads',

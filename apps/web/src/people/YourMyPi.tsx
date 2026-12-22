@@ -136,6 +136,7 @@ function AboutYou({ view, reload }: { view: MyPiView; reload: () => void }) {
         <div className="notice small">
           Your draft is ready, and you wrote more meanwhile.{' '}
           <Sure
+            loses
             label="Put it in the box"
             question="Replace what you wrote? It is not saved."
             yes="Replace"
@@ -165,6 +166,7 @@ function AboutYou({ view, reload }: { view: MyPiView; reload: () => void }) {
             </span>
           ) : changed && text.trim() ? (
             <Sure
+              loses
               label="Write a first draft for me"
               question="Replace what you wrote? It is not saved."
               yes="Replace"
@@ -246,10 +248,10 @@ function TeamSwitch({
           onChange={(e) => change({ id: team.id, on: e.target.checked })}
         />
         <span>
-          <strong>On in {team.name}</strong>
+          <strong>Let teammates in {team.name} ask your MyPi</strong>
           <span className="muted small">
             {team.on
-              ? 'Teammates can ask your MyPi. You see every question.'
+              ? 'On. You see every question, and every answer it gives.'
               : 'Off. When on, it answers from notes you shared, and brings you the rest.'}
           </span>
         </span>
@@ -304,7 +306,9 @@ function InYourTeam({ view, show, reload }: PartProps) {
       {ready && (
         <section className="my-ready" aria-labelledby="my-ready">
           <h2 id="my-ready">
-            {wrong.length ? 'It cannot answer by itself now' : 'Ready on this computer'}
+            {wrong.length
+              ? 'It cannot answer by itself now'
+              : `Ready on ${host().computer ?? 'this computer'}`}
           </h2>
           <ul>
             {ready.lines.map((line) => (
@@ -317,7 +321,7 @@ function InYourTeam({ view, show, reload }: PartProps) {
               </li>
             ))}
           </ul>
-          {view.atLogin === false && (
+          {view.atLogin === false && host().can('team/agent/switch') && (
             <div className="my-login">
               <p className="small">
                 It answers only while MyPi runs. To start MyPi when you log in, run this and say
@@ -403,6 +407,7 @@ function WhatItDid() {
                 </a>
                 {host().can('threads/takeback') && (
                   <Sure
+                    loses
                     label="Take back"
                     question={`Take this answer back? ${a.asker.name} will no longer see it, and the question comes to you.`}
                     onYes={() =>

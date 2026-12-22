@@ -327,6 +327,7 @@ function Draft({ page, draft, act }: { page: Page; draft: ThreadDraft; act: Act 
             </button>
             {host().can('threads/drop') && (
               <Sure
+                loses
                 label="Drop"
                 question={
                   typed
@@ -372,7 +373,7 @@ function OwnWords({ page, act, beside }: { page: Page; act: Act; beside: boolean
   const label = beside
     ? page.needsYou
       ? 'Or answer in your own words'
-      : 'Or write to them yourself'
+      : `Or write to ${who.name} yourself`
     : page.needsYou
       ? 'Your answer'
       : `Write to ${who.name}`;
@@ -571,7 +572,8 @@ export function ThreadPage({ id }: { id: string }) {
               m.canTakeBack &&
               host().can('threads/takeback') && (
                 <Sure
-                  quiet
+                  loses
+                  look="link small"
                   label="Take back"
                   question={`Take this back? ${who.name} will no longer see it.`}
                   yes="Take back"
@@ -661,7 +663,8 @@ export function ThreadPage({ id }: { id: string }) {
       {host().can('threads/delete') && (
         <footer className="thread-foot actions">
           <Sure
-            danger
+            loses
+            look="danger"
             label={notSent?.whole ? 'Delete' : 'Delete thread'}
             question={
               notSent?.whole

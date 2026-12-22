@@ -95,7 +95,8 @@ export function PeoplePage() {
       </header>
       {error && (
         <p className="notice warn">
-          {withCode(error)} <a href={href({ page: 'your-mypi' })}>Your MyPi</a> is still here.
+          {withCode(error)} You can still set up <a href={href({ page: 'your-mypi' })}>Your MyPi</a>
+          .
         </p>
       )}
       {!teams ? (
