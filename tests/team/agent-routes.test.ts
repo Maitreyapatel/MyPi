@@ -1,7 +1,7 @@
 // 0.35 (STEP3 A1): the routes of Your MyPi, as the pages and `mypi team agent` call them: the page,
 // each team's switch, a project's rule, and "who gets more" with its preview.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { addEpisode, setMeta } from '@mypi/memory';
+import { addEpisode, getMeta, setMeta } from '@mypi/memory';
 import type { MyPiView } from '@mypi/shared';
 import {
   allowed,
@@ -210,6 +210,18 @@ describe('the switch of a team', () => {
     await ann.route('/team/agent/switch', { on: true, team: 'beta' });
     expect(rulesFor(ann.sync, id).on).toBe(true);
     expect(rulesFor(ann.sync, acme).on).toBe(false);
+    // Both teams' people are known once the server is out of reach.
+    server.fake.joinTeam(id, ben);
+    const people = (view: MyPiView) => view.teams.map((t) => [t.name, t.people.length]);
+    await ann.route('/team/agent');
+    expect(Object.keys(getMeta<object>(ann.memory.db, 'agent.people') ?? {}).sort()).toEqual(
+      [acme, id].sort(),
+    );
+    ann.sync.state = 'offline';
+    expect(people(await ann.route<MyPiView>('/team/agent'))).toEqual([
+      ['Acme', 1],
+      ['Beta', 1],
+    ]);
   });
 });
 

@@ -41,6 +41,7 @@ test('every command in the registry has a handler', async () => {
     // `hook` and `mcp-server` are answered in main.ts, before the CLI loads.
     top: (await src('apps/mypi/src/index.ts')) + (await src('apps/mypi/src/main.ts')),
     pi: await src('apps/mypi/src/pi.ts'),
+    agent: await src('packages/team/src/agent-cli.ts'),
   };
   for (const spec of COMMANDS.filter((s) => !s.slash && s.words.length)) {
     const [first, , third] = spec.words;
@@ -54,8 +55,11 @@ test('every command in the registry has a handler', async () => {
             : `${sources.top}${sources.pi}`;
       expect(where.includes(`'${word}'`), `${words.join(' ')} has no handler`).toBe(true);
     }
-    if (third)
-      expect(sources.research.includes(`'${third}'`), `${spec.words.join(' ')}`).toBe(true);
+    if (third) {
+      // `research hosts add`, `team agent on` (0.35).
+      const where = first === 'team' ? sources.agent : sources.research;
+      expect(where.includes(`'${third}'`), `${spec.words.join(' ')}`).toBe(true);
+    }
   }
 });
 

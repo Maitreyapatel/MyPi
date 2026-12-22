@@ -439,8 +439,8 @@ export async function teamPeople(sync: TeamSync, team: string): Promise<Person[]
   asked.set(sync, cache);
   const hit = cache.get(team);
   if (hit && Date.now() - hit.at < 60_000 && hit.at <= Date.now()) return hit.people;
-  const known = getMeta<Record<string, Person[]>>(sync.db, PEOPLE) ?? {};
-  if (!sync.api || sync.state === 'offline') return known[team] ?? [];
+  const known = () => getMeta<Record<string, Person[]>>(sync.db, PEOPLE) ?? {};
+  if (!sync.api || sync.state === 'offline') return known()[team] ?? [];
   try {
     const answer = await sync.api.get<{ members?: unknown }>(`teams/${team}`);
     const people = (Array.isArray(answer.members) ? (answer.members as Partial<Person>[]) : [])
@@ -448,10 +448,11 @@ export async function teamPeople(sync: TeamSync, team: string): Promise<Person[]
       .map((m) => ({ id: m.id!, name: serverText(m.name) || 'A teammate' }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     cache.set(team, { at: Date.now(), people });
-    setMeta(sync.db, PEOPLE, { ...known, [team]: people });
+    // Read again: another team's people may have arrived meanwhile.
+    setMeta(sync.db, PEOPLE, { ...known(), [team]: people });
     return people;
   } catch {
-    return known[team] ?? [];
+    return known()[team] ?? [];
   }
 }
 const nameOfPerson = (sync: TeamSync, id: string, people: Person[]) => {
