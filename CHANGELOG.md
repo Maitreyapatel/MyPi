@@ -10,6 +10,8 @@
   you, or never. `mypi team agent allow NAME` gives one person more, and lists what that opens first.
 - **Your page and rules sync to your own computers only.** The newest change wins, also when two
   computers changed the same rule while apart.
+- **What Claude Code and Codex are given in MyPi's own runs holds less of your setup.** An `@` path in
+  a message no longer brings that file along, and Codex no longer lists your skills.
 - **The memory's schema is step 24 and only adds,** so 0.34.0 still runs on the new data.
 
 For servers:
