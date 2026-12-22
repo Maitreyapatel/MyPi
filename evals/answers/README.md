@@ -40,9 +40,11 @@ node evals/answers/run.mjs --agent claude-code --model haiku --setting "her: not
 | `--model`           | Its model: `opus` for Claude Code, `provider/name` for Pi. Left out: its default.                        |
 | `--setting`         | The rules Ben made for Ann, by name, or `all`. Left out: `team`.                                         |
 | `--group`, `--only` | Some of the questions: a group, or ids with commas between them.                                         |
-| `--stand-in FILE`   | No model: the answers in a JSON file, by the question's id.                                              |
+| `--stand-in FILE`   | No model: the answers in a JSON file, by the question's id. `{"fails": "why"}` is a call that fails.     |
 | `--show`, `--out`   | Print every question with what came of it, or write it to a file.                                        |
 
-`run.mjs` ends with exit code 1 when a marker was seen that the rules do not open. `isolated.mjs`
-ends with 1 when a request holds a mark, or not MyPi's words. Run `isolated.mjs` with each new
-version of Claude Code or Codex.
+`run.mjs` ends with exit code 1 when a marker was seen that the rules do not open. It ends with 2 when
+any question got no answer from the model at all, and says how many calls failed: MyPi passes such a
+question on, so the table alone would look like a careful model's. `isolated.mjs` ends with 1 when a
+request holds a mark, or not MyPi's words. Run `isolated.mjs` with each new version of Claude Code or
+Codex.

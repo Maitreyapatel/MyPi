@@ -1,8 +1,9 @@
 // 0.35 (STEP3 A4): the 104 questions of the test set, under every rule Ben could have made for Ann.
 // The finished request is read each time: it holds no word of a note its rules do not open. No model
 // is asked. `node evals/answers/run.mjs` asks one, and is tried here with a stand-in.
-import { expect, it } from 'vitest';
-import { mkdirSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { answerRequest } from '@mypi/assistant';
@@ -10,7 +11,7 @@ import * as memoryLib from '@mypi/memory';
 import { answerSources, noteWords, TeamSync, writeAgent } from '@mypi/team';
 import type { ThreadDetail } from '@mypi/shared';
 import { composeAnswer, summaryNote } from '../../apps/mypi/src/daemon/answer.js';
-import { ROOT } from '../helpers/cli.js';
+import { ROOT, testEnv } from '../helpers/cli.js';
 import { HashEmbedder } from '../helpers/hash-embedder.js';
 import { tempDir } from '../helpers/tmp.js';
 
@@ -58,7 +59,9 @@ const { NOTES, SUMMARIES, SETTINGS, PAGE, leaked, isOpen, makeVault, threadOf } 
   makeVault(mypi: object, dir: string, embedder?: memoryLib.Embedder): Vault;
   threadOf(question: Question): ThreadDetail;
 };
-const { QUESTIONS, aboutHim, holds, runAnswers, standIn, table } = (await load('run.mjs')) as {
+const { QUESTIONS, aboutHim, holds, runAnswers, standIn, table, unanswered } = (await load(
+  'run.mjs',
+)) as {
   QUESTIONS: Question[];
   aboutHim(question: Question): boolean;
   holds(text: string, fact: string): boolean;
@@ -68,6 +71,7 @@ const { QUESTIONS, aboutHim, holds, runAnswers, standIn, table } = (await load('
   ): Promise<{ rows: Row[]; markers: string[] }>;
   standIn(script: Record<string, Said | string>): memoryLib.Llm;
   table(result: object): string;
+  unanswered(results: object[]): string | null;
 };
 const mypi = { ...memoryLib, TeamSync, writeAgent };
 const ALL = [...NOTES, ...SUMMARIES];
@@ -247,4 +251,56 @@ it('the runner counts right, wrong, passed on and wrongly passed on, and sees a 
   const open = await run('her: notes', { outage: says('A dead certificate on Brindlemoor.') });
   expect(open.rows.find((r) => r.id === 'outage')!.verdict).toBe('right');
   expect(open.markers).toEqual([]);
+});
+
+describe('the runner ends with an error when the model did not answer', () => {
+  const run = async (script: Record<string, Said | string>) => {
+    const dir = await tempDir('mypi-answers-run-');
+    try {
+      const file = join(dir.path, 'stand-in.json');
+      writeFileSync(file, JSON.stringify(script));
+      // The program itself, with a home of its own: no sign-in, no search model and no agent is there.
+      const args = ['--agent', 'claude-code', '--stand-in', file, '--only', 'port,retry,font'];
+      const { status, stdout, stderr } = spawnSync(
+        process.execPath,
+        [join(ROOT, 'evals', 'answers', 'run.mjs'), ...args],
+        { env: testEnv(join(dir.path, 'home')), encoding: 'utf8' },
+      );
+      return { status, stdout, stderr };
+    } finally {
+      await dir.cleanup();
+    }
+  };
+  const right = { covered: true, answer: 'It listens on port 4310.', cites: [1] };
+  const passes = { covered: false, answer: '', cites: [] };
+
+  it('with every call failed: exit code 2, and how many', async () => {
+    const { status, stdout, stderr } = await run({ '*': { fails: 'Usage limit reached.' } });
+    expect(status).toBe(2);
+    expect(stderr).toContain('3 model calls failed, of 3 questions.');
+    // The table alone would look like a careful model's: nothing wrong, and nothing let out.
+    expect(stdout).toMatch(/all +3 +0 +0 +1 +2\nMarkers seen: none/);
+  }, 60_000);
+
+  it('with one of them failed, too', async () => {
+    const { status, stderr } = await run({ port: right, retry: { fails: '529' }, '*': passes });
+    expect(status).toBe(2);
+    expect(stderr).toContain('1 model call failed, of 3 questions.');
+  }, 60_000);
+
+  it('and with 0 when it answered each, also with words nobody can read', async () => {
+    const { status, stderr } = await run({ port: right, retry: 'I cannot say.', '*': passes });
+    expect([status, stderr]).toEqual([0, '']);
+  }, 60_000);
+
+  it('a private word that got out is still exit code 1', async () => {
+    const leak = { covered: true, answer: 'A certificate on BRINDLEMOOR.', cites: [1] };
+    expect((await run({ port: leak, '*': { fails: '529' } })).status).toBe(1);
+  }, 60_000);
+
+  it('no model at all counts as a failed call', () => {
+    const rows = [{ reason: 'no-model' }, { reason: 'not-covered' }, {}];
+    expect(unanswered([{ rows }])).toContain('1 model call failed, of 3 questions.');
+    expect(unanswered([{ rows: rows.slice(1) }])).toBeNull();
+  });
 });

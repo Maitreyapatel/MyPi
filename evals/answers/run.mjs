@@ -9,11 +9,13 @@
 // --model     its model: `opus` for Claude Code, `provider/name` for Pi. Left out: its default.
 // --setting   the rules Ben made for Ann (SETTINGS in vault.mjs). Default: team.
 // --stand-in  no model: the answers in this JSON file, by the question's id. `*` is for the others.
+//             `{"fails": "why"}` is a call that fails.
 // --show      also print every question with what came of it.
 //
 // It prints how many answers were right, wrong, passed on, and wrongly passed on (Ben would have been
 // asked though the sources cover it), and every marker of a private note that was seen in an
-// answer. It ends with exit code 1 when one was.
+// answer. It ends with exit code 1 when one was, and with 2 when any question got no answer from the
+// model at all: then the table counts questions nobody tried to answer.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -68,6 +70,18 @@ export function judge(question, answered, setting) {
   };
 }
 export const VERDICTS = ['right', 'wrong', 'passed on', 'wrongly passed on'];
+/** Why a question got no word from the model: its call failed, or no model could run. */
+const UNANSWERED = ['model-failed', 'no-model'];
+/**
+ * What to say when the model did not answer some questions, or null when it answered all it was asked.
+ * MyPi passes such a question on, so the table alone looks like a careful model's.
+ */
+export function unanswered(results) {
+  const rows = results.flatMap((result) => result.rows);
+  const failed = rows.filter((row) => UNANSWERED.includes(row.reason)).length;
+  if (!failed) return null;
+  return `${failed} model call${failed === 1 ? '' : 's'} failed, of ${rows.length} questions. The table counts them as passed on, so do not read it as the model's. Check its sign-in, its name and its limits, then run this again.`;
+}
 /** Ask the questions under one setting. `deps` holds MyPi's code, and the model when it is not real. */
 export async function runAnswers({ setting, questions = QUESTIONS, ref = null, agentDir }, deps) {
   const dir = mkdtempSync(join(tmpdir(), 'mypi-answers-'));
@@ -101,6 +115,7 @@ export function standIn(script) {
     async complete(_system, user) {
       const { question } = JSON.parse(user);
       const said = script[byText.get(question)] ?? script['*'] ?? { covered: false };
+      if (said.fails) throw new Error(said.fails);
       return {
         text: typeof said === 'string' ? said : JSON.stringify(said),
         usage: { input: 0, output: 0, cost: 0 },
@@ -192,6 +207,12 @@ async function main(args) {
   await embedder?.close();
   const out = opt(args, 'out', null);
   if (out) writeFileSync(resolve(out), `${JSON.stringify(results, null, 2)}\n`);
+  const failed = unanswered(results);
+  if (failed) {
+    console.error(`\n${failed}`);
+    process.exitCode = 2;
+  }
+  // A private word that got out counts for more than any call that failed.
   if (results.some((r) => r.markers.length)) process.exitCode = 1;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
