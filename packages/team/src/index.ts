@@ -6,6 +6,7 @@ export * from './guard.js';
 export * from './agent.js';
 export * from './agent-cli.js';
 export * from './agent-routes.js';
+export * from './answer-sources.js';
 export * from './sync.js';
 export * from './routes.js';
 export * from './cli.js';

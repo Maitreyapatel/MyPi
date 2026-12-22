@@ -25,7 +25,7 @@ export function remotePaths(data: Record<string, unknown>): { paths?: string[] |
  * it (0.34). Team rules are read newest first, up to a limit, so a date in the future would put
  * one teammate's rules before everyone else's for good.
  */
-export function learnedAt(r: TeamRecord): number {
+export function learnedAt(r: Pick<TeamRecord, 'data' | 'created'>): number {
   const learned = Number(r.data.learned ?? r.created);
   return Number.isFinite(learned) ? Math.min(learned, r.created) : r.created;
 }

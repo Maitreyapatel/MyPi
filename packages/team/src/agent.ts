@@ -25,6 +25,7 @@ import {
   type MyPiTeamView,
   type AgentUse,
   type MyPiView,
+  type Episode,
   type MemoryItem,
   type PushOp,
   type TeamRecord,
@@ -388,7 +389,7 @@ export function rulePlace(
  * needs the rule's `about` as well (see `opens`).
  */
 function opensNote(item: MemoryItem, place: 'team' | 'private'): boolean {
-  if (item.author || item.hidden) return false;
+  if (item.author || item.hidden || item.held) return false;
   if (item.status !== 'active' && item.status !== 'pinned') return false;
   const share = item.share ?? 'private';
   if (!['local', 'pending', 'shared', 'private'].includes(share)) return false;
@@ -396,6 +397,46 @@ function opensNote(item: MemoryItem, place: 'team' | 'private'): boolean {
   if (place === 'team' && item.privateTo !== 'me') return false;
   return !findSecret(item.text);
 }
+/**
+ * Your notes of a project (by its id here), or about you (null), that `opensNote` lets a rule open,
+ * newest first. With `private`, all but those kept on this computer only and those with a secret:
+ * what a draft for you may use of any project.
+ */
+export function openNotes(
+  sync: TeamSync,
+  project: string | null,
+  place: 'team' | 'private',
+): MemoryItem[] {
+  return (
+    sync.db
+      .prepare(
+        `SELECT * FROM items WHERE ${project === null ? "kind = 'profile'" : "kind = 'project' AND project = ?"}
+           AND author IS NULL AND status IN ('active','pinned')
+           AND (private_to IS NULL OR private_to = 'me')
+         ORDER BY created DESC, id DESC`,
+      )
+      .all(...(project === null ? [] : [project])) as Row[]
+  )
+    .map(toItem)
+    .filter((item) => opensNote(item, place));
+}
+/** Your session summaries of a project (by its id here), without those that hold a secret. */
+export const openSummaries = (sync: TeamSync, project: string): Episode[] =>
+  (
+    sync.db
+      .prepare(
+        `SELECT * FROM episodes WHERE project = ? AND share IN ('local','pending','shared')
+         ORDER BY coalesce(ended, started, 0) DESC, id DESC`,
+      )
+      .all(project) as Row[]
+  )
+    .map(toEpisode)
+    .filter(
+      (e) =>
+        ![e.goal, e.summary, e.nextStep, ...e.decisions, ...e.openThreads].some(
+          (text) => text && findSecret(text),
+        ),
+    );
 /**
  * Your notes a team's project shares, by their ids here: in use, on the team's server, not waiting
  * for a teammate's OK there, and without a secret. `share = 'shared'` alone does not say that: your
@@ -413,7 +454,7 @@ export function sharedNotes(sync: TeamSync, key: string): number[] {
          JOIN team_records r ON r.kind = 'note' AND r.uid = i.uid AND r.team = p.id
            AND r.deleted = 0 AND r.version > 0
          WHERE i.kind = 'project' AND i.author IS NULL AND i.status IN ('active','pinned')
-           AND i.share = 'shared' AND i.private_to IS NULL AND i.hidden = 0
+           AND i.share = 'shared' AND i.private_to IS NULL AND i.hidden = 0 AND i.held = 0
            AND coalesce(json_extract(r.data, '$.held'), 0) = 0
          ORDER BY i.id`,
       )
@@ -454,7 +495,6 @@ export function opens(
   const place = rulePlace(sync, rule);
   if (!place || useOf(sync, rule.project) === 'never') return nothing;
   const project = String(placeRow(sync, rule.project)!.project);
-  const live = `author IS NULL AND status IN ('active','pinned') ORDER BY created DESC, id DESC`;
   const readable = (item: MemoryItem): MyPiOpenNote => ({
     id: item.id,
     type: item.type,
@@ -463,37 +503,9 @@ export function opens(
   });
   const names = sync.names();
   const keptBack = (item: MemoryItem) => !rule.about && looksPersonal(item, names);
-  const notes = !rule.notes
-    ? []
-    : (
-        sync.db
-          .prepare(`SELECT * FROM items WHERE kind = 'project' AND project = ? AND ${live}`)
-          .all(project) as Row[]
-      )
-        .map(toItem)
-        .filter((item) => opensNote(item, place));
-  const about = !rule.about
-    ? []
-    : (sync.db.prepare(`SELECT * FROM items WHERE kind = 'profile' AND ${live}`).all() as Row[])
-        .map(toItem)
-        .filter((item) => opensNote(item, 'private'));
-  const summaries = !rule.notes
-    ? []
-    : (
-        sync.db
-          .prepare(
-            `SELECT * FROM episodes WHERE project = ? AND share IN ('local','pending','shared')
-             ORDER BY coalesce(ended, started, 0) DESC, id DESC`,
-          )
-          .all(project) as Row[]
-      )
-        .map(toEpisode)
-        .filter(
-          (e) =>
-            ![e.goal, e.summary, e.nextStep, ...e.decisions, ...e.openThreads].some(
-              (text) => text && findSecret(text),
-            ),
-        );
+  const notes = rule.notes ? openNotes(sync, project, place) : [];
+  const about = rule.about ? openNotes(sync, null, 'private') : [];
+  const summaries = rule.notes ? openSummaries(sync, project) : [];
   return {
     notes: notes.filter((item) => !keptBack(item)).map(readable),
     summaries: summaries.map((e) => ({
