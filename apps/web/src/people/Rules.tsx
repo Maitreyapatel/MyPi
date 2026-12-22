@@ -133,9 +133,12 @@ function Opens({
     };
   }, []);
   const counted = opensWords(opens);
+  const shared = `${opens.shared === 1 ? 'the note' : `the ${opens.shared} notes`} you shared in ${rule.projectName}`;
   const more = [
     opens.shared > 0 &&
-      `Also opened: ${opens.shared === 1 ? 'the note' : `the ${opens.shared} notes`} you shared in ${rule.projectName}, which its people have already.`,
+      (counted
+        ? `Also opened: ${shared}, which its people have already.`
+        : "The project's people have those already. Nothing private is opened now."),
     rule.notes && 'Later: what you add there is opened too, without asking you again.',
     opens.personal > 0 &&
       `Not opened: ${opens.personal === 1 ? '1 private note that looks' : `${opens.personal} private notes that look`} personal. Go back and tick “Notes about me” to open ${opens.personal === 1 ? 'it' : 'them'}.`,
@@ -148,7 +151,9 @@ function Opens({
       <h3 id="opens-head" ref={head} tabIndex={-1}>
         {counted
           ? `Without asking you, ${who} would get answers from all of this`
-          : `Nothing to open to ${who} yet`}
+          : opens.shared > 0
+            ? `Without asking you, ${who} would get answers from ${shared}`
+            : `Nothing to open to ${who} yet`}
       </h3>
       {counted && (
         <>
@@ -223,7 +228,9 @@ function Opens({
       </ul>
       <div className="actions">
         <button className="primary" disabled={busy} onClick={onYes}>
-          {busy ? 'Opening…' : `Open ${counted ? 'all this' : 'it'} to ${who}`}
+          {busy
+            ? 'Opening…'
+            : `Open ${counted ? 'all this' : opens.shared > 0 ? 'them' : 'it'} to ${who}`}
         </button>
         <button disabled={busy} onClick={onBack}>
           Back

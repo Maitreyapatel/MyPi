@@ -360,7 +360,11 @@ describe.skipIf(!ready)('Ben’s own page', () => {
       true,
     );
     expect((await view()).teams[0]!.allow).toEqual([]);
-    await press(ben, 'Open it to Ann');
+    // Nothing private is there, and still it opens something: she is not in the project.
+    expect((await texts(ben, '#opens-head'))[0]).toMatch(
+      /^Without asking you, Ann would get answers from the \d notes you shared in api$/,
+    );
+    await press(ben, 'Open them to Ann');
     await ben.chrome.waitFor(says('Ann, from api: your private notes and session summaries'));
     expect((await view()).teams[0]!.allow).toMatchObject([{ name: 'Ann', notes: true }]);
     await press(ben, 'Take away');
