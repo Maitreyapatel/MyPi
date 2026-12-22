@@ -13,8 +13,11 @@ import {
   cleanLines,
   errorMessage,
   firstMessageId,
+  isPlainId,
+  MESSAGE_ID,
   messageProblem,
   serverText,
+  THREAD_ID,
   threadBodyProblem,
   threadTitle,
   UserError,
@@ -121,9 +124,12 @@ const isThread = (value: unknown): value is ThreadDetail => {
   const t = value as Partial<ThreadDetail> | null;
   return (
     !!t &&
-    [t.id, t.team, t.asker, t.owner, t.kind, t.state].every((v) => typeof v === 'string') &&
+    THREAD_ID.test(String(t.id)) &&
+    [t.team, t.asker, t.owner].every(isPlainId) &&
+    [t.kind, t.state].every((v) => typeof v === 'string') &&
     typeof t.seq === 'number' &&
-    Array.isArray(t.messages)
+    Array.isArray(t.messages) &&
+    t.messages.every((m) => MESSAGE_ID.test(String(m?.id)) && typeof m.text === 'string')
   );
 };
 /** The message a thread waits on: the asker's last. */

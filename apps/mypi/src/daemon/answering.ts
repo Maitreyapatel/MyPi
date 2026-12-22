@@ -56,6 +56,10 @@ export class Answering {
   private readonly stopping = new AbortController();
   /** Threads this computer leaves alone until the next sync or the next change of them: id → seq. */
   private readonly left = new Map<string, number>();
+  /** The server refused the rules here, also after a sync: no question is begun until the next one. */
+  private refused = false;
+  /** This object asked for the sync that runs now, so that is not the next one. */
+  private syncing = false;
   private working = 0;
   private readonly answers = oneAtATime(() => this.answerAll());
   private readonly drafts = oneAtATime(() => this.draftAll());
@@ -73,7 +77,10 @@ export class Answering {
   /** Begin: with what waited while this computer was off, then with each change. */
   start() {
     const again = () => {
-      this.left.clear();
+      if (!this.syncing) {
+        this.left.clear();
+        this.refused = false;
+      }
       this.kick();
     };
     this.deps.threads.on(() => this.kick());
@@ -99,15 +106,16 @@ export class Answering {
   private async answerAll() {
     const { threads } = this.deps;
     for (;;) {
-      const next = () => threads.toAnswer().find((t) => this.left.get(t.id) !== t.seq);
-      const t = this.stopped ? undefined : next();
+      // With rules the server cannot take, every claim is refused. `ready` says so to the person.
+      if (this.stopped || this.refused || rulesProblem(this.sync)) return;
+      const t = threads.toAnswer().find((one) => this.left.get(one.id) !== one.seq);
       if (!t) return;
       this.working++;
-      try {
-        await this.one(t.id);
-      } finally {
-        this.working--;
-      }
+      // Whatever goes wrong with one question, the others are taken up.
+      await this.one(t.id).catch((error: unknown) => {
+        this.sync.options.log(`threads: a question is left for now (${(error as Error).name})`);
+      });
+      this.working--;
       if (this.stopped) return;
       // Whatever came of it, the same question is not begun again at once.
       const now = threads.toAnswer().find((other) => other.id === t.id);
@@ -119,10 +127,17 @@ export class Answering {
     let alone = true;
     for (let again = 0; ; again++) {
       const tried = await this.attempt(id, alone);
-      if (this.stopped || tried === 'done' || tried === 'left' || again === AGAIN) return;
+      if (this.stopped || tried === 'done' || tried === 'left') return;
+      if (again === AGAIN) {
+        this.refused = tried === 'sync';
+        return;
+      }
       // The server did not take the answer though the rules fit: a note it quotes has changed since.
       if (tried === 'refused') alone = again === 0;
-      if (tried !== 'again') await this.sync.sync().catch(() => {});
+      if (tried === 'again') continue;
+      this.syncing = true;
+      await this.sync.sync().catch(() => {});
+      this.syncing = false;
     }
   }
   private async attempt(id: string, alone: boolean): Promise<Tried> {
@@ -240,8 +255,9 @@ export class Answering {
       }
       // It is still wanted: the next start writes it.
       if (this.stopped) return;
-      if (!('draft' in made) || !saveDraft(sync, threads.get(id), message, made.draft))
-        if (still()) forgetDraft(sync, id);
+      const saved = 'draft' in made && saveDraft(sync, threads.get(id), message, made.draft);
+      // None came of it, so the person is not told that one is being written.
+      if (!saved && still()) forgetDraft(sync, id);
       threads.tell(id);
     }
   }

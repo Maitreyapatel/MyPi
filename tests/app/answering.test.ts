@@ -629,15 +629,36 @@ describe('by the newest rules', () => {
       ],
     });
     const id = await ask(chen);
-    await until(() => server.fake.threads.asked.filter((c) => c.thread === id).length >= 3);
+    await until(() => ben.threads.get(id));
+    await ben.sync.sync();
     await sleep(100);
-    const claims = server.fake.threads.asked.filter((c) => c.thread === id);
-    expect(claims.map((c) => c.answer)).toEqual(['old-rules', 'old-rules', 'old-rules']);
-    expect([llm.calls, (await read(chen, id)).state]).toEqual([[], 'waiting']);
+    expect([server.fake.threads.asked, llm.calls]).toEqual([[], []]);
+    expect((await read(chen, id)).state).toBe('waiting');
     // Turned on again, it answers by the rule that now went.
     ben.memory.updateSettings({ cloudSyncMe: true } as never);
     await ben.sync.sync();
     await comes(chen, id, 'passed');
+  });
+
+  it('refused also after two syncs, it leaves every question until the next sync', async () => {
+    await acme.share(ben, 'Staging listens on port 4310.');
+    // Another computer of his turned something on that this one never gets to see.
+    const known = server.fake.threads.agents.get(`${acme.team} ${ben.id}`)!;
+    const ids = [await ask(chen, `${QUESTION} (1)`), await ask(chen, `${QUESTION} (2)`)];
+    await until(() => ids.every((id) => ben.threads.get(id)));
+    known.stamp += 1_000_000;
+    const { answering, llm } = at(ben);
+    await until(() => server.fake.threads.asked.length >= 3);
+    await until(() => !answering.busy);
+    await sleep(100);
+    // One question was tried three times, and the other not at all: it would be refused as well.
+    expect(server.fake.threads.asked.map((c) => [c.thread, c.answer])).toEqual(
+      Array.from({ length: 3 }, () => [ids[0], 'old-rules']),
+    );
+    expect(llm.calls).toEqual([]);
+    known.stamp -= 1_000_000;
+    await ben.sync.sync();
+    for (const id of ids) await comes(chen, id, 'answered');
   });
 
   it('a note that changed on its way is not quoted: it syncs and answers again', async () => {
@@ -925,6 +946,23 @@ describe('a server from before 0.35', () => {
     at(ben);
     await comes(ann, kept, 'passed');
   });
+});
+
+it('a team’s own server, with no private workspace: the computer with the rules answers', async () => {
+  await Promise.all(running.splice(0).map((one) => one.stop()));
+  await acme.close();
+  await server.close();
+  server = await standInBackend('Acme');
+  acme = await twoProjects(join(dir.path, 'own'), server);
+  ({ ann, ben, chen } = acme);
+  await acme.on(ben);
+  await acme.share(ben, 'Staging listens on port 4310.');
+  // His other computer has no rules: there is nothing they could sync through.
+  const desk = await acme.computer('ben-desk', server.fake.addComputer(ben.id));
+  const other = at(desk);
+  at(ben);
+  await comes(chen, await ask(chen), 'answered');
+  expect([other.llm.calls, await other.answering.ready()]).toEqual([[], null]);
 });
 
 it('copies of repositories that a killed MyPi left are gone when it starts', async () => {

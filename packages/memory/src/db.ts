@@ -413,7 +413,8 @@ const NOTE_PATHS = [
  * - `threads` and `thread_messages`: threads with teammates, as the server last gave them. `owner`
  *   is the person asked, `seq` the server's number of the thread's last change (an older answer
  *   that arrives late changes nothing), `seen` when you last looked. `via` is 'person' or 'mypi';
- *   `sources` is a JSON list of `ThreadSource`.
+ *   `sources` is a JSON list of `ThreadSource`. A message's id is its sender's, so it is one of its
+ *   thread only: a teammate cannot make a message of another thread disappear by using its id.
  * - `thread_outbox`: what waits to go to the server: `op` and its body, in the order made. `thread`
  *   is null for what is about a team, not a thread. It names no row of `threads` by a key, since
  *   the removal of a thread waits here after the thread is gone.
@@ -430,9 +431,9 @@ const AGENT_PAGE = [
   `CREATE TABLE threads(id TEXT PRIMARY KEY, team TEXT, asker TEXT, owner TEXT, asker_name TEXT,
      owner_name TEXT, kind TEXT, project TEXT, title TEXT, state TEXT, created INTEGER,
      updated INTEGER, seq INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0)`,
-  `CREATE TABLE thread_messages(id TEXT PRIMARY KEY,
+  `CREATE TABLE thread_messages(id TEXT NOT NULL,
      thread TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE, author TEXT, via TEXT, body TEXT,
-     sources TEXT, at INTEGER)`,
+     sources TEXT, at INTEGER, PRIMARY KEY(thread, id))`,
   `CREATE INDEX thread_messages_thread ON thread_messages(thread, at)`,
   `CREATE TABLE thread_outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, thread TEXT, op TEXT, body TEXT,
      attempts INTEGER NOT NULL DEFAULT 0, next INTEGER NOT NULL DEFAULT 0, error TEXT)`,
