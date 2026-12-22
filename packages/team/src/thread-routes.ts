@@ -3,7 +3,7 @@
 // An agent gets two of them and no other: `threads/ask`, and `threads/read`, which gives a thread as
 // both its people may read it. The rest refuses a call that names an agent. A draft is in one answer
 // only, `threads/get`, for its own person at this computer or in a browser they paired.
-import { newBatch, transaction } from '@mypi/memory';
+import { getMeta, newBatch, setMeta, transaction } from '@mypi/memory';
 import {
   cleanLines,
   findSecret,
@@ -77,16 +77,17 @@ export async function threadPeople(threads: Threads, team?: string): Promise<Thr
     }),
   );
 }
-/** The people of a team as this process last heard of them, for when the server cannot be asked. */
-const lastPeople = new WeakMap<TeamSync, Map<string, TeamAgentsAnswer['people']>>();
+/** The people of each team as this computer last heard, for when the server cannot be asked. */
+const PEOPLE = 'threads.people';
 async function askPeople(sync: TeamSync, team: string) {
-  const known = lastPeople.get(sync) ?? new Map<string, TeamAgentsAnswer['people']>();
-  lastPeople.set(sync, known);
+  type People = TeamAgentsAnswer['people'];
+  const known = () => getMeta<Record<string, People>>(sync.db, PEOPLE) ?? {};
   const answer = sync.features.has('threads')
     ? await sync.api?.get<TeamAgentsAnswer>(`teams/${team}/agents`).catch(() => null)
     : null;
-  if (Array.isArray(answer?.people)) known.set(team, answer.people);
-  const people = known.get(team);
+  if (Array.isArray(answer?.people))
+    setMeta(sync.db, PEOPLE, { ...known(), [team]: answer.people });
+  const people = known()[team];
   if (!people)
     throw new UserError(
       'Your server cannot be reached now, so MyPi does not know who is in the team.',

@@ -366,6 +366,25 @@ describe('a server that goes away in the middle', () => {
   });
 });
 
+it('what both do at once ends well: a thread deleted twice, and words to one that is gone', async () => {
+  const { id } = await ask();
+  await until(() => ben.threads.get(id));
+  // Ben's computer hears nothing for a moment.
+  const deaf = vi.spyOn(ben.threads, 'pull').mockResolvedValue(undefined);
+  await ann.route('/threads/delete', { id });
+  expect(await ben.route('/threads/delete', { id })).toEqual({ sent: true });
+  deaf.mockRestore();
+  const second = await ask('And which host?');
+  await until(() => ben.threads.get(second.id));
+  const gone = cut(ben, 'before');
+  await ben.route('/threads/reply', { id: second.id, text: 'The new one.' });
+  await ann.route('/threads/delete', { id: second.id });
+  gone.back();
+  await ben.sync.sync();
+  expect([await list(ben), waiting(ben)]).toEqual([[], []]);
+  expect(alerts(ben).at(-1)!.message).toBe('Not sent: that thread was deleted meanwhile.');
+});
+
 describe('who is signed in, and in which team', () => {
   it('a team you left shows and sends nothing of its threads', async () => {
     const { id } = await ask();

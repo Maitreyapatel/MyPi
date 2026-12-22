@@ -17,6 +17,7 @@ import {
   MESSAGE_ID,
   messageProblem,
   serverText,
+  sourceProblem,
   THREAD_ID,
   threadBodyProblem,
   threadTitle,
@@ -334,7 +335,7 @@ export class Threads {
         String(m.author),
         m.via === 'mypi' ? 'mypi' : 'person',
         cleanLines(String(m.text ?? '')),
-        JSON.stringify(Array.isArray(m.sources) ? m.sources : []),
+        JSON.stringify(Array.isArray(m.sources) ? m.sources.filter((s) => !sourceProblem(s)) : []),
         Number(m.at) || 0,
       );
   }
@@ -389,6 +390,8 @@ export class Threads {
       const place = this.place();
       // From the start, the list is whole: what is not on it is not there any more.
       let whole = place.cursor === 0;
+      // The first list of all is what was there before this computer: it brings no news.
+      let news = place.epoch !== null;
       const listed = new Set<string>();
       for (let page = 0; page < 1000; page++) {
         const answer = await api.get<ThreadsAnswer>(`threads?since=${place.cursor}`);
@@ -396,9 +399,10 @@ export class Threads {
         if (!Array.isArray(answer.threads) || typeof answer.cursor !== 'number')
           throw new Error('the server gave no list');
         const epoch = answer.epoch ?? '';
-        if (place.epoch !== null && place.epoch !== epoch && place.cursor !== 0) {
+        if (place.epoch !== null && place.epoch !== epoch) {
           // The server came back from a copy. Its numbers say nothing about those here.
           Object.assign(place, { epoch, cursor: 0 });
+          news = false;
           this.db
             .prepare('UPDATE threads SET seq = 0 WHERE asker = ?1 OR owner = ?1')
             .run(this.sync.me);
@@ -407,8 +411,6 @@ export class Threads {
           listed.clear();
           continue;
         }
-        // The first list of all is what was there before: it brings no news.
-        const news = !whole;
         transaction(this.db, () => {
           for (const t of answer.threads.filter(isThread)) {
             listed.add(t.id);
@@ -430,8 +432,13 @@ export class Threads {
     if (left || changed.size > 1) this.tell();
     else for (const id of changed) this.tell(id);
   }
-  /** A thread was deleted, for both. Nothing more is sent to it. */
+  /** A thread was deleted, for both. Nothing more is sent to it, and its writer hears of that. */
   private wentAway(id: string) {
+    const unsent = this.mine().some(
+      (row) => row.thread === id && row.op === 'message' && row.body.message!.via === 'person',
+    );
+    if (unsent)
+      this.emit('team.unsent', { message: 'Not sent: that thread was deleted meanwhile.' });
     this.db.prepare('DELETE FROM thread_outbox WHERE thread = ?').run(id);
     this.forget(id);
   }
@@ -548,6 +555,11 @@ export class Threads {
     }
     // The row stays, and is sent again: the server takes an id once.
     if (this.sync.api !== api) return 'stop';
+    // What was to go is gone already: deleted, or taken back, from another page or by the other one.
+    if (refusal?.status === 404 && ['delete', 'takeback', 'seen'].includes(row.op)) {
+      refusal = null;
+      kept = () => void this.pull();
+    }
     if (refusal && passes(refusal.status)) {
       this.db
         .prepare(

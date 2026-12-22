@@ -140,6 +140,7 @@ export {
   isPlainText,
   MESSAGE_ID,
   seenProblem,
+  sourceProblem,
   THREAD_CODES,
   THREAD_ID,
   THREAD_LIMITS,
