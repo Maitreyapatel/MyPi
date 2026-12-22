@@ -290,12 +290,13 @@ export const CODEX_SESSION = `(args) => {
   if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ args, host: process.env.MYPI_SESSION_HOST || null }) + '\\n');
   const write = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
   const home = process.env.CODEX_HOME || path.join(process.env.HOME, '.codex');
-  const day = path.join(home, 'sessions', '2026', '11', '20');
+  const today = new Date().toISOString().slice(0, 10);
+  const day = path.join(home, 'sessions', ...today.split('-'));
   fs.mkdirSync(day, { recursive: true });
   let thread = null, file = null, n = 0, req = 100;
   const line = (type, payload) => fs.appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type, payload }) + '\\n');
   const open = (id, from) => {
-    thread = id; file = path.join(day, 'rollout-2026-11-20T03-00-00-' + id + '.jsonl');
+    thread = id; file = path.join(day, 'rollout-' + today + 'T03-00-00-' + id + '.jsonl');
     if (from) fs.copyFileSync(from, file);
     else line('session_meta', { id, cwd: process.cwd(), thread_source: 'user' });
   };

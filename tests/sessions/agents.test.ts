@@ -46,10 +46,13 @@ beforeAll(async () => {
     join(claude, `${CLAUDE_ID}.jsonl`),
     moved(join(FIX, 'claude-code-2.1.327', 'transcript-approvals.jsonl')),
   );
-  const codex = join(env.HOME, '.codex', 'sessions', '2026', '11', '20');
+  // Codex files a session under its day, and MyPi looks back about a month: today's, so the
+  // recording never grows too old to be found.
+  const day = new Date().toISOString().slice(0, 10);
+  const codex = join(env.HOME, '.codex', 'sessions', ...day.split('-'));
   mkdirSync(codex, { recursive: true });
   writeFileSync(
-    join(codex, `rollout-2026-11-20T02-31-31-${CODEX_ID}.jsonl`),
+    join(codex, `rollout-${day}T02-31-31-${CODEX_ID}.jsonl`),
     moved(join(FIX, 'codex-0.163.0', 'rollout-approvals.jsonl')),
   );
   const paths = mypiPaths(env);

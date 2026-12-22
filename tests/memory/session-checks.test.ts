@@ -219,7 +219,9 @@ describe('the session index keeps a row for each command and edit', () => {
 
   it('reads a Codex session, whose calls carry their result', async () => {
     const root = join(dir.path, 'codex');
-    const file = join(root, '2026', '11', '21', 'rollout-2026-11-21T09-00-00-checks.jsonl');
+    // Under today: MyPi looks for Codex sessions about a month back.
+    const day = new Date().toISOString().slice(0, 10);
+    const file = join(root, ...day.split('-'), `rollout-${day}T09-00-00-checks.jsonl`);
     await mkdir(dirname(file), { recursive: true });
     await copyFile(join(FIX, 'codex-0.163.0/synthetic-rollout-checks.jsonl'), file);
     await indexSessions(db, [{ agent: 'codex', root, since: 0 }]);
