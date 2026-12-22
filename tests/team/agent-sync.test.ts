@@ -374,11 +374,15 @@ describe('the print of the rules a computer would answer by', () => {
     expect(printOf(desktop.sync)).not.toBe(
       rulesPrint(known.map((r) => ({ uid: r.uid, at: Number(r.data.at), deleted: r.deleted }))),
     );
-    // The same when that newer MyPi ran here once, and left its rule in the table.
+  });
+
+  it('nor when a newer MyPi ran here once, and left such a rule in the table only', async () => {
+    writeAgent(laptop.sync, use('team'));
+    await laptop.sync.push();
+    expect(printOf(laptop.sync)).toBe(serverPrint());
     laptop.memory.db
       .prepare("INSERT INTO agent_records(uid, what, data, at) VALUES (?, 'quiet', '{}', ?)")
       .run(`${ann.id}:quiet:${'c'.repeat(40)}`, T + 7);
-    await laptop.sync.sync();
     expect(knowsEveryRule(laptop.sync)).toBe(false);
     expect(printOf(laptop.sync)).not.toBe(serverPrint());
   });

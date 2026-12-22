@@ -432,6 +432,9 @@ describe('what a "who gets more" rule opens', () => {
     onServer(shared({ hidden: 1 }), 'acme');
     onServer(shared({ text: `Deploy with ${TOKEN}` }), 'acme');
     expect(sharedNotes(sync, PLACES.acme)).toEqual([ok]);
+    // Her private workspace marks its notes shared too: nobody but her has them.
+    onServer(note({ place: 'private', share: 'shared', privateTo: null }), 'private');
+    expect(sharedNotes(sync, PLACES.private)).toEqual([]);
     expect(sharedNotes(sync, 'me:')).toEqual([]);
   });
 
