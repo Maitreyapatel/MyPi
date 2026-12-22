@@ -38,6 +38,14 @@ test('settings are checked: names, kinds, ranges; null resets; misspellings get 
     'evidence-post is ask, always or never.',
   );
   expect(parseSettingArg(findSetting('evidence-post')!, 'never')).toBe('never');
+  // 0.34: sending how team rules are used is on unless the person turns it off.
+  expect(findSetting('team-share-use')).toMatchObject({
+    key: 'teamShareUse',
+    group: 'Team',
+    kind: 'bool',
+    default: true,
+  });
+  expect(validatePatch({ 'team-share-use': false })).toEqual({ teamShareUse: false });
   const spec = findSetting('learning')!;
   expect(parseSettingArg(spec, 'off')).toBe(false);
   expect(parseSettingArg(spec, 'default')).toBe(null);

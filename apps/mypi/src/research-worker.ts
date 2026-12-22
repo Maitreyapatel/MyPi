@@ -294,6 +294,7 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
       }),
       memorySearch,
       teamPlaybook,
+      teamRules: memory.rules,
       reviewSpec: async (spec) => {
         const llm = await contextLlm(context.dirs.agent, override ?? null);
         if (!llm) return [];

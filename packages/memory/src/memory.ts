@@ -5,6 +5,7 @@ import {
   commandName,
   estimateTokens,
   OTHER_AGENTS,
+  UserError,
   type OtherAgent,
   type ItemKind,
   type ItemType,
@@ -159,12 +160,21 @@ export class Memory {
       batch?: string;
       /** Built by code from what a run measured (0.30). */
       measured?: boolean;
+      /** Where it applies (0.34): a note with paths is about the project, never about you. */
+      paths?: readonly string[] | null;
     },
   ): MemoryItem {
     const identity = this.project(options.cwd);
     const inferred = classify(text, identity.root !== null && !identity.id.startsWith('path:'));
+    const placed = !!options.paths?.length;
+    if (placed && options.kind === 'profile')
+      throw new UserError(
+        'A note about you applies everywhere, so it has no paths.',
+        'Save it as a project note to name where it applies.',
+      );
     const kind =
-      options.kind ?? (options.type && options.type !== inferred.type ? 'project' : inferred.kind);
+      options.kind ??
+      (placed || (options.type && options.type !== inferred.type) ? 'project' : inferred.kind);
     const type = options.type ?? inferred.type;
     return this.items.add(
       {
@@ -175,6 +185,7 @@ export class Memory {
         source: options.source ?? 'user',
         confidence: 0.9,
         ...(options.measured ? { measured: true } : {}),
+        ...(placed ? { paths: options.paths } : {}),
       },
       options.source ?? 'user',
       ...(options.batch ? [options.batch] : []),

@@ -13,7 +13,27 @@ export const HOOK_EVENTS: [string, number][] = [
   ['PreCompact', 10],
   ['Stop', 5],
   ['SessionEnd', 3],
+  // 0.34: before an edit, the team rules for its files. The hook gives up by itself after 0.4 s.
+  ['PreToolUse', 2],
 ];
+/** The hook events of MyPi 0.33 and older: an upgrade adds only events not in this set. */
+export const HOOK_EVENTS_BEFORE_034 = [
+  'SessionStart',
+  'UserPromptSubmit',
+  'PreCompact',
+  'Stop',
+  'SessionEnd',
+];
+/** The edit hook's event (0.34). It runs only for the agent's editing tools. */
+export const EDIT_HOOK = 'PreToolUse';
+/**
+ * The agent's editing tools, as its hook matcher names them. Codex's `apply_patch` also answers to
+ * the names Edit and Write.
+ */
+export const EDIT_MATCHER: Record<OtherAgent, string> = {
+  'claude-code': 'Edit|Write|MultiEdit|NotebookEdit',
+  codex: 'apply_patch|Edit|Write',
+};
 /** Tools Claude Code may call without asking: reading memory, runs and evidence, and saving a note. */
 export const CLAUDE_ALLOWED = [
   'memory_search',
@@ -52,6 +72,11 @@ const ours = (agent: OtherAgent) => (entry: unknown) =>
   isObject(entry) &&
   Array.isArray(entry.hooks) &&
   entry.hooks.some((h) => isObject(h) && String(h.command ?? '').endsWith(` hook ${agent}`));
+/** MyPi's entry for one event: the edit hook names the editing tools it runs for. */
+const entry = (agent: OtherAgent, event: string, command: string, timeout: number) => ({
+  ...(event === EDIT_HOOK ? { matcher: EDIT_MATCHER[agent] } : {}),
+  hooks: [{ type: 'command', command, timeout }],
+});
 /** Settings with MyPi's hooks removed, then added again with `command` (null: removed only). */
 export function withHooks(settings: Json, agent: OtherAgent, command: string | null): Json {
   const hooks = isObject(settings.hooks) ? { ...settings.hooks } : {};
@@ -59,7 +84,7 @@ export function withHooks(settings: Json, agent: OtherAgent, command: string | n
     const kept = (Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : []).filter(
       (e) => !ours(agent)(e),
     );
-    if (command) kept.push({ hooks: [{ type: 'command', command, timeout }] });
+    if (command) kept.push(entry(agent, event, command, timeout));
     if (kept.length) hooks[event] = kept;
     else delete hooks[event];
   }
@@ -68,10 +93,44 @@ export function withHooks(settings: Json, agent: OtherAgent, command: string | n
   else delete next.hooks;
   return next;
 }
-export const hasHooks = (settings: Json, agent: OtherAgent) =>
+const hasOurs = (settings: Json, agent: OtherAgent, event: string) =>
   isObject(settings.hooks) &&
-  Array.isArray(settings.hooks.UserPromptSubmit) &&
-  settings.hooks.UserPromptSubmit.some(ours(agent));
+  Array.isArray(settings.hooks[event]) &&
+  (settings.hooks[event] as unknown[]).some(ours(agent));
+export const hasHooks = (settings: Json, agent: OtherAgent) =>
+  hasOurs(settings, agent, 'UserPromptSubmit');
+/** Whether MyPi's edit hook is there (0.34). */
+export const hasEditHook = (settings: Json, agent: OtherAgent) =>
+  hasOurs(settings, agent, EDIT_HOOK);
+/**
+ * Hooks a newer MyPi adds, for an agent an older MyPi connected (0.34: the edit hook). `known` is
+ * the set of events the older MyPi had. Only events not in it are added, and only where MyPi's
+ * hook is missing: a hook of an older set the person took out stays out. Each goes at the end of
+ * its event, with the command MyPi's prompt hook already runs. Nothing else moves, so hooks Codex
+ * already trusts stay trusted. Null: nothing to add.
+ */
+export function withNewHooks(
+  settings: Json,
+  agent: OtherAgent,
+  known: readonly string[] = HOOK_EVENTS_BEFORE_034,
+): Json | null {
+  if (!hasHooks(settings, agent)) return null;
+  const prompt = (settings.hooks as Json).UserPromptSubmit as unknown[];
+  const command = (prompt.find(ours(agent)) as { hooks: Json[] }).hooks
+    .map((h) => String(h.command ?? ''))
+    .find((c) => c.endsWith(` hook ${agent}`))!;
+  const missing = HOOK_EVENTS.filter(
+    ([event]) => !known.includes(event) && !hasOurs(settings, agent, event),
+  );
+  if (!missing.length) return null;
+  const hooks = { ...(settings.hooks as Json) };
+  for (const [event, timeout] of missing)
+    hooks[event] = [
+      ...(Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : []),
+      entry(agent, event, command, timeout),
+    ];
+  return { ...settings, hooks };
+}
 /** Claude Code settings that let MyPi's read and save tools run without a prompt (or not). */
 export function withAllowed(settings: Json, on: boolean): Json {
   const permissions = isObject(settings.permissions) ? { ...settings.permissions } : {};
@@ -155,6 +214,8 @@ export interface AgentConnection {
   installed: string | null;
   mcp: boolean;
   hooks: boolean;
+  /** 0.34: MyPi's hook before an edit, which brings the team rules for its files. */
+  edits: boolean;
   /**
    * Codex runs a new hook only once the person trusted it there (0.23). Null: not Codex, or no
    * hooks of MyPi's. Read from Codex's own record of trusted hooks; never written by MyPi.
@@ -192,11 +253,13 @@ export function connection(
       ? isObject(readJsonFile(files.mcp).mcpServers) &&
         'mypi' in (readJsonFile(files.mcp).mcpServers as Json)
       : codexHasMcp(readText(files.mcp));
+  const hooks = readJsonFile(files.hooks);
   return {
     agent,
     installed: findBinary(AGENTS[agent].binary, env),
     mcp,
-    hooks: hasHooks(readJsonFile(files.hooks), agent),
+    hooks: hasHooks(hooks, agent),
+    edits: hasEditHook(hooks, agent),
     ...(agent === 'codex' ? { trusted: codexHooksTrusted(env) } : {}),
   };
 }

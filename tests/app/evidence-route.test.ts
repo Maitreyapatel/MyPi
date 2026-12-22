@@ -4,9 +4,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { Memory } from '@mypi/memory';
+import { Memory, reachNote } from '@mypi/memory';
 import { parseSpec, TaskStore } from '@mypi/research';
-import { evidenceProblem, readCard, type ConfirmationView } from '@mypi/shared';
+import {
+  evidenceProblem,
+  readCard,
+  runSessionId,
+  type ConfirmationView,
+  type EvidenceV2,
+} from '@mypi/shared';
 import { forgetFolders } from '../../apps/mypi/src/daemon/evidence.js';
 import { evidenceRoutes, type EvidenceAnswer } from '../../apps/mypi/src/daemon/evidence-route.js';
 import type { DaemonContext } from '../../apps/mypi/src/daemon/main.js';
@@ -478,5 +484,133 @@ describe('which evidence', () => {
     expect(readFileSync(join(repo, '.git', 'index')).equals(index)).toBe(true);
     expect(git(repo, 'status', '--porcelain')).toBe(status);
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(head);
+  });
+});
+
+describe('version 2: the team rules for the changed files, and who knows the area (0.34)', () => {
+  /** The folder's project shared with the team Acme, with a handbook; Chen and Dara in it. */
+  function team() {
+    const project = memory.project(repo).id;
+    const add = memory.db.prepare(
+      `INSERT INTO team_projects(id, project, name, remote, role, joined, personal, workspace)
+       VALUES (?, ?, ?, ?, 'member', 1, 0, 't_acme')`,
+    );
+    add.run('p_api', project, 'api', 'github.com/acme/api');
+    add.run('p_hb', 'handbook:t_acme', 'Acme handbook', 'handbook:t_acme');
+    memory.db
+      .prepare("INSERT INTO team_users(id, name) VALUES ('u_chen', 'Chen'), ('u_dara', 'Dara')")
+      .run();
+    return project;
+  }
+  /** A teammate's rule as it arrives from the server. */
+  function rule(text: string, paths: string[] | null, author = 'u_chen', where?: string) {
+    const uid = `n_rule${++n}`;
+    const id = memory.items.applyRemote(
+      uid,
+      {
+        project: where ?? memory.project(repo).id,
+        text,
+        type: 'convention',
+        status: 'active',
+        supersededBy: null,
+        held: false,
+        author,
+        created: 1_766_000_000_000 + n * 1000,
+        paths,
+      },
+      'test',
+    )!;
+    return { id, uid };
+  }
+
+  it('names the rules for the files, whether the agent had them, and who knows the area', async () => {
+    git(repo, 'checkout', '-q', '-b', 'ann/due');
+    write('src/due.ts', 'export const due = 2;\n');
+    commit('the fix');
+    await writeSession(sessions, 's1', repo, ran('pnpm test'));
+    // Outside a team: version 2, with nothing in either list, and a card as before.
+    const alone = await get({ cwd: repo });
+    expect(alone.evidence).toMatchObject({ v: 2, rules: [], knows: [] });
+    expect(alone.card).not.toContain('Team rules');
+    const project = team();
+    const reset = rule('Reset the clock in each test.', ['src/**']);
+    const pool = rule('Keep due dates in UTC.\nThe server reads them so.', ['src/*.ts'], 'u_dara');
+    rule('Commit messages say why.', null);
+    rule('Docs use plain words.', ['docs/**']);
+    const book = rule('Name files in kebab case.', ['**/*.ts'], 'u_dara', 'handbook:t_acme');
+    reachNote(memory.db, 's1', reset.id, 'edit');
+    const asked: Record<string, unknown>[] = [];
+    routes.set('/team/experts', (b) => {
+      asked.push(b);
+      return [
+        { name: 'Chen', why: 'wrote 1 rule for src/due.ts', notes: 0, runs: 0, examples: ['x'] },
+        { name: 'Dara', why: 'wrote 2 rules for src/due.ts', notes: 0, runs: 0, examples: [] },
+        { name: 'Eve', why: 'shared 1 note about src/due.ts', notes: 1, runs: 0, examples: [] },
+      ];
+    });
+    const answer = await get({ cwd: repo });
+    expect(asked).toEqual([{ paths: ['src/due.ts'], project }]);
+    const e = answer.evidence as EvidenceV2;
+    expect(evidenceProblem(e)).toBeNull();
+    expect(e.rules).toEqual([
+      {
+        n: 1,
+        uid: book.uid,
+        first: 'Name files in kebab case.',
+        author: 'Dara',
+        paths: ['**/*.ts'],
+        had: false,
+      },
+      {
+        n: 2,
+        uid: pool.uid,
+        first: 'Keep due dates in UTC.',
+        author: 'Dara',
+        paths: ['src/*.ts'],
+        had: false,
+      },
+      {
+        n: 3,
+        uid: reset.uid,
+        first: 'Reset the clock in each test.',
+        author: 'Chen',
+        paths: ['src/**'],
+        had: true,
+      },
+    ]);
+    expect(e.knows).toEqual([
+      { name: 'Chen', why: 'wrote 1 rule for src/due.ts' },
+      { name: 'Dara', why: 'wrote 2 rules for src/due.ts' },
+    ]);
+    expect(answer.card).toContain(
+      '**Team rules for these files**\n' +
+        '1. Name files in kebab case (Dara) — the agent did not have it.\n' +
+        '2. Keep due dates in UTC (Dara) — the agent did not have it.\n' +
+        '3. Reset the clock in each test (Chen) — the agent had it.\n\n' +
+        '**Knows this area:** Chen (wrote 1 rule for src/due.ts) and Dara (wrote 2 rules for src/due.ts).',
+    );
+    expect(readCard(answer.card!)).toEqual(e);
+    // Who knows the area is not needed for the rules: a team route that fails leaves it empty.
+    routes.set('/team/experts', () => {
+      throw new Error('no team here');
+    });
+    expect((await get({ cwd: repo })).evidence).toMatchObject({ knows: [], rules: e.rules });
+  });
+
+  it("a run's rules: had, when the rule reached one of the run's agents", async () => {
+    team();
+    const run = keptRun();
+    const json = rule('Keep JSON keys sorted.', ['a.json']);
+    rule('Never change b.json by hand.', ['b.json']);
+    git(repo, 'checkout', '-q', '-b', 'ann/speed');
+    git(repo, 'merge', '-q', '--ff-only', run.best);
+    const had = async () =>
+      ((await get({ cwd: repo, run: 'speed' })).evidence as EvidenceV2).rules.map((r) => [
+        r.uid,
+        r.had,
+      ]);
+    expect(await had()).toEqual([[json.uid, false]]);
+    reachNote(memory.db, runSessionId(run.id), json.id, 'lane');
+    expect(await had()).toEqual([[json.uid, true]]);
   });
 });

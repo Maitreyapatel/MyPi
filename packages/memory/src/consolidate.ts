@@ -1,4 +1,4 @@
-import { truncate, type MemoryItem } from '@mypi/shared';
+import { agentLine, truncate, type MemoryItem } from '@mypi/shared';
 import { countBudget, newBatch, transaction, type Db } from './db.js';
 import { Items } from './items.js';
 import { completeJson, type Llm } from './llm.js';
@@ -114,7 +114,9 @@ export async function consolidateWithModel(
   for (const chunk of chunks) {
     if (counts.calls >= maxCalls) break;
     const ids = new Set(chunk.map((item) => item.id));
-    const notes = chunk.map((item) => `${item.id} · ${item.type} · ${item.text}`).join('\n');
+    const notes = chunk
+      .map((item) => `${item.id} · ${item.type} · ${agentLine(item.text)}`)
+      .join('\n');
     const { value, usage, calls } = await completeJson(
       llm,
       prompt('consolidate'),

@@ -94,6 +94,24 @@ const evidence = () => ({
   client: '0.33.0',
 });
 
+/**
+ * The same evidence as version 2 (0.34, `evidence-2`): with `n` team rules for its file and one
+ * teammate who knows the area.
+ */
+const evidence2 = (n = 1) => ({
+  ...evidence(),
+  v: 2,
+  rules: Array.from({ length: n }, (_, i) => ({
+    n: i + 1,
+    uid: `n_rule${i + 1}`,
+    first: 'Reset the database for each test file.',
+    author: 'Ann',
+    paths: ['src/components/'],
+    had: i === 0,
+  })),
+  knows: [{ name: 'Ann', why: 'wrote 1 rule for src/components/' }],
+});
+
 /** The sync rules as examples. Every server (and the stand-in used in client tests) must pass them. */
 export const SCENARIOS: Scenario[] = [
   {
@@ -130,6 +148,56 @@ export const SCENARIOS: Scenario[] = [
       },
       { as: 'bob', op: note('n1', { text: 'Use npm.' }), ok: false, error: "note's text" },
       { as: 'bob', op: note('n1', { status: 'retired' }), ok: true, data: { status: 'retired' } },
+    ],
+  },
+  {
+    // 0.34 (`note-paths`): where a note applies. Only its author changes it; null clears it.
+    name: 'a note may name where it applies; only its author changes that, and bad patterns are refused (0.34)',
+    people: { ann: 'owner', bob: 'member' },
+    steps: [
+      {
+        as: 'ann',
+        op: note('n1', {
+          ...base,
+          type: 'convention',
+          text: 'Reset the database for each test file.',
+          paths: ['tests/**', 'src/db/*.ts'],
+        }),
+        ok: true,
+        data: { paths: ['tests/**', 'src/db/*.ts'] },
+        version: 1,
+      },
+      // A change of the paths alone is an ordinary update.
+      {
+        as: 'ann',
+        op: note('n1', { paths: ['tests/'] }, { paths: ['tests/**', 'src/db/*.ts'] }),
+        ok: true,
+        data: { paths: ['tests/'], text: 'Reset the database for each test file.' },
+        version: 2,
+      },
+      { as: 'bob', op: note('n1', { paths: ['src/**'] }), ok: false, error: "note's paths" },
+      { as: 'ann', op: note('n1', { paths: null }), ok: true, data: { paths: null }, version: 3 },
+      ...[
+        ['/etc/**'],
+        ['C:/repo/**'],
+        ['src\\db'],
+        ['../other/**'],
+        ['src/./db'],
+        ['src//db'],
+        [''],
+        ['x'.repeat(201)],
+        ['tests/**', 'tests/**'],
+        Array.from({ length: 9 }, (_, i) => `src/m${i}/**`),
+        [],
+        ['tests/\u202e**'],
+        [`keys/${['ghp', 'abcdefghij0123456789'].join('_')}/**`],
+        'tests/**',
+      ].map((paths, i) => ({
+        as: 'ann',
+        op: note(`n${i + 2}`, { ...base, text: 'Keep it short.', paths }),
+        ok: false,
+        error: 'not valid',
+      })),
     ],
   },
   {
@@ -329,6 +397,19 @@ export const SCENARIOS: Scenario[] = [
             },
           },
         },
+        ok: false,
+        error: 'not valid',
+      },
+      // 0.34 (`evidence-2`): the evidence may be version 2, with at most 5 team rules.
+      {
+        as: 'bob',
+        op: { kind: 'run', uid: '$bob:r10', patch: { name: 'tests', evidence: evidence2(2) } },
+        ok: true,
+        data: { evidence: evidence2(2) },
+      },
+      {
+        as: 'bob',
+        op: { kind: 'run', uid: '$bob:r11', patch: { name: 'tests', evidence: evidence2(6) } },
         ok: false,
         error: 'not valid',
       },

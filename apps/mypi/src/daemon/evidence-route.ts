@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { sep } from 'node:path';
-import { cachedProjectIdentity, type Row } from '@mypi/memory';
+import { cachedProjectIdentity, rulesForChange, type Row } from '@mypi/memory';
 import {
   baseOf,
   codeAt,
@@ -19,15 +19,20 @@ import {
   cardStatus,
   cardSummary,
   EVIDENCE_CHECK_KINDS,
+  fitEvidence,
   isOtherAgent,
   OTHER_AGENTS,
   renderCard,
+  runSessionId,
   uncoveredFiles,
   UserError,
   type CardNow,
   type CardStatus,
   type CardWhy,
+  type Evidence,
+  type EvidenceKnows,
   type EvidenceV1,
+  type EvidenceV2,
 } from '@mypi/shared';
 import { optStr } from './body.js';
 import { sessionEvidence, snapshotChecks } from './evidence.js';
@@ -44,15 +49,18 @@ import { VERSION } from '../version.js';
 export const FRESH_MS = 4000;
 
 export interface EvidenceAnswer {
-  /** Null when there is no evidence of the work here. */
-  evidence: EvidenceV1 | null;
+  /**
+   * Null when there is no evidence of the work here. Version 2 from 0.34: with the team rules for
+   * the changed files and who knows the area (both empty outside a team).
+   */
+  evidence: Evidence | null;
   status: CardStatus;
   why: CardWhy[];
   /** The card as this computer shows it: the team's notes by their first lines. */
   card: string | null;
   /** The word, the reasons and "Not checked" as short lines; with no evidence, what makes some. */
   summary: string[];
-  source: EvidenceV1['source'] | null;
+  source: Evidence['source'] | null;
   ref: string | null;
   /** The branch checked out in the folder, or null (no repository, or no branch). */
   branch: string | null;
@@ -160,7 +168,7 @@ export function evidenceRoutes(
     return { session: String(found), passed: typeof passed?.at === 'number' ? passed.at : null };
   }
   /** When a run's own check ran last: its record's newest check, else when the run ended. */
-  const checkedAt = (e: EvidenceV1, task: TaskRecord) =>
+  const checkedAt = (e: Evidence, task: TaskRecord) =>
     e.checks.length ? Math.max(...e.checks.map((c) => c.at)) : (task.ended ?? 0);
   /**
    * A session named by a person: the row in `sessions`, else the agent's own id with each agent's
@@ -189,7 +197,7 @@ export function evidenceRoutes(
   async function nowOf(
     cwd: string,
     code: CodeNow | null,
-    e: EvidenceV1,
+    e: Evidence,
     task: TaskRecord | null,
   ): Promise<CardNow> {
     if (!code?.head) return { by: 'record' };
@@ -231,7 +239,7 @@ export function evidenceRoutes(
     const code = cwd ? await codeNow(cwd).catch(() => null) : null;
     const place = cwd ? await placeOf(cwd, code) : null;
 
-    let e: EvidenceV1 | null = null;
+    let e: Evidence | null = null;
     // A record judged on itself alone: this folder's code is not what it describes.
     let alone = false;
     if (task) {
@@ -271,6 +279,7 @@ export function evidenceRoutes(
         e = ofRun;
       } else if (session) e = await sessionEvidence(d, session.session);
     }
+    if (e) e = await withTeam(e, task, place);
     const branch = code?.branch ?? null;
     if (!e)
       return {
@@ -304,6 +313,64 @@ export function evidenceRoutes(
       now,
     };
   });
+
+  /**
+   * Version 2 (0.34, STEP2 R10): the record and two lists, read on this computer from the notes it
+   * holds. The team rules whose paths match a changed file, each with whether it reached the agent
+   * that did the work (in the run's own session, `research:<id>`, for a run). And up to 2
+   * teammates who know the area, from the team's `/team/experts` when the team is here: never this
+   * person, whose work it is.
+   */
+  async function withTeam(
+    e: EvidenceV1,
+    task: TaskRecord | null,
+    place: { id: string } | null,
+  ): Promise<EvidenceV2> {
+    const files = e.covers.files.map((f) => f.path);
+    const session = task ? runSessionId(task.id) : e.ref;
+    const project = (task ? runProject(task) : sessionProject(e.ref)) ?? place?.id ?? null;
+    const rules = rulesForChange(db, memory.items, {
+      project,
+      files,
+      session,
+      me: personName(db),
+    });
+    const ask = routes.get('/team/experts');
+    const people =
+      ask && project && files.length
+        ? await Promise.resolve()
+            .then(() => ask({ paths: files, project }))
+            .catch(() => [])
+        : [];
+    const knows = (Array.isArray(people) ? people : [])
+      .filter(
+        (p): p is EvidenceKnows =>
+          !!p && typeof p.name === 'string' && typeof p.why === 'string' && !!p.why,
+      )
+      .slice(0, 2)
+      .map((p) => ({ name: p.name, why: p.why }));
+    return fitEvidence({
+      ...e,
+      v: 2,
+      rules: rules.map((rule, i) => ({ n: i + 1, ...rule })),
+      knows,
+    });
+  }
+  /** The project a run worked in: its own, else its repository's. */
+  function runProject(task: TaskRecord): string | null {
+    if (task.project) return task.project;
+    if (!task.repo) return null;
+    try {
+      return cachedProjectIdentity(task.repo).id;
+    } catch {
+      return null;
+    }
+  }
+  /** The project a session worked in, as memory keeps it. */
+  function sessionProject(id: string): string | null {
+    const row = db.prepare('SELECT project FROM sessions WHERE id = ?').get(id) as Row | undefined;
+    return typeof row?.project === 'string' && row.project ? row.project : null;
+  }
 
   /**
    * A run's record, on the branch checked out when its result is on it (`code`): from that

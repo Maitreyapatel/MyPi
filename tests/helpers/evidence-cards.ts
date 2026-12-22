@@ -7,8 +7,10 @@ import {
   uncoveredFiles,
   type CardNow,
   type CardView,
+  type Evidence,
   type EvidenceFile,
   type EvidenceV1,
+  type EvidenceV2,
 } from '@mypi/protocol';
 
 export const COMMIT = '9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f';
@@ -97,6 +99,45 @@ export const runRecord = (): EvidenceV1 => ({
   client: '0.33.0',
 });
 
+/**
+ * Version 2 (0.34, STEP2 R10): card 1's run with the team rules for its files and who knows the
+ * area. Ann did the work, so she is never in "Knows this area"; one rule is her own.
+ */
+export const rulesRecord = (): EvidenceV2 => ({
+  ...runRecord(),
+  v: 2,
+  rules: [
+    {
+      n: 1,
+      uid: 'n_4f1a9c2e7b3d5a60',
+      first: 'Reset the database for each test file.',
+      author: 'Chen',
+      paths: ['src/test/**'],
+      had: true,
+    },
+    {
+      n: 2,
+      uid: 'n_0b8e6d4c2a197f35',
+      first: 'Name a test after the behaviour it checks.',
+      author: 'Dara',
+      paths: ['src/test/', '**/*.test.ts'],
+      had: false,
+    },
+    {
+      n: 3,
+      uid: 'n_93c1e5a7d2b4f608',
+      first: 'Keep vitest.config.ts free of paths from one machine.',
+      author: 'Ann',
+      paths: ['vitest.config.ts'],
+      had: true,
+    },
+  ],
+  knows: [
+    { name: 'Chen', why: 'wrote 1 rule for src/test/' },
+    { name: 'Dara', why: 'wrote 1 rule and shared 1 note about src/test/' },
+  ],
+});
+
 /** Card 4: a plain Codex session whose tests and type check passed after its last edit. */
 export const sessionFiles: EvidenceFile[] = [
   { path: 'src/billing/due.ts', id: ID.setup },
@@ -175,7 +216,7 @@ export const view = (now: CardView['now'], more: Partial<CardView> = {}): CardVi
   ...more,
 });
 /** The code here as the record covers it, or with its first file changed after the check. */
-export const codeHere = (e: EvidenceV1, changed = false): CardNow => ({
+export const codeHere = (e: Evidence, changed = false): CardNow => ({
   by: 'computer',
   head: changed ? LATER : e.covers.commit,
   files: e.covers.files.map((f, i) => (changed && i === 0 ? { ...f, id: ID.changed } : f)),
@@ -185,7 +226,7 @@ export const codeHere = (e: EvidenceV1, changed = false): CardNow => ({
  * What `evidence/get` answers for a record judged on `now`, as the background service builds it,
  * before the team plugin adds where the card stands (`posted`, `choice`, `ready`).
  */
-export function evidenceAnswer(e: EvidenceV1 | null, now: CardNow) {
+export function evidenceAnswer(e: Evidence | null, now: CardNow) {
   const shown = view(now);
   const verdict = e ? cardStatus(e, now) : { status: 'none' as const, why: ['no-check' as const] };
   return {

@@ -163,6 +163,7 @@ const cache = new Map<string, { at: number; value: ProjectIdentity }>();
 export function forgetIdentities() {
   cache.clear();
   roots.clear();
+  tops.clear();
 }
 export function cachedProjectIdentity(cwd: string): ProjectIdentity {
   const hit = cache.get(cwd);
@@ -170,6 +171,50 @@ export function cachedProjectIdentity(cwd: string): ProjectIdentity {
   const value = projectIdentity(cwd);
   cache.set(cwd, { at: Date.now(), value });
   return value;
+}
+const tops = new Map<string, { at: number; value: string | null }>();
+/**
+ * The top folder of the git work tree a folder is in (a linked worktree's own, not the main one),
+ * or null outside git. Asked again after a minute, like a folder's identity.
+ */
+export function cachedRepoTop(cwd: string): string | null {
+  const hit = tops.get(cwd);
+  if (hit && Date.now() - hit.at < 60_000) return hit.value;
+  const top = git(cwd, ['rev-parse', '--show-toplevel']);
+  const value = top ? real(top) : null;
+  tops.set(cwd, { at: Date.now(), value });
+  if (tops.size > 200) tops.delete(tops.keys().next().value!);
+  return value;
+}
+/** A path with its links resolved, as far up as it exists (a file about to be made does not). */
+function realAbove(path: string): string {
+  let rest = '';
+  let here = path;
+  while (!existsSync(here)) {
+    const up = resolve(here, '..');
+    if (up === here) return path;
+    rest = rest ? `${basename(here)}${sep}${rest}` : basename(here);
+    here = up;
+  }
+  const found = real(here);
+  return rest ? `${found}${sep}${rest}` : found;
+}
+/**
+ * Where a file is inside its repository (0.34): `tests/db.test.ts` for a path given as the agent
+ * wrote it (absolute, or relative to the folder the agent works in). Null when the file is not
+ * inside the work tree that folder belongs to, or is its top folder itself.
+ */
+export function pathInRepo(cwd: string, path: string, top = cachedRepoTop(cwd)): string | null {
+  if (!top) return null;
+  const absolute = resolve(cwd, path);
+  for (const candidate of [absolute, realAbove(absolute)])
+    if (candidate.startsWith(`${top}${sep}`))
+      return candidate
+        .slice(top.length + 1)
+        .split(sep)
+        .filter((part) => part && part !== '.')
+        .join('/');
+  return null;
 }
 const MOVES = [
   ['items', 'project'],

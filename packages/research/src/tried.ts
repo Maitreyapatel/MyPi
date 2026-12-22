@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import {
+  agentLine,
   getMeta,
   isOtherAgent,
   setMeta,
@@ -216,7 +217,7 @@ export function deadEndFor(
   const measured = dead.rows.filter((r) => r.measured !== null);
   const shown = measured.find(named) ?? measured[0]!;
   const against = triedComparedWith(shown);
-  const run = truncate(shown.runName ?? shown.task.slice(0, 8), 60);
+  const run = truncate(agentLine(shown.runName ?? shown.task.slice(0, 8)), 60);
   return `A dead end in run "${run}": measured ${value(shown.measured)}${against !== null ? ` against ${value(against)}` : ''}.`;
 }
 /**
@@ -272,7 +273,8 @@ function findingLine(f: TriedFinding, metric: string | null): string {
   const runs = [...new Set(f.rows.map((r) => r.runName ?? r.task.slice(0, 8)))];
   const attempts = `${f.rows.length} attempt${f.rows.length === 1 ? '' : 's'}`;
   const where = `run "${runs[0]}"${runs.length > 1 ? ` and ${runs.length - 1} more` : ''}`;
-  return `- ${what} — ${numbers}; ${attempts}, ${where}`;
+  // A teammate's run may have written it (0.34).
+  return `- ${agentLine(what)} — ${agentLine(numbers)}; ${attempts}, ${agentLine(where)}`;
 }
 /**
  * "What was tried here": dead ends first, then kept changes, each newest first, cut to the budget

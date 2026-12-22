@@ -14,6 +14,7 @@ import {
 import { newBatch, type Db, type Row } from './db.js';
 import { toEpisode } from './search.js';
 import { toItem, type Items } from './items.js';
+import { withRuleUse } from './note-use.js';
 import {
   labelItems,
   projectLabelMap,
@@ -147,13 +148,17 @@ export function projectHub(db: Db, requested: string): ProjectHub {
   const select = `SELECT i.*, u.name AS author_name FROM items i
     LEFT JOIN team_users u ON u.id = i.author WHERE i.${statusIn}`;
   const order = `ORDER BY i.status = 'pinned' DESC, i.updated DESC`;
-  const items = labelItems(
+  // A team rule comes with its three numbers (0.34).
+  const items = withRuleUse(
     db,
-    (
-      (scope === 'profile'
-        ? db.prepare(`${select} AND i.kind = 'profile' ${order}`).all()
-        : db.prepare(`${select} AND i.project = ? ${order}`).all(scope)) as Row[]
-    ).map(toItem),
+    labelItems(
+      db,
+      (
+        (scope === 'profile'
+          ? db.prepare(`${select} AND i.kind = 'profile' ${order}`).all()
+          : db.prepare(`${select} AND i.project = ? ${order}`).all(scope)) as Row[]
+      ).map(toItem),
+    ),
   );
   const groups = view.topics.map((topic) => ({
     topic,

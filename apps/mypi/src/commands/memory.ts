@@ -54,6 +54,7 @@ import {
   itemRow,
   out,
   parseFlags,
+  takeRepeated,
   USAGE_HEAD,
   type Flags,
 } from '../output.js';
@@ -67,8 +68,19 @@ const parseId = (value: string | undefined) => {
 };
 const textArg = (flags: Flags) => flags.positionals.join(' ').trim();
 
+/** " It applies to tests/**, src/db/*.ts." for a note with paths (0.34); nothing without. */
+const appliesTo = (item: MemoryItem) =>
+  item.paths?.length ? ` It applies to ${item.paths.join(', ')}.` : '';
 export async function remember(contexts: Contexts, args: string[]) {
-  const flags = parseFlags(args, ['global', 'project', 'team', 'json']);
+  // `--paths` may be given more than once, each a pattern or a list with commas (0.34).
+  const given = takeRepeated(args, 'paths');
+  const flags = parseFlags(given.rest, ['global', 'project', 'team', 'json']);
+  if (flags.values.has('paths'))
+    throw new UserError('Give --paths a pattern, like --paths "tests/**".');
+  const paths = given.values
+    .flatMap((value) => value.split(','))
+    .map((pattern) => pattern.trim())
+    .filter(Boolean);
   const context = await contexts.require();
   const text = textArg(flags);
   if (!text) throw new UserError(`Usage: ${COMMAND} remember "what to remember"`);
@@ -82,13 +94,14 @@ export async function remember(contexts: Contexts, args: string[]) {
         cwd: process.cwd(),
         ...(team ? { team } : {}),
         ...(flag(flags, 'type') ? { type: flag(flags, 'type') } : {}),
+        ...(paths.length ? { paths } : {}),
       },
     );
     return emit(
       flags,
       result.item,
       () =>
-        `Saved #${result.item.id} to ${result.team.name}'s handbook. It goes to the team in a few minutes; keep it back with \`${COMMAND} memory private ${result.item.id}\`.`,
+        `Saved #${result.item.id} to ${result.team.name}'s handbook.${appliesTo(result.item)} It goes to the team in a few minutes; keep it back with \`${COMMAND} memory private ${result.item.id}\`.`,
     );
   }
   const kind = flags.values.has('global')
@@ -101,12 +114,13 @@ export async function remember(contexts: Contexts, args: string[]) {
     cwd: process.cwd(),
     ...(kind ? { kind } : {}),
     ...(flag(flags, 'type') ? { type: flag(flags, 'type') } : {}),
+    ...(paths.length ? { paths } : {}),
   });
   emit(
     flags,
     item,
     () =>
-      `Saved #${item.id} (${item.type}, about ${item.kind === 'profile' ? 'you' : (item.projectName ?? 'this project')}). Undo with \`${COMMAND} memory undo\`.`,
+      `Saved #${item.id} (${item.type}, about ${item.kind === 'profile' ? 'you' : (item.projectName ?? 'this project')}).${appliesTo(item)} Undo with \`${COMMAND} memory undo\`.`,
   );
 }
 export async function recall(contexts: Contexts, args: string[]) {

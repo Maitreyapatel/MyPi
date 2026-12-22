@@ -135,6 +135,8 @@ interface AgentRow {
   installed: string | null;
   mcp: boolean;
   hooks: boolean;
+  /** 0.34: the hook before an edit (team rules). Left out by an older background service. */
+  edits?: boolean;
   learning: boolean;
   backfill: boolean;
   sessions: number;
@@ -162,20 +164,27 @@ async function agentLines(context: ResolvedContext) {
       const version = a.version ? ` ${a.version}` : '';
       // Codex runs a new hook only after the person trusted it there.
       const untrusted = connected && a.trusted === false;
+      // 0.34: without the edit hook, team rules come only with prompts.
+      const noEdits = connected && a.edits === false;
       const runs = a.canRun
         ? '; sessions, research and chats can use it'
         : a.why
           ? `; to run it from MyPi: ${a.why}`
           : '';
+      const what = a.edits
+        ? 'tools, notes with each prompt, team rules at each edit'
+        : 'tools and notes with each prompt';
       return {
         // Connected is what memory needs; running it from MyPi is said in the line.
-        state: (connected && !untrusted ? 'ok' : 'optional') as 'ok' | 'optional',
+        state: (connected && !untrusted && !noEdits ? 'ok' : 'optional') as 'ok' | 'optional',
         text: connected
-          ? `${a.label}${version}: connected (tools and notes with each prompt), ${learning}${hook}${runs}`
+          ? `${a.label}${version}: connected (${what}), ${learning}${hook}${runs}`
           : `${a.label}${version}: ${a.mcp || a.hooks ? 'partly connected' : 'not connected'}`,
         fix: !connected
           ? `Run \`${COMMAND} connect ${a.agent}\` to use MyPi there.`
-          : 'Start codex and trust MyPi’s hooks when it says hooks need review.',
+          : untrusted
+            ? 'Start codex and trust MyPi’s hooks when it says hooks need review.'
+            : `Run \`${COMMAND} connect ${a.agent}\` to add team rules at each edit.`,
       };
     });
 }

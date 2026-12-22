@@ -1,13 +1,13 @@
 import { defineTool } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
-import { redactLive, truncate, type SessionView } from '@mypi/shared';
+import { agentLine, redactLive, truncate, type SessionView } from '@mypi/shared';
 import type { Call } from './tools-research.js';
 import { toolText } from './tools-memory.js';
 
 /** A session in one line, for the model. */
 const line = (s: SessionView) =>
   `${s.title} [${s.id}] ${s.live ? s.state + (s.tool ? ` (${s.tool})` : '') : 'ended'}` +
-  `${s.project ? `, ${s.project.name}` : ''}, ${s.via}${s.model ? `, ${s.model}` : ''}` +
+  `${s.project ? `, ${agentLine(s.project.name)}` : ''}, ${s.via}${s.model ? `, ${s.model}` : ''}` +
   `${s.waiting ? `; waits: ${s.waiting.title}` : ''}`;
 /**
  * `sessions` (0.18): read-only. The Pi coding sessions on this computer, and what one is doing.

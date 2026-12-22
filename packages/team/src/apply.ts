@@ -1,8 +1,37 @@
 import type { Row } from '@mypi/memory';
-import { forTeam, type ItemStatus, type ItemType, type TeamRecord } from '@mypi/shared';
+import {
+  forTeam,
+  pathsProblem,
+  type ItemStatus,
+  type ItemType,
+  type MemoryItem,
+  type TeamRecord,
+} from '@mypi/shared';
 import { handedOff } from './handoff.js';
 import type { TeamSync } from './sync.js';
 import { receiveTried } from './tried.js';
+
+/**
+ * A note's `paths` as a record carries them (0.34): a list or null (cleared), or nothing when the
+ * record says nothing of them or holds a list this MyPi cannot use. Then the paths here stay.
+ */
+export function remotePaths(data: Record<string, unknown>): { paths?: string[] | null } {
+  if (!('paths' in data)) return {};
+  if (data.paths === null) return { paths: null };
+  return pathsProblem(data.paths) ? {} : { paths: data.paths as string[] };
+}
+/**
+ * When a note was learned, as its author's computer says, but never later than the server first got
+ * it (0.34). Team rules are read newest first, up to a limit, so a date in the future would put
+ * one teammate's rules before everyone else's for good.
+ */
+export function learnedAt(r: TeamRecord): number {
+  const learned = Number(r.data.learned ?? r.created);
+  return Number.isFinite(learned) ? Math.min(learned, r.created) : r.created;
+}
+/** Whether a note here already has the paths a record brings (none brought: nothing to change). */
+export const samePaths = (here: MemoryItem, note: { paths?: string[] | null }) =>
+  note.paths === undefined || JSON.stringify(here.paths ?? null) === JSON.stringify(note.paths);
 
 /** Apply one record from the server; returns 1 when a note changed here. */
 export function applyRecord(s: TeamSync, r: TeamRecord, batch: string): number {
@@ -53,7 +82,9 @@ export function applyRecord(s: TeamSync, r: TeamRecord, batch: string): number {
     held: !mine && !!r.data.held,
     // Your own notes (from this or another computer) stay yours.
     author: mine ? null : r.author,
-    created: Number(r.data.learned ?? r.created),
+    created: learnedAt(r),
+    // Where it applies (0.34), when the record says.
+    ...remotePaths(r.data),
   };
   const here = local && !local.author ? s.items.get(Number(local.id)) : undefined;
   if (here) {
@@ -64,7 +95,8 @@ export function applyRecord(s: TeamSync, r: TeamRecord, batch: string): number {
       here.text === note.text &&
       here.type === note.type &&
       here.status === note.status &&
-      here.supersededBy === note.supersededBy
+      here.supersededBy === note.supersededBy &&
+      samePaths(here, note)
     )
       return 0;
   }

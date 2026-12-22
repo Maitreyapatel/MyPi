@@ -1,5 +1,6 @@
-import { keyKind } from '@mypi/protocol';
+import { keyKind, pathsProblem as notePathsProblem } from '@mypi/protocol';
 import { sha256 } from './digest.js';
+import { UserError } from './errors.js';
 
 /** The sync protocol lives in @mypi/protocol; it is re-exported here for the client's packages. */
 export {
@@ -40,6 +41,11 @@ export {
   type TeamWorkspace,
   type TopicsBody,
   type TopicsResult,
+  type NoteUseAnswer,
+  type NoteUseBody,
+  type NoteUseCount,
+  type NoteUseSum,
+  noteUseProblem,
   type TokenResponse,
   isProgressStep,
   PROGRESS_STEPS,
@@ -69,7 +75,9 @@ export {
   EVIDENCE_CHECK_KINDS,
   EVIDENCE_LIMITS,
   EVIDENCE_VERSION,
+  EVIDENCE_VERSION_2,
   evidenceProblem,
+  evidenceV1,
   fitEvidence,
   hasHidden,
   pullLink,
@@ -86,6 +94,10 @@ export {
   type EvidenceRepeat,
   type EvidenceTried,
   type EvidenceV1,
+  type Evidence,
+  type EvidenceKnows,
+  type EvidenceRule,
+  type EvidenceV2,
   CARD_LIMIT,
   CARD_MARKER,
   cardDate,
@@ -108,6 +120,12 @@ export {
   type EvidencePostBody,
   type EvidenceRepeatBody,
   type EvidenceStateAnswer,
+  type MatchWork,
+  pathMatcher,
+  type PathMatcher,
+  pathMatches,
+  pathsProblem,
+  patternUnder,
 } from '@mypi/protocol';
 /**
  * The local project id for a project key (the same rule as projectIdentity): `git:<hash>` for a
@@ -119,4 +137,20 @@ export function localProjectId(key: string) {
   if (kind === 'gitroot') return `root:${sha256(key).slice(0, 16)}`;
   if (kind && kind !== 'address') return key;
   return `git:${sha256(key).slice(0, 16)}`;
+}
+/**
+ * A route's optional `paths` (0.34): where a note applies. Undefined when the request gives none;
+ * null for an empty list, which clears them; else the patterns, trimmed, that `pathsProblem` takes.
+ */
+export function pathsField(value: unknown): string[] | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!Array.isArray(value) || value.some((p) => typeof p !== 'string'))
+    throw new UserError('Give the paths as a list, like ["tests/**"].', undefined, 'BAD_REQUEST');
+  const list = (value as string[]).map((p) => p.trim()).filter(Boolean);
+  if (!list.length) return null;
+  const problem = notePathsProblem(list);
+  if (problem)
+    throw new UserError(problem, 'Write paths like tests/** or src/db/*.ts.', 'BAD_REQUEST');
+  return list;
 }

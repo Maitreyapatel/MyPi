@@ -12,6 +12,7 @@ import {
   LEGACY_KINDS,
   LIMITS,
   mergeOp,
+  noteUseProblem,
   OP_ID,
   OWN_KEYS,
   PERSONAL_KEYS,
@@ -20,8 +21,10 @@ import {
   type CardStatus,
   type CardWhy,
   type EvidencePostBody,
-  type EvidenceV1,
+  type Evidence,
   type LiveCard,
+  type NoteUseCount,
+  type NoteUseSum,
   type PushOp,
   type PushResult,
   type TeamRecord,
@@ -53,12 +56,15 @@ interface Workspace {
   personal: boolean;
   members: Map<string, 'owner' | 'member'>;
 }
+/** Evidence of version 2 (0.34), which a server without `evidence-2` refuses. */
+const isVersion2 = (value: unknown) =>
+  !!value && typeof value === 'object' && (value as { v?: unknown }).v === 2;
 /** A person's evidence card for one branch, as a server that posts them holds it (0.33). */
 export interface HeldCard {
   project: string;
   author: string;
   branch: string;
-  evidence: EvidenceV1;
+  evidence: Evidence;
   now: EvidencePostBody['now'];
   state: 'posted' | 'waiting';
   status: CardStatus | null;
@@ -136,6 +142,8 @@ export class FakeTeamServer {
   teams = new Map<string, Workspace>();
   /** Every request received, for tests that check what a client sends. */
   seen: Seen[] = [];
+  /** The sign-ins ended with `auth/revoke`, by their token. */
+  revoked: string[] = [];
   /** Play a proxy that holds the live channel back: it opens and nothing ever arrives. */
   holdEvents = false;
   /** Who the next sign-in from a computer is approved as (the person "at the browser"). */
@@ -168,6 +176,52 @@ export class FakeTeamServer {
   noRunEvidence = false;
   /** A server from before 0.33: it posts no evidence cards (no `evidence-post`, no routes). */
   noEvidencePost = false;
+  /**
+   * A server from before 0.34: notes may not say where they apply. Like such a server, it refuses
+   * a note with `paths`.
+   */
+  noNotePaths = false;
+  /** A server from before 0.34: it takes no counts of use and gives no sums (no `note-use`). */
+  noNoteUse = false;
+  /**
+   * A server from before 0.34: evidence is version 1 only (no `evidence-2`). Like such a server,
+   * it refuses version 2, in a card and in a run record.
+   */
+  noEvidence2 = false;
+  /**
+   * Each signed-in computer's counts for shared notes (0.34): `${token}` → note uid → counts.
+   * Only sums ever leave the server.
+   */
+  noteUse = new Map<string, Map<string, { reached: number; cited: number }>>();
+  /** How often a reviewer said each note again (by uid), as a review's `/mypi again` would. */
+  saidAgain = new Map<string, number>();
+  /** The live note with this uid in a project that is not private, if the caller can read it. */
+  private sharedNote(uid: string, user: string): TeamRecord | undefined {
+    const record = [...this.records.values()].find(
+      (r) => r.kind === 'note' && r.uid === uid && !r.deleted,
+    );
+    const project = record && this.projects.get(record.project);
+    return project && !project.personal && this.role(project.id, user) ? record : undefined;
+  }
+  /** The sums for the notes of these projects that have any: never one computer's counts. */
+  private useSums(projects: Set<string>): NoteUseSum[] {
+    const sums = new Map<string, NoteUseSum>();
+    const add = (uid: string, part: Partial<NoteUseSum>) => {
+      const record = [...this.records.values()].find(
+        (r) => r.kind === 'note' && r.uid === uid && !r.deleted,
+      );
+      if (!record || !projects.has(record.project)) return;
+      const sum = sums.get(uid) ?? { uid, reached: 0, cited: 0, again: 0 };
+      sum.reached += part.reached ?? 0;
+      sum.cited += part.cited ?? 0;
+      sum.again += part.again ?? 0;
+      sums.set(uid, sum);
+    };
+    for (const counts of this.noteUse.values())
+      for (const [uid, c] of counts) add(uid, { reached: c.reached, cited: c.cited });
+    for (const [uid, again] of this.saidAgain) add(uid, { again });
+    return [...sums.values()];
+  }
   /** Open pull requests, by `${project} ${branch}` (the server project's id). */
   pulls = new Map<string, Pull>();
   /** The evidence cards the server holds, by `${project} ${author} ${branch}`. */
@@ -446,6 +500,10 @@ export class FakeTeamServer {
         return { opId, ok: false, error: 'A run has no field "tried".' };
       if (this.noRunEvidence && op.kind === 'run' && op.patch && 'evidence' in op.patch)
         return { opId, ok: false, error: 'A run has no field "evidence".' };
+      if (this.noEvidence2 && op.kind === 'run' && isVersion2(op.patch?.evidence))
+        return { opId, ok: false, error: 'The run field "evidence" is not valid.' };
+      if (this.noNotePaths && op.kind === 'note' && op.patch && 'paths' in op.patch)
+        return { opId, ok: false, error: 'A note has no field "paths".' };
       const merged = mergeOp(old, op, {
         user,
         role: this.role(op.project, user),
@@ -702,6 +760,11 @@ export class FakeTeamServer {
     }
     if (parts[2] === 'evidence' && !this.noEvidencePost)
       return this.evidence(me, project, method, parts, body, url, device);
+    // The team's sums for one project's notes (0.34): it takes nothing from the computer.
+    if (method === 'GET' && parts[2] === 'notes' && parts[3] === 'use' && !this.noNoteUse)
+      return project.personal
+        ? [200, { sums: [] }]
+        : [200, { sums: this.useSums(new Set([project.id])) }];
     if (method === 'POST' && parts[2] === 'invites')
       return project.personal
         ? fail(409, 'This project is private to you. Move it to a team to work on it with others.')
@@ -787,6 +850,8 @@ export class FakeTeamServer {
     }
     if (method !== 'POST' || parts.length !== 3) return fail(404, 'Not found.');
     const { evidence, now, pr } = body as Partial<EvidencePostBody>;
+    if (this.noEvidence2 && isVersion2(evidence))
+      return fail(400, 'The evidence field "v" is not valid.');
     const problem = evidenceProblem(evidence);
     if (problem) return fail(400, problem);
     const e = evidence!;
@@ -889,8 +954,8 @@ export class FakeTeamServer {
     if (!pull.commits.includes(head))
       return fail(409, `That commit is not in pull request ${number}.`);
     const named = this.people.get(me)?.name.trim() ?? '';
-    const r = body.repeat as Omit<EvidenceV1['repeats'][number], 'by'>;
-    const evidence: EvidenceV1 = {
+    const r = body.repeat as Omit<Evidence['repeats'][number], 'by'>;
+    const evidence: Evidence = {
       ...card.evidence,
       repeats: [
         ...card.evidence.repeats,
@@ -956,12 +1021,20 @@ export class FakeTeamServer {
                 ...(this.noRunTried ? [] : ['run-tried']),
                 ...(this.noRunEvidence ? [] : ['run-evidence']),
                 ...(this.noEvidencePost ? [] : ['evidence-post']),
+                ...(this.noNotePaths ? [] : ['note-paths']),
+                ...(this.noNoteUse ? [] : ['note-use']),
+                ...(this.noEvidence2 ? [] : ['evidence-2']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),
       });
     if (this.signIn(path, url, body, res)) return;
     const token = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+    // A sign-in that ends (signing out, or a new sign-in in its place): noted, as servers revoke it.
+    if (method === 'POST' && path === 'auth/revoke') {
+      this.revoked.push(token ?? '');
+      return answer(200, { ok: true });
+    }
     const person = [...this.people.values()].find((p) => p.token === token);
     if (!person) return fail(401, 'Sign in again: mypi login');
     if (this.tooOld) return fail(426, 'This server needs a newer MyPi.');
@@ -1051,6 +1124,22 @@ export class FakeTeamServer {
       return answer(200, { ok: true });
     }
     if (route === 'GET activity') return answer(200, []);
+    // One computer's counts of use for shared notes (0.34): kept per sign-in, answered with sums.
+    if (method === 'POST' && path === 'notes/use' && !this.noNoteUse && !this.legacy) {
+      const problem = noteUseProblem(body);
+      if (problem) return fail(400, problem);
+      const held =
+        this.noteUse.get(person.token) ?? new Map<string, { reached: number; cited: number }>();
+      const projects = new Set<string>();
+      for (const c of body.counts as NoteUseCount[]) {
+        const note = this.sharedNote(c.uid, me);
+        if (!note) continue;
+        held.set(c.uid, { reached: c.reached, cited: c.cited });
+        projects.add(note.project);
+      }
+      this.noteUse.set(person.token, held);
+      return answer(200, { sums: this.useSums(projects) });
+    }
     // One computer's topic names for notes in one project (0.22): stored per sign-in, never pulled.
     if (route === 'PUT topics' && !this.noTopics && !this.legacy) {
       const project = parts[1] ?? '';

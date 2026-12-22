@@ -1,4 +1,11 @@
-import { ago, estimateTokens, truncate, type MemoryItem, type Episode } from '@mypi/shared';
+import {
+  agentLine,
+  ago,
+  estimateTokens,
+  truncate,
+  type MemoryItem,
+  type Episode,
+} from '@mypi/shared';
 import type { Db, Row } from './db.js';
 import { getMeta } from './db.js';
 import { toItem } from './items.js';
@@ -158,10 +165,12 @@ export function handoffFor(
 }
 /** One line for a hand-off: who, when, the goal and the next step. */
 export const handoffLine = (h: HandedWork, now = Date.now()) =>
-  `[h:${h.uid}] hand-off from ${h.fromName} · ${ago(h.created, now)} — ${truncate(
-    [h.goal && `Goal: ${h.goal}.`, h.nextStep ? `Next: ${h.nextStep}` : h.done]
-      .filter(Boolean)
-      .join(' '),
+  `[h:${h.uid}] hand-off from ${agentLine(h.fromName)} · ${ago(h.created, now)} — ${truncate(
+    agentLine(
+      [h.goal && `Goal: ${h.goal}.`, h.nextStep ? `Next: ${h.nextStep}` : h.done]
+        .filter(Boolean)
+        .join(' '),
+    ),
     400,
   )}`;
 /** Hybrid retrieval: BM25 + cosine fused by reciprocal rank, then recency/usefulness/confidence. */
@@ -376,18 +385,30 @@ export function searchArchive(db: Db, query: string, limit = 8): ArchiveHit[] {
     agent: String(r.agent),
   }));
 }
+/** Where a note applies (0.34), for its line: " · for tests/**, src/db/*.ts and 2 more". */
+function appliesTo(paths: string[] | null | undefined): string {
+  if (!paths?.length) return '';
+  const more = paths.length - 2;
+  return ` · for ${agentLine(paths.slice(0, 2).join(', '))}${more > 0 ? ` and ${more} more` : ''}`;
+}
+/**
+ * One line for a note, as every agent reads it: with a prompt, in the first message, in a run's
+ * prompt. Its words, its author's name and its patterns may be a teammate's (`agentLine`).
+ */
 export const itemLine = (item: MemoryItem, now = Date.now()) =>
-  `[m:${item.id}] ${item.type} · ${ago(item.updated, now)}${item.project?.startsWith('handbook:') ? ' · team handbook' : ''}${item.author ? ` · from ${item.authorName ?? 'a teammate'}` : ''} — ${item.text}${item.review?.reason === 'missing' ? ' (some files it names are gone)' : ''}`;
+  `[m:${item.id}] ${item.type} · ${ago(item.updated, now)}${item.project?.startsWith('handbook:') ? ' · team handbook' : ''}${item.author ? ` · from ${agentLine(item.authorName) || 'a teammate'}` : ''}${appliesTo(item.paths)} — ${agentLine(item.text)}${item.review?.reason === 'missing' ? ' (some files it names are gone)' : ''}`;
 /** One line for a session; `next` adds its planned next step (only the latest, recent one). */
 export const episodeLine = (episode: Episode, now = Date.now(), next = true) =>
   `[e:${episode.id}] earlier session · ${ago(episode.ended ?? episode.started, now)} — ${truncate(
-    [
-      episode.goal && `Goal: ${episode.goal}.`,
-      next && episode.nextStep && `Next: ${episode.nextStep}`,
-      !episode.goal && !(next && episode.nextStep) && episode.summary,
-    ]
-      .filter(Boolean)
-      .join(' '),
+    agentLine(
+      [
+        episode.goal && `Goal: ${episode.goal}.`,
+        next && episode.nextStep && `Next: ${episode.nextStep}`,
+        !episode.goal && !(next && episode.nextStep) && episode.summary,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    ),
     400,
   )}`;
 export function fitTokens<T>(entries: T[], render: (entry: T) => string, budget: number): T[] {

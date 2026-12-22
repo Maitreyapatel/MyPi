@@ -41,6 +41,7 @@ const TABLE = `
     --project                   Only for this repository
     --team                      For your whole team: the handbook every team project recalls (--team=NAME picks a team)
     --type TYPE                 preference, convention, decision, lesson, fact or command
+    --paths PATTERNS            Where it applies, like "tests/**,src/db/*.ts" (give it again to add more)
 * recall "WORDS"                Search your notes
     --all                       Also search past conversations
   memory list                   Notes for this project and about you
@@ -207,6 +208,10 @@ const TABLE = `
   team handoffs                 Work teammates handed to you in the last 30 days
   team runs                     Research results your teammates shared
   team experts "WORDS"          Who on the team knows about something (from their notes and runs)
+  team review-repeats           Review remarks made more than once, read with your own gh; each can become a rule here
+    --repo OWNER/NAME           The repository to read (default: this folder's origin)
+    --days N                    How far back to read (default 90)
+    --handbook [TEAM]           Make the rules in your team's handbook instead, for every repository
   team remove EMAIL             Remove someone from this repository's team project (owners)
     --notes                     Also delete the notes they shared
   team leave                    Leave this repository's team project (your notes stay here)

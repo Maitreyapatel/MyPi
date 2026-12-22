@@ -91,6 +91,32 @@ describe('the operation list', () => {
     expect(classOf('memory/used', { session: 'research:r1', cited: ['m:1'] })).toBeNull();
     expect(offeredOps('full')).not.toContain('memory/used');
   });
+
+  it('team rules for a run’s files are for this computer’s own runs: never offered (0.34)', () => {
+    // It counts rules as reached for the run: only a run's worker here calls it.
+    const args = { session: 'research:r1', cwd: '/work/api', editable: ['tests/**'] };
+    expect(classOf('rules/lane', args)).toBeNull();
+    expect(EXPOSED_ROUTES).not.toContain('rules/lane');
+    for (const mode of ['view', 'full'] as const) {
+      expect(offeredOps(mode, true)).not.toContain('rules/lane');
+      expect(refusal('rules/lane', args, mode, roots)).toBe(
+        'This computer does not offer that here.',
+      );
+    }
+  });
+
+  it('team rules at an edit are for this computer’s own agents: never offered (0.34)', () => {
+    // It keeps a session's edited paths and counts rules as reached: only a hook here calls it.
+    const args = { agent: 'claude-code', session: 's1', cwd: '/work/api', paths: ['tests/a.ts'] };
+    expect(classOf('rules/at', args)).toBeNull();
+    expect(EXPOSED_ROUTES).not.toContain('rules/at');
+    for (const mode of ['view', 'full'] as const) {
+      expect(offeredOps(mode, true)).not.toContain('rules/at');
+      expect(refusal('rules/at', args, mode, roots)).toBe(
+        'This computer does not offer that here.',
+      );
+    }
+  });
 });
 
 describe('refusals', () => {
@@ -118,6 +144,9 @@ describe('refusals', () => {
       // 0.33: whether evidence cards are posted decides what leaves the computer.
       { evidencePost: 'always' },
       { 'evidence-post': 'never' },
+      // 0.34: whether counts of how team rules are used leave the computer.
+      { teamShareUse: false },
+      { 'team-share-use': true },
     ])
       expect(refusal('memory/settings', { patch }, 'full', roots)).toBe(
         'That setting can only be changed at this computer.',

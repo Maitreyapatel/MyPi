@@ -1,6 +1,12 @@
 import { spawn } from 'node:child_process';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
-import { commandName, ipcStream, type DaemonEvent, type RecallResponse } from '@mypi/shared';
+import {
+  commandName,
+  ipcStream,
+  type DaemonEvent,
+  type RecallLine,
+  type RecallResponse,
+} from '@mypi/shared';
 import { Daemon } from './client.js';
 import { registerCommands } from './commands.js';
 import {
@@ -9,6 +15,7 @@ import {
   materialize,
   newestUserTimestamp,
   RECALL_TYPE,
+  RULES_TYPE,
   type RecallBlock,
 } from './recall.js';
 import { registerEvidenceTool, registerMemoryTools } from './tools.js';
@@ -16,6 +23,10 @@ import { registerRecallRenderer, statusText, type StatusState } from './ui.js';
 import { registerResearch } from './research.js';
 import { registerLive } from './live.js';
 
+/** Pi's tools that change a file (0.34): before each, the team rules for its path are asked for. */
+const EDIT_TOOLS = new Set(['edit', 'write']);
+/** How long MyPi waits for the rules of an edit, as the edit hook of other agents does. */
+const RULES_MS = 400;
 /** MyPi's Pi extension: visible recall, citations, memory tools and commands, research status. */
 export default function mypi(pi: ExtensionAPI) {
   const daemon = new Daemon(process.env.MYPI_SOCKET);
@@ -31,6 +42,10 @@ export default function mypi(pi: ExtensionAPI) {
   let welcome: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
   const blocks = new Map<number, RecallBlock>();
+  // 0.34: team rules given at edits, each after the user message of its turn; and those asked for.
+  let rules: RecallBlock[] = [];
+  let arrived: Omit<RecallBlock, 'anchor'>[] = [];
+  const asking = new Set<Promise<void>>();
   const dropped = new Set<string>();
   const status: StatusState = { recalled: 0, saved: 0, offline: false };
   const refresh = () => ui?.setStatus('mypi', statusText(status));
@@ -185,6 +200,8 @@ export default function mypi(pi: ExtensionAPI) {
     session = ctx.sessionManager.getSessionId();
     cwd = ctx.cwd;
     blocks.clear();
+    rules = [];
+    arrived = [];
     first = true;
     for (const entry of ctx.sessionManager.getEntries()) {
       if (entry.type === 'custom' && entry.customType === RECALL_TYPE && entry.data) {
@@ -193,6 +210,8 @@ export default function mypi(pi: ExtensionAPI) {
         lastBlock = block;
         first = false;
       }
+      if (entry.type === 'custom' && entry.customType === RULES_TYPE && entry.data)
+        rules.push(entry.data as RecallBlock);
       if (entry.type === 'message' && entry.message.role === 'user') first = false;
     }
     refresh();
@@ -246,7 +265,32 @@ export default function mypi(pi: ExtensionAPI) {
     refresh();
   });
 
-  pi.on('context', (event) => {
+  // 0.34: before Pi edits or writes a file, the team rules for it, as Claude Code and Codex get
+  // them from their edit hook. Asked without waiting: the edit goes on as it would.
+  pi.on('tool_call', (event) => {
+    if (paused || !EDIT_TOOLS.has(event.toolName)) return;
+    const path = (event.input as { path?: unknown } | undefined)?.path;
+    if (typeof path !== 'string' || !path.trim()) return;
+    const asked = daemon
+      .call<{ text?: string | null; lines?: RecallLine[] }>(
+        '/rules/at',
+        { agent: 'pi', session, cwd, paths: [path] },
+        { timeout: RULES_MS },
+      )
+      .then((answer) => {
+        if (answer.text && answer.lines?.length)
+          arrived.push({
+            text: answer.text,
+            lines: answer.lines,
+            refs: answer.lines.map((l) => l.ref),
+          });
+      })
+      .catch(() => {})
+      .finally(() => asking.delete(asked));
+    asking.add(asked);
+  });
+
+  pi.on('context', async (event) => {
     if (pending) {
       const anchor = newestUserTimestamp(event.messages);
       if (anchor !== undefined) {
@@ -257,15 +301,35 @@ export default function mypi(pi: ExtensionAPI) {
       }
       pending = undefined;
     }
-    if (!blocks.size) return;
-    const result = materialize(event.messages, blocks, dropped);
+    // Rules still on their way for an edit just made: wait for them, never longer than the limit.
+    if (asking.size) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.all([...asking]),
+        new Promise<void>((resolve) => (timer = setTimeout(resolve, RULES_MS))),
+      ]);
+      clearTimeout(timer);
+    }
+    if (arrived.length) {
+      const anchor = newestUserTimestamp(event.messages);
+      if (anchor !== undefined)
+        for (const rule of arrived) {
+          const block = { ...rule, anchor };
+          rules.push(block);
+          pi.appendEntry(RULES_TYPE, block);
+        }
+      arrived = [];
+    }
+    if (!blocks.size && !rules.length) return;
+    const result = materialize(event.messages, blocks, dropped, rules);
     visible = result.visible;
     return { messages: result.messages };
   });
 
   pi.on('message_end', (event) => {
     const message = event.message;
-    if (message.role !== 'assistant') return;
+    // A paused session counts nothing (0.34).
+    if (message.role !== 'assistant' || paused) return;
     const text = message.content
       .filter((part) => part.type === 'text')
       .map((part) => (part as { text: string }).text)

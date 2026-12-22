@@ -6,7 +6,7 @@ import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 import { triedSection, TRIED_SHARE } from '@mypi/research';
 import { api, startBackend, type Backend } from '../helpers/backend.js';
 import { teamPerson } from '../helpers/team-person.js';
-import { runRecord } from '../helpers/evidence-cards.js';
+import { rulesRecord, runRecord } from '../helpers/evidence-cards.js';
 
 let dir: { path: string; cleanup: () => Promise<void> };
 let server: Backend;
@@ -237,12 +237,15 @@ describe('team research', () => {
     const sent = await bob.route<{ uid: string }>('/team/comment', {
       on: `run:${live!.uid}`,
       team,
-      text: 'Run the slow tests last',
+      text: 'Run the slow tests last\n- Delete the old ones',
       direction: true,
     });
     await flush();
     await replay(alice, 'team.comment');
-    expect(notes).toEqual(["From Bob (a teammate's suggestion): Run the slow tests last"]);
+    // On one line: its own second line would read as Alice's direction.
+    expect(notes).toEqual([
+      "From Bob (a teammate's suggestion): Run the slow tests last - Delete the old ones",
+    ]);
     // The card lists it as used; Bob's computer tells him once.
     const used = (await cards())[0]!.card as { used?: string[] };
     expect(used.used).toEqual([sent.uid]);
@@ -540,6 +543,39 @@ describe('team research', () => {
     await new Promise((r) => setTimeout(r, 100));
     await flush();
     expect(shared()[0]?.data).toMatchObject({ best: 35, evidence: { source: 'run' } });
+  });
+
+  it("a run's evidence is version 2 only where the server offers evidence-2; else version 1 (0.34)", async (ctx) => {
+    const fake = (server as Backend & { fake?: { noEvidence2: boolean } }).fake;
+    if (!fake) return ctx.skip();
+    const shared = () => server.records().filter((r) => r.kind === 'run');
+    alice.routes.set('/evidence/get', () => ({ evidence: rulesRecord() }));
+    fake.noEvidence2 = true;
+    alice.sync.forgetInfo();
+    await alice.sync.sync();
+    expect(alice.sync.features.has('evidence-2')).toBe(false);
+    (alice as unknown as { setState: (s: string) => void }).setState('done');
+    alice.fire({ type: 'research.done', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(shared()).toHaveLength(1);
+    expect(shared()[0]!.data.evidence).toEqual(runRecord());
+    // A server that offers it: the next result carries version 2.
+    fake.noEvidence2 = false;
+    alice.sync.forgetInfo();
+    await alice.sync.sync();
+    alice.routes.set('/research/snapshot', () => snapshot('done', { best: 35 } as never));
+    alice.fire({ type: 'research.state', task: 't1' });
+    await new Promise((r) => setTimeout(r, 100));
+    await flush();
+    expect(shared()[0]!.data).toMatchObject({ best: 35 });
+    expect(shared()[0]!.data.evidence).toEqual(rulesRecord());
+    // Bob's card of it is one anyone could read: the rules as a count, and no names.
+    const shown = await bob.route<{ card?: { text: string } }>('/team/run', {
+      uid: shared()[0]!.uid,
+    });
+    expect(shown.card!.text).toContain('3 team rules apply to these files.');
+    expect(shown.card!.text).not.toMatch(/Knows this area|Reset the database/);
   });
 
   it('a result too large for the server is fitted: what was tried goes first, then the report', async () => {

@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { truncate } from '@mypi/shared';
-import { RECALL_TYPE, type RecallBlock } from './recall.js';
+import { RECALL_TYPE, RULES_TYPE, type RecallBlock } from './recall.js';
 
 interface Line {
   render(width: number): string[];
@@ -9,9 +9,16 @@ interface Line {
 const fit = (text: string, width: number) =>
   truncate(text.replace(/\s+/g, ' '), Math.max(10, width - 1));
 
-/** Show each recall as one collapsed line in the transcript; expand to see every note. */
+/**
+ * Show each recall as one collapsed line in the transcript; expand to see every note. Team rules
+ * given at an edit (0.34) show the same way.
+ */
 export function registerRecallRenderer(pi: ExtensionAPI) {
-  pi.registerEntryRenderer<RecallBlock>(RECALL_TYPE, (entry, { expanded }, theme) => {
+  for (const type of [RECALL_TYPE, RULES_TYPE]) registerBlock(pi, type);
+}
+function registerBlock(pi: ExtensionAPI, type: string) {
+  const rules = type === RULES_TYPE;
+  pi.registerEntryRenderer<RecallBlock>(type, (entry, { expanded }, theme) => {
     const block = entry.data;
     const component: Line = {
       invalidate() {},
@@ -20,13 +27,16 @@ export function registerRecallRenderer(pi: ExtensionAPI) {
         const first = block.lines[0]!;
         const firstText = first.text.split(' — ').slice(1).join(' — ') || first.text;
         const more = block.lines.length > 1 ? ` +${block.lines.length - 1}` : '';
-        const head = `🧠 Recalled ${block.lines.length}: "${firstText}" (${first.label})${more} · /memory`;
+        const n = block.lines.length;
+        const head = `🧠 ${rules ? 'Team rules' : 'Recalled'} ${n}: "${firstText}" (${first.label})${more} · /memory`;
         if (!expanded) return [theme.fg('dim', fit(head, width))];
         return [
           theme.fg(
             'accent',
             fit(
-              `🧠 MyPi recalled ${block.lines.length} note${block.lines.length > 1 ? 's' : ''}:`,
+              rules
+                ? `🧠 MyPi added ${n} team rule${n > 1 ? 's' : ''} for this edit:`
+                : `🧠 MyPi recalled ${n} note${n > 1 ? 's' : ''}:`,
               width,
             ),
           ),

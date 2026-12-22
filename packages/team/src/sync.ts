@@ -22,6 +22,7 @@ import { loadToken, readLink, type TeamLink } from './credentials.js';
 import { applyRecord } from './apply.js';
 import { sweep } from './workspaces.js';
 import { forgetTopics, sendTopics, topicsFor } from './topics.js';
+import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
 import { shareCheck, sourceKind } from './guard.js';
 
@@ -56,6 +57,10 @@ export type SyncState = 'off' | 'ok' | 'offline' | 'signed-out' | 'update-requir
 export const UPDATE_REQUIRED_TEXT = 'This server needs a newer MyPi: run `mypi upgrade`.';
 const opId = () => randomBytes(12).toString('base64url');
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/**
+ * What a new note of yours carries. Its `paths` (0.34) go too, but only to a server that offers
+ * `note-paths`, and only when it has some.
+ */
 const NOTE_FIELDS = ['text', 'type', 'status', 'supersededBy', 'source', 'learned'];
 /** The most one push sends, in bytes of JSON: servers read at most 1 MiB a call. */
 const PUSH_BYTES = 900_000;
@@ -129,6 +134,7 @@ export class TeamSync {
     this.lookTries = 0;
     this.api = new TeamApi(this.link.server, token);
     topicsFor(this, this.link.server, token);
+    useFor(this, this.link.server, token);
     this.items.onChange = (before, after) => this.changed(before, after);
     this.items.onSuggest = (item, patch, cause) => this.suggest(item, patch, cause);
     this.abort = new AbortController();
@@ -195,10 +201,16 @@ export class TeamSync {
       for (const p of this.allProjects())
         if (p.personal && !/^(me|handbook):/.test(p.remote)) sweep(this, p.id);
       sweepMe(this);
+      this.sweepPaths();
       queueSummaries(this);
       await this.push();
       // This computer's topics for the notes the server now has (never fails the sync).
       await sendTopics(this);
+      // How often team rules reached and helped agents, and the team's sums (0.34): at most once
+      // an hour, and never fails the sync either.
+      await shareUse(this).catch((error: unknown) =>
+        this.options.log(`team: team rules' counts: ${errorMessage(error)}`),
+      );
     });
     this.onSynced?.();
   }
@@ -696,11 +708,18 @@ export class TeamSync {
           supersededBy: superseding,
           source: sourceKind(item.source),
           learned: item.created,
+          // Where it applies (0.34), only where the server offers it: an older one refuses the
+          // whole note. The paths stay here, and go once it is offered (`sweepPaths`).
+          ...(this.features.has('note-paths')
+            ? { paths: item.paths?.length ? item.paths : null }
+            : {}),
         };
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(data))
       if (!live || !same(value, old?.[key])) patch[key] = value;
     if (!live && !item.author) for (const key of NOTE_FIELDS) patch[key] ??= data[key];
+    // A new note says nothing of paths it does not have.
+    if (!live && patch.paths === null) delete patch.paths;
     if (live && item.author && patch.held === false && !old?.held) delete patch.held;
     // Where a note came from never changes; a note that arrived from your other computer has no
     // local source to compare.
@@ -712,6 +731,26 @@ export class TeamSync {
     // Sharing again a note you had kept to your own computers.
     const unkeep = !live && !!shadow && old?.kept === true;
     return { ...base, patch, before, ...(unkeep ? { unkeep: true } : {}) };
+  }
+  /**
+   * Your notes whose paths the server has not got yet (0.34): set while it did not offer
+   * `note-paths`, or before this computer knew it did. They go with the next push.
+   */
+  private sweepPaths() {
+    if (!this.features.has('note-paths')) return 0;
+    const rows = this.db
+      .prepare(
+        `SELECT i.uid, r.team FROM items i
+         JOIN team_records r ON r.kind = 'note' AND r.uid = i.uid AND r.deleted = 0 AND r.version > 0
+         JOIN team_projects p ON p.id = r.team AND p.remote != 'me:'
+         WHERE i.author IS NULL AND i.paths IS NOT NULL AND i.share = 'shared'
+           AND json_extract(r.data, '$.paths') IS NOT
+             (CASE WHEN json_valid(i.paths) THEN json(i.paths) END)
+           AND NOT EXISTS (SELECT 1 FROM team_outbox o WHERE o.kind = 'note' AND o.uid = i.uid)`,
+      )
+      .all() as Row[];
+    for (const row of rows) this.queue('note', String(row.uid), String(row.team), 0);
+    return rows.length;
   }
   /** The op for a note in your `me:` project (a note about you, or one kept from a team). */
   private buildMeOp(row: Row, base: Omit<PushOp, 'patch'>, shadow: Row | undefined) {
@@ -729,6 +768,7 @@ export class TeamSync {
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(data))
       if (!live || !same(value, old?.[key])) patch[key] = value;
+    if (!live && patch.paths === null) delete patch.paths;
     if (live) delete patch.source;
     if (!Object.keys(patch).length) return null;
     const from = row.base ? (JSON.parse(String(row.base)) as Record<string, unknown>) : old;
@@ -914,6 +954,7 @@ export class TeamSync {
       this.db.exec('UPDATE team_records SET version = 0');
       setMeta(this.db, `team.resend:${server}`, true);
       forgetTopics(this);
+      forgetUse(this);
     });
     if (seen)
       this.options.log('team: the server was restored from a copy; pulling everything again');

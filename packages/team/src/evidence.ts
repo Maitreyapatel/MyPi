@@ -13,6 +13,7 @@ import {
   errorMessage,
   EVIDENCE_NOT_PUSHED,
   evidenceProblem,
+  evidenceV1,
   keyKind,
   localProjectId,
   serverText,
@@ -23,8 +24,8 @@ import {
   type EvidencePostAnswer,
   type EvidencePostBody,
   type EvidenceRepeatBody,
+  type Evidence,
   type EvidenceStateAnswer,
-  type EvidenceV1,
 } from '@mypi/shared';
 import { TeamError, type TeamApi } from './api.js';
 import type { TeamSync } from './sync.js';
@@ -140,7 +141,7 @@ export function defaultPost(memory: Memory): EvidencePost {
   return isPost(value) ? value : 'ask';
 }
 /** The local project a record is about: its repository's, when that is a git address. */
-export function projectOf(e: EvidenceV1 | null): string | null {
+export function projectOf(e: Evidence | null): string | null {
   return e?.repo && keyKind(e.repo) === 'address' ? localProjectId(e.repo) : null;
 }
 
@@ -241,14 +242,14 @@ const nowBody = (now: CardNow & { by: 'computer' }): EvidencePostBody['now'] => 
  * What identifies a card's content: the record without the time it was made, and the code it
  * was judged on. The same work built twice has the same hash; a new check or edit changes it.
  */
-export function evidenceHash(e: EvidenceV1, now: CardNow): string {
+export function evidenceHash(e: Evidence, now: CardNow): string {
   return sha256(
     JSON.stringify({ e: { ...e, made: 0 }, now: now.by === 'computer' ? nowBody(now) : now }),
   );
 }
 
 export interface SendInput {
-  evidence: EvidenceV1 | null;
+  evidence: Evidence | null;
   now: CardNow;
   /** `person`: the person asks now (`mypi evidence`, a page). `refresh`: MyPi by itself. */
   by: 'person' | 'refresh';
@@ -295,7 +296,7 @@ export async function sendEvidence(sync: TeamSync, input: SendInput): Promise<Ev
 }
 const sending = new Map<string, Promise<unknown>>();
 interface Sending {
-  e: EvidenceV1;
+  e: Evidence;
   branch: string;
   now: CardNow & { by: 'computer' };
   project: string;
@@ -331,7 +332,8 @@ async function send(sync: TeamSync, input: SendInput, card: Sending): Promise<Ev
   let sent: EvidenceSent;
   try {
     const answer = await postEvidence(api, String(team.id), {
-      evidence: e,
+      // Version 2 only where the server offers it (0.34): any other refuses it as a whole.
+      evidence: sync.features.has('evidence-2') ? e : evidenceV1(e),
       now: nowBody(now),
       ...(input.pr ? { pr: input.pr } : {}),
     });
@@ -447,7 +449,7 @@ export async function evidenceState(
 // ─── A repeat on a second computer (STEP1 E7) ───────────────────────────────────────────────────
 
 /** The server's card on a pull request, for a repeat: its record, and whether this sign-in sent it. */
-export type PullCard = EvidenceStateAnswer & { evidence: EvidenceV1 | null; mine: boolean };
+export type PullCard = EvidenceStateAnswer & { evidence: Evidence | null; mine: boolean };
 /**
  * The card on pull request `pr` of a project, whoever sent it (`GET …/evidence?pr=N`, reading
  * only). Null when the project has no server that posts cards. A refusal of the server throws

@@ -296,9 +296,34 @@ a.card:hover {
   color: var(--ink-dim);
   font: 500 0.78rem / 1.4 var(--font-mono);
 }
+/* A team rule's three numbers (0.34): the team's sums, never a person's. */
+.note-use {
+  margin: 0 0 0.4rem;
+  color: var(--ink-dim);
+  font: 500 0.78rem / 1.4 var(--font-mono);
+}
 .note-text {
   margin: 0.4rem 0;
   color: var(--ink);
+}
+/* Where a note applies (0.34): "Applies to tests/**", quiet, under its text. */
+.note-paths {
+  margin: 0 0 0.4rem;
+  color: var(--ink-dim);
+  font-size: 0.85rem;
+}
+/* The field that changes it: its label above, the patterns across the form. */
+.paths-field {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.4rem 0;
+  color: var(--ink-dim);
+  font-size: 0.85rem;
+}
+.paths-field input {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
 }
 .quote {
   margin: 0 0 0.4rem;

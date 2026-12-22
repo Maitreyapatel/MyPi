@@ -1,7 +1,15 @@
 import { defineTool } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import { mergeProjects, moveNote, projectHub, renameProject, type Items } from '@mypi/memory';
-import { ago, truncate, UserError, ITEM_TYPES, type ItemType, type MemoryItem } from '@mypi/shared';
+import {
+  agentLine,
+  ago,
+  truncate,
+  UserError,
+  ITEM_TYPES,
+  type ItemType,
+  type MemoryItem,
+} from '@mypi/shared';
 import type { Actions, Undo } from './actions.js';
 import { findScope, mapSummary } from './sources.js';
 import type { DatabaseSync } from 'node:sqlite';
@@ -27,7 +35,7 @@ export const toolText = (value: string, details?: unknown) => ({
   details: details as undefined,
 });
 const line = (i: MemoryItem) =>
-  `[m:${i.id}] (${i.type}${i.status === 'pinned' ? ', pinned' : ''}${i.projectName ? `, ${i.projectName}` : i.kind === 'profile' ? ', you' : ''}) ${truncate(i.text, 300)}`;
+  `[m:${i.id}] (${i.type}${i.status === 'pinned' ? ', pinned' : ''}${i.projectName ? `, ${agentLine(i.projectName)}` : i.kind === 'profile' ? ', you' : ''}) ${truncate(agentLine(i.text), 300)}`;
 let seq = 0;
 const batchFor = (env: TurnEnv) => `chat:${env.chat}:${env.turn}:${++seq}`;
 
@@ -157,7 +165,7 @@ export function memoryTool(deps: MemoryToolDeps, env: () => TurnEnv) {
           }
           return toolText(
             [
-              `${hub.name}: ${hub.notes} notes.`,
+              `${agentLine(hub.name)}: ${hub.notes} notes.`,
               ...hub.summary.map((s) => `- ${s.text}`),
               'Topics:',
               ...hub.groups.map(
@@ -197,7 +205,7 @@ export function memoryTool(deps: MemoryToolDeps, env: () => TurnEnv) {
           for (const j of deps.items.journal(400).filter((x) => x.at >= since && !x.undone))
             batches.set(`${ago(j.at)} · ${j.cause}`, [
               ...(batches.get(`${ago(j.at)} · ${j.cause}`) ?? []),
-              `${j.op}${j.item ? ` [m:${j.item}]` : ''} ${truncate(String(j.after?.text ?? j.before?.text ?? ''), 90)}`,
+              `${j.op}${j.item ? ` [m:${j.item}]` : ''} ${truncate(agentLine(String(j.after?.text ?? j.before?.text ?? '')), 90)}`,
             ]);
           return toolText(
             [...batches].map(([k, v]) => `${k}: ${v.slice(0, 6).join('; ')}`).join('\n') ||

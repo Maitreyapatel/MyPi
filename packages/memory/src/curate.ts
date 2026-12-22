@@ -1,4 +1,4 @@
-import { sha256, type Cited, promptFile } from '@mypi/shared';
+import { agentLine, sha256, type Cited, promptFile } from '@mypi/shared';
 import { centroid, kmeans } from './cluster.js';
 import { callsToday, countBudget, newBatch, transaction, type Db, type Row } from './db.js';
 import type { Items } from './items.js';
@@ -39,7 +39,7 @@ interface Topic {
 const HOUR = 3_600_000;
 const system = () => promptFile(import.meta.url, 'curate');
 const line = (n: Note) =>
-  `m:${n.id} [${n.type}] ${n.text.slice(0, 180)}${n.by === 'user' ? ` (fixed: t:${n.topic})` : ''}`;
+  `m:${n.id} [${n.type}] ${agentLine(n.text).slice(0, 180)}${n.by === 'user' ? ` (fixed: t:${n.topic})` : ''}`;
 /** Scopes worth organizing: the profile and every project with notes. */
 export function curationScopes(db: Db): string[] {
   const rows = db

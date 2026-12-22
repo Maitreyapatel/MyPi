@@ -1,5 +1,7 @@
 import {
+  agentLine,
   estimateTokens,
+  moreRules,
   type Episode,
   type ItemType,
   type MemoryItem,
@@ -8,8 +10,21 @@ import {
   type RecallWhy,
   type RecallResponse,
 } from '@mypi/shared';
+import { isAbsolute } from 'node:path';
+import { transaction, type Db } from './db.js';
 import type { Memory } from './memory.js';
-import { projectName } from './projects.js';
+import { cachedRepoTop, pathInRepo, projectName } from './projects.js';
+import { reachCounts, reachedIn, reachNote, sessionEdits } from './reach.js';
+import {
+  EDIT_RULE_TOKENS,
+  EDIT_RULES,
+  promptPlace,
+  rulesHere,
+  teamRuleProjects,
+  type Place,
+  type RuleHere,
+} from './rules.js';
+import { sessionPaused } from './sessions.js';
 import {
   episodeLine,
   episodeMatches,
@@ -29,6 +44,29 @@ import { queryTerms } from './terms.js';
 const sessionText = (e: Episode) => `${e.goal ?? ''} ${e.summary} ${e.nextStep ?? ''}`;
 /** Note types that stand on their own at a session start (how the person likes to work). */
 const STANDING: ItemType[] = ['preference', 'convention'];
+/** The first prompt's places for the team's notes: fixed, whatever the recall budget (0.20). */
+const HANDBOOK_NOTES = 3;
+const HANDBOOK_TOKENS = 150;
+/** The files a session edited that say where it works: the latest ones. */
+const EDITS_READ = 30;
+/** Each note once, where it first comes. */
+const byId = (list: MemoryItem[]) =>
+  list.filter((a, i) => list.findIndex((b) => b.id === a.id) === i);
+/**
+ * Where a session works (0.34, STEP2 R7), most telling first: what the prompt names, the files it
+ * edited (the latest first), and its folder. The prompt and the folder only in the folder itself:
+ * an eval that recalls for another project has neither.
+ */
+function sessionPlaces(db: Db, request: RecallRequest, now: number, inFolder: boolean): Place[] {
+  const top = inFolder && request.cwd ? cachedRepoTop(request.cwd) : null;
+  const edited = sessionEdits(db, request.session, EDITS_READ, now).filter((p) => !isAbsolute(p));
+  const folder = top ? pathInRepo(request.cwd, request.cwd, top) : null;
+  return [
+    ...(top ? [promptPlace(request.prompt, request.cwd, top)] : []),
+    { files: edited },
+    ...(folder ? [{ folders: [folder] }] : []),
+  ];
+}
 
 export const RECALL_HEADER =
   'Notes from earlier sessions (MyPi memory). Use them when relevant and cite as [m:ID]. If a note conflicts with the code or the user’s message, trust the current state and say so.';
@@ -80,11 +118,28 @@ export async function recall(
       label: [
         item.type,
         ...(item.project?.startsWith('handbook:') ? ['team handbook'] : []),
-        ...(item.author ? [item.authorName ?? 'teammate'] : []),
+        ...(item.author ? [agentLine(item.authorName) || 'teammate'] : []),
       ].join(' · '),
       text: line(item),
     });
   };
+  // 0.34: a note reaches a session once, or again after its agent compacted or cleared what it
+  // was shown. A team rule given at an edit is not given again here.
+  for (const id of reachedIn(db, request.session, now)) used.add(id);
+  // The team's rules here (STEP2 R7, R8), and those for where this session works. A rule with
+  // paths elsewhere does not come unasked: it comes where it applies.
+  const team = teamRuleProjects(db, identity.id);
+  const rules = team ? items.shared(team, 'convention') : [];
+  const ruleIds = new Set(rules.map((item) => item.id));
+  const placed = rules.filter((item) => item.paths?.length);
+  const here: RuleHere[] = placed.length
+    ? rulesHere(placed, sessionPlaces(db, request, now, !options.project)).filter(
+        (rule) => !rule.item.review,
+      )
+    : [];
+  const whereFor = new Map(here.map((rule) => [rule.item.id, rule.where]));
+  const elsewhere = (item: MemoryItem) =>
+    ruleIds.has(item.id) && !!item.paths?.length && !whereFor.has(item.id);
   const settings = memory.settings();
   const windowMs = (settings.lastSessionDays ?? 7) * 86_400_000;
   const terms = queryTerms(request.prompt);
@@ -103,10 +158,14 @@ export async function recall(
       .filter((item) => !used.has(item.id))
       .filter((item) => !relevant || terms.length < 3 || item.status === 'pinned');
     for (const item of fitTokens(profile, line, 250)) add(item, { via: 'about you' });
-    // Notes flagged for a look never come unasked (0.24); they can still match a message.
+    // Notes flagged for a look never come unasked (0.24); they can still match a message. Team
+    // rules with paths come with the team's places below (0.34), for where the session works.
     const project = items
       .list({ project: identity.id, kind: 'project', limit: 200, recall: true })
-      .filter((item) => !used.has(item.id) && !item.review)
+      .filter(
+        (item) =>
+          !used.has(item.id) && !item.review && !(ruleIds.has(item.id) && item.paths?.length),
+      )
       .sort(
         (a, b) =>
           Number(b.status === 'pinned') - Number(a.status === 'pinned') ||
@@ -124,23 +183,42 @@ export async function recall(
       add(item, {
         via: !relevant ? 'brief' : item.status === 'pinned' ? 'pinned' : 'standing',
       });
-    // The team's handbook, after the project's own notes: pinned and standing ones only.
+    // The team's places, after the project's own notes (0.34, STEP2 R8): first the team rules for
+    // where the session works, then the handbook's rules agents were given or cited most, then
+    // the handbook's pinned and standing notes, as before. Still 3 notes in 150 tokens.
     const handbook = handbookFor(db, identity.id);
-    if (handbook) {
-      const team = items
-        .list({ project: handbook, kind: 'project', limit: 100, recall: true })
-        .filter((item) => !used.has(item.id) && !item.review)
+    if (team) {
+      const book = handbook
+        ? items
+            .list({ project: handbook, kind: 'project', limit: 100, recall: true })
+            .filter((item) => !used.has(item.id) && !item.review && !elsewhere(item))
+            .sort(
+              (a, b) =>
+                Number(b.status === 'pinned') - Number(a.status === 'pinned') ||
+                (b.votes ?? 0) - (a.votes ?? 0) ||
+                b.updated - a.updated,
+            )
+        : [];
+      const reached = reachCounts(
+        db,
+        book.filter((item) => ruleIds.has(item.id)).map((item) => item.id),
+      );
+      const most = book
+        .filter((item) => ruleIds.has(item.id) && (reached.get(item.id) || item.cited))
         .sort(
           (a, b) =>
-            Number(b.status === 'pinned') - Number(a.status === 'pinned') ||
-            (b.votes ?? 0) - (a.votes ?? 0) ||
-            b.updated - a.updated,
+            (reached.get(b.id) ?? 0) - (reached.get(a.id) ?? 0) || (b.cited ?? 0) - (a.cited ?? 0),
         );
-      const picks = [
-        ...team.filter((i) => i.status === 'pinned'),
-        ...team.filter((i) => i.status !== 'pinned' && STANDING.includes(i.type)),
-      ].slice(0, 3);
-      for (const item of fitTokens(picks, line, 150)) add(item, { via: 'handbook' });
+      const picks = byId([
+        ...here.map((rule) => rule.item).filter((item) => !used.has(item.id)),
+        ...most,
+        ...book.filter((i) => i.status === 'pinned'),
+        ...book.filter((i) => i.status !== 'pinned' && STANDING.includes(i.type)),
+      ]).slice(0, HANDBOOK_NOTES);
+      for (const item of fitTokens(picks, line, HANDBOOK_TOKENS)) {
+        const where = whereFor.get(item.id);
+        add(item, where ? { via: 'here', where } : { via: 'handbook' });
+      }
     }
     const last =
       latest &&
@@ -171,9 +249,17 @@ export async function recall(
     why.push({ ref: `h:${handed.uid}`, via: 'handoff', ageDays: age(handed.created) });
     lines.push({
       ref: `h:${handed.uid}`,
-      label: `hand-off · ${handed.fromName}`,
+      label: `hand-off · ${agentLine(handed.fromName)}`,
       text: handoffLine(handed, now),
     });
+  }
+  // A later prompt (0.34, STEP2 R7): the team rules for where the session works now, not given
+  // yet: at most 3, in about 120 tokens of the block's budget.
+  if (!request.first) {
+    const room = Math.min(EDIT_RULE_TOKENS, params.maxTokens - estimateTokens(RECALL_HEADER));
+    const fresh = here.filter((rule) => !used.has(rule.item.id));
+    for (const rule of fitTokens(fresh, (r) => line(r.item), room).slice(0, EDIT_RULES))
+      add(rule.item, { via: 'here', where: rule.where });
   }
   const query = `${request.prompt.slice(0, 1000)}\n${(request.recent ?? '').slice(0, 300)}`;
   // An empty message (a session start) has nothing to match: similarity alone would guess.
@@ -229,10 +315,19 @@ export async function recall(
   if (!lines.length)
     return { text: '', lines: [], tokens: 0, project: { id: identity.id, name: identity.name } };
   const header = `${request.first ? BRIEF_HEADER : RECALL_HEADER}${lines.some((l) => l.label.includes(' · ')) ? ` ${TEAM_NOTE}` : ''}`;
-  const text = `${header}\n${lines.map((l) => `- ${l.text}`).join('\n')}`;
+  // The first prompt says how many team rules it left out (STEP2 R8), so the agent can search.
+  const more = request.first ? rules.filter((item) => !used.has(item.id)).length : 0;
+  const text = `${header}\n${lines.map((l) => `- ${l.text}`).join('\n')}${more ? `\n${moreRules(more)}` : ''}`;
   const tokens = estimateTokens(text);
   if (!options.dryRun) {
     const ids = lines.filter((l) => l.ref.startsWith('m:')).map((l) => Number(l.ref.slice(2)));
+    // Each team rule given with a prompt reached this session (0.34): not again at an edit. A
+    // paused session counts nothing.
+    const given = ids.filter((id) => ruleIds.has(id));
+    if (given.length && !sessionPaused(db, request.session))
+      transaction(db, () => {
+        for (const id of given) reachNote(db, request.session, id, 'prompt', now);
+      });
     items.markInjected(ids);
     db.prepare('INSERT INTO recalls(session, at, refs, tokens, why) VALUES (?, ?, ?, ?, ?)').run(
       request.session,

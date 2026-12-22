@@ -20,12 +20,15 @@ import { holdLock } from './lock.js';
 import {
   LocalEmbedder,
   Memory,
+  cleanText,
   consolidateWithModel,
   keepReviewed,
   memoryProblem,
   newBatch,
   verifyEmbeddingModel,
+  withRuleUse,
   latestEpisode,
+  resetSession,
   toEpisode,
   type Row,
   setSessionFlags,
@@ -38,6 +41,7 @@ import {
   ITEM_TYPES,
   isOtherAgent,
   isPrivateFolder,
+  pathsField,
   UserError,
   writeJsonAtomic,
   type FeedProvider,
@@ -136,7 +140,10 @@ export function memoryRoutes(d: DaemonContext) {
   });
   routes.set('/session/idle', () => ({ ok: true }));
   routes.set('/session/compact', (b) => {
-    jobs.extractSoon(str(b, 'session'));
+    const session = str(b, 'session');
+    // Pi compacted: its agent forgot what MyPi showed it, so team rules may come again (0.34).
+    resetSession(memory.db, session);
+    jobs.extractSoon(session);
     return { ok: true };
   });
   routes.set('/session/end', (b) => {
@@ -181,10 +188,13 @@ export function memoryRoutes(d: DaemonContext) {
       /^(tool|user|tool:(claude-code|codex)|research:[\w-]+)$/.test(b.source)
         ? b.source
         : 'user';
+    // Where it applies (0.34): a note with paths is a project note.
+    const paths = pathsField(b.paths);
     const item = memory.remember(str(b, 'text', 600), {
       cwd: str(b, 'cwd'),
       ...(kind(b.kind) ? { kind: kind(b.kind)! } : {}),
       ...(type(b.type) ? { type: type(b.type)! } : {}),
+      ...(paths ? { paths } : {}),
       source,
       // A run's note built from what it measured (0.30); only a run's notes can say so.
       ...(b.measured === true && source.startsWith('research:') ? { measured: true } : {}),
@@ -194,20 +204,24 @@ export function memoryRoutes(d: DaemonContext) {
     memory.workIn(str(b, 'cwd'));
     return { ...item, batch };
   });
-  routes.set('/memory/get', (b) => memory.items.require(int(b, 'id')));
+  // A team rule comes with its three numbers (0.34).
+  routes.set('/memory/get', (b) => withRuleUse(memory.db, [memory.items.require(int(b, 'id'))])[0]);
   routes.set('/memory/list', (b) => {
     const cwd = optStr(b, 'cwd');
     const statuses = bool(b, 'all')
       ? (['active', 'pinned', 'retired', 'superseded'] as const)
       : (['active', 'pinned'] as const);
-    return memory.items.list({
-      ...(cwd && !bool(b, 'everywhere') ? { project: memory.project(cwd).id } : {}),
-      status: [...statuses],
-      ...(kind(b.kind) ? { kind: kind(b.kind)! } : {}),
-      ...(optStr(b, 'query') ? { query: optStr(b, 'query')! } : {}),
-      ...(bool(b, 'review') ? { review: true } : {}),
-      limit: Math.min(1000, Number(b.limit ?? 200)),
-    });
+    return withRuleUse(
+      memory.db,
+      memory.items.list({
+        ...(cwd && !bool(b, 'everywhere') ? { project: memory.project(cwd).id } : {}),
+        status: [...statuses],
+        ...(kind(b.kind) ? { kind: kind(b.kind)! } : {}),
+        ...(optStr(b, 'query') ? { query: optStr(b, 'query')! } : {}),
+        ...(bool(b, 'review') ? { review: true } : {}),
+        limit: Math.min(1000, Number(b.limit ?? 200)),
+      }),
+    );
   });
   /** A note flagged for a look: keep it as it is, retire it, or let the newer note replace it. */
   routes.set('/memory/review', (b) => {
@@ -245,7 +259,27 @@ export function memoryRoutes(d: DaemonContext) {
   routes.set('/memory/edit', (b) => {
     const old = int(b, 'id');
     const batch = newBatch('edit');
-    const next = memory.items.supersede(old, str(b, 'text', 600), 'user correction', batch);
+    // 0.34: `paths` changes where it applies ([] clears them); the text may then be left out.
+    const paths = pathsField(b.paths);
+    const before = paths === undefined ? null : memory.items.require(old);
+    if (paths && before?.kind === 'profile')
+      throw new UserError('A note about you applies everywhere, so it has no paths.');
+    const text = before ? (optStr(b, 'text', 600) ?? before.text) : str(b, 'text', 600);
+    // Only the paths of your own note changed: it changes in place, as an ordinary update.
+    if (before && !before.author && cleanText(text) === before.text) {
+      const item = memory.items.update(old, { paths: paths ?? null }, 'edit', 'user', batch);
+      events.emit('memory.changed', { op: 'edit', id: old });
+      return { ...item, batch };
+    }
+    const next = memory.items.supersede(
+      old,
+      text,
+      'user correction',
+      batch,
+      undefined,
+      undefined,
+      paths,
+    );
     events.emit('memory.changed', { op: 'edit', id: next.id, old });
     return { ...next, batch };
   });
@@ -314,10 +348,18 @@ export function memoryRoutes(d: DaemonContext) {
       const patch = validatePatch(b.patch as Record<string, unknown>);
       // 0.33: whether cards post by themselves is the person's choice. A request that names an
       // agent (its tools, its hooks) never changes it. A shell run as the person is not stopped.
-      if (b.agent !== undefined && b.agent !== null && 'evidencePost' in patch)
+      const asked = b.agent !== undefined && b.agent !== null;
+      if (asked && 'evidencePost' in patch)
         throw new UserError(
           'Only you choose whether MyPi posts evidence.',
           `Run \`${COMMAND} settings evidence-post\` yourself, in a terminal.`,
+          'BAD_REQUEST',
+        );
+      // 0.34: whether counts of team rules' use leave this computer is the person's choice too.
+      if (asked && 'teamShareUse' in patch)
+        throw new UserError(
+          'Only you choose whether MyPi sends how team rules are used.',
+          `Run \`${COMMAND} settings team-share-use\` yourself, in a terminal.`,
           'BAD_REQUEST',
         );
       memory.updateSettings(patch as never);

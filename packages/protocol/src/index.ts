@@ -13,3 +13,4 @@ export * from './remote.js';
 export * from './sessions.js';
 export * from './evidence.js';
 export * from './evidence-card.js';
+export * from './paths.js';

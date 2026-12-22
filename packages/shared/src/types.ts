@@ -52,6 +52,27 @@ export interface MemoryItem {
    * copies on others do not say it.
    */
   measured?: boolean;
+  /**
+   * Where the note applies (0.34): 1 to 8 patterns such as `tests/**`, matched by `pathMatches`.
+   * Null: everywhere. An older service leaves it out.
+   */
+  paths?: string[] | null;
+  /**
+   * A team rule's three numbers (0.34, STEP2 R9), only on a convention the team shares. An older
+   * service leaves it out; null or left out: nothing to show.
+   */
+  use?: RuleUse | null;
+}
+/**
+ * How a team rule was used (0.34): how many agents' sessions it reached, how often an agent cited
+ * it, and how often a reviewer said it again. `here` false: the team's sums, from its server.
+ * `here` true: this computer's own counts, when the server has given no sums; `again` is null then.
+ */
+export interface RuleUse {
+  reached: number;
+  cited: number;
+  again: number | null;
+  here: boolean;
 }
 export interface ReviewFlag {
   /**
@@ -188,7 +209,11 @@ export interface RecallWhy {
     /** Work a teammate handed you in this project (0.26). */
     | 'handoff'
     /** The agent searched for it (0.27): logged so a citation has a row to credit, never shown unasked. */
-    | 'search';
+    | 'search'
+    /** A team rule for where the agent works (0.34): a file or folder it names, edited or is in. */
+    | 'here';
+  /** For a team rule that came for where the agent works (0.34): the file or folder (`tests/`). */
+  where?: string;
   /** Words of the message found in it, of how many. */
   matched?: number;
   terms?: number;

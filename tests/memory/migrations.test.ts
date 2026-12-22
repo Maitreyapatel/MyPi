@@ -6,11 +6,22 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   evidenceChoice,
+  lastReset,
+  markNoteUseSent,
   memoryProblem,
+  noteUse,
+  noteUseSent,
   openDb,
+  reachCounts,
+  reachedIn,
+  reachNote,
+  recordEdit,
+  resetSession,
   SCHEMA_COMPAT,
   SCHEMA_VERSION,
+  sessionEdits,
   setEvidenceChoice,
+  setNoteUse,
 } from '@mypi/memory';
 import { tempDir } from '../helpers/tmp.js';
 
@@ -320,7 +331,7 @@ describe('a memory made by MyPi 0.32.1 (the release before 0.33)', () => {
     before.close();
     const db = openDb(copy, { backups, release: 'MyPi test' });
     expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(22);
+    expect(SCHEMA_VERSION).toBe(23);
     expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
     expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
     expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
@@ -405,6 +416,151 @@ describe('a memory made by MyPi 0.32.1 (the release before 0.33)', () => {
     expect(SCHEMA_COMPAT).toBe(14);
     db.close();
     expect(readdirSync(backups)).toEqual([expect.stringMatching(/^mypi-before-v21-.*\.sqlite$/)]);
+  });
+});
+
+describe('a memory made by MyPi 0.33.0 (the release before 0.34)', () => {
+  it('opens with every note, its run and attempts; notes gain paths, and the tables of rules exist', () => {
+    const copy = join(dir.path, 'mypi-0.33.0.sqlite');
+    copyFileSync(
+      fileURLToPath(new URL('../fixtures/vault/mypi-0.33.0.sqlite', import.meta.url)),
+      copy,
+    );
+    // The fixture is as 0.33.0 left it (tests/fixtures/vault/make-fixture.mjs).
+    const before = raw(copy);
+    expect(one(before, 'PRAGMA user_version')).toBe(22);
+    expect(meta(before, 'schema_by')).toEqual({ release: 'MyPi 0.33.0', schema: 22 });
+    before.close();
+    const db = openDb(copy, { backups, release: 'MyPi test' });
+    expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
+    expect(SCHEMA_VERSION).toBe(23);
+    expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
+    expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
+    expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
+    const columns = (table: string) =>
+      (db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all() as { name: string }[])
+        .map((r) => r.name)
+        .sort();
+    // Migration 23: where a note applies. Every note from before applies everywhere.
+    expect(columns('items')).toContain('paths');
+    expect(one(db, 'SELECT COUNT(*) FROM items WHERE paths IS NOT NULL')).toBe(0);
+    expect(columns('session_edits')).toEqual(['at', 'path', 'session']);
+    expect(columns('note_reach')).toEqual(['at', 'cited', 'given', 'how', 'item', 'session']);
+    expect(columns('session_resets')).toEqual(['at', 'session']);
+    expect(columns('note_use')).toEqual(['again', 'at', 'cited', 'reached', 'uid']);
+    expect(columns('note_use_sent')).toEqual(['at', 'cited', 'reached', 'uid']);
+    for (const table of [
+      'session_edits',
+      'note_reach',
+      'session_resets',
+      'note_use',
+      'note_use_sent',
+    ])
+      expect(one(db, `SELECT COUNT(*) FROM ${table}`)).toBe(0);
+    expect(
+      one(
+        db,
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'note_reach_item'",
+      ),
+    ).toBe(1);
+    const [first, second] = db.prepare('SELECT id, uid FROM items ORDER BY id').all() as {
+      id: number;
+      uid: string;
+    }[];
+    // The paths an edit hook reported: one row a path, its latest time.
+    recordEdit(db, 's1', 'tests/db.test.ts', 5);
+    recordEdit(db, 's1', 'src/db/schema.ts', 6);
+    recordEdit(db, 's1', 'tests/db.test.ts', 7);
+    recordEdit(db, 's2', 'README.md', 8);
+    expect(sessionEdits(db, 's1')).toEqual(['tests/db.test.ts', 'src/db/schema.ts']);
+    expect(sessionEdits(db, 's3')).toEqual([]);
+    // A note is given once a session: the first time and way stay.
+    expect(reachNote(db, 's1', first!.id, 'edit', 10)).toBe(true);
+    expect(reachNote(db, 's1', first!.id, 'prompt', 11)).toBe(false);
+    expect(reachNote(db, 's2', first!.id, 'prompt', 12)).toBe(true);
+    expect(reachNote(db, 's2', second!.id, 'lane', 13)).toBe(true);
+    expect(() => reachNote(db, 's3', first!.id, 'mail' as 'edit')).toThrow(/not a way/);
+    expect(db.prepare("SELECT how, at, given FROM note_reach WHERE session = 's1'").all()).toEqual([
+      { how: 'edit', at: 10, given: 10 },
+    ]);
+    expect([...reachedIn(db, 's2')].sort()).toEqual([first!.id, second!.id].sort());
+    // After compaction or /clear the agent forgot it: it may be given again, still one row.
+    expect(lastReset(db, 's1')).toBeNull();
+    resetSession(db, 's1', 15);
+    resetSession(db, 's1', 14);
+    expect(lastReset(db, 's1')).toBe(15);
+    expect([...reachedIn(db, 's1')]).toEqual([]);
+    expect([...reachedIn(db, 's1', 12)]).toEqual([first!.id]);
+    expect(reachNote(db, 's1', first!.id, 'prompt', 16)).toBe(true);
+    expect(reachNote(db, 's1', first!.id, 'edit', 17)).toBe(false);
+    expect([...reachedIn(db, 's1')]).toEqual([first!.id]);
+    expect(db.prepare("SELECT how, at, given FROM note_reach WHERE session = 's1'").all()).toEqual([
+      { how: 'edit', at: 10, given: 16 },
+    ]);
+    expect(reachCounts(db, [first!.id, second!.id, 999])).toEqual(
+      new Map([
+        [first!.id, 2],
+        [second!.id, 1],
+        [999, 0],
+      ]),
+    );
+    // The team's sums as the server gave them, and this computer's counts as sent.
+    expect(noteUse(db, first!.uid)).toBeNull();
+    setNoteUse(db, first!.uid, { reached: 4, cited: 1, again: 0 }, 20);
+    setNoteUse(db, first!.uid, { reached: 5, cited: 2, again: 1 }, 21);
+    expect(noteUse(db, first!.uid)).toEqual({ reached: 5, cited: 2, again: 1, at: 21 });
+    expect(noteUseSent(db, first!.uid)).toBeNull();
+    markNoteUseSent(db, first!.uid, { reached: 2, cited: 0 }, 22);
+    expect(noteUseSent(db, first!.uid)).toEqual({ reached: 2, cited: 0, at: 22 });
+    expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    // An additive step: 0.33.0 (schema 22) can still use this memory. It was copied first.
+    expect(meta(db, 'compat')).toBe(SCHEMA_COMPAT);
+    expect(SCHEMA_COMPAT).toBe(14);
+    db.close();
+    expect(readdirSync(backups)).toEqual([expect.stringMatching(/^mypi-before-v22-.*\.sqlite$/)]);
+  });
+});
+
+describe('dates of teammates’ notes, from a memory of MyPi 0.33.0', () => {
+  it('a note dated later than the server got it is dated then; the others keep their dates', () => {
+    const copy = join(dir.path, 'mypi-0.33.0.sqlite');
+    copyFileSync(
+      fileURLToPath(new URL('../fixtures/vault/mypi-0.33.0.sqlite', import.meta.url)),
+      copy,
+    );
+    const before = raw(copy);
+    const note = (uid: string, author: string | null, created: number, record: number | null) => {
+      before
+        .prepare(
+          `INSERT INTO items(uid, kind, type, project, text, source, author, confidence, created, updated)
+           VALUES (?, 'project', 'convention', 'git:x', ?, 'team', ?, 0.8, ?, 1)`,
+        )
+        .run(uid, `Rule ${uid}.`, author, created);
+      if (record !== null)
+        before
+          .prepare(
+            `INSERT INTO team_records(kind, uid, team, author, updated_by, version, data, seq, created, updated)
+             VALUES ('note', ?, 'p_api', 'u_ann', 'u_ann', 1, '{}', 1, ?, 1)`,
+          )
+          .run(uid, record);
+    };
+    note('n_future', 'u_ann', 9e15, 1000);
+    note('n_early', 'u_ann', 500, 1000);
+    note('n_mine', null, 9e15, 1000);
+    note('n_unknown', 'u_ann', 9e15, null);
+    before.close();
+    const db = openDb(copy, { backups, release: 'MyPi test' });
+    expect(
+      db.prepare("SELECT uid, created FROM items WHERE project = 'git:x' ORDER BY uid").all(),
+    ).toEqual([
+      { uid: 'n_early', created: 500 },
+      { uid: 'n_future', created: 1000 },
+      { uid: 'n_mine', created: 9e15 },
+      { uid: 'n_unknown', created: 9e15 },
+    ]);
+    expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
+    db.close();
   });
 });
 

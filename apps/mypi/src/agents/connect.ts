@@ -12,6 +12,7 @@ import {
   readJsonFile,
   withAllowed,
   withHooks,
+  withNewHooks,
 } from './config.js';
 
 /** One change `mypi connect` makes: run the agent's own command, or rewrite one of its files. */
@@ -53,8 +54,10 @@ export function planConnect(
               'mcp',
               'add',
               ...scope,
-              ...pass.flatMap((p) => ['-e', p]),
+              // The name before `-e`: from Claude Code 2.1.352, `-e` takes every word after it,
+              // so a name after it is read as a variable and the add fails.
               'mypi',
+              ...pass.flatMap((p) => ['-e', p]),
               '--',
               ...server,
             ]
@@ -77,7 +80,7 @@ export function planConnect(
   steps.push({
     what: remove
       ? `remove MyPi's hooks from ${files.hooks}`
-      : `add hooks that bring your notes to each prompt (${files.hooks})`,
+      : `add hooks that bring your notes to each prompt and team rules to each edit (${files.hooks})`,
     file: {
       path: files.hooks,
       next: () => {
@@ -113,4 +116,23 @@ export async function applySteps(steps: Step[], say: (line: string) => void = ()
     }
     say(`  ${step.what}`);
   }
+}
+/**
+ * After an upgrade (0.34): the hooks this MyPi adds, for an agent an older one connected. Only
+ * hooks of events not in `known` (the older MyPi's set) are added, where they are missing; the
+ * person's own and MyPi's others stay as they are. The file is backed up first, as `mypi connect`
+ * does. True when something was added.
+ */
+export async function addNewHooks(
+  agent: OtherAgent,
+  known: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<boolean> {
+  const { hooks: path } = agentFiles(agent, env);
+  if (!existsSync(path)) return false;
+  const next = withNewHooks(readJsonFile(path), agent, known);
+  if (!next) return false;
+  if (!existsSync(`${path}.before-mypi`)) copyFileSync(path, `${path}.before-mypi`);
+  await writeFileAtomic(path, json(next), statSync(path).mode & 0o777);
+  return true;
 }

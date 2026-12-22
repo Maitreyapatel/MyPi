@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { agentModels, detect, detectAll, forgetDetected } from '@mypi/harness';
+import { git, globMatcher } from '@mypi/research';
 import {
   agentHomes,
   agentSessionId,
@@ -10,6 +11,7 @@ import {
   contentWords,
   HOOK_BRIEF,
   isOtherAgent,
+  isRunSession,
   RECALL_CLOSE,
   RECALL_OPEN,
   UserError,
@@ -17,9 +19,30 @@ import {
   type RecallResponse,
   type SessionAgentChoice,
 } from '@mypi/shared';
-import { cachedProjectIdentity, previewHistory, SEARCH_ROW, type Row } from '@mypi/memory';
-import { connection } from '../agents/config.js';
-import { applySteps, planConnect } from '../agents/connect.js';
+import {
+  cachedProjectIdentity,
+  cachedRepoTop,
+  EDIT_PATH_LENGTH,
+  EDIT_PATHS,
+  getMeta,
+  itemLine,
+  lastReset,
+  pathInRepo,
+  previewHistory,
+  reachedIn,
+  recordEdit,
+  resetSession,
+  rulesAt,
+  rulesForFiles,
+  SEARCH_ROW,
+  sessionPaused,
+  setMeta,
+  teamRuleProjects,
+  transaction,
+  type Row,
+} from '@mypi/memory';
+import { connection, HOOK_EVENTS, HOOK_EVENTS_BEFORE_034 } from '../agents/config.js';
+import { addNewHooks, applySteps, planConnect } from '../agents/connect.js';
 import { optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
 
@@ -44,6 +67,9 @@ interface Served {
   briefed: boolean;
 }
 const MAX_SESSIONS = 200;
+/** The notes among refs (`m:12`), by id. */
+const noteIds = (refs: Iterable<string>) =>
+  new Set([...refs].filter((ref) => ref.startsWith('m:')).map((ref) => Number(ref.slice(2))));
 /** A session a hook spoke for (0.27): tool calls from its agent are counted under it. */
 interface Heard {
   agent: OtherAgent;
@@ -74,20 +100,77 @@ function lastHook(state: string, agent: OtherAgent) {
     return null;
   }
 }
+/** The paths of one edit (0.34): 1 to 20, each at most 4,096 characters. */
+function editPaths(value: unknown): string[] {
+  if (
+    !Array.isArray(value) ||
+    !value.length ||
+    value.length > EDIT_PATHS ||
+    value.some((p) => typeof p !== 'string' || !p.trim() || p.length > EDIT_PATH_LENGTH)
+  )
+    throw new UserError(
+      `Give the paths of the files the edit changes, 1 to ${EDIT_PATHS}.`,
+      undefined,
+      'BAD_REQUEST',
+    );
+  return [...new Set(value as string[])];
+}
+/** A run's files that may change, as far as its lanes' rules go (0.34). */
+const LANE_FILES = 5000;
+const NO_LANE_RULES = { text: null, rules: [] };
+/** A run's editable patterns (0.34): 1 to 50, each 1 to 400 characters. */
+function laneScope(value: unknown): string[] {
+  if (
+    !Array.isArray(value) ||
+    !value.length ||
+    value.length > 50 ||
+    value.some((p) => typeof p !== 'string' || !p.trim() || p.length > 400)
+  )
+    throw new UserError(
+      'Give the patterns of the files the run may change.',
+      undefined,
+      'BAD_REQUEST',
+    );
+  return value as string[];
+}
+/** The hooks this MyPi installs, as a key: an agent is brought up to them once. */
+const HOOK_SET = HOOK_EVENTS.map(([event]) => event).join(',');
+/**
+ * After an upgrade (0.34): each agent an older MyPi connected gets the hooks new since the set this
+ * memory last recorded (none recorded: the set of 0.33), such as the edit hook. Only those, and
+ * once, so any hook of MyPi's the person took out stays out.
+ */
+async function upgradeHooks(d: DaemonContext) {
+  for (const agent of OTHER_AGENTS) {
+    const key = `agent-hooks.${agent}`;
+    const recorded = getMeta<string>(d.memory.db, key);
+    if (recorded === HOOK_SET) continue;
+    const known = recorded ? recorded.split(',') : HOOK_EVENTS_BEFORE_034;
+    if (await addNewHooks(agent, known))
+      d.log(`hooks: added MyPi's new hooks to ${AGENT_LABEL[agent]}`);
+    setMeta(d.memory.db, key, HOOK_SET);
+  }
+}
 /** Routes the `mypi hook` command calls from Claude Code and Codex. */
 export function agentRoutes(d: DaemonContext) {
   const { memory, routes, jobs } = d;
+  d.lead(() => void upgradeHooks(d).catch((error: unknown) => d.log(`hooks: ${String(error)}`)));
   const served = new Map<string, Served>();
   const state = (session: string): Served => {
     let known = served.get(session);
     if (!known) {
       // After a daemon restart, what this session saw is still in the recalls table. A search the
-      // agent ran (0.27) is not something MyPi showed: it is no brief and hides no note.
+      // agent ran (0.27) is not something MyPi showed: it is no brief and hides no note. What it
+      // saw before its last compaction or /clear it has forgotten (0.34).
       const rows = memory.db
-        .prepare(`SELECT refs FROM recalls WHERE session = ? AND NOT ${SEARCH_ROW}`)
-        .all(session) as Row[];
+        .prepare(`SELECT refs FROM recalls WHERE session = ? AND at >= ? AND NOT ${SEARCH_ROW}`)
+        .all(session, lastReset(memory.db, session) ?? 0) as Row[];
+      // 0.34: and the team rules it was given at an edit, since then.
       known = {
-        refs: new Set(rows.flatMap((r) => JSON.parse(String(r.refs)) as string[])),
+        refs: new Set([
+          ...rows.flatMap((r) => JSON.parse(String(r.refs)) as string[]),
+          ...[...reachedIn(memory.db, session)].map((id) => `m:${id}`),
+        ]),
         briefed: rows.length > 0,
       };
       served.set(session, known);
@@ -155,9 +238,12 @@ export function agentRoutes(d: DaemonContext) {
   routes.set('/agent/start', (b) => {
     live('start', b);
     const { agent, session, cwd } = read(b);
-    // After compaction or /clear the agent has forgotten what it was shown: start over.
-    if (['compact', 'clear'].includes(optStr(b, 'source', 40) ?? ''))
+    // After compaction or /clear the agent has forgotten what it was shown: start over. Kept, so
+    // that team rules come again also after a restart (0.34); each still counts once a session.
+    if (['compact', 'clear'].includes(optStr(b, 'source', 40) ?? '')) {
       served.set(session, { refs: new Set(), briefed: false });
+      resetSession(memory.db, session);
+    }
     void jobs.queue('index', () => memory.index());
     // Working in a folder is what makes its project join your private workspace (0.20).
     memory.workIn(cwd);
@@ -173,6 +259,62 @@ export function agentRoutes(d: DaemonContext) {
     const first = !state(session).briefed;
     if (!first && contentWords(prompt) < 3) return { context: '' };
     return recall(agent, session, cwd, prompt, first);
+  });
+  /**
+   * Team rules for the files an agent is about to edit (0.34, STEP2 R7). The edit hook of Claude
+   * Code and Codex asks, and MyPi's extension in Pi. Only paths come, never what the edit writes.
+   * Each path is kept for the session, also while learning from that agent is off.
+   */
+  routes.set('/rules/at', (b) => {
+    const pi = b.agent === 'pi';
+    const { session, cwd } = pi
+      ? { session: str(b, 'session', 200), cwd: str(b, 'cwd', 4000) }
+      : read(b);
+    const paths = editPaths(b.paths);
+    const project = memory.project(cwd).id;
+    const top = cachedRepoTop(cwd);
+    const inRepo = paths.map((path) => pathInRepo(cwd, path, top));
+    // A paused or forgotten session keeps nothing, as with the edits in its transcript. It still
+    // gets each rule once: what it was given is remembered here, and not counted.
+    const paused = sessionPaused(memory.db, session);
+    if (!paused)
+      transaction(memory.db, () =>
+        paths.forEach((path, i) => recordEdit(memory.db, session, inRepo[i] ?? resolve(cwd, path))),
+      );
+    const answer = rulesAt(memory.db, memory.items, {
+      session,
+      project,
+      paths: inRepo.filter((path): path is string => path !== null),
+      ...(paused ? { paused: { given: noteIds(state(session).refs) } } : {}),
+    });
+    // The next prompt's notes leave them out: each note is added once a session.
+    if (!pi || paused) for (const line of answer.lines) state(session).refs.add(line.ref);
+    return answer;
+  });
+  /**
+   * Team rules for the files a research run may change (0.34, STEP2 R7): its editable patterns,
+   * applied to the repository's tracked files. The run puts them in each lane's prompt.
+   */
+  routes.set('/rules/lane', async (b) => {
+    const session = str(b, 'session', 200);
+    if (!isRunSession(session))
+      throw new UserError('Give the session of a run (research:ID).', undefined, 'BAD_REQUEST');
+    const cwd = str(b, 'cwd', 4000);
+    const editable = laneScope(b.editable);
+    const project = memory.project(cwd).id;
+    const team = teamRuleProjects(memory.db, project);
+    if (!team || !memory.items.placed(team, 'convention').length) return NO_LANE_RULES;
+    const may = globMatcher(editable);
+    const files = (await git(cwd, 'ls-files', '-z'))
+      .split('\0')
+      .filter((file) => file && may(file))
+      .slice(0, LANE_FILES);
+    const chosen = rulesForFiles(memory.db, memory.items, { session, project, files });
+    if (!chosen.length) return NO_LANE_RULES;
+    return {
+      text: chosen.map((item) => `- ${itemLine(item)}`).join('\n'),
+      rules: chosen.map((item) => item.uid).filter((uid): uid is string => !!uid),
+    };
   });
   const agentOf = (b: Record<string, unknown>): OtherAgent => {
     if (!isOtherAgent(b.agent))

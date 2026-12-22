@@ -118,6 +118,12 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
   spoken for it and it has not ended; otherwise it takes that agent's session that spoke last in the
   project. A search is logged as a `recalls` row marked `via: 'search'`, so a citation has a row to
   credit. That row never changes `items.injected`, a brief, or what counts as shown unasked.
+- **Text from others goes to an agent through one helper.** `agentLine` (`packages/shared/src/agents.ts`)
+  writes a note's words, a person's or project's name and a file's path on one line, without
+  escapes, hidden characters or tags that end MyPi's block. What is stored stays as it is.
+- **Where notes apply is one question with limited work.** `notesNaming`
+  (`packages/memory/src/places.ts`) holds the patterns of up to 500 rules against the files of an
+  edit, a prompt, a run or a card. It counts the matcher's steps and gives each note an even share.
 - **Recall through the `context` event.**
   - `before_agent_start` asks the daemon for a block. The first `context` call binds it to the
     newest user message (by timestamp) and stores a display-only `mypi.recall` custom entry.

@@ -168,6 +168,35 @@ describe('the team handbook', () => {
     ).toBe(true);
   });
 
+  it('a team rule names where it applies; teammates get it, and moving a note there keeps it (0.34)', async (ctx) => {
+    if (!server.privateWorkspaces || !server.joinTeam) return ctx.skip();
+    const { alice, bob } = await acme();
+    const added = await bob.route<{ item: { uid: string; paths: string[] | null } }>(
+      '/team/handbook/add',
+      { text: 'Reset the database for each test file', cwd: api_, paths: ['tests/**'] },
+    );
+    expect(added.item.paths).toEqual(['tests/**']);
+    await bob.sync.push();
+    await alice.sync.sync();
+    const book = await alice.route<{ notes: { uid: string; paths: string[] | null }[] }>(
+      '/team/handbook',
+      { cwd: api_ },
+    );
+    const there = book.notes.find((n) => n.uid === added.item.uid);
+    // A server from before 0.34 has the rule without its paths: it applies everywhere there.
+    expect(there?.paths).toEqual(alice.sync.features.has('note-paths') ? ['tests/**'] : null);
+    // Moving a project's rule to the handbook keeps where it applies.
+    const own = bob.memory.remember('Name each migration after its table', {
+      cwd: api_,
+      type: 'convention',
+      paths: ['db/migrations/'],
+    });
+    const moved = await bob.route<{ item: { paths: string[] | null } }>('/memory/team-wide', {
+      id: own.id,
+    });
+    expect(moved.item.paths).toEqual(['db/migrations/']);
+  });
+
   it('the same note in two projects of a team suggests the handbook', async (ctx) => {
     if (!server.privateWorkspaces || !server.joinTeam) return ctx.skip();
     const { bob } = await acme();

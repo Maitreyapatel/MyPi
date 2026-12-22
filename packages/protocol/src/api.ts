@@ -1,5 +1,5 @@
 import type { CardStatus, CardWhy } from './evidence-card.js';
-import type { EvidenceFile, EvidenceRepeat, EvidenceV1 } from './evidence.js';
+import type { Evidence, EvidenceFile, EvidenceRepeat } from './evidence.js';
 import type { TeamRecord } from './records.js';
 
 /** What a server says about itself at `GET /v1/info`, before anyone signs in. */
@@ -186,6 +186,43 @@ export interface TopicsResult {
   stored: number;
 }
 /**
+ * One computer's counts for one shared note (0.34, feature `note-use`, STEP2 R9): how many of its
+ * agents' sessions the note reached, and how often an agent cited it. Each is that computer's own
+ * total so far, never an increase: the server keeps the latest per signed-in computer and note,
+ * in place of the one before. Only notes in a team's project or handbook are sent.
+ */
+export interface NoteUseCount {
+  uid: string;
+  reached: number;
+  cited: number;
+}
+/**
+ * `POST /v1/notes/use`: only the counts that changed since this computer last sent them, at most
+ * `LIMITS.noteUsePerCall` (500), each from 0 to `LIMITS.noteUseCount`. `noteUseProblem` checks
+ * it. A server ignores a uid that is not a live note in a team project the caller can read.
+ */
+export interface NoteUseBody {
+  counts: NoteUseCount[];
+}
+/**
+ * A note's sums: `reached` and `cited` added up over every computer that sent counts, and `again`,
+ * how often a reviewer said it again (STEP2 R5). Never a computer's or a person's own counts.
+ */
+export interface NoteUseSum {
+  uid: string;
+  reached: number;
+  cited: number;
+  again: number;
+}
+/**
+ * The answer to `POST /v1/notes/use`: sums for the notes sent, and for any other note with sums in
+ * the same projects. `GET /v1/projects/:id/notes/use` answers the same for one project's notes and
+ * takes nothing, so a computer that sends no counts still reads the team's.
+ */
+export interface NoteUseAnswer {
+  sums: NoteUseSum[];
+}
+/**
  * Every failed call answers with this body. `code` (0.33) says what a client may do about it:
  * `not-pushed` (`EVIDENCE_NOT_PUSHED`) is a refusal that passes by itself.
  */
@@ -199,10 +236,11 @@ export interface ErrorBody {
  * record. `now` is the code on that computer: the commit checked out (null before the first one)
  * and every file changed against the base with its content id (200 at most; `total` counts all).
  * `pr` names the pull request when the person gave one; else the server finds the one open for
- * `evidence.branch`. The server renders the card itself, with `renderCard`.
+ * `evidence.branch`. The server renders the card itself, with `renderCard`. The record is an
+ * `EvidenceV2` (0.34) only where the server lists `evidence-2`, else an `EvidenceV1`.
  */
 export interface EvidencePostBody {
-  evidence: EvidenceV1;
+  evidence: Evidence;
   now: { head: string | null; files: EvidenceFile[]; total: number };
   pr?: number;
 }
@@ -232,7 +270,7 @@ export interface EvidenceStateAnswer {
    * the server keeps it, whoever sent it (null with no card). A repeat takes its command and its
    * base commit from here, never from the pull request.
    */
-  evidence?: EvidenceV1 | null;
+  evidence?: Evidence | null;
   /** Only with `?pr=N`: this sign-in sent the card's evidence, so it may not repeat it. */
   mine?: boolean;
 }

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { ago, truncate, type MemoryItem } from '@mypi/shared';
+import { ago, ruleUseLine, truncate, type MemoryItem } from '@mypi/shared';
 
 export interface Flags {
   json: boolean;
@@ -27,6 +27,28 @@ export function parseFlags(args: string[], switches: string[] = []): Flags {
     else values.set(key, args[++i]!);
   }
   return { json: values.has('json'), values, positionals };
+}
+/**
+ * Every value of a flag that may be given more than once (`--paths a --paths=b`), and the other
+ * arguments. A flag with no value after it stays among them.
+ */
+export function takeRepeated(args: string[], key: string): { values: string[]; rest: string[] } {
+  const values: string[] = [];
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === '--') {
+      rest.push(...args.slice(i));
+      break;
+    }
+    const next = args[i + 1];
+    if (arg === `--${key}` && next !== undefined && !next.startsWith('--')) {
+      values.push(next);
+      i++;
+    } else if (arg.startsWith(`--${key}=`)) values.push(arg.slice(key.length + 3));
+    else rest.push(arg);
+  }
+  return { values, rest };
 }
 export const flag = (flags: Flags, key: string) => {
   const value = flags.values.get(key);
@@ -68,10 +90,13 @@ export function itemDetail(item: MemoryItem): string[] {
   return [
     `#${item.id} ${item.type} about ${item.kind === 'profile' ? 'you (all projects)' : (item.projectName ?? item.project)}`,
     `  ${item.text}`,
+    ...(item.paths?.length ? [`  applies to ${item.paths.join(', ')}`] : []),
     ...(item.quote ? [`  from: "${item.quote}"`] : []),
     `  status ${item.status}${item.supersededBy ? ` → replaced by #${item.supersededBy}` : ''} · confidence ${item.confidence.toFixed(2)}`,
     `  source ${item.source}${item.measured ? ' · measured' : ''} · added ${ago(item.created)}`,
     `  recalled ${item.injected}× · cited ${item.cited ?? 0} · acted on ${item.applied ?? 0} · confirmed ${confirmed(item)} · last used ${ago(item.lastUsed)}`,
+    // A team rule's three numbers (0.34): the team's sums, or this computer's own counts.
+    ...(item.use ? [`  ${ruleUseLine(item.use)}`] : []),
   ];
 }
 /** Ask a yes/no question on the terminal. Non-interactive runs need --yes. */
@@ -79,6 +104,8 @@ export async function confirm(question: string, yes: boolean): Promise<boolean> 
   if (yes) return true;
   if (!process.stdin.isTTY) return false;
   process.stdout.write(`${question} [y/N] `);
+  // A question after another: the stream was paused after the last answer (0.34).
+  process.stdin.resume();
   const answer = await new Promise<string>((resolve) =>
     process.stdin.once('data', (data) => resolve(String(data))),
   );

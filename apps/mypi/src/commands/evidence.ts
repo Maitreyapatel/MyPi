@@ -126,6 +126,9 @@ const ANSWERS: { post: EvidencePost; text: string }[] = [
   { post: 'ask', text: `Ask each time: MyPi posts only when you run \`${COMMAND} evidence\`` },
   { post: 'never', text: 'Never, for this project' },
 ];
+/** What a card may also hold (0.34), said wherever a person chooses to post by itself. */
+const NAMES_TEAM =
+  'On a private repository, it may also name team rules for these files, and teammates.';
 /** The one-time question for a project (T14). No answer, or one not on the list, posts nothing. */
 export async function ask(): Promise<EvidencePost | null> {
   out('');
@@ -134,6 +137,7 @@ export async function ask(): Promise<EvidencePost | null> {
   out(
     'It holds check commands, numbers, short lines on what was tried, first lines of shared notes, and the paths of changed files.',
   );
+  out(NAMES_TEAM);
   out("Your code, its changes, your sessions and the checks' output never leave this computer.");
   ANSWERS.forEach((a, i) => out(`  ${i + 1}) ${a.text}`));
   process.stdout.write(`Choose [1-${ANSWERS.length}]: `);
@@ -211,7 +215,7 @@ async function chooseCommand(contexts: Contexts, flags: Flags) {
   emit(flags, choice, () => {
     const said =
       post === 'always'
-        ? 'MyPi now posts and updates the evidence cards of this project by itself.'
+        ? 'MyPi now posts and updates the evidence cards of this project by itself. On a private repository, a card may name team rules and teammates.'
         : post === 'ask'
           ? `MyPi now posts this project's cards only when you run \`${COMMAND} evidence\`.`
           : 'MyPi will not post evidence for this project.';

@@ -1,6 +1,7 @@
 import { defineTool } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import {
+  agentLine,
   truncate,
   UserError,
   type ExperimentView,
@@ -266,7 +267,8 @@ export function researchTool(
               }[]
             )
               .map(
-                (x) => `- ${x.name}: ${x.notes} notes, ${x.runs} runs. ${x.examples.join(' | ')}`,
+                (x) =>
+                  `- ${agentLine(x.name)}: ${x.notes} notes, ${x.runs} runs. ${agentLine(x.examples.join(' | '))}`,
               )
               .join('\n') || 'Nobody on the team has notes about that yet.',
           );
@@ -284,7 +286,9 @@ export function researchTool(
                 .filter((x) => x.section === 'failed' || x.section === 'avoid')
                 .slice(0, 4)
                 .map((x) => x.text);
-              return `- ${String(r.by)}'s run "${String(r.name)}" (${String(r.state)}): ${String(r.goal)}. ${String(r.metric ?? '')} ${String(r.baseline)} → ${String(r.best)}${r.verdict ? `, ${String(r.verdict)}` : ''}.${failed.length ? ` Did not work: ${failed.join('; ')}` : ''}`;
+              return agentLine(
+                `- ${String(r.by)}'s run "${String(r.name)}" (${String(r.state)}): ${String(r.goal)}. ${String(r.metric ?? '')} ${String(r.baseline)} → ${String(r.best)}${r.verdict ? `, ${String(r.verdict)}` : ''}.${failed.length ? ` Did not work: ${failed.join('; ')}` : ''}`,
+              );
             })
             .join('\n') || 'No shared team runs match.',
         );

@@ -18,3 +18,15 @@ export function truncate(text: string, max: number): string {
   const chars = Array.from(text);
   return chars.length <= max ? text : `${chars.slice(0, max - 1).join('')}…`;
 }
+/**
+ * A team rule's three numbers, as its row and `mypi memory show` say them (0.34, STEP2 R9):
+ * "Reached 14 · Cited 3 · Said again 1" from the team's sums, or "Reached 2 · Cited 1 on this
+ * computer" from this computer's own counts. Nothing about people. Null: nothing to show.
+ */
+export function ruleUseLine(
+  use: { reached: number; cited: number; again: number | null; here: boolean } | null | undefined,
+): string | null {
+  if (!use) return null;
+  const counts = `Reached ${use.reached} · Cited ${use.cited}`;
+  return use.here ? `${counts} on this computer` : `${counts} · Said again ${use.again ?? 0}`;
+}

@@ -14,6 +14,7 @@ import {
   cardStatus,
   cardSummary,
   cardText,
+  escapeText,
   EVIDENCE_LIMITS,
   evidenceProblem,
   readCard,
@@ -675,6 +676,11 @@ describe('nothing from a record is anything but plain text on GitHub', () => {
     ['a bare link', 'see https://evil.example/x', `see https:${Z}//evil.example/x`],
     ['a link by www', 'www.evil.example', `www${Z}.evil.example`],
     ['www in capitals', 'WWW.EVIL.EXAMPLE', `WWW${Z}.EVIL.EXAMPLE`],
+    ['www after an underscore', 'see _www.evil.example', `see \\_www${Z}.evil.example`],
+    ['www after a digit', 'x1www.evil.example', `x1www${Z}.evil.example`],
+    ['http after an underscore', '_http://evil.example', `\\_http:${Z}//evil.example`],
+    ['a GH- reference after an underscore', '_GH-12', `\\_GH-${Z}12`],
+    ['a word that ends in gh-', 'high-5 to all', 'high-5 to all'],
     ['another scheme', 'ftp://evil.example', `ftp:${Z}//evil.example`],
     ['a markdown link', '[click](https://evil.example)', `\\[click\\](https:${Z}//evil.example)`],
     ['an image', '![x](https://evil.example/a.png)', `!\\[x\\](https:${Z}//evil.example/a.png)`],
@@ -805,6 +811,43 @@ describe('nothing from a record is anything but plain text on GitHub', () => {
       expect(rows.length, command).toBe(3);
       for (const row of rows) expect((row.match(/<t[dh][\s>]/g) ?? []).length, command).toBe(3);
       expect(html, command).not.toMatch(/<img|<b>y/);
+    }
+  });
+
+  // The third security review of 0.34 found `_www.` this way, with about 59,000 texts.
+  it('random pieces of markdown, HTML and links stay text for another reader (marked)', async () => {
+    const { marked } = await markedOfPi();
+    const pieces =
+      '` ``` * ** _ __ ~~ [ ] ( ) ![ ](http://e.vil) < > <b> <!-- --> &lt; &#64; @acme @acme/all #12 GH-12 acme/api#3 acme/api@abcdef1 abcdef1234567 http://e.vil https://e.vil/a ftp://e.vil www.e.vil a@e.vil mailto:a@e.vil | \\ \\\\ $ $$ [^1] :+1: x 1 rule ! = --- <img { } " \' / . ,'
+        .split(' ')
+        .concat([
+          '- ',
+          '1. ',
+          '# ',
+          '> ',
+          '[ ] ',
+          ' ',
+          '  ',
+          '<a href=x>',
+          '<img src=x onerror=1>',
+        ]);
+    // A small generator with a fixed start: the same texts in every run.
+    let seed = 34;
+    const next = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor((seed / 2147483648) * n);
+    };
+    for (let i = 0; i < 3000; i++) {
+      const text = Array.from({ length: 1 + next(9) }, () => pieces[next(pieces.length)])
+        .join('')
+        .trim();
+      const written = escapeText(text);
+      const html = marked.parse(`- Rule: ${written}. [Edit](https://m.example/app)`, {
+        gfm: true,
+      }) as string;
+      const tags = [...html.matchAll(/<(?!\/)([^>]*)>/g)].map((m) => m[1]);
+      expect(tags, text).toEqual(['ul', 'li', 'a href="https://m.example/app"']);
+      expect(written, text).not.toMatch(/@(?!\u200b)|#(?!\u200b)|www\.|:\/\/|(?<![a-z\d])GH-\d/i);
     }
   });
 
@@ -1112,6 +1155,13 @@ describe('purity', () => {
       else process.env.TZ = zone;
       vi.useRealTimers();
     }
+  });
+
+  it('exports escapeText, so a server escapes a rule in its reply as the card does (0.34)', () => {
+    expect(escapeText('Ask @ann about #12 at https://x.io, not `rm`.')).toBe(
+      'Ask @\u200bann about \\#\u200b12 at https:\u200b//x.io, not \\`rm\\`.',
+    );
+    expect(escapeText('- a list', true)).toBe('\\- a list');
   });
 
   it('reads no clock, locale or environment, and imports nothing from outside the package', () => {

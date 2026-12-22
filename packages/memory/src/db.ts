@@ -367,6 +367,42 @@ const EVIDENCE = [
      WHERE kind = 'cmd' AND files IS NULL AND check_kind IS NOT 'none'`,
   `CREATE TABLE evidence_choices(project TEXT PRIMARY KEY, post TEXT NOT NULL, at INTEGER NOT NULL)`,
 ];
+/**
+ * 0.34: rules where they apply (STEP2 R6, R7, R9), the release's only step.
+ *
+ * - `items.paths`: where a note applies, a JSON list of 1 to 8 patterns (`tests/**`); null means
+ *   everywhere, as before.
+ * - `session_edits`: the paths an agent's edit hook reported in a session, relative to the
+ *   repository's top folder when the edit is inside one. One row a path; `at` is the latest edit.
+ * - `note_reach`: a note given to an agent in a session; `how` is 'edit', 'prompt' or 'lane'. One
+ *   row a session, so a note is given once a session. `at` and `how` are the first time; `given`
+ *   is the latest, as a note is given again after the agent forgot it. `cited`: when an agent of
+ *   that session first cited it, or null (a run's lane counts a rule it was given once a run).
+ * - `session_resets`: when an agent last forgot what it was shown in a session (compaction or
+ *   /clear). What it was given before then no longer counts as given.
+ * - `note_use`: a team's sums for a shared note, as the server last gave them.
+ * - `note_use_sent`: this computer's own counts for a shared note as last sent, so unchanged
+ *   counts are not sent again.
+ * - A teammate's note is never dated later than the server first got it, as from now on
+ *   (`learnedAt`): the date is its author's word, and rules are read newest first.
+ */
+const NOTE_PATHS = [
+  `ALTER TABLE items ADD COLUMN paths TEXT`,
+  `CREATE TABLE session_edits(session TEXT NOT NULL, path TEXT NOT NULL, at INTEGER NOT NULL,
+     PRIMARY KEY(session, path))`,
+  `CREATE TABLE note_reach(session TEXT NOT NULL, item INTEGER NOT NULL, at INTEGER NOT NULL,
+     how TEXT NOT NULL, given INTEGER NOT NULL, cited INTEGER, PRIMARY KEY(session, item))`,
+  `CREATE INDEX note_reach_item ON note_reach(item)`,
+  `CREATE TABLE session_resets(session TEXT PRIMARY KEY, at INTEGER NOT NULL)`,
+  `CREATE TABLE note_use(uid TEXT PRIMARY KEY, reached INTEGER NOT NULL DEFAULT 0,
+     cited INTEGER NOT NULL DEFAULT 0, again INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`,
+  `CREATE TABLE note_use_sent(uid TEXT PRIMARY KEY, reached INTEGER NOT NULL DEFAULT 0,
+     cited INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`,
+  `UPDATE items SET created = (SELECT r.created FROM team_records r
+       WHERE r.kind = 'note' AND r.uid = items.uid)
+     WHERE author IS NOT NULL AND created > (SELECT r.created FROM team_records r
+       WHERE r.kind = 'note' AND r.uid = items.uid AND r.created > 0)`,
+];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -390,6 +426,7 @@ const MIGRATIONS: string[][] = [
   TRIED,
   WATCHES,
   EVIDENCE,
+  NOTE_PATHS,
 ];
 
 /** The schema this code reads and writes: one step per entry of MIGRATIONS. */

@@ -54,6 +54,19 @@ name the notes from MyPi's memory the work relied on.
 a result that is unknown, no second opinion, not repeated on another computer, or no test added
 or changed. It is not a failure. It tells a reviewer where to look.
 
+In a team project, two parts follow. **Team rules for these files** numbers the team's rules whose
+paths match a changed file, up to 5, the newest first. Each line ends with whether the rule reached
+the agent that did the work:
+
+```text
+1. Reset the database for each test file (Chen) — the agent had it.
+```
+
+**Knows this area** names up to 2 teammates who wrote rules for these files, or shared notes about
+them, with why: `Chen (wrote 2 rules for tests/)`. It is never you, and names go in alphabetical
+order, not by rank. A card that counts notes, such as the one `mypi research pr` writes, gives one
+line instead: `3 team rules apply to these files.` It names nobody.
+
 The card ends with a hidden copy of its record, so tools can read it back.
 
 ## Posting the card on the pull request
@@ -67,6 +80,7 @@ The first time you run `mypi evidence` there in a terminal, it asks once:
 Post this card on the pull request?
 Everyone who can see the pull request can read the card.
 It holds check commands, numbers, short lines on what was tried, first lines of shared notes, and the paths of changed files.
+On a private repository, it may also name team rules for these files, and teammates.
 Your code, its changes, your sessions and the checks' output never leave this computer.
   1) Always: MyPi posts and updates the cards of this project by itself
   2) Ask each time: MyPi posts only when you run `mypi evidence`
@@ -75,7 +89,10 @@ Your code, its changes, your sessions and the checks' output never leave this co
 
 - **Always**: MyPi posts the card now, and keeps it up to date. After a check, the end of an
   agent's turn or a finished run, it waits until the work is quiet for a minute. Then it sends the
-  card, if it changed. A card that says none goes only when you run `mypi evidence`.
+  card, if it changed. A card that says none goes only when you run `mypi evidence`. On a private
+  repository, a card may name team rules, with their authors, and teammates who know the area. On
+  any other, it says only how many rules apply. An "always" from before 0.34 covers this too:
+  change it with `mypi evidence choose ask`.
 - **Ask each time**: nothing goes by itself. `mypi evidence` in a terminal posts the card as it is
   then.
 - **Never**: nothing goes, for this project.
@@ -192,6 +209,10 @@ project.
 | The first lines of the shared notes it relied on    | The checks' output                          |
 | The paths of changed files, with their content ids  | Private notes, notes about you              |
 | The branch, the commit, your name and your agent    | Keys and tokens: a card with one never goes |
+
+In a team project, a card also holds the first lines of the team rules for the changed files, with
+their authors, and up to 2 teammates' names. A server from before 0.34 receives the card without
+them.
 
 MyPi's server keeps, for each card: the project, the branch, the pull request's number, the commit,
 the word and the card's record. Everyone who can see the pull request can read the card.

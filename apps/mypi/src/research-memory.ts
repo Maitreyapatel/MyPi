@@ -50,6 +50,18 @@ export function runMemory(
       });
       return result.items.map((item) => `- ${itemLine(item)}`).join('\n');
     },
+    /**
+     * The team rules for the files the run may change (0.34), one a line, or nothing. Each lane's
+     * prompt carries them, and they count as reached once for the run.
+     */
+    async rules(editable: string[]): Promise<string> {
+      const result = await call<{ text: string | null }>('/rules/lane', {
+        session,
+        cwd: task.repo,
+        editable,
+      });
+      return result.text ?? '';
+    },
     cite,
     /** When every credit on its way has arrived or failed. */
     async settled() {

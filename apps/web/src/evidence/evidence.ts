@@ -2,7 +2,7 @@
 // put into the words of the page's Evidence section. Pure, with no host and no store, so the
 // tests read each state from an answer. The card itself is the computer's markdown, drawn by the
 // app's own markdown component: nothing here makes HTML.
-import type { CardNow, CardStatus, CardWhy, EvidenceV1 } from '@mypi/shared';
+import type { CardNow, CardStatus, CardWhy, Evidence } from '@mypi/shared';
 import { cardText } from '../../../../packages/protocol/src/evidence-card.js';
 import { pullLink } from '../../../../packages/protocol/src/evidence.js';
 
@@ -40,7 +40,7 @@ export interface EvidencePosted {
  * `posted`, `choice` and `ready` come where the team plugin runs; an older computer leaves them out.
  */
 export interface EvidenceAnswer {
-  evidence: EvidenceV1 | null;
+  evidence: Evidence | null;
   status: CardStatus;
   why: CardWhy[];
   /** The card as this computer shows it, with the record kept at its end. */
@@ -99,7 +99,7 @@ export function whyLine(answer: Pick<EvidenceAnswer, 'status' | 'summary'>): str
   return summaryParts(answer.summary).reasons[0] ?? null;
 }
 /** Which code the checks saw: "Covers commit `9c41e07`, 2 changed files." (markdown, one line). */
-export function coversLine(e: EvidenceV1): string | null {
+export function coversLine(e: Evidence): string | null {
   const { commit, total } = e.covers;
   const files = total > 0 ? plural(total, 'changed file') : '';
   if (commit) return `Covers commit \`${commit.slice(0, 7)}\`${files ? `, ${files}` : ''}.`;
@@ -118,7 +118,7 @@ const UNKNOWN: Record<string, string> = {
   refused: 'it was refused',
   'no-result': 'no result came',
 };
-export function checkRows(e: EvidenceV1): CheckRow[] {
+export function checkRows(e: Evidence): CheckRow[] {
   return e.checks.map((c) => ({
     command: c.command,
     result: c.result,

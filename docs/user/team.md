@@ -62,14 +62,16 @@ git has nothing a teammate's computer can match: they link theirs with `mypi clo
 
 ## What is shared, and what never is
 
-| Shared with the team                                        | Never reaches the team                           |
-| ----------------------------------------------------------- | ------------------------------------------------ |
-| Notes of projects you share: conventions, lessons, commands | Notes about you, your session summaries          |
-| The team handbook                                           | Notes you keep private, notes that look personal |
-| Run summaries: goal, result, what worked, what failed       | Session transcripts, quotes, the archive         |
-| Live progress of a run at work                              | Code, diffs, logs, run transcripts               |
-| Your votes, comments and corrections                        | Notes containing a secret                        |
-| Evidence of runs you share, as their card shows it          | Evidence of your sessions                        |
+| Shared with the team                                        | Never reaches the team                              |
+| ----------------------------------------------------------- | --------------------------------------------------- |
+| Notes of projects you share: conventions, lessons, commands | Notes about you, your session summaries             |
+| The team handbook                                           | Notes you keep private, notes that look personal    |
+| Run summaries: goal, result, what worked, what failed       | Session transcripts, quotes, the archive            |
+| Live progress of a run at work                              | Code, diffs, logs, run transcripts                  |
+| Your votes, comments and corrections                        | Notes containing a secret                           |
+| Evidence of runs you share, as their card shows it          | Evidence of your sessions                           |
+| How often team rules reached and helped, as numbers         | Which sessions or agents they reached               |
+| A team rule you make from review remarks                    | The review remarks `mypi team review-repeats` reads |
 
 A card goes on a pull request only where you said yes, for that project. See
 [Evidence](evidence.md#posting-the-card-on-the-pull-request). Once posted, the server keeps it
@@ -160,6 +162,131 @@ it too. When the same note is in two projects of one team, **Today** suggests mo
 Handbook notes follow the rules of other team notes: the 10-minute wait, the secret check, and an
 OK for notes from a run or the web. Anyone in the team adds notes. Authors edit their own, and
 team owners can remove anyone's.
+
+### Where a rule applies
+
+A convention in a team project or in the handbook is a **team rule**. It can name the files it is
+about:
+
+```sh
+mypi remember --team --paths "tests/**,src/db/*.ts" "Reset the database for each test file"
+```
+
+Write up to 8 patterns from the repository's top. `**` is any folders, `*` is any characters but
+`/`, `?` is one, and `tests/` is everything under `tests`. One pattern has at most 8 of these
+wildcards. A name without `/`, like `*.sql`, matches in any folder, as in `.gitignore`.
+
+The browser shows **Applies to** under the rule; **Correct** (or **Edit** in the handbook) changes
+it, and an empty field clears it. Only the author changes where their rule applies. A computer on
+MyPi 0.33 or older gets the rule without its paths.
+
+When a teammate's agent is about to edit a file the rule names, MyPi adds the rule for it: in
+Claude Code and Codex [through a hook](other-agents.md), in Pi before its next step. Each rule
+comes once a session, at most 3 at one edit, and the edit never waits for it. MyPi tells the agent
+to follow it in those files, and that it permits nothing else: your own words come first. A rule
+with no paths applies everywhere and comes with prompts, as before.
+
+A rule also comes with a prompt when the session works where it applies: a file or folder the
+prompt names, the folder the session is in, or a file it edited. At most 3 come with one
+prompt, and still once a session. A rule for another place does not come unasked. After the agent
+compacts or clears its context, its rules may come again.
+
+The first message of a session has room for 3 team rules. They go first to rules for where the
+session works, then to the rules agents were given or cited most, then to pinned and other rules.
+When the team has more, one line says how many: `12 more team rules. Search memory when you work in
+a new area.`
+
+A research run's agents get the rules for the files the run may change, after their notes from
+memory. Each counts once for the run.
+
+### How a rule is used
+
+Each team rule shows three numbers on its row in the browser, in the handbook and in
+`mypi memory show N`: `Reached 14 · Cited 3 · Said again 1`. **Reached** counts the agents'
+sessions it was given to, at an edit or with a prompt. **Cited** counts how often an agent named it
+as something it relied on. **Said again** counts how often a reviewer had to say it again.
+
+They are the team's totals. Each computer sends its own counts for the notes the team shares, once
+an hour at most. The server adds them up and never shows one person's by themselves. In a small
+team, or when someone signs out, a total can still tell one person's part. Before the server has
+sums, the row shows this computer's own counts, `on this computer`.
+
+A session you paused with `/memory pause` counts nothing.
+
+Sending is on unless you turn it off at this computer: `mypi settings team-share-use off`. Off, this
+computer sends nothing, and still shows the team's sums. Notes you keep private and notes about you
+are never counted for the team.
+
+The server keeps each computer's newest totals, with no time, and replaces them with the next. They
+stay until that computer signs out, signs in again or is removed, or until the note, its project or
+your account is deleted.
+
+### Rules from a review on GitHub
+
+Say it once, in the review you are already writing. In a repository your team
+[connected to GitHub](evidence.md#posting-the-card-on-the-pull-request), put a line that starts with
+`/mypi` in the review's summary:
+
+| Line                                                               | What it does                                                               |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `/mypi rule Reset the database for each test file.`                | A team rule for this repository, in your name                              |
+| `/mypi rule in tests/, src/db/*.ts: Reset the database each time.` | The same, for those files only                                             |
+| `/mypi rule for the team: Say why in a commit message.`            | A rule in the team's handbook, for every repository                        |
+| `/mypi again 2`                                                    | Rule 2 on the pull request's evidence card had to be said again: it counts |
+
+MyPi answers on the pull request with what it added and a link to edit or undo it. Everyone who can
+see the pull request can read the answer: the rule's words, your name in MyPi and where the rule
+applies. Undoing the rule leaves the answer on GitHub. Writing a rule MyPi already has counts as
+saying it again.
+
+**Link GitHub first,** once: on the dashboard, under Account → Security. A line you write before
+that waits up to 7 days, with your GitHub number, the repository, the pull request's number and
+its words. Linking adds it. It goes sooner once no connected team has a project for its repository.
+
+MyPi reads at most 3 such lines in one review, and only in a review's summary: not in a comment on
+a line, not in the conversation, and not inside an HTML comment. It keeps nothing else of the
+review. Only people on the project's team can add a rule. A line that holds a secret, or reads like
+a note about a person, is not added, and the answer says why.
+
+If you are on two teams of one repository, the rule goes to both, and the answer says so. On a
+private repository, the answer to `/mypi again 2` shows that rule's first words. MyPi answers only
+teammates, and people GitHub calls the repository's owner, a member or a collaborator. Anyone else's
+line does nothing.
+
+### Rules from what reviewers already said
+
+A team's first rules are often remarks its reviewers already made twice. In a clone of the
+repository on GitHub, run:
+
+```sh
+mypi team review-repeats              # the last 90 days of this folder's origin
+mypi team review-repeats --days 30
+mypi team review-repeats --handbook   # rules for every repository of your team
+```
+
+It reads the review summaries and inline review comments of the repository's pull requests with
+your own [`gh`](https://cli.github.com), as the account it is signed in to. Of each remark it uses
+the text, the pull request's number, the time and, for an inline comment, the file. Replies in a
+thread and bots' comments are left out. If `gh` is missing or signed out, it says how to sign in.
+
+Remarks that share at least 3 in 5 of their words count as the same. Case, punctuation and filler
+words do not count, and code in backticks is one word. No model reads them. The printout says how
+many remarks were made on more than one pull request, and how many of those within 30 days. Then
+it lists the 10 made most often, each with how many times and on how many pull requests.
+
+In a terminal, it then offers each of those as a rule for the repository:
+`Make this a rule for api? [y/N]`. First it shows where the rule would apply: the folder its inline
+comments share, such as `tests/`. Yes saves it in the repository's project, as
+`mypi remember --project --paths` does. When the project is shared with a team, it reaches the
+team like any of its notes, after the 10-minute wait. Until then only you have it. A script gets
+only the printout.
+
+`--handbook` (`--handbook=NAME` picks a team) puts the rules in your team's handbook instead. A
+handbook rule applies in every repository, so it has no folder. `--repo OWNER/NAME` reads another
+repository; it offers rules only with `--handbook`, or in a clone of that repository.
+
+Nothing it reads is kept or sent anywhere, except a rule you say yes to. You can edit it, or keep it
+back with `mypi memory private N`.
 
 ## Your team in the browser
 

@@ -1,0 +1,281 @@
+===== run, server, pr 482 =====
+<!-- mypi-evidence v1 -->
+### MyPi evidence: complete
+
+**Goal:** Make the test suite faster. **Check:** `pnpm test`, in seconds, lower is better.
+
+| | Before | After | Change |
+|:--|--:|--:|--:|
+| test\_seconds | 412 s | 338 s | **−18%** |
+
+Covers commit `9c41e07`. Measured 5 times each, in pairs. The noise is ±6 s, so the gain is 12 times the noise. **Confirmed.**
+
+<details open><summary><b>Also tried:</b> 4 changes, 1 kept</summary>
+
+| Change | Expected | Measured | Result |
+|:--|--:|--:|:--|
+| Run test files in 4 parallel workers | 340 s | 338 s | kept |
+| Cache the compiled fixtures | 380 s | 409 s | no real gain |
+| Skip the slow database reset | 300 s | 296 s | broke |
+| Raise the workers to 8 | 320 s | 451 s | worse |
+
+</details>
+
+**Second opinion** (Codex): agrees.
+
+**Relied on:** 2 team notes and 1 private note.
+- “Tests share one database. Reset it for each file, not each test.” Chen, 3 Nov 2026
+- “Compiled fixtures are not safe to cache across branches.” Dara, 21 Oct 2026
+
+**Not checked**
+- Lint (`pnpm lint`) did not run on this code.
+- Not repeated on a second computer. To repeat it: `mypi evidence repeat 482`
+- Coverage (`pnpm coverage`) was not measured on this code.
+
+<sub>Ann’s agent (Claude Code) · run `test-speed` · Later commits are not covered until this card is refreshed · MyPi 0.33.0</sub>
+
+<!-- mypi-evidence-record
+{"v":1,"source":"run","ref":"test-speed","goal":"Make the test suite faster.","repo":"github.com/acme/api","branch":"ann/test-speed","base":"1f2e3d4c5b6a79880716253443526170a8b9c0d1","covers":{"commit":"9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f","files":[{"path":"src/test/setup.ts","id":"1111111111111111111111111111111111111111"},{"path":"vitest.config.ts","id":"2222222222222222222222222222222222222222"}],"total":2},"checks":[{"command":"pnpm test","kind":"test","result":"passed","why":null,"afterLastEdit":true,"at":1795132800000}],"measure":{"metric":"test_seconds","direction":"minimize","baseline":412,"best":338,"pairs":5,"noise":6,"verdict":"confirmed","line":"test_seconds 412 → 338 (better, 18%; 5 paired runs): confirmed."},"tried":[{"change":"Run test files in 4 parallel workers","expected":340,"measured":338,"result":"kept"},{"change":"Cache the compiled fixtures","expected":380,"measured":409,"result":"discarded"},{"change":"Skip the slow database reset","expected":300,"measured":296,"result":"rejected"},{"change":"Raise the workers to 8","expected":320,"measured":451,"result":"discarded"}],"attempts":4,"kept":1,"opinion":{"model":"codex/default","verdict":"pass","reasons":[],"commit":"9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f"},"relied":{"shared":[{"text":"Tests share one database. Reset it for each file, not each test.","author":"Chen","at":1793664000000},{"text":"Compiled fixtures are not safe to cache across branches.","author":"Dara","at":1792540800000}],"private":1,"shown":7},"repeats":[],"gaps":[{"kind":"check-not-run","check":"lint","command":"pnpm lint"},{"kind":"not-repeated"},{"kind":"check-not-run","check":"coverage","command":"pnpm coverage"}],"who":{"person":"Ann","agent":"claude-code","model":null},"made":1795132800000,"client":"0.33.0"}
+-->
+
+===== run, server, pr 482, count =====
+<!-- mypi-evidence v1 -->
+### MyPi evidence: complete
+
+**Goal:** Make the test suite faster. **Check:** `pnpm test`, in seconds, lower is better.
+
+| | Before | After | Change |
+|:--|--:|--:|--:|
+| test\_seconds | 412 s | 338 s | **−18%** |
+
+Covers commit `9c41e07`. Measured 5 times each, in pairs. The noise is ±6 s, so the gain is 12 times the noise. **Confirmed.**
+
+<details open><summary><b>Also tried:</b> 4 changes, 1 kept</summary>
+
+| Change | Expected | Measured | Result |
+|:--|--:|--:|:--|
+| Run test files in 4 parallel workers | 340 s | 338 s | kept |
+| Cache the compiled fixtures | 380 s | 409 s | no real gain |
+| Skip the slow database reset | 300 s | 296 s | broke |
+| Raise the workers to 8 | 320 s | 451 s | worse |
+
+</details>
+
+**Second opinion** (Codex): agrees.
+
+**Relied on** 3 notes from MyPi’s memory, 2 of them shared with the team.
+
+**Not checked**
+- Lint (`pnpm lint`) did not run on this code.
+- Not repeated on a second computer. To repeat it: `mypi evidence repeat 482`
+- Coverage (`pnpm coverage`) was not measured on this code.
+
+<sub>Ann’s agent (Claude Code) · run `test-speed` · Later commits are not covered until this card is refreshed · MyPi 0.33.0</sub>
+
+<!-- mypi-evidence-record
+{"v":1,"source":"run","ref":"test-speed","goal":"Make the test suite faster.","repo":"github.com/acme/api","branch":"ann/test-speed","base":"1f2e3d4c5b6a79880716253443526170a8b9c0d1","covers":{"commit":"9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f","files":[{"path":"src/test/setup.ts","id":"1111111111111111111111111111111111111111"},{"path":"vitest.config.ts","id":"2222222222222222222222222222222222222222"}],"total":2},"checks":[{"command":"pnpm test","kind":"test","result":"passed","why":null,"afterLastEdit":true,"at":1795132800000}],"measure":{"metric":"test_seconds","direction":"minimize","baseline":412,"best":338,"pairs":5,"noise":6,"verdict":"confirmed","line":"test_seconds 412 → 338 (better, 18%; 5 paired runs): confirmed."},"tried":[{"change":"Run test files in 4 parallel workers","expected":340,"measured":338,"result":"kept"},{"change":"Cache the compiled fixtures","expected":380,"measured":409,"result":"discarded"},{"change":"Skip the slow database reset","expected":300,"measured":296,"result":"rejected"},{"change":"Raise the workers to 8","expected":320,"measured":451,"result":"discarded"}],"attempts":4,"kept":1,"opinion":{"model":"codex/default","verdict":"pass","reasons":[],"commit":"9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f"},"relied":{"shared":[],"private":3,"shown":7},"repeats":[],"gaps":[{"kind":"check-not-run","check":"lint","command":"pnpm lint"},{"kind":"not-repeated"},{"kind":"check-not-run","check":"coverage","command":"pnpm coverage"}],"who":{"person":"Ann","agent":"claude-code","model":null},"made":1795132800000,"client":"0.33.0"}
+-->
+
+===== run, computer, files changed =====
+<!-- mypi-evidence v1 -->
+### MyPi evidence: partial
+
+**2 files changed after the check:** `src/test/setup.ts` and `vitest.config.ts`.
+The numbers below are for commit `9c41e07`, not for the code here now.
+Run the checks again, then run `mypi evidence`.
+
+**Goal:** Make the test suite faster. **Check:** `pnpm test`, in seconds, lower is better.
+
+| | Before | After | Change |
+|:--|--:|--:|--:|
+| test\_seconds | 412 s | 338 s | **−18%** |
+
+Measured 5 times each, in pairs, on `9c41e07`. The noise is ±6 s. **Confirmed for that commit.**
+
+<details><summary><b>Also tried:</b> 4 changes, 1 kept</summary>
+
+| Change | Expected | Measured | Result |
+|:--|--:|--:|:--|
+| Run test files in 4 parallel workers | 340 s | 338 s | kept |
+| Cache the compiled fixtures | 380 s | 409 s | no real gain |
+| Skip the slow database reset | 300 s | 296 s | broke |
+| Raise the workers to 8 | 320 s | 451 s | worse |
+
+</details>
+
+**Second opinion** (Codex): agrees, for `9c41e07`. It has not read the 2 changed files.
+
+**Not checked**
+- The code as it is now: 2 files changed after the check.
+- Lint (`pnpm lint`) did not run on this code.
+- Not repeated on a second computer.
+
+<sub>Ann’s agent (Claude Code) · run `test-speed` · compared with commit `a3f8c12` on the author’s computer · MyPi 0.33.0</sub>
+
+<!-- mypi-evidence-record
+{"v":1,"source":"run","ref":"test-speed","goal":"Make the test suite faster.","repo":"github.com/acme/api","branch":"ann/test-speed","base":"1f2e3d4c5b6a79880716253443526170a8b9c0d1","covers":{"commit":"9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f","files":[{"path":"src/test/setup.ts","id":"1111111111111111111111111111111111111111"},{"path":"vitest.config.ts","id":"2222222222222222222222222222222222222222"}],"total":2},"checks":[{"command":"pnpm test","kind":"test","result":"passed","why":null,"afterLastEdit":true,"at":1795132800000}],"measure":{"metric":"test_seconds","direction":"minimize","baseline":412,"best":338,"pairs":5,"noise":6,"verdict":"confirmed","line":"test_seconds 412 → 338 (better, 18%; 5 paired runs): confirmed."},"tried":[{"change":"Run test files in 4 parallel workers","expected":340,"measured":338,"result":"kept"},{"change":"Cache the compiled fixtures","expected":380,"measured":409,"result":"discarded"},{"change":"Skip the slow database reset","expected":300,"measured":296,"result":"rejected"},{"change":"Raise the workers to 8","expected":320,"measured":451,"result":"discarded"}],"attempts":4,"kept":1,"opinion":{"model":"codex/default","verdict":"pass","reasons":[],"commit":"9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f"},"relied":{"shared":[],"private":0,"shown":0},"repeats":[],"gaps":[{"kind":"check-not-run","check":"lint","command":"pnpm lint"},{"kind":"not-repeated"}],"who":{"person":"Ann","agent":"claude-code","model":null},"made":1795132800000,"client":"0.33.0"}
+-->
+
+===== run, server, 2 commits after =====
+<!-- mypi-evidence v1 -->
+### MyPi evidence: partial
+
+**2 commits were pushed after the checked one.**
+The numbers below are for commit `9c41e07`. The newest commit here is `a3f8c12`.
+Ann’s computer will name the changed files when it is next on.
+
+**Goal:** Make the test suite faster. **Check:** `pnpm test`, in seconds, lower is better.
+
+| | Before | After | Change |
+|:--|--:|--:|--:|
+| test\_seconds | 412 s | 338 s | **−18%** |
+
+Measured 5 times each, in pairs, on `9c41e07`. The noise is ±6 s. **Confirmed for that commit.**
+
+<details><summary><b>Also tried:</b> 4 changes, 1 kept</summary>
+
+| Change | Expected | Measured | Result |
+|:--|--:|--:|:--|
+| Run test files in 4 parallel workers | 340 s | 338 s | kept |
+| Cache the compiled fixtures | 380 s | 409 s | no real gain |
+| Skip the slow database reset | 300 s | 296 s | broke |
+| Raise the workers to 8 | 320 s | 451 s | worse |
+
+</details>
+
+**Second opinion** (Codex): agrees, for `9c41e07`. It has not read the later commits.
+
+**Not checked**
+- The code as it is now: 2 commits came after the check.
+- Lint (`pnpm lint`) did not run on this code.
+- Not repeated on a second computer.
+
+<sub>Ann’s agent (Claude Code) · run `test-speed` · marked by MyPi’s server when commit `a3f8c12` was pushed · MyPi 0.33.0</sub>
+
+<!-- mypi-evidence-record
+{"v":1,"source":"run","ref":"test-speed","goal":"Make the test suite faster.","repo":"github.com/acme/api","branch":"ann/test-speed","base":"1f2e3d4c5b6a79880716253443526170a8b9c0d1","covers":{"commit":"9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f","files":[{"path":"src/test/setup.ts","id":"1111111111111111111111111111111111111111"},{"path":"vitest.config.ts","id":"2222222222222222222222222222222222222222"}],"total":2},"checks":[{"command":"pnpm test","kind":"test","result":"passed","why":null,"afterLastEdit":true,"at":1795132800000}],"measure":{"metric":"test_seconds","direction":"minimize","baseline":412,"best":338,"pairs":5,"noise":6,"verdict":"confirmed","line":"test_seconds 412 → 338 (better, 18%; 5 paired runs): confirmed."},"tried":[{"change":"Run test files in 4 parallel workers","expected":340,"measured":338,"result":"kept"},{"change":"Cache the compiled fixtures","expected":380,"measured":409,"result":"discarded"},{"change":"Skip the slow database reset","expected":300,"measured":296,"result":"rejected"},{"change":"Raise the workers to 8","expected":320,"measured":451,"result":"discarded"}],"attempts":4,"kept":1,"opinion":{"model":"codex/default","verdict":"pass","reasons":[],"commit":"9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f"},"relied":{"shared":[],"private":0,"shown":0},"repeats":[],"gaps":[{"kind":"check-not-run","check":"lint","command":"pnpm lint"},{"kind":"not-repeated"}],"who":{"person":"Ann","agent":"claude-code","model":null},"made":1795132800000,"client":"0.33.0"}
+-->
+
+===== run, record alone =====
+<!-- mypi-evidence v1 -->
+### MyPi evidence: complete
+
+**Goal:** Make the test suite faster. **Check:** `pnpm test`, in seconds, lower is better.
+
+| | Before | After | Change |
+|:--|--:|--:|--:|
+| test\_seconds | 412 s | 338 s | **−18%** |
+
+Covers commit `9c41e07`. Measured 5 times each, in pairs. The noise is ±6 s, so the gain is 12 times the noise. **Confirmed.**
+
+<details open><summary><b>Also tried:</b> 4 changes, 1 kept</summary>
+
+| Change | Expected | Measured | Result |
+|:--|--:|--:|:--|
+| Run test files in 4 parallel workers | 340 s | 338 s | kept |
+| Cache the compiled fixtures | 380 s | 409 s | no real gain |
+| Skip the slow database reset | 300 s | 296 s | broke |
+| Raise the workers to 8 | 320 s | 451 s | worse |
+
+</details>
+
+**Second opinion** (Codex): agrees.
+
+**Relied on:** 2 team notes and 1 private note.
+- “Tests share one database. Reset it for each file, not each test.” Chen, 3 Nov 2026
+- “Compiled fixtures are not safe to cache across branches.” Dara, 21 Oct 2026
+
+**Not checked**
+- Lint (`pnpm lint`) did not run on this code.
+- Not repeated on a second computer.
+- Coverage (`pnpm coverage`) was not measured on this code.
+
+<sub>Ann’s agent (Claude Code) · run `test-speed` · judged from the record alone · MyPi 0.33.0</sub>
+
+<!-- mypi-evidence-record
+{"v":1,"source":"run","ref":"test-speed","goal":"Make the test suite faster.","repo":"github.com/acme/api","branch":"ann/test-speed","base":"1f2e3d4c5b6a79880716253443526170a8b9c0d1","covers":{"commit":"9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f","files":[{"path":"src/test/setup.ts","id":"1111111111111111111111111111111111111111"},{"path":"vitest.config.ts","id":"2222222222222222222222222222222222222222"}],"total":2},"checks":[{"command":"pnpm test","kind":"test","result":"passed","why":null,"afterLastEdit":true,"at":1795132800000}],"measure":{"metric":"test_seconds","direction":"minimize","baseline":412,"best":338,"pairs":5,"noise":6,"verdict":"confirmed","line":"test_seconds 412 → 338 (better, 18%; 5 paired runs): confirmed."},"tried":[{"change":"Run test files in 4 parallel workers","expected":340,"measured":338,"result":"kept"},{"change":"Cache the compiled fixtures","expected":380,"measured":409,"result":"discarded"},{"change":"Skip the slow database reset","expected":300,"measured":296,"result":"rejected"},{"change":"Raise the workers to 8","expected":320,"measured":451,"result":"discarded"}],"attempts":4,"kept":1,"opinion":{"model":"codex/default","verdict":"pass","reasons":[],"commit":"9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f"},"relied":{"shared":[{"text":"Tests share one database. Reset it for each file, not each test.","author":"Chen","at":1793664000000},{"text":"Compiled fixtures are not safe to cache across branches.","author":"Dara","at":1792540800000}],"private":1,"shown":7},"repeats":[],"gaps":[{"kind":"check-not-run","check":"lint","command":"pnpm lint"},{"kind":"not-repeated"},{"kind":"check-not-run","check":"coverage","command":"pnpm coverage"}],"who":{"person":"Ann","agent":"claude-code","model":null},"made":1795132800000,"client":"0.33.0"}
+-->
+
+===== session, computer, title =====
+<!-- mypi-evidence v1 -->
+### MyPi evidence: complete
+
+**Pull request:** Fix the time zone bug in invoice due dates
+
+| Check | Result | When |
+|:--|:--|:--|
+| `pnpm test` | passed | after the last edit |
+| `pnpm typecheck` | passed | after the last edit |
+| `pnpm lint` | unknown | the shell hid its exit code |
+
+Covers all 4 changed files, exactly as they are in commit `e17b2aa`.
+
+**Relied on:** 1 team note.
+- “Due dates are stored in UTC and shown in the customer’s time zone.” Chen, 12 Sep 2026
+
+**Not checked**
+- The result of `pnpm lint` is unknown: the shell hid its exit code.
+- No second opinion, and not repeated on a second computer.
+- No test was added or changed. The tests that exist passed.
+
+<sub>Bob’s agent (Codex) · a plain session, not a run · Later commits are not covered until this card is refreshed · MyPi 0.33.0</sub>
+
+<!-- mypi-evidence-record
+{"v":1,"source":"session","ref":"codex:019a7c2e","goal":null,"repo":"github.com/acme/api","branch":"bob/due-dates","base":"1f2e3d4c5b6a79880716253443526170a8b9c0d1","covers":{"commit":"e17b2aa0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6","files":[{"path":"src/billing/due.ts","id":"1111111111111111111111111111111111111111"},{"path":"src/billing/zone.ts","id":"2222222222222222222222222222222222222222"},{"path":"src/invoices/view.ts","id":"3333333333333333333333333333333333333333"},{"path":"src/time.ts","id":"4444444444444444444444444444444444444444"}],"total":4},"checks":[{"command":"pnpm test","kind":"test","result":"passed","why":null,"afterLastEdit":true,"at":1795219200000},{"command":"pnpm typecheck","kind":"types","result":"passed","why":null,"afterLastEdit":true,"at":1795219200000},{"command":"pnpm lint","kind":"lint","result":"unknown","why":"hidden","afterLastEdit":true,"at":1795219200000}],"measure":null,"tried":[],"attempts":0,"kept":0,"opinion":null,"relied":{"shared":[{"text":"Due dates are stored in UTC and shown in the customer’s time zone.","author":"Chen","at":1789171200000}],"private":0,"shown":3},"repeats":[],"gaps":[{"kind":"result-hidden","command":"pnpm lint"},{"kind":"no-opinion"},{"kind":"not-repeated"},{"kind":"no-test-change"}],"who":{"person":"Bob","agent":"codex","model":null},"made":1795219200000,"client":"0.33.0"}
+-->
+
+===== session, computer, count =====
+<!-- mypi-evidence v1 -->
+### MyPi evidence: complete
+
+| Check | Result | When |
+|:--|:--|:--|
+| `pnpm test` | passed | after the last edit |
+| `pnpm typecheck` | passed | after the last edit |
+| `pnpm lint` | unknown | the shell hid its exit code |
+
+Covers all 4 changed files, exactly as they are in commit `e17b2aa`.
+
+**Relied on** 1 note from MyPi’s memory, shared with the team.
+
+**Not checked**
+- The result of `pnpm lint` is unknown: the shell hid its exit code.
+- No second opinion, and not repeated on a second computer.
+- No test was added or changed. The tests that exist passed.
+
+<sub>Bob’s agent (Codex) · a plain session, not a run · Later commits are not covered until this card is refreshed · MyPi 0.33.0</sub>
+
+<!-- mypi-evidence-record
+{"v":1,"source":"session","ref":"codex:019a7c2e","goal":null,"repo":"github.com/acme/api","branch":"bob/due-dates","base":"1f2e3d4c5b6a79880716253443526170a8b9c0d1","covers":{"commit":"e17b2aa0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6","files":[{"path":"src/billing/due.ts","id":"1111111111111111111111111111111111111111"},{"path":"src/billing/zone.ts","id":"2222222222222222222222222222222222222222"},{"path":"src/invoices/view.ts","id":"3333333333333333333333333333333333333333"},{"path":"src/time.ts","id":"4444444444444444444444444444444444444444"}],"total":4},"checks":[{"command":"pnpm test","kind":"test","result":"passed","why":null,"afterLastEdit":true,"at":1795219200000},{"command":"pnpm typecheck","kind":"types","result":"passed","why":null,"afterLastEdit":true,"at":1795219200000},{"command":"pnpm lint","kind":"lint","result":"unknown","why":"hidden","afterLastEdit":true,"at":1795219200000}],"measure":null,"tried":[],"attempts":0,"kept":0,"opinion":null,"relied":{"shared":[],"private":1,"shown":3},"repeats":[],"gaps":[{"kind":"result-hidden","command":"pnpm lint"},{"kind":"no-opinion"},{"kind":"not-repeated"},{"kind":"no-test-change"}],"who":{"person":"Bob","agent":"codex","model":null},"made":1795219200000,"client":"0.33.0"}
+-->
+
+===== session, server, uncommitted =====
+<!-- mypi-evidence v1 -->
+### MyPi evidence: partial
+
+**The check saw changes that were not committed.**
+MyPi’s server cannot tell whether commit `a3f8c12` holds them.
+Bob’s computer will compare them when it is next on.
+
+| Check | Result | When |
+|:--|:--|:--|
+| `pnpm test` | passed | after the last edit |
+| `pnpm typecheck` | passed | after the last edit |
+| `pnpm lint` | unknown | the shell hid its exit code |
+
+The checks saw 4 changed files.
+
+**Relied on:** 1 team note.
+- “Due dates are stored in UTC and shown in the customer’s time zone.” Chen, 12 Sep 2026
+
+**Not checked**
+- The code as it is now: it cannot be matched to the check.
+- The result of `pnpm lint` is unknown: the shell hid its exit code.
+- No second opinion, and not repeated on a second computer.
+- No test was added or changed. The tests that exist passed.
+
+<sub>Bob’s agent (Codex) · a plain session, not a run · marked by MyPi’s server when commit `a3f8c12` was pushed · MyPi 0.33.0</sub>
+
+<!-- mypi-evidence-record
+{"v":1,"source":"session","ref":"codex:019a7c2e","goal":null,"repo":"github.com/acme/api","branch":"bob/due-dates","base":"1f2e3d4c5b6a79880716253443526170a8b9c0d1","covers":{"commit":null,"files":[{"path":"src/billing/due.ts","id":"1111111111111111111111111111111111111111"},{"path":"src/billing/zone.ts","id":"2222222222222222222222222222222222222222"},{"path":"src/invoices/view.ts","id":"3333333333333333333333333333333333333333"},{"path":"src/time.ts","id":"4444444444444444444444444444444444444444"}],"total":4},"checks":[{"command":"pnpm test","kind":"test","result":"passed","why":null,"afterLastEdit":true,"at":1795219200000},{"command":"pnpm typecheck","kind":"types","result":"passed","why":null,"afterLastEdit":true,"at":1795219200000},{"command":"pnpm lint","kind":"lint","result":"unknown","why":"hidden","afterLastEdit":true,"at":1795219200000}],"measure":null,"tried":[],"attempts":0,"kept":0,"opinion":null,"relied":{"shared":[{"text":"Due dates are stored in UTC and shown in the customer’s time zone.","author":"Chen","at":1789171200000}],"private":0,"shown":3},"repeats":[],"gaps":[{"kind":"result-hidden","command":"pnpm lint"},{"kind":"no-opinion"},{"kind":"not-repeated"},{"kind":"no-test-change"}],"who":{"person":"Bob","agent":"codex","model":null},"made":1795219200000,"client":"0.33.0"}
+-->

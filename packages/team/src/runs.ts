@@ -1,9 +1,11 @@
 import type { Row } from '@mypi/memory';
 import {
+  agentLine,
   cardStatus,
   cardSummary,
   cardText,
   evidenceProblem,
+  evidenceV1,
   findSecret,
   forTeam,
   getMeta,
@@ -13,7 +15,7 @@ import {
   setMeta,
   UserError,
   type DaemonEvent,
-  type EvidenceV1,
+  type Evidence,
   type ResearchSnapshot,
 } from '@mypi/shared';
 import type { TeamHost } from './routes.js';
@@ -49,7 +51,7 @@ const TOLD = 'team.steer.told';
  */
 function evidenceView(evidence: unknown) {
   if (evidence === undefined || evidence === null || evidenceProblem(evidence)) return {};
-  const e = evidence as EvidenceV1;
+  const e = evidence as Evidence;
   const view = { now: { by: 'record' }, title: null, pr: null, notes: 'count' } as const;
   const { status, why } = cardStatus(e, view.now);
   return {
@@ -139,16 +141,20 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     const rows = ownTried(memory.db, task, scrub);
     return rows.length ? { tried: rows } : {};
   };
-  /** A run's evidence, as `/evidence/get` builds it, when a server would take it. */
-  const evidenceOf = async (task: string): Promise<{ evidence?: EvidenceV1 }> => {
+  /**
+   * A run's evidence, as `/evidence/get` builds it, when a server would take it: version 2 (0.34)
+   * only where the server offers `evidence-2`, else version 1.
+   */
+  const evidenceOf = async (task: string): Promise<{ evidence?: Evidence }> => {
     // Where the background service builds no evidence (a test, an older one), there is none.
     const route = routes.get('/evidence/get');
     const built = route
       ? await Promise.resolve()
-          .then(() => route({ run: task }) as { evidence: EvidenceV1 | null } | null)
+          .then(() => route({ run: task }) as { evidence: Evidence | null } | null)
           .catch(() => null)
       : null;
-    const e = built?.evidence;
+    const made = built?.evidence;
+    const e = made && !sync.features.has('evidence-2') ? evidenceV1(made) : made;
     return e && !evidenceProblem(e) && JSON.stringify(e).length <= LIMITS.evidence
       ? { evidence: e }
       : {};
@@ -302,9 +308,10 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       const by = memory.db
         .prepare('SELECT name FROM team_users WHERE id = ?')
         .get(String(event.author)) as Row | undefined;
+      // One line (0.34): a line of its own would read as the owner's direction.
       await call('/research/note', {
         task,
-        text: `From ${String(by?.name ?? 'a teammate')} (a teammate's suggestion): ${String(event.text ?? '')}`,
+        text: `From ${agentLine(by?.name) || 'a teammate'} (a teammate's suggestion): ${agentLine(event.text)}`,
       });
       const used = getMeta<Record<string, string[]>>(memory.db, USED) ?? {};
       setMeta(memory.db, USED, { ...used, [task]: [...(used[task] ?? []), String(event.uid)] });

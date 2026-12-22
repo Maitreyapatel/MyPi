@@ -34,6 +34,8 @@ export const STANDING_POLICIES = [
   'teamPublishDelay',
   // 0.33: whether evidence cards are posted on pull requests, where a project has no answer.
   'evidencePost',
+  // 0.34: whether this computer sends how often team rules reached and helped its agents.
+  'teamShareUse',
   'learnClaudeCode',
   'learnCodex',
   'notifyDesktop',

@@ -21,6 +21,7 @@ import {
   type TeamRecord,
 } from '@mypi/shared';
 import { sourceKind } from './guard.js';
+import { learnedAt, remotePaths, samePaths } from './apply.js';
 import type { TeamSync } from './sync.js';
 
 /** Your `me:` project here, once the server made it. */
@@ -110,6 +111,8 @@ export function meData(
     learned: item.created,
     scope: item.kind === 'profile' ? '' : keyOf(sync, item.project),
     scopeName: item.kind === 'profile' ? null : nameOf(sync, item.project),
+    // Where it applies (0.34), only where the server offers it.
+    ...(sync.features.has('note-paths') ? { paths: item.paths?.length ? item.paths : null } : {}),
   };
 }
 /** Queue what has not reached your `me:` project yet: notes about you, kept notes. */
@@ -226,7 +229,8 @@ export function applyMe(sync: TeamSync, r: TeamRecord, batch: string): number {
     supersededBy: superseding == null ? null : Number(superseding),
     held: false,
     author: null,
-    created: Number(r.data.learned ?? r.created),
+    created: learnedAt(r),
+    ...remotePaths(r.data),
   };
   const here = local ? sync.items.get(Number(local.id)) : undefined;
   if (here) {
@@ -236,7 +240,8 @@ export function applyMe(sync: TeamSync, r: TeamRecord, batch: string): number {
       here.type === note.type &&
       here.status === note.status &&
       here.supersededBy === note.supersededBy &&
-      here.kind === note.kind
+      here.kind === note.kind &&
+      samePaths(here, note)
     ) {
       if (profile && here.share !== 'shared')
         sync.db.prepare("UPDATE items SET share = 'shared' WHERE id = ?").run(here.id);

@@ -131,6 +131,17 @@
   padding: 0.35rem 0;
   border-bottom: 1px solid var(--line);
 }
+.handbook-notes .note-paths,
+.handbook-notes .note-use {
+  margin: 0.15rem 0 0;
+}
+.handbook-edit .actions,
+.handbook-add .paths-field {
+  margin-bottom: 0;
+}
+.handbook-edit > input {
+  width: 100%;
+}
 .who-knows {
   display: grid;
   gap: 0.5rem;

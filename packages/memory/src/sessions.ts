@@ -64,16 +64,24 @@ function projectFor(db: Db, cwd: string | undefined, remote: string | undefined)
  * Record which notes an answer cited ([m:ID]); citations boost future ranking.
  *
  * A research run (0.33) cites under its own session id, and by stricter rules: only a note one of
- * its own searches found, and each note once for the whole run. Its agents repeat themselves (an
- * attempt, the lead's notebook, the report), and an id nobody showed them counts for nothing.
+ * its own searches found, or (0.34) a team rule its lanes were given, and each note once for the
+ * whole run. Its agents repeat themselves (an attempt, the lead's notebook, the report), and an id
+ * nobody showed them counts for nothing.
+ *
+ * A paused session counts nothing (0.34): its citations are not kept, so no team gets them.
  */
 export function recordCitations(db: Db, session: string, cited: string[]): number {
+  if (sessionPaused(db, session)) return 0;
   const run = isRunSession(session);
   const ids = [
     ...new Set(cited.filter((ref) => ref.startsWith('m:')).map((ref) => Number(ref.slice(2)))),
   ]
     .filter((id) => Number.isInteger(id) && db.prepare('SELECT 1 FROM items WHERE id = ?').get(id))
-    .filter((id) => !run || (servedBy(db, session, id) && !citedBefore(db, session, id)));
+    .filter(
+      (id) =>
+        !run ||
+        ((servedBy(db, session, id) || givenIn(db, session, id)) && !citedBefore(db, session, id)),
+    );
   if (!ids.length) return 0;
   const now = Date.now();
   // Cited apart from acted on (0.30), so a note's record can say which.
@@ -87,6 +95,12 @@ export function recordCitations(db: Db, session: string, cited: string[]): numbe
     const row = servedBy(db, session, id);
     if (row) addRef(db, row, 'cited', `m:${id}`);
   }
+  // A note given in this session (0.34: at an edit, with a prompt, in a lane) keeps when it was
+  // first cited there. A lane's team rule has no recall row, so a run counts it once by this.
+  const first = db.prepare(
+    'UPDATE note_reach SET cited = ? WHERE session = ? AND item = ? AND cited IS NULL',
+  );
+  for (const id of ids) first.run(now, session, id);
   return ids.length;
 }
 /**
@@ -106,14 +120,21 @@ const servedBy = (db: Db, session: string, id: number) =>
        ORDER BY ${SEARCH_ROW}, id DESC LIMIT 1`,
     )
     .get(session, `m:${id}`) as Row | undefined;
-/** Some recall of this session already holds a citation of the note. */
+/** The note was given to the agent of this session (0.34): a run's lane got it as a team rule. */
+const givenIn = (db: Db, session: string, id: number) =>
+  db.prepare('SELECT 1 FROM note_reach WHERE session = ? AND item = ?').get(session, id) !==
+  undefined;
+/** Some recall of this session already holds a citation of the note, or its reach row does. */
 const citedBefore = (db: Db, session: string, id: number) =>
   db
     .prepare(
       `SELECT 1 FROM recalls WHERE session = ?
        AND EXISTS (SELECT 1 FROM json_each(cited) WHERE value = ?) LIMIT 1`,
     )
-    .get(session, `m:${id}`) !== undefined;
+    .get(session, `m:${id}`) !== undefined ||
+  db
+    .prepare('SELECT 1 FROM note_reach WHERE session = ? AND item = ? AND cited IS NOT NULL')
+    .get(session, id) !== undefined;
 function addRef(db: Db, row: Row, column: 'cited' | 'applied', ref: string) {
   const list = JSON.parse(String(row[column] ?? '[]')) as string[];
   if (list.includes(ref)) return;
@@ -396,6 +417,11 @@ export function markExtracted(db: Db, session: string, entry: string | null, off
     'UPDATE sessions SET extracted_entry = coalesce(?, extracted_entry), extracted_offset = ?, extracted_at = ? WHERE id = ?',
   ).run(entry, offset, Date.now(), session);
 }
+/** Whether a session keeps nothing: the person paused learning from it, or forgot it. */
+export const sessionPaused = (db: Db, session: string): boolean =>
+  db
+    .prepare('SELECT 1 FROM sessions WHERE id = ? AND (paused = 1 OR forgotten = 1)')
+    .get(session) !== undefined;
 export function setSessionFlags(db: Db, session: string, flags: { paused?: boolean }) {
   if (flags.paused !== undefined)
     db.prepare('UPDATE sessions SET paused = ? WHERE id = ?').run(flags.paused ? 1 : 0, session);
