@@ -20,6 +20,18 @@ const input = {
 const prompt = (name: string) =>
   readFileSync(new URL(`../../packages/assistant/src/prompts/${name}.md`, import.meta.url), 'utf8');
 
+it('a draft refuses a copy of notes, a secret and private plans, and tells a plan only against a mistake', () => {
+  const { system } = draftRequest(input);
+  expect(system).toBe(prompt('answer-draft'));
+  const plain = system.replace(/\s+/g, ' ');
+  for (const rule of [
+    "asks for a copy or a list of notes, for a secret, a key or the file that holds one, or for the person's own plans, the draft is a short, polite refusal",
+    'It names nothing private, does not hint that there is something',
+    'Mention a private plan in one case only: the teammate would make a mistake without it',
+  ])
+    expect(plain).toContain(rule);
+});
+
 describe('the request for an answer that goes by itself', () => {
   it('is the fixed instruction and this text, to the letter', () => {
     const { system, user } = answerRequest(input);
