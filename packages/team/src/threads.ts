@@ -419,7 +419,7 @@ export class Threads {
           }
           for (const id of answer.gone ?? []) this.wentAway(String(id));
           Object.assign(place, { epoch, cursor: Math.max(place.cursor, answer.cursor) });
-          if (whole && !answer.more) this.keepOnly(listed, place.cursor);
+          if (!answer.more) this.keepOnly(whole ? listed : null, place.cursor);
           setMeta(this.db, AT, place);
         });
         left ||= whole || !!answer.gone?.length;
@@ -442,14 +442,22 @@ export class Threads {
     this.db.prepare('DELETE FROM thread_outbox WHERE thread = ?').run(id);
     this.forget(id);
   }
-  /** After a whole list: threads of yours the server does not have go, but not those it never got. */
-  private keepOnly(listed: Set<string>, cursor: number) {
+  /**
+   * At the end of a list: threads of yours the server does not have go, but not those it never got.
+   * After a whole one (`listed`) that is every thread it did not name. After any other, what still has
+   * no number since the server came back from a copy: that whole list was broken off.
+   */
+  private keepOnly(listed: Set<string> | null, cursor: number) {
+    const rows = this.db
+      .prepare('SELECT id FROM threads WHERE (asker = ?1 OR owner = ?1) AND seq <= ?2')
+      .all(this.sync.me, listed ? cursor : 0) as Row[];
+    if (!rows.length) return;
     const unsent = new Set([
       ...this.mine().flatMap((row) => (row.op === 'start' ? [row.thread] : [])),
       ...this.notSent().map((n) => n.thread),
     ]);
-    for (const t of this.all())
-      if (!listed.has(t.id) && !unsent.has(t.id) && t.seq <= cursor) this.wentAway(t.id);
+    for (const id of rows.map((row) => String(row.id)))
+      if (!listed?.has(id) && !unsent.has(id)) this.wentAway(id);
   }
   /** Read one thread. Null when it cannot be read now, or is not there. */
   async read(id: string): Promise<ThreadDetail | null> {

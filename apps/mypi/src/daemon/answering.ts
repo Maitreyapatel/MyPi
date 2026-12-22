@@ -8,6 +8,7 @@
 // What the server and the asker see of a question that is passed on is the same every time: a claim,
 // the thread read, the claim renewed, the thread moved. Then nothing more, whether a draft follows,
 // fails, or was never wanted, and whatever the reason was. Nothing here logs any of that either.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { callsToday, countBudget, transaction, type Llm } from '@mypi/memory';
 import { answersAlone } from '@mypi/harness';
 import { removeStaleReadings } from '@mypi/research';
@@ -49,6 +50,8 @@ export interface AnsweringDeps {
   llm?: (ref: string | null) => Promise<Llm | null>;
   agent?: ReadSessionDeps['agent'];
 }
+/** How long MyPi waits, when it stops, for what goes on here to end. */
+const STOP_MS = 10_000;
 /** What came of one attempt: done with it, left for now, or to be begun again (after a sync). */
 type Tried = 'done' | 'left' | 'again' | 'sync' | 'refused';
 
@@ -93,7 +96,9 @@ export class Answering {
   /** Take no new work, and end what goes on. Nothing is passed on because MyPi stops. */
   async stop() {
     this.stopping.abort();
-    await Promise.allSettled([this.answers(), this.drafts()]);
+    const ended = Promise.allSettled([this.answers(), this.drafts()]);
+    // A call to a server that does not answer is not waited for: the next start goes on from there.
+    await Promise.race([ended, sleep(STOP_MS, undefined, { ref: false })]);
   }
   private kick() {
     if (this.stopped) return;
@@ -148,8 +153,10 @@ export class Answering {
     // Read after the claim: words the asker adds from now on end it.
     const t = await threads.read(id);
     if (t?.state !== 'waiting' || t.owner !== sync.me) return 'left';
+    const { api } = sync;
     const composed = alone ? await this.compose(t, held) : null;
-    if (this.stopped) return 'left';
+    // Somebody else may have signed in meanwhile, also to another server: nothing of this goes there.
+    if (this.stopped || sync.api !== api) return 'left';
     if (composed && 'send' in composed) {
       const { send, kept } = composed;
       // The day's limits hold also for two at once: they are read again where the answer is counted.

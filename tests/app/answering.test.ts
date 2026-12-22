@@ -568,6 +568,28 @@ describe('a question is answered once', () => {
     ]);
   });
 
+  it('and never through a sign-in that came meanwhile: somebody else’s, or on another server', async () => {
+    const mine = ben.sync.api!;
+    let other: ReturnType<typeof vi.spyOn> | undefined;
+    const llm = model();
+    const switched = {
+      ...llm,
+      async complete(system: string, user: string) {
+        other = vi.spyOn(ann.sync.api!, 'request');
+        ben.sync.api = ann.sync.api;
+        return llm.complete(system, user);
+      },
+    };
+    const id = await ask(chen);
+    await until(() => ben.threads.get(id));
+    const { answering } = at(ben, { llm: async () => switched });
+    await until(() => llm.calls.length && !answering.busy);
+    const sent = JSON.stringify(other!.mock.calls);
+    ben.sync.api = mine;
+    expect(sent).not.toMatch(/4310|messages|state/);
+    expect(ben.memory.db.prepare('SELECT * FROM agent_answers').all()).toEqual([]);
+  });
+
   it('and Ben’s own answer stands when he was faster than his MyPi', async () => {
     let id = '';
     const llm = model();
@@ -938,6 +960,13 @@ describe('a server from before 0.35', () => {
     const lost = await ask(ann, 'After the copy');
     await until(() => ben.threads.get(lost));
     server.fake.restore(copy);
+    // The first list after it is broken off half way, on one of the two.
+    server.fake.threads.page = 1;
+    let lists = 0;
+    server.fake.cut = (_method, path) => (path === 'threads' && ++lists === 2 ? 'before' : null);
+    await ben.sync.sync();
+    server.fake.cut = null;
+    server.fake.threads.page = 50;
     for (const who of [ann, ben]) {
       await who.sync.sync();
       expect((await list(who)).map((t) => t.id)).toEqual([kept]);
