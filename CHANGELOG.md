@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Fixed: a note you kept from the team stays yours when its words change.** Before, a correction of a private
+  note was saved as a new one, and that one was shared with the team. It also happened when MyPi
+  learned something newer about it from a session.
+- `mypi memory tidy` no longer reads your private notes beside shared ones, and never makes one note of the two.
 - **Your MyPi has a page about you and rules you set,** for the questions teammates will ask it. See
   them with `mypi team agent`; it is off for each team until you turn it on.
 - **`mypi team agent draft` writes a first draft of the page** from your notes, your recent sessions
