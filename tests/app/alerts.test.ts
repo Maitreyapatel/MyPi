@@ -67,6 +67,32 @@ describe('where an alert opens', () => {
   });
 });
 
+describe('an alert about a thread with a teammate (0.35)', () => {
+  const asked = {
+    type: 'team.ask',
+    thread: 'th_1',
+    message: 'Ann asks your MyPi a question it passed to you.',
+    detail: 'Which port does staging use?',
+  };
+  const said = (event: Record<string, unknown>, settings = {}) =>
+    messageFor({ at: 1, ...asked, ...event } as DaemonEvent, settings, local)!;
+
+  it('opens the thread; what was asked is the detail, which a phone gets only if you want it', () => {
+    expect(said({})).toEqual({
+      title: 'MyPi · team',
+      body: 'Ann asks your MyPi a question it passed to you.',
+      detail: 'Which port does staging use?',
+      priority: 'default',
+      url: 'http://127.0.0.1:4000/#/threads/th_1',
+    });
+    expect(said({ type: 'team.answer', message: 'Ben answered.' }).body).toBe('Ben answered.');
+  });
+
+  it('is off with alert-team', () => {
+    expect(said({}, { notifyTeam: false })).toBeNull();
+  });
+});
+
 it('a kind of Today item a page does not know still gets a label', () => {
   expect(KIND_LABEL.watch).toBe('Watch');
   expect(kindLabel('watch')).toBe('Watch');

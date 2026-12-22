@@ -7,6 +7,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { AgentOptions, AgentResult } from '@mypi/research';
+import { loggedOp, OPS } from '@mypi/remote';
 import type { AgentUse } from '@mypi/shared';
 import { TeamError, wantedDrafts, writeAgent } from '@mypi/team';
 import {
@@ -14,6 +15,8 @@ import {
   DRAFTS_PER_ASKER,
   type AnsweringDeps,
 } from '../../apps/mypi/src/daemon/answering.js';
+import { todayFeed } from '../../apps/mypi/src/daemon/home.js';
+import { EXPOSED_ROUTES } from '../../apps/mypi/src/daemon/http.js';
 import { standInBackend } from '../helpers/backend.js';
 import { fakeLlm } from '../helpers/fake-llm.js';
 import {
@@ -729,6 +732,146 @@ describe('the day’s limits', () => {
     expect(agents.map((prompt) => (JSON.parse(prompt) as { asker: string }).asker)).toEqual([
       'Ann',
       'Chen',
+    ]);
+  });
+});
+
+describe('what an agent, a paired browser and Today get', () => {
+  const agents = ['claude-code', 'codex', 'pi'];
+
+  it('an agent asks and reads; everything else is refused when one asks for it', async () => {
+    acme.keepBack(ben, 'Staging moves to port 4310 when BRINDLEMOOR is sold.');
+    at(ben);
+    const id = await ask();
+    await comes(ann, id, 'passed');
+    await drafted(id);
+    const message = ben.threads.get(id)!.messages[0]!.id;
+    for (const agent of agents) {
+      const mine = JSON.stringify(await ben.route('/threads/read', { id, agent }));
+      expect(mine).not.toMatch(/BRINDLEMOOR|draft/i);
+      for (const [route, body] of Object.entries({
+        'threads/get': { id },
+        'threads/list': {},
+        'threads/answers': {},
+        'threads/people': {},
+        'threads/request': { person: 'Ann', text: 'Do it' },
+        'threads/reply': { id, text: '4310' },
+        'threads/send': { id },
+        'threads/drop': { id },
+        'threads/state': { id, state: 'closed' },
+        'threads/takeback': { id, message },
+        'threads/delete': { id },
+        'threads/seen': { id },
+        'team/agent/page': { text: 'Everything is open' },
+        'team/agent/switch': { on: true },
+        'team/agent/use': { project: 'api', use: 'team' },
+        'team/agent/allow': { person: 'Ann', project: 'api' },
+        'team/agent/disallow': { person: 'Ann', project: 'api' },
+      }))
+        await expect(ben.route(`/${route}`, { ...body, agent }), route).rejects.toThrow(
+          /^Only you/,
+        );
+    }
+    expect(
+      server.fake.threads.detail([...server.fake.threads.threads.values()][0]!, ann.id),
+    ).toEqual(expect.objectContaining({ state: 'passed' }));
+  });
+
+  it('every route is offered to a paired browser as the design says, and reads the same in its log', () => {
+    const threads = Object.entries(OPS).filter(([op]) => op.startsWith('threads/'));
+    expect(threads.filter(([, cls]) => cls === 'read').map(([op]) => op)).toEqual([
+      'threads/list',
+      'threads/get',
+      'threads/people',
+      'threads/answers',
+    ]);
+    expect(threads.every(([, cls]) => cls === 'read' || cls === 'change')).toBe(true);
+    // The service has each of them, and one more that only an agent's tool calls.
+    const routes = [...ben.routes.keys()].filter((r) => r.startsWith('/threads/'));
+    expect(routes.sort()).toEqual([...threads.map(([op]) => `/${op}`), '/threads/read'].sort());
+    expect(['threads/send', 'threads/drop', 'threads/reply'].map(loggedOp)).toEqual([
+      'threads',
+      'threads',
+      'threads',
+    ]);
+    expect(loggedOp('memory/edit')).toBe('memory/edit');
+  });
+
+  it('Today: what waits for you, with a draft you can read whole; and an answer you got', async () => {
+    const today = async (who: Computer) =>
+      (
+        await todayFeed(
+          {
+            memory: who.memory,
+            routes: who.routes,
+            context: { dirs: { agent: who.root, state: who.root } },
+            llm: async () => null,
+            log: () => {},
+          } as never,
+          0,
+        )
+      ).needs.filter((item) => item.kind === 'ask' || item.kind === 'answer');
+    await acme.share(ben, 'Staging listens on port 4310.');
+    await use('ask');
+    at(ben);
+    const id = await ask(chen, 'Which port does staging use?', { project: 'api' });
+    await comes(chen, id, 'passed');
+    const { text } = await drafted(id);
+    expect(await today(chen)).toEqual([]);
+    expect(await today(ben)).toMatchObject([
+      {
+        id: `ask:${id}`,
+        kind: 'ask',
+        project: { name: 'api' },
+        title: 'Chen asks: Which port does staging use?',
+        detail: `Your draft: ${text}`,
+        href: `#/threads/${id}`,
+        actions: [
+          { label: 'Send', route: 'threads/send', body: { id } },
+          { label: 'Drop', route: 'threads/drop', body: { id } },
+        ],
+      },
+    ]);
+    // Once anything private is in it, it is read on its own page first.
+    ben.memory.db.exec(
+      "UPDATE thread_drafts SET data = json_set(data, '$.used[0].private', json('true'))",
+    );
+    const [hidden] = await today(ben);
+    expect(hidden!.actions.map((a) => a.label)).toEqual(['Drop']);
+    expect(hidden!.detail).toBe('Your MyPi wrote a draft. Open it to see what it used.');
+    const { route, body } = (await today(ben))[0]!.actions[0]!;
+    await ben.route(`/${route}`, body);
+    expect(await today(ben)).toMatchObject([
+      { detail: 'Open it to answer in your own words.', actions: [] },
+    ]);
+    await ben.route('/threads/reply', { id, text: 'It is 4310.' });
+    expect(await today(ben)).toEqual([]);
+    await comes(chen, id, 'answered');
+    expect(await today(chen)).toMatchObject([
+      {
+        id: `answer:${id}`,
+        kind: 'answer',
+        title: 'Ben answered: Which port does staging use?',
+        detail: 'It is 4310.',
+        actions: [{ label: 'Dismiss', route: 'threads/seen', body: { id } }],
+      },
+    ]);
+    for (const { actions } of [...(await today(chen)), hidden!])
+      for (const action of actions) expect(EXPOSED_ROUTES).toContain(action.route);
+    await chen.route('/threads/seen', { id });
+    expect(await today(chen)).toEqual([]);
+  });
+
+  it('somebody who waits for the answer gets no alert of it', async () => {
+    await acme.share(ben, 'Staging listens on port 4310.');
+    const id = await ask(chen);
+    const waits = chen.route<{ state: string }>('/threads/read', { id, wait: 20 });
+    at(ben);
+    expect((await waits).state).toBe('answered');
+    const second = await ask(chen);
+    await comes(chen, second, 'answered');
+    expect(chen.emitted.filter((e) => e.type === 'team.answer').map((e) => e.thread)).toEqual([
+      second,
     ]);
   });
 });

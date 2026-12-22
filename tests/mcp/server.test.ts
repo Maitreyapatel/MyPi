@@ -154,7 +154,7 @@ test('memory_search and memory_brief name their agent and send their session as 
       },
     ],
   ]);
-  // No new route for it: the server may call what it could before.
+  // The routes this server may call. A new one is a decision: see tests/app/agent-tools.test.ts.
   expect([...ROUTES].sort()).toEqual([
     '/evidence/get',
     '/memory/edit',
@@ -171,6 +171,8 @@ test('memory_search and memory_brief name their agent and send their session as 
     '/research/questions',
     '/research/report',
     '/research/start',
+    '/threads/ask',
+    '/threads/read',
   ]);
   await client.close();
 });
