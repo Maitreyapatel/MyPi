@@ -151,6 +151,8 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'team/comment': 'change',
   'team/direction': 'run',
   'team/experts': 'read',
+  // 0.35: a teammate's page, from what they shared where you both read.
+  'team/person': 'read',
   'team/digest': 'read',
   'team/handbook': 'read',
   'team/handbook/add': 'change',

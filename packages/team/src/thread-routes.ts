@@ -23,6 +23,7 @@ import {
 } from '@mypi/shared';
 import { findPerson, findProject, findTeam, knownTeams } from './agent.js';
 import { draftSent, forgetDraft, namesFor, readDraft, teamProject } from './drafts.js';
+import { personView } from './person-view.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
 import { answersDone, threadItem, threadPage, threadView } from './thread-view.js';
@@ -264,14 +265,15 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
   });
   /**
    * Send your answer: the draft as it is, the draft as you changed it (`text`), or your own words when
-   * there is none. `keep` also saves it as a note of the team.
+   * there is none. With `own` they are your own words though there is a draft: nothing the draft came
+   * from goes with them. `keep` also saves it as a note of the team.
    */
   routes.set('/threads/send', async (b) => {
     personOnly(b, 'send an answer');
     const t = thread(b);
     if (t.owner !== sync.me) throw bad('You asked this. Write in it with a reply instead.');
     const draft = readDraft(sync, t);
-    const ready = draft?.state === 'ready' ? draft : null;
+    const ready = draft?.state === 'ready' && b.own !== true ? draft : null;
     const text = optional(b, 'text') ? words(b, 'text') : ready && forTeam(cleanLines(ready.text));
     if (!text)
       throw bad('There is no draft to send.', 'Write your answer: `mypi team reply ID "…"`.');
@@ -313,6 +315,10 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
     personOnly(b, 'delete a thread');
     return { sent: await threads.remove(thread(b)) };
   });
+  /** A teammate's page: the teams you share, what they shared with you, the areas they know. */
+  routes.set('/team/person', async (b) =>
+    personView(sync, await threadPeople(threads), named(b, 'person')),
+  );
   /** "What it did": the answers your MyPi sent by itself. */
   routes.set('/threads/answers', (b) => {
     personOnly(b, 'read this');

@@ -19,7 +19,7 @@ import {
   type ThreadView,
 } from '@mypi/shared';
 import { knownTeams, rulesFor } from './agent.js';
-import { draftState, readDraft, teamProject, usedSource } from './drafts.js';
+import { draftState, readDraft, teamProject, teamProjects, usedSource } from './drafts.js';
 import type { TeamSync } from './sync.js';
 import { lastAsked, type Threads } from './threads.js';
 
@@ -165,7 +165,11 @@ export async function threadView(threads: Threads, t: ThreadDetail): Promise<Thr
 /** The same for its own person, with the draft your MyPi wrote for you. */
 export async function threadPage(threads: Threads, t: ThreadDetail): Promise<ThreadPage> {
   const draft = readDraft(threads.sync, t);
-  return { ...(await threadView(threads, t)), draft };
+  const keep =
+    t.owner === threads.sync.me
+      ? teamProjects(threads.sync, t.team).map((p) => ({ key: p.remote, name: p.name }))
+      : [];
+  return { ...(await threadView(threads, t)), draft, keep };
 }
 /** Your threads as your own list shows them. */
 export const threadItem = (threads: Threads, t: ThreadDetail): ThreadItem => ({

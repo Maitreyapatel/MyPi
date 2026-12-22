@@ -388,6 +388,32 @@ describe('what Ann, the server and the logs can know', () => {
     expect(ben.memory.db.prepare('SELECT * FROM thread_drafts').all()).toEqual([]);
   });
 
+  it('his own words beside a draft take nothing of the draft with them', async () => {
+    await acme.share(ben, 'Staging listens on port 4310.');
+    acme.keepBack(ben, 'Port 4310 of staging was my idea.');
+    at(ben);
+    await use('ask');
+    const id = await ask(chen);
+    await comes(chen, id, 'passed');
+    await drafted(id);
+    await use('people');
+    expect((await drafted(id)).names).toHaveLength(1);
+    expect((await page(ben, id)).keep).toEqual([{ key: API, name: 'api' }]);
+    expect((await page(chen, id)).keep).toEqual([]);
+    // Nothing private is in his own words, so nothing asks about keeping them.
+    const { note } = await ben.route<{ note: { text: string } }>('/threads/send', {
+      id,
+      text: 'Ask the proxy: it is 4310.',
+      own: true,
+      keep: true,
+      project: API,
+    });
+    expect(note.text).toBe('Ask the proxy: it is 4310.');
+    const got = await comes(chen, id, 'answered');
+    expect(got.messages.at(-1)).toMatchObject({ by: 'Ben', via: 'person', sources: [] });
+    expect((await page(ben, id)).draft).toBeNull();
+  });
+
   it('a draft goes when Ben answers himself, drops it, or is asked something else', async () => {
     let calls = 0;
     const seen: (AbortSignal | undefined)[] = [];

@@ -166,6 +166,8 @@ export const EXPOSED_ROUTES = [
     'comment',
     'direction',
     'experts',
+    // 0.35: a teammate's page.
+    'person',
     'digest',
     'handbook',
     'handbook/add',

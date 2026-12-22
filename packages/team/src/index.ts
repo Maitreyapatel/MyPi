@@ -11,6 +11,7 @@ export * from './threads.js';
 export * from './drafts.js';
 export * from './thread-view.js';
 export * from './thread-routes.js';
+export * from './person-view.js';
 export * from './thread-cli.js';
 export * from './sync.js';
 export * from './routes.js';

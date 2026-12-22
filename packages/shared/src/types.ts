@@ -627,6 +627,8 @@ export interface MyPiView {
   own: MyPiProjectView[];
   /** Whether it can answer from this computer, while it is on in any team; null when it is off. */
   ready?: MyPiReady | null;
+  /** MyPi starts when you log in here, so it can answer while nobody is at this computer. */
+  atLogin?: boolean;
 }
 /** One team's switch, the rules that hold there, and its other people. */
 export interface MyPiTeamView {
@@ -812,6 +814,8 @@ export interface ThreadDraft {
 /** A whole thread as you read it: with your draft, when you were asked. */
 export interface ThreadPage extends ThreadView {
   draft: { state: 'writing' } | ({ state: 'ready' } & ThreadDraft) | null;
+  /** Where your answer can be kept for others: the team's projects here. Empty when you asked. */
+  keep?: { key: string; name: string }[];
 }
 /** What a teammate's MyPi takes, for the People page. */
 export interface ThreadPerson extends Named {
@@ -824,6 +828,39 @@ export interface ThreadPerson extends Named {
 export interface ThreadPeople {
   team: Named;
   people: ThreadPerson[];
+}
+/** A project of a team, with its scope on this computer. */
+export interface TeamProjectView {
+  key: string;
+  name: string;
+  scope: string;
+}
+/** A place in a project's code that a teammate wrote about: a rule for it, or a note that names it. */
+export interface KnownArea {
+  path: string;
+  project: TeamProjectView;
+  /** A team rule applies there. False: a note names it. */
+  rule: boolean;
+  note: number;
+  text: string;
+}
+/** A teammate's page (0.35, STEP3 A8): what you may know of them from what your teams share. */
+export interface PersonView extends Named {
+  /** It is you: Your MyPi has a page of its own. */
+  you: boolean;
+  /** The teams you share, what their MyPi takes there, and the projects you are both in. */
+  teams: {
+    team: Named;
+    on: boolean;
+    answers: boolean;
+    work: boolean;
+    projects: TeamProjectView[];
+  }[];
+  /** Notes they shared in projects you both read, newest first; `more`: there are others. */
+  shared: { id: number; type: ItemType; text: string; at: number; project: TeamProjectView }[];
+  more: boolean;
+  /** By path. */
+  areas: KnownArea[];
 }
 /** One answer your MyPi sent by itself ("What it did"). */
 export interface AnswerDone {

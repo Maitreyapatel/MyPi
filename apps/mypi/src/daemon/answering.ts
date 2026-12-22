@@ -11,6 +11,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { callsToday, countBudget, transaction, type Llm } from '@mypi/memory';
 import { answersAlone } from '@mypi/harness';
+import { hasAutostart } from '@mypi/remote';
 import { removeStaleReadings } from '@mypi/research';
 import { THREAD_CODES, type MyPiReady, type ThreadDetail } from '@mypi/shared';
 import {
@@ -371,6 +372,7 @@ export function answeringPlugin(d: DaemonContext, threads: Threads): Answering {
     d.routes.set('/team/agent', async (b) => ({
       ...((await view(b)) as object),
       ready: await answering.ready(),
+      atLogin: hasAutostart(d.context.id),
     }));
   return answering;
 }

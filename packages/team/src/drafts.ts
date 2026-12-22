@@ -5,6 +5,7 @@
 import { transaction, type Row } from '@mypi/memory';
 import {
   forTeam,
+  keyKind,
   serverText,
   type DraftSource,
   type ThreadDetail,
@@ -151,6 +152,13 @@ export function usedSource(
       }
     : null;
 }
+/** The team's projects here, by the name people read. A handbook is one only with `handbook`. */
+export const teamProjects = (sync: TeamSync, team: string, handbook = false) =>
+  sync
+    .allProjects()
+    .filter((p) => !p.personal && p.workspace === team && keyKind(p.remote) !== 'me')
+    .filter((p) => handbook || keyKind(p.remote) !== 'handbook')
+    .map((p) => ({ ...p, name: serverText(p.name) || p.remote }));
 /** A project of a thread's team that this computer syncs, by its key. */
 export function teamProject(sync: TeamSync, team: string, key: string | null | undefined) {
   const found = sync
