@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { AgentOptions, AgentResult } from '@mypi/research';
 import { loggedOp, OPS } from '@mypi/remote';
-import type { AgentUse } from '@mypi/shared';
+import { threadForAgent, type AgentUse } from '@mypi/shared';
 import { TeamError, wantedDrafts, writeAgent } from '@mypi/team';
 import {
   Answering,
@@ -334,6 +334,212 @@ describe('what Ann, the server and the logs can know', () => {
     for (const word of ['BRINDLEMOOR', 'draft', 'private', '4310'])
       expect(everywhere.includes(word), word).toBe(false);
     expect(ann.memory.db.prepare('SELECT * FROM thread_drafts').all()).toEqual([]);
+  });
+
+  describe('of a second look at an answer that went by itself (A3b)', () => {
+    const PRIVATE = 'Staging leaves port 4310 when BRINDLEMOOR is sold.';
+    const FOUND = 'The port changes soon: BRINDLEMOOR is for sale.';
+    let looks: Said[];
+    /** A model that answers as before, and says this at a second look. */
+    const looking = (say: (said: Said) => string | Promise<string>) => {
+      const answers = model();
+      return {
+        ...answers,
+        async complete(system: string, user: string) {
+          const said = JSON.parse(user) as Said & { answer?: string };
+          if (said.answer === undefined) return answers.complete(system, user);
+          looks.push(said);
+          return { text: await say(said), usage: { input: 0, output: 0, cost: 0 } };
+        },
+      };
+    };
+    const found = () => JSON.stringify({ cites: [1], add: true, text: FOUND });
+    const nothing = () => JSON.stringify({ cites: [], add: false, text: '' });
+    beforeEach(async () => {
+      looks = [];
+      await use('team');
+      await acme.share(ben, 'Staging listens on port 4310.');
+    });
+
+    it('nothing is different, whether it finds something, finds nothing, or is not taken', async () => {
+      let llm = looking(found);
+      at(ben, { llm: async () => llm });
+      const seen: Record<string, unknown> = {};
+      const one = async (
+        name: string,
+        wanted: { looks: number; draft: boolean },
+        more: (id: string) => Promise<unknown> = async () => {},
+      ) => {
+        looks = [];
+        const from = { ...start(), ann: ann.emitted.length, ben: ben.emitted.length };
+        const id = await ask();
+        const answered = await comes(ann, id, 'answered');
+        await until(() => !wantedDrafts(ben.sync).length);
+        expect([looks.length, (await page(ben, id)).draft !== null], name).toEqual([
+          wanted.looks,
+          wanted.draft,
+        ]);
+        await more(id);
+        await sleep(30);
+        // What the server and Ann have is to the letter what they had when the answer came: no state, time
+        // or number of the thread moved.
+        const thread = [...server.fake.threads.threads.values()].find((t) => t.id === id)!;
+        const last = thread.messages.at(-1)!;
+        expect([thread.state, thread.messages.length, last.via], name).toEqual([
+          'answered',
+          2,
+          'mypi',
+        ]);
+        expect(thread.updated - last.at, name).toBeLessThan(5);
+        expect(await read(ann, id), name).toEqual(answered);
+        const plain = (value: unknown) =>
+          JSON.parse(
+            JSON.stringify(value, (key, v: unknown) =>
+              ['id', 'at', 'created', 'updated', 'thread'].includes(key) ? '…' : v,
+            ),
+          ) as unknown;
+        const paired = { _remote: { browser: 'Chrome on Android', id: 'b_1' } };
+        const mine = (await list(ben, { all: true, ...paired })).find((t) => t.id === id);
+        seen[name] = {
+          outside: await outside(id, from),
+          // All that is told on Ann's computer, and on Ben's to anyone but the page there. Each once:
+          // two reads of the server's list may become one. The next test counts them.
+          alerts: [
+            ann.emitted.slice(from.ann),
+            ben.emitted.slice(from.ben).filter((e) => !e.here),
+          ].map((events) => [...new Set(events.map((e) => JSON.stringify(plain(e))))].sort()),
+          // An agent of Ben's own reads the thread, and asks which are open.
+          agent: plain([await read(ben, id), threadForAgent(await read(ben, id))]),
+          open: (await list(ben, {})).filter((t) => t.id === id),
+          // A browser he paired gets its pages through the server.
+          paired: plain([mine, await ben.route('/threads/get', { id, ...paired })]),
+          pairedNeeds: await list(ben, { needs: true, ...paired }),
+        };
+      };
+      // The first one runs into what came before it: his rule and his note are still on their way.
+      await one('the first', { looks: 0, draft: false });
+      delete seen['the first'];
+      await one('not taken: no private note is about it', { looks: 0, draft: false });
+      acme.keepBack(ben, PRIVATE);
+      await one('finds something', { looks: 1, draft: true });
+      await one('finds something, and Ben drops it', { looks: 1, draft: true }, async (id) => {
+        await ben.route('/threads/drop', { id });
+        expect((await page(ben, id)).draft).toBeNull();
+      });
+      llm = looking(nothing);
+      await one('finds nothing', { looks: 1, draft: false });
+      llm = looking(() => 'no JSON, BRINDLEMOOR');
+      await one('says nothing useful', { looks: 1, draft: false });
+      llm = looking(() => Promise.reject(new Error('BRINDLEMOOR broke')));
+      await one('fails', { looks: 1, draft: false });
+      llm = looking(() => sleep(200).then(found));
+      await one('takes its time', { looks: 1, draft: true });
+      ben.memory.db.exec(
+        "INSERT OR REPLACE INTO budget(day, purpose, calls) VALUES (date('now'), 'draft', 30)",
+      );
+      await one('not taken: past the day’s drafts', { looks: 0, draft: false });
+
+      const [first, ...others] = Object.entries(seen);
+      for (const [name, what] of others) expect(what, name).toEqual(first![1]);
+      expect(others).toHaveLength(7);
+      expect(first![1]).toMatchObject({
+        outside: {
+          server: { state: 'answered' },
+          calls: [
+            ['POST', expect.stringContaining('/claim'), ['stamp', 'rules']],
+            ['GET', expect.any(String), []],
+            ['POST', expect.stringContaining('/messages'), ['id', 'via', 'text', 'sources']],
+          ],
+          claims: ['held'],
+          logs: [[], []],
+        },
+        open: [],
+        pairedNeeds: [],
+      });
+      const everywhere = JSON.stringify([
+        Object.values(seen),
+        server.fake.seen.filter((c) => !JSON.stringify(c.body).includes('"kind":"note"')),
+        [...server.fake.threads.threads.values()],
+        everything(ann),
+        ann.emitted,
+        ann.logged,
+        ben.emitted,
+        ben.logged,
+      ]);
+      // `looked` is the stand-in server's own field: up to where each of the two has read.
+      for (const word of [/BRINDLEMOOR/, /The port changes/, /"(ready|wanted)"/, /look(?!ed\b)/])
+        expect(everywhere, String(word)).not.toMatch(word);
+    });
+
+    it('it begins once the server has the answer, holds nobody up, and calls nothing there', async () => {
+      acme.keepBack(ben, PRIVATE);
+      let go!: () => void;
+      const hold = new Promise<void>((resolve) => (go = resolve));
+      let state = '';
+      const { answering } = at(ben, {
+        llm: async () =>
+          looking(async () => {
+            state ||= [...server.fake.threads.threads.values()][0]!.state;
+            await hold;
+            return found();
+          }),
+      });
+      const id = await ask();
+      await comes(ann, id, 'answered');
+      await until(() => looks.length);
+      expect(state).toBe('answered');
+      // The next question is answered as fast as ever, by the same calls, while that look goes on.
+      const from = Date.now();
+      const second = await ask();
+      await comes(ann, second, 'answered');
+      expect(Date.now() - from).toBeLessThan(2000);
+      const calls = (thread: string) =>
+        server.fake.seen
+          .filter((c) => c.path.startsWith(`threads/${thread}`))
+          .map((c) => [c.method, c.path.replace(thread, '…'), Object.keys(c.body)]);
+      expect(calls(second)).toEqual(calls(id));
+      // It is no work an upgrade waits for: that would bring this computer back to the server later.
+      expect(answering.busy).toBe(false);
+      await sleep(80);
+      const now = () =>
+        structuredClone([
+          server.fake.seen.length,
+          [...server.fake.threads.threads.values()].map((t) => ({ ...t, looked: [...t.looked] })),
+          everything(ann),
+          ann.emitted,
+          ann.logged,
+          ben.logged,
+        ]);
+      const before = now();
+      const told = ben.emitted.length;
+      go();
+      await until(async () => (await page(ben, second)).draft);
+      await sleep(80);
+      expect((await page(ben, id)).draft).toMatchObject({ state: 'ready', text: FOUND });
+      expect(now()).toEqual(before);
+      // Only the page on this computer hears that there is something.
+      expect(ben.emitted.slice(told)).toEqual(
+        [id, second].map((thread) => ({ type: 'team.thread', thread, here: true })),
+      );
+    });
+
+    it('it counts as a draft and never as an answer, so no later question is passed on for it', async () => {
+      acme.keepBack(ben, PRIVATE);
+      const count = (purpose: string) =>
+        Number(
+          (
+            ben.memory.db.prepare('SELECT calls FROM budget WHERE purpose = ?').get(purpose) as
+              | { calls: number }
+              | undefined
+          )?.calls ?? 0,
+        );
+      at(ben, { llm: async () => looking(nothing) });
+      for (let i = 1; i <= 3; i++) {
+        await comes(ann, await ask(), 'answered');
+        await until(() => !wantedDrafts(ben.sync).length);
+        expect([count('answer'), count('draft'), count(`draft:${ann.id}`)]).toEqual([i, i, i]);
+      }
+    });
   });
 
   it('moves the thread before the draft is begun, and a slow draft holds nobody up', async () => {

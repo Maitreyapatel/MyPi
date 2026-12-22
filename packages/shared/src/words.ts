@@ -463,6 +463,9 @@ export const SILENT_MS = 60_000;
 /** Whether nobody has taken the question up: their computer is off, or cannot answer now. */
 export const waitsForComputer = (t: ThreadLike, now = Date.now()): boolean =>
   t.mine && t.state === 'waiting' && now - t.updated >= SILENT_MS;
+/** Your MyPi answered this by itself, and a second look found that you may want to add something. */
+export const hasLook = (t: { state: string; sending: boolean; draft?: string | null }): boolean =>
+  t.state === 'answered' && !t.sending && t.draft === 'ready';
 /**
  * Where a thread is, in a line. The words for a question that was passed on are always the same: they
  * say neither why nor whether there is a draft.

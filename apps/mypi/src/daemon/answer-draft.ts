@@ -15,7 +15,11 @@ import { readSession, type ReadSession, type ReadSessionDeps } from './read-sess
 /** Why there is no draft. The question reaches its person all the same. */
 export type NoDraft =
   /** It is no question to you, or your MyPi is not on in this team. */
-  'off' | 'no-model' | NonNullable<ReadSession['why']>;
+  | 'off'
+  | 'no-model'
+  /** The day's drafts are used up. */
+  | 'day-limit'
+  | NonNullable<ReadSession['why']>;
 export interface Draft {
   text: string;
   /** Every note and summary it read. `cited`: the draft comes from it. */

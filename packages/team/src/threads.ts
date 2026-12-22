@@ -38,7 +38,7 @@ import {
 } from '@mypi/shared';
 import { chosenTeams, knownTeams, printOf, rulesFor, stamp } from './agent.js';
 import { TeamError, type TeamApi } from './api.js';
-import { draftNotSent, forgetDraft, settleDraft } from './drafts.js';
+import { draftNotSent, forgetDraft, forgetLook, settleDraft } from './drafts.js';
 import type { TeamSync } from './sync.js';
 
 const AT = 'threads.at';
@@ -181,6 +181,14 @@ export class Threads {
   tell(thread?: string) {
     this.emit('team.thread', thread ? { thread } : {});
     for (const listener of this.listeners) listener();
+  }
+
+  /**
+   * Tell the page on this computer alone, of something only its person may know (a second look). No
+   * paired browser hears it, since that passes the server, and nothing here that calls the server.
+   */
+  tellHere(thread: string) {
+    this.emit('team.thread', { thread, here: true });
   }
 
   // ─── What the server offers ─────────────────────────────────────────────────────────────────────
@@ -644,6 +652,11 @@ export class Threads {
     const news = before && before.seq > before.seen && before.seq > 0;
     if (!news) this.db.prepare('UPDATE threads SET seen = max(seen, seq) WHERE id = ?').run(t.id);
   }
+  /** An answer your MyPi queued did not go: it counts for no limit, and gets no second look. */
+  private forgetAnswer(message: string) {
+    this.db.prepare('DELETE FROM agent_answers WHERE message = ?').run(message);
+    forgetLook(this.sync, message);
+  }
   /** What a refusal undoes, and what is kept for the person when nobody waited for it. */
   private refused(row: OutRow, refusal: TeamError) {
     const { op, thread, body } = row;
@@ -654,7 +667,7 @@ export class Threads {
       return;
     }
     if (op === 'message' && body.message!.via === 'mypi') {
-      this.db.prepare('DELETE FROM agent_answers WHERE message = ?').run(body.message!.id);
+      this.forgetAnswer(body.message!.id);
       return;
     }
     if (op !== 'start' && op !== 'message') return;
@@ -794,7 +807,7 @@ export class Threads {
     if (waiting && this.unsent(waiting)) {
       transaction(this.db, () => {
         this.drop(waiting.id);
-        this.db.prepare('DELETE FROM agent_answers WHERE message = ?').run(message);
+        this.forgetAnswer(message);
         draftNotSent(this.sync, t.id);
       });
       this.tell(t.id);

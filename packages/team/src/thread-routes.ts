@@ -9,6 +9,7 @@ import {
   findSecret,
   firstMessageId,
   forTeam,
+  hasLook,
   isPlainId,
   keyKind,
   LIMITS,
@@ -43,6 +44,11 @@ const named = (b: Body, key: string): string => {
 };
 const optional = (b: Body, key: string): string | undefined =>
   b[key] === undefined || b[key] === null || b[key] === '' ? undefined : named(b, key);
+/**
+ * The call comes from this computer: its page or its terminal. One from a paired browser is marked by
+ * the link (`_remote`), and its answer passes the server, so it holds nothing of a second look.
+ */
+const isHere = (b: Body) => b._remote === undefined;
 /** Text to send: without what nobody sees, and with home folders as `~`, as notes go to a team. */
 const words = (b: Body, key: string) => forTeam(cleanLines(named(b, key)));
 
@@ -230,20 +236,27 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
     personOnly(b, 'read this');
     return { teams: await threadPeople(threads, optional(b, 'team')) };
   });
-  /** Your threads. Without `all`: those that go on, need you, or have news. `person`: with them only. */
+  /**
+   * Your threads. Without `all`: those that go on, need you, or have news. `person`: with them only.
+   * `needs`, for Today, has a second look too. The list of what is open has not: a terminal reads that,
+   * and an agent may run it.
+   */
   routes.set('/threads/list', (b) => {
     personOnly(b, 'read all your threads');
     if (!sync.link || (b.needs === true && !threads.offered())) return { threads: [] };
     threads.require();
     const person = optional(b, 'person');
-    const items = threads.all().map((t) => threadItem(threads, t));
+    const items = threads.all().map((t) => threadItem(threads, t, isHere(b)));
     const open = (t: (typeof items)[number]) =>
       t.needsYou || t.unread || !!t.notSent || !['answered', 'closed'].includes(t.state);
     return {
       threads: items
         .filter((t) => !person || t.with.id === person)
-        .filter((t) => (b.needs === true ? t.needsYou || t.unread || !!t.notSent : true))
-        .filter((t) => b.all === true || open(t))
+        .filter((t) =>
+          b.needs === true
+            ? t.needsYou || t.unread || !!t.notSent || hasLook(t)
+            : b.all === true || open(t),
+        )
         .slice(0, 500),
     };
   });
@@ -251,7 +264,7 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
     personOnly(b, 'read your drafts');
     const { id } = thread(b);
     await taken(id, b.wait);
-    return threadPage(threads, thread({ id }));
+    return threadPage(threads, thread({ id }), isHere(b));
   });
   routes.set('/threads/seen', (b) => {
     personOnly(b, 'say what you have read');
@@ -272,7 +285,7 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
     personOnly(b, 'send an answer');
     const t = thread(b);
     if (t.owner !== sync.me) throw bad('You asked this. Write in it with a reply instead.');
-    const draft = readDraft(sync, t);
+    const draft = readDraft(sync, t, isHere(b));
     const ready = draft?.state === 'ready' && b.own !== true ? draft : null;
     const text = optional(b, 'text') ? words(b, 'text') : ready && forTeam(cleanLines(ready.text));
     if (!text)
@@ -287,8 +300,11 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
   routes.set('/threads/drop', (b) => {
     personOnly(b, 'drop a draft');
     const t = thread(b);
-    forgetDraft(sync, t.id);
-    threads.tell(t.id);
+    const look = hasLook(threadItem(threads, t));
+    // A paired browser reads of no second look, so it drops none.
+    if (!look || isHere(b)) forgetDraft(sync, t.id);
+    if (look && isHere(b)) threads.tellHere(t.id);
+    else threads.tell(t.id);
     return { ok: true };
   });
   routes.set('/threads/state', async (b) => {
@@ -332,7 +348,7 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
    */
   function keeper(t: ThreadDetail, sent: string, usedPrivate: boolean, b: Body) {
     const text = (optional(b, 'note') ? words(b, 'note') : sent).replace(/\s+/g, ' ').trim();
-    const draft = readDraft(sync, t);
+    const draft = readDraft(sync, t, isHere(b));
     const wanted = optional(b, 'project');
     const key = wanted
       ? projectKey(sync, wanted, { id: t.team, name: 'this team' })

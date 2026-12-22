@@ -114,6 +114,14 @@ sent until the server answers. A refusal that will not pass is told to its write
 - **Drafts have a lane of their own.** The thread is passed on before its draft is begun, and a slow
   draft holds up no other question: else an asker could tell from the time that there is one. The
   server sees the same calls for every question that is passed on.
+- **An answer that went by itself gets a second look,** for its person only (A3b,
+  `apps/mypi/src/daemon/second-look.ts`): one call with the question, that answer, and the notes near the
+  question that the answer could not have. What it finds is a draft (`kind = 'look'` in `thread_drafts`),
+  until anyone writes in the thread. **That there is one says that there is a private note,** so nothing
+  outside this computer may differ by it. Every answer is given one in the step that queues it; it is taken in
+  the lane of drafts once the server has the answer, calls nothing there, and counts for no limit of
+  answers. The routes leave it out for a paired browser (`_remote`, set by the link), whose pages pass the
+  server. Its event (`here: true`) goes neither to that browser nor to the stream Pi reads.
 - **A draft is in one table and one route.** `drafts.ts` is all that reads `thread_drafts`; only
   `threads/get` (and the state in `threads/list`) goes to it. Agents get `threads/read`, whose view
   never looks there, and every other thread route refuses a call that names an agent.
@@ -131,7 +139,8 @@ was refused for its sign-in or its name, by kind and time, for doctor, Settings 
 
 `tests/helpers/fake-threads.ts` is the stand-in server's half, with the rules of the real one.
 `tests/app/answering.test.ts` compares all that the asker, the server and both logs hold after a pass,
-with and without a draft. `tests/app/agent-tools.test.ts` holds the list of what an agent can do.
+with and without a draft, and after an answer, with and without a second look.
+`tests/app/agent-tools.test.ts` holds the list of what an agent can do.
 
 ## Platforms
 

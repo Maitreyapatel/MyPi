@@ -354,9 +354,26 @@ to Ben", and never that there is one. The thread shows you:
   long answer needs a shorter note, which you can edit. The tick is off when anything private was used;
 - **Send** and **Drop.** Below them is always an empty box to answer in your own words.
 
+Turn your MyPi off, or set the project to **Never**, and a draft made from it is not shown any more.
+
 What you type stays while the page is open: also when you look at another page, when sending fails, and
 when your teammate writes more meanwhile. Closing the tab asks first. **Take back** removes something
 you or your MyPi wrote. **Delete thread** removes it all, for both of you.
+
+### After an answer that went by itself
+
+An answer from notes you shared can be right and still mislead, because of something only you know. "An
+order is new, paid or shipped" is true, and your private note says that the field gets another name in
+January. So after each answer your MyPi looks once more, for you alone, at the notes it could not use for
+your teammate. When one of them changes the answer:
+
+- **Today** says "Your MyPi answered Ann. You may want to add something.", and none of what it is;
+- **the thread** shows it in a box, with the note it comes from. **Send** it as it stands, change it first,
+  or **Drop** it. It never goes by itself, and it leaves when you or your teammate write in the thread.
+
+Your teammate, your team's server and your agents never learn that there was anything to add. So it shows
+only on the computer that answered: a page in a browser you paired passes through the server, and leaves it
+out.
 
 ### What your MyPi may use
 

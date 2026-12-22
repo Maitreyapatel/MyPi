@@ -187,6 +187,31 @@ describe('only at a terminal', () => {
     }
   });
 
+  it('a second look at an answer is told of, and an agent that runs the command hears nothing', async () => {
+    start();
+    const answered = { mine: false, state: 'answered' as const, words: 'Answered.' };
+    const { made, said } = cli(['th_012345'], [{ ...answered, draft: { ...draft, files: [] } }]);
+    await threadCli('thread', made, () => true);
+    expect(said.join('\n')).toContain(
+      ['Your MyPi answered this. You may want to add (only you see this):', '  It is 4310.'].join(
+        '\n',
+      ),
+    );
+    for (const person of [true, false]) {
+      const list = cli([], [answered]);
+      await threadCli('threads', list.made, () => person);
+      expect(list.said.join('\n').includes('You may want to add something.')).toBe(person);
+      expect(list.said.join('\n')).not.toContain('A draft is ready.');
+    }
+    // As JSON too, which an agent asks for: no field says that there is one.
+    const json = cli([], [answered]);
+    const values: unknown[] = [];
+    Object.assign(json.made, { emit: (_flags: unknown, value: unknown) => values.push(value) });
+    await threadCli('threads', json.made, () => false);
+    expect(values).toHaveLength(1);
+    expect(JSON.stringify(values)).not.toContain('draft');
+  });
+
   it('work is asked for, and answers are sent', async () => {
     for (const [sub, args, flags] of [
       ['request', ['Ben', 'Add it'], []],

@@ -5,6 +5,11 @@
 // behind a slow draft would be taken up later, and its asker could see from that alone that a draft
 // is being written.
 //
+// An answer that went by itself gets a second look, for its person only (A3b, second-look.ts). It is
+// taken in the lane of drafts, once the server has the answer. Every such answer gets one, so what the
+// server sees after an answer never depends on what the look finds: nothing of it calls the server,
+// counts for the limits of answers, is told to a paired browser, or keeps this MyPi busy.
+//
 // What the server and the asker see of a question that is passed on is the same every time: a claim,
 // the thread read, the claim renewed, the thread moved. Then nothing more, whether a draft follows,
 // fails, or was never wanted, and whatever the reason was. Nothing here logs any of that either.
@@ -24,6 +29,7 @@ import {
   wantDraft,
   wantedDrafts,
   wantedFor,
+  wantLook,
   type TeamSync,
   type Threads,
 } from '@mypi/team';
@@ -34,8 +40,12 @@ import { composeDraft, type Drafted } from './answer-draft.js';
 import { answerLimit, composeAnswer, keepAnswer, type Answered } from './answer.js';
 import type { DaemonContext } from './main.js';
 import type { ReadSessionDeps } from './read-session.js';
+import { composeLook } from './second-look.js';
 
-/** Drafts a day, and of those for one asker. Past them a question comes to you without one. */
+/**
+ * Drafts a day, and of those for one asker, with the second looks that ask a model. Past them a question
+ * comes to you without one.
+ */
 export const DRAFTS_PER_DAY = 30;
 export const DRAFTS_PER_ASKER = 10;
 /** How often one question is begun again: with newer rules, or after a claim that ran out. */
@@ -170,6 +180,7 @@ export class Answering {
       const row = threads.queueAnswer(id, send, (message) => {
         if (answerLimit(sync, { asker: t.asker, opened: kept.opened })) return false;
         keepAnswer(sync, { message, thread: id, asker: t.asker, kept });
+        wantLook(sync, t, message, held);
         return true;
       });
       if (row !== null) {
@@ -239,41 +250,67 @@ export class Answering {
   // ─── Drafts ─────────────────────────────────────────────────────────────────────────────────────
 
   private async draftAll() {
-    const { threads, agentDir, worktrees, agent } = this.deps;
+    const { threads } = this.deps;
     const { sync } = this;
     for (;;) {
-      const wanted = (id: string) => {
-        const thread = threads.get(id);
-        const message = wantedFor(sync, thread);
-        return thread && message ? [{ thread, message }] : [];
-      };
-      const next = this.stopped ? undefined : wantedDrafts(sync).flatMap(wanted)[0];
+      const next = this.stopped
+        ? undefined
+        : wantedDrafts(sync).flatMap((id) => {
+            const thread = threads.get(id);
+            const wanted = wantedFor(sync, thread);
+            return thread && wanted ? [{ thread, wanted }] : [];
+          })[0];
       if (!next) return;
-      const { thread, message } = next;
+      const { thread, wanted } = next;
       const { id } = thread;
-      const still = () => wantedFor(sync, threads.get(id)) === message;
-      let made: Drafted = { none: 'nothing' };
-      if (this.takeDraft(thread.asker)) {
-        const over = new AbortController();
-        const off = threads.on(() => {
-          if (!this.stopped && !still()) over.abort();
-        });
-        this.working++;
-        made = await composeDraft(
-          { sync, agentDir, worktrees, heard: heardIn(sync), ...(agent ? { agent } : {}) },
-          { thread },
-          AbortSignal.any([this.stopping.signal, over.signal]),
-        ).catch(() => ({ none: 'failed' as const }));
-        this.working--;
-        off();
-      }
+      const still = () => wantedFor(sync, threads.get(id))?.message === wanted.message;
+      const over = new AbortController();
+      const off = threads.on(() => {
+        if (!this.stopped && !still()) over.abort();
+      });
+      const signal = AbortSignal.any([this.stopping.signal, over.signal]);
+      const made = await (
+        wanted.look ? this.look(thread, wanted.reads, signal) : this.draft(thread, signal)
+      ).catch((): Drafted => ({ none: 'failed' }));
+      off();
       // It is still wanted: the next start writes it.
       if (this.stopped) return;
-      const saved = 'draft' in made && saveDraft(sync, threads.get(id), message, made.draft);
+      const saved = 'draft' in made && saveDraft(sync, threads.get(id), wanted, made.draft);
       // None came of it, so the person is not told that one is being written.
       if (!saved && still()) forgetDraft(sync, id);
-      threads.tell(id);
+      if (!wanted.look) threads.tell(id);
+      else if (saved) threads.tellHere(id);
     }
+  }
+  /** The draft of an answer to a question that was passed on. */
+  private async draft(thread: ThreadDetail, signal: AbortSignal): Promise<Drafted> {
+    const { agentDir, worktrees, agent } = this.deps;
+    const { sync } = this;
+    if (!this.takeDraft(thread.asker)) return { none: 'day-limit' };
+    this.working++;
+    try {
+      return await composeDraft(
+        { sync, agentDir, worktrees, heard: heardIn(sync), ...(agent ? { agent } : {}) },
+        { thread },
+        signal,
+      );
+    } finally {
+      this.working--;
+    }
+  }
+  /**
+   * A second look at the answer that went. It is not told as work: an upgrade that waited for one would
+   * bring this computer back to the server later. The next MyPi takes one that was broken off.
+   */
+  private look(thread: ThreadDetail, reads: string[], signal: AbortSignal): Promise<Drafted> {
+    const { agentDir, llm } = this.deps;
+    const { sync } = this;
+    const take = () => this.takeDraft(thread.asker);
+    return composeLook(
+      { sync, agentDir, heard: heardIn(sync), take, ...(llm ? { llm } : {}) },
+      { thread, reads },
+      signal,
+    );
   }
   /** Count one more draft, for everyone and for this asker, or say that none is left today. */
   private takeDraft(asker: string): boolean {

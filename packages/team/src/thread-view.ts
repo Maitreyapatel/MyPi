@@ -162,9 +162,13 @@ export async function threadView(threads: Threads, t: ThreadDetail): Promise<Thr
         : [],
   };
 }
-/** The same for its own person, with the draft your MyPi wrote for you. */
-export async function threadPage(threads: Threads, t: ThreadDetail): Promise<ThreadPage> {
-  const draft = readDraft(threads.sync, t);
+/** The same for its own person, with the draft your MyPi wrote for you (`here`: see `draftState`). */
+export async function threadPage(
+  threads: Threads,
+  t: ThreadDetail,
+  here = true,
+): Promise<ThreadPage> {
+  const draft = readDraft(threads.sync, t, here);
   const keep =
     t.owner === threads.sync.me
       ? teamProjects(threads.sync, t.team).map((p) => ({ key: p.remote, name: p.name }))
@@ -173,9 +177,9 @@ export async function threadPage(threads: Threads, t: ThreadDetail): Promise<Thr
   return { ...(await threadView(threads, t)), draft, keep, you };
 }
 /** Your threads as your own list shows them. */
-export const threadItem = (threads: Threads, t: ThreadDetail): ThreadItem => ({
+export const threadItem = (threads: Threads, t: ThreadDetail, here = true): ThreadItem => ({
   ...threadLine(threads, t),
-  draft: draftState(threads.sync, t),
+  draft: draftState(threads.sync, t, here),
 });
 /** The answers your MyPi sent by itself, newest first ("What it did"). Those taken back are gone. */
 export function answersDone(threads: Threads, limit = 100): AnswerDone[] {

@@ -1,6 +1,7 @@
 // Threads in the terminal (0.35, STEP3 A7): `mypi team ask | request | threads | thread | reply`.
 import {
   ago,
+  hasLook,
   sourceWords,
   truncate,
   UserError,
@@ -56,7 +57,14 @@ export function threadLines(t: ThreadPage | ThreadView, command = 'mypi'): strin
   if (t.notSent) out.push('', `Not sent: ${t.notSent.why}`, ...lines(t.notSent.text));
   if (draft?.state === 'writing') out.push('', 'Your MyPi is writing a draft.');
   if (draft?.state === 'ready') {
-    out.push('', 'Your draft (only you see this):', ...lines(draft.text));
+    out.push(
+      '',
+      // After an answer that went by itself, a draft is more to say (STEP3 A3b).
+      t.state === 'answered'
+        ? 'Your MyPi answered this. You may want to add (only you see this):'
+        : 'Your draft (only you see this):',
+      ...lines(draft.text),
+    );
     for (const { path, text } of draft.copied)
       out.push(`  It holds ${text.split('\n').length} lines copied from ${path}.`);
     if (draft.used.length || draft.page) out.push('  It read:');
@@ -147,7 +155,7 @@ export async function threadCli(sub: string, cli: Cli, atTerminal: () => boolean
         threads.length
           ? threads.flatMap((t) => [
               `${shortId(t.id)}  ${t.mine ? `you → ${t.with.name}` : `${t.with.name} → you`}  ${ago(t.updated)}  ${truncate(withoutHidden(t.title), 70)}`,
-              `             ${t.words}${atTerminal() && t.draft === 'ready' ? ' A draft is ready.' : ''}`,
+              `             ${t.words}${atTerminal() && t.draft === 'ready' ? (hasLook(t) ? ' You may want to add something.' : ' A draft is ready.') : ''}`,
             ])
           : flags.values.has('all')
             ? [`No threads yet. Ask a teammate: \`${command} team ask NAME "…"\`.`]

@@ -292,6 +292,11 @@ export interface DaemonEvent {
   at: number;
   /** Durable research events carry a sequence number (replayable); others don't. */
   seq?: number;
+  /**
+   * 0.35: only for the page on this computer. A paired browser's feed passes the server, and every Pi
+   * process reads the shared stream: neither gets it.
+   */
+  here?: true;
   [key: string]: unknown;
 }
 
@@ -788,7 +793,9 @@ export interface ThreadView extends ThreadLine {
 }
 /**
  * A thread in your own list: `draft` says whether your MyPi writes one for you now, or has one ready.
- * It is about you alone, and never reaches the teammate, the server or an agent.
+ * It is about you alone, and never reaches the teammate, the server or an agent. `ready` on a thread
+ * that is `answered` is a second look (STEP3 A3b, `hasLook`): your MyPi answered, and you may want to add
+ * something.
  */
 export interface ThreadItem extends ThreadLine {
   draft: 'writing' | 'ready' | null;

@@ -75,14 +75,9 @@ const asked = (input: AskedQuestion) => ({
     .map(({ from, text }) => ({ from, text: cleanLines(text) })),
 });
 
-/**
- * The whole request for an answer that goes by itself. The notes are the sources 1, 2, 3…, in the
- * order given, and the page is the one after them.
- */
-export function answerRequest(
-  input: AskedQuestion & { notes: readonly RequestNote[] },
-): ModelRequest {
-  const notes = input.notes.map(({ text, project, at }, i) => {
+/** Notes and summaries as numbered sources: 1, 2, 3…, in the order given. */
+const numbered = (notes: readonly RequestNote[]) =>
+  notes.map(({ text, project, at }, i) => {
     const learned = day(at);
     return {
       n: i + 1,
@@ -91,6 +86,15 @@ export function answerRequest(
       text: agentLine(text),
     };
   });
+
+/**
+ * The whole request for an answer that goes by itself. The notes are the sources 1, 2, 3…, in the
+ * order given, and the page is the one after them.
+ */
+export function answerRequest(
+  input: AskedQuestion & { notes: readonly RequestNote[] },
+): ModelRequest {
+  const notes = numbered(input.notes);
   const page = input.page
     ? [{ n: notes.length + 1, page: true, text: cleanLines(input.page) }]
     : [];
@@ -106,6 +110,22 @@ export function draftRequest(input: AskedQuestion): ModelRequest {
     user: asData({
       ...asked(input),
       ...(input.page ? { page: cleanLines(input.page) } : {}),
+    }),
+  };
+}
+/**
+ * The whole request for a second look at an answer that went by itself (STEP3 A3b), for its person only:
+ * the question, that answer, and the notes the answer could not have. The page is not in it.
+ */
+export function lookRequest(
+  input: AskedQuestion & { answer: string; notes: readonly RequestNote[] },
+): ModelRequest {
+  return {
+    system: promptFile(import.meta.url, 'second-look'),
+    user: asData({
+      ...asked(input),
+      answer: cleanLines(input.answer),
+      notes: numbered(input.notes),
     }),
   };
 }

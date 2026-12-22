@@ -56,6 +56,20 @@ describe('feeds', () => {
     expect(events()[1]).toMatchObject({ what: 'memory.changed' });
   });
 
+  it('leaves out what is only for the page on this computer, with no gap that would tell of it', async () => {
+    const { feeds, emit, posts, events } = setup();
+    await feeds.start('s1', { topic: 'events' });
+    // A second look found something (0.35): the server passes this feed on, and may not know.
+    emit({ type: 'team.thread', thread: 'th_1', here: true });
+    await wait(700);
+    expect(posts).toEqual([]);
+    emit({ type: 'team.thread', thread: 'th_1' });
+    await wait(700);
+    expect(events()).toEqual([
+      { type: 'team.thread', thread: 'th_1', at: expect.any(Number) as number, n: 1 },
+    ]);
+  });
+
   it('counts bytes, so a batch of wide letters stays under what the server takes', async () => {
     const { feeds, emit, posts } = setup();
     await feeds.start('s1', { topic: 'events' });

@@ -21,6 +21,7 @@ import {
   EVIDENCE_SENT,
   evidenceAnswers,
   evidenceQuestion,
+  hasLook,
   quickstart,
   truncate,
   type GetStarted,
@@ -429,6 +430,7 @@ async function todayNeeds(
   tasks: TaskRecord[],
   project: (id: string | null | undefined) => TodayProject | undefined,
   sessions: SessionView[],
+  from: { _remote?: unknown },
 ): Promise<TodayItem[]> {
   const { db } = d.memory;
   const needs: TodayItem[] = [];
@@ -513,7 +515,7 @@ async function todayNeeds(
   }
   needs.push(...watchItems(d, named, project));
   needs.push(...(await teamItems(d, project, named)));
-  needs.push(...(await threadItems(d, project)));
+  needs.push(...(await threadItems(d, project, from)));
   needs.push(...(await evidenceItems(d, project, tasks)));
   return needs.sort((a, b) => b.at - a.at);
 }
@@ -715,11 +717,13 @@ const SHOWN = 600;
 async function threadItems(
   d: DaemonContext,
   project: (id: string | null | undefined) => TodayProject | undefined,
+  /** Who asks, when it is a paired browser: the threads' routes leave out what it may not have. */
+  from: { _remote?: unknown },
 ): Promise<TodayItem[]> {
-  const needs = await ask<{ threads: ThreadItem[] }>(d, '/threads/list', { needs: true });
+  const needs = await ask<{ threads: ThreadItem[] }>(d, '/threads/list', { ...from, needs: true });
   const items: TodayItem[] = [];
   for (const t of needs?.threads ?? []) {
-    const page = await ask<ThreadPage>(d, '/threads/get', { id: t.id });
+    const page = await ask<ThreadPage>(d, '/threads/get', { ...from, id: t.id });
     if (!page) continue;
     const href = `#/threads/${encodeURIComponent(t.id)}`;
     const local = t.project
@@ -732,9 +736,28 @@ async function threadItems(
       ? { project: { name: where.name, ...('scope' in where && { scope: where.scope }) } }
       : {};
     const last = page.messages.findLast((m) => m.mine !== t.mine);
-    const add = (item: Pick<TodayItem, 'kind' | 'title' | 'actions'> & { detail: string }) =>
-      items.push({ id: `${item.kind}:${t.id}`, ...about, at: t.updated, href, ...item });
-    if (t.notSent)
+    const add = (
+      item: Pick<TodayItem, 'kind' | 'title' | 'actions'> & { detail: string; id?: string },
+    ) => items.push({ id: `${item.kind}:${t.id}`, ...about, at: t.updated, href, ...item });
+    // After an answer that went by itself (STEP3 A3b): that there is more to say, and none of it. It is
+    // read on its own page before it is sent. The id is no thread's on the server, which has no such item.
+    if (hasLook(t))
+      add({
+        id: `look:${t.id}`,
+        kind: 'ask',
+        title: `Your MyPi answered ${t.with.name}. You may want to add something.`,
+        detail: `${t.with.name} asked: ${t.title}`,
+        actions: [
+          {
+            label: 'Drop',
+            route: 'threads/drop',
+            body: { id: t.id },
+            confirm: 'Drop this? The answer stays as it is.',
+            done: 'Dropped.',
+          },
+        ],
+      });
+    else if (t.notSent)
       add({
         kind: t.mine ? 'answer' : 'ask',
         title: `Not sent to ${t.with.name}: ${t.title}`,
@@ -905,8 +928,13 @@ async function evidenceItems(
 /**
  * Today on this computer: what needs the person, what is running, and what happened since
  * `lastVisit` (see `todaySince`). From data only: no model calls, and nothing from the server.
+ * `from` holds the mark of a paired browser when one asks.
  */
-export async function todayFeed(d: DaemonContext, lastVisit: number): Promise<TodayFeed> {
+export async function todayFeed(
+  d: DaemonContext,
+  lastVisit: number,
+  from: { _remote?: unknown } = {},
+): Promise<TodayFeed> {
   const { db } = d.memory;
   const since = todaySince(lastVisit);
   const store = new TaskStore(db);
@@ -968,7 +996,7 @@ export async function todayFeed(d: DaemonContext, lastVisit: number): Promise<To
     )
     .get();
   return {
-    needs: await todayNeeds(d, since, tasks, project, live),
+    needs: await todayNeeds(d, since, tasks, project, live, from),
     running,
     since: {
       at: since,
@@ -991,7 +1019,9 @@ export function homePlugin(d: DaemonContext) {
     start: await getStarted(d),
   }));
   // 0.28: Today. `home` stays for pages of older releases.
-  routes.set('/today', (b) => todayFeed(d, Number(b.since)));
+  routes.set('/today', (b) =>
+    todayFeed(d, Number(b.since), b._remote === undefined ? {} : { _remote: b._remote }),
+  );
   /**
    * Once a day after the configured hour (default 8), write and announce the summary. Asked for
    * ("Write it now" on Today), it is written at once, whatever the hour (0.32).

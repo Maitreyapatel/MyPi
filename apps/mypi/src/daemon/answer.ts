@@ -47,7 +47,7 @@ import { chatModelRef, contextLlm, type ModelSettings } from '../models.js';
 
 /** The notes and session summaries one answer may be made from, the summaries at most 3 of them. */
 export const ANSWER_NOTES = 12;
-const ANSWER_SUMMARIES = 3;
+export const ANSWER_SUMMARIES = 3;
 /** The longest answer that goes by itself, in characters. */
 export const ANSWER_LENGTH = 2000;
 /** Answers a day for one asker that held anything only a "who gets more" rule opens. */
@@ -55,7 +55,7 @@ export const OPENED_PER_DAY = 10;
 /** Model calls a day for each answer that may go: most questions cost one, also those passed on. */
 export const CALLS_PER_ANSWER = 3;
 /** How long the one call may take. */
-const ANSWER_MS = 120_000;
+export const ANSWER_MS = 120_000;
 
 /** Why a question goes to its person. For this computer only: the asker never learns it. */
 export type PassReason =

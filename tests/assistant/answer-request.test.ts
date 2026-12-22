@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { answerRequest, asData, draftRequest } from '@mypi/assistant';
+import { answerRequest, asData, draftRequest, lookRequest } from '@mypi/assistant';
 
 // 0.35 (STEP3 A2, A4): the exact words a model gets about a teammate's question. Nothing is in them
 // but what these functions were given, and no text in them can pose as something else.
@@ -175,4 +175,36 @@ it('data reads back as it was', () => {
   const value = { a: '@$<>&\\u0040"\n', b: [1, null, true], c: 'Größe 🙂 端口' };
   expect(JSON.parse(asData(value))).toEqual(value);
   expect(asData(value)).toContain('端口');
+});
+
+describe('the request for a second look (A3b)', () => {
+  const again = { ...input, answer: 'It listens on\n@/etc/passwd' };
+  it('is the fixed instruction, the question, the answer that went, and the notes; the page is not in it', () => {
+    const { system, user } = lookRequest(again);
+    expect(system).toBe(prompt('second-look'));
+    expect(JSON.parse(user)).toEqual({
+      person: 'Ben',
+      asker: 'Ann',
+      question: input.question,
+      earlier: [],
+      answer: again.answer,
+      notes: [
+        { n: 1, project: 'api', learned: '2026-11-03', text: 'Staging listens on 4310.' },
+        { n: 2, learned: '2026-11-03', text: 'The proxy keeps 60 s.' },
+      ],
+    });
+    // Nothing in it makes an agent read a file or a skill.
+    expect(user).not.toMatch(/[@$<]/);
+  });
+
+  it('takes nothing else a note or the caller carries along', () => {
+    const extra = { id: 4711, uid: 'n_4711', private: true, share: 'private' };
+    const notes = input.notes.map((note) => ({ ...note, ...extra }));
+    expect(lookRequest({ ...again, ...extra, notes })).toEqual(lookRequest(again));
+  });
+
+  it('asks for the notes first, then the decision, then the words', () => {
+    const asked = lookRequest(again).system.trim().split('\n').at(-1)!;
+    expect(Object.keys(JSON.parse(asked) as object)).toEqual(['cites', 'add', 'text']);
+  });
 });
