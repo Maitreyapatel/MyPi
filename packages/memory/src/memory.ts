@@ -4,6 +4,7 @@ import {
   agentHomes,
   commandName,
   estimateTokens,
+  looksPersonal,
   OTHER_AGENTS,
   UserError,
   type OtherAgent,
@@ -78,6 +79,16 @@ export function classify(text: string, inProject: boolean): { kind: ItemKind; ty
     ? { kind: 'project', type: 'convention' }
     : { kind: 'profile', type: 'preference' };
 }
+/** The first person, or a word about the person: what makes a note one about them. */
+const aboutAPerson = (text: string) =>
+  /\b(i(?!\.e\b)|me|my|mine|myself)\b/i.test(text) || looksPersonal({ text });
+/**
+ * The type of a note that goes to a project, when nobody named one (0.35). There "always", "never",
+ * "please" and "prefer X over Y" say how the project works: a convention, which its team may have.
+ * Only what speaks of a person is a preference, and stays with them.
+ */
+const projectType = (text: string, guess: ItemType): ItemType =>
+  guess === 'preference' && !aboutAPerson(text) ? 'convention' : guess;
 export class Memory {
   readonly items: Items;
   readonly vectors: VectorIndex;
@@ -175,7 +186,8 @@ export class Memory {
     const kind =
       options.kind ??
       (placed || (options.type && options.type !== inferred.type) ? 'project' : inferred.kind);
-    const type = options.type ?? inferred.type;
+    const type =
+      options.type ?? (kind === 'project' ? projectType(text, inferred.type) : inferred.type);
     return this.items.add(
       {
         kind,

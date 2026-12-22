@@ -10,6 +10,7 @@ import {
   breakEdges,
   cardText,
   noteLine,
+  staysYours,
   threadForAgent,
   truncate,
   type CardStatus,
@@ -17,6 +18,7 @@ import {
   type MemoryItem,
   type OtherAgent,
   type RecallResponse,
+  type SavedNote,
   type TaskView,
   type ThreadView,
 } from '@mypi/shared';
@@ -70,6 +72,9 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
 });
 const runLine = (t: TaskView) =>
   `${t.name} · ${t.state} · ${t.kept}/${t.experiments} kept${t.best !== null && t.baseline !== null ? ` · ${t.metricName ?? 'metric'} ${t.baseline} → ${t.best}` : ''}${t.openQuestions ? ` · ${t.openQuestions} question(s) waiting` : ''}`;
+
+/** What an agent passes on when the team will not get the note it saved (0.35). */
+const stays = (item: SavedNote) => (item.looksPersonal ? ` Tell them: ${staysYours(item.id)}` : '');
 
 /** The instructions an agent gets with the tools: when to use MyPi, and how to treat what it says. */
 export const instructions = (agent: OtherAgent) =>
@@ -208,7 +213,7 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
         const user =
           args.scope === 'user' &&
           (!type || ['preference', 'convention', 'command'].includes(type));
-        const item = await call<MemoryItem & { batch: string }>(
+        const item = await call<SavedNote & { batch: string }>(
           '/memory/save',
           {
             text: str(args.text, 'text', 600),
@@ -220,7 +225,7 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
           { signal: ctx.signal },
         );
         batches.add(item.batch);
-        return `Saved as [m:${item.id}] (${item.kind}/${item.type}). Tell the person; they can undo it here (memory_undo with batch ${item.batch}) or in mypi ui.`;
+        return `Saved as [m:${item.id}] (${item.kind}/${item.type}). Tell the person; they can undo it here (memory_undo with batch ${item.batch}) or in mypi ui.${stays(item)}`;
       },
     },
     {
@@ -231,13 +236,13 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
       inputSchema: object({ id: { type: 'integer' }, text: { type: 'string' } }, ['id', 'text']),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       async run(args, ctx) {
-        const item = await call<MemoryItem & { batch: string }>(
+        const item = await call<SavedNote & { batch: string }>(
           '/memory/edit',
           { id: id(args.id), text: str(args.text, 'text', 600) },
           { signal: ctx.signal },
         );
         batches.add(item.batch);
-        return `Corrected: [m:${item.id}] replaces [m:${id(args.id)}] (undo: batch ${item.batch}).`;
+        return `Corrected: [m:${item.id}] replaces [m:${id(args.id)}] (undo: batch ${item.batch}).${stays(item)}`;
       },
     },
     {

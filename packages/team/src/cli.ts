@@ -171,6 +171,8 @@ interface SyncStatus {
   error: string | null;
   projects: { id: string; project: string; name: string; role: string }[];
   pending: { count: number; next: number | null };
+  /** 0.35: your notes that no team gets, because they look personal. */
+  personal?: { count: number; notes: { id: number; text: string }[] };
 }
 /** The team project for the repository you are in. */
 async function here(cli: Cli) {
@@ -317,6 +319,14 @@ export async function teamCli(sub: string, cli: Cli) {
         for (const p of me.projects)
           lines.push(
             `  ${p.name.padEnd(24)} ${p.role.padEnd(7)} ${p.members} ${p.members === 1 ? 'person' : 'people'}  ${p.remote}`,
+          );
+        const kept = sync?.personal;
+        if (kept?.count)
+          lines.push(
+            '',
+            `${kept.count === 1 ? '1 note of yours in a team project looks' : `${kept.count} notes of yours in team projects look`} personal, so no teammate has ${kept.count === 1 ? 'it' : 'them'}:`,
+            ...kept.notes.map((n) => `  #${n.id} ${short(n.text)}`),
+            `Share one with \`${cli.command} memory share N\`.`,
           );
         return lines;
       });

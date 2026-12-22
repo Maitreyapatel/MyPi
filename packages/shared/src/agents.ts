@@ -173,6 +173,12 @@ export const agentLine = (text: unknown): string => breakEdges(serverText(text))
 export const noteLine = (item: MemoryItem): string =>
   `[m:${item.id}] ${item.type} · ${ago(item.updated)}${item.author ? ` · from ${agentLine(item.authorName) || 'a teammate'}` : ''} — ${agentLine(item.text)}`;
 /**
+ * Said after a save when the note's project is a team's and the team will not get it (0.35): nobody
+ * would notice otherwise. `memory share` is the person's yes.
+ */
+export const staysYours = (id: number, command = 'mypi') =>
+  `It looks personal, so your team does not get it. To share it: \`${command} memory share ${id}\`.`;
+/**
  * Said under the team rules an agent gets for an edit (0.34): what they are for, and what no
  * teammate's words can do.
  */

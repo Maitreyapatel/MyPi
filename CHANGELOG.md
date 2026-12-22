@@ -31,6 +31,8 @@
 - **Ask MyPi knows the page about you, and can write a question for a teammate.** Only your click sends it.
 - **`mypi doctor` and Settings say when a model was refused at its last use,** for its sign-in or its
   name, with the one thing to do. Such a model was called ready before.
+- **A project note with "always" or "never" is a convention now, so your team gets it.** When a note you
+  save stays with you because it looks personal, the answer says so, and how to share it.
 - **"Who knows about…" names people by name, each with why,** in place of the one with most first.
 - **What Claude Code and Codex are given in MyPi's own runs holds less of your setup.** An `@` path in
   a message no longer brings that file along, and Codex no longer lists your skills.

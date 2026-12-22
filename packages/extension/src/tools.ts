@@ -9,8 +9,10 @@ import {
   breakEdges,
   cardText,
   noteLine,
+  staysYours,
   threadForAgent,
   type MemoryItem,
+  type SavedNote,
   type ThreadView,
 } from '@mypi/shared';
 import type { Daemon } from './client.js';
@@ -79,7 +81,7 @@ export function registerMemoryTools(
       ),
     }),
     async execute(_id, params) {
-      const item = await daemon.call<MemoryItem>('/memory/save', {
+      const item = await daemon.call<SavedNote>('/memory/save', {
         text: params.text,
         cwd: getCwd(),
         source: 'tool',
@@ -88,7 +90,7 @@ export function registerMemoryTools(
       });
       onSaved();
       return text(
-        `Saved as [m:${item.id}] (${item.kind}/${item.type}). The user can undo with /memory undo.`,
+        `Saved as [m:${item.id}] (${item.kind}/${item.type}). The user can undo with /memory undo.${item.looksPersonal ? ` Tell them: ${staysYours(item.id)}` : ''}`,
       );
     },
   });

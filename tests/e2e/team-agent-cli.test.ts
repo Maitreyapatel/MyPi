@@ -89,6 +89,29 @@ const inTerminal = async (args: string[], answer?: string, env: Record<string, s
   return terminal.waitFor(/exit=\d/, 30_000);
 };
 
+describe('a note for a team’s project', () => {
+  it('says when it stays private, and what “never” says is the team’s', async () => {
+    const remember = (...args: string[]) => mypi(ann, repo, 'remember', ...args);
+    const plain = await remember('--project', 'Amounts are whole cents, never decimals.');
+    expect(plain).toMatch(/^Saved #\d+ \(convention, about web\)\. Undo with/);
+    const said = await remember('--project', 'I prefer small pull requests.');
+    const id = /#(\d+)/.exec(said)![1]!;
+    const stays = `It looks personal, so your team does not get it. To share it: \`mypi memory share ${id}\`.`;
+    expect(said).toBe(
+      `Saved #${id} (preference, about web). ${stays} Undo with \`mypi memory undo\`.\n`,
+    );
+    expect(await remember('--team', 'I am away on Fridays.')).toMatch(
+      /^Saved #\d+ to Acme's handbook\. It looks personal/,
+    );
+    expect(await mypi(ann, repo, 'memory', 'edit', id, 'I like small pull requests.')).toMatch(
+      /\nIt looks personal, so your team does not get it\./,
+    );
+    expect(await mypi(ann, repo, 'team', 'status')).toMatch(
+      /2 notes of yours in team projects look personal, so no teammate has them:\n {2}#\d+ I like small pull requests\.\n {2}#\d+ I am away on Fridays\.\nShare one with `mypi memory share N`\./,
+    );
+  }, 60_000);
+});
+
 describe('mypi team agent', () => {
   it('shows that there is no page, the team is off, and how each project starts', async () => {
     const out = await agent();

@@ -72,6 +72,14 @@ export interface MemoryItem {
    */
   use?: RuleUse | null;
 }
+/** A note as a save answers with it. */
+export interface SavedNote extends MemoryItem {
+  /**
+   * Its project is a team's, and the team will not get it: it looks personal (0.35, `staysYours`).
+   * Left out for any other note.
+   */
+  looksPersonal?: boolean;
+}
 /**
  * How a team rule was used (0.34): how many agents' sessions it reached, how often an agent cited
  * it, and how often a reviewer said it again. `here` false: the team's sums, from its server.

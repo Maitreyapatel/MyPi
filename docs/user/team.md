@@ -55,8 +55,12 @@ Making a team project of api (github.com/acme/api).
 Share? [y/N]
 ```
 
-Notes that look personal stay on your own computers, never the team. Then invite people:
-`mypi team invite` prints a single-use link (`--owner` for another owner).
+Notes that look personal stay on your own computers, never the team: a preference, and a note that
+says "I", "my" or your name. "Always" and "never" alone are how the project works, so such a note is
+shared. When a note you save stays with you for this reason, the answer says so, with
+`mypi memory share N` to share it. `mypi team status` says how many there are.
+
+Then invite people: `mypi team invite` prints a single-use link (`--owner` for another owner).
 
 Clones and worktrees of the same repository are the same project for everyone. A folder without
 git has nothing a teammate's computer can match: they link theirs with `mypi cloud link NAME`.

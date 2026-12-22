@@ -136,6 +136,37 @@ test('remember classifies preferences vs project conventions', () => {
   expect(conv).toMatchObject({ kind: 'project', type: 'convention' });
 });
 
+// 0.35: a project's "never" is how the project works. As a preference it never reached the team.
+test('a project note is a preference only when it speaks of a person', () => {
+  const type = (text: string, more: object = { kind: 'project' }) => {
+    const item = memory.remember(text, { cwd: repo, ...more });
+    return `${item.kind}/${item.type}`;
+  };
+  for (const text of [
+    'Amounts are whole cents in totalCents, never decimals.',
+    'Always rebase before a merge.',
+    'Please run the linter first.',
+    'Prefer fetch over axios.',
+    'Amounts are always integers, i.e. cents.',
+  ]) {
+    expect(type(text), text).toBe('project/convention');
+    // Where it applies says as much as the word: such a note is the project's.
+    expect(type(text, { paths: ['src/**'] }), text).toBe('project/convention');
+    // Notes about you stay as they are, and so does the guess of what a note is about.
+    expect(type(text, { kind: 'profile' }), text).toBe('profile/preference');
+    expect(type(text, {}), text).toBe('profile/preference');
+  }
+  for (const text of [
+    'I prefer small pull requests here.',
+    'Never ask me before you run the tests.',
+    'Always send my changes to review.',
+    'Please ask the user before a deploy.',
+  ])
+    expect(type(text), text).toBe('project/preference');
+  expect(type('git push --force-with-lease, never --force')).toBe('project/command');
+  expect(type('Never push to main.', { kind: 'project', type: 'lesson' })).toBe('project/lesson');
+});
+
 test("team eval: teammates' notes are found as well as your own, held ones never", async () => {
   const project = memory.project(repo).id;
   const cases: GoldenCase[] = QUERIES.map((q) => ({
