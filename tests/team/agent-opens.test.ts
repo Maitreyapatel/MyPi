@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { Memory } from '@mypi/memory';
-import { opens, rulePlace, TeamSync, writeAgent } from '@mypi/team';
+import { opens, rulePlace, sharedBy, sharedNotes, TeamSync, writeAgent } from '@mypi/team';
 import type { AgentAllow, AgentUse, TeamWorkspace } from '@mypi/shared';
 import { tempDir } from '../helpers/tmp.js';
 
@@ -85,6 +85,57 @@ const NOTES: [Share, 'me' | null, Record<Place | 'about', 'yes' | 'no'>][] = [
     'me',
     { acme: 'no', handbook: 'no', beta: 'no', private: 'no', nowhere: 'no', about: 'no' },
   ],
+];
+/**
+ * The same for a project note that looks personal, with a rule that does not open notes about her:
+ * `about` where it would open with them, and is counted; `no` where no rule opens it, and nothing
+ * says that it is there.
+ */
+const PERSONAL: [Share, 'me' | null, Record<Place, 'about' | 'no'>][] = [
+  ['local', null, { acme: 'no', handbook: 'no', beta: 'no', private: 'about', nowhere: 'no' }],
+  ['pending', null, { acme: 'no', handbook: 'no', beta: 'no', private: 'about', nowhere: 'no' }],
+  // She shared it all the same: the team has it, so it is no private note.
+  ['shared', null, { acme: 'no', handbook: 'no', beta: 'no', private: 'about', nowhere: 'no' }],
+  ['private', null, { acme: 'no', handbook: 'no', beta: 'no', private: 'no', nowhere: 'no' }],
+  ['blocked', null, { acme: 'no', handbook: 'no', beta: 'no', private: 'no', nowhere: 'no' }],
+  [
+    'local',
+    'me',
+    { acme: 'about', handbook: 'about', beta: 'no', private: 'about', nowhere: 'no' },
+  ],
+  [
+    'pending',
+    'me',
+    { acme: 'about', handbook: 'about', beta: 'no', private: 'about', nowhere: 'no' },
+  ],
+  [
+    'shared',
+    'me',
+    { acme: 'about', handbook: 'about', beta: 'no', private: 'about', nowhere: 'no' },
+  ],
+  [
+    'private',
+    'me',
+    { acme: 'about', handbook: 'about', beta: 'no', private: 'about', nowhere: 'no' },
+  ],
+  ['blocked', 'me', { acme: 'no', handbook: 'no', beta: 'no', private: 'no', nowhere: 'no' }],
+];
+/**
+ * Whether a note is one the project shares, by `share` and `privateTo`, when the team's server has
+ * it: a "who gets more" rule gives those too. Only a team's project shares any.
+ */
+const SHARED: [Share, 'me' | null, Record<Place, 'yes' | 'no'>][] = [
+  ['local', null, { acme: 'no', handbook: 'no', beta: 'no', private: 'no', nowhere: 'no' }],
+  ['pending', null, { acme: 'no', handbook: 'no', beta: 'no', private: 'no', nowhere: 'no' }],
+  // Of another team's project: that team's people have it, and this rule gives none of it.
+  ['shared', null, { acme: 'yes', handbook: 'yes', beta: 'no', private: 'no', nowhere: 'no' }],
+  ['private', null, { acme: 'no', handbook: 'no', beta: 'no', private: 'no', nowhere: 'no' }],
+  ['blocked', null, { acme: 'no', handbook: 'no', beta: 'no', private: 'no', nowhere: 'no' }],
+  ['local', 'me', { acme: 'no', handbook: 'no', beta: 'no', private: 'no', nowhere: 'no' }],
+  ['pending', 'me', { acme: 'no', handbook: 'no', beta: 'no', private: 'no', nowhere: 'no' }],
+  ['shared', 'me', { acme: 'no', handbook: 'no', beta: 'no', private: 'no', nowhere: 'no' }],
+  ['private', 'me', { acme: 'no', handbook: 'no', beta: 'no', private: 'no', nowhere: 'no' }],
+  ['blocked', 'me', { acme: 'no', handbook: 'no', beta: 'no', private: 'no', nowhere: 'no' }],
 ];
 /** The same for a session summary, by its `share` (it has no `privateTo`). */
 const SUMMARIES: [string, Record<Place, 'yes' | 'no'>][] = [
@@ -169,6 +220,37 @@ const rule = (place: Place, patch: Partial<AgentAllow> = {}) => ({
   about: true,
   ...patch,
 });
+const SERVER: Record<Place, string> = {
+  acme: 'p1',
+  handbook: 'p2',
+  beta: 'p3',
+  private: 'p4',
+  nowhere: 'p9',
+};
+/** The server has the note with this text, as its record there says. Returns the note's id. */
+function onServer(
+  text: string,
+  place: Place,
+  patch: { deleted?: number; version?: number; held?: boolean } = {},
+) {
+  const row = memory.db.prepare('SELECT id, uid FROM items WHERE text = ?').get(text) as {
+    id: number;
+    uid: string;
+  };
+  memory.db
+    .prepare(
+      `INSERT INTO team_records(kind, uid, team, author, updated_by, version, deleted, data, seq, created, updated)
+       VALUES ('note', ?, ?, 'u_ann', 'u_ann', ?, ?, ?, 1, 1, 1)`,
+    )
+    .run(
+      row.uid,
+      SERVER[place],
+      patch.version ?? 1,
+      patch.deleted ?? 0,
+      JSON.stringify({ text, ...(patch.held === undefined ? {} : { held: patch.held }) }),
+    );
+  return row.id;
+}
 const texts = (list: { text: string }[]) => list.map((n) => n.text);
 const all = (opened: ReturnType<typeof opens>) => [
   ...texts(opened.notes),
@@ -215,10 +297,12 @@ afterEach(async () => {
 
 describe('what a "who gets more" rule opens', () => {
   it('has an answer here for every share and privateTo there is', () => {
-    const said = NOTES.map(([share, to]) => `${share} ${to}`);
-    expect(new Set(said).size).toBe(said.length);
-    for (const share of SHARES)
-      for (const to of [null, 'me']) expect(said, `${share} ${to}`).toContain(`${share} ${to}`);
+    for (const table of [NOTES, PERSONAL, SHARED]) {
+      const said = table.map(([share, to]) => `${share} ${to}`);
+      expect(new Set(said).size).toBe(said.length);
+      for (const share of SHARES)
+        for (const to of [null, 'me']) expect(said, `${share} ${to}`).toContain(`${share} ${to}`);
+    }
   });
 
   for (const [share, privateTo, answers] of NOTES) {
@@ -253,6 +337,103 @@ describe('what a "who gets more" rule opens', () => {
       });
     }
   }
+
+  for (const [share, privateTo, answers] of PERSONAL) {
+    const what = `${share}${privateTo ? ', kept to her computers' : ''}`;
+    for (const status of STATUSES)
+      it(`a project note that looks personal, ${what}, ${status}: only with notes about her`, () => {
+        const live = status === 'active' || status === 'pinned';
+        const written = Object.fromEntries(
+          (Object.keys(PLACES) as Place[]).map((place) => [
+            place,
+            note({ place, share, privateTo, status, text: 'My review is in March' }),
+          ]),
+        ) as Record<Place, string>;
+        for (const place of Object.keys(PLACES) as Place[]) {
+          const counted = live && answers[place] === 'about';
+          const without = opens(sync, rule(place, { about: false }));
+          expect(all(without), place).toEqual([]);
+          expect(without.personal, place).toBe(counted ? 1 : 0);
+          const withThem = opens(sync, rule(place));
+          expect(all(withThem), place).toEqual(counted ? [written[place]] : []);
+          expect(withThem.personal, place).toBe(0);
+          // It is a note of the project: a rule for notes about her alone opens none of it.
+          const alone = opens(sync, rule(place, { notes: false }));
+          expect([alone.notes, alone.personal], place).toEqual([[], 0]);
+        }
+      });
+  }
+
+  it('what looks personal is judged now: by its words, its type, and her name as it is', () => {
+    const plain = note({ place: 'acme', text: 'The port is 8080' });
+    note({ place: 'acme', text: 'I prefer small pull requests' });
+    note({ place: 'acme', text: 'The user wants tabs' });
+    note({ place: 'acme', text: 'Ann reviews on Mondays' });
+    note({ place: 'acme', text: 'Tabs' });
+    memory.db.prepare("UPDATE items SET type = 'preference' WHERE text LIKE 'Tabs%'").run();
+    const named = note({ place: 'acme', text: 'Bea answers for the billing' });
+    const closed = () => opens(sync, rule('acme', { about: false }));
+    expect([texts(closed().notes), closed().personal]).toEqual([[named, plain], 4]);
+    // She changed her name on the server: nothing was marked again.
+    sync.link = { ...sync.link!, user: { ...sync.link!.user, name: 'Bea' } };
+    expect(texts(closed().notes)).toEqual([expect.stringContaining('Ann reviews'), plain]);
+    expect(texts(opens(sync, rule('acme')).notes)).toHaveLength(6);
+  });
+
+  for (const [share, privateTo, answers] of SHARED)
+    it(`a note the server has, ${share}${privateTo ? ', kept to her computers' : ''}: shared exactly where the table says`, () => {
+      for (const status of STATUSES) {
+        const live = status === 'active' || status === 'pinned';
+        const ids = Object.fromEntries(
+          (Object.keys(PLACES) as Place[]).map((place) => [
+            place,
+            onServer(note({ place, share, privateTo, status }), place),
+          ]),
+        ) as Record<Place, number>;
+        for (const place of Object.keys(PLACES) as Place[]) {
+          const wanted = live && answers[place] === 'yes' ? [ids[place]] : [];
+          expect(sharedBy(sync, rule(place)), `${place} ${status}`).toEqual(wanted);
+          expect(opens(sync, rule(place)).shared, `${place} ${status}`).toBe(wanted.length);
+        }
+        memory.db.exec('DELETE FROM items');
+      }
+    });
+
+  it('only counts what is shared, and gives it to one who is not in the project', () => {
+    const id = onServer(
+      note({ place: 'acme', share: 'shared', privateTo: null, text: 'My port is 8080' }),
+      'acme',
+    );
+    const opened = opens(sync, rule('acme', { about: false }));
+    expect([opened.shared, opened.personal, all(opened)]).toEqual([1, 0, []]);
+    expect(sharedBy(sync, rule('acme', { person: 'u_not_in_web' }))).toEqual([id]);
+    // Not for a rule about her alone, nor for the other team, nor once the project is never used.
+    expect(sharedBy(sync, rule('acme', { notes: false }))).toEqual([]);
+    expect(sharedBy(sync, rule('acme', { team: 't_beta' }))).toEqual([]);
+    writeAgent(sync, { what: 'project', project: PLACES.acme, use: 'ask' });
+    expect(sharedBy(sync, rule('acme'))).toEqual([id]);
+    writeAgent(sync, { what: 'project', project: PLACES.acme, use: 'never' });
+    expect(sharedBy(sync, rule('acme'))).toEqual([]);
+    expect(opens(sync, rule('acme')).shared).toBe(0);
+  });
+
+  it('a note is shared only when the team’s server has it, whole and with an OK', () => {
+    const shared = (patch: Parameters<typeof note>[0] = {}) =>
+      note({ place: 'acme', share: 'shared', privateTo: null, ...patch });
+    const ok = onServer(shared(), 'acme', { held: false });
+    shared({ text: 'Not on the server' });
+    onServer(shared(), 'acme', { deleted: 1 });
+    onServer(shared(), 'acme', { version: 0 });
+    // Learned from research or the web, it waits for a teammate's OK: here `held` says 0.
+    onServer(shared(), 'acme', { held: true });
+    // The server has it in another project (it moved since).
+    onServer(shared(), 'beta');
+    onServer(shared({ author: 'u_ben' }), 'acme');
+    onServer(shared({ hidden: 1 }), 'acme');
+    onServer(shared({ text: `Deploy with ${TOKEN}` }), 'acme');
+    expect(sharedNotes(sync, PLACES.acme)).toEqual([ok]);
+    expect(sharedNotes(sync, 'me:')).toEqual([]);
+  });
 
   for (const [share, answers] of SUMMARIES)
     it(`a session summary that is ${share}: exactly where the table says`, () => {

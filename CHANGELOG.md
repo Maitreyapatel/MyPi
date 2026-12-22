@@ -17,6 +17,8 @@ For servers:
 - **`agent-page`:** records of kind `agent` in a person's own `me:` project, at most 8,000
   characters. They are whole, and `mergeOp` keeps the one with the newest `at`, deleted ones too.
 - **A deleted `agent` record keeps `what` and `at`.** One the server never had is stored as deleted.
+- **`rulesPrint` stands for all of a person's `agent` records.** A server refuses to let a computer
+  answer (`ClaimBody`) unless its print is that of the records it holds.
 - **`threads`:** `threads.ts` has the types, sizes and allowed moves of threads between two people.
   A server lists the feature only once it answers those routes.
 - **Scenarios may run in a person's own project** (`own`), and a deleted record may keep the fields

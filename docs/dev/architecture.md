@@ -73,7 +73,10 @@ on the server and in `applyAgent` here, deleted rules too, and `sweepAgent` sett
 each sync. `useOf` and `rulesFor` read the rules, and take a value they do not know as "no".
 **`opens` says which private notes and summaries a "who gets more" rule opens. It is part of the
 privacy boundary:** its table of `share` and `privateTo` is held by `tests/team/agent-opens.test.ts`.
-The first draft of the page is `apps/mypi/src/daemon/agent-draft.ts`.
+`sharedBy` gives the shared notes that go with them. `printOf` stands for every rule here
+(`rulesPrint`): a server lets a computer answer only when it fits the person's records there, and it
+never does while there is a rule of a kind this MyPi does not know. The first draft of the page is
+`apps/mypi/src/daemon/agent-draft.ts`.
 
 ## Platforms
 

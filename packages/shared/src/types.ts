@@ -643,6 +643,16 @@ export interface MyPiOpens {
   summaries: MyPiOpenSummary[];
   /** Notes about you. */
   about: MyPiOpenNote[];
+  /**
+   * Your private notes of the project that look personal, left out because the rule does not open
+   * notes about you. They open with those (`about`).
+   */
+  personal: number;
+  /**
+   * The notes you shared in the project, which the rule gives too, also to someone who is not in
+   * it. Only counted: its people have them. In your private workspace nothing is shared: 0.
+   */
+  shared: number;
 }
 export interface MyPiOpenNote {
   id: number;

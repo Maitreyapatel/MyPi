@@ -221,6 +221,53 @@ describe('mypi team agent', () => {
     );
   });
 
+  it('allow counts what looks personal and what is shared already, and lists neither', async () => {
+    fill();
+    const { id, project } = ann.sync.projects().find((p) => p.remote === WEB)!;
+    const add = (text: string) =>
+      ann.memory.items.add(
+        { kind: 'project', type: 'fact', project, text, source: 'user' },
+        'user',
+      );
+    const keep = (text: string) =>
+      ann.memory.items.update(
+        add(text).id,
+        { share: 'private', privateTo: 'me' },
+        'private',
+        'user',
+      );
+    keep('My salary review is in March');
+    const share = async (text: string) => {
+      add(text);
+      ann.memory.db.prepare('UPDATE team_outbox SET due = 0').run();
+      await ann.sync.push();
+    };
+    await share('The API listens on port 8080');
+    expect(server.records().some((r) => r.project === id && r.kind === 'note')).toBe(true);
+    const one = await run(['allow', 'Ben', '--project', 'web']);
+    expect(one).toContain(
+      [
+        'And 1 note you shared in web, which its people have.',
+        'What you add there later is opened too.',
+        '1 more private note of web looks personal: it opens only with --about-me.',
+        'Notes about you stay closed (--about-me opens them).',
+      ].join('\n'),
+    );
+    expect(one).not.toContain('salary');
+    expect(one).not.toContain('8080');
+    keep('I want to move to the platform team');
+    await share('Deploys go out on Tuesdays');
+    const two = await run(['allow', 'Ben', '--project', 'web']);
+    expect(two).toContain('And 2 notes you shared in web, which its people have.');
+    expect(two).toContain(
+      '2 more private notes of web look personal: they open only with --about-me.',
+    );
+    const all = await run(['allow', 'Ben', '--project', 'web', '--about-me']);
+    expect(all).toContain('3 private notes of web:');
+    expect(all).toContain('My salary review is in March');
+    expect(all).not.toContain('look personal');
+  });
+
   it('"ask me first" says who still gets more; disallow takes it back', async () => {
     await run(['allow', 'Ben', '--project', 'web', '--yes']);
     expect(await run(['use', 'web', 'team'])).toBe('web: anyone in the team.');

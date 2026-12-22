@@ -2,11 +2,13 @@
 // every one of them and on the server, whoever sends first, also a rule taken back, and also when a
 // computer's clock is wrong. A rule that was lost on the way would let an old copy answer for you.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentDraft, AgentUse } from '@mypi/shared';
+import { rulesPrint, type AgentDraft, type AgentUse } from '@mypi/shared';
 import {
   allowed,
   applyAgent,
+  knowsEveryRule,
   pageOf,
+  printOf,
   rulesFor,
   stamp,
   travels,
@@ -61,6 +63,17 @@ const stored = (what: string) =>
     .records()
     .filter((r) => r.kind === 'agent' && r.uid.startsWith(`${ann.id}:${what}`))
     .map((r) => (r.deleted ? { ...r.data, deleted: true } : r.data));
+/**
+ * The print as a server works it out when a computer wants to answer (`ClaimBody`): from the
+ * person's own records there, the deleted ones included.
+ */
+const serverPrint = () =>
+  rulesPrint(
+    server
+      .records()
+      .filter((r) => r.kind === 'agent' && r.author === ann.id)
+      .map((r) => ({ uid: r.uid, at: Number(r.data.at), deleted: r.deleted })),
+  );
 /** Earlier than now, so what is written then is due at once. */
 const T = 1_790_000_000_000;
 
@@ -287,6 +300,117 @@ describe('your page and rules on your other computers', () => {
     desktop.sync.api!.post = post;
     await desktop.sync.sync();
     expect(stored('project')).toMatchObject([{ use: 'never' }]);
+  });
+});
+
+describe('the print of the rules a computer would answer by', () => {
+  it('tells of a rule made earlier elsewhere, which the stamp cannot', async () => {
+    // The desktop is off: she sets web to never there. A little later she saves her page here.
+    off(desktop);
+    at(T + 100, () => writeAgent(desktop.sync, use('never')));
+    at(T + 101, () => writeAgent(laptop.sync, { what: 'page', text: 'I own the web app.' }));
+    await laptop.sync.push();
+    expect(printOf(laptop.sync)).toBe(serverPrint());
+    // The desktop is back. Until the laptop pulls, it has the newest stamp, and the old rule.
+    off(laptop);
+    await on(desktop);
+    expect(stored('project')).toMatchObject([{ use: 'never', at: T + 100 }]);
+    expect(stamp(laptop.sync)).toBe(T + 101);
+    expect(stamp(laptop.sync)).toBe(stamp(desktop.sync));
+    expect(useOf(laptop.sync, WEB)).toBe('people');
+    expect(printOf(laptop.sync)).not.toBe(serverPrint());
+    expect(printOf(desktop.sync)).toBe(serverPrint());
+    // Refused, it syncs: now it has the rule, and the print to answer with.
+    await on(laptop);
+    expect(useOf(laptop.sync, WEB)).toBe('never');
+    expect(printOf(laptop.sync)).toBe(serverPrint());
+  });
+
+  it('is not the server’s while a change of its own waits, and counts what was taken back', async () => {
+    expect(printOf(desktop.sync)).toBe(serverPrint());
+    writeAgent(desktop.sync, more());
+    writeAgent(desktop.sync, more(), true);
+    expect(printOf(desktop.sync)).not.toBe(serverPrint());
+    await desktop.sync.push();
+    expect(printOf(desktop.sync)).toBe(serverPrint());
+    expect(printOf(laptop.sync)).not.toBe(serverPrint());
+    await laptop.sync.pull();
+    expect(printOf(laptop.sync)).toBe(serverPrint());
+  });
+
+  /** A newer MyPi on another computer of hers wrote a rule of a kind this one does not know. */
+  const newer = (deleted: boolean, time: number) => {
+    const me = desktop.sync.allProjects().find((p) => p.remote === 'me:')!.id;
+    const uid = `${ann.id}:quiet:${'c'.repeat(40)}`;
+    const key = `${me}/agent/${uid}`;
+    server.fake.records.set(key, {
+      kind: 'agent',
+      uid,
+      project: me,
+      author: ann.id,
+      updatedBy: ann.id,
+      version: (server.fake.records.get(key)?.version ?? 0) + 1,
+      deleted,
+      data: { what: 'quiet', at: time, ...(deleted ? {} : { hours: 'at night' }) },
+      seq: Math.max(0, ...server.records().map((r) => r.seq)) + 1,
+      created: time,
+      updated: time,
+    });
+  };
+
+  it('never fits while there is a rule of a kind this MyPi does not know', async () => {
+    writeAgent(desktop.sync, use('team'));
+    await desktop.sync.push();
+    expect(knowsEveryRule(desktop.sync)).toBe(true);
+    newer(false, T + 7);
+    expect(printOf(desktop.sync)).not.toBe(serverPrint());
+    // It pulls and syncs, and has the record. That does not help: it cannot read it.
+    await desktop.sync.sync();
+    expect(desktop.sync.record('agent', `${ann.id}:quiet:${'c'.repeat(40)}`)).toBeTruthy();
+    expect(knowsEveryRule(desktop.sync)).toBe(false);
+    expect(printOf(desktop.sync)).not.toBe(serverPrint());
+    // Nor does it fit a server that lost the rule: this computer has seen that there is one.
+    const known = server.records().filter((r) => r.kind === 'agent' && r.data.what !== 'quiet');
+    expect(printOf(desktop.sync)).not.toBe(
+      rulesPrint(known.map((r) => ({ uid: r.uid, at: Number(r.data.at), deleted: r.deleted }))),
+    );
+    // The same when that newer MyPi ran here once, and left its rule in the table.
+    laptop.memory.db
+      .prepare("INSERT INTO agent_records(uid, what, data, at) VALUES (?, 'quiet', '{}', ?)")
+      .run(`${ann.id}:quiet:${'c'.repeat(40)}`, T + 7);
+    await laptop.sync.sync();
+    expect(knowsEveryRule(laptop.sync)).toBe(false);
+    expect(printOf(laptop.sync)).not.toBe(serverPrint());
+  });
+
+  it('fits again once that rule is taken back: there is nothing left to read in it', async () => {
+    newer(false, T + 7);
+    await desktop.sync.sync();
+    newer(true, T + 9);
+    expect(printOf(desktop.sync)).not.toBe(serverPrint());
+    await desktop.sync.sync();
+    expect(knowsEveryRule(desktop.sync)).toBe(true);
+    expect(printOf(desktop.sync)).toBe(serverPrint());
+  });
+
+  it('does not count a rule it has only a copy of, and does not obey yet', async () => {
+    writeAgent(desktop.sync, use('never'));
+    await desktop.sync.push();
+    await laptop.sync.pull();
+    // As after an upgrade from 0.34, before the first sync.
+    laptop.memory.db.prepare('DELETE FROM agent_records').run();
+    expect(useOf(laptop.sync, WEB)).toBe('people');
+    expect(printOf(laptop.sync)).not.toBe(serverPrint());
+    await laptop.sync.sync();
+    expect(printOf(laptop.sync)).toBe(serverPrint());
+  });
+
+  it('is of the person signed in alone', () => {
+    writeAgent(desktop.sync, use('never'));
+    desktop.sync.link = { ...desktop.sync.link!, user: { id: 'u_ben', name: 'Ben', email: 'b' } };
+    expect(printOf(desktop.sync)).toBe(rulesPrint([]));
+    desktop.sync.link = null;
+    expect(printOf(desktop.sync)).toBe(rulesPrint([]));
   });
 });
 

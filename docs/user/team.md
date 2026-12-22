@@ -316,13 +316,17 @@ out anything they should not learn. A page with a key or a password is not saved
 | `never`                     | Nobody, and nothing of the project is used, whatever other rules say     |
 
 **One person can get more:** the notes you keep to your own computers and the session summaries of
-one project, and notes about you if you say so.
+one project, and notes about you if you say so. They get the notes you shared in the project too,
+also when they are not in it.
 
 ```sh
 mypi team agent allow Ben --project web              # shows everything it opens, then asks
 mypi team agent allow Ben --project web --about-me   # notes about you too
 mypi team agent disallow Ben --project web           # take it back
 ```
+
+A private note that looks personal ("my review is in March") opens only with `--about-me`; MyPi says
+how many it left out. Session summaries are not checked for that, so read them in the list.
 
 Such a rule goes before `ask`, and what you add there later is opened too. It never opens a note
 you keep on one computer only, a note with a secret, or a project of another team.

@@ -13,6 +13,7 @@ import {
   keyKind,
   LIMITS,
   patchProblem,
+  rulesPrint,
   serverText,
   UserError,
   type AgentAllow,
@@ -28,6 +29,7 @@ import {
   type PushOp,
   type TeamRecord,
 } from '@mypi/shared';
+import { looksPersonal } from './guard.js';
 import { meOn, meRow } from './me.js';
 import type { TeamSync } from './sync.js';
 
@@ -81,6 +83,48 @@ export function stamp(sync: TeamSync): number {
     .prepare('SELECT max(at) AS at FROM agent_records WHERE substr(uid, 1, length(?)) = ?')
     .get(`${sync.me}:`, `${sync.me}:`) as Row;
   return Number(row.at ?? 0);
+}
+/**
+ * Your records of a kind this MyPi does not know, taken back or not: a newer MyPi on another
+ * computer of yours made them. They are in the copy of what the server has, where `applyAgent`
+ * leaves them, or in the table itself when that newer MyPi ran here once.
+ */
+function unread(sync: TeamSync): Omit<Kept, 'data'>[] {
+  if (!sync.me) return [];
+  const copies = (
+    sync.db
+      .prepare(
+        "SELECT uid, data, deleted FROM team_records WHERE kind = 'agent' AND substr(uid, 1, length(?)) = ?",
+      )
+      .all(`${sync.me}:`, `${sync.me}:`) as Row[]
+  )
+    .map((row) => toKept({ ...row, at: 0 }))
+    .map(({ data, ...r }) => ({ ...r, at: isAgentTime(data.at) ? data.at : 0 }));
+  const found = new Map<string, Omit<Kept, 'data'>>();
+  for (const { uid, at, deleted } of [...copies, ...mine(sync)])
+    if (!agentUidWhat(sync.me, uid)) found.set(uid, { uid, at, deleted });
+  return [...found.values()];
+}
+/**
+ * Whether this MyPi knows every rule you have. When not, it answers nobody: `printOf` never fits,
+ * and asking again after a sync does not help. MyPi on this computer has to be upgraded.
+ */
+export const knowsEveryRule = (sync: TeamSync) => unread(sync).every((r) => r.deleted);
+/**
+ * The print of every record this computer keeps for you (`rulesPrint`), which goes with the stamp:
+ * a server refuses a question to a computer whose print is not the one of your records there.
+ *
+ * A rule of a kind this MyPi does not know counts with the time 0, which no record has. Counted as
+ * it is, the print would fit the server's, and this computer would answer by rules it cannot read.
+ * Once such a rule is taken back there is nothing in it to read, and it counts as it is. A record
+ * this MyPi does know counts only from `agent_records`: from there it is obeyed.
+ */
+export function printOf(sync: TeamSync): string {
+  const known = mine(sync).filter((r) => agentUidWhat(sync.me, r.uid));
+  return rulesPrint([
+    ...known.map(({ uid, at, deleted }) => ({ uid, at, deleted })),
+    ...unread(sync).map((r) => (r.deleted ? r : { ...r, at: 0 })),
+  ]);
 }
 const store = (sync: TeamSync, uid: string, what: string, now: Omit<Kept, 'uid'>) =>
   sync.db
@@ -343,7 +387,8 @@ export function rulePlace(
  *
  * `privateTo: 'me'` says "yours alone" also while `share` still says something else (a project on
  * its way into a team). The note is checked for a secret again: one kept to your own computers is
- * stopped on its way there without being marked `blocked`.
+ * stopped on its way there without being marked `blocked`. A project's note that looks personal
+ * needs the rule's `about` as well (see `opens`).
  */
 function opensNote(item: MemoryItem, place: 'team' | 'private'): boolean {
   if (item.author || item.hidden) return false;
@@ -355,16 +400,60 @@ function opensNote(item: MemoryItem, place: 'team' | 'private'): boolean {
   return !findSecret(item.text);
 }
 /**
+ * Your notes a team's project shares, by their ids here: in use, on the team's server, not waiting
+ * for a teammate's OK there, and without a secret. `share = 'shared'` alone does not say that: your
+ * private workspace marks its notes so too, and an OK that is missing is only in the record. None
+ * for a project that is not a team's. Who gets an answer from them is `useOf`'s to say, or
+ * `sharedBy`'s.
+ */
+export function sharedNotes(sync: TeamSync, key: string): number[] {
+  return (
+    sync.db
+      .prepare(
+        `SELECT i.id, i.text FROM items i
+         JOIN team_projects p ON p.project = i.project AND p.remote = ? AND p.personal = 0
+           AND p.remote != 'me:'
+         JOIN team_records r ON r.kind = 'note' AND r.uid = i.uid AND r.team = p.id
+           AND r.deleted = 0 AND r.version > 0
+         WHERE i.kind = 'project' AND i.author IS NULL AND i.status IN ('active','pinned')
+           AND i.share = 'shared' AND i.private_to IS NULL AND i.hidden = 0
+           AND coalesce(json_extract(r.data, '$.held'), 0) = 0
+         ORDER BY i.id`,
+      )
+      .all(key) as Row[]
+  )
+    .filter((row) => !findSecret(String(row.text)))
+    .map((row) => Number(row.id));
+}
+/**
+ * The project's shared notes a "who gets more" rule gives besides what it opens, by their ids here.
+ * The person need not be in the project: these are less private than what the rule opens. None
+ * without `notes`, for `never`, and for a project that is not the rule's team's.
+ */
+export const sharedBy = (
+  sync: TeamSync,
+  rule: Pick<AgentAllow, 'team' | 'person' | 'project' | 'notes'>,
+): number[] =>
+  rule.notes && rulePlace(sync, rule) === 'team' && useOf(sync, rule.project) !== 'never'
+    ? sharedNotes(sync, rule.project)
+    : [];
+/**
  * The notes and session summaries a "who gets more" rule opens now: what the person it names can
- * get an answer from, besides the project's shared notes. Your notes only, never a teammate's.
- * Nothing when the project is set to `never`, or is one of another team. A rule goes before "Ask me
- * first" (`ask`): it is the exception you made for one person, after you saw what it opens.
+ * get an answer from, besides the project's shared notes (`sharedBy`), which are only counted. Your
+ * notes only, never a teammate's. Nothing when the project is set to `never`, or is one of another
+ * team. A rule goes before "Ask me first" (`ask`): it is the exception you made for one person,
+ * after you saw what it opens.
+ *
+ * A project's note that looks personal opens only when the rule opens notes about you: most were
+ * kept from the team for just that reason, without a word from you. It is judged now, by your name
+ * as it is now, not by what was marked once. Session summaries are not judged so: each says what a
+ * person did, and "the user" or their name in one tells nothing about whether it is personal.
  */
 export function opens(
   sync: TeamSync,
   rule: Pick<AgentAllow, 'team' | 'person' | 'project' | 'notes' | 'about'>,
 ): MyPiOpens {
-  const nothing: MyPiOpens = { notes: [], summaries: [], about: [] };
+  const nothing: MyPiOpens = { notes: [], summaries: [], about: [], personal: 0, shared: 0 };
   const place = rulePlace(sync, rule);
   if (!place || useOf(sync, rule.project) === 'never') return nothing;
   const project = String(placeRow(sync, rule.project)!.project);
@@ -375,6 +464,8 @@ export function opens(
     text: item.text,
     created: item.created,
   });
+  const names = sync.names();
+  const keptBack = (item: MemoryItem) => !rule.about && looksPersonal(item, names);
   const notes = !rule.notes
     ? []
     : (
@@ -407,7 +498,7 @@ export function opens(
             ),
         );
   return {
-    notes: notes.map(readable),
+    notes: notes.filter((item) => !keptBack(item)).map(readable),
     summaries: summaries.map((e) => ({
       id: e.id,
       at: e.ended ?? e.started,
@@ -418,6 +509,8 @@ export function opens(
       nextStep: e.nextStep,
     })),
     about: about.map(readable),
+    personal: notes.filter(keptBack).length,
+    shared: sharedBy(sync, rule).length,
   };
 }
 

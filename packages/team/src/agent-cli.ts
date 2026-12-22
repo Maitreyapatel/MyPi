@@ -262,7 +262,15 @@ export async function agentCli(cli: Cli, atTerminal: () => boolean = terminal) {
           `${rule.name}${rule.person === EVERYONE ? '' : ` (${rule.person})`} would get answers from these, without you:`,
         );
         cli.out(opensLines(look.opens, rule).join('\n'));
+        if (look.opens.shared)
+          cli.out(
+            `And ${count(look.opens.shared, 'note', 'notes')} you shared in ${rule.projectName}, which its people have.`,
+          );
         cli.out('What you add there later is opened too.');
+        if (look.opens.personal)
+          cli.out(
+            `${count(look.opens.personal, 'more private note', 'more private notes')} of ${rule.projectName} ${look.opens.personal === 1 ? 'looks personal: it opens' : 'look personal: they open'} only with --about-me.`,
+          );
         if (!rule.about) cli.out('Notes about you stay closed (--about-me opens them).');
         if (look.use === 'ask') cli.out(`For everyone else, ${rule.projectName} asks you first.`);
         if (!look.on) cli.out(`Your MyPi is off for ${look.team}, so nothing goes yet.`);
