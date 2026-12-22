@@ -1,0 +1,90 @@
+// The exact words a model gets about a teammate's question (0.35, STEP3 A2, A4). These functions are
+// pure: the whole request is made of their input and one fixed instruction (`prompts/`). What an
+// answer that goes by itself may hold was decided before, by `answerSources` in @mypi/team.
+import { agentLine, cleanLines, promptFile } from '@mypi/shared';
+
+/** The messages of the thread, before the question, that a model gets again. */
+export const EARLIER_MESSAGES = 6;
+/** Who wrote an earlier message: who asks, whose MyPi this is, or that MyPi. */
+export interface EarlierMessage {
+  from: 'asker' | 'person' | 'mypi';
+  text: string;
+}
+/** One note or summary, as words. Whether it is private is not said, so it cannot be repeated. */
+export interface RequestNote {
+  text: string;
+  /** The team's project it is in, by name; null for any other. */
+  project: string | null;
+  at: number;
+}
+export interface AskedQuestion {
+  /** The name of the person whose MyPi this is. */
+  person: string;
+  /** The name of the teammate who asks. */
+  asker: string;
+  question: string;
+  /** Every earlier message of this thread, oldest first. The last 6 are used. */
+  earlier: readonly EarlierMessage[];
+  /** The person's page, or null. */
+  page: string | null;
+}
+export interface ModelRequest {
+  system: string;
+  user: string;
+}
+
+/**
+ * A value as JSON, so no text in it can end its place and pose as something else. `@`, `$` and `<`
+ * are written as escapes. Claude Code adds the file behind an `@/path` to the message, and Codex the
+ * skill behind a `$name`, whoever wrote them. In JSON those characters stand only inside strings.
+ */
+export const asData = (value: unknown): string =>
+  JSON.stringify(value, null, 1).replace(
+    /[@$<]/g,
+    (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+const day = (at: number) =>
+  Number.isFinite(at) && at > 0 && at < 8.64e15 ? new Date(at).toISOString().slice(0, 10) : null;
+const asked = (input: AskedQuestion) => ({
+  person: agentLine(input.person),
+  asker: agentLine(input.asker),
+  question: cleanLines(input.question),
+  earlier: input.earlier
+    .slice(-EARLIER_MESSAGES)
+    .map(({ from, text }) => ({ from, text: cleanLines(text) })),
+});
+
+/**
+ * The whole request for an answer that goes by itself. The notes are the sources 1, 2, 3…, in the
+ * order given, and the page is the one after them.
+ */
+export function answerRequest(
+  input: AskedQuestion & { notes: readonly RequestNote[] },
+): ModelRequest {
+  const notes = input.notes.map(({ text, project, at }, i) => {
+    const learned = day(at);
+    return {
+      n: i + 1,
+      ...(project ? { project: agentLine(project) } : {}),
+      ...(learned ? { learned } : {}),
+      text: agentLine(text),
+    };
+  });
+  const page = input.page
+    ? [{ n: notes.length + 1, page: true, text: cleanLines(input.page) }]
+    : [];
+  return {
+    system: promptFile(import.meta.url, 'answer'),
+    user: asData({ ...asked(input), sources: [...notes, ...page] }),
+  };
+}
+/** The request that starts a draft for the person: its notes come later, through a tool. */
+export function draftRequest(input: AskedQuestion): ModelRequest {
+  return {
+    system: promptFile(import.meta.url, 'answer-draft'),
+    user: asData({
+      ...asked(input),
+      ...(input.page ? { page: cleanLines(input.page) } : {}),
+    }),
+  };
+}
