@@ -107,7 +107,8 @@ export async function addDetachedWorktree(
   repo: string,
   path: string,
   commit: string,
-  o: Foreign = {},
+  /** `seed` false (0.35): the committed files only, with no installed packages and no links. */
+  o: Foreign & { seed?: boolean } = {},
 ) {
   await git(repo, 'worktree', 'prune').catch(() => {});
   // Someone else's commit: none of the person's filters runs on it (review 3, F4).
@@ -122,7 +123,7 @@ export async function addDetachedWorktree(
     path,
     commit,
   ]);
-  await seedWorktree(repo, path, o);
+  if (o.seed !== false) await seedWorktree(repo, path, o);
 }
 /**
  * `cp` flags that copy a tree as it is. GNU cp (Linux) shares file blocks where the filesystem

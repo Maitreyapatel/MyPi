@@ -292,6 +292,12 @@ export function secretName(name: string): boolean {
   if (!SECRET_FILE.test(name)) return false;
   return /^\.env/i.test(name) || !CODE.test(name);
 }
+/** Whether a path in a repository looks like a secret: by the file's name, or a folder it is in. */
+export function secretPath(path: string): boolean {
+  const folders = path.split('/');
+  const name = folders.pop()!;
+  return secretName(name) || SECRET_DIRS.has(name) || folders.some((dir) => SECRET_DIRS.has(dir));
+}
 /** Not looked through for secrets: installed packages and history, often very large. */
 const SKIPPED = new Set([
   'node_modules',

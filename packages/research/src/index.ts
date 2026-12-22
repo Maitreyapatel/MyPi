@@ -30,6 +30,7 @@ export * from './opinion.js';
 export * from './measurements.js';
 export * from './per-item.js';
 export * from './process.js';
+export * from './reading.js';
 export * from './repeat.js';
 export * from './review.js';
 export * from './sample.js';
