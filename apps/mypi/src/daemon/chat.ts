@@ -5,7 +5,7 @@ import { bwrapAvailable, createSession } from '@mypi/research';
 import type { ChatScope } from '@mypi/shared';
 import { isOtherAgent, UserError } from '@mypi/shared';
 import { launcher } from '../agents/config.js';
-import { chatModelRef, contextDefaultModel, parseModelRef, readSettings } from '../models.js';
+import { chatModel } from '../models.js';
 import { int, optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
 
@@ -40,9 +40,7 @@ export function chatPlugin(d: DaemonContext) {
     db: memory.db,
     dir: join(d.context.dirs.state, 'chats'),
     agentDir: d.context.dirs.agent,
-    model: () =>
-      parseModelRef(chatModelRef(settings()) ?? undefined) ??
-      contextDefaultModel(readSettings(d.context.dirs.agent)),
+    model: () => chatModel(d.context.dirs.agent, settings()),
     emit: (type, data) => events.emit(type, data),
     memory: {
       db: memory.db,

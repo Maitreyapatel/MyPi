@@ -136,6 +136,7 @@ export {
   isAgentTime,
   isPlainId,
   messageProblem,
+  THREAD_LIMITS,
   type ThreadDetail,
   type ThreadSource,
   isRuleProject,

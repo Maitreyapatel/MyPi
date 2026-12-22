@@ -86,6 +86,9 @@ export interface ModelSettings {
 /** The model setting Ask MyPi answers with: the chat's, else research's. Null: Pi's own default. */
 export const chatModelRef = (settings: ModelSettings) =>
   [settings.chatModel, settings.researchModel].find((ref) => parseModelRef(ref)) ?? null;
+/** The model Ask MyPi answers with, or null when none is chosen. */
+export const chatModel = (agentDir: string, settings: ModelSettings): ModelChoice | null =>
+  parseModelRef(chatModelRef(settings) ?? undefined) ?? contextDefaultModel(readSettings(agentDir));
 export function createRuntime(agentDir: string): Promise<ModelRuntime> {
   return ModelRuntime.create({
     authPath: join(agentDir, 'auth.json'),
