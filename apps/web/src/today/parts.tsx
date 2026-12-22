@@ -17,7 +17,7 @@ import {
 import {
   actionsFor,
   atComputerLine,
-  kindLabel,
+  itemLabel,
   orderNeeds,
   RUN_KIND,
   runProgress,
@@ -52,9 +52,9 @@ function Need({
     }
   };
   return (
-    <li className="need" aria-label={`${kindLabel(item.kind)}: ${item.title}`}>
+    <li className="need" aria-label={`${itemLabel(item)}: ${item.title}`}>
       <p className="need-top">
-        <span className="tag">{kindLabel(item.kind)}</span>
+        <span className="tag">{itemLabel(item)}</span>
         {item.project && !inProject && <span>{item.project.name}</span>}
         <span>{ago(item.at)}</span>
       </p>

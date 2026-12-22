@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { DraftSource, ThreadLine, ThreadMessageView, ThreadSource } from '@mypi/shared';
 import { Logo } from '../ui/Logo.js';
 import { ago } from '../util.js';
-import { WordBadge } from '../words.js';
+import { hasLook, WordBadge } from '../words.js';
 import { day, initial, threadWord, whose } from './model.js';
 
 /** Whose words these are, before they are read: a person's letter, or the π of a MyPi. */
@@ -142,6 +142,7 @@ export function ThreadRows({
                 t.project && ` · ${t.project.name}`,
                 ` · ${ago(t.updated)}`,
                 t.needsYou && t.draft === 'ready' && ' · a draft waits for you',
+                hasLook(t) && ' · you may want to add something',
               ]
                 .filter(Boolean)
                 .join('')}

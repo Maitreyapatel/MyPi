@@ -3,7 +3,7 @@
 // it cannot answer comes to Ben with a draft that only he sees. What either of them typed is never lost.
 // tests/e2e/pages.test.ts has how every state looks.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { MyPiView, ThreadItem, ThreadPage } from '@mypi/shared';
@@ -17,6 +17,9 @@ const ready = !!chromePath() && existsSync(join(ROOT, 'apps', 'web', 'dist', 'in
 const DRAFT = 'We try three times since the outage.';
 const PRIVATE = 'I want to leave the uploads to someone else.';
 const FIRST_PAGE = 'I own\n- The api\n\nNow\n- Uploads';
+/** It speaks of him, so it stays with him. BRINDLEMOOR is in nothing but this note and what he may add. */
+const SOON = 'I move staging off port 4310 in January, when BRINDLEMOOR opens.';
+const ADD = 'From January it is another port, on BRINDLEMOOR.';
 const TOKEN = ['ghp', 'abcdefghij0123456789'].join('_');
 
 /** One person: their service, and the page it serves in a browser of their own. */
@@ -86,7 +89,9 @@ beforeAll(async () => {
   two = await twoServices('mypi-people-pages-', DRAFT, (request) =>
     messageText(request.messages[0]?.content).includes('first draft of a short page')
       ? FIRST_PAGE
-      : null,
+      : messageText(request.messages[0]?.content).includes('Now you look once more')
+        ? JSON.stringify({ cites: [1], add: true, text: ADD })
+        : null,
   );
   await mypi(two.ben, two.repos.ben, 'remember', '--project', PRIVATE);
   const person = async (env: Env, repo: string): Promise<Person> => {
@@ -282,6 +287,101 @@ describe.skipIf(!ready)('Ben gets the question with a draft', () => {
     await ben.chrome.waitFor(says('No such thread. It may be gone.'));
     // What he had typed there and never sent is still his to copy.
     expect(await value(ben, 'main .own-words textarea')).toBe('Not sent yet.');
+  }, 60_000);
+});
+
+describe.skipIf(!ready)('Ben may want to add something to an answer that went by itself', () => {
+  let id = '';
+  let note = '';
+  /** Every file under a folder that holds a word, by its path there. */
+  const holding = (root: string, word: string, only: RegExp = /./) =>
+    readdirSync(root, { recursive: true, withFileTypes: true })
+      .filter((f) => f.isFile() && only.test(f.name))
+      .map((f) => join(f.parentPath, f.name))
+      .filter((path) => readFileSync(path).includes(word));
+
+  it('Ann reads the whole answer, and nothing of what changes it', async () => {
+    const said = await mypi(two.ben, two.repos.ben, 'remember', '--project', SOON);
+    expect(said).toContain('It looks personal, so your team does not get it.');
+    note = /#(\d+)/.exec(said)![1]!;
+    id = await ask('Which port does staging use?');
+    await ann.chrome.waitFor(says('Staging listens on 4310.'));
+    const before = await thread(ann, id);
+    await until('the second look', async () => (await thread(ben, id)).draft?.state === 'ready');
+    await sleep(500);
+    expect(await thread(ann, id)).toEqual(before);
+    expect(await ann.chrome.evaluate<string>('document.body.innerText')).not.toMatch(
+      /BRINDLEMOOR|January|draft|private|add:/,
+    );
+  }, 60_000);
+
+  it('Ben’s Today says that there is something, and Open leads to it', async () => {
+    await go(ben, '#/');
+    await ben.chrome.waitFor(says('Your MyPi answered Ann. You may want to add something.'));
+    const item = (await texts(ben, 'main .need')).find((t) => t.includes('You may want to add'))!;
+    expect(item).toContain('Ann asked: Which port does staging use?');
+    expect(item).toMatch(/^After an answer/);
+    for (const button of ['Open', 'Drop']) expect(item.split(/\s+/)).toContain(button);
+    expect(item).not.toMatch(/BRINDLEMOOR|Send/);
+    await ben.chrome.evaluate(
+      `[...document.querySelectorAll('main .need')].find((n) => n.innerText.includes('You may want to add')).querySelector('a.button').click()`,
+    );
+    await ben.chrome.waitFor(has('main .draft textarea'));
+    expect(await ben.chrome.evaluate(says('Your MyPi answered this. You may want to add:'))).toBe(
+      true,
+    );
+    expect(await value(ben, 'main .draft textarea')).toBe(ADD);
+    expect((await texts(ben, 'main .draft-used li'))[0]).toMatch(/^private\s+I move staging off/);
+    expect(await ben.chrome.evaluate(says('Your words, with no source under them.'))).toBe(true);
+    // Keeping it for the project is his to say: the tick is off.
+    expect(await ben.chrome.evaluate('document.querySelector("main .draft input").checked')).toBe(
+      false,
+    );
+  }, 60_000);
+
+  it('until he sends it, no file of hers, no log and nothing on the server holds a word of it', async () => {
+    const homes = { ann: join(two.dir.path, 'ann'), ben: join(two.dir.path, 'ben') };
+    expect(holding(homes.ann, 'BRINDLEMOOR')).toEqual([]);
+    const logs = /\.(log|jsonl)$/;
+    expect(holding(homes.ben, 'staging', /\.sqlite/).length).toBeGreaterThan(0);
+    expect(holding(homes.ben, 'BRINDLEMOOR', logs)).toEqual([]);
+    const { fake } = two.server;
+    const threads = JSON.stringify([
+      [...fake.threads.threads.values()],
+      fake.seen.filter((c) => c.path.startsWith('threads') || c.path.startsWith('teams')),
+    ]);
+    expect(threads).toContain('Staging listens on 4310.');
+    expect(threads).not.toContain('BRINDLEMOOR');
+    // Only his private workspace may have the note itself, as it may have all he keeps to himself.
+    await service(ben.env, '/team/sync');
+    const places = [...fake.records.values()]
+      .filter((r) => JSON.stringify(r.data).includes('BRINDLEMOOR'))
+      .map((r) => fake.projects.get(r.project)?.remote);
+    expect(places.filter((remote) => remote !== 'me:')).toEqual([]);
+  }, 60_000);
+
+  it('he changes it and sends it: an ordinary message of his, under the answer', async () => {
+    await type(ben, 'main .draft textarea', 'It is another port from January.');
+    await press(ben, 'Send to Ann', 'main .draft');
+    await ann.chrome.waitFor(says('It is another port from January.'));
+    const { messages, state } = await thread(ann, id);
+    expect(state).toBe('answered');
+    expect(messages.map((m) => m.by)).toEqual(['You', "Ben Ode's MyPi", 'Ben Ode']);
+    expect(messages.at(-1)).toMatchObject({ via: 'person', sources: [] });
+    await ben.chrome.waitFor(`!${has('main .draft')}`);
+  }, 60_000);
+
+  it('Drop takes the next one away, and the answer stays as it is', async () => {
+    const next = await ask('Which port does staging use now?');
+    await ann.chrome.waitFor(says('Staging listens on 4310.'));
+    await drafted(next);
+    await press(ben, 'Drop', 'main .draft');
+    await ben.chrome.waitFor(says('Drop this? The answer stays as it is.'));
+    await press(ben, 'Drop', 'main .draft .sure');
+    await ben.chrome.waitFor(`!${has('main .draft')}`);
+    expect((await thread(ann, next)).messages).toHaveLength(2);
+    expect((await list(ben, { needs: true })).some((t) => t.id === next)).toBe(false);
+    await mypi(two.ben, two.repos.ben, 'memory', 'forget', note, '--yes');
   }, 60_000);
 });
 

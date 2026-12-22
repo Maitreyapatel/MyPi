@@ -426,6 +426,13 @@ const withBen = [
     title: 'Does the api send a mail when an order changes?',
     updated: ago(6 * DAY),
   }),
+  item({
+    id: 'th_d',
+    mine: false,
+    draft: 'ready',
+    title: 'Which colours does the header use?',
+    updated: ago(8 * DAY),
+  }),
 ];
 
 // ─── Today ──────────────────────────────────────────────────────────────────────────────────────
@@ -463,6 +470,22 @@ const TODAY: TodayFeed = {
       detail: 'Your MyPi wrote a draft. Open it to see what it used.',
       at: ago(40 * MINUTE),
       actions: [{ label: 'Drop', route: 'threads/drop', body: { id: 'th_d' }, confirm: 'Drop?' }],
+    }),
+    // A second look at an answer that went by itself (STEP3 A3b): that there is more, and none of it.
+    todayItem({
+      id: 'look:th_e',
+      kind: 'ask',
+      title: 'Your MyPi answered Ann. You may want to add something.',
+      detail: `Ann asked: ${QUESTION}`,
+      at: ago(50 * MINUTE),
+      actions: [
+        {
+          label: 'Drop',
+          route: 'threads/drop',
+          body: { id: 'th_e' },
+          confirm: 'Drop this? The answer stays as it is.',
+        },
+      ],
     }),
     todayItem({
       id: 'answer:th_b',
@@ -593,6 +616,39 @@ export interface PeopleState {
 const T = '#/threads/th_example0000000001';
 const NO_THREADS = 'This server does not have threads yet.';
 /** Made anew at each call, so what is "8 seconds ago" is so when a page opens. */
+/** Ben's MyPi answered Ann, and a second look found a private note that changes the answer (STEP3 A3b). */
+const secondLook = (): Omit<PeopleState, 'name'> => ({
+  hash: T,
+  says: 'You may want to add:',
+  answers: thread(
+    forBen({
+      state: 'answered',
+      needsYou: false,
+      words: 'Answered.',
+      messages: [
+        said('Ann', QUESTION, ago(2 * HOUR)),
+        said('Your MyPi', ANSWER, ago(2 * HOUR - MINUTE), { canTakeBack: true, sources: [NOTE] }),
+      ],
+      draft: draft({
+        text: 'The waits change next month: it will be 8 tries over 2 days.',
+        used: [
+          used(6, 'From January uploads are tried 8 times over 2 days. Not announced yet.', {
+            private: true,
+          }),
+          used(7, 'Goal: Clean up failed uploads | Moved the clean-up to a nightly job.', {
+            kind: 'summary',
+            private: true,
+            cited: false,
+          }),
+        ],
+        page: false,
+        files: [],
+        private: true,
+        names: [],
+      }),
+    }),
+  ),
+});
 export const peopleStates = (): PeopleState[] => [
   {
     name: 'people',
@@ -874,33 +930,12 @@ export const peopleStates = (): PeopleState[] => [
     then: 'Everyone in the project will read what you keep.',
     answers: thread(forBen({ draft: privateDraft })),
   },
+  { ...secondLook(), name: 'draft-second-look' },
   {
-    name: 'draft-second-look',
-    hash: T,
-    says: 'You may want to add:',
-    answers: thread(
-      forBen({
-        state: 'answered',
-        needsYou: false,
-        messages: [
-          said('Ann', QUESTION, ago(2 * HOUR)),
-          said('Your MyPi', ANSWER, ago(2 * HOUR - MINUTE), {
-            canTakeBack: true,
-            sources: [NOTE],
-          }),
-        ],
-        draft: draft({
-          text: 'The waits change next month: it will be 8 tries over 2 days.',
-          used: [
-            used(6, 'From January uploads are tried 8 times over 2 days. Not announced yet.', {
-              private: true,
-            }),
-          ],
-          private: true,
-          names: [],
-        }),
-      }),
-    ),
+    ...secondLook(),
+    name: 'draft-second-look-drop',
+    press: ['Drop'],
+    then: 'Drop this? The answer stays as it is.',
   },
   {
     name: 'draft-drop',

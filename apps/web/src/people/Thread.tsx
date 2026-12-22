@@ -213,12 +213,15 @@ type Act = (route: string, body: Record<string, unknown>) => Promise<{ sent?: bo
  */
 function Draft({ page, draft, act }: { page: Page; draft: ThreadDraft; act: Act }) {
   const { id, with: who } = page;
+  // After an answer that went by itself, a draft is more to say (STEP3 A3b).
+  const more = page.state === 'answered';
   const [typed, setText] = useTyped(draftKey(id));
   const text = typed?.text ?? draft.text;
   const keep = useKeep({
     text,
     places: page.keep ?? (draft.keepIn ? [draft.keepIn] : []),
-    start: { place: draft.keepIn?.key, on: !draft.private },
+    // An answer is worth keeping by itself. What is added to one is so only when you say it.
+    start: { place: draft.keepIn?.key, on: !draft.private && !more },
     noteKey: noteKey(id),
   });
   const [busy, setBusy] = useState(false);
@@ -256,11 +259,8 @@ function Draft({ page, draft, act }: { page: Page; draft: ThreadDraft; act: Act 
     <section className="draft" aria-labelledby="draft-head">
       <header className="draft-head">
         <span className="draft-only">Only you see this</span>
-        {/* After an answer that went by itself, a draft is more to say (STEP3 A3b). */}
         <h2 id="draft-head">
-          {page.needsYou
-            ? 'Your MyPi wrote a draft'
-            : 'Your MyPi answered this. You may want to add:'}
+          {more ? 'Your MyPi answered this. You may want to add:' : 'Your MyPi wrote a draft'}
         </h2>
         <span className="small muted">Not sent · {ago(draft.at)}</span>
       </header>
@@ -336,11 +336,9 @@ function Draft({ page, draft, act }: { page: Page; draft: ThreadDraft; act: Act 
               <Sure
                 loses
                 label="Drop"
-                question={
-                  typed
-                    ? 'Drop this draft, with your changes? The question stays.'
-                    : 'Drop this draft? The question stays.'
-                }
+                question={`Drop this${more ? '' : ' draft'}${typed ? ', with your changes' : ''}? ${
+                  more ? 'The answer stays as it is.' : 'The question stays.'
+                }`}
                 disabled={busy}
                 onYes={() =>
                   act('threads/drop', { id }).then(

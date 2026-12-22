@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DaemonEvent } from '@mypi/shared';
 import { messageFor, todayAddress } from '../../apps/mypi/src/daemon/notify.js';
-import { kindLabel, KIND_LABEL } from '../../apps/web/src/today/feed.js';
+import { itemLabel, kindLabel, KIND_LABEL } from '../../apps/web/src/today/feed.js';
 
 const local = todayAddress(null, 4000)!;
 const remote = todayAddress({ mode: 'view', server: 'https://cloud.example/', link: 'l 1' }, 4000)!;
@@ -98,4 +98,7 @@ it('a kind of Today item a page does not know still gets a label', () => {
   expect(kindLabel('watch')).toBe('Watch');
   expect(kindLabel('question')).toBe('Question');
   expect(kindLabel('something-newer')).toBe('To do');
+  // A second look at an answer (0.35) is an `ask`, and nobody asks.
+  expect(itemLabel({ id: 'ask:th_1', kind: 'ask' })).toBe('A teammate asks');
+  expect(itemLabel({ id: 'look:th_1', kind: 'ask' })).toBe('After an answer');
 });
