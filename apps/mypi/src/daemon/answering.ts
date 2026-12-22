@@ -23,9 +23,11 @@ import {
   wantDraft,
   wantedDrafts,
   wantedFor,
+  type TeamSync,
   type Threads,
 } from '@mypi/team';
-import { chatModelRef, contextLlm, type ModelSettings } from '../models.js';
+import { modelTroubles, noteModel, troubleOf, type HeardModel } from '../model-health.js';
+import { chatModel, chatModelRef, contextLlm, type ModelSettings } from '../models.js';
 import { COMMAND } from '../version.js';
 import { composeDraft, type Drafted } from './answer-draft.js';
 import { answerLimit, composeAnswer, keepAnswer, type Answered } from './answer.js';
@@ -50,6 +52,10 @@ export interface AnsweringDeps {
   llm?: (ref: string | null) => Promise<Llm | null>;
   agent?: ReadSessionDeps['agent'];
 }
+const heardIn =
+  (sync: TeamSync): HeardModel =>
+  (model, error) =>
+    noteModel(sync.db, model, error);
 /** How long MyPi waits, when it stops, for what goes on here to end. */
 const STOP_MS = 10_000;
 /** What came of one attempt: done with it, left for now, or to be begun again (after a sync). */
@@ -198,7 +204,7 @@ export class Answering {
   private compose(t: ThreadDetail, reads: string[]): Promise<Answered> {
     const { agentDir, llm } = this.deps;
     return composeAnswer(
-      { sync: this.sync, agentDir, ...(llm ? { llm } : {}) },
+      { sync: this.sync, agentDir, heard: heardIn(this.sync), ...(llm ? { llm } : {}) },
       { thread: t, reads },
       this.stopping.signal,
     ).catch(() => ({ pass: 'model-failed' as const }));
@@ -253,7 +259,7 @@ export class Answering {
         });
         this.working++;
         made = await composeDraft(
-          { sync, agentDir, worktrees, ...(agent ? { agent } : {}) },
+          { sync, agentDir, worktrees, heard: heardIn(sync), ...(agent ? { agent } : {}) },
           { thread },
           AbortSignal.any([this.stopping.signal, over.signal]),
         ).catch(() => ({ none: 'failed' as const }));
@@ -304,8 +310,11 @@ export class Answering {
     lines.push(
       rules ? { ok: false, ...rules } : { ok: true, text: 'Its page and rules are here.' },
     );
-    const ref = chatModelRef(this.sync.options.memory.settings() as ModelSettings);
+    const settings = this.sync.options.memory.settings() as ModelSettings;
+    const ref = chatModelRef(settings);
     const label = await this.modelLabel(ref);
+    // Signed in and chosen, and still refused the last time it was used.
+    const refused = troubleOf(modelTroubles(this.sync.db), chatModel(this.deps.agentDir, settings));
     lines.push(
       !label
         ? {
@@ -313,13 +322,19 @@ export class Answering {
             text: 'No model can run here, so every question comes to you without a draft.',
             fix: `Log in with /login inside \`${COMMAND}\`, or choose one: \`${COMMAND} settings chat-model\`.`,
           }
-        : !answersAlone(ref)
+        : refused
           ? {
               ok: false,
-              text: 'Codex adds your own AGENTS.md to every call, so it only writes drafts for you.',
-              fix: `Choose another model to answer: \`${COMMAND} settings chat-model\`.`,
+              text: `${refused.text} Until that works, every question comes to you without a draft.`,
+              fix: refused.fix,
             }
-          : { ok: true, text: `It answers with ${label}.` },
+          : !answersAlone(ref)
+            ? {
+                ok: false,
+                text: 'Codex adds your own AGENTS.md to every call, so it only writes drafts for you.',
+                fix: `Choose another model to answer: \`${COMMAND} settings chat-model\`.`,
+              }
+            : { ok: true, text: `It answers with ${label}.` },
     );
     lines.push(
       !threads.offered() && this.sync.state === 'ok'

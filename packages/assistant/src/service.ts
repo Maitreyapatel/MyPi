@@ -60,10 +60,13 @@ export interface ChatServiceDeps {
   maxTools?: number;
   /** Opens the agent for a chat (default: a Pi session on the context's login). */
   session?: (options: SessionOptions) => Promise<ChatSession>;
+  /** Hears what came of each model call (0.35): the error's own words, or null when it answered. */
+  heard?: (model: ModelChoice, error: string | null) => void;
 }
 type Page = PageContext;
 interface Live {
   session: Session;
+  model: ModelChoice;
   env: TurnEnv;
   running: boolean;
   queue: { text: string; page: Page }[];
@@ -244,6 +247,7 @@ export class ChatService {
     });
     const live: Live = {
       session,
+      model,
       get env() {
         return envRef;
       },
@@ -364,7 +368,10 @@ export class ChatService {
         usage.input += event.message.usage.input;
         usage.output += event.message.usage.output;
         usage.cost += event.message.usage.cost.total;
-        if (event.message.stopReason === 'error')
+        const failed = event.message.stopReason === 'error';
+        if (event.message.stopReason !== 'aborted')
+          this.deps.heard?.(live.model, failed ? (event.message.errorMessage ?? '') : null);
+        if (failed)
           error = chatErrorLine(
             event.message.errorMessage ?? 'model error',
             chat.scope === 'setup' || asksDraft(text),

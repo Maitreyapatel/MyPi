@@ -51,6 +51,7 @@ import {
   validatePatch,
 } from '@mypi/shared';
 import type { ResolvedContext } from '../context.js';
+import { modelTroubles, noteModel, type HeardModel } from '../model-health.js';
 import { contextLlm } from '../models.js';
 import { quietPi } from '../pi.js';
 import { BUILD, COMMAND, VERSION } from '../version.js';
@@ -74,6 +75,8 @@ export interface DaemonContext {
   jobs: Jobs;
   routes: Map<string, Handler>;
   llm: () => Promise<Llm | null>;
+  /** Hears what came of each model call (0.35), so a refused sign-in or model is told. */
+  heardModel: HeardModel;
   log: (line: string) => void;
   busy: () => boolean;
   addBusy: (check: () => boolean) => void;
@@ -512,11 +515,14 @@ export async function runDaemon(
     release: `MyPi ${VERSION}`,
   });
   const events = new Events();
+  const heardModel: HeardModel = (model, error) => noteModel(memory.db, model, error);
   let llmCache: { at: number; value: Llm | null } | undefined;
   const llm = async () => {
     if (llmCache && Date.now() - llmCache.at < 60_000) return llmCache.value;
     const override = (memory.settings() as { model?: string }).model ?? null;
-    const value = await contextLlm(context.dirs.agent, override).catch(() => null);
+    const value = await contextLlm(context.dirs.agent, override, { heard: heardModel }).catch(
+      () => null,
+    );
     llmCache = { at: Date.now(), value };
     return value;
   };
@@ -543,6 +549,7 @@ export async function runDaemon(
     jobs,
     routes,
     llm,
+    heardModel,
     log,
     busy: () => inflight.count > 0 || jobs.running || busyChecks.some((check) => check()),
     addBusy: (check) => void busyChecks.push(check),
@@ -639,10 +646,14 @@ export async function runDaemon(
   });
   routes.set('/status', async () => {
     const model = await llm();
-    return memory.status(context.name, {
-      model: model?.label ?? null,
-      embeddings: memory.embedder ? 'on' : 'missing',
-    });
+    return {
+      ...memory.status(context.name, {
+        model: model?.label ?? null,
+        embeddings: memory.embedder ? 'on' : 'missing',
+      }),
+      // 0.35: signed in and chosen is not the same as able to run.
+      troubles: modelTroubles(memory.db),
+    };
   });
   for (const plugin of plugins) await plugin(d);
   // Listen on a name of our own, then put it in place in one step. libuv removes only that own

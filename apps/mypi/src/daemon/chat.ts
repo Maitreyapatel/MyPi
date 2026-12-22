@@ -55,6 +55,7 @@ export function chatPlugin(d: DaemonContext) {
       changed: () => events.emit('memory.changed', { op: 'assistant' }),
     },
     call,
+    heard: d.heardModel,
     dailyTurns: () => settings().chatDailyTurns ?? 200,
     scope: (chat, env) => scopes(chat, env),
     // chat-model claude-code/… or codex/… (0.23): that agent answers, with MyPi's tools.

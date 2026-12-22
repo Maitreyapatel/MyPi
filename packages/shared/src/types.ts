@@ -262,6 +262,22 @@ export interface MemoryStatus {
   };
   embeddings: 'on' | 'off' | 'missing';
   lastRecall: { at: number; refs: string[] } | null;
+  /** 0.35: models or sign-ins that were refused at their last use, until one works again. */
+  troubles?: ModelTrouble[];
+}
+/**
+ * A model MyPi could not use the last time it tried (0.35): its provider refused the sign-in, or the
+ * account may not use that model. Only the kind and the time are kept, never the provider's words.
+ */
+export interface ModelTrouble {
+  agent: SessionAgent;
+  /** `openai` for a sign-in, `codex/default` for one model. */
+  ref: string;
+  kind: 'login' | 'model';
+  at: number;
+  /** What is wrong, and the one thing to do. */
+  text: string;
+  fix: string;
 }
 export interface DaemonEvent {
   type: string;

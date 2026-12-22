@@ -16,6 +16,7 @@ import {
   type AnsweringDeps,
 } from '../../apps/mypi/src/daemon/answering.js';
 import { todayFeed } from '../../apps/mypi/src/daemon/home.js';
+import { noteModel } from '../../apps/mypi/src/model-health.js';
 import { EXPOSED_ROUTES } from '../../apps/mypi/src/daemon/http.js';
 import { standInBackend } from '../helpers/backend.js';
 import { fakeLlm } from '../helpers/fake-llm.js';
@@ -660,6 +661,21 @@ describe('by the newest rules', () => {
     ben.memory.updateSettings({ cloudSyncMe: true } as never);
     await ben.sync.sync();
     await comes(chen, id, 'passed');
+  });
+
+  it('says that its model was refused at the last call, until a call works again', async () => {
+    const { answering } = at(ben);
+    const line = async () => (await answering.ready())!.lines[1];
+    expect(await line()).toEqual({ ok: true, text: 'It answers with fake/model.' });
+    const model = { provider: 'fixture', model: 'fixture' };
+    noteModel(ben.memory.db, model, '401 Unauthorized');
+    expect(await line()).toEqual({
+      ok: false,
+      text: "fixture refused Pi's sign-in. Until that works, every question comes to you without a draft.",
+      fix: 'Start `mypi` and type /login to sign in again.',
+    });
+    noteModel(ben.memory.db, model, null);
+    expect((await line())!.ok).toBe(true);
   });
 
   it('refused also after two syncs, it leaves every question until the next sync', async () => {

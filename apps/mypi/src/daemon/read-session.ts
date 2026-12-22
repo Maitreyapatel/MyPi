@@ -17,10 +17,11 @@ import {
   type ModelChoice,
   type ReadingCopy,
 } from '@mypi/research';
-import { agentLine, isOtherAgent } from '@mypi/shared';
+import { agentLine, errorMessage, isOtherAgent } from '@mypi/shared';
 import { noteWords, type DraftSources, type TeamSync } from '@mypi/team';
 import { Type, type TSchema } from 'typebox';
 import { launcher } from '../agents/config.js';
+import { hearSession, type HeardModel } from '../model-health.js';
 import { summaryNote } from './answer.js';
 
 /** How long a session may take, and how many tools it may use, the one that hands in included. */
@@ -37,6 +38,8 @@ export interface ReadSessionDeps {
   limits?: { ms: number; calls: number };
   /** Who runs the session. Left out: Pi, or the agent the model names. */
   agent?: (options: AgentOptions) => Promise<AgentResult>;
+  /** Hears what came of the session's model calls. */
+  heard?: HeardModel;
 }
 export interface ReadSessionInput {
   /** The only notes and summaries it can find. */
@@ -173,7 +176,11 @@ export async function readSession(
       // Look-ups past the limit are refused above. This stops an agent that goes on asking.
       maxToolCalls: limits.calls + 4,
       ...(signal ? { signal } : {}),
-    }).catch(() => null);
+    }).catch((error: unknown) => {
+      deps.heard?.(input.model, errorMessage(error));
+      return null;
+    });
+    if (result) hearSession(deps.heard, input.model, result);
     return {
       handedIn,
       why: handedIn

@@ -42,6 +42,7 @@ import {
   type SourceWhy,
   type TeamSync,
 } from '@mypi/team';
+import type { HeardModel } from '../model-health.js';
 import { chatModelRef, contextLlm, type ModelSettings } from '../models.js';
 
 /** The notes and session summaries one answer may be made from, the summaries at most 3 of them. */
@@ -102,6 +103,8 @@ export interface AnswerDeps {
   agentDir: string;
   /** The model behind a setting. Tests and the test set give their own. */
   llm?: (ref: string | null) => Promise<Llm | null>;
+  /** Hears what came of the model call. */
+  heard?: HeardModel;
 }
 
 /** The question of a thread, or null when there is none for you to answer. */
@@ -328,7 +331,9 @@ export async function composeAnswer(
         : null,
     notes: notes.flatMap((source) => (source.kind === 'page' ? [] : [source.words])),
   });
-  const model = deps.llm ?? ((r) => contextLlm(deps.agentDir, r, { alone: true }));
+  const { heard } = deps;
+  const model =
+    deps.llm ?? ((r) => contextLlm(deps.agentDir, r, { alone: true, ...(heard && { heard }) }));
   const llm = await model(ref).catch(() => null);
   if (!llm) return { pass: 'no-model' };
   if (!takeCall(sync)) return { pass: 'call-limit' };

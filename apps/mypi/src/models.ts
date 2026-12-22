@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ModelRuntime, parseArgs, SettingsManager } from '@earendil-works/pi-coding-agent';
-import { commandName, UserError } from '@mypi/shared';
+import { commandName, errorMessage, UserError } from '@mypi/shared';
 import { agentLlm, agentModel } from '@mypi/harness';
 import type { Llm } from '@mypi/memory';
+import type { HeardModel } from './model-health.js';
 
 export type ContextSettings = ReturnType<SettingsManager['getGlobalSettings']>;
 export interface ModelChoice {
@@ -97,15 +98,41 @@ export function createRuntime(agentDir: string): Promise<ModelRuntime> {
     allowModelNetwork: false,
   });
 }
+type ChosenLlm = Llm & { choice: ModelChoice };
 /**
  * A JSON-friendly single-shot model call using the context's Pi login. Works with ChatGPT
- * subscriptions: no output-token cap is sent where the provider rejects one.
+ * subscriptions: no output-token cap is sent where the provider rejects one. `heard` (0.35) hears
+ * what came of each call, for `model-health.ts`.
  */
 export async function contextLlm(
   agentDir: string,
   override?: string | null,
-  options: { alone?: boolean } = {},
-): Promise<(Llm & { choice: ModelChoice }) | null> {
+  options: { alone?: boolean; heard?: HeardModel } = {},
+): Promise<ChosenLlm | null> {
+  const { heard } = options;
+  const llm = await findLlm(agentDir, override, options);
+  if (!llm || !heard) return llm;
+  return {
+    ...llm,
+    async complete(system, user, signal) {
+      try {
+        const answer = await llm.complete(system, user, signal);
+        heard(llm.choice, null);
+        return answer;
+      } catch (error) {
+        // Judged without the name MyPi puts before the provider's own words.
+        const said = errorMessage(error);
+        heard(llm.choice, said.replace(/^(?:Claude Code|Codex|The model call failed): /, ''));
+        throw error;
+      }
+    },
+  };
+}
+async function findLlm(
+  agentDir: string,
+  override: string | null | undefined,
+  options: { alone?: boolean },
+): Promise<ChosenLlm | null> {
   // A model setting may name Claude Code or Codex (0.23): their own program answers.
   if (agentModel(override)) return agentLlm(override, process.env, options);
   const choice =
