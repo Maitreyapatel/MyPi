@@ -288,6 +288,50 @@ repository; it offers rules only with `--handbook`, or in a clone of that reposi
 Nothing it reads is kept or sent anywhere, except a rule you say yes to. You can edit it, or keep it
 back with `mypi memory private N`.
 
+## Your MyPi
+
+Your MyPi is yours: a page about you, and rules for what it may use when a teammate asks it
+something. It is off for every team until you turn it on.
+
+```sh
+mypi team agent                  # your page, each team's switch and your rules
+mypi team agent draft            # start the page from a draft
+mypi team agent edit             # write it in your editor ($EDITOR), or --file FILE
+mypi team agent on               # on for your team (--team NAME when you have several)
+```
+
+**The page** is plain text, at most 4,000 characters: what you own, what you are on now, how you
+answer, your standards, and what to bring to you. The draft is one call of your learning model,
+from notes about you, the goals and decisions of your last 30 days of sessions, and
+your projects' names. Nothing uses a page until you save it. Teammates' answers can use it, so leave
+out anything they should not learn. A page with a key or a password is not saved.
+
+**Each project** has one rule for who gets an answer without you:
+
+| `mypi team agent use web …` | Who                                                                      |
+| --------------------------- | ------------------------------------------------------------------------ |
+| `people`                    | The project's people, from notes you shared. A team's project starts so  |
+| `team`                      | Anyone in the team, from notes you shared                                |
+| `ask`                       | Nobody: you are asked first. Projects in your private workspace start so |
+| `never`                     | Nobody, and nothing of the project is used, whatever other rules say     |
+
+**One person can get more:** the notes you keep to your own computers and the session summaries of
+one project, and notes about you if you say so.
+
+```sh
+mypi team agent allow Ben --project web              # shows everything it opens, then asks
+mypi team agent allow Ben --project web --about-me   # notes about you too
+mypi team agent disallow Ben --project web           # take it back
+```
+
+Such a rule goes before `ask`, and what you add there later is opened too. It never opens a note
+you keep on one computer only, a note with a secret, or a project of another team.
+
+The page and rules sync to your own other computers, as notes about you do, and the newest change
+wins. On a team edition they stay on the computer where you set them. Only you
+open something to teammates: in a terminal at your computer, never from a paired browser or by an
+agent. Closing (`off`, `never`, `disallow`) also works from a script.
+
 ## Your team in the browser
 
 In `mypi ui`, the team's work is where your own is:

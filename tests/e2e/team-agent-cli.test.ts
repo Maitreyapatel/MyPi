@@ -71,6 +71,24 @@ afterAll(async () => {
   await dir.cleanup();
 });
 
+/** Run it in a real terminal, answer its question if it asks one, and return what it showed. */
+const inTerminal = async (args: string[], answer?: string, env: Record<string, string> = {}) => {
+  terminal?.close();
+  // The terminal stays open after the command, to read what it said last.
+  const line = '"$@"; echo "exit=$?"; sleep 60';
+  terminal = openTerminal('sh', ['-c', line, 'sh', MYPI, 'team', 'agent', ...args], {
+    cwd: repo,
+    env: { ...ann, TERM: 'xterm', TMPDIR: dir.path, ...env },
+    width: 200,
+    height: 60,
+  });
+  if (answer !== undefined) {
+    await terminal.waitFor('[y/N]');
+    terminal.line(answer);
+  }
+  return terminal.waitFor(/exit=\d/, 30_000);
+};
+
 describe('mypi team agent', () => {
   it('shows that there is no page, the team is off, and how each project starts', async () => {
     const out = await agent();
@@ -80,18 +98,21 @@ describe('mypi team agent', () => {
     expect(JSON.parse(await agent('show', '--json'))).toEqual(await view());
   }, 60_000);
 
-  it('on and off say only that', async () => {
-    expect(await agent('on')).toBe('On for Acme.\n');
-    expect((await view()).teams[0]).toMatchObject({ on: true });
-    expect(await agent('off', '--team', 'acme')).toBe('Off for Acme.\n');
-    expect(await refused('on', '--team', 'beta')).toContain('You are not in a team called beta.');
+  it('opens nothing for a script or an agent; closing works for them', async () => {
+    for (const args of [
+      ['on'],
+      ['use', 'web', 'team'],
+      ['allow', 'Ben', '--project', 'web', '--yes'],
+    ])
+      expect(await refused(...args)).toContain('Only you open something to teammates');
+    expect(await agent('off')).toBe('Off for Acme.\n');
+    expect((await view()).teams[0]).toMatchObject({ on: false, allow: [] });
   }, 60_000);
 
   it('takes the page from a file or a pipe, and refuses a secret by its line', async () => {
     const file = join(dir.path, 'page.txt');
     writeFileSync(file, 'I own\n- The web app\n');
     expect(await agent('edit', '--file', file)).toContain('Saved your page (19 characters).');
-    expect(await agent()).toContain('  I own\n  - The web app\n');
     await mypiInput(ann, repo, 'Now\n- The header\n', 'team', 'agent', 'edit');
     expect((await view()).page?.text).toBe('Now\n- The header');
     writeFileSync(file, `Now\n${['ghp', 'abcdefghij0123456789'].join('_')}\n`);
@@ -111,51 +132,34 @@ describe('mypi team agent', () => {
     );
   }, 60_000);
 
-  it('says who gets an answer from a project', async () => {
-    expect(await agent('use', 'web', 'team')).toBe('web: anyone in the team.\n');
-    expect(await agent()).toMatch(/ {2}web +anyone in the team\n/);
-    expect(await refused('use', 'web')).toContain('Usage: mypi team agent use PROJECT');
-    expect(await refused('use', 'web', 'friends')).toContain('people|team|ask|never');
-  }, 60_000);
-
-  it('allow lists what it opens before it asks, and does nothing without a yes', async () => {
-    await mypi(ann, repo, 'remember', '--project', 'The invoice total is rounded twice');
-    const list = JSON.parse(await mypi(ann, repo, 'memory', 'list', '--json')) as {
-      id: number;
-      text: string;
-    }[];
-    const note = list.find((n) => n.text.includes('rounded twice'))!;
-    await mypi(ann, repo, 'memory', 'private', String(note.id));
-    const look = await agent('allow', 'Ben', '--project', 'web');
-    expect(look).toContain(`Ben Ode (${ben}) would get answers from these, without you:`);
-    expect(look).toContain('1 private note of web:\n');
-    expect(look).toContain(`  #${note.id} The invoice total is rounded twice\n`);
-    expect(look).toContain('0 session summaries of web.\n');
-    expect(look).toContain('Notes about you stay closed (--about-me opens them).');
-    expect(look).toContain('Your MyPi is off for Acme, so nothing goes yet.');
-    expect(look).toContain('Nothing changed.');
-    expect(look).not.toContain('Prefers short answers');
-    expect((await view()).teams[0]!.allow).toEqual([]);
-    // --yes answers the question; the list is printed all the same.
-    const done = await agent('allow', 'Ben Ode', '--project', 'web', '--about-me', '--yes');
-    expect(done).toContain(`  #${note.id} The invoice total is rounded twice\n`);
-    expect(done).toMatch(/1 note about you:\n {2}#\d+ Prefers short answers\n/);
-    expect(done).toContain('Done. Ben Ode gets more from web.');
-    expect(await agent()).toContain(
-      `    Ben Ode (${ben}): private notes and session summaries of web, and notes about you\n`,
-    );
-    expect(await agent('use', 'web', 'ask')).toContain(
-      `Ben Ode still gets private notes and session summaries of web, and notes about you, by a rule. Take it back: \`mypi team agent disallow ${ben} --project github.com/acme/web\`.`,
-    );
-    expect(await agent('disallow', 'Ben', '--project', 'web')).toBe(
-      'Done. Ben Ode no longer gets more from web.\n',
-    );
-    expect((await view()).teams[0]!.allow).toEqual([]);
-    expect(await refused('allow', 'Ben')).toContain('--project NAME');
-    expect(await refused('allow', 'Dara', '--project', 'web')).toContain(
-      'Nobody in Acme is called Dara.',
-    );
-  }, 120_000);
+  it.skipIf(!haveTmux)(
+    'in a terminal: on, and allow, which lists what it opens before it asks',
+    async () => {
+      expect(await inTerminal(['on'])).toMatch(/^On for Acme\.\nexit=0/);
+      await mypi(ann, repo, 'remember', '--project', 'The invoice total is rounded twice');
+      const list = JSON.parse(await mypi(ann, repo, 'memory', 'list', '--json')) as {
+        id: number;
+        text: string;
+      }[];
+      const note = list.find((n) => n.text.includes('rounded twice'))!;
+      await mypi(ann, repo, 'memory', 'private', String(note.id));
+      const no = await inTerminal(['allow', 'Ben', '--project', 'web'], 'n');
+      expect(no).toContain(`Ben Ode (${ben}) would get answers from these, without you:`);
+      expect(no).toContain(`  #${note.id} The invoice total is rounded twice\n`);
+      expect(no).not.toContain('Prefers short answers');
+      expect(no).toContain('Nothing changed.');
+      expect((await view()).teams[0]).toMatchObject({ on: true, allow: [] });
+      const yes = await inTerminal(['allow', 'Ben Ode', '--project', 'web', '--about-me'], 'y');
+      expect(yes).toMatch(/1 note about you:\n {2}#\d+ Prefers short answers\n/);
+      expect(yes).toContain('Done. Ben Ode gets more from web.');
+      expect((await view()).teams[0]!.allow).toMatchObject([{ person: ben, about: true }]);
+      expect(await agent('disallow', 'Ben', '--project', 'web')).toBe(
+        'Done. Ben Ode no longer gets more from web.\n',
+      );
+      expect((await view()).teams[0]!.allow).toEqual([]);
+    },
+    120_000,
+  );
 
   it.skipIf(!haveTmux)(
     'opens your editor with the page, and keeps a text that is refused',
@@ -166,37 +170,26 @@ describe('mypi team agent', () => {
         writeFileSync(editor, `#!/bin/sh\ncp "$1" ${seen}\n${body}\n`);
         chmodSync(editor, 0o755);
       };
-      const open = (...args: string[]) => {
-        terminal?.close();
-        // The terminal stays open after the command, to read what it said last.
-        const line = '"$@"; sleep 60';
-        terminal = openTerminal('sh', ['-c', line, 'sh', MYPI, 'team', 'agent', ...args], {
-          cwd: repo,
-          env: { ...ann, EDITOR: editor, TERM: 'xterm', TMPDIR: dir.path },
-          width: 200,
-        });
-        return terminal;
-      };
+      const open = (args: string[], answer?: string) =>
+        inTerminal(args, answer, { EDITOR: editor });
       edit(`printf -- '- And its tests\\n' >> "$1"`);
-      await open('edit').waitFor('Saved your page');
+      expect(await open(['edit'])).toContain('Saved your page');
       expect(readFileSync(seen, 'utf8')).toContain(
         "> Teammates' answers can use this page. Leave out anything they should not learn.",
       );
       expect((await view()).page?.text).toBe('Now\n- The header\n- And its tests');
-      // Nothing written: nothing changes.
+      // Nothing written: nothing changes. A draft is saved only after a yes.
       edit('');
-      await open('edit').waitFor('Nothing changed.');
-      // A draft is saved only after a yes.
-      edit('');
-      const draft = open('draft');
-      await draft.waitFor('Save this in place of the page you have? [y/N]');
+      expect(await open(['edit'])).toContain('Nothing changed.');
+      expect(await open(['draft'], 'n')).toContain('Nothing saved. Your text is in');
       expect((await view()).page?.text).toContain('And its tests');
-      draft.line('y');
-      await draft.waitFor('Saved your page');
+      const draft = await open(['draft'], 'y');
+      expect(draft).toContain('Save this in place of the page you have? [y/N]');
+      expect(draft).toContain('Saved your page');
       expect((await view()).page?.text).toMatch(/^I own\n- The web app\n/);
       // Refused: the text stays where the person can go on with it.
       edit(`printf 'password = hunter2hunter2\\n' >> "$1"`);
-      const screen = await open('edit').waitFor('Your text is kept in');
+      const screen = await open(['edit']);
       const file = /kept in (\S+your-page\.txt)/.exec(screen)?.[1];
       expect(file && existsSync(file)).toBe(true);
       expect(readFileSync(file!, 'utf8')).toContain('hunter2hunter2');

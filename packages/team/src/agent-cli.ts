@@ -166,13 +166,25 @@ async function editPage(cli: Cli, text: string, draft: { replaces: boolean } | n
   edited.done();
 }
 
-/** `mypi team agent [on|off|edit|draft|use|allow|disallow]`. */
-export async function agentCli(cli: Cli) {
+const terminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
+/**
+ * `mypi team agent [on|off|edit|draft|use|allow|disallow]`. What opens something is only for a
+ * person at a terminal, as `mypi evidence choose` is: a teammate's words may have reached the agent
+ * that runs the command. Closing works from anywhere.
+ */
+export async function agentCli(cli: Cli, atTerminal: () => boolean = terminal) {
   const { flags } = cli;
   const [act = 'show', ...rest] = flags.positionals;
   const team = cli.flag('team');
   const named = team ? { team } : {};
   const usage = (text: string) => new UserError(`Usage: ${cli.command} team agent ${text}`);
+  const personOnly = () => {
+    if (!atTerminal())
+      throw new UserError(
+        'Only you open something to teammates, in a terminal.',
+        `Run \`${cli.command} team agent ${act}\` there. Closing works from anywhere.`,
+      );
+  };
   if (!(await readLink(cli.state)))
     throw new UserError(
       'This memory is not in a team.',
@@ -185,6 +197,7 @@ export async function agentCli(cli: Cli) {
     }
     case 'on':
     case 'off': {
+      if (act === 'on') personOnly();
       const now = await cli.call<{ name: string; on: boolean }>('/team/agent/switch', {
         ...named,
         on: act === 'on',
@@ -223,6 +236,7 @@ export async function agentCli(cli: Cli) {
       const project = rest.slice(0, -1).join(' ');
       if (!project || !(AGENT_USES as readonly string[]).includes(use ?? ''))
         throw usage(`use PROJECT ${AGENT_USES.join('|')}`);
+      if (use !== 'never') personOnly();
       const done = await cli.call<UseAnswer>('/team/agent/use', { project, use });
       return cli.emit(flags, done, () => [
         `${done.project.name}: ${USE_WORDS[done.project.use]}.`,
@@ -239,6 +253,7 @@ export async function agentCli(cli: Cli) {
       const project = cli.flag('project');
       const person = rest.join(' ');
       if (!person || !project) throw usage('allow NAME --project NAME [--about-me]');
+      personOnly();
       const body = { ...named, person, project, about: flags.values.has('about-me') };
       const look = await cli.call<AllowAnswer>('/team/agent/allow', { ...body, preview: true });
       const { rule } = look;

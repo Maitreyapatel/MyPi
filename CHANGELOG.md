@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- **Your MyPi has a page about you and rules you set,** for the questions teammates will ask it. See
+  them with `mypi team agent`; it is off for each team until you turn it on.
+- **`mypi team agent draft` writes a first draft of the page** from your notes, your recent sessions
+  and your projects. Nothing uses the page until you save it.
+- **You choose who gets an answer from each project:** its people, anyone in the team, nobody before
+  you, or never. `mypi team agent allow NAME` gives one person more, and lists what that opens first.
+- **Your page and rules sync to your own computers only.** The newest change wins, also when two
+  computers changed the same rule while apart.
+- **The memory's schema is step 24 and only adds,** so 0.34.0 still runs on the new data.
+
+For servers:
+
+- **`agent-page`:** records of kind `agent` in a person's own `me:` project, at most 8,000
+  characters. They are whole, and `mergeOp` keeps the one with the newest `at`, deleted ones too.
+- **A deleted `agent` record keeps `what` and `at`.** One the server never had is stored as deleted.
+- **`threads`:** `threads.ts` has the types, sizes and allowed moves of threads between two people.
+  A server lists the feature only once it answers those routes.
+- **Scenarios may run in a person's own project** (`own`), and a deleted record may keep the fields
+  its step names.
+- **`agentAnswersPerDay` joins `STANDING_POLICIES`.**
+
 ## 0.34.0 (2026-12-21)
 
 Say it once: a rule your team states in a review reaches every teammate's agent where it applies.

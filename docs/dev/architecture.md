@@ -65,6 +65,16 @@ project into a team (`moveToTeam`). The cloud address is one constant
 (`packages/shared/src/cloud.ts`); `MYPI_CLOUD_URL` overrides it, and tests set it to nothing.
 The first-run question lives in `apps/mypi/src/first-run.ts` and is asked only at a terminal.
 
+**Your MyPi** (0.35, `packages/team/src/agent.ts`, `agent-routes.ts`, `agent-cli.ts`). The page about
+a person and the rules for what their MyPi may use live in the table `agent_records`, the truth on
+that computer. `writeAgent` gives each change an `at` later than every one before it. They travel as
+whole records of kind `agent` through the person's `me:` project: the newest `at` wins in `mergeOp`
+on the server and in `applyAgent` here, deleted rules too, and `sweepAgent` settles both ways with
+each sync. `useOf` and `rulesFor` read the rules, and take a value they do not know as "no".
+**`opens` says which private notes and summaries a "who gets more" rule opens. It is part of the
+privacy boundary:** its table of `share` and `privateTo` is held by `tests/team/agent-opens.test.ts`.
+The first draft of the page is `apps/mypi/src/daemon/agent-draft.ts`.
+
 ## Platforms
 
 MyPi runs on Linux x64 and on Macs with Apple silicon. It is developed on Linux, where the macOS
