@@ -1,6 +1,7 @@
 import { AGENTS, UserError, type OtherAgent } from '@mypi/shared';
 import { claudeComplete } from './claude.js';
 import { codexComplete } from './codex.js';
+import { ALONE_BASE } from './alone.js';
 import { agentModel, detect } from './detect.js';
 
 /**
@@ -12,6 +13,8 @@ import { agentModel, detect } from './detect.js';
 export async function agentLlm(
   ref: string | null | undefined,
   env: NodeJS.ProcessEnv = process.env,
+  /** For an answer nobody reads first (0.35): nothing of the person's own setup is in the call. */
+  options: { alone?: boolean } = {},
 ) {
   const picked = agentModel(ref);
   if (!picked) return null;
@@ -31,6 +34,7 @@ export async function agentLlm(
           system,
           user,
           env,
+          ...(options.alone && agent === 'codex' ? { base: ALONE_BASE } : {}),
           ...(signal ? { signal } : {}),
         });
       } catch (error) {

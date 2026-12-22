@@ -64,7 +64,10 @@ export async function codexFeaturesOff(command: string, env: NodeJS.ProcessEnv) 
   }
   return off.flatMap((name) => ['--disable', name]);
 }
-/** The app-server flags for a run MyPi starts to itself: its features off, only `mcp` as tools. */
+/**
+ * The app-server flags for a run MyPi starts to itself: its features off, only `mcp` as tools, and
+ * the person's skills not listed (0.35). A `$name` in a message still brings that skill's text.
+ */
 export async function codexIsolated(
   command: string,
   env: NodeJS.ProcessEnv,
@@ -80,6 +83,8 @@ export async function codexIsolated(
     'web_search="disabled"',
     '-c',
     `mcp_servers=${servers}`,
+    '-c',
+    'skills.include_instructions=false',
   ];
 }
 /**
@@ -209,6 +214,8 @@ export async function codexComplete(options: {
   model: string | null;
   system: string;
   user: string;
+  /** Said in place of Codex's base instructions, which the person's config.toml may replace. */
+  base?: string;
   env: NodeJS.ProcessEnv;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -249,6 +256,7 @@ export async function codexComplete(options: {
       sandbox: 'read-only',
       approvalPolicy: 'never',
       developerInstructions: options.system,
+      ...(options.base ? { baseInstructions: options.base } : {}),
       ...(options.model ? { model: options.model } : {}),
     });
     const threadId = String((thread.thread as Json | undefined)?.id ?? '');
