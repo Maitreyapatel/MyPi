@@ -66,7 +66,8 @@ pairing a browser also sends a notification to this computer.
 
 ## Turn it off
 
-- `mypi remote off` turns it off for this memory. Paired browsers stay paired for next time.
+- `mypi remote off` turns it off for this memory. Paired browsers stay paired for next time. MyPi no
+  longer starts at login, unless [your MyPi](team.md#your-mypi) answers teammates from here.
 - `mypi remote forget NAME` (or `all`) forgets a browser: it can no longer use this computer.
 - In the dashboard, Account → Computers → "Forget this browser" removes this browser's key.
 - Signing the computer out (Account → Computers → "Sign out", or `mypi logout`) ends remote use.

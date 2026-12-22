@@ -102,6 +102,26 @@ logged or stored there. `tests/team/answer-sources.test.ts` holds the lists agai
 note that can exist. `evals/answers` has the test set, and the tool that records what the installed
 Claude Code and Codex send.
 
+**Threads with teammates** (0.35, STEP3 A5 to A7). The server's copy is the truth; `Threads`
+(`packages/team/src/threads.ts`) pulls it on the live event `thread`, after each sync and on reconnect.
+What a person or their MyPi writes is a row of `thread_outbox` first, with an id made here, and is
+sent until the server answers. A refusal that will not pass is told to its writer and removed.
+
+- `Answering` (`apps/mypi/src/daemon/answering.ts`) takes up the questions that wait: claim, read,
+  `composeAnswer`, then the answer, or the claim again and the thread moved to `passed`.
+- **Drafts have a lane of their own.** The thread is passed on before its draft is begun, and a slow
+  draft holds up no other question: else an asker could tell from the time that there is one. The
+  server sees the same calls for every question that is passed on.
+- **A draft is in one table and one route.** `drafts.ts` is all that reads `thread_drafts`; only
+  `threads/get` (and the state in `threads/list`) goes to it. Agents get `threads/read`, whose view
+  never looks there, and every other thread route refuses a call that names an agent.
+- An answer and its row in `agent_answers` are queued in one transaction, which reads the day's
+  limits again.
+
+`tests/helpers/fake-threads.ts` is the stand-in server's half, with the rules of the real one.
+`tests/app/answering.test.ts` compares all that the asker, the server and both logs hold after a pass,
+with and without a draft. `tests/app/agent-tools.test.ts` holds the list of what an agent can do.
+
 ## Platforms
 
 MyPi runs on Linux x64 and on Macs with Apple silicon. It is developed on Linux, where the macOS

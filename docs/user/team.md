@@ -300,6 +300,9 @@ mypi team agent edit             # write it in your editor ($EDITOR), or --file 
 mypi team agent on               # on for your team (--team NAME when you have several)
 ```
 
+Turning it on asks whether MyPi should start when you log in, since it answers only while it runs.
+`mypi doctor` says whether it can answer from this computer.
+
 **The page** is plain text, at most 4,000 characters: what you own, what you are on now, how you
 answer, your standards, and what to bring to you. The draft is one call of your learning model,
 from notes about you, the goals and decisions of your last 30 days of sessions, and
@@ -358,7 +361,8 @@ Not in a team yet? Work has no Team list and Knowledge no handbook; the Team pag
 or join a team.
 
 Today shows a weekly digest (Monday by default: `mypi settings team-digest-day 5` for Friday, 0 for
-off). Comments on your work arrive as alerts (`mypi settings alert-team off` to stop).
+off). Comments on your work, questions that wait for you and answers you get arrive as alerts
+(`mypi settings alert-team off` to stop).
 
 ## Runs with a team
 

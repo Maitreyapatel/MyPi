@@ -10,6 +10,18 @@
   you, or never. `mypi team agent allow NAME` gives one person more, and lists what that opens first.
 - **Your page and rules sync to your own computers only.** The newest change wins, also when two
   computers changed the same rule while apart.
+- **Ask a teammate's MyPi with `mypi team ask NAME "…"`,** or from your agent (`team_ask`). It answers
+  from what its rules let you have, with its sources, or passes the question to its person.
+- **A question passed to you comes with a draft that only you see.** `mypi team thread ID` shows it with
+  everything it read; you send it, change it, drop it or write your own words.
+- **`mypi team request NAME "…"` asks a teammate to get something done.** They decide before anything
+  starts.
+- **Threads with teammates show on Today and in alerts,** and are kept until either of you deletes them.
+  What you write while the server is away goes later, in order, once.
+- **An agent can ask a teammate and read a thread, and nothing more.** Requesting work, answering, drafts
+  and rules are yours, at a terminal or in your browser.
+- **Turning your MyPi on asks whether MyPi should start when you log in,** and `mypi doctor` says whether
+  it can answer from this computer.
 - **What Claude Code and Codex are given in MyPi's own runs holds less of your setup.** An `@` path in
   a message no longer brings that file along, and Codex no longer lists your skills.
 - **The memory's schema is step 24 and only adds,** so 0.34.0 still runs on the new data.
@@ -23,6 +35,8 @@ For servers:
   answer (`ClaimBody`) unless its print is that of the records it holds.
 - **`threads`:** `threads.ts` has the types, sizes and allowed moves of threads between two people.
   A server lists the feature only once it answers those routes.
+- **`seen`:** `Thread.seen` and `POST threads/:thread/seen` say up to which change the caller has looked.
+  It never goes back, is no change of the thread, and reaches the caller's own computers only.
 - **Scenarios may run in a person's own project** (`own`), and a deleted record may keep the fields
   its step names.
 - **`agentAnswersPerDay` joins `STANDING_POLICIES`.**
