@@ -1,35 +1,13 @@
 // What syncs, on Today (0.20): the one-time "MyPi now syncs…" card, a card for each folder that
 // asks before it links, and the line that says what syncs. Moved from Home as they were.
-import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { host } from '../host.js';
-import { onEvent } from '../store.js';
 import { cloudFix, cloudLine, type CloudStatus } from '../sync.js';
 import { CopyLine } from '../ui/Copy.js';
 import { toast } from '../ui/Toast.js';
 
-/** What syncs (0.20), read again when the sync changes something. */
-export function useCloud() {
-  const [cloud, setCloud] = useState<CloudStatus | null>(null);
-  const load = useCallback(
-    () => void api<CloudStatus>('cloud/status').then(setCloud, () => {}),
-    [],
-  );
-  useEffect(() => {
-    load();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const off = onEvent((e) => {
-      if (e.type !== 'team.changed') return;
-      clearTimeout(timer);
-      timer = setTimeout(load, 500);
-    });
-    return () => {
-      off();
-      clearTimeout(timer);
-    };
-  }, [load]);
-  return { cloud, setCloud, load };
-}
+export { useCloud } from '../useCloud.js';
+
 /** The one-time "MyPi now syncs…" card, and one card per folder that asks before it links. */
 export function CloudCards({
   cloud,

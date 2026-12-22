@@ -20,6 +20,14 @@ export const chromePath = () => CANDIDATES.find((p) => existsSync(p)) ?? null;
 export type Scheme = 'light' | 'dark';
 /** A canned answer that never comes (see `answer`). */
 export const HOLD = Symbol('hold');
+/** A canned refusal of the service (see `answer`): what happened, and what to do. */
+class Refusal {
+  constructor(
+    readonly message: string,
+    readonly fix?: string,
+  ) {}
+}
+export const refuse = (message: string, fix?: string): unknown => new Refusal(message, fix);
 export interface Viewport {
   width: number;
   height?: number;
@@ -146,9 +154,15 @@ export async function openChrome(
         ? page('Fetch.continueRequest', { requestId })
         : page('Fetch.fulfillRequest', {
             requestId,
-            responseCode: 200,
+            responseCode: answer instanceof Refusal ? 400 : 200,
             responseHeaders: [{ name: 'content-type', value: 'application/json' }],
-            body: Buffer.from(JSON.stringify(answer)).toString('base64'),
+            body: Buffer.from(
+              JSON.stringify(
+                answer instanceof Refusal
+                  ? { error: { message: answer.message, fix: answer.fix } }
+                  : answer,
+              ),
+            ).toString('base64'),
           })
     ).catch(() => {});
   });
@@ -225,7 +239,7 @@ export async function openChrome(
     },
     /**
      * Answer these routes (`research/goals`) with this JSON from now on, instead of the service;
-     * HOLD never answers. With none, the service answers every route again.
+     * HOLD never answers, and `refuse` answers with an error. With none, the service answers every route again.
      */
     async answer(answers: Record<string, unknown>) {
       canned = answers;

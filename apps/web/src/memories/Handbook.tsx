@@ -6,6 +6,7 @@ import { api } from '../api.js';
 import { host } from '../host.js';
 import { href } from '../routes.js';
 import { onEvent } from '../store.js';
+import { inATeam } from '../sync.js';
 import { useCloud } from '../today/cloud.js';
 import { toast, undoable } from '../ui/Toast.js';
 import { AppliesTo, PathsField } from './paths.js';
@@ -26,11 +27,6 @@ interface Expert {
   /** "shared 2 notes and 1 run about deploys" (0.35; an older computer leaves it out). */
   why?: string;
 }
-/** Whether a person is in a team, from what `cloud/status` says. */
-export const inATeam = (cloud: {
-  workspaces?: { personal: boolean }[];
-  projects: { personal: boolean }[];
-}) => !!cloud.workspaces?.some((w) => !w.personal) || cloud.projects.some((p) => !p.personal);
 
 /** Your own rule's edit form: its words and where it applies (0.34). */
 function EditRule({ note, onDone }: { note: MemoryItem; onDone: (changed: boolean) => void }) {

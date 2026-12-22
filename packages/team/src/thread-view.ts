@@ -169,7 +169,8 @@ export async function threadPage(threads: Threads, t: ThreadDetail): Promise<Thr
     t.owner === threads.sync.me
       ? teamProjects(threads.sync, t.team).map((p) => ({ key: p.remote, name: p.name }))
       : [];
-  return { ...(await threadView(threads, t)), draft, keep };
+  const you = serverText(threads.sync.link?.user.name);
+  return { ...(await threadView(threads, t)), draft, keep, you };
 }
 /** Your threads as your own list shows them. */
 export const threadItem = (threads: Threads, t: ThreadDetail): ThreadItem => ({

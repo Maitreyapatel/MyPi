@@ -1,0 +1,726 @@
+/* People, a person, a thread and Your MyPi (0.35). Three things are told apart at a glance: a person's
+   words from their MyPi's (the mark beside them), an answer from what it came from (a line down its
+   left side), and what only you can see (a dashed frame in the waiting colour). */
+.people {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  max-width: 58rem;
+}
+.people :is(p, h1, h2, h3, h4) {
+  margin: 0;
+}
+.people h2 {
+  font-size: 1.15rem;
+}
+.people h3 {
+  font-size: 0.98rem;
+}
+.people h1:focus,
+.opens h3:focus {
+  outline: none;
+}
+.main .person-name h1 {
+  margin: 0;
+}
+.crumb a {
+  color: var(--ink-dim);
+}
+
+/* Whose words: a letter in a circle for a person, the π for a MyPi */
+.mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--surface-3);
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+.mark.mypi {
+  border: 0;
+  background: none;
+}
+.mark svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* People: the list, and the open threads beside it where the page has room */
+.people-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.75rem;
+}
+.people-teams {
+  display: grid;
+  gap: 1.25rem;
+  align-content: start;
+}
+.people-teams h2 {
+  margin-bottom: 0.4rem;
+}
+.person-rows,
+.thread-rows,
+.shared-notes,
+.areas,
+.sources,
+.said-list,
+.draft-used,
+.allow-rows,
+.did,
+.my-ready ul,
+.switch-text,
+.opens ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.person-rows {
+  border-top: 1px solid var(--line);
+}
+.person-row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.6rem 0.4rem;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+.person-row:hover {
+  background: var(--hover);
+}
+.person-main {
+  display: grid;
+  min-width: 0;
+}
+.person-main strong {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+@container page (min-width: 46rem) {
+  .people-grid {
+    grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
+    gap: 2.5rem;
+  }
+}
+
+/* Threads in a list: what was asked, where it is, then who asked and when */
+.thread-rows {
+  border-top: 1px solid var(--line);
+}
+.thread-rows a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 0.75rem;
+  align-items: baseline;
+  padding: 0.6rem 0.4rem;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+.thread-rows a:hover {
+  background: var(--hover);
+}
+.thread-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.thread-rows .small {
+  grid-column: 1 / -1;
+}
+
+/* A person */
+.person-head {
+  display: grid;
+  gap: 0.3rem;
+}
+.person-name {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+.person-name .mark {
+  width: 2.75rem;
+  height: 2.75rem;
+  font-size: 1.1rem;
+}
+.person-parts {
+  display: grid;
+  gap: 1.75rem;
+}
+.shared-notes a,
+.areas a {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.55rem 0.4rem;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+.shared-notes,
+.areas {
+  border-top: 1px solid var(--line);
+}
+:is(.shared-notes, .areas) a:hover {
+  background: var(--hover);
+}
+.quoted {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.areas code {
+  justify-self: start;
+}
+.area-text {
+  overflow-wrap: anywhere;
+}
+/* The box to ask: always in reach at the foot of the page */
+.ask-place {
+  position: sticky;
+  bottom: var(--tabs-h);
+  padding: 0.75rem 0 1rem;
+  background: var(--surface);
+}
+.person {
+  min-height: calc(100vh - 8rem);
+  grid-template-rows: auto 1fr auto;
+}
+.ask-box {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.ask-box textarea {
+  resize: vertical;
+}
+.ask-box .notice {
+  background: none;
+}
+.ask-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.ask-row :is(select, input) {
+  max-width: 100%;
+  font-size: 0.88rem;
+}
+.ask-buttons {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+/* A thread: each message with its mark, then its card. Yours are tinted. */
+.thread-head {
+  display: grid;
+  gap: 0.35rem;
+}
+.main .thread-head h1 {
+  margin: 0;
+  font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem);
+}
+.thread-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.6rem;
+  align-items: center;
+}
+.said-list {
+  display: grid;
+  gap: 0.9rem;
+}
+.said {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  gap: 0.7rem;
+  align-items: start;
+}
+.said-card {
+  display: grid;
+  gap: 0.45rem;
+  justify-items: start;
+  padding: 0.7rem 0.95rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.said.mine .said-card {
+  background: var(--link-soft);
+}
+.said.where .said-card {
+  gap: 0.25rem;
+  background: none;
+}
+.said-by {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.55rem;
+  align-items: baseline;
+}
+.said-by strong {
+  color: var(--ink);
+}
+.said-text {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.words-block {
+  display: block;
+  margin: 0.4rem 0;
+  padding: 0.6rem 0.75rem;
+  overflow-x: auto;
+  white-space: pre;
+}
+.said-from {
+  display: grid;
+  gap: 0.35rem;
+  justify-self: stretch;
+}
+/* What an answer came from: each source on a line of its own, marked down the side */
+.sources {
+  display: grid;
+  gap: 0.4rem;
+}
+.sources li {
+  display: grid;
+  gap: 0.05rem;
+  padding: 0.15rem 0 0.15rem 0.75rem;
+  border-left: 2px solid var(--good-line);
+  font-size: 0.93rem;
+}
+.thread-quotes {
+  display: grid;
+  gap: 0.6rem;
+}
+.thread-quotes h2 {
+  font-size: 1rem;
+}
+/* A question that takes a button's place */
+.sure {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  align-items: center;
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+.not-sent {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--bad-line);
+  border-radius: var(--radius);
+}
+.not-sent blockquote {
+  margin: 0;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--line-strong);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.work-ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+.thread-foot {
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+/* What only you see: a dashed frame, never a message's card */
+.draft {
+  display: grid;
+  gap: 0.9rem;
+  padding: 0.9rem 1rem 1rem;
+  border: 2px dashed var(--warn-line);
+  border-radius: var(--radius);
+}
+.draft-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.7rem;
+  align-items: center;
+}
+.draft-only {
+  padding: 0.12rem 0.6rem;
+  border-radius: 999px;
+  color: var(--accent-ink);
+  background: var(--warn);
+  font: 600 0.75rem / 1.5 var(--font-mono);
+  white-space: nowrap;
+}
+.draft-text {
+  field-sizing: content;
+  min-height: 6rem;
+  max-height: 40rem;
+}
+.draft .notice {
+  background: var(--warn-soft);
+}
+.draft-writing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.7rem;
+  align-items: center;
+  padding: 0.8rem 1rem;
+  border: 2px dashed var(--warn-line);
+  border-radius: var(--radius);
+}
+.draft-facts {
+  display: grid;
+  gap: 1rem 1.5rem;
+}
+@container page (min-width: 40rem) {
+  .draft-facts {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.draft-facts section {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+}
+/* What was used: private or shared in a column of its own, then the words */
+.draft-used {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.6rem 0.7rem;
+}
+.draft-used li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  font-size: 0.93rem;
+  overflow-wrap: anywhere;
+}
+.draft-used .used-none {
+  display: block;
+}
+.draft-used .badge {
+  justify-self: start;
+}
+.draft-used .quoted {
+  display: block;
+}
+.draft-facts details .draft-used {
+  margin-top: 0.5rem;
+}
+.draft-send {
+  display: grid;
+  gap: 0.8rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+.draft-actions {
+  gap: 0.5rem 0.6rem;
+  align-items: center;
+}
+.draft-actions > button {
+  min-height: 2.25rem;
+  padding: 0.35rem 0.9rem;
+  font-size: 0.92rem;
+}
+.keep {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.7rem;
+  align-items: center;
+}
+.keep > p,
+.keep-note {
+  flex-basis: 100%;
+}
+.keep-note {
+  display: grid;
+  gap: 0.35rem;
+}
+.own-words {
+  display: grid;
+  gap: 0.5rem;
+}
+.own-words > label {
+  color: var(--ink);
+  font-weight: 600;
+}
+.own-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.9rem;
+  align-items: center;
+}
+
+/* Your MyPi */
+.my-page,
+.my-teams,
+.my-projects,
+.my-part {
+  display: grid;
+  gap: 0.8rem;
+}
+.my-mypi .project-sub a {
+  font-weight: 600;
+}
+.my-page textarea {
+  field-sizing: content;
+  min-height: 24rem;
+  max-height: 60rem;
+  line-height: 1.6;
+}
+.my-page-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.9rem;
+  align-items: center;
+}
+.my-page-state {
+  margin-left: auto;
+}
+.my-mypi .setting {
+  margin: 0;
+}
+.team-switch {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+}
+fieldset.team-switch {
+  padding: 0;
+}
+.team-ticks {
+  display: grid;
+  gap: 0.6rem;
+  margin-left: 2.2rem;
+}
+.my-ready {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+.my-ready ul {
+  display: grid;
+  gap: 0.45rem;
+}
+.my-ready li {
+  display: grid;
+  grid-template-columns: 1.1rem minmax(0, 1fr);
+  gap: 0.4rem;
+}
+.my-ready li.fine > :first-child {
+  color: var(--good);
+}
+.my-ready li.wrong {
+  color: var(--ink);
+}
+.my-ready li.wrong > :first-child {
+  color: var(--warn);
+}
+.ready-fix {
+  display: block;
+  color: var(--ink-dim);
+  font-size: 0.9rem;
+}
+.my-login {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.3rem;
+}
+.my-projects {
+  gap: 1.75rem;
+}
+.my-uses {
+  display: grid;
+  gap: 0.6rem;
+}
+.my-uses + .my-uses {
+  margin-top: 0.6rem;
+}
+.my-uses .setting select {
+  flex: none;
+  width: 12rem;
+}
+.use-text {
+  flex: none !important;
+  color: var(--ink);
+  font-weight: 600;
+}
+.more-rules {
+  display: grid;
+  gap: 0.8rem;
+  justify-items: start;
+}
+.more-rules > :is(ul, form, section) {
+  justify-self: stretch;
+}
+.allow-rows {
+  border-top: 1px solid var(--line);
+}
+.allow-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+.add-more {
+  gap: 0.7rem;
+}
+.add-more-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+}
+.add-more-row label {
+  display: grid;
+  flex: 1 1 13rem;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.add-more .actions {
+  align-items: center;
+}
+/* All that a rule opens, before the yes */
+.opens {
+  display: grid;
+  gap: 0.7rem;
+  padding: 0.9rem 1rem 1rem;
+  border: 1.5px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.opens-count {
+  color: var(--ink);
+  font-weight: 600;
+}
+.opens-list {
+  max-height: min(26rem, 55vh);
+  overflow-y: auto;
+  padding: 0.2rem 0.9rem 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.opens-list h4 {
+  position: sticky;
+  top: 0;
+  margin: 0 -0.9rem;
+  padding: 0.6rem 0.9rem 0.35rem;
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+.opens-list li {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.opens-text {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.opens-below {
+  justify-self: center;
+  margin-top: -0.3rem;
+}
+.tick {
+  display: flex;
+  gap: 0.55rem;
+  align-items: baseline;
+}
+.opens-more {
+  display: grid;
+  gap: 0.25rem;
+}
+/* What it did */
+.did {
+  display: grid;
+  gap: 0.8rem;
+}
+.did .card {
+  gap: 0.6rem;
+}
+.did-who {
+  color: var(--ink);
+}
+.did-question {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.did-answer {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr);
+  gap: 0.6rem;
+}
+.did-answer .mark {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+.did-answer p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.did-used {
+  display: grid;
+  gap: 0.35rem;
+}
+.did .actions {
+  align-items: center;
+}
+.did .actions a.button {
+  min-height: 1.85rem;
+  padding: 0.15rem 0.65rem;
+  font-size: 0.82rem;
+}
+
+@container page (max-width: 36rem) {
+  .team-ticks {
+    margin-left: 1rem;
+  }
+  .my-teams .setting {
+    flex-direction: row;
+    align-items: center;
+  }
+  .my-uses .setting select {
+    align-self: flex-start;
+  }
+  .ask-row > select {
+    flex: 1 1 10rem;
+  }
+  /* On a phone the box is low until it is used: then the project and what happens show too. */
+  .ask-box:not(.typed, :focus-within) :is(select, .ask-hint) {
+    display: none;
+  }
+  .my-mypi .tabs a {
+    padding: 0.4rem 0.45rem;
+    font-size: 0.92rem;
+    white-space: nowrap;
+  }
+  .my-page-state {
+    margin-left: 0;
+  }
+}

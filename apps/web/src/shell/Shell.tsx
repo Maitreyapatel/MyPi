@@ -1,5 +1,5 @@
 // The frame around every page: a rail on the left (the places, the projects, then the computers,
-// Team, Settings, Help and the account), the page, and a slot on the right for Ask MyPi. From 760px
+// People, Team, Settings, Help and the account), the page, and a slot on the right for Ask MyPi. From 760px
 // down (a phone) the rail gives way to a bar at the bottom, and More opens the rest in a sheet.
 //
 // It draws only what its model says: no host, no routes, no store. The local page builds the model
@@ -116,12 +116,16 @@ function Project({ project, open }: { project: ShellProject; open: boolean }) {
     </a>
   );
 }
-/** The projects, then the foot: computers, Team, Settings, Help, anything else, the account. */
+/** The projects, then the foot: computers, People, Team, Settings, Help, anything else, the account. */
 function Directory({ model }: { model: ShellModel }) {
   const { projects, footer } = model;
-  const singles = [footer.team, footer.settings, footer.docs, ...(footer.other ?? [])].filter(
-    (link): link is ShellLink => !!link,
-  );
+  const singles = [
+    footer.people,
+    footer.team,
+    footer.settings,
+    footer.docs,
+    ...(footer.other ?? []),
+  ].filter((link): link is ShellLink => !!link);
   return (
     <>
       {(projects.length > 0 || model.allProjects) && (

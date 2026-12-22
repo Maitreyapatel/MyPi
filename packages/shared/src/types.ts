@@ -320,6 +320,8 @@ export interface KnowledgeFilter {
   show?: KnowledgeShow;
   from?: 'you' | 'team';
 }
+/** A tab of Your MyPi (0.35). The page about you has no name: it is the page itself. */
+export type MyPiTab = 'team' | 'projects' | 'did';
 /**
  * A page of the browser UI (the route table as data); the assistant can open one. `kit` shows the
  * app's own buttons, badges and charts (0.27); no menu leads to it. `handbook` (0.29) is the
@@ -357,6 +359,12 @@ export type PageTarget =
   // 0.32: the first-run page: an agent, a repository (`repo` chosen already), a measured goal.
   | { page: 'start'; repo?: string }
   | { page: 'team-run'; uid: string }
+  // 0.35 (STEP3 A8): the people of your teams, one of them, a thread with one, and Your MyPi: the
+  // page about you, or what it does in your teams, what it may use, and what it did.
+  | { page: 'people' }
+  | { page: 'person'; person: string }
+  | { page: 'thread'; thread: string }
+  | { page: 'your-mypi'; tab?: MyPiTab }
   | { page: 'help'; doc?: string; anchor?: string }
   // 0.18: a coding session on this computer, and the form that starts one.
   | { page: 'new-session' }
@@ -816,6 +824,8 @@ export interface ThreadPage extends ThreadView {
   draft: { state: 'writing' } | ({ state: 'ready' } & ThreadDraft) | null;
   /** Where your answer can be kept for others: the team's projects here. Empty when you asked. */
   keep?: { key: string; name: string }[];
+  /** Your own name, for the mark beside your words. */
+  you?: string;
 }
 /** What a teammate's MyPi takes, for the People page. */
 export interface ThreadPerson extends Named {

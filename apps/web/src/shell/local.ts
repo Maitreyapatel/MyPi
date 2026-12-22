@@ -7,7 +7,9 @@ import { runState, type StateWord } from '../../../../packages/shared/src/words.
 import { api } from '../api.js';
 import { href } from '../routes.js';
 import { onEvent, toggleRail, useStore, type State } from '../store.js';
+import { inATeam } from '../sync.js';
 import { projectsNeeding, sessionsAtWork } from '../today/feed.js';
+import { useCloud } from '../useCloud.js';
 import type { ShellCurrent, ShellFrame, ShellLink, ShellModel, ShellProject } from './model.js';
 
 let frame: ShellFrame = {};
@@ -66,8 +68,8 @@ export function currentOf(route: PageTarget): ShellCurrent {
     case 'session':
       return { place: 'work', work: 'sessions' };
     default:
-      // The list of projects is under Projects in the rail. Team, Settings and Help are at its
-      // foot; the kit is nowhere.
+      // The list of projects is under Projects in the rail. People, Team, Settings and Help are at
+      // its foot; the kit is nowhere.
       return {};
   }
 }
@@ -98,7 +100,11 @@ export interface LocalParts {
   hidden?: Pick<ScopeView, 'scope' | 'name'>[];
   route: PageTarget;
   frame: ShellFrame;
+  /** You are in a team, so there are people (0.35). */
+  inTeam?: boolean;
 }
+/** The pages about people: their place in the rail is People. */
+const PEOPLE: readonly PageTarget['page'][] = ['people', 'person', 'thread', 'your-mypi'];
 /** The shell's model from what this app knows. Pure: the store's parts come in as they are. */
 export function localModel({
   state,
@@ -107,6 +113,7 @@ export function localModel({
   hidden = [],
   route,
   frame,
+  inTeam = false,
 }: LocalParts): ShellModel {
   const current = currentOf(route);
   const stateOf = projectStates(state);
@@ -155,7 +162,16 @@ export function localModel({
       : {}),
     footer: {
       ...(frame.footer?.computers ? { computers: frame.footer.computers } : {}),
-      // Where the page around MyPi keeps teams and guides, they open there.
+      // Where the page around MyPi keeps people, teams and guides, they open there.
+      ...(inTeam || PEOPLE.includes(page)
+        ? {
+            people: link(
+              'People',
+              frame.people ?? href({ page: 'people' }),
+              !frame.people && PEOPLE.includes(page),
+            ),
+          }
+        : {}),
       team: link('Team', frame.team ?? '#/team', !frame.team && page === 'team'),
       settings: link('Settings', '#/settings', page === 'settings'),
       docs: link('Help', frame.docs ?? '#/help', !frame.docs && page === 'help'),
@@ -208,6 +224,7 @@ export function useLocalModel(route: PageTarget, status: MemoryStatus | null): S
   const rail = useStore((s) => s.rail);
   const today = useStore((s) => s.today);
   const projects = useProjects();
+  const { cloud } = useCloud();
   const frame = useFrame();
   return localModel({
     state: { tasks, inbox, connected, rail, today },
@@ -216,5 +233,6 @@ export function useLocalModel(route: PageTarget, status: MemoryStatus | null): S
     hidden: projects?.hidden ?? [],
     route,
     frame,
+    inTeam: !!cloud?.server && inATeam(cloud),
   });
 }

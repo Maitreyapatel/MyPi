@@ -1,6 +1,7 @@
 import type {
   KnowledgeFilter,
   KnowledgeShow,
+  MyPiTab,
   PageTarget,
   ProjectTab,
   ResearchKind,
@@ -21,6 +22,7 @@ const WORK_KINDS: readonly string[] = [
 ] satisfies WorkKind[];
 const AGENTS: readonly string[] = ['pi', 'claude-code', 'codex'] satisfies SessionAgent[];
 const PROJECT_TABS: readonly string[] = ['work', 'knowledge', 'settings'] satisfies ProjectTab[];
+const MYPI_TABS: readonly string[] = ['team', 'projects', 'did'] satisfies MyPiTab[];
 const SHOWS: readonly string[] = ['how', 'tried', 'commands', 'review'] satisfies KnowledgeShow[];
 /** The Work list's filters in an address (`?kind=runs&state=needs+you`); what it does not know is left out. */
 function workFilter(query: URLSearchParams): WorkFilter {
@@ -158,6 +160,14 @@ export function parse(hash: string): PageTarget {
   // 0.31: a watch's page. Today's items and alerts have linked here since item 1 of 0.31.
   if (a === 'watch' && b) return { page: 'watch', watch: b };
   if (a === 'team' && b === 'run' && c) return { page: 'team-run', uid: c };
+  // 0.35: people, threads and Your MyPi.
+  if (a === 'people') return b ? { page: 'person', person: b } : { page: 'people' };
+  if (a === 'threads') return b ? { page: 'thread', thread: b } : { page: 'people' };
+  if (a === 'you')
+    return {
+      page: 'your-mypi',
+      ...(MYPI_TABS.includes(c ?? '') && { tab: c as MyPiTab }),
+    };
   if (a === 'sessions' && b === 'new') return { page: 'new-session' };
   if (a === 'sessions' && b) return { page: 'session', id: b };
   // Until 0.29 the runs and the sessions each had a list: both are in Work.
@@ -231,6 +241,12 @@ export function href(t: PageTarget): string {
       return `#/watch/${enc(t.watch)}`;
     case 'team-run':
       return `#/team/run/${enc(t.uid)}`;
+    case 'person':
+      return `#/people/${enc(t.person)}`;
+    case 'thread':
+      return `#/threads/${enc(t.thread)}`;
+    case 'your-mypi':
+      return `#/you/agent${t.tab ? `/${t.tab}` : ''}`;
     case 'help':
       return `#/help${t.doc ? `/${t.doc}${t.anchor ? `/${t.anchor}` : ''}` : ''}`;
     case 'new-session':
@@ -284,6 +300,9 @@ export interface PageIds {
   teamRun: string;
   /** A watch of this computer (0.31). */
   watch: string;
+  /** A teammate, and a thread with one (0.35). */
+  person: string;
+  thread: string;
 }
 export interface PageEntry {
   /** A short name of its own, fit for a file name. */
@@ -360,6 +379,13 @@ export const PAGES: readonly PageEntry[] = [
   { name: 'session', page: 'session', hash: '#/sessions/:session' },
   { name: 'team', page: 'team', hash: '#/team' },
   { name: 'team-run', page: 'team-run', hash: '#/team/run/:teamRun' },
+  { name: 'people', page: 'people', hash: '#/people' },
+  { name: 'person', page: 'person', hash: '#/people/:person' },
+  { name: 'thread', page: 'thread', hash: '#/threads/:thread' },
+  { name: 'your-mypi', page: 'your-mypi', hash: '#/you/agent' },
+  { name: 'your-mypi-team', page: 'your-mypi', hash: '#/you/agent/team' },
+  { name: 'your-mypi-projects', page: 'your-mypi', hash: '#/you/agent/projects' },
+  { name: 'your-mypi-did', page: 'your-mypi', hash: '#/you/agent/did' },
   { name: 'settings', page: 'settings', hash: '#/settings' },
   { name: 'help', page: 'help', hash: '#/help' },
   { name: 'help-guide', page: 'help', hash: '#/help/commands' },

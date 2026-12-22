@@ -758,7 +758,7 @@ async function threadItems(
         kind: 'ask',
         title: `${t.with.name} ${t.kind === 'work' ? 'requests work' : 'asks'}: ${t.title}`,
         detail: plain
-          ? `Your draft: ${draft.text}`
+          ? `Only you see this draft: ${draft.text}`
           : draft
             ? 'Your MyPi wrote a draft. Open it to see what it used.'
             : 'Open it to answer in your own words.',

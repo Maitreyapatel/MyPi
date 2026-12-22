@@ -909,7 +909,7 @@ describe('what an agent, a paired browser and Today get', () => {
         kind: 'ask',
         project: { name: 'api' },
         title: 'Chen asks: Which port does staging use?',
-        detail: `Your draft: ${text}`,
+        detail: `Only you see this draft: ${text}`,
         href: `#/threads/${id}`,
         actions: [
           { label: 'Send', route: 'threads/send', body: { id } },

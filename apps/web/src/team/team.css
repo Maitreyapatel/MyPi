@@ -1,5 +1,6 @@
-/* Team: the server you are signed in to, the shared projects, your private workspace. */
-.team {
+/* Team: the server you are signed in to, the shared projects, your private workspace. The page only: a
+   teammate's badge has this class too. */
+section.team {
   display: grid;
   gap: 0.8rem;
   max-width: 60rem;

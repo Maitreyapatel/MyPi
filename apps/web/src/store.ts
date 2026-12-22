@@ -165,7 +165,8 @@ function touchesToday(event: DaemonEvent): boolean {
   if (type === 'sessions.ended') sessionWords.delete(String(event.session));
   return (
     /^research\.(done|kept|failed|state|removed|experiment|question)/.test(type) ||
-    /^team\.(changed|comment|handoff)$/.test(type) ||
+    // 0.35: a thread with a teammate too (a question for you, a draft that is ready, an answer).
+    /^team\.(changed|comment|handoff|thread)$/.test(type) ||
     type.startsWith('sessions.') ||
     type === 'mypi.summary' ||
     type === 'memory.changed' ||
