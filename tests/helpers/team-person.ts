@@ -72,8 +72,8 @@ export async function teamPerson(
   const fire = (event: Record<string, unknown>) => {
     for (const l of listeners) (l as (e: unknown) => void)({ at: Date.now(), ...event });
   };
-  const route = async <T = unknown>(path: string, body: Record<string, unknown> = {}) =>
-    (await routes.get(path)!(body)) as T;
+  const route = <T = unknown>(path: string, body: Record<string, unknown> = {}) =>
+    Promise.resolve(routes.get(path)!(body) as T);
   void repo;
   return { memory, sync, routes, route, fire, emitted, logged, root, id: me.body.user.id };
 }

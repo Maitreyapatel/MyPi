@@ -136,6 +136,11 @@ describe('mypi team agent', () => {
     'in a terminal: on, and allow, which lists what it opens before it asks',
     async () => {
       expect(await inTerminal(['on'])).toMatch(/^On for Acme\.\nexit=0/);
+      // Starting at login is asked for as `mypi remote on` does it: never set up for a home like this.
+      expect(await inTerminal(['on', '--autostart'])).toMatch(
+        /^On for Acme\.\nNot set to start at login: Starting at login needs an installed MyPi/,
+      );
+      expect(await inTerminal(['on', '--no-autostart'])).toMatch(/^On for Acme\.\nexit=0/);
       await mypi(ann, repo, 'remember', '--project', 'The invoice total is rounded twice');
       const list = JSON.parse(await mypi(ann, repo, 'memory', 'list', '--json')) as {
         id: number;

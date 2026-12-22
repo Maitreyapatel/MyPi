@@ -13,6 +13,7 @@ import type { Cli } from './cli.js';
 
 /** How long `mypi team ask` waits for an answer, in seconds. */
 const ASK_WAIT = 60;
+const ASK_TURN = 10;
 /** The beginning of a thread's id, which names it in every command. */
 const shortId = (id: string) => id.slice(0, 11);
 const day = (at: number | null) => (at ? new Date(at).toISOString().slice(0, 10) : 'no date');
@@ -110,11 +111,14 @@ export async function threadCli(sub: string, cli: Cli, atTerminal: () => boolean
         ...about,
       });
       if (!flags.json) cli.out(`Asking ${person}'s MyPi…`);
-      const t = await cli.call<ThreadView>(
-        '/threads/read',
-        { id, wait: ASK_WAIT },
-        (ASK_WAIT + 15) * 1000,
-      );
+      // In short turns: after Ctrl-C the question stays asked, and the service soon knows that nobody
+      // waits here, so the answer comes as an alert.
+      let t: ThreadView;
+      const until = Date.now() + ASK_WAIT * 1000;
+      do {
+        const wait = Math.min(ASK_TURN, Math.max(1, (until - Date.now()) / 1000));
+        t = await cli.call<ThreadView>('/threads/read', { id, wait }, 30_000);
+      } while (t.state === 'waiting' && !t.notSent && Date.now() < until);
       // Read here, by the person: no page says again that it was answered.
       if (atTerminal() && t.state === 'answered') await cli.call('/threads/seen', { id });
       return cli.emit(flags, t, () => askedLines(t));

@@ -16,7 +16,12 @@ export async function twoProjects(dir: string, server: Backend) {
   /** A computer of someone, signed in with one of their tokens. */
   const computer = async (name: string, token: string): Promise<Computer> => {
     const person = await teamPerson(dir, server.base, name, token, dir);
-    const one = { ...person, threads: person.sync.threads! };
+    const one: Computer = {
+      ...person,
+      threads: person.sync.threads!,
+      // A route that refuses at once is a refusal like any other here.
+      route: (path, body) => Promise.resolve().then(() => person.route(path, body)),
+    };
     made.push(one);
     return one;
   };
