@@ -1,0 +1,338 @@
+// Your MyPi at work (0.35, STEP3 A3, A5, A6): it takes up the questions teammates ask you, answers
+// them, or passes them to you with a draft.
+//
+// Two lanes, each one at a time, that never wait for each other: answers and drafts. A question
+// behind a slow draft would be taken up later, and its asker could see from that alone that a draft
+// is being written.
+//
+// What the server and the asker see of a question that is passed on is the same every time: a claim,
+// the thread read, the claim renewed, the thread moved. Then nothing more, whether a draft follows,
+// fails, or was never wanted, and whatever the reason was. Nothing here logs any of that either.
+import { callsToday, countBudget, transaction, type Llm } from '@mypi/memory';
+import { answersAlone } from '@mypi/harness';
+import { removeStaleReadings } from '@mypi/research';
+import { THREAD_CODES, type MyPiReady, type ThreadDetail } from '@mypi/shared';
+import {
+  forgetDraft,
+  lastAsked,
+  oneAtATime,
+  rulesProblem,
+  saveDraft,
+  TeamError,
+  wantDraft,
+  wantedDrafts,
+  wantedFor,
+  type Threads,
+} from '@mypi/team';
+import { chatModelRef, contextLlm, type ModelSettings } from '../models.js';
+import { COMMAND } from '../version.js';
+import { composeDraft, type Drafted } from './answer-draft.js';
+import { answerLimit, composeAnswer, keepAnswer, type Answered } from './answer.js';
+import type { DaemonContext } from './main.js';
+import type { ReadSessionDeps } from './read-session.js';
+
+/** Drafts a day, and of those for one asker. Past them a question comes to you without one. */
+export const DRAFTS_PER_DAY = 30;
+export const DRAFTS_PER_ASKER = 10;
+/** How often one question is begun again: with newer rules, or after a claim that ran out. */
+const AGAIN = 2;
+/** How long an answer waits for the server before it goes on by itself, through the outbox. */
+const SEND_MS = 30_000;
+
+export interface AnsweringDeps {
+  threads: Threads;
+  /** Pi's folder, for its model and sign-in. */
+  agentDir: string;
+  /** MyPi's folder for copies of repositories. */
+  worktrees: string;
+  /** The model behind a setting, and who runs a draft's session. Tests give their own. */
+  llm?: (ref: string | null) => Promise<Llm | null>;
+  agent?: ReadSessionDeps['agent'];
+}
+/** What came of one attempt: done with it, left for now, or to be begun again (after a sync). */
+type Tried = 'done' | 'left' | 'again' | 'sync' | 'refused';
+
+export class Answering {
+  private readonly stopping = new AbortController();
+  /** Threads this computer leaves alone until the next sync or the next change of them: id → seq. */
+  private readonly left = new Map<string, number>();
+  private working = 0;
+  private readonly answers = oneAtATime(() => this.answerAll());
+  private readonly drafts = oneAtATime(() => this.draftAll());
+  constructor(private readonly deps: AnsweringDeps) {}
+  private get sync() {
+    return this.deps.threads.sync;
+  }
+  private get stopped() {
+    return this.stopping.signal.aborted || !this.sync.api;
+  }
+  get busy() {
+    return this.working > 0;
+  }
+
+  /** Begin: with what waited while this computer was off, then with each change. */
+  start() {
+    const again = () => {
+      this.left.clear();
+      this.kick();
+    };
+    this.deps.threads.on(() => this.kick());
+    this.sync.synced.push(() => Promise.resolve(again()));
+    this.sync.pulled.push(again);
+    // A MyPi that was killed left its copies of repositories.
+    void removeStaleReadings(this.deps.worktrees).catch(() => {});
+    this.kick();
+  }
+  /** Take no new work, and end what goes on. Nothing is passed on because MyPi stops. */
+  async stop() {
+    this.stopping.abort();
+    await Promise.allSettled([this.answers(), this.drafts()]);
+  }
+  private kick() {
+    if (this.stopped) return;
+    void this.answers().catch(() => {});
+    void this.drafts().catch(() => {});
+  }
+
+  // ─── Answers ────────────────────────────────────────────────────────────────────────────────────
+
+  private async answerAll() {
+    const { threads } = this.deps;
+    for (;;) {
+      const next = () => threads.toAnswer().find((t) => this.left.get(t.id) !== t.seq);
+      const t = this.stopped ? undefined : next();
+      if (!t) return;
+      this.working++;
+      try {
+        await this.one(t.id);
+      } finally {
+        this.working--;
+      }
+      if (this.stopped) return;
+      // Whatever came of it, the same question is not begun again at once.
+      const now = threads.toAnswer().find((other) => other.id === t.id);
+      if (now?.seq === t.seq) this.left.set(t.id, t.seq);
+    }
+  }
+  /** One question, from the claim to the answer or to its person. */
+  private async one(id: string) {
+    let alone = true;
+    for (let again = 0; ; again++) {
+      const tried = await this.attempt(id, alone);
+      if (this.stopped || tried === 'done' || tried === 'left' || again === AGAIN) return;
+      // The server did not take the answer though the rules fit: a note it quotes has changed since.
+      if (tried === 'refused') alone = again === 0;
+      if (tried !== 'again') await this.sync.sync().catch(() => {});
+    }
+  }
+  private async attempt(id: string, alone: boolean): Promise<Tried> {
+    const { threads } = this.deps;
+    const { sync } = this;
+    const held = await this.hold(id);
+    if (!Array.isArray(held)) return held;
+    // Read after the claim: words the asker adds from now on end it.
+    const t = await threads.read(id);
+    if (t?.state !== 'waiting' || t.owner !== sync.me) return 'left';
+    const composed = alone ? await this.compose(t, held) : null;
+    if (this.stopped) return 'left';
+    if (composed && 'send' in composed) {
+      const { send, kept } = composed;
+      // The day's limits hold also for two at once: they are read again where the answer is counted.
+      const row = threads.queueAnswer(id, send, (message) => {
+        if (answerLimit(sync, { asker: t.asker, opened: kept.opened })) return false;
+        keepAnswer(sync, { message, thread: id, asker: t.asker, kept });
+        return true;
+      });
+      if (row !== null) {
+        const went = await threads.send(row, SEND_MS);
+        if (!(went instanceof TeamError)) return 'done';
+        return went.status === 400 ? 'refused' : this.refusal(went);
+      }
+    }
+    // Past the day's model calls there is no draft. A request for work gets its plan in C5.
+    const none =
+      composed && 'pass' in composed && ['call-limit', 'no-question'].includes(composed.pass);
+    return this.pass(t, held, t.kind === 'ask' && !none);
+  }
+  /** Hold a thread: the projects its asker reads, or what to do instead. */
+  private hold(id: string): Promise<string[] | Tried> {
+    return this.deps.threads.claim(id).then(
+      ({ reads }) => reads,
+      (error: unknown) => {
+        const tried = this.refusal(error);
+        if (tried !== 'again') return tried;
+        // It waits no more: another computer, or the person, was faster.
+        void this.deps.threads.pull();
+        return 'left';
+      },
+    );
+  }
+  private refusal(error: unknown): Tried {
+    const code = error instanceof TeamError ? error.code : undefined;
+    if (code === THREAD_CODES.oldRules) return 'sync';
+    if (code === THREAD_CODES.movedOn) return 'again';
+    return 'left';
+  }
+  private compose(t: ThreadDetail, reads: string[]): Promise<Answered> {
+    const { agentDir, llm } = this.deps;
+    return composeAnswer(
+      { sync: this.sync, agentDir, ...(llm ? { llm } : {}) },
+      { thread: t, reads },
+      this.stopping.signal,
+    ).catch(() => ({ pass: 'model-failed' as const }));
+  }
+  /**
+   * To its person. The draft is wanted before the thread moves, so a computer that stops in between
+   * still writes it, and written after: the asker reads "I've passed this to Ben." at the same moment
+   * either way. The claim is renewed every time, also when no draft will be written.
+   */
+  private async pass(t: ThreadDetail, reads: string[], draft: boolean): Promise<Tried> {
+    const { threads } = this.deps;
+    // The asker wrote on meanwhile, and nobody has read that yet.
+    if (threads.get(t.id)?.seq !== t.seq) return 'again';
+    if (draft) wantDraft(this.sync, t, reads);
+    else forgetDraft(this.sync, t.id);
+    try {
+      await threads.claim(t.id);
+      await threads.pass(t.id);
+      const now = threads.get(t.id);
+      if (draft && now?.state === 'passed' && lastAsked(now)?.id !== lastAsked(t)?.id)
+        wantDraft(this.sync, now, reads);
+      return 'done';
+    } catch (error) {
+      // Without an answer from the server the thread may have moved all the same.
+      const unknown = !(error instanceof TeamError) || !error.code;
+      if (!this.stopped && !unknown) forgetDraft(this.sync, t.id);
+      return this.refusal(error);
+    }
+  }
+
+  // ─── Drafts ─────────────────────────────────────────────────────────────────────────────────────
+
+  private async draftAll() {
+    const { threads, agentDir, worktrees, agent } = this.deps;
+    const { sync } = this;
+    for (;;) {
+      const wanted = (id: string) => {
+        const thread = threads.get(id);
+        const message = wantedFor(sync, thread);
+        return thread && message ? [{ thread, message }] : [];
+      };
+      const next = this.stopped ? undefined : wantedDrafts(sync).flatMap(wanted)[0];
+      if (!next) return;
+      const { thread, message } = next;
+      const { id } = thread;
+      const still = () => wantedFor(sync, threads.get(id)) === message;
+      let made: Drafted = { none: 'nothing' };
+      if (this.takeDraft(thread.asker)) {
+        const over = new AbortController();
+        const off = threads.on(() => {
+          if (!this.stopped && !still()) over.abort();
+        });
+        this.working++;
+        made = await composeDraft(
+          { sync, agentDir, worktrees, ...(agent ? { agent } : {}) },
+          { thread },
+          AbortSignal.any([this.stopping.signal, over.signal]),
+        ).catch(() => ({ none: 'failed' as const }));
+        this.working--;
+        off();
+      }
+      // It is still wanted: the next start writes it.
+      if (this.stopped) return;
+      if (!('draft' in made) || !saveDraft(sync, threads.get(id), message, made.draft))
+        if (still()) forgetDraft(sync, id);
+      threads.tell(id);
+    }
+  }
+  /** Count one more draft, for everyone and for this asker, or say that none is left today. */
+  private takeDraft(asker: string): boolean {
+    const { db } = this.sync;
+    const own = `draft:${asker}`;
+    return transaction(db, () => {
+      if (callsToday(db, 'draft') >= DRAFTS_PER_DAY || callsToday(db, own) >= DRAFTS_PER_ASKER)
+        return false;
+      countBudget(db, 'draft', {});
+      countBudget(db, own, {});
+      return true;
+    });
+  }
+
+  // ─── Whether it can answer ──────────────────────────────────────────────────────────────────────
+
+  private model: { ref: string | null; at: number; label: string | null } | null = null;
+  /** The model that answers, by its name, or null when none can run. Asked at most once a minute. */
+  private async modelLabel(ref: string | null): Promise<string | null> {
+    if (this.model?.ref === ref && Date.now() - this.model.at < 60_000) return this.model.label;
+    const find = this.deps.llm ?? ((r) => contextLlm(this.deps.agentDir, r, { alone: true }));
+    const label = (await find(ref).catch(() => null))?.label ?? null;
+    this.model = { ref, at: Date.now(), label };
+    return label;
+  }
+  /**
+   * What your MyPi needs to answer from this computer, a line each, with what to do about one that is
+   * missing. Null while it is off everywhere.
+   */
+  async ready(): Promise<MyPiReady | null> {
+    const { threads } = this.deps;
+    if (!threads.anyOn()) return null;
+    const lines: MyPiReady['lines'] = [];
+    const rules = rulesProblem(this.sync);
+    lines.push(
+      rules ? { ok: false, ...rules } : { ok: true, text: 'Its page and rules are here.' },
+    );
+    const ref = chatModelRef(this.sync.options.memory.settings() as ModelSettings);
+    const label = await this.modelLabel(ref);
+    lines.push(
+      !label
+        ? {
+            ok: false,
+            text: 'No model can run here, so every question comes to you without a draft.',
+            fix: `Log in with /login inside \`${COMMAND}\`, or choose one: \`${COMMAND} settings chat-model\`.`,
+          }
+        : !answersAlone(ref)
+          ? {
+              ok: false,
+              text: 'Codex adds your own AGENTS.md to every call, so it only writes drafts for you.',
+              fix: `Choose another model to answer: \`${COMMAND} settings chat-model\`.`,
+            }
+          : { ok: true, text: `It answers with ${label}.` },
+    );
+    lines.push(
+      !threads.offered() && this.sync.state === 'ok'
+        ? {
+            ok: false,
+            text: 'This server does not have threads yet, so nobody can ask.',
+            fix: 'Ask the people who run it to update it.',
+          }
+        : this.sync.isLive
+          ? { ok: true, text: 'The server reaches this computer at once.' }
+          : {
+              ok: false,
+              text: 'The server does not reach this computer now, so questions wait.',
+              fix: `Check your connection, or see \`${COMMAND} cloud\`.`,
+            },
+    );
+    return { ok: lines.every((line) => line.ok), lines };
+  }
+}
+
+/** On the background service: it answers once this one leads the memory, and stops with it. */
+export function answeringPlugin(d: DaemonContext, threads: Threads): Answering {
+  const answering = new Answering({
+    threads,
+    agentDir: d.context.dirs.agent,
+    worktrees: d.context.dirs.worktrees,
+  });
+  d.addBusy(() => answering.busy);
+  d.onStop(() => answering.stop());
+  d.lead(() => answering.start());
+  // Your MyPi's page and `mypi doctor` say whether it can answer.
+  const view = d.routes.get('/team/agent');
+  if (view)
+    d.routes.set('/team/agent', async (b) => ({
+      ...((await view(b)) as object),
+      ready: await answering.ready(),
+    }));
+  return answering;
+}

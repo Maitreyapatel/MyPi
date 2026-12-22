@@ -42,6 +42,9 @@ registerDaemonPlugin(async (d) => {
   // 0.35: the first draft of the page of Your MyPi, by the learning model.
   const { agentDraftRoute } = await import('./agent-draft.js');
   agentDraftRoute(d, sync);
+  // 0.35: teammates' questions, answered or passed to the person with a draft.
+  const { answeringPlugin } = await import('./answering.js');
+  answeringPlugin(d, sync.threads!);
   // Remote use rides on the team sign-in: the same server, the same account.
   const { remotePlugin } = await import('@mypi/remote');
   await remotePlugin({
