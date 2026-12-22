@@ -22,6 +22,16 @@
   and rules are yours, at a terminal or in your browser.
 - **Turning your MyPi on asks whether MyPi should start when you log in,** and `mypi doctor` says whether
   it can answer from this computer.
+- **People** is a page of the browser view: who is in your teams, whether their MyPi answers, and your
+  threads with them. Ask from a person's page, or request work.
+- **A thread shows whose words each message is,** a person's or their MyPi's, and what an answer comes
+  from. A draft is marked as yours alone, with what it used, and what you type is never lost.
+- **Your MyPi has a page:** the page about you, a switch for each team, who gets an answer from each
+  project, and what it did. Letting one person get more lists all that it opens before your yes.
+- **Ask MyPi knows the page about you, and can write a question for a teammate.** Only your click sends it.
+- **`mypi doctor` and Settings say when a model was refused at its last use,** for its sign-in or its
+  name, with the one thing to do. Such a model was called ready before.
+- **"Who knows about…" names people by name, each with why,** in place of the one with most first.
 - **What Claude Code and Codex are given in MyPi's own runs holds less of your setup.** An `@` path in
   a message no longer brings that file along, and Codex no longer lists your skills.
 - **The memory's schema is step 24 and only adds,** so 0.34.0 still runs on the new data.

@@ -4,8 +4,9 @@ Share what your coding agents learn about a project with your team. When Alice's
 the full test suite needs Docker, Bob's agent knows it too, the next time he works in that repo.
 The results of runs and their failed ideas reach everyone, so nobody tries the same dead end twice.
 
-Notes about you and your session summaries never reach your team. Only the notes of projects
-your team shares do, and the team's handbook.
+Notes about you and your session summaries never go to your team. Only the notes of projects
+your team shares do, and the team's handbook. Your MyPi can use one to answer a teammate only when
+you send that answer, or [where you allowed it](#what-your-mypi-may-use).
 
 ## Your team's server
 
@@ -288,56 +289,134 @@ repository; it offers rules only with `--handbook`, or in a clone of that reposi
 Nothing it reads is kept or sent anywhere, except a rule you say yes to. You can edit it, or keep it
 back with `mypi memory private N`.
 
-## Your MyPi
+## Your MyPi, and your teammates'
 
-Your MyPi is yours: a page about you, and rules for what it may use when a teammate asks it
-something. It is off for every team until you turn it on.
+Everyone in a team has a MyPi of their own. A teammate can ask yours something while you are busy,
+asleep or away. It answers from the notes you shared, shows where each answer comes from, and brings
+you the rest. You can ask theirs in the same way.
+
+It is off until you turn it on, for each team. In the browser (`mypi ui`):
+
+1. Open **People**, at the foot of the rail, then **You: Your MyPi**.
+2. **About you:** write a few lines about what you own and how you answer, or press **Write a first
+   draft for me**. Nothing uses the page until you press **Save**.
+3. **In your team:** tick **Let teammates ask your MyPi**. Below it, MyPi says whether it can answer
+   from this computer, and what to do when it cannot.
+
+### Ask a teammate
+
+**People** lists your team by name. Under each name it says whether their MyPi answers. Open a person
+to see your threads with them, what they shared in projects you are both in, and the areas they
+know. The box at the bottom has two buttons:
+
+- **Ask** sends a question to their MyPi. The person sees every question, with your name.
+- **Request work** asks for something to get done. The person decides before anything starts.
+
+Then you are in a **thread**, which only the two of you see. The mark beside each message says whose
+words it is: a letter for a person, the green π for a MyPi. Under an answer is what it comes from: a
+note they shared, word for word; "one of Ben's own notes"; "Ben's page"; or a file.
+
+| You read                             | What it means                                                           |
+| ------------------------------------ | ----------------------------------------------------------------------- |
+| Asking Ben's MyPi…                   | It looks for an answer. This takes a few seconds                        |
+| I've passed this to Ben.             | It did not answer by itself. Ben will, and you see it here and on Today |
+| Waiting for Ben's computer.          | The computer may be off. The question waits there                       |
+| Ben wrote these, which may answer it | Notes Ben shared with you that match, while you wait                    |
+
+You need not be in a project together. You can also ask from a terminal, or tell your agent to:
+
+```sh
+mypi team ask Ben "Which port does staging use?"     # waits a minute, then leaves it to Today
+mypi team request Ben "Add a retry button"           # they decide before anything starts
+mypi team threads                                    # what is open; --all for every thread
+```
+
+**Ask MyPi** can write the question for you: "ask Ben how often uploads are retried". It shows you the
+question, and only your click sends it.
+
+### When someone asks you
+
+What your MyPi may not answer, or cannot, comes to you. It is on **Today** and in your alerts, with a
+draft when your MyPi could write one. **Only you see the draft.** Your teammate reads "I've passed this
+to Ben", and never that there is one. The thread shows you:
+
+- **the draft in a box.** Change it as you like: what is in the box is what goes;
+- **what it used,** with **private** beside each note your team does not have, and **your code** beside
+  each file it read. When it holds lines copied from a file, it says how many;
+- **what your teammate will see** under your words. A private note is never named there;
+- **Keep this for the project:** saves your answer as a note of the team, so nobody has to ask again. A
+  long answer needs a shorter note, which you can edit. The tick is off when anything private was used;
+- **Send** and **Drop.** Below them is always an empty box to answer in your own words.
+
+What you type stays while the page is open: also when you look at another page, when sending fails, and
+when your teammate writes more meanwhile. Closing the tab asks first. **Take back** removes something
+you or your MyPi wrote. **Delete thread** removes it all, for both of you.
+
+### What your MyPi may use
+
+**In your team** has three ticks under the switch: **Answer questions**; **Look in my code**, only for
+a draft you read first; and **Take on work**, which always asks you.
+
+**Projects** says who gets an answer from each project without you:
+
+| In the browser     | `mypi team agent use web …` | Who                                                                      |
+| ------------------ | --------------------------- | ------------------------------------------------------------------------ |
+| Its people         | `people`                    | The project's people, from notes you shared. A team's project starts so  |
+| Anyone in the team | `team`                      | Anyone in the team, from notes you shared                                |
+| Ask me first       | `ask`                       | Nobody: you are asked first. Projects in your private workspace start so |
+| Never              | `never`                     | Nobody, and nothing of the project is used, whatever other rules say     |
+
+**Who gets more** is an exception for one person: the notes you keep to your own computers and the
+session summaries of one project, and notes about you if you tick that. Choose the person and the
+project, then press **Show what this opens**. MyPi lists every note and summary in full, and opens
+nothing before you say yes. They get the notes you shared in the project too, also when they are not
+in it.
+
+- A private note that looks personal ("my review is in March") opens only with **Notes about me**. MyPi
+  says how many it left out. Session summaries are not checked for that, so read them in the list.
+- Such a rule goes before **Ask me first**, and what you add there later is opened too.
+- It never opens a note you keep on one computer only, a note with a secret, or a project of another
+  team.
+
+**What it did** lists every answer your MyPi sent by itself: who asked, what it said, and what it used.
+**Take back** removes one, and the question comes to you.
+
+### The page about you
+
+It is plain text, at most 4,000 characters: what you own, what you are on now, how you answer, your
+standards, and what to bring to you. Teammates' answers can use it, so leave out anything they should
+not learn. The draft is one call of your learning model, from notes about you, the goals and
+decisions of your last 30 days of sessions, and your projects' names. A page with a key or a password
+is not saved. Your own **Ask MyPi** reads the page too.
+
+### Which computer answers
+
+It answers only while MyPi runs on one of your computers. `mypi team agent on` in a terminal asks
+whether MyPi should start when you log in. `mypi doctor` says whether it can answer from this
+computer. When your model refused its last call, for its sign-in or its name, `doctor`, Settings and
+**In your team** say so with the one thing to do, until a call works again.
+
+The page and rules sync to your own other computers, as notes about you do, and the newest change
+wins. On a team edition they stay on the computer where you set them. Only you open something to
+teammates, at your computer. A browser you paired shows those choices and cannot change them. It can
+edit the page, and read and send a draft. An agent can do none of this.
+
+The same in a terminal:
 
 ```sh
 mypi team agent                  # your page, each team's switch and your rules
 mypi team agent draft            # start the page from a draft
 mypi team agent edit             # write it in your editor ($EDITOR), or --file FILE
 mypi team agent on               # on for your team (--team NAME when you have several)
-```
-
-Turning it on asks whether MyPi should start when you log in, since it answers only while it runs.
-`mypi doctor` says whether it can answer from this computer.
-
-**The page** is plain text, at most 4,000 characters: what you own, what you are on now, how you
-answer, your standards, and what to bring to you. The draft is one call of your learning model,
-from notes about you, the goals and decisions of your last 30 days of sessions, and
-your projects' names. Nothing uses a page until you save it. Teammates' answers can use it, so leave
-out anything they should not learn. A page with a key or a password is not saved.
-
-**Each project** has one rule for who gets an answer without you:
-
-| `mypi team agent use web …` | Who                                                                      |
-| --------------------------- | ------------------------------------------------------------------------ |
-| `people`                    | The project's people, from notes you shared. A team's project starts so  |
-| `team`                      | Anyone in the team, from notes you shared                                |
-| `ask`                       | Nobody: you are asked first. Projects in your private workspace start so |
-| `never`                     | Nobody, and nothing of the project is used, whatever other rules say     |
-
-**One person can get more:** the notes you keep to your own computers and the session summaries of
-one project, and notes about you if you say so. They get the notes you shared in the project too,
-also when they are not in it.
-
-```sh
 mypi team agent allow Ben --project web              # shows everything it opens, then asks
 mypi team agent allow Ben --project web --about-me   # notes about you too
 mypi team agent disallow Ben --project web           # take it back
 ```
 
-A private note that looks personal ("my review is in March") opens only with `--about-me`; MyPi says
-how many it left out. Session summaries are not checked for that, so read them in the list.
+Closing (`off`, `never`, `disallow`) also works from a script.
 
-Such a rule goes before `ask`, and what you add there later is opened too. It never opens a note
-you keep on one computer only, a note with a secret, or a project of another team.
-
-The page and rules sync to your own other computers, as notes about you do, and the newest change
-wins. On a team edition they stay on the computer where you set them. Only you
-open something to teammates: in a terminal at your computer, never from a paired browser or by an
-agent. Closing (`off`, `never`, `disallow`) also works from a script.
+Threads are kept on your team's server until one of you deletes them. The people who run that server
+can read them. A draft is on your computer only.
 
 ## Your team in the browser
 
@@ -349,9 +428,11 @@ In `mypi ui`, the team's work is where your own is:
 - **Work → Team:** your teammates' runs at work, live, and the results the team shared. Comment on
   a teammate's run to suggest something; the person who started it can turn it into a direction
   for its agents. A result opens with what worked, what failed, and the report.
-- **Knowledge → Team handbook:** the handbook, and **Who knows about…**: who wrote the most about a
-  topic. Also `mypi team experts "deploys"`, or ask **Ask MyPi**: "who knows about the billing
-  service?"
+- **People:** who is in your teams, whether their MyPi answers, and your threads with them. See
+  [Your MyPi, and your teammates'](#your-mypi-and-your-teammates).
+- **Knowledge → Team handbook:** the handbook, and **Who knows about…**: who wrote about a topic, by
+  name, each with why. Also `mypi team experts "deploys"`, or ask **Ask MyPi**: "who knows about the
+  billing service?"
 - **Team**, at the foot of the rail: the server you are signed in to, a link to your teams there,
   your private workspace, and each shared project. A shared project shows its members, invite
   links, **Start here** (the conventions, commands and decisions the team relies on, pinned and

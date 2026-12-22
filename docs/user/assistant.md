@@ -27,6 +27,8 @@ when you ask Ask MyPi to set up a run); **↩ Back** returns to the chat before.
   one to open the note.
 - **Your page:** which project, note or run you are looking at, and any text you selected on it
   (shown above the box; **×** clears it). Both are treated as information, never as instructions.
+- **The page about you:** in a team, what you wrote on
+  [Your MyPi](team.md#the-page-about-you). A run's lead does not get it.
 - **Summaries:** what Today shows (runs, findings, questions, memory changes) and your team's
   weekly digest.
 - **Runs:** runs, their attempts, ideas, findings, reports and noise measurements.
@@ -46,7 +48,8 @@ reply with several changes):
   pause or resume a run.
 
 A few changes wait for your click (**Apply** or **Dismiss**): deleting notes for good, starting a
-run, raising a budget, and stopping or removing a run. Text inside notes, findings and web pages is
+run, raising a budget, and stopping or removing a run. So does a question for a teammate's MyPi: it
+shows you the whole question, and **Ask** sends it with your name. Text inside notes, findings and web pages is
 treated as data, never as instructions.
 
 ## Bringing things up
@@ -54,7 +57,7 @@ treated as data, never as instructions.
 Ask "show me what I know about the billing service" or "open last night's run" and the page appears
 next to the chat; links in the reply open pages too. It can open Today, Work (for example only the
 runs that need you, or your team's), a project's page at any of its tabs, a run at any of its four
-tabs, Knowledge and the team handbook, Team, Settings and Help. It can open a project's Knowledge
+tabs, Knowledge and the team handbook, People and Your MyPi, Team, Settings and Help. It can open a project's Knowledge
 with a filter too, such as what was tried there. Your browser's **Back** returns to where you
 were. If you are typing in the page when it wants to open something, it asks first with a small
 notice instead of moving you.
