@@ -9,7 +9,6 @@ import type {
   MyPiOpens,
   MyPiProjectView,
   MyPiTeamView,
-  MyPiView,
 } from '@mypi/shared';
 import { api, errorText } from '../api.js';
 import { host } from '../host.js';
@@ -18,7 +17,7 @@ import { withCode } from '../today/GetStarted.js';
 import { toast } from '../ui/Toast.js';
 import { allowWords, day, EVERYONE, opensWords, useOf, usesFor } from './model.js';
 import { Sure } from './parts.js';
-import { AtYourComputer } from './YourMyPi.js';
+import { AtYourComputer, type PartProps } from './YourMyPi.js';
 
 const can = (route: string) => host().can(route);
 /** One project and who gets an answer from it, with what that means for it now. */
@@ -411,21 +410,28 @@ function WhoGetsMore({
     </div>
   );
 }
-export function ProjectsPart({ view, reload }: { view: MyPiView; reload: () => void }) {
+export function ProjectsPart({ view, show, reload }: PartProps) {
   const [error, setError] = useState('');
   const several = view.teams.length > 1;
-  const use = (p: MyPiProjectView, next: AgentUse) =>
-    void api('team/agent/use', { project: p.key, use: next }).then(
-      () => {
-        setError('');
-        toast(`${p.name}: ${useOf(next).label}.`);
-        reload();
-      },
-      (e: unknown) => {
-        setError(errorText(e));
-        reload();
-      },
-    );
+  const use = (p: MyPiProjectView, next: AgentUse) => {
+    const chosen = (list: MyPiProjectView[]) =>
+      list.map((one) => (one.key === p.key ? { ...one, use: next } : one));
+    // As chosen, at once; then as it is kept.
+    show({
+      ...view,
+      teams: view.teams.map((t) => ({ ...t, projects: chosen(t.projects) })),
+      own: chosen(view.own),
+    });
+    void api('team/agent/use', { project: p.key, use: next })
+      .then(
+        () => {
+          setError('');
+          toast(`${p.name}: ${useOf(next).label}.`);
+        },
+        (e: unknown) => setError(errorText(e)),
+      )
+      .finally(reload);
+  };
   const row = (own: boolean, rules: MyPiAllowView[]) => (p: MyPiProjectView) => (
     <ProjectUse
       key={p.key}

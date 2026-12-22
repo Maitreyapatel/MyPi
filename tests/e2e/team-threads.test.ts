@@ -4,33 +4,17 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { contextDirs, ipc, mypiPaths, pickContext, type ThreadPage } from '@mypi/shared';
-import { MYPI, mypi, piDir, ROOT, testEnv, type Env } from '../helpers/cli.js';
-import { standInBackend } from '../helpers/backend.js';
-import {
-  configureAgent,
-  fakeOpenAI,
-  messageText,
-  type FakeOpenAI,
-} from '../helpers/fake-openai.js';
-import { git, gitRepo, tempDir } from '../helpers/tmp.js';
+import { contextDirs, mypiPaths, pickContext, type ThreadPage } from '@mypi/shared';
+import { MYPI, mypi, type Env } from '../helpers/cli.js';
 import { haveTmux, openTerminal, type Terminal } from '../helpers/tmux.js';
+import { service, twoServices, type TwoServices } from '../helpers/two-services.js';
 
-let dir: Awaited<ReturnType<typeof tempDir>>;
-let server: Awaited<ReturnType<typeof standInBackend>>;
-let model: FakeOpenAI;
+let two: TwoServices;
 let ann: Env;
 let ben: Env;
-let repos: Record<'ann' | 'ben', string>;
 let terminal: Terminal | undefined;
-const at = (env: Env) => (env === ann ? repos.ann : repos.ben);
+const at = (env: Env) => two.repos[env === ann ? 'ann' : 'ben'];
 const team = (env: Env, ...args: string[]) => mypi(env, at(env), 'team', ...args);
-/** A route of someone's background service, asked directly. */
-const service = <T>(env: Env, route: string, body: object = {}) => {
-  const paths = mypiPaths(env);
-  const { socket } = contextDirs(paths, pickContext(paths)!.id, env);
-  return ipc<T>(socket, route, body);
-};
 const log = (env: Env) => {
   const paths = mypiPaths(env);
   return readFileSync(
@@ -57,70 +41,13 @@ const inTerminal = async (env: Env, ...args: string[]) => {
 const DRAFT = 'We retry three times since the outage.';
 
 beforeAll(async () => {
-  dir = await tempDir('mypi-threads-cli-');
-  server = await standInBackend('MyPi Cloud', { privateWorkspaces: true });
-  const browser = { BROWSER: join(ROOT, 'tests', 'helpers', 'fake-browser.mjs') };
-  model = await fakeOpenAI((request) => {
-    // A draft's session has tools: it hands in one answer. An answer that goes by itself has none.
-    if (request.tools?.length)
-      return {
-        toolCalls: [{ name: 'submit_draft', arguments: { answer: DRAFT, cites: [] } }],
-      };
-    const { sources = [] } = JSON.parse(messageText(request.messages.at(-1)!.content)) as {
-      sources?: { n: number; text: string }[];
-    };
-    const port = sources.find((s) => s.text.includes('4310'));
-    const asked = messageText(request.messages.at(-1)!.content).includes('port');
-    return {
-      text: JSON.stringify(
-        port && asked
-          ? { covered: true, answer: 'Staging listens on 4310.', cites: [port.n] }
-          : { covered: false, answer: '', cites: [] },
-      ),
-    };
-  });
-  const people = {} as Record<'ann' | 'ben', { id: string; env: Env; repo: string }>;
-  let acme = '';
-  for (const [key, name, repo] of [
-    ['ann', 'Ann', 'web'],
-    ['ben', 'Ben Ode', 'api'],
-  ] as const) {
-    const person = server.fake.addPerson(name, `${key}@example.com`);
-    if (acme) server.fake.joinTeam(acme, person.id);
-    else acme = server.fake.addTeam(person.id, 'Acme').id;
-    const env = testEnv(join(dir.path, key), browser);
-    await configureAgent(piDir(env), model.url);
-    const root = await gitRepo(join(dir.path, `${key}-${repo}`), { 'README.md': `# ${repo}\n` });
-    git(root, 'remote', 'add', 'origin', `git@github.com:acme/${repo}.git`);
-    people[key] = { id: person.id, env, repo: root };
-  }
-  ({ env: ann } = people.ann);
-  ({ env: ben } = people.ben);
-  repos = { ann: people.ann.repo, ben: people.ben.repo };
-  for (const key of ['ann', 'ben'] as const) {
-    const { env, repo, id } = people[key];
-    server.fake.nextSignIn = id;
-    await mypi(env, repo, 'login', server.base);
-    await mypi(env, repo, 'team', 'share', '--team', 'acme', '--yes');
-  }
-  // They share no project: in this team nobody gets one by being in it.
-  for (const project of server.fake.projects.values()) {
-    if (project.remote === 'github.com/acme/web') project.members.delete(people.ben.id);
-    if (project.remote === 'github.com/acme/api') project.members.delete(people.ann.id);
-  }
-  await mypi(ben, repos.ben, 'settings', 'team-publish-delay', '0');
-  await mypi(ben, repos.ben, 'remember', 'Staging listens on port 4310.');
-  for (const env of [ann, ben]) await service(env, '/team/sync');
-  await service(ben, '/team/agent/use', { project: 'api', use: 'team' });
-  await service(ben, '/team/agent/switch', { on: true });
-  await service(ben, '/team/sync');
+  // A draft's session has tools: it hands in one answer. An answer that goes by itself has none.
+  two = await twoServices('mypi-threads-cli-', DRAFT);
+  ({ ann, ben } = two);
 }, 180_000);
 afterAll(async () => {
   terminal?.close();
-  for (const env of [ann, ben]) await mypi(env, dir.path, 'daemon', 'stop').catch(() => {});
-  await model.close();
-  await server.close();
-  await dir.cleanup();
+  await two?.close();
 });
 
 describe('mypi team ask', () => {
@@ -195,7 +122,7 @@ describe('the person who was asked', () => {
   }, 120_000);
 
   it('doctor says whether it can answer, and neither log says a word of any of it', async () => {
-    const out = await mypi(ben, repos.ben, 'doctor').catch((error: Error) => error.message);
+    const out = await mypi(ben, at(ben), 'doctor').catch((error: Error) => error.message);
     expect(out).toContain('✓ Your MyPi: Its page and rules are here.');
     expect(out).toContain('✓ Your MyPi: It answers with fixture/fixture.');
     expect(out).toContain('✓ Your MyPi: The server reaches this computer at once.');

@@ -105,8 +105,12 @@ function useKeep(options: {
 }) {
   const { text, places, start } = options;
   const [typed, setNote] = useTyped(options.noteKey);
-  const [place, setPlace] = useState(places.find((p) => p.key === start.place)?.key ?? '');
-  const [on, setOn] = useState(start.on && place !== '');
+  const known = places.find((p) => p.key === start.place);
+  // The only one there is needs no choosing, but nobody said that the thread is about it: no tick.
+  const [place, setPlace] = useState(
+    (known ?? (places.length === 1 ? places[0] : null))?.key ?? '',
+  );
+  const [on, setOn] = useState(start.on && !!known);
   const long = text.trim().length > LIMIT.note;
   const note = typed?.text ?? noteFrom(text);
   return {

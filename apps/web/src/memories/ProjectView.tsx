@@ -4,7 +4,9 @@ import { api } from '../api.js';
 import { Inline } from '../markdown.js';
 import { href } from '../routes.js';
 import { onEvent } from '../store.js';
+import { inATeam } from '../sync.js';
 import { toast, undoable } from '../ui/Toast.js';
+import { useCloud } from '../useCloud.js';
 import { ago } from '../util.js';
 import { NoteRow } from './NoteRow.js';
 
@@ -209,11 +211,19 @@ export function ProjectView(props: {
 }) {
   const { scope, topic, highlight } = props;
   const { hub, error, reload } = useHub(scope);
+  const { cloud } = useCloud();
   if (!hub) return <p className="muted">{error || 'Loading…'}</p>;
   const project = hub.scope !== 'profile';
   return (
     <section>
       <h1>{hub.name}</h1>
+      {/* 0.35: these notes stay yours. What teammates' answers may use is a page of its own. */}
+      {!project && !!cloud?.server && inATeam(cloud) && (
+        <p className="notice small">
+          Your team does not see these notes. What your MyPi may tell teammates is on{' '}
+          <a href={href({ page: 'your-mypi' })}>Your MyPi</a>.
+        </p>
+      )}
       <ProjectNotes
         hub={hub}
         topic={topic}

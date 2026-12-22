@@ -35,6 +35,12 @@ export function AtYourComputer({ command }: { command: string }) {
   );
 }
 
+export interface PartProps {
+  view: MyPiView;
+  /** Show this now, before it is read again. */
+  show: (view: MyPiView) => void;
+  reload: () => void;
+}
 /** The page about you: its text in a box, a first draft on request, and Save. */
 function AboutYou({ view, reload }: { view: MyPiView; reload: () => void }) {
   const saved = view.page?.text ?? '';
@@ -203,7 +209,13 @@ const TICKS: readonly { key: 'answers' | 'code' | 'work'; label: string; means: 
   },
 ];
 /** One team: the switch and its three ticks; as text where only the computer may change them. */
-function TeamSwitch({ team, change }: { team: MyPiTeamView; change: (body: object) => void }) {
+function TeamSwitch({
+  team,
+  change,
+}: {
+  team: MyPiTeamView;
+  change: (body: Partial<MyPiTeamView> & { id: string }) => void;
+}) {
   const can = host().can('team/agent/switch');
   if (!can)
     return (
@@ -231,7 +243,7 @@ function TeamSwitch({ team, change }: { team: MyPiTeamView; change: (body: objec
         <input
           type="checkbox"
           checked={team.on}
-          onChange={(e) => change({ team: team.id, on: e.target.checked })}
+          onChange={(e) => change({ id: team.id, on: e.target.checked })}
         />
         <span>
           <strong>On in {team.name}</strong>
@@ -249,7 +261,7 @@ function TeamSwitch({ team, change }: { team: MyPiTeamView; change: (body: objec
               <input
                 type="checkbox"
                 checked={team[t.key]}
-                onChange={(e) => change({ team: team.id, [t.key]: e.target.checked })}
+                onChange={(e) => change({ id: team.id, [t.key]: e.target.checked })}
               />
               <span>
                 <strong>{t.label}</strong>
@@ -263,19 +275,19 @@ function TeamSwitch({ team, change }: { team: MyPiTeamView; change: (body: objec
   );
 }
 /** The switches, then whether this computer can answer now, each thing it needs with what to do. */
-function InYourTeam({ view, reload }: { view: MyPiView; reload: () => void }) {
+function InYourTeam({ view, show, reload }: PartProps) {
   const [error, setError] = useState('');
-  const change = (body: object) =>
-    void api('team/agent/switch', body).then(
-      () => {
-        setError('');
-        reload();
-      },
-      (e: unknown) => {
-        setError(errorText(e));
-        reload();
-      },
-    );
+  const change = (body: Partial<MyPiTeamView> & { id: string }) => {
+    const { id: team, ...patch } = body;
+    // As chosen, at once; then as it is kept.
+    show({ ...view, teams: view.teams.map((t) => (t.id === team ? { ...t, ...patch } : t)) });
+    void api('team/agent/switch', { team, ...patch })
+      .then(
+        () => setError(''),
+        (e: unknown) => setError(errorText(e)),
+      )
+      .finally(reload);
+  };
   const { ready } = view;
   const wrong = ready?.lines.filter((line) => !line.ok) ?? [];
   return (
@@ -472,8 +484,8 @@ export function YourMyPiPage({ tab }: { tab?: MyPiTab | undefined }) {
   return page(
     <>
       {!tab && <AboutYou view={view} reload={load} />}
-      {tab === 'team' && <InYourTeam view={view} reload={load} />}
-      {tab === 'projects' && <ProjectsPart view={view} reload={load} />}
+      {tab === 'team' && <InYourTeam view={view} show={setView} reload={load} />}
+      {tab === 'projects' && <ProjectsPart view={view} show={setView} reload={load} />}
       {tab === 'did' && <WhatItDid />}
     </>,
     <>
