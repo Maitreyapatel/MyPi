@@ -462,12 +462,12 @@ export async function teamCli(sub: string, cli: Cli) {
       const query = flags.positionals.join(' ');
       if (!query) throw new UserError(`Usage: ${cli.command} team experts "WORDS"`);
       const people = await cli.call<
-        { name: string; notes: number; runs: number; examples: string[] }[]
+        { name: string; notes: number; runs: number; examples: string[]; why?: string }[]
       >('/team/experts', { query });
       return cli.emit(flags, people, () =>
         people.length
           ? people.flatMap((p) => [
-              `${p.name}: ${p.notes} notes${p.runs ? `, ${p.runs} runs` : ''}`,
+              p.why ? `${p.name} ${p.why}` : p.name,
               ...p.examples.map((e) => `    ${short(e)}`),
             ])
           : [`Nobody's notes mention "${query}" yet.`],

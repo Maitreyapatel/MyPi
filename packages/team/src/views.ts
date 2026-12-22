@@ -321,9 +321,13 @@ export interface Expert {
   examples: string[];
   /** With paths (0.34): their rules whose paths meet the files. */
   rules?: number;
-  /** With paths (0.34): why, such as "wrote 2 rules for tests/". */
+  /** Why they are named: "wrote 2 rules for tests/", or "shared 1 note about deploys" (0.35). */
   why?: string;
 }
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+/** People by name: no score and no order of merit. You come last, as you are the one who asks. */
+const byPersonName = (a: { name: string }, b: { name: string }) =>
+  Number(a.name === 'You') - Number(b.name === 'You') || a.name.localeCompare(b.name, 'en');
 /** The most files `experts` takes as an area, and the length of one (as evidence lists them). */
 export const AREA_FILES = 200;
 const AREA_PATH = 300;
@@ -431,9 +435,8 @@ function areaExperts(sync: TeamSync, memory: Memory, area: Area): Expert[] {
     if (p.examples.length < 3) p.examples.push(item.text.slice(0, 160));
     people.set(item.author, p);
   }
-  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
   return [...people.values()]
-    .sort((a, b) => a.name.localeCompare(b.name, 'en'))
+    .sort(byPersonName)
     .slice(0, 8)
     .map((p) => {
       const did = [
@@ -451,9 +454,12 @@ function areaExperts(sync: TeamSync, memory: Memory, area: Area): Expert[] {
     });
 }
 
+/** The most people one answer to "who knows about…" names. */
+const KNOWN = 20;
 /**
- * Who knows about something: authors of matching team notes and runs, most first. With an area's
- * paths (0.34), who knows those files instead (`areaExperts`), by name; the query is not read.
+ * Who knows about something: authors of matching team notes and runs, by name, each with why
+ * (0.35; before, the one with most came first). With an area's paths (0.34), who knows those files
+ * instead (`areaExperts`); the query is not read.
  */
 export function experts(sync: TeamSync, memory: Memory, query: string, area?: Area): Expert[] {
   if (area) return areaExperts(sync, memory, area);
@@ -493,9 +499,14 @@ export function experts(sync: TeamSync, memory: Memory, query: string, area?: Ar
     if (hit(`${data.name ?? ''} ${data.goal ?? ''}`))
       add(String(r.author), 'runs', `run "${data.name}": ${data.goal}`);
   }
+  const about = query.replace(/\s+/g, ' ').trim().slice(0, 60);
   return [...people.values()]
-    .sort((a, b) => b.notes + 2 * b.runs - (a.notes + 2 * a.runs))
-    .slice(0, 8);
+    .sort(byPersonName)
+    .slice(0, KNOWN)
+    .map((p) => {
+      const did = [p.notes && plural(p.notes, 'note'), p.runs && plural(p.runs, 'run')];
+      return { ...p, why: `shared ${did.filter(Boolean).join(' and ')} about ${about}` };
+    });
 }
 /** A new member's first read: lasting conventions, commands and decisions, pinned and voted first. */
 export function starterPack(memory: Memory, project: string) {

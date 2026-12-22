@@ -140,6 +140,26 @@ describe('who knows an area', () => {
     ]);
   });
 
+  it('asked by words, names people by name with why, never the one with most first', async () => {
+    for (const text of ['Deploys go out on Tuesday', 'Deploys need the staging check'])
+      remember(chen, text);
+    remember(chen, 'Never skip a deploy window');
+    remember(bob, 'The deploy script lives in tools/');
+    remember(ann, 'I run the deploy from main');
+    await flush();
+    const people = await ann.route<Expert[]>('/team/experts', { query: ' deploy ' });
+    expect(named(people)).toEqual([
+      { name: 'Bob', why: 'shared 1 note about deploy' },
+      { name: 'Chen', why: 'shared 3 notes about deploy' },
+    ]);
+    remember(ann, 'Releases are tagged after each deploy');
+    // Your own come last: you are the one who asks.
+    expect(named(await ann.route<Expert[]>('/team/experts', { query: 'deploy' })).at(-1)).toEqual({
+      name: 'You',
+      why: 'shared 1 note about deploy',
+    });
+  });
+
   it('refuses paths that are not a list of file paths', async () => {
     await expect(async () => ann.route('/team/experts', { paths: 'tests/' })).rejects.toThrow(
       'Give "paths" as a list of file paths.',

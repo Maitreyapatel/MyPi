@@ -22,9 +22,9 @@ export interface Handbook {
 }
 interface Expert {
   name: string;
-  notes: number;
-  runs: number;
   examples: string[];
+  /** "shared 2 notes and 1 run about deploys" (0.35; an older computer leaves it out). */
+  why?: string;
 }
 /** Whether a person is in a team, from what `cloud/status` says. */
 export const inATeam = (cloud: {
@@ -210,16 +210,14 @@ function HandbookCard({ book, onChange }: { book: Handbook; onChange: () => void
     </li>
   );
 }
-/** Find the teammates whose notes and runs mention a topic. */
-/** "1 note", "3 runs"; nothing for none. */
-const count = (n: number, word: string) => (n ? `${n} ${word}${n === 1 ? '' : 's'}` : '');
+/** Find the teammates whose notes and runs mention a topic: by name, each with why. */
 function WhoKnows() {
   const [who, setWho] = useState('');
   const [experts, setExperts] = useState<Expert[] | null>(null);
   return (
     <section className="who-knows" aria-labelledby="who-knows">
       <h2 id="who-knows">Who knows about…</h2>
-      <p className="muted small">Teammates whose notes and runs mention a topic, most first.</p>
+      <p className="muted small">Teammates whose notes and runs mention a topic, by name.</p>
       <form
         className="row"
         onSubmit={(e) => {
@@ -244,9 +242,8 @@ function WhoKnows() {
           {experts.length ? (
             experts.map((x) => (
               <li key={x.name}>
-                <strong>{x.name}</strong>:{' '}
-                {[count(x.notes, 'note'), count(x.runs, 'run')].filter(Boolean).join(', ')} —{' '}
-                {x.examples[0]}
+                <strong>{x.name}</strong> {x.why}
+                <span className="muted">: {x.examples[0]}</span>
               </li>
             ))
           ) : (

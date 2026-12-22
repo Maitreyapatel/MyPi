@@ -180,7 +180,7 @@ describe('team research', () => {
       'Research finished: speed by Alice (seconds 90 → 40)',
     );
     expect(await bob.route('/team/experts', { query: 'test suite' })).toMatchObject([
-      { name: 'Alice', runs: 1 },
+      { name: 'Alice', runs: 1, why: 'shared 1 run about test suite' },
     ]);
   });
 

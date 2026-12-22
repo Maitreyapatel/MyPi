@@ -261,14 +261,13 @@ export function researchTool(
             (
               (await call('/team/experts', { query: p.text ?? '' })) as {
                 name: string;
-                notes: number;
-                runs: number;
+                why?: string;
                 examples: string[];
               }[]
             )
               .map(
                 (x) =>
-                  `- ${agentLine(x.name)}: ${x.notes} notes, ${x.runs} runs. ${agentLine(x.examples.join(' | '))}`,
+                  `- ${agentLine(`${x.name} ${x.why ?? ''}`)}: ${agentLine(x.examples.join(' | '))}`,
               )
               .join('\n') || 'Nobody on the team has notes about that yet.',
           );
