@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: a note you kept from the team stays yours when its words change.** Before, a correction of a private
+  note was saved as a new one, and that one was shared with the team. It also happened when MyPi
+  learned something newer about it from a session.
+- `mypi memory tidy` no longer reads your private notes beside shared ones, and never makes one note of the two.
+
 ## 0.34.0 (2026-12-21)
 
 Say it once: a rule your team states in a review reaches every teammate's agent where it applies.

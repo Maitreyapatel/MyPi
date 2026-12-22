@@ -1,6 +1,6 @@
 import { agentLine, truncate, type MemoryItem } from '@mypi/shared';
 import { countBudget, newBatch, transaction, type Db } from './db.js';
-import { Items } from './items.js';
+import { Items, keptOf } from './items.js';
 import { completeJson, type Llm } from './llm.js';
 import { prompt } from './prompt-files.js';
 import { cosine } from './embeddings.js';
@@ -36,6 +36,8 @@ export function consolidateDeterministic(
             continue;
           // Teammates' notes are theirs to tidy: MyPi would only leave them a suggestion, daily.
           if (a.author || b.author) continue;
+          // One you keep from the team and one it has stay two notes.
+          if (keptOf(a) !== keptOf(b)) continue;
           const va = vecs.get(a.id);
           const vb = vecs.get(b.id);
           if (!va || !vb || cosine(va, vb) < 0.92) continue;
@@ -104,7 +106,8 @@ export async function consolidateWithModel(
   const size = options.batchSize ?? 40;
   const groups = new Map<string, MemoryItem[]>();
   for (const item of items.list({ limit: 100_000, status: ['active'] })) {
-    const key = item.project ?? 'profile';
+    // What you keep from the team is never read beside what it has: words of one could end in the other.
+    const key = `${item.project ?? 'profile'} ${keptOf(item) ?? 'open'}`;
     groups.set(key, [...(groups.get(key) ?? []), item]);
   }
   const counts = { calls: 0, kept: 0, rewritten: 0, merged: 0, retired: 0 };

@@ -30,7 +30,13 @@ export interface NewItem {
   measured?: boolean;
   /** Where it applies (0.34): 1 to 8 patterns; none or an empty list: everywhere. */
   paths?: readonly string[] | null;
+  /** Kept from the team from the start: to your own computers, or on this one. */
+  kept?: Kept;
 }
+/** How its person keeps a note from the team: `me`, to their computers; `here`, on this one. */
+export type Kept = 'me' | 'here' | null;
+export const keptOf = (item: Pick<MemoryItem, 'share' | 'privateTo'>): Kept =>
+  item.privateTo === 'me' ? 'me' : item.share === 'private' ? 'here' : null;
 export type ItemPatch = Partial<
   Pick<
     MemoryItem,
@@ -269,8 +275,8 @@ export class Items {
       const result = this.db
         .prepare(
           `INSERT INTO items(kind, type, project, text, quote, source, status, confidence, created, updated,
-             measured, paths)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             measured, paths, share, private_to)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.kind,
@@ -285,6 +291,8 @@ export class Items {
           now,
           Number(input.measured ?? false),
           storedPaths(input.paths),
+          input.kept ? 'private' : 'local',
+          input.kept === 'me' ? 'me' : null,
         );
       const item = this.require(Number(result.lastInsertRowid));
       this.log(batch, 'add', item.id, null, item, cause);
@@ -384,6 +392,8 @@ export class Items {
           status: old.status === 'pinned' ? 'pinned' : 'active',
           confidence: Math.max(old.confidence, 0.8),
           paths: paths === undefined ? (old.paths ?? null) : paths,
+          // A note kept from the team stays so in its new words: only its person shares it.
+          kept: keptOf(old),
         },
         cause,
         batch,
