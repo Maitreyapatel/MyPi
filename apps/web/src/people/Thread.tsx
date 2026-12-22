@@ -24,7 +24,7 @@ import {
 } from './model.js';
 import { Mark, Message, QuotedNote, Sources, Sure, UsedNote, UsedRow } from './parts.js';
 import { askKey, goToPerson } from './Person.js';
-import { getTyped, setTyped, useTyped } from './typed.js';
+import { getTyped, sentTyped, setTyped, useTyped } from './typed.js';
 
 /** How long one read waits for a change, in seconds, while an answer is on its way. */
 const WAIT = 20;
@@ -106,11 +106,12 @@ function useKeep(options: {
   const { text, places, start } = options;
   const [typed, setNote] = useTyped(options.noteKey);
   const known = places.find((p) => p.key === start.place);
+  // What was chosen here, else how it starts now: a thread changes while it is open.
+  const [chosen, setPlace] = useState<string | null>(null);
+  const [ticked, setOn] = useState<boolean | null>(null);
   // The only one there is needs no choosing, but nobody said that the thread is about it: no tick.
-  const [place, setPlace] = useState(
-    (known ?? (places.length === 1 ? places[0] : null))?.key ?? '',
-  );
-  const [on, setOn] = useState(start.on && !!known);
+  const place = chosen ?? (known ?? (places.length === 1 ? places[0] : null))?.key ?? '';
+  const on = ticked ?? (start.on && !!known);
   const long = text.trim().length > LIMIT.note;
   const note = typed?.text ?? noteFrom(text);
   return {
@@ -122,6 +123,12 @@ function useKeep(options: {
     long,
     note,
     setNote,
+    /** The answer went: how it starts holds again. */
+    reset() {
+      setNote(null);
+      setOn(null);
+      setPlace(null);
+    },
     /** Why it cannot be kept as it is, or nothing. */
     stops: !on
       ? ''
@@ -237,8 +244,8 @@ function Draft({ page, draft, act }: { page: Page; draft: ThreadDraft; act: Act 
         // Ticked by hand, under the line that says who will read it.
         ...(keep.on && draft.private && { private: true }),
       });
-      setText(null);
-      keep.setNote(null);
+      sentTyped(draftKey(id), text);
+      keep.reset();
       toast(sent === false ? 'It goes when your server answers.' : `Sent to ${who.name}.`);
     } catch (e) {
       setError(errorText(e));
@@ -339,7 +346,7 @@ function Draft({ page, draft, act }: { page: Page; draft: ThreadDraft; act: Act 
                   act('threads/drop', { id }).then(
                     () => {
                       setText(null);
-                      keep.setNote(null);
+                      keep.reset();
                       document.getElementById('own-words')?.focus();
                     },
                     (e: unknown) => setError(errorText(e)),
@@ -362,7 +369,8 @@ function OwnWords({ page, act, beside }: { page: Page; act: Act; beside: boolean
   const keep = useKeep({
     text,
     places: (!mine && page.keep) || [],
-    start: { place: page.project?.key, on: !beside },
+    // On for an answer to a question, not for whatever is written after it.
+    start: { place: page.project?.key, on: !beside && page.needsYou },
     noteKey: ownNoteKey(id),
   });
   const [busy, setBusy] = useState(false);
@@ -385,8 +393,8 @@ function OwnWords({ page, act, beside }: { page: Page; act: Act; beside: boolean
       const { sent } = mine
         ? await act('threads/reply', { id, text })
         : await act('threads/send', { id, text, own: true, ...keep.body });
-      setText(null);
-      keep.setNote(null);
+      sentTyped(ownKey(id), text);
+      keep.reset();
       toast(sent === false ? 'It goes when your server answers.' : `Sent to ${who.name}.`);
     } catch (e) {
       setError(errorText(e));
@@ -505,7 +513,7 @@ export function ThreadPage({ id }: { id: string }) {
   useEffect(() => {
     const changed = getTyped(draftKey(id));
     if (!page || acting || !changed || changed.of === now) return;
-    setTyped(draftKey(id), null);
+    for (const key of [draftKey, noteKey]) setTyped(key(id), null);
     addTo(ownKey(id), changed.text);
     setMoved(true);
   }, [page, id, now, acting]);
@@ -522,6 +530,12 @@ export function ThreadPage({ id }: { id: string }) {
           <a href={href({ page: 'people' })}>People</a>
         </p>
         <p className="notice warn">{withCode(error)}</p>
+        {own && (
+          <label className="own-words">
+            What you wrote here, and did not send:
+            <textarea rows={4} readOnly value={own.text} />
+          </label>
+        )}
       </section>
     ) : (
       <p className="muted">Loading…</p>
@@ -533,13 +547,13 @@ export function ThreadPage({ id }: { id: string }) {
   const draft = !t.sending && t.draft?.state === 'ready' ? t.draft : null;
   const writing = t.needsYou && t.draft?.state === 'writing';
   const forget = async () => {
-    // One that never reached the server: what you wrote goes back to the box it came from.
-    if (notSent?.whole) addTo(askKey(who.id), notSent.text);
     try {
       await api('threads/delete', { id });
     } catch (e) {
       return setProblem(errorText(e));
     }
+    // One that never reached the server: what you wrote goes back to the box it came from.
+    if (notSent?.whole) addTo(askKey(who.id), notSent.text);
     for (const key of [draftKey, noteKey, ownKey, ownNoteKey]) setTyped(key(id), null);
     if (!notSent?.whole) toast('Deleted, for both of you.');
     goToPerson(who.id);
@@ -562,7 +576,7 @@ export function ThreadPage({ id }: { id: string }) {
         </p>
       </header>
       {error && <p className="notice warn small">{withCode(error)}</p>}
-      <ol className="said-list" ref={messages} aria-label="Messages">
+      <ol className="said-list" ref={messages} aria-label="Messages" aria-live="polite">
         {t.messages.map((m) => (
           <Message
             key={m.id}
@@ -669,7 +683,9 @@ export function ThreadPage({ id }: { id: string }) {
             question={
               notSent?.whole
                 ? 'Delete this? Your words go back to the box on the next page.'
-                : `Delete this thread for you and ${who.name}? It cannot be undone.`
+                : own
+                  ? `Delete this thread for you and ${who.name}, with what you typed here? It cannot be undone.`
+                  : `Delete this thread for you and ${who.name}? It cannot be undone.`
             }
             yes="Delete"
             onYes={forget}

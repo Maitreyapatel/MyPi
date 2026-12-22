@@ -6,7 +6,6 @@ import {
   isPlainId,
   keyKind,
   pathWords,
-  serverText,
   surePath,
   UserError,
   type KnownArea,

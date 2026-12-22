@@ -265,12 +265,23 @@ describe.skipIf(!ready)('Ben gets the question with a draft', () => {
     await press(ann, 'Delete thread');
     await ann.chrome.waitFor(says('Delete this thread for you and Ben Ode? It cannot be undone.'));
     expect(await thread(ann, id)).toBeTruthy();
+    // Ben is writing more on it meanwhile. It is no answer to a question, so no tick to keep it.
+    await go(ben, `#/threads/${id}`);
+    await ben.chrome.waitFor(says('Write to Ann'));
+    await type(ben, '#own-words', 'Not sent yet.');
+    await ben.chrome.waitFor(has('main .own-words input[type="checkbox"]'));
+    expect(
+      await ben.chrome.evaluate('document.querySelector("main .own-words input").checked'),
+    ).toBe(false);
+    await go(ben, '#/people');
     await press(ann, 'Delete', 'main .sure');
     await ann.chrome.waitFor(`location.hash.startsWith('#/people/')`);
     await ann.chrome.waitFor(`document.activeElement?.localName === 'h1'`);
     await until('that it is gone', async () => !(await list(ben)).some((t) => t.id === id));
     await go(ben, `#/threads/${id}`);
     await ben.chrome.waitFor(says('No such thread. It may be gone.'));
+    // What he had typed there and never sent is still his to copy.
+    expect(await value(ben, 'main .own-words textarea')).toBe('Not sent yet.');
   }, 60_000);
 });
 

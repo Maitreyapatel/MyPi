@@ -10,7 +10,7 @@ import { toast } from '../ui/Toast.js';
 import { lengthWords, LIMIT, takesWords, whose } from './model.js';
 import { Mark, QuotedNote, ThreadRows } from './parts.js';
 import { threadHref, useTeamNews } from './People.js';
-import { useTyped } from './typed.js';
+import { sentTyped, useTyped } from './typed.js';
 
 type Team = PersonView['teams'][number];
 /** Open a page and put the keyboard at its heading: what had it is gone. */
@@ -22,6 +22,8 @@ export function goToPerson(person: string) {
 export const askKey = (person: string) => `ask:${person}`;
 /** A project chosen for a question that is not in the list: its address is typed. */
 const OTHER = 'other';
+/** The threads shown at first. */
+const LATEST = 8;
 
 /**
  * Ask their MyPi, or request work. What is typed stays until it was sent, also on another page. A
@@ -69,7 +71,7 @@ function AskBox({ person }: { person: PersonView }) {
         [what === 'ask' ? 'question' : 'text']: text,
         ...(about ? { project: about } : {}),
       });
-      setTyped(null);
+      sentTyped(askKey(id), text);
       if (!sent) toast('It goes when your server answers.');
       location.hash = threadHref(thread);
     } catch (e) {
@@ -162,6 +164,7 @@ function AskBox({ person }: { person: PersonView }) {
 export function PersonPage({ id }: { id: string }) {
   const [person, setPerson] = useState<PersonView | null>(null);
   const [threads, setThreads] = useState<ThreadItem[] | null>(null);
+  const [all, setAll] = useState(false);
   const [error, setError] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const load = useCallback(() => {
@@ -229,7 +232,16 @@ export function PersonPage({ id }: { id: string }) {
         <section className="today-part" aria-labelledby="person-threads">
           <h2 id="person-threads">Your threads</h2>
           {threads.length ? (
-            <ThreadRows threads={threads} hrefOf={threadHref} />
+            <>
+              <ThreadRows threads={all ? threads : threads.slice(0, LATEST)} hrefOf={threadHref} />
+              {!all && threads.length > LATEST && (
+                <p>
+                  <button className="link small" onClick={() => setAll(true)}>
+                    Show the older ones
+                  </button>
+                </p>
+              )}
+            </>
           ) : (
             <p className="muted">None yet.</p>
           )}

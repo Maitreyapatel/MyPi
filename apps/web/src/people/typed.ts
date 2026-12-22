@@ -23,6 +23,10 @@ export function setTyped(key: string, value: Typed | null) {
   if (before && !typed.size) removeEventListener('beforeunload', ask);
   for (const listener of listeners) listener();
 }
+/** It was sent: forget it, unless more was typed meanwhile. That is not sent, and stays. */
+export function sentTyped(key: string, text: string) {
+  if (getTyped(key)?.text === text) setTyped(key, null);
+}
 /** The text typed under this key, or null when there is none, and how to change it. */
 export function useTyped(key: string) {
   const value = useSyncExternalStore(
