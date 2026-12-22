@@ -17,6 +17,7 @@ import {
   validatePatch,
   type HomeView,
   type MemoryStatus,
+  type MyPiView,
   type SettingSpec,
   UserError,
 } from '@mypi/shared';
@@ -462,6 +463,10 @@ export async function doctor(contexts: Contexts) {
             ? `\`${COMMAND} remote on\` lets you see memories and run research here from any browser you pair.`
             : (remote.error ?? `See \`${COMMAND} remote\`.`),
         );
+      // 0.35: while your MyPi is on for a team, whether it can answer teammates from here.
+      const mine = await ipc<MyPiView>(socket, '/team/agent', {}).catch(() => null);
+      for (const l of mine?.ready?.lines ?? [])
+        line(l.ok ? 'ok' : 'optional', `Your MyPi: ${l.text}`, l.fix);
       // A newer MyPi is out: informational, nothing is broken.
       if (status?.newer) {
         const { upgradeNotice } = await import('@mypi/team');

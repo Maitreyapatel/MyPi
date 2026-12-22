@@ -212,9 +212,22 @@ const TABLE = `
     --repo OWNER/NAME           The repository to read (default: this folder's origin)
     --days N                    How far back to read (default 90)
     --handbook [TEAM]           Make the rules in your team's handbook instead, for every repository
+  team ask NAME "QUESTION"      Ask a teammate's MyPi. It waits a minute for the answer, then leaves it to Today
+    --project NAME              The project it is about (its name here, or its address)
+    --team NAME                 Which team, when they are in two of yours
+  team request NAME "WHAT"      Ask a teammate to get something done; they decide before anything starts
+    --project NAME              The project it is about (its name here, or its address)
+    --team NAME                 Which team, when they are in two of yours
+  team threads                  Your open threads with teammates, and those with news
+    --all                       Every thread
+  team thread ID                One thread, with the draft your MyPi wrote for you
+  team reply ID "TEXT"          Write in a thread: your answer, or more to your question
+    --draft                     Send the draft as it is, instead of a text
   team agent                    Your MyPi: the page about you, whether it is on for a team, and who gets what
   team agent on|off             Turn your MyPi on or off for a team
     --team NAME                 Which team (default: your only one)
+    --autostart                 Also start MyPi at login without asking (Linux, macOS)
+    --no-autostart              Do not ask about starting at login
   team agent edit               Write the page about you, in your editor ($EDITOR)
     --file FILE                 Take the text from a file instead (- or a pipe: standard input)
   team agent draft              Start the page from a draft, written from your notes and recent sessions

@@ -22,6 +22,7 @@ import {
   type TeamLink,
 } from './credentials.js';
 import { reviewRepeats } from './review-repeats.js';
+import { threadCli } from './thread-cli.js';
 
 /** What `mypi team …` needs from the mypi command line. */
 export interface Cli {
@@ -36,6 +37,8 @@ export interface Cli {
   confirm: (question: string, yes: boolean) => Promise<boolean>;
   open: (url: string) => void;
   flag: (key: string) => string | undefined;
+  /** Your MyPi went on, or off everywhere (0.35): whether MyPi starts when the person logs in. */
+  stayUp?: (on: boolean) => Promise<void>;
 }
 interface Me {
   teams?: { personal: boolean }[];
@@ -324,6 +327,13 @@ export async function teamCli(sub: string, cli: Cli) {
     case 'agent':
       // 0.35 (STEP3 A1): your page and rules, which this computer keeps, signed in or not reached.
       return agentCli(cli);
+    case 'ask':
+    case 'request':
+    case 'threads':
+    case 'thread':
+    case 'reply':
+      // 0.35 (STEP3 A7): threads with teammates. The background service keeps and sends them.
+      return threadCli(sub, cli);
   }
   const { api } = await teamApi(cli);
   switch (sub) {

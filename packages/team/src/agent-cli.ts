@@ -71,8 +71,15 @@ export function agentLines(view: MyPiView, command = 'mypi'): string[] {
   }
   if (view.own.length) lines.push('', 'Your private workspace:', ...projectLines(view.own));
   if (!view.synced) lines.push('', 'Your page and rules stay on this computer.');
+  const missing = missingLines(view);
+  if (missing.length) lines.push('', ...missing);
   return lines;
 }
+/** What keeps your MyPi from answering from this computer now, with what to do about each. */
+export const missingLines = (view: MyPiView): string[] =>
+  (view.ready?.lines ?? [])
+    .filter((line) => !line.ok)
+    .map((line) => [line.text, line.fix].filter(Boolean).join(' '));
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** Everything a rule opens, for the person to read before they say yes. */
 export function opensLines(opened: MyPiOpens, rule: MyPiAllowView): string[] {
@@ -202,7 +209,13 @@ export async function agentCli(cli: Cli, atTerminal: () => boolean = terminal) {
         ...named,
         on: act === 'on',
       });
-      return cli.emit(flags, now, () => `${now.on ? 'On' : 'Off'} for ${now.name}.`);
+      cli.emit(flags, now, () => `${now.on ? 'On' : 'Off'} for ${now.name}.`);
+      if (flags.json) return;
+      // Off everywhere, nothing here needs MyPi to run while nobody is at the computer.
+      const view = await cli.call<MyPiView>('/team/agent', {});
+      if (now.on) for (const line of missingLines(view)) cli.out(line);
+      if (now.on || !view.teams.some((t) => t.on)) await cli.stayUp?.(now.on);
+      return;
     }
     case 'edit': {
       const file = cli.flag('file');

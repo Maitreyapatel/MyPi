@@ -94,7 +94,7 @@ const execQuote = (value: string) => envQuote(value).replace(/\$/g, '$$$$');
 /** The systemd user unit for one memory. */
 export function unitText({ context, launcher, env }: Autostart): string {
   return [
-    '# Written by `mypi remote on` (remote use). Remove it with `mypi remote off`.',
+    '# Written by `mypi remote on` or `mypi team agent on`. Turning both off removes it.',
     '[Unit]',
     `Description=MyPi background service (memory ${context})`,
     'After=network-online.target',
