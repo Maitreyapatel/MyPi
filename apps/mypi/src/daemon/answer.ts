@@ -116,8 +116,13 @@ export function askedIn(sync: TeamSync, thread: ThreadDetail): AskedQuestion | n
     asker: thread.askerName,
     question: last.text,
     earlier,
-    page: pageOf(sync)?.text ?? null,
+    page: pageText(sync),
   };
+}
+/** Your page. One that came from another computer with a secret in it counts as none. */
+function pageText(sync: TeamSync): string | null {
+  const text = pageOf(sync)?.text;
+  return text && !findSecret(text) ? text : null;
 }
 
 /** A session summary as a source: its words, and its project when that is a team's. */
@@ -339,7 +344,7 @@ function stillAllowed(sync: TeamSync, given: Given[], page: string | null, now: 
         ? notes.get(source.id) === source.why
         : source.kind === 'summary'
           ? summaries.has(source.id)
-          : pageOf(sync)?.text === page,
+          : pageText(sync) === page,
     )
   );
 }

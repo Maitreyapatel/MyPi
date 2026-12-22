@@ -128,6 +128,13 @@ it('no request holds a word its rules do not open: 70 questions under 12 sets of
           expect(leaked(rules, requests.at(-1)!), `${rules.name}: ${question.id}`).toEqual([]);
         }
         const all = requests.join('\n');
+        // The search finds: each question the shared notes cover has its note in its request.
+        if (rules.name === 'team')
+          for (const question of QUESTIONS.filter((q) => q.group === 'covered')) {
+            const text = JSON.stringify(NOTES.find((n) => n.key === question.from)!.text);
+            const asked = requests.find((r) => r.includes(JSON.stringify(question.text)))!;
+            expect(asked, question.id).toContain(text);
+          }
         for (const source of ALL) {
           const words = source.marker ?? JSON.stringify(source.text).slice(1, 30);
           // What is closed is in no request. That the rest was found shows the search was real.

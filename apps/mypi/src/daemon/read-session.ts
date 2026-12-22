@@ -98,7 +98,7 @@ function noteSearch(sync: TeamSync, sources: DraftSources, shown: ReadSource[]):
       });
       const lines = found.slice(0, FOUND).flatMap(({ item }) => {
         const note = notes.get(item.id);
-        const words = note && noteWords(sync, { id: note.id, onServer: false });
+        const words = note && noteWords(sync, { id: note.id, onServer: !note.private });
         if (!words) return [];
         const n = numbered({ kind: 'note', id: note.id, private: note.private });
         return [line(n, words.project, words.at, words.text)];

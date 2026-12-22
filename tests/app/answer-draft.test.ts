@@ -196,6 +196,19 @@ describe('a draft', () => {
     expect(drafted(result).used).toHaveLength(1);
   });
 
+  it('reads a shared note as the team has it, and says so', async () => {
+    ben.shared('The upload retries, which I think is silly', 'api', {
+      record: { text: 'The upload retries three times.' },
+    });
+    const { result } = await draft(async (use) => {
+      const found = await use('note_search', { query: 'upload' });
+      expect(found).toContain('The upload retries three times.');
+      expect(found).not.toContain('silly');
+      await submit(use);
+    });
+    expect(drafted(result).used).toEqual([{ kind: 'note', id: 1, private: false, cited: false }]);
+  });
+
   it('tells which of its lines were copied from a file it read', async () => {
     await folder('api');
     const lines = UPLOAD.split('\n').slice(1, 5).join('\n');

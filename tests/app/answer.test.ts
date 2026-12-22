@@ -2,7 +2,8 @@
 // tried alone, and the finished request is read: what a model gets, a teammate can get.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { answerRequest } from '@mypi/assistant';
 import type { ThreadDetail } from '@mypi/shared';
 import {
   answerLimit,
@@ -13,6 +14,7 @@ import {
 import { chatModelRef } from '../../apps/mypi/src/models.js';
 import { benWith, TOKEN, type Ben } from '../helpers/ben.js';
 import { fakeLlm } from '../helpers/fake-llm.js';
+import { configureAgent, fakeOpenAI, messageText } from '../helpers/fake-openai.js';
 import { tempDir } from '../helpers/tmp.js';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
@@ -206,6 +208,49 @@ describe('an answer that goes by itself', () => {
   });
 });
 
+it('Pi: the whole call is this request, and nothing of Pi’s own folder', async () => {
+  ben.page('I own\n- The API');
+  ben.shared('Staging uses port 4310.');
+  const server = await fakeOpenAI(() => ({ text: json() }));
+  const agentDir = join(dir.path, 'agent');
+  await configureAgent(agentDir, server.url);
+  for (const file of [
+    'AGENTS.md',
+    'SYSTEM.md',
+    'APPEND_SYSTEM.md',
+    'skills/a/SKILL.md',
+    'prompts/a.md',
+  ]) {
+    mkdirSync(join(agentDir, dirname(file)), { recursive: true });
+    writeFileSync(join(agentDir, file), 'QUILL');
+  }
+  try {
+    const answer = await composeAnswer(
+      { sync: ben.sync, agentDir, env: { HOME: dir.path } },
+      { thread: thread(QUESTION), reads: [] },
+    );
+    expect(answer).toMatchObject({ send: { text: 'Staging listens on 4310.' } });
+    const wanted = answerRequest({
+      person: 'Ben',
+      asker: 'Ann',
+      question: QUESTION,
+      earlier: [],
+      page: 'I own\n- The API',
+      notes: [{ text: 'Staging uses port 4310.', project: 'api', at: 1_700_000_000_001 }],
+    });
+    expect(server.requests).toHaveLength(1);
+    const { messages, tools } = server.requests[0]!;
+    expect(messages.map((m) => [m.role, messageText(m.content)])).toEqual([
+      ['system', wanted.system],
+      ['user', wanted.user],
+    ]);
+    expect(tools).toBeUndefined();
+    expect(JSON.stringify(server.requests)).not.toContain('QUILL');
+  } finally {
+    await server.close();
+  }
+});
+
 describe('it calls no model', () => {
   it('when nothing it may use is about the question', async () => {
     ben.page('I own\n- The API');
@@ -312,6 +357,16 @@ describe('it is sent only when all of these hold', () => {
     const text = 'ab '.repeat(666) + 'ab';
     const { answer } = await ask(QUESTION, [json({ answer: text, cites: [1, 7] })]);
     expect(answer).toMatchObject({ send: { text, sources: [{ kind: 'note' }] } });
+  });
+
+  it('a page with a secret, from another computer, is no page', async () => {
+    ben.page('I own the staging port');
+    ben.db
+      .prepare("UPDATE agent_records SET data = json_set(data, '$.text', ?) WHERE what = 'page'")
+      .run(`I own the staging port. Token: ${TOKEN}`);
+    const { calls } = await ask(QUESTION);
+    expect(request(calls[0]!.user).sources).toHaveLength(1);
+    expect(calls[0]!.user).not.toContain(TOKEN);
   });
 
   it('home folders are written as ~', async () => {
