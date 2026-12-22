@@ -63,6 +63,12 @@ const stored = (what: string) =>
     .records()
     .filter((r) => r.kind === 'agent' && r.uid.startsWith(`${ann.id}:${what}`))
     .map((r) => (r.deleted ? { ...r.data, deleted: true } : r.data));
+const printed = (r: { uid: string; deleted: boolean; data: Record<string, unknown> }) => ({
+  uid: r.uid,
+  at: Number(r.data.at),
+  deleted: r.deleted,
+  data: r.data,
+});
 /**
  * The print as a server works it out when a computer wants to answer (`ClaimBody`): from the
  * person's own records there, the deleted ones included.
@@ -72,7 +78,7 @@ const serverPrint = () =>
     server
       .records()
       .filter((r) => r.kind === 'agent' && r.author === ann.id)
-      .map((r) => ({ uid: r.uid, at: Number(r.data.at), deleted: r.deleted })),
+      .map(printed),
   );
 /** Earlier than now, so what is written then is due at once. */
 const T = 1_790_000_000_000;
@@ -371,9 +377,7 @@ describe('the print of the rules a computer would answer by', () => {
     expect(printOf(desktop.sync)).not.toBe(serverPrint());
     // Nor does it fit a server that lost the rule: this computer has seen that there is one.
     const known = server.records().filter((r) => r.kind === 'agent' && r.data.what !== 'quiet');
-    expect(printOf(desktop.sync)).not.toBe(
-      rulesPrint(known.map((r) => ({ uid: r.uid, at: Number(r.data.at), deleted: r.deleted }))),
-    );
+    expect(printOf(desktop.sync)).not.toBe(rulesPrint(known.map(printed)));
   });
 
   it('nor when a newer MyPi ran here once, and left such a rule in the table only', async () => {
@@ -407,6 +411,21 @@ describe('the print of the rules a computer would answer by', () => {
     expect(printOf(laptop.sync)).not.toBe(serverPrint());
     await laptop.sync.sync();
     expect(printOf(laptop.sync)).toBe(serverPrint());
+  });
+
+  it('does not fit when two computers changed one rule at the same moment', async () => {
+    writeAgent(desktop.sync, use('team'));
+    const uid = `${ann.id}:project:`;
+    await desktop.sync.push();
+    await laptop.sync.pull();
+    expect(printOf(laptop.sync)).toBe(serverPrint());
+    // The same `at`, another choice: the times alone would say that nothing differs.
+    laptop.memory.db
+      .prepare(
+        `UPDATE agent_records SET data = json_set(data, '$.use', 'never') WHERE substr(uid, 1, ?) = ?`,
+      )
+      .run(uid.length, uid);
+    expect(printOf(laptop.sync)).not.toBe(serverPrint());
   });
 
   it('is of the person signed in alone', () => {

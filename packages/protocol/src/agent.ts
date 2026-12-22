@@ -143,15 +143,26 @@ export function agentDeletionProblem(patch: Record<string, unknown>): string | n
 }
 /**
  * One line that stands for all of a person's rules and their page: the SHA-256 of every record,
- * sorted by uid, as `[uid, at, deleted]`. Rules taken back count, and the order the records come in
- * never matters. Two computers with the same records have the same print, and a record that one of
- * them lacks, whenever it was made, gives another. The stamp (the newest `at`) cannot say that: a
- * rule made earlier on a computer that was off arrives after a newer change made elsewhere.
+ * sorted by uid, as `[uid, at, deleted, fields]`: its fields by name as `[name, value]`, or null for
+ * a rule taken back, which counts too. The order of records and of fields never matters. Two
+ * computers with the same records have the same print, and a record that one of them lacks,
+ * whenever it was made, gives another. The stamp (the newest `at`) cannot say that: a rule made
+ * earlier on a computer that was off arrives after a newer change made elsewhere. What a record
+ * says counts too, since two computers that were off may change one rule at the same `at`.
  */
 export function rulesPrint(
-  records: readonly { uid: string; at: number; deleted: boolean }[],
+  records: readonly {
+    uid: string;
+    at: number;
+    deleted: boolean;
+    data: Readonly<Record<string, unknown>>;
+  }[],
 ): string {
-  const rows = records.map((r) => [r.uid, r.at, r.deleted] as const);
+  const byName = ([a]: [string, unknown], [b]: [string, unknown]) => (a < b ? -1 : a > b ? 1 : 0);
+  const rows = records.map(
+    (r) =>
+      [r.uid, r.at, r.deleted, r.deleted ? null : Object.entries(r.data).sort(byName)] as const,
+  );
   rows.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   return sha256Hex(JSON.stringify(rows));
 }

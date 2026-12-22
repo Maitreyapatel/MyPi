@@ -103,11 +103,26 @@ describe('the ids of your MyPi’s records', () => {
 });
 
 describe('the print of all your rules', () => {
-  const a = { uid: `u_ann:allow:${'a'.repeat(40)}`, at: 300, deleted: true };
-  const p = { uid: 'u_ann:page', at: 100, deleted: false };
-  const w = { uid: `u_ann:project:${'b'.repeat(40)}`, at: 200, deleted: false };
+  const a = {
+    uid: `u_ann:allow:${'a'.repeat(40)}`,
+    at: 300,
+    deleted: true,
+    data: { what: 'allow', at: 300 },
+  };
+  const p = {
+    uid: 'u_ann:page',
+    at: 100,
+    deleted: false,
+    data: { what: 'page', text: 'I own the web app.', at: 100 },
+  };
+  const w = {
+    uid: `u_ann:project:${'b'.repeat(40)}`,
+    at: 200,
+    deleted: false,
+    data: { what: 'project', project: 'github.com/acme/web', use: 'ask', at: 200 },
+  };
   /** Worked out with `sha256sum`. A server and every release must get the same: never change it. */
-  const PRINT = '325e505331b9d333a5cf90b81945f7117e18d3dda99bfe64fbbe7a5a99831709';
+  const PRINT = '5922d4cec914ff23e417b3d28de3a2ecff9edec2260f78c92a8771ea44c3cd92';
   const NONE = '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945';
 
   it('is one fixed value for the same records, in whatever order they come', () => {
@@ -121,8 +136,10 @@ describe('the print of all your rules', () => {
     ])
       expect(rulesPrint(records)).toBe(PRINT);
     expect(rulesPrint([])).toBe(NONE);
-    // It leaves the list as it was, and reads nothing else of a record.
-    const list = [w, { ...p, what: 'page', data: { text: 'I own the web app.' } }, a];
+    // It leaves the list as it was, and what is left of a rule taken back does not matter: a server
+    // keeps `what` and `at` of one, a computer nothing. Nor does the order of a record's fields.
+    const { text, ...rest } = p.data;
+    const list = [w, { ...p, data: { text, ...rest } }, { ...a, data: {} }];
     expect(rulesPrint(list)).toBe(PRINT);
     expect(list[0]).toBe(w);
   });
@@ -133,11 +150,15 @@ describe('the print of all your rules', () => {
     ['one is taken back', [a, p, { ...w, deleted: true }]],
     ['one is no longer taken back', [{ ...a, deleted: false }, p, w]],
     ['one was changed, by the smallest step', [a, { ...p, at: 101 }, w]],
+    [
+      'one says something else at the same time',
+      [a, p, { ...w, data: { ...w.data, use: 'team' } }],
+    ],
     ['two swapped their times', [a, { ...p, at: 200 }, { ...w, at: 100 }]],
     ['it is another person’s', [a, { ...p, uid: 'u_ben:page' }, w]],
     ['one is there twice', [a, p, p, w]],
-    ['there is one more', [a, p, w, { uid: 'u_ann:other:x', at: 1, deleted: false }]],
-  ] as [string, { uid: string; at: number; deleted: boolean }[]][])
+    ['there is one more', [a, p, w, { uid: 'u_ann:other:x', at: 1, deleted: false, data: {} }]],
+  ] as [string, Parameters<typeof rulesPrint>[0]][])
     it(`is another one when ${what}`, () => {
       expect(rulesPrint(records)).not.toBe(PRINT);
     });

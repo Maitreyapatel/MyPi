@@ -89,7 +89,7 @@ export function stamp(sync: TeamSync): number {
  * computer of yours made them. They are in the copy of what the server has, where `applyAgent`
  * leaves them, or in the table itself when that newer MyPi ran here once.
  */
-function unread(sync: TeamSync): Omit<Kept, 'data'>[] {
+function unread(sync: TeamSync): Kept[] {
   if (!sync.me) return [];
   const copies = (
     sync.db
@@ -99,10 +99,10 @@ function unread(sync: TeamSync): Omit<Kept, 'data'>[] {
       .all(`${sync.me}:`, `${sync.me}:`) as Row[]
   )
     .map((row) => toKept({ ...row, at: 0 }))
-    .map(({ data, ...r }) => ({ ...r, at: isAgentTime(data.at) ? data.at : 0 }));
-  const found = new Map<string, Omit<Kept, 'data'>>();
-  for (const { uid, at, deleted } of [...copies, ...mine(sync)])
-    if (!agentUidWhat(sync.me, uid)) found.set(uid, { uid, at, deleted });
+    .map((r) => ({ ...r, at: isAgentTime(r.data.at) ? r.data.at : 0 }));
+  const found = new Map<string, Kept>();
+  for (const record of [...copies, ...mine(sync)])
+    if (!agentUidWhat(sync.me, record.uid)) found.set(record.uid, record);
   return [...found.values()];
 }
 /**
@@ -121,10 +121,7 @@ export const knowsEveryRule = (sync: TeamSync) => unread(sync).every((r) => r.de
  */
 export function printOf(sync: TeamSync): string {
   const known = mine(sync).filter((r) => agentUidWhat(sync.me, r.uid));
-  return rulesPrint([
-    ...known.map(({ uid, at, deleted }) => ({ uid, at, deleted })),
-    ...unread(sync).map((r) => (r.deleted ? r : { ...r, at: 0 })),
-  ]);
+  return rulesPrint([...known, ...unread(sync).map((r) => (r.deleted ? r : { ...r, at: 0 }))]);
 }
 const store = (sync: TeamSync, uid: string, what: string, now: Omit<Kept, 'uid'>) =>
   sync.db
