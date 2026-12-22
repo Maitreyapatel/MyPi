@@ -1,9 +1,16 @@
 // The short notes a release carries (release.json, then latest.json): the first sentence of each
 // top-level bullet in that version's CHANGELOG section, without Markdown, cut at 120 characters.
 
-/** One note per top-level bullet of `## <version>`; sub-bullets and other paragraphs are left out. */
+/**
+ * One note per top-level bullet of `## <version>`, with or without its date in brackets; sub-bullets,
+ * other paragraphs and what follows a "For servers:" line are left out.
+ */
 export function changelogNotes(changelog, version) {
-  const section = changelog.split(/^## /m).find((part) => part.startsWith(`${version}\n`)) ?? '';
+  const found = changelog.split(/^## /m).find((part) => {
+    const heading = part.slice(0, part.indexOf('\n')).trim();
+    return heading === version || (heading.startsWith(`${version} (`) && heading.endsWith(')'));
+  });
+  const section = (found ?? '').split(/^For servers:$/m)[0];
   const bullets = [];
   // 'top' while reading a top-level bullet's own text, 'sub' in its sub-bullets, null outside.
   let state = null;
