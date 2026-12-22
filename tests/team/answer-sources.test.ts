@@ -388,6 +388,8 @@ describe('who asks, and when Ben’s MyPi answers at all', () => {
     expect(asks([]).notes).toEqual([]);
     // The server says she reads another project, or one with an id nobody here knows.
     expect(asks(['p_shop', 'p_hand', 'api', PLACES.api.key]).notes).toEqual([]);
+    for (const reads of ['p_api, p_web', null, undefined, { p_api: true }, [['p_api']]])
+      expect(asks(reads as unknown as string[]).notes).toEqual([]);
     expect(why(asks(['p_api']).notes)).toEqual({ [shared]: 'shared', [kept]: 'opened' });
   });
 

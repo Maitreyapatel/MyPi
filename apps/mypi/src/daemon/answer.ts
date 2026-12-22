@@ -92,7 +92,6 @@ export interface AnswerDeps {
   sync: TeamSync;
   /** Pi's folder, for its model and sign-in. */
   agentDir: string;
-  env?: NodeJS.ProcessEnv;
   /** The model behind a setting. Tests and the test set give their own. */
   llm?: (ref: string | null) => Promise<Llm | null>;
 }
@@ -281,7 +280,7 @@ export async function composeAnswer(
   const opened = given.some(isOpened);
   const limit = () => answerLimit(sync, { asker: thread.asker, opened });
   const ref = chatModelRef(sync.options.memory.settings() as ModelSettings);
-  const alone = () => answersAlone(ref, deps.env);
+  const alone = () => answersAlone(ref);
   if (!alone()) return { pass: 'agent-not-alone' };
   const reached = limit();
   if (reached) return { pass: reached };

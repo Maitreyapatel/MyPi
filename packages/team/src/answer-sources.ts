@@ -62,8 +62,9 @@ export function answerSources(
   const add = (ids: number[], why: SourceWhy, onServer: boolean) => {
     for (const id of ids) if (!notes.has(id)) notes.set(id, { id, why, onServer });
   };
-  const canRead = (key: string) =>
-    rules.projects.some((p) => p.key === key && reads.includes(p.id));
+  // Only a list is a list: a text would say yes to a part of itself.
+  const readable = new Set(Array.isArray(reads) ? reads : []);
+  const canRead = (key: string) => rules.projects.some((p) => p.key === key && readable.has(p.id));
 
   for (const project of rules.projects) {
     const shared = () => sharedNotes(sync, project.key);

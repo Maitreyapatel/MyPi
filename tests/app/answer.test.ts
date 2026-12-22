@@ -1,6 +1,6 @@
 // 0.35 (STEP3 A2, A4): the answer your MyPi sends a teammate by itself. Each rule for sending one is
 // tried alone, and the finished request is read: what a model gets, a teammate can get.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { answerRequest } from '@mypi/assistant';
@@ -26,6 +26,7 @@ beforeEach(async () => {
   ben.use('api', 'team');
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   ben.close();
   await dir.cleanup();
 });
@@ -70,7 +71,6 @@ async function ask(
     {
       sync: ben.sync,
       agentDir: join(dir.path, 'agent'),
-      env: { HOME: dir.path },
       llm: async (ref) => (refs.push(ref), llm),
       ...o.deps,
     },
@@ -226,7 +226,7 @@ it('Pi: the whole call is this request, and nothing of Pi’s own folder', async
   }
   try {
     const answer = await composeAnswer(
-      { sync: ben.sync, agentDir, env: { HOME: dir.path } },
+      { sync: ben.sync, agentDir },
       { thread: thread(QUESTION), reads: [] },
     );
     expect(answer).toMatchObject({ send: { text: 'Staging listens on 4310.' } });
@@ -284,8 +284,9 @@ describe('it calls no model', () => {
   it('when Codex would add its own AGENTS.md; a file that comes meanwhile throws the answer away', async () => {
     ben.shared('Staging uses port 4310.');
     ben.memory.updateSettings({ chatModel: 'codex/default' } as never);
-    const file = join(dir.path, '.codex', 'AGENTS.md');
-    mkdirSync(join(dir.path, '.codex'));
+    const file = join(dir.path, 'codex', 'AGENTS.md');
+    mkdirSync(join(dir.path, 'codex'));
+    vi.stubEnv('CODEX_HOME', join(dir.path, 'codex'));
     expect('send' in (await ask(QUESTION)).answer).toBe(true);
     writeFileSync(file, 'Mine');
     const before = await ask(QUESTION);
