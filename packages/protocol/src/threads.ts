@@ -21,6 +21,7 @@ import { findSecret, secretInPath } from './secrets.js';
  * | `POST threads/:thread/messages` | `MessageBody` | `ThreadDetail` |
  * | `POST threads/:thread/claim` | `ClaimBody` | `ClaimAnswer` |
  * | `POST threads/:thread/state` | `StateBody` | `ThreadDetail` |
+ * | `POST threads/:thread/seen` | `SeenBody` | `SeenAnswer` |
  * | `DELETE threads/:thread/messages/:message` | | `ThreadDetail` |
  * | `DELETE threads/:thread` | | `{ ok: true }` |
  */
@@ -124,6 +125,11 @@ export interface Thread {
   updated: number;
   /** The server's number of its last change. */
   seq: number;
+  /**
+   * The `seq` up to which the caller has looked, 0 if never. It is the caller's own: the other person
+   * never learns it. It is the same on all their computers and the dashboard.
+   */
+  seen: number;
 }
 export interface ThreadDetail extends Thread {
   messages: ThreadMessage[];
@@ -172,6 +178,25 @@ export interface StateBody {
   from: ThreadState;
   state: ThreadState;
 }
+/**
+ * "I have looked at the thread as it was at `seq`." A number past the thread's own counts as that one.
+ * It never goes back, and it is no change of the thread: `updated` and `seq` stay, and `GET threads`
+ * does not list the thread for it. The live event goes to the caller's own computers only. They read
+ * the thread again when `GET threads` has nothing new of it.
+ */
+export interface SeenBody {
+  seq: number;
+}
+export interface SeenAnswer {
+  seen: number;
+}
+/** Why a body is not a `SeenBody`, or null. */
+export const seenProblem = (body: unknown): string | null => {
+  const seq = fields(body, ['seq'])?.seq;
+  return typeof seq === 'number' && Number.isSafeInteger(seq) && seq >= 0
+    ? null
+    : 'Say up to which change you looked: { seq }.';
+};
 /** The threads that changed since a cursor, on either side, and the cursor to send next time. */
 export interface ThreadsAnswer {
   threads: ThreadDetail[];

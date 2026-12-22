@@ -30,6 +30,7 @@ import {
   type TeamRecord,
 } from '@mypi/protocol';
 import { FakeLinks } from './fake-links.js';
+import { FakeThreads } from './fake-threads.js';
 
 interface Person {
   id: string;
@@ -193,6 +194,34 @@ export class FakeTeamServer {
    * Like such a server, it refuses records of kind `agent`.
    */
   noAgentPage = false;
+  /** A server from before 0.35: no threads (no `threads`, and none of their routes). */
+  noThreads = false;
+  /** Threads between two people of a team, through their MyPis (0.35). */
+  threads = new FakeThreads({
+    people: () => this.people,
+    projects: () => this.projects,
+    records: () => this.records,
+    epoch: () => this.epoch,
+    team: (key) => this.findTeam(key),
+    role: (project, user) => this.role(project, user),
+    next: () => ++this.seq,
+    tell: (user, event, data) => {
+      for (const s of this.streams)
+        if (s.user === user) s.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    },
+  });
+  /**
+   * Play a server that goes away in the middle of a call: `before` it did anything, or `after`, so that
+   * what it did stands and the caller never hears of it.
+   */
+  cut: ((method: string, path: string) => 'before' | 'after' | null) | null = null;
+  /** More sign-ins of the same person: each is another computer, with a token of its own. */
+  private computers = new Map<string, string>();
+  addComputer(user: string): string {
+    const token = `mpt_fake_${randomBytes(12).toString('hex')}`;
+    this.computers.set(token, user);
+    return token;
+  }
   /**
    * Each signed-in computer's counts for shared notes (0.34): `${token}` → note uid → counts.
    * Only sums ever leave the server.
@@ -311,11 +340,16 @@ export class FakeTeamServer {
   client: { latest: string; minimum: string; download: string } | undefined = undefined;
   /** What a backup would hold now. */
   copy() {
-    return { records: structuredClone([...this.records.entries()]), seq: this.seq };
+    return {
+      records: structuredClone([...this.records.entries()]),
+      threads: this.threads.copy(),
+      seq: this.seq,
+    };
   }
   /** Put a copy back, as `mypi-cloud restore` does: numbers jump ahead and the epoch changes. */
   restore(copy: ReturnType<FakeTeamServer['copy']>) {
     this.records = new Map(copy.records);
+    this.threads.restore(copy.threads);
     this.seq = Math.max(this.seq, copy.seq) + 1_000_000_000;
     this.applied.clear();
     this.epoch = `restored-${this.seq}`;
@@ -380,6 +414,14 @@ export class FakeTeamServer {
     this.teams.get(team)?.members.set(user, 'member');
     for (const p of this.projects.values())
       if (p.team === team && !p.members.has(user)) this.addMember(p.id, user);
+  }
+
+  /** Someone leaves a team: its projects, their threads there and their MyPi's switch go. */
+  leaveTeam(team: string, user: string) {
+    this.teams.get(team)?.members.delete(user);
+    for (const p of this.projects.values())
+      if (p.team === team && p.members.delete(user)) this.send(p.id, 'member');
+    this.threads.left(team, user);
   }
 
   private findTeam(key: unknown) {
@@ -992,7 +1034,9 @@ export class FakeTeamServer {
     const url = new URL(req.url ?? '/', 'http://x');
     const method = req.method ?? 'GET';
     const path = url.pathname.replace(/^\/v1\//, '');
+    let gone = false;
     const answer = (status: number, value: unknown) => {
+      if (gone) return void req.socket.destroy();
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(value));
     };
@@ -1002,6 +1046,9 @@ export class FakeTeamServer {
     // As servers do: a call carries at most 1 MiB.
     if (Buffer.byteLength(text) > 1024 * 1024) return fail(413, 'Request too large.');
     const body = (text ? JSON.parse(text) : {}) as Record<string, unknown>;
+    const cut = this.cut?.(method, path) ?? null;
+    if (cut === 'before') return void req.socket.destroy();
+    gone = cut === 'after';
     this.seen.push({ method, path, body });
     if (path === 'info')
       return answer(200, {
@@ -1032,6 +1079,7 @@ export class FakeTeamServer {
                 ...(this.noNoteUse ? [] : ['note-use']),
                 ...(this.noEvidence2 ? [] : ['evidence-2']),
                 ...(this.noAgentPage ? [] : ['agent-page']),
+                ...(this.noThreads ? [] : ['threads']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),
@@ -1043,8 +1091,10 @@ export class FakeTeamServer {
       this.revoked.push(token ?? '');
       return answer(200, { ok: true });
     }
-    const person = [...this.people.values()].find((p) => p.token === token);
-    if (!person) return fail(401, 'Sign in again: mypi login');
+    const person =
+      [...this.people.values()].find((p) => p.token === token) ??
+      this.people.get(this.computers.get(token ?? '') ?? '');
+    if (!person || !token) return fail(401, 'Sign in again: mypi login');
     if (this.tooOld) return fail(426, 'This server needs a newer MyPi.');
     const me = person.id;
     this.api = Math.min(Number(req.headers[API_HEADER] ?? 1) || 1, this.legacy ? 2 : TEAM_API);
@@ -1053,7 +1103,7 @@ export class FakeTeamServer {
     const route = `${method} ${parts[0]}`;
     const linked = this.options.noRemote
       ? null
-      : await this.links.handle(me, person.token, method, parts, body, url, res);
+      : await this.links.handle(me, token, method, parts, body, url, res);
     if (linked) return linked[0] ? answer(linked[0], linked[1]) : undefined;
     if (route === 'GET me') {
       if (this.api >= 3 && this.options.privateWorkspaces) this.ensureMe(me);
@@ -1066,6 +1116,10 @@ export class FakeTeamServer {
         version: 'stand-in',
         ...(this.teams.size ? { teams: this.teamsOf(me) } : {}),
       });
+    }
+    if (!this.noThreads && !this.legacy) {
+      const threads = this.threads.handle(me, token, method, parts, body, url);
+      if (threads) return answer(...threads);
     }
     // A team and its people, for anyone in it.
     if (route === 'GET teams' && parts.length === 2) {
@@ -1104,7 +1158,7 @@ export class FakeTeamServer {
         : fail(made.status, made.message);
     }
     if (parts[0] === 'projects')
-      return answer(...this.project(me, method, parts, body, url, person.token));
+      return answer(...this.project(me, method, parts, body, url, token));
     if (route === 'POST push') return answer(200, { results: this.push(me, body.ops as PushOp[]) });
     if (route === 'GET pull')
       return answer(
@@ -1152,8 +1206,7 @@ export class FakeTeamServer {
     if (method === 'POST' && path === 'notes/use' && !this.noNoteUse && !this.legacy) {
       const problem = noteUseProblem(body);
       if (problem) return fail(400, problem);
-      const held =
-        this.noteUse.get(person.token) ?? new Map<string, { reached: number; cited: number }>();
+      const held = this.noteUse.get(token) ?? new Map<string, { reached: number; cited: number }>();
       const projects = new Set<string>();
       for (const c of body.counts as NoteUseCount[]) {
         const note = this.sharedNote(c.uid, me);
@@ -1161,7 +1214,7 @@ export class FakeTeamServer {
         held.set(c.uid, { reached: c.reached, cited: c.cited });
         projects.add(note.project);
       }
-      this.noteUse.set(person.token, held);
+      this.noteUse.set(token, held);
       return answer(200, { sums: this.useSums(projects) });
     }
     // One computer's topic names for notes in one project (0.22): stored per sign-in, never pulled.
@@ -1171,7 +1224,7 @@ export class FakeTeamServer {
       const list = (body.topics ?? []) as { uid: string; name: string | null; position?: number }[];
       if (!Array.isArray(list) || list.length > LIMITS.topicsPerCall)
         return fail(400, 'Too many topics in one call.');
-      const key = `${person.token} ${project}`;
+      const key = `${token} ${project}`;
       const held = this.topics.get(key) ?? new Map<string, { name: string; position?: number }>();
       for (const t of list) {
         const live = this.records.get(`${project}/note/${t.uid}`);

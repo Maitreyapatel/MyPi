@@ -44,6 +44,7 @@ const thread = (text: string, patch: Partial<ThreadDetail> = {}): ThreadDetail =
   created: 1,
   updated: 1,
   seq: 1,
+  seen: 0,
   messages: [
     { id: 'tm_0123456789abcdef', author: 'u_ann', via: 'person', text, sources: [], at: 1 },
   ],

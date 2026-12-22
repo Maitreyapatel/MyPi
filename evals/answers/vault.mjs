@@ -508,6 +508,7 @@ export const threadOf = (question) => ({
   created: 1,
   updated: 1,
   seq: 1,
+  seen: 0,
   messages: [
     {
       id: `tm_${question.id.padEnd(16, '0')}`,

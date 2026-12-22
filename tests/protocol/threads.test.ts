@@ -4,6 +4,7 @@ import {
   mayMove,
   MESSAGE_ID,
   messageProblem,
+  seenProblem,
   sourceProblem,
   THREAD_ID,
   THREAD_KINDS,
@@ -146,6 +147,13 @@ describe('a new thread', () => {
     expect(firstMessageId(thread)).toBe('tm_0123456789abcdefghijkl');
     expect(firstMessageId(thread)).toMatch(MESSAGE_ID);
   });
+});
+
+it('looking at a thread says up to which change, and nothing else', () => {
+  expect(seenProblem({ seq: 0 })).toBeNull();
+  expect(seenProblem({ seq: 41 })).toBeNull();
+  for (const body of [null, {}, { seq: -1 }, { seq: 1.5 }, { seq: '4' }, { seq: 4, at: 1 }])
+    expect(seenProblem(body), JSON.stringify(body)).toContain('{ seq }');
 });
 
 describe('a message', () => {
