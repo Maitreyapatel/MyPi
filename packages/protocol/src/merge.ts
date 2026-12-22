@@ -1,3 +1,4 @@
+import { agentDeletionProblem, agentUid, agentUidWhat, type AgentRecord } from './agent.js';
 import {
   keyKind,
   LIMITS,
@@ -65,6 +66,9 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
   // A hand-off is for teammates (0.26): never in your own project or private workspace.
   if (op.kind === 'handoff' && (own || ctx.personal))
     return refuse("A hand-off goes to a team's project.");
+  // Your MyPi's page and rules (0.35): yours alone, wherever a project may be shared.
+  if (op.kind === 'agent' && !own)
+    return refuse("Your MyPi's page and rules are kept in your own project only.");
   const patch = op.patch && typeof op.patch === 'object' ? { ...op.patch } : {};
   if (op.kind === 'note' && !own && ('scope' in patch || 'scopeName' in patch))
     return refuse('Only notes in your own project have a scope.');
@@ -75,10 +79,17 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
         ? LIMITS.summary
         : op.kind === 'handoff'
           ? LIMITS.handoff
-          : LIMITS.patch;
+          : op.kind === 'agent'
+            ? LIMITS.agent
+            : LIMITS.patch;
   if (JSON.stringify(patch).length > limit) return refuse('The record is too large.');
   if (old && old.project !== op.project) return refuse('The record belongs to another project.');
   const mine = !old || old.author === ctx.user;
+  if (op.kind === 'agent') {
+    if (!mine) return refuse('Only its author can change this agent record.');
+    const problem = agentProblem(op, patch, ctx.user);
+    return problem ? refuse(problem) : mergeAgent(old, op, patch, ctx);
+  }
   if (op.deleted) {
     if (!old || old.deleted) return { ok: true, action: 'none' };
     if (!mine && (ctx.role !== 'owner' || op.kind === 'vote'))
@@ -159,6 +170,40 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
       created: old.created,
       version: old.version + 1,
       deleted: false,
+      data,
+    },
+  };
+}
+/** Why an op on one of your MyPi's records cannot be taken, or null. */
+function agentProblem(op: PushOp, patch: Record<string, unknown>, user: string): string | null {
+  const problem = op.deleted ? agentDeletionProblem(patch) : patchProblem('agent', patch);
+  if (problem) return problem;
+  const fits = op.deleted
+    ? agentUidWhat(user, op.uid) === patch.what
+    : agentUid(user, patch as unknown as AgentRecord) === op.uid;
+  return fits ? null : 'The record id does not fit what the record says.';
+}
+/**
+ * Your MyPi's records (0.35) are whole: the one with the newest `at` stays, whichever computer
+ * sends first, and a rule taken back counts the same. What is not newer changes nothing, and the
+ * answer carries what the server has. A deletion of a rule the server never had is kept too: your
+ * other computers learn from it when your rules last changed.
+ */
+function mergeAgent(
+  old: TeamRecord | null,
+  op: PushOp,
+  data: Record<string, unknown>,
+  ctx: MergeContext,
+): Merge {
+  if (old && Number(old.data.at ?? 0) >= Number(data.at)) return { ok: true, action: 'none' };
+  return {
+    ok: true,
+    action: !old ? 'create' : op.deleted ? 'delete' : old.deleted ? 'restore' : 'update',
+    next: {
+      author: ctx.user,
+      created: old?.created ?? ctx.now,
+      version: (old?.version ?? 0) + 1,
+      deleted: !!op.deleted,
       data,
     },
   };

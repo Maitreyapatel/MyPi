@@ -1,9 +1,18 @@
+import {
+  AGENT_USES,
+  AGENT_WHATS,
+  agentShapeProblem,
+  isAgentTime,
+  isPageText,
+  isPlainId,
+  isRuleProject,
+} from './agent.js';
 import { evidenceProblem, hasHidden } from './evidence.js';
 import { PATTERN_WILDCARDS, patternWildcards } from './paths.js';
 import { findSecret, secretInPath } from './secrets.js';
 
 /** What syncs between a person's computers and between teammates. */
-export type RecordKind = 'note' | 'vote' | 'run' | 'comment' | 'summary' | 'handoff';
+export type RecordKind = 'note' | 'vote' | 'run' | 'comment' | 'summary' | 'handoff' | 'agent';
 export const RECORD_KINDS: readonly RecordKind[] = [
   'note',
   'vote',
@@ -11,6 +20,7 @@ export const RECORD_KINDS: readonly RecordKind[] = [
   'comment',
   'summary',
   'handoff',
+  'agent',
 ];
 /** The kinds a client older than API 3 knows: it never receives the others. */
 export const LEGACY_KINDS: readonly RecordKind[] = ['note', 'vote', 'run', 'comment'];
@@ -47,6 +57,9 @@ export const LIMITS = {
   summary: 12_000,
   /** A hand-off to teammates (0.26), in JSON characters. */
   handoff: 12_000,
+  /** Your MyPi's page or one of its rules (0.35), in JSON characters, and the page's text. */
+  agent: 8000,
+  agentPage: 4000,
   /** Topic assignments in one `PUT /v1/topics/:project` (0.22). */
   topicsPerCall: 500,
   /** A topic's name. */
@@ -188,6 +201,13 @@ export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p
  * body of `POST /v1/projects/:id/evidence`, and a run record's `evidence`. `evidenceProblem` takes
  * both versions. A client sends version 2 only where the server lists it, and version 1 (the two
  * lists dropped, `evidenceV1`) to any other. A server reads rule N of a card as `rules[N - 1]`.
+ * `agent-page` (0.35, STEP3 A1): records of kind `agent` in a person's own `me:` project: the page
+ * about them and the rules of their MyPi (agent.ts). The newest `at` wins, deleted ones too, so a
+ * server only needs `mergeOp`. A client sends one only where the server lists it. Clients from
+ * 0.20 to 0.34 keep these records and ignore them.
+ * `threads` (0.35, STEP3 A5): threads between two people of a team, through their MyPis: the routes,
+ * sizes and allowed moves of threads.ts, and the live event `thread` to those two people. A client
+ * calls none of them unless the server lists it. A server lists it once it answers those routes.
  */
 export const SYNC_FEATURES = [
   'keys',
@@ -204,6 +224,8 @@ export const SYNC_FEATURES = [
   'note-paths',
   'note-use',
   'evidence-2',
+  'agent-page',
+  'threads',
 ] as const;
 /** The kinds of run: `ResearchKind` in @mypi/shared, copied here so this package needs nothing. */
 export const RUN_KINDS = ['optimize', 'build', 'explore'] as const;
@@ -355,6 +377,26 @@ export const FIELDS: Record<RecordKind, Record<string, Check>> = {
     openThreads: list(20, text(600)),
     to: (v) => v === null || (typeof v === 'string' && /^[\w-]{1,64}$/.test(v)),
   },
+  /**
+   * 0.35: your MyPi's page or one of its rules, in your `me:` project only (agent.ts). Which
+   * fields go together is `agentShapeProblem`'s to say.
+   */
+  agent: {
+    what: (v) => (AGENT_WHATS as readonly unknown[]).includes(v),
+    text: (v) => isPageText(v),
+    team: (v) => isPlainId(v),
+    on: flag,
+    answers: flag,
+    code: flag,
+    work: flag,
+    project: (v) => isRuleProject(v),
+    use: (v) => (AGENT_USES as readonly unknown[]).includes(v),
+    /** A person's id, or `people`: everyone in the project. */
+    person: (v) => isPlainId(v),
+    notes: flag,
+    about: flag,
+    at: (v) => isAgentTime(v),
+  },
 };
 function strings(value: unknown, out: string[] = []): string[] {
   if (typeof value === 'string') out.push(value);
@@ -367,12 +409,22 @@ function strings(value: unknown, out: string[] = []): string[] {
 export function patchProblem(kind: RecordKind, patch: Record<string, unknown>): string | null {
   for (const [key, value] of Object.entries(patch)) {
     const check = FIELDS[kind][key];
-    if (!check) return `A ${kind} has no field "${key}".`;
+    if (!check) return `${kind === 'agent' ? 'An' : 'A'} ${kind} has no field "${key}".`;
     if (!check(value)) return `The ${kind} field "${key}" is not valid.`;
   }
+  const shape = kind === 'agent' ? agentShapeProblem(patch) : null;
+  if (shape) return shape;
   // A run's evidence was judged by `evidenceProblem`, and a note's paths by `pathsProblem`: both
-  // read paths one folder at a time.
-  const judged = kind === 'run' ? ['evidence'] : kind === 'note' ? ['paths'] : [];
+  // read paths one folder at a time. A rule's ids and project key are ones the server made or
+  // already has, and a rule refused for its project's name would not reach your other computers.
+  const judged =
+    kind === 'run'
+      ? ['evidence']
+      : kind === 'note'
+        ? ['paths']
+        : kind === 'agent'
+          ? ['team', 'person', 'project']
+          : [];
   const secret = strings(
     Object.entries(patch).flatMap(([key, v]) => (judged.includes(key) ? [] : [v])),
   )
