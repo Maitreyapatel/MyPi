@@ -7,6 +7,7 @@ import {
   type TeamProjectInfo,
   type TeamUser,
 } from '@mypi/shared';
+import { agentCli } from './agent-cli.js';
 import { TeamApi, TeamError } from './api.js';
 import { joinWithBrowser, loginWithCode, parseInvite, type SignedIn } from './auth.js';
 import { loginTarget, signInTo, syncScreen, type CloudStatus } from './cloud.js';
@@ -320,6 +321,9 @@ export async function teamCli(sub: string, cli: Cli) {
     case 'review-repeats':
       // 0.34 (STEP2 R12): the person's own `gh` reads; nothing is kept unless they say yes.
       return reviewRepeats(cli);
+    case 'agent':
+      // 0.35 (STEP3 A1): your page and rules, which this computer keeps, signed in or not reached.
+      return agentCli(cli);
   }
   const { api } = await teamApi(cli);
   switch (sub) {

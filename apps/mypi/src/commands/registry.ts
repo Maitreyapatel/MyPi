@@ -212,6 +212,21 @@ const TABLE = `
     --repo OWNER/NAME           The repository to read (default: this folder's origin)
     --days N                    How far back to read (default 90)
     --handbook [TEAM]           Make the rules in your team's handbook instead, for every repository
+  team agent                    Your MyPi: the page about you, whether it is on for a team, and who gets what
+  team agent on|off             Turn your MyPi on or off for a team
+    --team NAME                 Which team (default: your only one)
+  team agent edit               Write the page about you, in your editor ($EDITOR)
+    --file FILE                 Take the text from a file instead (- or a pipe: standard input)
+  team agent draft              Start the page from a draft, written from your notes and recent sessions
+  team agent use PROJECT people|team|ask|never  Who gets an answer from a project without you: its people, anyone in the team, nobody (ask), or not even a draft (never)
+  team agent allow NAME         Let one teammate get more: private notes and session summaries of a project. It shows them first
+    --project NAME              The project (its name or address)
+    --about-me                  Notes about you too
+    --team NAME                 Which team, for a project of your private workspace
+    --yes                       Do not ask, after showing them
+  team agent disallow NAME      Take that back
+    --project NAME              The project
+    --team NAME                 Which team, when the rule is in two
   team remove EMAIL             Remove someone from this repository's team project (owners)
     --notes                     Also delete the notes they shared
   team leave                    Leave this repository's team project (your notes stay here)

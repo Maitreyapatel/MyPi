@@ -90,6 +90,9 @@ export interface AllowAnswer {
   saved: boolean;
   /** Who gets an answer from the project without this rule. */
   use: AgentUse;
+  /** The team's name, and whether your MyPi is on there. */
+  team: string;
+  on: boolean;
 }
 export interface UseAnswer {
   project: MyPiProjectView;
@@ -207,6 +210,8 @@ export function agentRoutes(host: TeamHost, sync: TeamSync) {
       opens: opens(sync, rule),
       saved: !preview,
       use: useOf(sync, project.key),
+      team: team.name,
+      on: rulesFor(sync, team.id).on,
     };
   });
   // Taking a rule back needs no server, and works for someone who has left the team.

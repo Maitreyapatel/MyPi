@@ -6,7 +6,7 @@ import { COMMAND, VERSION } from '../version.js';
 import { helpText, requireKnown } from './registry.js';
 
 TeamApi.client = `mypi/${VERSION}`;
-const BOOLEAN = ['no-browser', 'all', 'json', 'yes', 'owner', 'notes', 'not'];
+const BOOLEAN = ['no-browser', 'all', 'json', 'yes', 'owner', 'notes', 'not', 'about-me'];
 async function cliFor(contexts: Contexts, rest: string[]): Promise<Cli> {
   const flags = parseFlags(rest, BOOLEAN);
   const context = await contexts.require();

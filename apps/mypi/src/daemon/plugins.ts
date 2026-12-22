@@ -39,6 +39,9 @@ registerDaemonPlugin(async (d) => {
     // 0.33: a recorded check schedules a refresh of that work's evidence, after "always".
     onChecks: (listener) => void onRecordedChecks(listener),
   });
+  // 0.35: the first draft of the page of Your MyPi, by the learning model.
+  const { agentDraftRoute } = await import('./agent-draft.js');
+  agentDraftRoute(d, sync);
   // Remote use rides on the team sign-in: the same server, the same account.
   const { remotePlugin } = await import('@mypi/remote');
   await remotePlugin({
