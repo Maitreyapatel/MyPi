@@ -182,13 +182,19 @@ async function pick(sync: TeamSync, sources: AnswerSources, question: string): P
     all: true,
     params: { ...retrievalParams(db), tau: 0 },
   });
-  const notes = found.flatMap(({ item }): Given[] => {
-    const note = listed.get(item.id);
+  // Without the search model (a new computer), only shared words find a note, and "prices" does not
+  // find "amounts". So the places left go to the newest notes of the set: a small set goes whole.
+  const near = found.map(({ item }) => item.id);
+  const rest = [...listed.keys()].filter((id) => !near.includes(id)).sort((a, b) => b - a);
+  const notes: Given[] = [];
+  for (const id of [...near, ...rest]) {
+    if (notes.length === ANSWER_NOTES - summaries.length) break;
+    const note = listed.get(id);
     const words = note && noteWords(sync, note);
-    return words ? [{ kind: 'note', id: note.id, why: note.why, words }] : [];
-  });
+    if (words) notes.push({ kind: 'note', id: note.id, why: note.why, words });
+  }
   return [
-    ...notes.slice(0, ANSWER_NOTES - summaries.length),
+    ...notes,
     ...summaries.map(
       (e): Given => ({ kind: 'summary', id: e.id, why: 'opened', words: summaryNote(sync, e) }),
     ),
@@ -259,9 +265,10 @@ export function keepAnswer(
 function readReply(raw: string): { covered: boolean; answer: string; cites: number[] } | null {
   try {
     const reply = parseJsonLoose(raw) as Record<string, unknown>;
-    if (typeof reply.covered !== 'boolean') return null;
+    // "partly" is no answer: the person would never hear that the rest is open.
+    if (typeof reply.covered !== 'boolean' && reply.covered !== 'partly') return null;
     return {
-      covered: reply.covered,
+      covered: reply.covered === true,
       // As it would go out: no character that hides text, and home folders as ~.
       answer: forTeam(cleanLines(typeof reply.answer === 'string' ? reply.answer : '')),
       cites: Array.isArray(reply.cites) ? reply.cites.filter((n) => Number.isInteger(n)) : [],

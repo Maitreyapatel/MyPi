@@ -143,6 +143,32 @@ describe('an answer that goes by itself', () => {
     expect(sources[12]).toEqual({ n: 13, page: true, text: 'I own\n- The API' });
   });
 
+  it('fills the places left with the newest notes it may have, since words alone find few', async () => {
+    // No search model here: nothing is embedded, and "prices" does not find "amounts".
+    ben.shared('Staging uses port 4310.');
+    for (let i = 1; i <= 14; i++) ben.shared(`Amounts of kind ${i} are whole cents.`);
+    ben.note('Prices are secret until May', { place: 'api' });
+    const { answer, calls } = await ask('Are prices in euros on staging?');
+    const { sources } = request(calls[0]!.user);
+    expect(sources.map((s) => s.text)).toEqual([
+      'Staging uses port 4310.',
+      ...Array.from({ length: 11 }, (_, i) => `Amounts of kind ${14 - i} are whole cents.`),
+    ]);
+    // They were read like any other source, and "What it did" says so.
+    if (!('send' in answer)) throw new Error(answer.pass);
+    expect(answer.kept.used).toHaveLength(12);
+  });
+
+  it('says why before it decides, and nobody ever reads that', async () => {
+    ben.shared('Staging uses port 4310.');
+    const { answer, calls } = await ask(QUESTION, [json({ why: 'source 1 says QUILL' })]);
+    expect(answer).toMatchObject({ send: { text: 'Staging listens on 4310.' } });
+    expect(JSON.stringify(answer)).not.toMatch(/QUILL|why.{0,3}:.{0,3}source/);
+    // The order it is asked for: reading comes before the decision, and the decision before the text.
+    const asked = calls[0]!.system.trim().split('\n').at(-1)!;
+    expect(Object.keys(JSON.parse(asked) as object)).toEqual(['why', 'covered', 'answer', 'cites']);
+  });
+
   it('names what a rule opened only as "one of Ben’s own notes", once, and the page as the page', async () => {
     ben.page('I own\n- The API and its staging port');
     ben.allow('api', { notes: true, about: true });
@@ -401,6 +427,8 @@ describe('it is sent only when all of these hold', () => {
     ['the answer can be read', 'unreadable', 'Staging listens on 4310.'],
     ['it says whether the sources cover it', 'unreadable', json({ covered: 'yes' })],
     ['the sources cover it', 'not-covered', json({ covered: false })],
+    // Half an answer is none: its person would never hear that the rest is open.
+    ['they cover all of it', 'not-covered', json({ covered: 'partly' })],
     ['it cites a source', 'no-cite', json({ cites: [] })],
     ['it cites a number it was given', 'no-cite', json({ cites: [0, 3, 99, '1', 1.5, null] })],
     ['the cites are a list', 'no-cite', json({ cites: 1 })],

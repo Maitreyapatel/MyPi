@@ -297,7 +297,8 @@ back with `mypi memory private N`.
 
 Everyone in a team has a MyPi of their own. A teammate can ask yours something while you are busy,
 asleep or away. It answers from the notes you shared, shows where each answer comes from, and brings
-you the rest. You can ask theirs in the same way.
+you the rest. A question it could answer only in part comes to you whole. You can ask theirs in the
+same way.
 
 It is off until you turn it on, for each team. In the browser (`mypi ui`):
 

@@ -138,6 +138,14 @@ const allow = async (body: Record<string, unknown>) => {
   await ben.sync.sync();
 };
 
+/** Every row of every table of someone's memory. */
+const everything = ({ memory: { db } }: Computer) =>
+  (
+    db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '%fts%'")
+      .all() as { name: string }[]
+  ).map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]);
+
 describe('Ben’s rules decide who gets an answer (A1)', () => {
   const SHARED = [{ kind: 'note', project: 'api', text: 'Staging listens on port 4310.' }];
   const cases: [AgentUse, 'answered' | 'passed', 'answered' | 'passed'][] = [
@@ -440,6 +448,33 @@ describe('what Ann, the server and the logs can know', () => {
     await comes(ann, id, 'answered');
     expect((await read(ann, id)).messages).toHaveLength(3);
   });
+});
+
+it('why the model decided as it did is in no table, no log and nothing that is sent', async () => {
+  await acme.share(ben, 'Staging listens on port 4310.');
+  const llm = fakeLlm([
+    (_system, user) =>
+      JSON.stringify({
+        why: 'QUILLWORT says so',
+        covered: (JSON.parse(user) as Said).question === QUESTION ? true : 'partly',
+        answer: 'Staging listens on 4310.',
+        cites: [1],
+      }),
+  ]);
+  at(ben, { llm: async () => llm });
+  const sent = await comes(chen, await ask(chen), 'answered');
+  expect(sent.messages.at(-1)!.text).toBe('Staging listens on 4310.');
+  // Half an answer goes to Ben whole: Chen reads no part of it.
+  const half = await comes(chen, await ask(chen, 'And next month?'), 'passed');
+  expect(half.messages).toHaveLength(1);
+  await drafted(half.id);
+  const seen = JSON.stringify([
+    ...[ben, chen].flatMap((who) => [everything(who), who.logged, who.emitted]),
+    server.fake.seen,
+    [...server.fake.threads.threads.values()],
+  ]);
+  expect(seen).toContain('Staging listens on 4310.');
+  expect(seen).not.toContain('QUILLWORT');
 });
 
 describe('a question is answered once', () => {
