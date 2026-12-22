@@ -4,7 +4,7 @@ import { chatPlugin } from './chat.js';
 import { onRecordedChecks } from './evidence.js';
 import { evidenceRoutes } from './evidence-route.js';
 import { homePlugin } from './home.js';
-import { UserError } from '@mypi/shared';
+import { findSecret, UserError } from '@mypi/shared';
 import { int, optStr } from './body.js';
 import { forBrowser, webServer } from './http.js';
 import { registerDaemonPlugin } from './main.js';
@@ -24,7 +24,7 @@ registerDaemonPlugin((d) => void chatPlugin(d));
 registerDaemonPlugin((d) => void homePlugin(d));
 registerDaemonPlugin((d) => void sessionsPlugin(d));
 registerDaemonPlugin(async (d) => {
-  const { TeamApi, teamPlugin } = await import('@mypi/team');
+  const { pageOf, TeamApi, teamPlugin } = await import('@mypi/team');
   TeamApi.client = `mypi/${VERSION}`;
   const sync = await teamPlugin({
     memory: d.memory,
@@ -40,6 +40,11 @@ registerDaemonPlugin(async (d) => {
     onChecks: (listener) => void onRecordedChecks(listener),
   });
   // 0.35: the first draft of the page of Your MyPi, by the learning model.
+  // A page that came from another computer with a secret in it counts as none, as for answers.
+  d.myPage = () => {
+    const page = pageOf(sync);
+    return page && !findSecret(page.text) ? page : null;
+  };
   const { agentDraftRoute } = await import('./agent-draft.js');
   agentDraftRoute(d, sync);
   // 0.35: teammates' questions, answered or passed to the person with a draft.

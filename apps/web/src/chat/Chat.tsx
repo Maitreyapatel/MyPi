@@ -13,7 +13,10 @@ const TOOL: Record<string, string> = {
   research: 'checked the runs',
   show: 'drew a chart',
   open: 'opened',
+  ask_teammate: 'wrote a question for a teammate',
 };
+/** Proposals that are read before the click: their text shows at once, and the button says what it does. */
+const READ_FIRST: Record<string, string> = { 'research.launch': 'Start', 'team.ask': 'Ask' };
 export function Shown({ spec }: { spec: ShowSpec }) {
   return (
     <div className="shown">
@@ -48,20 +51,24 @@ function ActionRow({
             onClick={() =>
               void run('chat/decide', { action: a.id, apply: true }).then((r) => {
                 // A started run opens right away; its chat continues there with the lead.
-                const task = (r as { task?: string | null } | undefined)?.task;
-                if (task) location.hash = `#/research/${task}`;
+                const done = r as { task?: string | null; thread?: string | null } | undefined;
+                if (done?.task) location.hash = `#/research/${done.task}`;
+                // A question that went: its page has the answer when it comes.
+                if (done?.thread) location.hash = href({ page: 'thread', thread: done.thread });
               })
             }
           >
-            {a.kind === 'research.launch' ? 'Start' : 'Apply'}
+            {READ_FIRST[a.kind] ?? 'Apply'}
           </button>
           <button onClick={() => void run('chat/decide', { action: a.id, apply: false })}>
             Dismiss
           </button>
         </div>
         {a.detail && (
-          <details open={a.kind === 'research.launch'}>
-            <summary className="small">Details</summary>
+          <details open={a.kind in READ_FIRST}>
+            <summary className="small">
+              {a.kind === 'team.ask' ? 'They will read this, with your name' : 'Details'}
+            </summary>
             <pre className="small">{a.detail}</pre>
           </details>
         )}

@@ -5,6 +5,7 @@ export * from './sources.js';
 export * from './tools-memory.js';
 export * from './tools-research.js';
 export * from './tools-sessions.js';
+export * from './tools-team.js';
 export * from './transcript.js';
 export * from './scopes.js';
 export * from './tools-open.js';

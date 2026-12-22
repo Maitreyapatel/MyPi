@@ -11,9 +11,12 @@ import type { DaemonContext } from './main.js';
 
 type ChatSettings = { chatModel?: string; researchModel?: string; chatDailyTurns?: number };
 const SCOPES: ChatScope[] = ['global', 'run', 'setup'];
-/** The only routes the assistant's tools may call (reads, steering, and proposals the owner applied). */
+/**
+ * The only routes the assistant's tools may call (reads, steering, and proposals the owner applied).
+ * Of threads (0.35): who can be asked, and asking, which only a click of the owner calls.
+ */
 const ALLOWED =
-  /^\/(home|research\/(specs|list|get|snapshot|report|note|note\/retire|plan|mode|agents|pause|resume|budget|stop|remove|start|launch)|team\/(runs|experts|digest)|sessions\/(list|summary))$/;
+  /^\/(home|research\/(specs|list|get|snapshot|report|note|note\/retire|plan|mode|agents|pause|resume|budget|stop|remove|start|launch)|team\/(runs|experts|digest)|threads\/(ask|people)|sessions\/(list|summary))$/;
 /** Chats with the assistant: routes for the browser, sessions kept in the daemon. */
 export function chatPlugin(d: DaemonContext) {
   const { memory, routes, events } = d;
@@ -56,6 +59,7 @@ export function chatPlugin(d: DaemonContext) {
     },
     call,
     heard: d.heardModel,
+    page: () => d.myPage?.() ?? null,
     dailyTurns: () => settings().chatDailyTurns ?? 200,
     scope: (chat, env) => scopes(chat, env),
     // chat-model claude-code/… or codex/… (0.23): that agent answers, with MyPi's tools.

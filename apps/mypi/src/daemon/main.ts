@@ -99,6 +99,8 @@ export interface DaemonContext {
   upgrades: Map<string, Upgrade>;
   /** Feed topics besides `events` (0.18: `session`), for the local page and paired browsers. */
   topics: Map<string, FeedProvider>;
+  /** The page about you (0.35), for your own Ask MyPi. Set once the team plugin runs. */
+  myPage?: () => { text: string; at: number } | null;
   /**
    * The session a tool call from Claude Code or Codex belongs to (0.27). Set by the agent routes,
    * which hear of sessions from the hooks; `hint` is the id the caller sent, if any.
