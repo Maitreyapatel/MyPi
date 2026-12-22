@@ -23,12 +23,14 @@ let repo: string;
 let ben: string;
 let terminal: Terminal | undefined;
 const agent = (...args: string[]) => mypi(ann, repo, 'team', 'agent', ...args);
-/** What the background service has now, asked directly. */
-const view = () => {
+/** Ann's background service, asked directly. */
+const service = <T>(route: string) => {
   const paths = mypiPaths(ann);
   const { socket } = contextDirs(paths, pickContext(paths)!.id, ann);
-  return ipc<MyPiView>(socket, '/team/agent', {});
+  return ipc<T>(socket, route, {});
 };
+/** What the background service has now. */
+const view = () => service<MyPiView>('/team/agent');
 /** What a command that fails says. */
 const refused = (...args: string[]) =>
   agent(...args).then(
@@ -100,6 +102,15 @@ describe('a note for a team’s project', () => {
     expect(said).toBe(
       `Saved #${id} (preference, about web). ${stays} Undo with \`mypi memory undo\`.\n`,
     );
+    // A computer asks for its team's handbook once each time it starts, and right after a sign-in that
+    // may go wrong. This is about the words, so it starts its sync again when the handbook is not here.
+    const book = () =>
+      service('/team/handbook').then(
+        () => true,
+        () => false,
+      );
+    if (!(await book())) await service('/team/reload');
+    expect(await book()).toBe(true);
     expect(await remember('--team', 'I am away on Fridays.')).toMatch(
       /^Saved #\d+ to Acme's handbook\. It looks personal/,
     );
