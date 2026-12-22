@@ -100,9 +100,13 @@ export interface UseAnswer {
   still: MyPiAllowView[];
 }
 
-export function agentRoutes(host: TeamHost, sync: TeamSync) {
+export function agentRoutes(host: TeamHost, sync: TeamSync, onChange: () => void = () => {}) {
   const { routes } = host;
-  const changed = () => host.emit('team.changed', {});
+  const changed = () => {
+    // The server hears of it at once: it refuses a computer whose rules are older.
+    onChange();
+    host.emit('team.changed', {});
+  };
   /** The team a rule is for: the project's own, else the one named, else your only one. */
   const teamFor = (b: Body, project: ReturnType<typeof findProject>) => {
     const asked = optional(b, 'team');

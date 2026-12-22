@@ -444,3 +444,54 @@ export function movedWords(gain: number, direction?: string | null): string {
   const worse = better === 'lower' ? 'higher' : 'lower';
   return `${readableNumber(Math.abs(gain))} ${gain > 0 ? better : worse}`;
 }
+
+/** A thread with a teammate, as far as its words need (0.35, a `ThreadLine`). */
+export interface ThreadLike {
+  kind: string;
+  state: string;
+  /** You asked. False: you were asked. */
+  mine: boolean;
+  /** The teammate's name. */
+  name: string;
+  /** When it last changed. */
+  updated: number;
+  /** It waits for you to answer or decide. */
+  needsYou?: boolean;
+}
+/** How long a teammate's computer may take before the thread says that it waits for it. */
+export const SILENT_MS = 60_000;
+/** Whether nobody has taken the question up: their computer is off, or cannot answer now. */
+export const waitsForComputer = (t: ThreadLike, now = Date.now()): boolean =>
+  t.mine && t.state === 'waiting' && now - t.updated >= SILENT_MS;
+/**
+ * Where a thread is, in a line. The words for a question that was passed on are always the same: they
+ * say neither why nor whether there is a draft.
+ */
+export function threadWords(t: ThreadLike, now = Date.now()): string {
+  const { mine, name } = t;
+  switch (t.state) {
+    case 'waiting':
+      if (!mine) return t.needsYou ? 'Waiting for you.' : 'Your MyPi is looking at it.';
+      return waitsForComputer(t, now)
+        ? `Waiting for ${name}'s computer.`
+        : `Asking ${name}'s MyPi.`;
+    case 'passed':
+      return mine ? `I've passed this to ${name}.` : 'Waiting for you.';
+    case 'answered':
+      return 'Answered.';
+    case 'working':
+      return mine ? `${name}'s MyPi is working on it.` : 'Your MyPi is working on it.';
+    case 'checked':
+      return mine ? `The work is done. ${name} looks at it now.` : 'The work passed its check.';
+    case 'proposed':
+      return 'A pull request is open.';
+    case 'declined':
+      return mine ? `${name} said: not now.` : 'You said: not now.';
+    case 'failed':
+      return 'The work did not pass its check.';
+    case 'closed':
+      return 'Closed.';
+    default:
+      return t.state;
+  }
+}

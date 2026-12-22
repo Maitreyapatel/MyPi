@@ -26,6 +26,7 @@ import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
 import { applyAgent, buildAgentOp, keepTeams, sweepAgent } from './agent.js';
 import { shareCheck, sourceKind } from './guard.js';
+import type { Threads } from './threads.js';
 
 /** Suggestions this computer already left on teammates' notes (0.24), so none repeats. */
 const SUGGESTED = 'team.suggested';
@@ -90,10 +91,24 @@ export class TeamSync {
   onSynced: (() => void) | undefined;
   /** Set by evidence.ts: the server says a card of this person changed (0.33, live `evidence`). */
   onEvidence: ((data: Record<string, unknown>) => void) | undefined;
+  /** Threads with teammates (0.35), once the background service has set them up. */
+  threads: Threads | undefined;
+  /** Set by threads.ts: a thread with a teammate changed (0.35, live `thread`). */
+  onThread: ((data: Record<string, unknown>) => void) | undefined;
+  /** Run after each sync that went through, before it ends. One that fails is logged. */
+  readonly synced: (() => Promise<void>)[] = [];
+  /** Run after each pull that brought records. */
+  readonly pulled: (() => void)[] = [];
   /** Teams whose handbook this computer asked the server for (once per start). */
   private handbooks = new Set<string>();
   /** The first sync after start (start itself never waits for the network). */
   ready: Promise<void> = Promise.resolve();
+  /** When anything last came through the live channel, also a ping (0: it is not open). */
+  heardAt = 0;
+  /** Whether the server can tell this computer something at once. */
+  get isLive() {
+    return !!this.api && Date.now() - this.heardAt < (this.options.quietMs ?? 60_000) + 5000;
+  }
   /** Run after the live channel comes back (the server may have restarted and lost what it held). */
   readonly reconnected: (() => void)[] = [];
   constructor(readonly options: SyncOptions) {}
@@ -215,6 +230,10 @@ export class TeamSync {
       );
     });
     this.onSynced?.();
+    for (const after of this.synced)
+      await after().catch((error: unknown) =>
+        this.options.log(`team: after the sync: ${errorMessage(error)}`),
+      );
   }
   /** Projects with any notes still waiting to go out (keeps the background service running). */
   pending() {
@@ -902,6 +921,7 @@ export class TeamSync {
     this.pulling = (async () => {
       let restarted = false;
       let complete = false;
+      let brought = false;
       for (let page = 0; page < 50; page++) {
         const since = this.allProjects()
           .map(
@@ -941,7 +961,10 @@ export class TeamSync {
           for (const team of result.removed) this.removeProject(team);
         });
         if (notes) this.options.emit('memory.changed', { op: 'team', count: notes });
-        if (result.records.length) this.options.emit('team.changed', {});
+        if (result.records.length) {
+          brought = true;
+          this.options.emit('team.changed', {});
+        }
         if (!result.more) {
           complete = true;
           break;
@@ -949,6 +972,7 @@ export class TeamSync {
       }
       this.lastPull = Date.now();
       if (complete) this.resendAfterRestore();
+      if (brought) for (const after of this.pulled) after();
     })().finally(() => (this.pulling = null));
     return this.pulling;
   }

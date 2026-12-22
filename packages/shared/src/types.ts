@@ -1,4 +1,13 @@
-import { ITEM_STATUSES, ITEM_TYPES, type AgentUse, type SessionAgent } from '@mypi/protocol';
+import {
+  ITEM_STATUSES,
+  ITEM_TYPES,
+  type AgentUse,
+  type SessionAgent,
+  type ThreadKind,
+  type ThreadSource,
+  type ThreadState,
+  type ThreadVia,
+} from '@mypi/protocol';
 import type { ResearchKind, TaskState } from './research-types.js';
 import type { StateWord } from './words.js';
 
@@ -491,7 +500,10 @@ export type TodayKind =
   | 'evidence-question'
   | 'evidence-partial'
   | 'evidence-ready'
-  | 'evidence-refused';
+  | 'evidence-refused'
+  // 0.35 (STEP3 A7): a teammate's question or request that waits for you, and an answer you got.
+  | 'ask'
+  | 'answer';
 /** A project as Today names it, and its scope on the computer that sent it, when known. */
 export interface TodayProject {
   name: string;
@@ -515,7 +527,7 @@ export interface TodayAction {
 }
 /**
  * One thing that needs the person. `id` is the same from every source: `<kind>:<uid>` for a team
- * record (held, conflict, comment, handoff), else an id of the computer's own (`question:<id>`,
+ * record (held, conflict, comment, handoff) and a thread (ask, answer), else an id of the computer's own (`question:<id>`,
  * `approval:<session>`, `failed:<task>`, `review:all`, `watch:<id>`).
  */
 export interface TodayItem {
@@ -597,6 +609,8 @@ export interface MyPiView {
   teams: MyPiTeamView[];
   /** The projects of your private workspace. */
   own: MyPiProjectView[];
+  /** Whether it can answer from this computer, while it is on in any team; null when it is off. */
+  ready?: MyPiReady | null;
 }
 /** One team's switch, the rules that hold there, and its other people. */
 export interface MyPiTeamView {
@@ -668,4 +682,148 @@ export interface MyPiOpenSummary {
   decisions: string[];
   openThreads: string[];
   nextStep: string | null;
+}
+
+/** A person or a team, by id and name. */
+export interface Named {
+  id: string;
+  name: string;
+}
+/**
+ * A thread between you and a teammate (0.35, STEP3 A5, A8), as a list shows it. It holds what both of
+ * you may read. What only you may (a draft) is in `ThreadItem` and `ThreadPage`.
+ */
+export interface ThreadLine {
+  id: string;
+  kind: ThreadKind;
+  state: ThreadState;
+  title: string;
+  team: Named;
+  /** The project it is about: its key, and its name here (the key when it is not here). */
+  project: { key: string; name: string } | null;
+  /** You asked. False: you were asked. */
+  mine: boolean;
+  /** The teammate. */
+  with: Named;
+  created: number;
+  updated: number;
+  /** Where it is, in words (`threadWords`). */
+  words: string;
+  /** It waits for you to answer or decide. */
+  needsYou: boolean;
+  /** There is news for you since you looked. */
+  unread: boolean;
+  /** Something you wrote here has not reached the server yet. It goes by itself. */
+  sending: boolean;
+  /**
+   * Something you wrote that the server refused after you had left, with why. It is not tried again.
+   * `whole`: the thread itself never reached the server, so all there is to do is delete it.
+   */
+  notSent: { text: string; why: string; at: number; whole: boolean } | null;
+}
+export interface ThreadMessageView {
+  id: string;
+  /** You wrote it, or your MyPi did. */
+  mine: boolean;
+  /** "Ben", or "Ben's MyPi"; "You", or "Your MyPi". */
+  by: string;
+  via: ThreadVia;
+  text: string;
+  sources: ThreadSource[];
+  at: number;
+  /** It has not reached the server yet. */
+  sending: boolean;
+  /** You may take it back: it is yours, and not the first of the thread. */
+  canTakeBack: boolean;
+}
+/** A note a teammate shared, word for word, that may answer what you asked them. */
+export interface QuotedNote {
+  id: number;
+  text: string;
+  project: string;
+  at: number;
+}
+/** A whole thread, as either of the two may read it. This is what an agent's tool gets. */
+export interface ThreadView extends ThreadLine {
+  messages: ThreadMessageView[];
+  /**
+   * While nobody has taken your question up: up to 3 notes that person shared in projects you are both
+   * in, found by a search on this computer.
+   */
+  quotes: QuotedNote[];
+}
+/**
+ * A thread in your own list: `draft` says whether your MyPi writes one for you now, or has one ready.
+ * It is about you alone, and never reaches the teammate, the server or an agent.
+ */
+export interface ThreadItem extends ThreadLine {
+  draft: 'writing' | 'ready' | null;
+}
+/** What a draft was made from, for you to see before you send it. */
+export interface DraftSource {
+  kind: 'note' | 'summary';
+  id: number;
+  text: string;
+  project: string | null;
+  at: number | null;
+  /** Your team does not have it. */
+  private: boolean;
+  /** The draft comes from it. The others were only read. */
+  cited: boolean;
+}
+/** A draft of your answer. It is on this computer only, until you send it. */
+export interface ThreadDraft {
+  text: string;
+  at: number;
+  used: DraftSource[];
+  /** Your page was read. */
+  page: boolean;
+  /** Files it read, by their paths in `project`. */
+  files: string[];
+  project: { key: string; name: string } | null;
+  /** Runs of 3 or more lines in the draft that are copied from a file it read. */
+  copied: { path: string; text: string }[];
+  /** Something it read is private, so "Keep this for the project" starts off. */
+  private: boolean;
+  /**
+   * What the teammate would read under the draft as it is: shared notes they may read already, and
+   * files its own words name. A private note is never named.
+   */
+  names: ThreadSource[];
+  /** The team's project the answer would be kept in, unless you name another. */
+  keepIn: { key: string; name: string } | null;
+}
+/** A whole thread as you read it: with your draft, when you were asked. */
+export interface ThreadPage extends ThreadView {
+  draft: { state: 'writing' } | ({ state: 'ready' } & ThreadDraft) | null;
+}
+/** What a teammate's MyPi takes, for the People page. */
+export interface ThreadPerson extends Named {
+  you: boolean;
+  /** Their MyPi is on in this team. */
+  on: boolean;
+  answers: boolean;
+  work: boolean;
+}
+export interface ThreadPeople {
+  team: Named;
+  people: ThreadPerson[];
+}
+/** One answer your MyPi sent by itself ("What it did"). */
+export interface AnswerDone {
+  thread: string;
+  message: string;
+  asker: Named;
+  team: Named;
+  question: string;
+  answer: string;
+  at: number;
+  /** What it was made from. Null on your other computers: only the one that answered knows. */
+  used: (DraftSource | { kind: 'page' })[] | null;
+}
+/** Whether your MyPi can answer from this computer now: a line for each thing it needs. */
+export interface MyPiReady {
+  /** Every line is fine. False: teammates' questions come to you, or wait. */
+  ok: boolean;
+  lines: { ok: boolean; text: string; fix?: string }[];
 }

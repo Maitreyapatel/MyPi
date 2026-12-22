@@ -30,6 +30,9 @@ export const KIND_LABEL: Record<TodayKind, string> = {
   'evidence-partial': 'Evidence partial',
   'evidence-ready': 'Evidence ready',
   'evidence-refused': 'Evidence refused',
+  // 0.35: threads with teammates.
+  ask: 'A teammate asks',
+  answer: 'Answer',
 };
 /** What the page calls a kind: a kind a newer computer or server sends still gets a label. */
 export const kindLabel = (kind: string): string =>

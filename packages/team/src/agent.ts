@@ -124,6 +124,38 @@ export function printOf(sync: TeamSync): string {
   const known = mine(sync).filter((r) => agentUidWhat(sync.me, r.uid));
   return rulesPrint([...known, ...unread(sync).map((r) => (r.deleted ? r : { ...r, at: 0 }))]);
 }
+/**
+ * Why this computer cannot answer for you by the rules it has, and what to do; null when it can. Every
+ * claim it made would be refused, so it is said instead of tried in silence:
+ * - a newer MyPi made a rule that this one cannot read;
+ * - notes about you no longer sync (`cloud-sync-me` is off), and a rule changed since. The server goes
+ *   by the rules that did sync, for all your computers.
+ */
+export function rulesProblem(sync: TeamSync): { text: string; fix: string } | null {
+  if (!knowsEveryRule(sync))
+    return {
+      text: 'A newer MyPi made a rule that this one cannot read, so it answers nobody.',
+      fix: 'Run `mypi upgrade` on this computer.',
+    };
+  const off = (sync.options.memory.settings() as { cloudSyncMe?: boolean }).cloudSyncMe === false;
+  const me = off ? meRow(sync) : null;
+  if (!me) return null;
+  const there = (
+    sync.db
+      .prepare(
+        "SELECT uid, data, deleted FROM team_records WHERE kind = 'agent' AND team = ? AND version > 0",
+      )
+      .all(String(me.id)) as Row[]
+  ).map((row) => toKept({ ...row, at: 0 }));
+  if (!there.length) return null;
+  const print = rulesPrint(there.map((r) => ({ ...r, at: Number(r.data.at) })));
+  return print === printOf(sync)
+    ? null
+    : {
+        text: 'Your MyPi cannot answer from this computer: its rules no longer sync.',
+        fix: 'Turn that on with `mypi cloud me on`.',
+      };
+}
 const store = (sync: TeamSync, uid: string, what: string, now: Omit<Kept, 'uid'>) =>
   sync.db
     .prepare(
@@ -328,6 +360,11 @@ export function rulesFor(sync: TeamSync, team: string): TeamRules {
     stamp: stamp(sync),
   };
 }
+/** The teams you are in where you ever turned your MyPi on or off, by their ids. */
+export const chosenTeams = (sync: TeamSync): string[] =>
+  knownTeams(sync)
+    .map((team) => team.id)
+    .filter((team) => kept(sync, agentUid(sync.me, { what: 'team', team, ...SWITCH, on: false })));
 /** What your MyPi does in a team once it is on, unless you change it. */
 export const SWITCH = { answers: true, code: true, work: true };
 /** Every "who gets more" rule you have. */

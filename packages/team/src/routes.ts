@@ -8,6 +8,7 @@ import {
 } from '@mypi/shared';
 import { TeamError } from './api.js';
 import { agentRoutes } from './agent-routes.js';
+import { threadRoutes } from './thread-routes.js';
 import { cloudRoutes, mergeIntoProject, moveToTeam, upgradeNotice } from './cloud.js';
 import { dismissHandoff, draftHandoff, handoffs, sendHandoff } from './handoff.js';
 import { progressRoute } from './progress.js';
@@ -79,6 +80,11 @@ export async function teamPlugin(host: TeamHost) {
   });
   // Stay up while notes wait to be shared, so closing Pi doesn't strand them.
   host.addAlive(() => sync.state === 'ok' && sync.pending().count > 0);
+  // Threads with teammates (0.35), and Your MyPi: your page, its switch for each team and your rules.
+  // They are there before the first sync, which brings the threads and tells the server the switch.
+  const threads = threadRoutes(host, sync);
+  sync.threads = threads;
+  agentRoutes(host, sync, () => threads.publish());
   // Evidence on pull requests (0.33): its routes, and the refresh after "always".
   const evidence = evidencePlugin(host, sync, host.evidence);
   const begin = () =>
@@ -474,7 +480,5 @@ export async function teamPlugin(host: TeamHost) {
     return { ok: true };
   });
   routes.set('/team/progress', progressRoute(sync));
-  // Your MyPi (0.35): your page, its switch for each team and your rules.
-  agentRoutes(host, sync);
   return sync;
 }
