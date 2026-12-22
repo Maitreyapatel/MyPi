@@ -403,6 +403,47 @@ const NOTE_PATHS = [
      WHERE author IS NOT NULL AND created > (SELECT r.created FROM team_records r
        WHERE r.kind = 'note' AND r.uid = items.uid AND r.created > 0)`,
 ];
+/**
+ * 0.35: your MyPi (STEP3 A1, A2, A3, A5, A9), the release's only step.
+ *
+ * - `agent_records`: your page and every rule you made for your MyPi, the truth on this computer.
+ *   `what` is 'page', 'team', 'project' or 'allow'; `data` is the record's fields, JSON. The newest
+ *   `at` wins on every computer. A rule you took back stays as a row with `deleted` 1 and no data,
+ *   so its `at` still counts and reaches your other computers.
+ * - `threads` and `thread_messages`: threads with teammates, as the server last gave them. `owner`
+ *   is the person asked, `seq` the server's number of the thread's last change (an older answer
+ *   that arrives late changes nothing), `seen` when you last looked. `via` is 'person' or 'mypi';
+ *   `sources` is a JSON list of `ThreadSource`.
+ * - `thread_outbox`: what waits to go to the server: `op` and its body, in the order made. `thread`
+ *   is null for what is about a team, not a thread. It names no row of `threads` by a key, since
+ *   the removal of a thread waits here after the thread is gone.
+ * - `thread_drafts` and `agent_answers` stay on this computer: nothing ever syncs them. A draft for
+ *   a thread that waits for you, and the answers your MyPi sent by itself. `used` is what each
+ *   used, JSON; `opened` is 1 when that held anything a "who gets more" rule opened, or for a draft
+ *   anything private. The day's limits count `agent_answers` by `at`.
+ * - `tasks.request`: the thread a run was started for; `tasks.base`: the commit it starts from when
+ *   that is not what is checked out. Null on every other run, as before.
+ */
+const AGENT_PAGE = [
+  `CREATE TABLE agent_records(uid TEXT PRIMARY KEY, what TEXT NOT NULL, data TEXT NOT NULL,
+     at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE threads(id TEXT PRIMARY KEY, team TEXT, asker TEXT, owner TEXT, asker_name TEXT,
+     owner_name TEXT, kind TEXT, project TEXT, title TEXT, state TEXT, created INTEGER,
+     updated INTEGER, seq INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE thread_messages(id TEXT PRIMARY KEY,
+     thread TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE, author TEXT, via TEXT, body TEXT,
+     sources TEXT, at INTEGER)`,
+  `CREATE INDEX thread_messages_thread ON thread_messages(thread, at)`,
+  `CREATE TABLE thread_outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, thread TEXT, op TEXT, body TEXT,
+     attempts INTEGER NOT NULL DEFAULT 0, next INTEGER NOT NULL DEFAULT 0, error TEXT)`,
+  `CREATE TABLE thread_drafts(thread TEXT PRIMARY KEY, kind TEXT, data TEXT, used TEXT,
+     opened INTEGER NOT NULL DEFAULT 0, state TEXT, at INTEGER)`,
+  `CREATE TABLE agent_answers(message TEXT PRIMARY KEY, thread TEXT, asker TEXT, used TEXT,
+     opened INTEGER NOT NULL DEFAULT 0, at INTEGER)`,
+  `CREATE INDEX agent_answers_at ON agent_answers(at)`,
+  `ALTER TABLE tasks ADD COLUMN request TEXT`,
+  `ALTER TABLE tasks ADD COLUMN base TEXT`,
+];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -427,6 +468,7 @@ const MIGRATIONS: string[][] = [
   WATCHES,
   EVIDENCE,
   NOTE_PATHS,
+  AGENT_PAGE,
 ];
 
 /** The schema this code reads and writes: one step per entry of MIGRATIONS. */

@@ -331,7 +331,7 @@ describe('a memory made by MyPi 0.32.1 (the release before 0.33)', () => {
     before.close();
     const db = openDb(copy, { backups, release: 'MyPi test' });
     expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(23);
+    expect(SCHEMA_VERSION).toBe(24);
     expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
     expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
     expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
@@ -433,7 +433,7 @@ describe('a memory made by MyPi 0.33.0 (the release before 0.34)', () => {
     before.close();
     const db = openDb(copy, { backups, release: 'MyPi test' });
     expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(23);
+    expect(SCHEMA_VERSION).toBe(24);
     expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
     expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
     expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
@@ -519,6 +519,98 @@ describe('a memory made by MyPi 0.33.0 (the release before 0.34)', () => {
     expect(SCHEMA_COMPAT).toBe(14);
     db.close();
     expect(readdirSync(backups)).toEqual([expect.stringMatching(/^mypi-before-v22-.*\.sqlite$/)]);
+  });
+});
+
+describe('a memory made by MyPi 0.34.0 (the release before 0.35)', () => {
+  it('opens with every note, its run and attempts; the tables of your MyPi and of threads exist', () => {
+    const copy = join(dir.path, 'mypi-0.34.0.sqlite');
+    copyFileSync(
+      fileURLToPath(new URL('../fixtures/vault/mypi-0.34.0.sqlite', import.meta.url)),
+      copy,
+    );
+    // The fixture is as 0.34.0 left it (tests/fixtures/vault/make-fixture.mjs).
+    const before = raw(copy);
+    expect(one(before, 'PRAGMA user_version')).toBe(23);
+    expect(meta(before, 'schema_by')).toEqual({ release: 'MyPi 0.34.0', schema: 23 });
+    before.close();
+    const db = openDb(copy, { backups, release: 'MyPi test' });
+    expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
+    expect(SCHEMA_VERSION).toBe(24);
+    expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
+    expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
+    expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
+    const columns = (table: string) =>
+      (db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all() as { name: string }[])
+        .map((r) => r.name)
+        .sort();
+    // Migration 24: your page and rules, threads and what waits to go, drafts, answers. All empty.
+    const tables = {
+      agent_records: ['at', 'data', 'deleted', 'uid', 'what'],
+      threads: [
+        'asker',
+        'asker_name',
+        'created',
+        'id',
+        'kind',
+        'owner',
+        'owner_name',
+        'project',
+        'seen',
+        'seq',
+        'state',
+        'team',
+        'title',
+        'updated',
+      ],
+      thread_messages: ['at', 'author', 'body', 'id', 'sources', 'thread', 'via'],
+      thread_outbox: ['attempts', 'body', 'error', 'id', 'next', 'op', 'thread'],
+      thread_drafts: ['at', 'data', 'kind', 'opened', 'state', 'thread', 'used'],
+      agent_answers: ['asker', 'at', 'message', 'opened', 'thread', 'used'],
+    };
+    for (const [table, names] of Object.entries(tables)) {
+      expect(columns(table), table).toEqual(names);
+      expect(one(db, `SELECT COUNT(*) FROM ${table}`), table).toBe(0);
+    }
+    expect(
+      (
+        db
+          .prepare(
+            `SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'
+             AND tbl_name IN ('thread_messages', 'agent_answers') ORDER BY name`,
+          )
+          .all() as { name: string }[]
+      ).map((r) => r.name),
+    ).toEqual(['agent_answers_at', 'thread_messages_thread']);
+    // A thread's messages go with it; a removal that waits to be sent stays.
+    db.exec("INSERT INTO threads(id, team, kind) VALUES ('th_1', 't_acme', 'ask')");
+    db.exec("INSERT INTO thread_messages(id, thread, body) VALUES ('tm_1', 'th_1', 'Which port?')");
+    db.exec("INSERT INTO thread_outbox(thread, op) VALUES ('th_1', 'delete')");
+    expect(() =>
+      db.exec("INSERT INTO thread_messages(id, thread) VALUES ('tm_2', 'th_none')"),
+    ).toThrow(/FOREIGN KEY/);
+    expect(db.prepare('SELECT seq, seen FROM threads').get()).toEqual({ seq: 0, seen: 0 });
+    db.exec("DELETE FROM threads WHERE id = 'th_1'");
+    expect(one(db, 'SELECT COUNT(*) FROM thread_messages')).toBe(0);
+    expect(db.prepare('SELECT attempts, next, error FROM thread_outbox').all()).toEqual([
+      { attempts: 0, next: 0, error: null },
+    ]);
+    // The run from before was started for no thread, from what was checked out.
+    expect(columns('tasks')).toEqual(expect.arrayContaining(['request', 'base']));
+    expect(db.prepare('SELECT request, base FROM tasks').all()).toEqual([
+      { request: null, base: null },
+    ]);
+    expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    // An additive step: 0.34.0 (schema 23) can still use this memory. It was copied first.
+    expect(meta(db, 'compat')).toBe(SCHEMA_COMPAT);
+    expect(SCHEMA_COMPAT).toBe(14);
+    db.close();
+    expect(readdirSync(backups)).toEqual([expect.stringMatching(/^mypi-before-v23-.*\.sqlite$/)]);
+    const kept = raw(join(backups, readdirSync(backups)[0]!));
+    expect(one(kept, 'PRAGMA user_version')).toBe(23);
+    expect(one(kept, 'SELECT COUNT(*) FROM items')).toBe(3);
+    kept.close();
   });
 });
 
