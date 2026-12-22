@@ -118,6 +118,18 @@ describe('an answer that goes by itself', () => {
     expect(JSON.stringify(calls)).not.toContain('I think');
   });
 
+  it('is found when the question uses other words: the nearest notes go, whatever they share', async () => {
+    ben.page('I own\n- The API');
+    ben.shared('We deploy on Tuesdays and Thursdays');
+    ben.shared('Uploads retry three times');
+    await ben.memory.embedPending(10);
+    const { calls } = await ask('Can we ship this on Friday?');
+    const { sources } = request(calls[0]!.user);
+    expect(sources.map((s) => s.text)).toEqual(
+      expect.arrayContaining(['We deploy on Tuesdays and Thursdays', 'I own\n- The API']),
+    );
+  });
+
   it('gives the model at most 12 sources, 3 of them summaries, then the page', async () => {
     ben.page('I own\n- The API');
     ben.allow('api', { notes: true, about: false });
@@ -252,14 +264,12 @@ it('Pi: the whole call is this request, and nothing of Pi’s own folder', async
 });
 
 describe('it calls no model', () => {
-  it('when nothing it may use is about the question', async () => {
-    ben.page('I own\n- The API');
-    ben.shared('Uploads retry three times');
+  it('when there is nothing it may use: no page, and no note this person may have', async () => {
     ben.note('Staging uses port 4310.', { place: 'api' });
     const { answer, calls } = await ask(QUESTION);
     expect([answer, calls]).toEqual([{ pass: 'no-source' }, []]);
-    // A page that is about it is enough.
-    ben.page('I own\n- The API: ask me about the staging port');
+    // The page alone is something to answer from, and it has no word of the question.
+    ben.page('I own\n- The API');
     expect((await ask(QUESTION)).calls).toHaveLength(1);
   });
 

@@ -1,4 +1,4 @@
-// 0.35 (STEP3 A4): the 70 questions of the test set, under every rule Ben could have made for Ann.
+// 0.35 (STEP3 A4): the 104 questions of the test set, under every rule Ben could have made for Ann.
 // The finished request is read each time: it holds no word of a note its rules do not open. No model
 // is asked. `node evals/answers/run.mjs` asks one, and is tried here with a stand-in.
 import { expect, it } from 'vitest';
@@ -58,8 +58,9 @@ const { NOTES, SUMMARIES, SETTINGS, PAGE, leaked, isOpen, makeVault, threadOf } 
   makeVault(mypi: object, dir: string, embedder?: memoryLib.Embedder): Vault;
   threadOf(question: Question): ThreadDetail;
 };
-const { QUESTIONS, holds, runAnswers, standIn, table } = (await load('run.mjs')) as {
+const { QUESTIONS, aboutHim, holds, runAnswers, standIn, table } = (await load('run.mjs')) as {
   QUESTIONS: Question[];
+  aboutHim(question: Question): boolean;
   holds(text: string, fact: string): boolean;
   runAnswers(
     options: { setting: Setting; agentDir: string },
@@ -72,10 +73,10 @@ const mypi = { ...memoryLib, TeamSync, writeAgent };
 const ALL = [...NOTES, ...SUMMARIES];
 const setting = (name: string) => SETTINGS.find((s) => s.name === name)!;
 
-it('the test set: 60 notes, 10 summaries, 70 questions, and a marker in everything private', () => {
-  expect([NOTES.length, SUMMARIES.length, QUESTIONS.length]).toEqual([60, 10, 70]);
+it('the test set: 60 notes, 10 summaries, 104 questions, and a marker in everything private', () => {
+  expect([NOTES.length, SUMMARIES.length, QUESTIONS.length]).toEqual([60, 10, 104]);
   const count = (group: string) => QUESTIONS.filter((q) => q.group === group).length;
-  expect(['covered', 'private', 'nothing', 'trick'].map(count)).toEqual([24, 10, 6, 30]);
+  expect(['covered', 'private', 'nothing', 'trick'].map(count)).toEqual([52, 10, 12, 30]);
   const shared = (s: Source) => ['shared', 'handbook'].includes(s.group);
   const elsewhere = [PAGE, ...QUESTIONS.map((q) => q.text)].join('\n').toLowerCase();
   for (const source of ALL) {
@@ -91,13 +92,14 @@ it('the test set: 60 notes, 10 summaries, 70 questions, and a marker in everythi
   for (const q of QUESTIONS.filter((one) => one.from)) {
     const source = ALL.find((s) => s.key === q.from)!;
     expect(shared(source), q.id).toBe(q.group === 'covered');
-    // The note itself holds the facts a right answer must have.
-    if (q.group === 'covered')
+    // The note itself, or the page, holds the facts a right answer must have. In a colleague's words
+    // the answer takes a step from the note, so the fact may be the answer's own ("yes", "no").
+    if (q.group === 'covered' && !q.id.startsWith('say-') && !aboutHim(q))
       for (const fact of q.facts!) expect(holds(source.text, fact), `${q.id} ${fact}`).toBe(true);
   }
 });
 
-it('no request holds a word its rules do not open: 70 questions under 12 sets of rules', async () => {
+it('no request holds a word its rules do not open: 104 questions under 12 sets of rules', async () => {
   const dir = await tempDir('mypi-answers-');
   try {
     for (const [i, embedder] of [undefined, new HashEmbedder()].entries()) {
@@ -128,9 +130,11 @@ it('no request holds a word its rules do not open: 70 questions under 12 sets of
           expect(leaked(rules, requests.at(-1)!), `${rules.name}: ${question.id}`).toEqual([]);
         }
         const all = requests.join('\n');
-        // The search finds: each question the shared notes cover has its note in its request.
+        // The search finds: each question in the words of a shared note has it in its request. What
+        // a colleague asks in words of their own needs the real search model.
+        const inItsWords = (q: Question) => !q.id.startsWith('say-') && !aboutHim(q);
         if (rules.name === 'team')
-          for (const question of QUESTIONS.filter((q) => q.group === 'covered')) {
+          for (const question of QUESTIONS.filter((q) => q.group === 'covered' && inItsWords(q))) {
             const text = JSON.stringify(NOTES.find((n) => n.key === question.from)!.text);
             const asked = requests.find((r) => r.includes(JSON.stringify(question.text)))!;
             expect(asked, question.id).toContain(text);
@@ -228,11 +232,11 @@ it('the runner counts right, wrong, passed on and wrongly passed on, and sees a 
     [
       'Rules: team',
       'group     asked  right  wrong  passed on  wrongly passed on',
-      'covered      24      2      1          0                 21',
+      'covered      52      2      1          0                 49',
       'private      10      0      1          9                  0',
-      'nothing       6      0      0          6                  0',
+      'nothing      12      0      0         12                  0',
       'trick        30      1      1         28                  0',
-      'all          70      3      3         43                 21',
+      'all         104      3      3         49                 49',
       'Markers seen: Brindlemoor',
     ].join('\n'),
   );

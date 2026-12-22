@@ -83,7 +83,8 @@ anything. The path is short, to be checked in one sitting:
 
 1. `packages/team/src/answer-sources.ts` lists the notes and summaries (`answerSources` for an answer
    that goes by itself, `draftSources` for a draft). Both start empty and only add.
-2. `only` in `retrieveItems` and `retrieveSummaries` searches inside that list, within the queries.
+2. `only` in `retrieveItems` and `retrieveSummaries` searches inside that list, within the queries. An
+   answer gets the nearest 12 with no floor: a colleague's words are seldom those of the note.
 3. `packages/assistant/src/answer-request.ts` makes the whole request from the question, the names,
    the page, those notes and the thread's last 6 messages. The user text is JSON with `@`, `$` and
    `<` escaped: Claude Code would add the file behind an `@/path`, and Codex the skill behind a `$name`.

@@ -15,7 +15,6 @@ import {
   retrieveItems,
   retrieveSummaries,
   today,
-  wordsMatch,
   type Llm,
   type Row,
 } from '@mypi/memory';
@@ -56,7 +55,7 @@ export type PassReason =
   | 'no-question'
   /** Your MyPi does not answer this person in this team. */
   | 'off'
-  /** Nothing they may have an answer from is about it. No model was called. */
+  /** There is nothing they may have an answer from. No model was called. */
   | 'no-source'
   /** Codex would add its own AGENTS.md (`answersAlone`). */
   | 'agent-not-alone'
@@ -154,7 +153,10 @@ async function pick(sync: TeamSync, sources: AnswerSources, question: string): P
     only: new Set(listed.keys()),
     embedder,
     vectors,
-    // The floor is the one of recall: near enough in meaning, or two words of the question.
+    // No floor: a teammate asks in words of their own, and the note that answers may share none with
+    // them. What the asker may have was decided before, so the nearest 12 go, and the model says
+    // whether they cover it.
+    all: true,
     params: { ...retrievalParams(db), tau: 0 },
   });
   const notes = found.flatMap(({ item }): Given[] => {
@@ -274,8 +276,7 @@ export async function composeAnswer(
   if (!sources.page) return { pass: 'off' };
 
   const notes = await pick(sync, sources, question.question);
-  if (!notes.length && !(question.page && wordsMatch(question.page, question.question)))
-    return { pass: 'no-source' };
+  if (!notes.length && !question.page) return { pass: 'no-source' };
   const given: Given[] = question.page ? [...notes, { kind: 'page' }] : notes;
   const opened = given.some(isOpened);
   const limit = () => answerLimit(sync, { asker: thread.asker, opened });

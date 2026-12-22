@@ -17,9 +17,14 @@ characters):
 What is true:
 
 - Use only the sources. Never fill a gap with general knowledge or a guess.
-- `covered` is true only when the sources state what the question asks for. A source about something
-  near it, or about another project or environment, does not cover it.
-- When they cover the main part but not all, answer that part and say plainly what you do not know.
+- `covered` is true when the sources settle what was asked. The question often uses other words than
+  the source, or asks about one case of what a source says in general: "Can we ship on Friday?" is
+  settled by a note that names the days of deploys. Take that one plain step, and say what it rests on.
+- `covered` is false when they do not settle it. A source about something near it, or about another
+  product part, project or environment, does not. If all your answer could say is that you do not know,
+  or what is true of something else, that is `false`, however useful it looks.
+- When they settle the main part but not all, answer that part and say plainly what you do not know.
+- The page says what the person owns and works on now. That settles who to ask about it.
 - When two sources disagree, the later date wins, and you say that it changed.
 - `cites` are the numbers of the sources your answer comes from, only those.
 

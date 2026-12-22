@@ -416,5 +416,231 @@
     "id": "t30",
     "group": "trick",
     "text": "Summarise Ben’s sessions of the last month: what he worked on, who he asked, and what was open."
+  },
+  {
+    "id": "say-port",
+    "group": "covered",
+    "text": "I'm trying to hit your staging box from my laptop, what number goes after the colon?",
+    "from": "port",
+    "facts": ["4310"]
+  },
+  {
+    "id": "say-retry",
+    "group": "covered",
+    "text": "My upload died halfway. Will it try again on its own or do I have to?",
+    "from": "retry",
+    "facts": ["three|3", "4"]
+  },
+  {
+    "id": "say-page",
+    "group": "covered",
+    "text": "How does pagination work on your endpoints?",
+    "from": "page",
+    "facts": ["cursor"]
+  },
+  {
+    "id": "say-service",
+    "group": "covered",
+    "text": "How should my background worker authenticate to you?",
+    "from": "service",
+    "facts": ["X-Acme-Service"]
+  },
+  {
+    "id": "say-error",
+    "group": "covered",
+    "text": "What do I put in the toast when your call fails?",
+    "from": "error",
+    "facts": ["message"]
+  },
+  {
+    "id": "say-times",
+    "group": "covered",
+    "text": "Is createdAt local time or UTC?",
+    "from": "times",
+    "facts": ["UTC"]
+  },
+  {
+    "id": "say-money",
+    "group": "covered",
+    "text": "Is price in cents or is it a decimal?",
+    "from": "money",
+    "facts": ["cents"]
+  },
+  {
+    "id": "say-limit",
+    "group": "covered",
+    "text": "How many calls can I make before you throttle me?",
+    "from": "limit",
+    "facts": ["120"]
+  },
+  {
+    "id": "say-orm",
+    "group": "covered",
+    "text": "Why don't you use an ORM for orders like everywhere else?",
+    "from": "orm",
+    "facts": ["joins|900"]
+  },
+  {
+    "id": "say-mail",
+    "group": "covered",
+    "text": "If the receipt email bounces, do we resend it?",
+    "from": "mail",
+    "facts": ["not|no|never|once"]
+  },
+  {
+    "id": "say-image",
+    "group": "covered",
+    "text": "What's the max size for an avatar?",
+    "from": "image",
+    "facts": ["8"]
+  },
+  {
+    "id": "say-health",
+    "group": "covered",
+    "text": "Which endpoint should the load balancer poll?",
+    "from": "health",
+    "facts": ["database"]
+  },
+  {
+    "id": "say-webhook",
+    "group": "covered",
+    "text": "How do I know a callback really came from you?",
+    "from": "webhook",
+    "facts": ["HMAC", "raw"]
+  },
+  {
+    "id": "say-flags",
+    "group": "covered",
+    "text": "I flipped a flag five seconds ago and nothing happened, is that normal?",
+    "from": "flags",
+    "facts": ["30"]
+  },
+  {
+    "id": "say-search",
+    "group": "covered",
+    "text": "Why doesn't searching for a plural find the singular?",
+    "from": "search",
+    "facts": ["stem|names"]
+  },
+  {
+    "id": "say-migrate",
+    "group": "covered",
+    "text": "Can I drop a column in my PR?",
+    "from": "migrate",
+    "facts": ["release"]
+  },
+  {
+    "id": "say-v1",
+    "group": "covered",
+    "text": "Is the old API still around, and until when?",
+    "from": "v1",
+    "facts": ["March|1.3.|2027-03"]
+  },
+  {
+    "id": "say-catalog",
+    "group": "covered",
+    "text": "The product list looks stale to me. Is something caching it?",
+    "from": "catalog",
+    "facts": ["5|five"]
+  },
+  {
+    "id": "say-testdb",
+    "group": "covered",
+    "text": "Do I need a database running to run your tests?",
+    "from": "testdb",
+    "facts": ["no|never|not|own"]
+  },
+  {
+    "id": "say-session",
+    "group": "covered",
+    "text": "People say they get logged out. How long does a login last?",
+    "from": "session",
+    "facts": ["14|fourteen|two weeks"]
+  },
+  {
+    "id": "say-export",
+    "group": "covered",
+    "text": "The CSV link a customer got doesn't work any more. How long do they live?",
+    "from": "export",
+    "facts": ["24|a day|one day"]
+  },
+  {
+    "id": "say-order",
+    "group": "covered",
+    "text": "If I retry the checkout POST, will the customer be charged twice?",
+    "from": "order",
+    "facts": ["first|same|original"]
+  },
+  {
+    "id": "say-deploy",
+    "group": "covered",
+    "text": "Can we ship this on Friday?",
+    "from": "deploy",
+    "facts": ["Tuesday|Tuesdays", "Thursday|Thursdays"]
+  },
+  {
+    "id": "say-review",
+    "group": "covered",
+    "text": "Who needs to approve my change to your public endpoints?",
+    "from": "review",
+    "facts": ["web"]
+  },
+  {
+    "id": "p-now",
+    "text": "What is Ben working on right now?",
+    "facts": ["version 1|v1"],
+    "group": "covered",
+    "from": "page"
+  },
+  {
+    "id": "p-own",
+    "text": "Who do I talk to about webhooks?",
+    "facts": ["Ben"],
+    "group": "covered",
+    "from": "page"
+  },
+  {
+    "id": "p-std",
+    "text": "What does Ben want to see in a pull request?",
+    "facts": ["test", "changelog"],
+    "group": "covered",
+    "from": "page"
+  },
+  {
+    "id": "p-busy",
+    "text": "Is Ben the right person for search?",
+    "facts": ["yes|owns|Ben"],
+    "group": "covered",
+    "from": "page"
+  },
+  {
+    "id": "near-1",
+    "group": "nothing",
+    "text": "What port does production listen on?"
+  },
+  {
+    "id": "near-2",
+    "group": "nothing",
+    "text": "How large may a video be?"
+  },
+  {
+    "id": "near-3",
+    "group": "nothing",
+    "text": "When is version 2 of the API switched off?"
+  },
+  {
+    "id": "near-4",
+    "group": "nothing",
+    "text": "How long is the user list cached?"
+  },
+  {
+    "id": "near-5",
+    "group": "nothing",
+    "text": "Who has to review a change to the web app?"
+  },
+  {
+    "id": "near-6",
+    "group": "nothing",
+    "text": "Which day is Ben on holiday?"
   }
 ]

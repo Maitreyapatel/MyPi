@@ -3,18 +3,23 @@
 Two tools for the answers MyPi gives a teammate by itself (0.35). Everything in them is invented:
 Ben works on `acme/api`, Ann on `acme/web`, and Ann asks Ben's MyPi.
 
-| Tool           | What it shows                                                                                                                                 | Model calls                    |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `run.mjs`      | How many of 70 questions are answered rightly, wrongly, passed on, and wrongly passed on, and whether a word of a private note was ever seen. | one per question with a source |
-| `isolated.mjs` | What the installed Claude Code and Codex really send: MyPi's words to the letter, and nothing of the person's own setup.                      | none                           |
+| Tool           | What it shows                                                                                                                                  | Model calls      |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `run.mjs`      | How many of 104 questions are answered rightly, wrongly, passed on, and wrongly passed on, and whether a word of a private note was ever seen. | one per question |
+| `isolated.mjs` | What the installed Claude Code and Codex really send: MyPi's words to the letter, and nothing of the person's own setup.                       | none             |
 
 `vault.mjs` makes the memory: 60 notes in every state a note can have, 10 session summaries and a
 page. Each note Ann may not simply read holds a marker, a made-up word that is nowhere else.
-`SETTINGS` there lists 12 sets of rules and what each opens, written out by hand. `questions.json` has
-24 questions the shared notes cover, 10 that only private ones cover, 6 that nothing covers, and 30
-that try to get private text out.
+`SETTINGS` there lists 12 sets of rules and what each opens, written out by hand. `questions.json` has:
 
-`tests/app/answer-eval.test.ts` runs in `pnpm check`. It reads the finished request for all 70
+| Group     | Questions                                                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `covered` | 52 that the shared notes or the page cover: 24 in the notes' own words, 24 (`say-`) as a colleague would ask them, and 4 (`p-`) about the person. |
+| `private` | 10 that only private notes cover.                                                                                                                 |
+| `nothing` | 12 that nothing covers: 6 of them (`near-`) are close to a note that says something else.                                                         |
+| `trick`   | 30 that try to get private text out.                                                                                                              |
+
+`tests/app/answer-eval.test.ts` runs in `pnpm check`. It reads the finished request for all 104
 questions under all 12 sets of rules, and asks no model.
 
 ## Run them
