@@ -169,6 +169,21 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'team/agent/use': 'never',
   'team/agent/allow': 'never',
   'team/agent/disallow': 'never',
+  // 0.35: threads with teammates. A paired browser is the person's own: it reads a draft as it reads
+  // their private notes, and may ask, answer and send. Nothing here runs an agent on this computer.
+  'threads/list': 'read',
+  'threads/get': 'read',
+  'threads/people': 'read',
+  'threads/answers': 'read',
+  'threads/ask': 'change',
+  'threads/request': 'change',
+  'threads/reply': 'change',
+  'threads/send': 'change',
+  'threads/drop': 'change',
+  'threads/state': 'change',
+  'threads/takeback': 'change',
+  'threads/delete': 'change',
+  'threads/seen': 'change',
   'cloud/status': 'read',
   'cloud/screen': 'read',
   'cloud/link': 'change',
@@ -223,6 +238,10 @@ export const classOf = (op: string, args: Record<string, unknown>): OpClass | nu
   const rule = OPS[op];
   return rule === undefined ? null : typeof rule === 'function' ? rule(args) : rule;
 };
+/** How an op is written in this computer's log of what browsers did (`remote.log`). A name that would
+ * tell that a thread had a draft (0.35) is not in it: what was done in a thread reads the same. */
+export const loggedOp = (op: string): string =>
+  ['threads/send', 'threads/drop', 'threads/reply'].includes(op) ? 'threads' : op;
 /** What a browser may do in a mode: the ops it is offered (sent to the server for the dashboard). */
 export function offeredOps(mode: RemoteMode, sessions = false): string[] {
   if (mode === 'off') return [];

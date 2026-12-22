@@ -185,6 +185,23 @@ export const EXPOSED_ROUTES = [
     'agent/allow',
     'agent/disallow',
   ].map((r) => `team/${r}`),
+  // 0.35: threads with teammates, through your MyPis. What an agent's tool reads (`threads/read`) is
+  // for this computer's socket only.
+  ...[
+    'list',
+    'get',
+    'people',
+    'answers',
+    'ask',
+    'request',
+    'reply',
+    'send',
+    'drop',
+    'state',
+    'takeback',
+    'delete',
+    'seen',
+  ].map((r) => `threads/${r}`),
   ...['status', 'screen', 'link', 'me'].map((r) => `cloud/${r}`),
   'agents/status',
   'agents/connect',

@@ -57,7 +57,7 @@ Alerts    ntfyDetails        ntfy-details            bool    -        false     
 Alerts    notifyKept         alert-kept              bool    -        false            Alert on every kept change
 Alerts    notifyDigest       alert-progress          bool    -        true             Alert with progress updates
 Alerts    notifySummary      alert-summary           bool    -        true             Alert with the daily summary
-Alerts    notifyTeam         alert-team              bool    -        true             Alert when a teammate comments on your run or note
+Alerts    notifyTeam         alert-team              bool    -        true             Alert when a teammate comments on your run or note, asks you something, or answers you
 Browser   uiPort             ui-port                 int     0-65535  0                Port for mypi ui (0: keep the last one)
 Browser   getStarted         get-started             bool    -        true             Show the Get started steps on Today
 `;

@@ -22,6 +22,7 @@ import {
   evidenceAnswers,
   evidenceQuestion,
   quickstart,
+  truncate,
   type GetStarted,
   type MemoryItem,
   type ProgressResponse,
@@ -34,6 +35,8 @@ import {
   type TodayItem,
   type TodayProject,
   type TodayRunning,
+  type ThreadItem,
+  type ThreadPage,
 } from '@mypi/shared';
 import { codingAgents } from './agents.js';
 import type { DaemonContext } from './main.js';
@@ -510,6 +513,7 @@ async function todayNeeds(
   }
   needs.push(...watchItems(d, named, project));
   needs.push(...(await teamItems(d, project, named)));
+  needs.push(...(await threadItems(d, project)));
   needs.push(...(await evidenceItems(d, project, tasks)));
   return needs.sort((a, b) => b.at - a.at);
 }
@@ -697,6 +701,102 @@ async function teamItems(
       },
       where ?? { name: h.projectName },
     );
+  }
+  return items;
+}
+/** What Today shows of an answer, or of a draft, at most. */
+const SHOWN = 600;
+/**
+ * Threads with teammates (0.35, STEP3 A7): a question or request that waits for the person, an answer
+ * they have not seen, and words of theirs the server refused. The id of each is the same from the
+ * server, so it shows once. A draft may be sent from here only when all of it can be read here, and
+ * nothing in it is private or copied from code: else Open shows what it used first.
+ */
+async function threadItems(
+  d: DaemonContext,
+  project: (id: string | null | undefined) => TodayProject | undefined,
+): Promise<TodayItem[]> {
+  const needs = await ask<{ threads: ThreadItem[] }>(d, '/threads/list', { needs: true });
+  const items: TodayItem[] = [];
+  for (const t of needs?.threads ?? []) {
+    const page = await ask<ThreadPage>(d, '/threads/get', { id: t.id });
+    if (!page) continue;
+    const href = `#/threads/${encodeURIComponent(t.id)}`;
+    const local = t.project
+      ? (d.memory.db
+          .prepare('SELECT project FROM team_projects WHERE remote = ? AND personal = 0')
+          .get(t.project.key) as Row | undefined)
+      : undefined;
+    const where = project(local ? String(local.project) : null) ?? t.project;
+    const about = where
+      ? { project: { name: where.name, ...('scope' in where && { scope: where.scope }) } }
+      : {};
+    const last = page.messages.findLast((m) => m.mine !== t.mine);
+    const add = (item: Pick<TodayItem, 'kind' | 'title' | 'actions'> & { detail: string }) =>
+      items.push({ id: `${item.kind}:${t.id}`, ...about, at: t.updated, href, ...item });
+    if (t.notSent)
+      add({
+        kind: t.mine ? 'answer' : 'ask',
+        title: `Not sent to ${t.with.name}: ${t.title}`,
+        detail: t.notSent.why,
+        actions: [
+          t.notSent.whole
+            ? {
+                label: 'Remove',
+                route: 'threads/delete',
+                body: { id: t.id },
+                confirm: 'Remove what you wrote? The server never got it.',
+                done: 'Removed.',
+              }
+            : { label: 'Dismiss', route: 'threads/seen', body: { id: t.id }, done: 'Dismissed.' },
+        ],
+      });
+    else if (t.needsYou) {
+      const draft = page.draft?.state === 'ready' ? page.draft : null;
+      const plain = draft && !draft.private && !draft.copied.length && draft.text.length <= SHOWN;
+      add({
+        kind: 'ask',
+        title: `${t.with.name} ${t.kind === 'work' ? 'requests work' : 'asks'}: ${t.title}`,
+        detail: plain
+          ? `Your draft: ${draft.text}`
+          : draft
+            ? 'Your MyPi wrote a draft. Open it to see what it used.'
+            : 'Open it to answer in your own words.',
+        actions: draft
+          ? [
+              ...(plain
+                ? [
+                    {
+                      label: 'Send',
+                      route: 'threads/send',
+                      body: { id: t.id },
+                      confirm: `Send this draft to ${t.with.name} as your answer?`,
+                      done: 'Sent.',
+                    },
+                  ]
+                : []),
+              {
+                label: 'Drop',
+                route: 'threads/drop',
+                body: { id: t.id },
+                confirm: 'Drop this draft? The question stays.',
+                done: 'Dropped.',
+              },
+            ]
+          : [],
+      });
+    } else if (t.unread)
+      add({
+        kind: 'answer',
+        title: `${t.with.name}${t.state === 'answered' ? ' answered' : ''}: ${t.title}`,
+        detail:
+          t.state === 'answered' && last
+            ? truncate(last.text.replace(/\s+/g, ' '), SHOWN)
+            : t.words,
+        actions: [
+          { label: 'Dismiss', route: 'threads/seen', body: { id: t.id }, done: 'Dismissed.' },
+        ],
+      });
   }
   return items;
 }
