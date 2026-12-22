@@ -125,7 +125,7 @@ describe('the person who was asked', () => {
     const out = await mypi(ben, at(ben), 'doctor').catch((error: Error) => error.message);
     expect(out).toContain('✓ Your MyPi: Its page and rules are here.');
     expect(out).toContain('✓ Your MyPi: It answers with fixture/fixture.');
-    expect(out).toContain('✓ Your MyPi: The server reaches this computer at once.');
+    expect(out).toContain('✓ Your MyPi: The server reaches it at once.');
     for (const env of [ann, ben])
       expect(log(env)).not.toMatch(/draft|passed|upload|staging|three times/i);
   }, 90_000);

@@ -300,7 +300,8 @@ It is off until you turn it on, for each team. In the browser (`mypi ui`):
 1. Open **People**, at the foot of the rail, then **You: Your MyPi**.
 2. **About you:** write a few lines about what you own and how you answer, or press **Write a first
    draft for me**. Nothing uses the page until you press **Save**.
-3. **In your team:** tick **Let teammates ask your MyPi**. Below it, MyPi says whether it can answer
+3. **In your team:** tick **Let teammates in Acme ask your MyPi**, with your team's
+   name. Below it, MyPi says whether it can answer
    from this computer, and what to do when it cannot.
 
 ### Ask a teammate

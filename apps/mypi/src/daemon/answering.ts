@@ -345,7 +345,7 @@ export class Answering {
             fix: 'Ask the people who run it to update it.',
           }
         : this.sync.isLive
-          ? { ok: true, text: 'The server reaches this computer at once.' }
+          ? { ok: true, text: 'The server reaches it at once.' }
           : {
               ok: false,
               text: 'The server does not reach this computer now, so questions wait.',

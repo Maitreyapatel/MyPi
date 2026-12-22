@@ -271,7 +271,7 @@ const READY = {
   lines: [
     { ok: true, text: 'Its page and rules are here.' },
     { ok: true, text: 'It answers with openai/gpt-6.1-sol.' },
-    { ok: true, text: 'The server reaches this computer at once.' },
+    { ok: true, text: 'The server reaches it at once.' },
   ],
 };
 const wrong = (text: string, fix: string) => ({
