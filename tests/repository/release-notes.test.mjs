@@ -52,3 +52,31 @@ test('every version in the real changelog gives notes that read as sentences', (
     for (const note of changelogNotes(real, version))
       assert.doesNotMatch(note, /^(null|undefined)\b/, `${version}: ${note}`);
 });
+
+test('a dated heading is found, and what follows "For servers:" is left out', () => {
+  const dated = `# Changelog
+
+## 3.0.0 (2026-12-21)
+
+What this release is about.
+
+- **For people.** More.
+
+For servers:
+
+- **\`a-feature\`:** left out.
+
+## 3.0 (2026-01-01)
+
+- Another version.
+`;
+  assert.deepEqual(changelogNotes(dated, '3.0.0'), ['For people.']);
+  assert.deepEqual(changelogNotes(dated, '3.0'), ['Another version.']);
+});
+
+test("this version has notes: `mypi upgrade` shows them (0.34.0's were empty at first)", () => {
+  const root = new URL('../../', import.meta.url);
+  const { version } = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
+  const notes = changelogNotes(readFileSync(new URL('CHANGELOG.md', root), 'utf8'), version);
+  assert.ok(notes.length > 0, `no notes found for ${version}`);
+});
