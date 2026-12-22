@@ -8,6 +8,7 @@ import {
   LIMITS,
   mergeOp,
   patchProblem,
+  rulesPrint,
   SYNC_FEATURES,
   UID,
   type AgentRecord,
@@ -99,6 +100,47 @@ describe('the ids of your MyPi’s records', () => {
       expect(sha256Hex(text)).toBe(createHash('sha256').update(text).digest('hex'));
     }
   });
+});
+
+describe('the print of all your rules', () => {
+  const a = { uid: `u_ann:allow:${'a'.repeat(40)}`, at: 300, deleted: true };
+  const p = { uid: 'u_ann:page', at: 100, deleted: false };
+  const w = { uid: `u_ann:project:${'b'.repeat(40)}`, at: 200, deleted: false };
+  /** Worked out with `sha256sum`. A server and every release must get the same: never change it. */
+  const PRINT = '325e505331b9d333a5cf90b81945f7117e18d3dda99bfe64fbbe7a5a99831709';
+  const NONE = '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945';
+
+  it('is one fixed value for the same records, in whatever order they come', () => {
+    for (const records of [
+      [a, p, w],
+      [a, w, p],
+      [p, a, w],
+      [p, w, a],
+      [w, a, p],
+      [w, p, a],
+    ])
+      expect(rulesPrint(records)).toBe(PRINT);
+    expect(rulesPrint([])).toBe(NONE);
+    // It leaves the list as it was, and reads nothing else of a record.
+    const list = [w, { ...p, what: 'page', data: { text: 'I own the web app.' } }, a];
+    expect(rulesPrint(list)).toBe(PRINT);
+    expect(list[0]).toBe(w);
+  });
+
+  for (const [what, records] of [
+    ['one is missing, also the oldest', [a, w]],
+    ['one taken back is missing', [p, w]],
+    ['one is taken back', [a, p, { ...w, deleted: true }]],
+    ['one is no longer taken back', [{ ...a, deleted: false }, p, w]],
+    ['one was changed, by the smallest step', [a, { ...p, at: 101 }, w]],
+    ['two swapped their times', [a, { ...p, at: 200 }, { ...w, at: 100 }]],
+    ['it is another person’s', [a, { ...p, uid: 'u_ben:page' }, w]],
+    ['one is there twice', [a, p, p, w]],
+    ['there is one more', [a, p, w, { uid: 'u_ann:other:x', at: 1, deleted: false }]],
+  ] as [string, { uid: string; at: number; deleted: boolean }[]][])
+    it(`is another one when ${what}`, () => {
+      expect(rulesPrint(records)).not.toBe(PRINT);
+    });
 });
 
 describe('what a record of your MyPi holds', () => {

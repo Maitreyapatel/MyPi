@@ -145,9 +145,19 @@ export interface MessageBody {
   via: ThreadVia;
   sources?: ThreadSource[];
 }
-/** The stamp of this computer's rules: the newest `at` of all of them and the page. */
+/**
+ * The rules this computer would answer by. `stamp`: the newest `at` of all of them and the page.
+ * `rules`: the print of all of them (`rulesPrint`), those taken back included.
+ *
+ * The server refuses a claim whose print is not the one it works out itself, with `old-rules`: from
+ * the caller's own records of kind `agent` in their `me:` project, each as its uid, `data.at` and
+ * `deleted`, the deleted ones included. When it holds no such record at all (a team edition, or a
+ * person whose computers do not sync notes about them), it compares with the print that came last
+ * with the newest stamp in `TeamAgentBody`. A computer that is refused syncs and asks again.
+ */
 export interface ClaimBody {
   stamp: number;
+  rules: string;
 }
 /** `reads`: the server's ids of the projects of this team that the asker can read. */
 export interface ClaimAnswer {
@@ -172,13 +182,17 @@ export interface ThreadsAnswer {
   /** The server's data epoch (see InfoResponse.epoch): a new one starts the cursor again. */
   epoch?: string;
 }
-/** Your own switch for one team, and your rules' stamp. The newest stamp stays. */
+/**
+ * Your own switch for one team, with the stamp and the print of your rules (as in `ClaimBody`). The
+ * newest stamp stays, with the print that came with it: a body with an older one changes neither.
+ */
 export interface TeamAgentBody {
   on: boolean;
   answers: boolean;
   code: boolean;
   work: boolean;
   stamp: number;
+  rules: string;
 }
 /** The stamp the server has now: a computer with an older one syncs first. */
 export interface TeamAgentAnswer {
@@ -200,8 +214,8 @@ export interface ThreadEvent {
   id: string;
 }
 /**
- * The `code` of a refusal a computer acts on by itself. `old-rules`: its rules are older than the
- * person's newest, so it syncs and asks again. `claimed`: another of their computers has it.
+ * The `code` of a refusal a computer acts on by itself. `old-rules`: its rules are not the person's
+ * newest (see `ClaimBody`), so it syncs and asks again. `claimed`: another of their computers has it.
  * `moved-on`: the thread is no longer in the state the sender saw. `off`: that MyPi is not on.
  */
 export const THREAD_CODES = {

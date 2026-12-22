@@ -141,3 +141,17 @@ export function agentDeletionProblem(patch: Record<string, unknown>): string | n
     return 'A rule taken back says what it was and when.';
   return Object.keys(patch).length === 2 ? null : 'A rule taken back keeps nothing else.';
 }
+/**
+ * One line that stands for all of a person's rules and their page: the SHA-256 of every record,
+ * sorted by uid, as `[uid, at, deleted]`. Rules taken back count, and the order the records come in
+ * never matters. Two computers with the same records have the same print, and a record that one of
+ * them lacks, whenever it was made, gives another. The stamp (the newest `at`) cannot say that: a
+ * rule made earlier on a computer that was off arrives after a newer change made elsewhere.
+ */
+export function rulesPrint(
+  records: readonly { uid: string; at: number; deleted: boolean }[],
+): string {
+  const rows = records.map((r) => [r.uid, r.at, r.deleted] as const);
+  rows.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return sha256Hex(JSON.stringify(rows));
+}

@@ -137,6 +137,7 @@ export {
   isPlainId,
   isRuleProject,
   patchProblem,
+  rulesPrint,
   type MatchWork,
   pathMatcher,
   type PathMatcher,
