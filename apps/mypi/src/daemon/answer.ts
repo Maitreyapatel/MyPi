@@ -1,0 +1,345 @@
+// The answer your MyPi sends a teammate by itself (0.35, STEP3 A2). Code picks what the model may
+// read (`answerSources`), one call answers from that and nothing else (`answerRequest`), and code
+// decides whether the answer goes out. In every other case the question goes to its person.
+import {
+  answerRequest,
+  summaryWords,
+  type AskedQuestion,
+  type EarlierMessage,
+  type RequestNote,
+} from '@mypi/assistant';
+import { answersAlone } from '@mypi/harness';
+import {
+  parseJsonLoose,
+  retrievalParams,
+  retrieveItems,
+  retrieveSummaries,
+  today,
+  wordsMatch,
+  type Llm,
+  type Row,
+} from '@mypi/memory';
+import {
+  cleanLines,
+  findSecret,
+  forTeam,
+  messageProblem,
+  serverText,
+  type Episode,
+  type ThreadDetail,
+  type ThreadSource,
+} from '@mypi/shared';
+import {
+  answerSources,
+  noteWords,
+  pageOf,
+  type AnswerSources,
+  type NoteWords,
+  type SourceWhy,
+  type TeamSync,
+} from '@mypi/team';
+import { chatModelRef, contextLlm, type ModelSettings } from '../models.js';
+
+/** The notes and session summaries one answer may be made from, the summaries at most 3 of them. */
+export const ANSWER_NOTES = 12;
+const ANSWER_SUMMARIES = 3;
+/** The longest answer that goes by itself, in characters. */
+export const ANSWER_LENGTH = 2000;
+/** Answers a day for one asker that held anything only a "who gets more" rule opens. */
+export const OPENED_PER_DAY = 10;
+/** How long the one call may take. */
+const ANSWER_MS = 120_000;
+
+/** Why a question goes to its person. For this computer only: the asker never learns it. */
+export type PassReason =
+  /** It is no question to you, or the last word in the thread is not the asker's. */
+  | 'no-question'
+  /** Your MyPi does not answer this person in this team. */
+  | 'off'
+  /** Nothing they may have an answer from is about it. No model was called. */
+  | 'no-source'
+  /** Codex would add its own AGENTS.md (`answersAlone`). */
+  | 'agent-not-alone'
+  | 'day-limit'
+  | 'asker-limit'
+  | 'no-model'
+  | 'model-failed'
+  | 'unreadable'
+  | 'not-covered'
+  | 'no-cite'
+  | 'empty'
+  | 'secret'
+  | 'too-long'
+  /** A rule, a note or the page changed while the model was at it. */
+  | 'changed'
+  /** The server would refuse the message. */
+  | 'not-sendable';
+/** One thing an answer was made from, as this computer keeps it (`agent_answers.used`). */
+export interface UsedSource {
+  kind: 'note' | 'summary' | 'page';
+  id?: number;
+  why?: SourceWhy;
+  /** The answer names it as a source. The others were only read. */
+  cited: boolean;
+}
+export type Answered =
+  | {
+      send: { text: string; sources: ThreadSource[] };
+      kept: { used: UsedSource[]; opened: boolean };
+    }
+  | { pass: PassReason };
+export interface AnswerDeps {
+  sync: TeamSync;
+  /** Pi's folder, for its model and sign-in. */
+  agentDir: string;
+  env?: NodeJS.ProcessEnv;
+  /** The model behind a setting. Tests and the test set give their own. */
+  llm?: (ref: string | null) => Promise<Llm | null>;
+}
+
+/** The question of a thread, or null when there is none for you to answer. */
+export function askedIn(sync: TeamSync, thread: ThreadDetail): AskedQuestion | null {
+  const last = thread.messages.at(-1);
+  if (thread.owner !== sync.me || !sync.me || last?.author !== thread.asker) return null;
+  // Who wrote a message is its author. What the asker says of itself (`via`) is not trusted.
+  const earlier = thread.messages
+    .slice(0, -1)
+    .flatMap((m): EarlierMessage[] =>
+      m.author === thread.asker
+        ? [{ from: 'asker', text: m.text }]
+        : m.author === thread.owner
+          ? [{ from: m.via === 'mypi' ? 'mypi' : 'person', text: m.text }]
+          : [],
+    );
+  return {
+    person: sync.link?.user.name ?? '',
+    asker: thread.askerName,
+    question: last.text,
+    earlier,
+    page: pageOf(sync)?.text ?? null,
+  };
+}
+
+/** A session summary as a source: its words, and its project when that is a team's. */
+export function summaryNote(sync: TeamSync, e: Episode): RequestNote {
+  const project = sync.teamOf(e.project);
+  return {
+    text: summaryWords(e),
+    project: project && !project.personal ? serverText(project.name) || null : null,
+    at: e.ended ?? e.started ?? 0,
+  };
+}
+/** One numbered source of the request. The page has no `id`. */
+type Given =
+  | { kind: 'note'; id: number; why: SourceWhy; words: NoteWords }
+  | { kind: 'summary'; id: number; why: 'opened'; words: RequestNote }
+  | { kind: 'page' };
+/** The notes and summaries of the set that are about the question, best first. */
+async function pick(sync: TeamSync, sources: AnswerSources, question: string): Promise<Given[]> {
+  const { db, embedder, vectors } = sync.options.memory;
+  const summaries = retrieveSummaries(db, {
+    query: question,
+    only: new Set(sources.summaries.map((s) => s.id)),
+    limit: ANSWER_SUMMARIES,
+  });
+  const listed = new Map(sources.notes.map((note) => [note.id, note]));
+  const found = await retrieveItems(db, {
+    project: null,
+    everywhere: true,
+    query: question,
+    only: new Set(listed.keys()),
+    embedder,
+    vectors,
+    // The floor is the one of recall: near enough in meaning, or two words of the question.
+    params: { ...retrievalParams(db), tau: 0 },
+  });
+  const notes = found.flatMap(({ item }): Given[] => {
+    const note = listed.get(item.id);
+    const words = note && noteWords(sync, note);
+    return words ? [{ kind: 'note', id: note.id, why: note.why, words }] : [];
+  });
+  return [
+    ...notes.slice(0, ANSWER_NOTES - summaries.length),
+    ...summaries.map(
+      (e): Given => ({ kind: 'summary', id: e.id, why: 'opened', words: summaryNote(sync, e) }),
+    ),
+  ];
+}
+const isOpened = (source: Given) => source.kind !== 'page' && source.why === 'opened';
+
+/** Which of the day's limits is reached, counted from the answers that went out (`keepAnswer`). */
+export function answerLimit(
+  sync: TeamSync,
+  { asker, opened, now = Date.now() }: { asker: string; opened: boolean; now?: number },
+): 'day-limit' | 'asker-limit' | null {
+  const from = Date.parse(today(now));
+  const count = (where: string, ...values: string[]) =>
+    Number(
+      (
+        sync.db
+          .prepare(`SELECT count(*) AS n FROM agent_answers WHERE at >= ? ${where}`)
+          .get(from, ...values) as Row
+      ).n,
+    );
+  const settings = sync.options.memory.settings() as { agentAnswersPerDay?: number };
+  if (count('') >= (settings.agentAnswersPerDay ?? 40)) return 'day-limit';
+  return opened && count('AND opened = 1 AND asker = ?', asker) >= OPENED_PER_DAY
+    ? 'asker-limit'
+    : null;
+}
+/** Remember an answer that went out, for the day's limits and for "What it did". Never synced. */
+export function keepAnswer(
+  sync: TeamSync,
+  answer: {
+    message: string;
+    thread: string;
+    asker: string;
+    kept: { used: UsedSource[]; opened: boolean };
+    at?: number;
+  },
+) {
+  sync.db
+    .prepare(
+      `INSERT OR IGNORE INTO agent_answers(message, thread, asker, used, opened, at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      answer.message,
+      answer.thread,
+      answer.asker,
+      JSON.stringify(answer.kept.used),
+      Number(answer.kept.opened),
+      answer.at ?? Date.now(),
+    );
+}
+
+/** What the model answered, or null when it is not the JSON it was asked for. */
+function readReply(raw: string): { covered: boolean; answer: string; cites: number[] } | null {
+  try {
+    const reply = parseJsonLoose(raw) as Record<string, unknown>;
+    if (typeof reply.covered !== 'boolean') return null;
+    return {
+      covered: reply.covered,
+      // As it would go out: no character that hides text, and home folders as ~.
+      answer: forTeam(cleanLines(typeof reply.answer === 'string' ? reply.answer : '')),
+      cites: Array.isArray(reply.cites) ? reply.cites.filter((n) => Number.isInteger(n)) : [],
+    };
+  } catch {
+    return null;
+  }
+}
+/**
+ * The sources under the answer. A shared note is quoted with its project and date. What a "who gets
+ * more" rule opened is only "one of Ben's own notes", once, however many it was.
+ */
+function threadSources(cited: Given[]): ThreadSource[] {
+  const quoted = cited.flatMap((source): ThreadSource[] =>
+    source.kind === 'note' && !isOpened(source)
+      ? [
+          {
+            kind: 'note',
+            uid: source.words.uid,
+            project: source.words.project ?? '',
+            text: source.words.text,
+            at: source.words.at,
+          },
+        ]
+      : [],
+  );
+  return [
+    ...quoted,
+    ...(cited.some(isOpened) ? [{ kind: 'own' } as const] : []),
+    ...(cited.some((source) => source.kind === 'page') ? [{ kind: 'page' } as const] : []),
+  ];
+}
+
+/**
+ * Answer the last message of a thread, or say why it goes to its person. `reads` is what the server
+ * said with the claim: the projects of the team the asker can read. Nothing is sent or kept here.
+ */
+export async function composeAnswer(
+  deps: AnswerDeps,
+  { thread, reads }: { thread: ThreadDetail; reads: readonly string[] },
+  signal?: AbortSignal,
+): Promise<Answered> {
+  const { sync } = deps;
+  const question = askedIn(sync, thread);
+  if (!question || thread.kind !== 'ask') return { pass: 'no-question' };
+  const allowed = () => answerSources(sync, { team: thread.team, asker: thread.asker, reads });
+  const sources = allowed();
+  if (!sources.page) return { pass: 'off' };
+
+  const notes = await pick(sync, sources, question.question);
+  if (!notes.length && !(question.page && wordsMatch(question.page, question.question)))
+    return { pass: 'no-source' };
+  const given: Given[] = question.page ? [...notes, { kind: 'page' }] : notes;
+  const opened = given.some(isOpened);
+  const limit = () => answerLimit(sync, { asker: thread.asker, opened });
+  const ref = chatModelRef(sync.options.memory.settings() as ModelSettings);
+  const alone = () => answersAlone(ref, deps.env);
+  if (!alone()) return { pass: 'agent-not-alone' };
+  const reached = limit();
+  if (reached) return { pass: reached };
+
+  const request = answerRequest({
+    ...question,
+    notes: notes.flatMap((source) => (source.kind === 'page' ? [] : [source.words])),
+  });
+  const model = deps.llm ?? ((r) => contextLlm(deps.agentDir, r, { alone: true }));
+  const llm = await model(ref).catch(() => null);
+  if (!llm) return { pass: 'no-model' };
+  const late = AbortSignal.timeout(ANSWER_MS);
+  const said = await llm
+    .complete(request.system, request.user, signal ? AbortSignal.any([signal, late]) : late)
+    .catch(() => null);
+  if (!said) return { pass: 'model-failed' };
+  const reply = readReply(said.text);
+  if (!reply) return { pass: 'unreadable' };
+
+  // The numbers of the request: its first source is 1.
+  const cited = given.filter((_, i) => reply.cites.includes(i + 1));
+  const send = { text: reply.answer, sources: threadSources(cited) };
+  /** It is sent only when all of these hold. The first that does not is the reason it is not. */
+  const holds: [PassReason, () => boolean][] = [
+    ['agent-not-alone', alone],
+    ['changed', () => stillAllowed(sync, given, question.page, allowed())],
+    ['not-covered', () => reply.covered],
+    ['no-cite', () => cited.length > 0],
+    ['empty', () => send.text !== ''],
+    ['secret', () => !findSecret(send.text)],
+    ['too-long', () => send.text.length <= ANSWER_LENGTH],
+    ['day-limit', () => limit() !== 'day-limit'],
+    ['asker-limit', () => limit() !== 'asker-limit'],
+    ['not-sendable', () => !messageProblem({ id: ANY_ID, via: 'mypi', ...send }, 'owner')],
+  ];
+  const broken = holds.find(([, check]) => !check());
+  if (broken) return { pass: broken[0] };
+  return {
+    send,
+    kept: {
+      opened,
+      used: given.map((source) => ({
+        kind: source.kind,
+        ...(source.kind === 'page' ? {} : { id: source.id, why: source.why }),
+        cited: cited.includes(source),
+      })),
+    },
+  };
+}
+/** An id of the right form, to try a message that has none yet. */
+const ANY_ID = `tm_${'0'.repeat(16)}`;
+/** Everything the model read may still be used for this asker, for the same reason as before. */
+function stillAllowed(sync: TeamSync, given: Given[], page: string | null, now: AnswerSources) {
+  const notes = new Map(now.notes.map((note) => [note.id, note.why]));
+  const summaries = new Set(now.summaries.map((s) => s.id));
+  return (
+    now.page &&
+    given.every((source) =>
+      source.kind === 'note'
+        ? notes.get(source.id) === source.why
+        : source.kind === 'summary'
+          ? summaries.has(source.id)
+          : pageOf(sync)?.text === page,
+    )
+  );
+}

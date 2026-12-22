@@ -40,6 +40,11 @@ export const matchedTerms = (text: string, terms: string[]) => {
   const lower = text.toLowerCase();
   return terms.filter((t) => lower.includes(stemLike(t))).length;
 };
+/** Whether a text is about a query by the word rule a note is found by: two of its words, or its only one. */
+export function wordsMatch(text: string, query: string): boolean {
+  const terms = queryTerms(query);
+  return terms.length > 0 && matchedTerms(text, terms) >= Math.min(2, terms.length);
+}
 
 /** Caches vectors per owner so recall doesn't re-read blobs on every prompt. */
 export class VectorIndex {

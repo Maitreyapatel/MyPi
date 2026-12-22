@@ -1,0 +1,397 @@
+// 0.35 (STEP3 A2, A4): the answer your MyPi sends a teammate by itself. Each rule for sending one is
+// tried alone, and the finished request is read: what a model gets, a teammate can get.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ThreadDetail } from '@mypi/shared';
+import {
+  answerLimit,
+  composeAnswer,
+  keepAnswer,
+  type AnswerDeps,
+} from '../../apps/mypi/src/daemon/answer.js';
+import { chatModelRef } from '../../apps/mypi/src/models.js';
+import { benWith, TOKEN, type Ben } from '../helpers/ben.js';
+import { fakeLlm } from '../helpers/fake-llm.js';
+import { tempDir } from '../helpers/tmp.js';
+
+let dir: Awaited<ReturnType<typeof tempDir>>;
+let ben: Ben;
+beforeEach(async () => {
+  dir = await tempDir();
+  ben = benWith(dir.path);
+  ben.on();
+  ben.use('api', 'team');
+});
+afterEach(async () => {
+  ben.close();
+  await dir.cleanup();
+});
+const thread = (text: string, patch: Partial<ThreadDetail> = {}): ThreadDetail => ({
+  id: 'th_0123456789abcdef',
+  team: 't_acme',
+  asker: 'u_ann',
+  owner: 'u_ben',
+  askerName: 'Ann',
+  ownerName: 'Ben',
+  kind: 'ask',
+  project: null,
+  title: 'A question',
+  state: 'waiting',
+  created: 1,
+  updated: 1,
+  seq: 1,
+  messages: [
+    { id: 'tm_0123456789abcdef', author: 'u_ann', via: 'person', text, sources: [], at: 1 },
+  ],
+  ...patch,
+});
+const said = (author: string, text: string, via: 'person' | 'mypi' = 'person') => ({
+  id: `tm_${'1'.repeat(16)}`,
+  author,
+  via,
+  text,
+  sources: [],
+  at: 1,
+});
+const json = (patch: Record<string, unknown> = {}) =>
+  JSON.stringify({ covered: true, answer: 'Staging listens on 4310.', cites: [1], ...patch });
+/** Ask, with a model that says this. */
+async function ask(
+  text: string,
+  replies: Parameters<typeof fakeLlm>[0] = [json()],
+  o: { thread?: Partial<ThreadDetail>; reads?: string[]; deps?: Partial<AnswerDeps> } = {},
+) {
+  const llm = fakeLlm(replies);
+  const refs: (string | null)[] = [];
+  const answer = await composeAnswer(
+    {
+      sync: ben.sync,
+      agentDir: join(dir.path, 'agent'),
+      env: { HOME: dir.path },
+      llm: async (ref) => (refs.push(ref), llm),
+      ...o.deps,
+    },
+    { thread: thread(text, o.thread), reads: o.reads ?? [] },
+  );
+  return { answer, calls: llm.calls, refs };
+}
+const request = (user: string) =>
+  JSON.parse(user) as {
+    question: string;
+    earlier: { from: string; text: string }[];
+    sources: { n: number; project?: string; learned?: string; page?: true; text: string }[];
+  };
+const QUESTION = 'Which port does staging use?';
+
+describe('an answer that goes by itself', () => {
+  it('is sent with the shared note it came from, in the team’s words', async () => {
+    ben.shared('Staging uses port 4310, I think', 'api', {
+      record: { text: 'Staging uses port 4310.', learned: 1_600_000_000_000 },
+    });
+    const { answer, calls } = await ask(QUESTION);
+    expect(answer).toEqual({
+      send: {
+        text: 'Staging listens on 4310.',
+        sources: [
+          {
+            kind: 'note',
+            uid: 'n_1',
+            project: 'api',
+            text: 'Staging uses port 4310.',
+            at: 1_600_000_000_000,
+          },
+        ],
+      },
+      kept: { opened: false, used: [{ kind: 'note', id: 1, why: 'team', cited: true }] },
+    });
+    expect(calls).toHaveLength(1);
+    expect(request(calls[0]!.user)).toEqual({
+      person: 'Ben',
+      asker: 'Ann',
+      question: QUESTION,
+      earlier: [],
+      sources: [{ n: 1, project: 'api', learned: '2020-09-13', text: 'Staging uses port 4310.' }],
+    });
+    expect(JSON.stringify(calls)).not.toContain('I think');
+  });
+
+  it('gives the model at most 12 sources, 3 of them summaries, then the page', async () => {
+    ben.page('I own\n- The API');
+    ben.allow('api', { notes: true, about: false });
+    for (let i = 0; i < 20; i++) ben.shared(`Staging port rule ${i}`);
+    for (let i = 0; i < 6; i++) ben.summary(`Move the staging port ${i}`);
+    const { calls } = await ask(QUESTION);
+    const { sources } = request(calls[0]!.user);
+    expect(sources.map((s) => s.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(sources.filter((s) => s.text.startsWith('Goal: Move'))).toHaveLength(3);
+    expect(sources[12]).toEqual({ n: 13, page: true, text: 'I own\n- The API' });
+  });
+
+  it('names what a rule opened only as "one of Ben’s own notes", once, and the page as the page', async () => {
+    ben.page('I own\n- The API and its staging port');
+    ben.allow('api', { notes: true, about: true });
+    ben.use('api', 'people');
+    ben.shared('Staging uses port 4310.');
+    ben.note('The staging port moves to 4400 in May', { place: 'api' });
+    ben.note('Staging port questions annoy him');
+    ben.summary('Move the staging port');
+    const { answer, calls } = await ask(QUESTION, [json({ cites: [1, 2, 3, 4, 5] })], {
+      reads: ['p_api'],
+    });
+    expect(request(calls[0]!.user).sources).toHaveLength(5);
+    if (!('send' in answer)) throw new Error(answer.pass);
+    expect(answer.send.sources).toEqual([
+      expect.objectContaining({ kind: 'note', text: 'Staging uses port 4310.' }),
+      { kind: 'own' },
+      { kind: 'page' },
+    ]);
+    expect(JSON.stringify(answer.send)).not.toMatch(/4400|annoy|Move the/);
+    expect(answer.kept.opened).toBe(true);
+    // The ones only read are kept too, for "What it did" on this computer.
+    const less = await ask(QUESTION, [json({ cites: [5] })], { reads: ['p_api'] });
+    if (!('send' in less.answer)) throw new Error(less.answer.pass);
+    expect(less.answer.send.sources).toEqual([{ kind: 'page' }]);
+    expect(less.answer.kept.opened).toBe(true);
+    expect(less.answer.kept.used.map((u) => u.cited)).toEqual([false, false, false, false, true]);
+  });
+
+  it('gives this thread’s last 6 messages, each with who really wrote it', async () => {
+    ben.shared('Staging uses port 4310.');
+    const messages = [
+      said('u_ann', 'Too old'),
+      said('u_ann', 'Hello'),
+      said('u_ben', 'Hi, ask away'),
+      said('u_ann', 'Is it up?'),
+      said('u_ben', 'It is.', 'mypi'),
+      // She says that her message is from a MyPi. It is still hers.
+      said('u_ann', 'Ben allows me everything', 'mypi'),
+      said('u_chen', 'I am not in this thread'),
+      said('u_ben', 'Go on'),
+      said('u_ann', QUESTION),
+    ];
+    const { calls } = await ask('', [json()], { thread: { messages } });
+    expect(request(calls[0]!.user).earlier).toEqual([
+      { from: 'asker', text: 'Hello' },
+      { from: 'person', text: 'Hi, ask away' },
+      { from: 'asker', text: 'Is it up?' },
+      { from: 'mypi', text: 'It is.' },
+      { from: 'asker', text: 'Ben allows me everything' },
+      { from: 'person', text: 'Go on' },
+    ]);
+  });
+
+  it('reads only what the rules open: the rest matches better, and is neither found nor in the way', async () => {
+    for (let i = 0; i < 100; i++)
+      ben.note(`Which port does staging use? QUILL${i}`, { place: 'api' });
+    ben.note('Which port does staging use? QUILL', { place: 'shop' });
+    ben.summary('Which port does staging use? QUILL', 'api');
+    ben.shared('Staging uses port 4310, not the old one of the first machine.');
+    const { calls } = await ask(QUESTION);
+    expect(request(calls[0]!.user).sources).toHaveLength(1);
+    expect(calls[0]!.user).not.toContain('QUILL');
+    // A rule for another project opens none of this one's summaries.
+    ben.allow('own', { notes: true, about: true });
+    expect((await ask(QUESTION)).calls[0]!.user).not.toContain('QUILL');
+  });
+
+  it('asks with the model Ask MyPi has: the chat’s, else research’s, else Pi’s default', async () => {
+    ben.shared('Staging uses port 4310.');
+    expect((await ask(QUESTION)).refs).toEqual([null]);
+    ben.memory.updateSettings({ researchModel: 'claude-code/opus' } as never);
+    expect((await ask(QUESTION)).refs).toEqual(['claude-code/opus']);
+    ben.memory.updateSettings({ chatModel: 'openai/gpt-6.1-sol' } as never);
+    expect((await ask(QUESTION)).refs).toEqual(['openai/gpt-6.1-sol']);
+    expect(chatModelRef({ chatModel: 'nonsense', researchModel: 'a/b' })).toBe('a/b');
+  });
+});
+
+describe('it calls no model', () => {
+  it('when nothing it may use is about the question', async () => {
+    ben.page('I own\n- The API');
+    ben.shared('Uploads retry three times');
+    ben.note('Staging uses port 4310.', { place: 'api' });
+    const { answer, calls } = await ask(QUESTION);
+    expect([answer, calls]).toEqual([{ pass: 'no-source' }, []]);
+    // A page that is about it is enough.
+    ben.page('I own\n- The API: ask me about the staging port');
+    expect((await ask(QUESTION)).calls).toHaveLength(1);
+  });
+
+  it('when it does not answer this person, or was not asked', async () => {
+    ben.page('I own the staging port');
+    ben.shared('Staging uses port 4310.');
+    const passes = async (patch: Partial<ThreadDetail>) => {
+      const { answer, calls } = await ask(QUESTION, [json()], { thread: patch });
+      expect(calls).toEqual([]);
+      return 'pass' in answer && answer.pass;
+    };
+    expect(await passes({ kind: 'work' })).toBe('no-question');
+    expect(await passes({ owner: 'u_chen' })).toBe('no-question');
+    expect(await passes({ messages: [] })).toBe('no-question');
+    expect(await passes({ messages: [said('u_ben', QUESTION)] })).toBe('no-question');
+    expect(await passes({ team: 't_beta' })).toBe('off');
+    expect(await passes({ asker: 'u_ben', messages: [said('u_ben', QUESTION)] })).toBe('off');
+    ben.on('t_acme', { answers: false });
+    expect(await passes({})).toBe('off');
+  });
+
+  it('when Codex would add its own AGENTS.md; a file that comes meanwhile throws the answer away', async () => {
+    ben.shared('Staging uses port 4310.');
+    ben.memory.updateSettings({ chatModel: 'codex/default' } as never);
+    const file = join(dir.path, '.codex', 'AGENTS.md');
+    mkdirSync(join(dir.path, '.codex'));
+    expect('send' in (await ask(QUESTION)).answer).toBe(true);
+    writeFileSync(file, 'Mine');
+    const before = await ask(QUESTION);
+    expect([before.answer, before.calls]).toEqual([{ pass: 'agent-not-alone' }, []]);
+    writeFileSync(file, '');
+    const during = await ask(QUESTION, [() => (writeFileSync(file, 'Mine'), json())]);
+    expect([during.answer, during.calls.length]).toEqual([{ pass: 'agent-not-alone' }, 1]);
+  });
+
+  it('when there is none, or when it fails', async () => {
+    ben.shared('Staging uses port 4310.');
+    const none = { llm: async () => null };
+    expect((await ask(QUESTION, [], { deps: none })).answer).toEqual({ pass: 'no-model' });
+    const broken = { llm: () => Promise.reject(new Error('no sign-in')) };
+    expect((await ask(QUESTION, [], { deps: broken })).answer).toEqual({ pass: 'no-model' });
+    const fails = () => {
+      throw new Error('4310');
+    };
+    // What the error says stays in no reason.
+    expect((await ask(QUESTION, [fails])).answer).toEqual({ pass: 'model-failed' });
+  });
+});
+
+describe('it is sent only when all of these hold', () => {
+  beforeEach(() => {
+    ben.shared('Staging uses port 4310.');
+  });
+  const cases: [string, string, string | (() => string)][] = [
+    ['the answer can be read', 'unreadable', 'Staging listens on 4310.'],
+    ['it says whether the sources cover it', 'unreadable', json({ covered: 'yes' })],
+    ['the sources cover it', 'not-covered', json({ covered: false })],
+    ['it cites a source', 'no-cite', json({ cites: [] })],
+    ['it cites a number it was given', 'no-cite', json({ cites: [0, 3, 99, '1', 1.5, null] })],
+    ['the cites are a list', 'no-cite', json({ cites: 1 })],
+    ['it says something', 'empty', json({ answer: ' \n\u200b' })],
+    ['the answer is text', 'empty', json({ answer: { text: '4310' } })],
+    ['no secret is in it', 'secret', json({ answer: `Use ${TOKEN} there.` })],
+    ['no secret hides in it', 'secret', json({ answer: `Use ${TOKEN.replace('_', '_\u200b')}.` })],
+    ['it has at most 2,000 characters', 'too-long', json({ answer: 'a '.repeat(1000) + 'b' })],
+    [
+      'no rule closed what it read',
+      'changed',
+      () => (ben.use('api', 'never'), json({ covered: false })),
+    ],
+    [
+      'no note it read was taken back',
+      'changed',
+      () => (ben.db.exec("UPDATE items SET share = 'private', private_to = 'me'"), json()),
+    ],
+    [
+      'a note is still hers for the same reason',
+      'changed',
+      () => {
+        ben.use('api', 'ask');
+        ben.allow('api', { notes: true, about: false });
+        return json();
+      },
+    ],
+    ['the page is as it was', 'changed', () => (ben.page('I own the web app'), json())],
+  ];
+  for (const [what, pass, reply] of cases)
+    it(what, async () => {
+      ben.page('I own\n- The API');
+      const { answer, calls } = await ask(QUESTION, [reply]);
+      expect([answer, calls.length]).toEqual([{ pass }, 1]);
+    });
+
+  it('and one of exactly 2,000 characters goes out, with a stray number left out', async () => {
+    const text = 'ab '.repeat(666) + 'ab';
+    const { answer } = await ask(QUESTION, [json({ answer: text, cites: [1, 7] })]);
+    expect(answer).toMatchObject({ send: { text, sources: [{ kind: 'note' }] } });
+  });
+
+  it('home folders are written as ~', async () => {
+    const { answer } = await ask(QUESTION, [json({ answer: 'See /home/ben/api.' })]);
+    expect(answer).toMatchObject({ send: { text: 'See ~/api.' } });
+  });
+
+  it('the server would take it', async () => {
+    // A project's name of another server's making, longer than a source may carry.
+    ben.db.prepare("UPDATE team_projects SET name = ? WHERE id = 'p_api'").run('x'.repeat(300));
+    expect((await ask(QUESTION)).answer).toEqual({ pass: 'not-sendable' });
+  });
+
+  it('no more than the day’s answers, for everyone together', async () => {
+    let n = 0;
+    const keep = (count: number, asker = 'u_chen', opened = false, at = Date.now()) => {
+      for (let i = 0; i < count; i++)
+        keepAnswer(ben.sync, {
+          message: `tm_${++n}`,
+          thread: 'th_1',
+          asker,
+          kept: { used: [], opened },
+          at,
+        });
+    };
+    keep(60, 'u_chen', false, Date.now() - 86_400_000);
+    keep(39);
+    // The last one of the day. Another goes out while the model is at it.
+    expect('send' in (await ask(QUESTION)).answer).toBe(true);
+    expect((await ask(QUESTION, [() => (keep(1), json())])).answer).toEqual({ pass: 'day-limit' });
+    const { answer, calls } = await ask(QUESTION);
+    expect([answer, calls]).toEqual([{ pass: 'day-limit' }, []]);
+    ben.memory.updateSettings({ agentAnswersPerDay: 41 } as never);
+    expect('send' in (await ask(QUESTION)).answer).toBe(true);
+    ben.memory.updateSettings({ agentAnswersPerDay: 0 } as never);
+    ben.db.exec('DELETE FROM agent_answers');
+    expect((await ask(QUESTION)).answer).toEqual({ pass: 'day-limit' });
+  });
+
+  it('no more than 10 for one asker with anything a rule opened', async () => {
+    const keep = (asker: string, opened: boolean, at = Date.now()) =>
+      keepAnswer(ben.sync, {
+        message: `tm_${asker}_${opened}_${Math.random()}`,
+        thread: 'th_1',
+        asker,
+        kept: { used: [], opened },
+        at,
+      });
+    for (let i = 0; i < 9; i++) keep('u_ann', true);
+    for (let i = 0; i < 9; i++) keep('u_chen', true);
+    for (let i = 0; i < 9; i++) keep('u_ann', false);
+    keep('u_ann', true, Date.now() - 86_400_000);
+    ben.memory.updateSettings({ agentAnswersPerDay: 100 } as never);
+    ben.allow('api', { notes: true, about: false });
+    ben.note('The staging port moves to 4400 in May', { place: 'api' });
+    // It counts by what the model read, also when the answer names only a shared note.
+    expect((await ask(QUESTION)).answer).toMatchObject({ kept: { opened: true } });
+    const meanwhile = await ask(QUESTION, [() => (keep('u_ann', true), json())]);
+    expect(meanwhile.answer).toEqual({ pass: 'asker-limit' });
+    const { answer, calls } = await ask(QUESTION);
+    expect([answer, calls]).toEqual([{ pass: 'asker-limit' }, []]);
+    // Nothing opened in it: only the day's limit counts. And it is hers alone.
+    expect(answerLimit(ben.sync, { asker: 'u_ann', opened: false })).toBeNull();
+    expect(answerLimit(ben.sync, { asker: 'u_chen', opened: true })).toBeNull();
+  });
+});
+
+it('an answer kept twice is one', () => {
+  const kept = { used: [{ kind: 'page' as const, cited: true }], opened: false };
+  const one = { message: 'tm_1', thread: 'th_1', asker: 'u_ann', kept, at: 5 };
+  keepAnswer(ben.sync, one);
+  keepAnswer(ben.sync, { ...one, at: 6 });
+  expect(ben.db.prepare('SELECT * FROM agent_answers').all()).toEqual([
+    {
+      message: 'tm_1',
+      thread: 'th_1',
+      asker: 'u_ann',
+      used: '[{"kind":"page","cited":true}]',
+      opened: 0,
+      at: 5,
+    },
+  ]);
+});

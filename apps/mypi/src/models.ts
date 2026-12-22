@@ -79,6 +79,13 @@ export function parseModelRef(ref: string | undefined): ModelChoice | null {
   const [provider, ...rest] = ref.split('/');
   return provider && rest.length ? { provider, model: rest.join('/'), reasoning: 'low' } : null;
 }
+export interface ModelSettings {
+  chatModel?: string;
+  researchModel?: string;
+}
+/** The model setting Ask MyPi answers with: the chat's, else research's. Null: Pi's own default. */
+export const chatModelRef = (settings: ModelSettings) =>
+  [settings.chatModel, settings.researchModel].find((ref) => parseModelRef(ref)) ?? null;
 export function createRuntime(agentDir: string): Promise<ModelRuntime> {
   return ModelRuntime.create({
     authPath: join(agentDir, 'auth.json'),
@@ -94,9 +101,10 @@ export function createRuntime(agentDir: string): Promise<ModelRuntime> {
 export async function contextLlm(
   agentDir: string,
   override?: string | null,
+  options: { alone?: boolean } = {},
 ): Promise<(Llm & { choice: ModelChoice }) | null> {
   // A model setting may name Claude Code or Codex (0.23): their own program answers.
-  if (agentModel(override)) return agentLlm(override);
+  if (agentModel(override)) return agentLlm(override, process.env, options);
   const choice =
     parseModelRef(override ?? undefined) ?? contextDefaultModel(readSettings(agentDir));
   if (!choice) return null;

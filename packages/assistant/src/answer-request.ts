@@ -1,7 +1,7 @@
 // The exact words a model gets about a teammate's question (0.35, STEP3 A2, A4). These functions are
 // pure: the whole request is made of their input and one fixed instruction (`prompts/`). What an
 // answer that goes by itself may hold was decided before, by `answerSources` in @mypi/team.
-import { agentLine, cleanLines, promptFile } from '@mypi/shared';
+import { agentLine, cleanLines, forTeam, promptFile, truncate, type Episode } from '@mypi/shared';
 
 /** The messages of the thread, before the question, that a model gets again. */
 export const EARLIER_MESSAGES = 6;
@@ -33,6 +33,24 @@ export interface ModelRequest {
   user: string;
 }
 
+/** The words of a session summary: what it was for, what happened, what was decided and what is open. */
+export const summaryWords = (e: Episode): string =>
+  truncate(
+    agentLine(
+      forTeam(
+        [
+          e.goal && `Goal: ${e.goal}`,
+          e.summary,
+          e.decisions.length && `Decided: ${e.decisions.join('; ')}`,
+          e.openThreads.length && `Open: ${e.openThreads.join('; ')}`,
+          e.nextStep && `Next: ${e.nextStep}`,
+        ]
+          .filter(Boolean)
+          .join(' | '),
+      ),
+    ),
+    1500,
+  );
 /**
  * A value as JSON, so no text in it can end its place and pose as something else. `@`, `$` and `<`
  * are written as escapes. Claude Code adds the file behind an `@/path` to the message, and Codex the
