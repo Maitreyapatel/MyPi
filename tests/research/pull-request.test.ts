@@ -246,12 +246,12 @@ describe('from a run’s branch to its pull request', () => {
           says: 'remote: Permission to acme/api.git denied to ben.\nfatal: unable to access: The requested URL returned error: 403',
         },
       },
-      'You may not push to this repository, so nothing was pushed. Ask its owner for write access, then try again.',
+      'You may not push to this repository, so nothing was pushed. Ask for write access to it, then try again.',
       1,
     ],
     [
       { push: { code: 1, says: 'remote: error: GH006: Protected branch update failed' } },
-      'You may not push to this repository, so nothing was pushed. Ask its owner for write access, then try again.',
+      'You may not push to this repository, so nothing was pushed. Ask for write access to it, then try again.',
       1,
     ],
     [
@@ -286,7 +286,7 @@ describe('from a run’s branch to its pull request', () => {
           says: 'GraphQL: Resource not accessible by personal access token (createPullRequest)',
         },
       },
-      'GitHub did not let you open a pull request there. The branch is pushed. Ask the project’s owner for access, then try again.',
+      'GitHub did not let you open a pull request there. The branch is pushed. Ask for access to the project, then try again.',
       2,
     ],
   ] as [HubState, string, number][])(

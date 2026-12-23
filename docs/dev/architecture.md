@@ -151,8 +151,8 @@ into a plan, and a plan into a run of the one engine there is.
 - **One function opens a pull request,** `openPullRequest` (`packages/research/src/pull-request.ts`): for
   `mypi research pr` with the person's terminal, and for `research/pr` in the background service
   (`pull-requests.ts`, class `never`). The service pushes the very commit the end check measured, as
-  `COMMIT:refs/heads/BRANCH`, so nothing git is set up to do can force it or send it elsewhere. A request's
-  goes into its own project by name (`--repo`, `--base`). `tasks.pull` keeps the address, or why there is
+  `COMMIT:refs/heads/BRANCH`, so nothing git is set up to do can force it. A request's goes into its own
+  project by name (`--repo`, `--base`), and nothing is pushed when git would push to another address. `tasks.pull` keeps the address, or why there is
   none.
 - `threads/start` keeps the person's tick with the run, with the asker's last message. `Requests.propose`
   opens by it once, and only what the check and the second opinion confirmed. The thread then gets one

@@ -275,6 +275,15 @@ export async function quietRemote(cwd: string): Promise<NodeJS.ProcessEnv> {
     ...(own ? {} : { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' }),
   };
 }
+/** Every address `git push origin` would send to that a fetch does not read from, as git works them out. */
+export async function pushedElsewhere(repo: string): Promise<string[]> {
+  const of = async (...how: string[]) =>
+    (await git(repo, 'remote', 'get-url', '--all', ...how, 'origin').catch(() => ''))
+      .split('\n')
+      .filter(Boolean);
+  const read = await of();
+  return (await of('--push')).filter((url) => !read.includes(url));
+}
 const BRANCH = /^[\w][\w./+@-]{0,199}$/;
 /**
  * The remote's default branch: what `origin` says now when it is asked, else what this repository last

@@ -442,6 +442,38 @@ describe('what goes out', () => {
     expect(await refusal(press(task))).toContain('The folder is no longer the project');
     expect(wentOut()).toEqual([]);
   }, 90_000);
+
+  it('is not pushed where git here would push instead: another address than the project has', async () => {
+    const { id, task } = await worked();
+    await inState(ann, id, 'checked');
+    const elsewhere = join(world.dir, 'elsewhere.git');
+    git(world.dir, 'init', '-q', '--bare', elsewhere);
+    const said =
+      'git is set up here to push to another place than the project, so nothing was pushed. ' +
+      'Look at `git remote -v` in the project. Its push address must be the project’s.';
+    const why = async () => {
+      expect(await refusal(press(task))).toBe(said.split(' Look at ')[0]);
+      const { problem } = (await runOf(task)).pull!;
+      expect(`${problem!.text} ${problem!.fix}`).toBe(said);
+    };
+    git(repo, 'config', 'remote.origin.pushurl', elsewhere);
+    await why();
+    // One right address beside it does not help: git pushes to both.
+    git(repo, 'config', '--add', 'remote.origin.pushurl', 'https://github.com/acme/api.git');
+    await why();
+    git(repo, 'config', '--unset-all', 'remote.origin.pushurl');
+    const url = git(repo, 'config', '--get', 'remote.origin.url');
+    git(repo, 'config', `url.${elsewhere}.pushInsteadOf`, url);
+    await why();
+    expect(wentOut()).toEqual([]);
+    expect(git(elsewhere, 'for-each-ref')).toBe('');
+    git(repo, 'config', '--unset-all', `url.${elsewhere}.pushInsteadOf`);
+    // The project by its other address is the project.
+    git(repo, 'config', 'remote.origin.pushurl', 'git@github.com:acme/api.git');
+    git(repo, 'config', '--add', `url.${origin}.insteadOf`, 'git@github.com:acme/api.git');
+    expect(await press(task)).toMatchObject({ number: 7 });
+    expect(git(origin, 'rev-parse', task.branch!)).toBe(task.bestCommit);
+  }, 90_000);
 });
 
 describe('a Build run of his own', () => {

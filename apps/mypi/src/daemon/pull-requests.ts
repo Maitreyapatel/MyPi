@@ -3,7 +3,7 @@
 // teammate asked for, `requests.ts` opens it by itself too, when its person ticked that for this one request
 // and the work passed. What goes out is the run's branch, its evidence card and its report. For a
 // teammate's request it says so, without a name.
-import { projectIdentity } from '@mypi/memory';
+import { normalizeRemote, projectIdentity } from '@mypi/memory';
 import {
   addressOf,
   ASKED_FOR,
@@ -11,6 +11,7 @@ import {
   pullRequestBody,
   pullRequestCard,
   pullRequestTitle,
+  pushedElsewhere,
   recallOf,
   remoteBase,
   requestTitle,
@@ -96,6 +97,12 @@ export class PullRequests {
       throw bad(
         'The folder is no longer the project this work was done in, so nothing was pushed.',
         'Look at its remote called origin.',
+      );
+    // A push address of its own (`pushurl`, `pushInsteadOf`) may be another repository, such as a fork.
+    if ((await pushedElsewhere(task.repo)).some((url) => normalizeRemote(url) !== key))
+      throw bad(
+        'git is set up here to push to another place than the project, so nothing was pushed.',
+        'Look at `git remote -v` in the project. Its push address must be the project’s.',
       );
     const base = await remoteBase(task.repo);
     if (!base || base.from === 'own')

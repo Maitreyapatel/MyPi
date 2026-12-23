@@ -1264,7 +1264,7 @@ export const peopleStates = (): PeopleState[] => [
         run: run('The check passed 3 of 3 times. A second opinion agrees.', true, true, {
           problem: {
             text: 'You may not push to this repository, so nothing was pushed.',
-            fix: 'Ask its owner for write access, then try again.',
+            fix: 'Ask for write access to it, then try again.',
             at: ago(MINUTE),
           },
         }),

@@ -101,7 +101,7 @@ function pushProblem(said: string, branch: string): UserError {
   )
     return cannot(
       'You may not push to this repository, so nothing was pushed.',
-      'Ask its owner for write access, then try again.',
+      'Ask for write access to it, then try again.',
       'NO_RIGHT',
     );
   if (
@@ -148,7 +148,7 @@ function ghProblem(ran: Answered, host: string): UserError {
   )
     return cannot(
       'GitHub did not let you open a pull request there.',
-      'The branch is pushed. Ask the project’s owner for access, then try again.',
+      'The branch is pushed. Ask for access to the project, then try again.',
       'NO_RIGHT',
     );
   return cannot(
