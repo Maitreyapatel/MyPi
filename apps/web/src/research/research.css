@@ -468,3 +468,16 @@ button.kind-card[aria-checked='true']:hover {
   flex: 1 1 20rem;
   margin: 0;
 }
+
+/* A run's pull request: what is to be known of it, then the button */
+.open-pull {
+  display: grid;
+  gap: 0.6rem;
+}
+.open-pull a {
+  overflow-wrap: anywhere;
+}
+.who-gets-it {
+  display: grid;
+  gap: 0.25rem;
+}

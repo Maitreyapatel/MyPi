@@ -1,11 +1,13 @@
-// A teammate's request for work, for the person who was asked (0.35, STEP3 A9): the plan their MyPi wrote, with
-// every field theirs to change, what the work may use, and Start, Not now, Answer instead. It is under the
-// thread's messages, in the frame of what only you see. Nothing starts from here but by Start, and only
-// the plan as it stands on this page. In a browser you paired it is there to read.
+// A teammate's request for work, for the person who was asked (0.35, STEP3 A9): the plan their MyPi wrote, as
+// text to read and start, and with Change as fields. With it what the work may use, and Start, Not now,
+// Answer instead. It is under the thread's messages, in the frame of what only you see. Nothing starts from
+// here but by Start, and only the plan as it stands on this page: the command that checks the work and the
+// test it runs are there in full before it. In a browser you paired it is there to read.
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import type { PlanFields, PlanMark, PlanView, RequestView, StartAnswer } from '@mypi/shared';
 import { api, errorText } from '../api.js';
 import { host } from '../host.js';
+import { OpenPull } from '../research/OpenPull.js';
 import { href } from '../routes.js';
 import { onEvent } from '../store.js';
 import { withCode } from '../today/GetStarted.js';
@@ -186,6 +188,93 @@ const Tick = ({
   </label>
 );
 
+/** Your own standards, which go to the agent with the condition. */
+const Standards = ({ lines }: { lines: string[] }) =>
+  lines.length > 0 && (
+    <details className="small">
+      <summary>
+        Your standards go with it, from <a href={href({ page: 'your-mypi' })}>your page</a>
+      </summary>
+      <ul className="plan-standards">
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    </details>
+  );
+/** One part of the plan as text, with what is to be known of it. */
+const Read = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="plan-part">
+    <h3>{label}</h3>
+    {children}
+  </div>
+);
+/** Files or patterns in a line. */
+const Paths = ({ paths }: { paths: string[] }) =>
+  paths.map((path, i) => (
+    <span key={path}>
+      {i > 0 && ', '}
+      <code>{path}</code>
+    </span>
+  ));
+/**
+ * The plan to read: what will work, how MyPi knows, what may change. The command and the test it runs are
+ * whole here, with nothing folded away: they are what Start says yes to.
+ */
+function PlanText({ plan, asker }: { plan: PlanView; asker: string }) {
+  return (
+    <>
+      <Read label="What works when it is done">
+        <p className="plan-read">{plan.goal}</p>
+        {plan.repeatsRequest && (
+          <p className="notice warn small">
+            It says a sentence of {asker}’s request again, and the project’s people will read it.
+          </p>
+        )}
+        <Marked marks={plan.marks} part="goal" />
+      </Read>
+      <Read label="How MyPi knows that it is done">
+        <p className="small muted">This command fails today, and must pass 3 times in the end.</p>
+        <pre className="plan-command">{plan.check}</pre>
+        <Trial plan={plan} changed={false} />
+        <Marked marks={plan.marks} part="check" />
+        {plan.test && (
+          <>
+            <p className="small muted">
+              It runs this test, <code>{plan.test.name}</code>. It only checks this work and is not
+              kept. The agent adds one to the project’s own tests.
+            </p>
+            <pre className="plan-command">{plan.test.text.trimEnd()}</pre>
+            <Marked marks={plan.marks} part="test" />
+          </>
+        )}
+      </Read>
+      <div className="plan-two">
+        <Read label="Files it may change">
+          <p>{plan.files.length ? <Paths paths={plan.files} /> : 'None yet'}</p>
+          {plan.keeps.length > 0 && (
+            <p className="small muted">
+              Not <Paths paths={plan.keeps} />: the check runs it.
+            </p>
+          )}
+          <Marked marks={plan.marks} part="files" />
+        </Read>
+        <Read label="The project’s own tests">
+          {plan.tests ? (
+            <>
+              <pre className="plan-command">{plan.tests}</pre>
+              <p className="small muted">Every change must pass them too.</p>
+            </>
+          ) : (
+            <p>None are run.</p>
+          )}
+          <Marked marks={plan.marks} part="tests" />
+        </Read>
+      </div>
+    </>
+  );
+}
+
 interface PlanProps {
   thread: { id: string; name: string };
   view: RequestView;
@@ -205,6 +294,10 @@ function Plan({ thread, view, plan, project, onView, reload, others }: PlanProps
   const was: PlanFields = plan ?? EMPTY;
   const now: PlanFields = { ...was, ...patch };
   const changed = Object.keys(patch).length > 0;
+  // It opens as text. A condition can be added to that; anything else is changed in its field.
+  const [opened, setOpened] = useState(false);
+  const [adds, setAdds] = useState(false);
+  const fields = opened || !plan || Object.keys(patch).some((part) => part !== 'condition');
   /** Another plan than the one these changes were made in. */
   const moved = changed && !!plan && typed?.of !== plan.at;
   const [busy, setBusy] = useState<'save' | 'start' | null>(null);
@@ -227,7 +320,7 @@ function Plan({ thread, view, plan, project, onView, reload, others }: PlanProps
     );
     setOffer(null);
   };
-  const save = async () => {
+  const save = async (more: Patch = {}) => {
     setBusy('save');
     setError('');
     try {
@@ -236,9 +329,12 @@ function Plan({ thread, view, plan, project, onView, reload, others }: PlanProps
           id,
           ...(plan ? { print: plan.print } : { project: project.key }),
           ...patch,
+          ...more,
         }),
       );
       setChanges(null);
+      setOpened(false);
+      setAdds(false);
     } catch (e) {
       setError(errorText(e));
       await reload();
@@ -277,6 +373,8 @@ function Plan({ thread, view, plan, project, onView, reload, others }: PlanProps
           : !view.sandbox && !alone
             ? 'Say yes to running it without a sandbox.'
             : ''));
+  /** A tick under the text is kept at once: nothing else is being changed there. */
+  const tick = (next: Patch) => (fields ? change(next) : void save(next));
   const rows = (text: string, least: number) =>
     Math.min(20, Math.max(least, text.split('\n').length + Math.floor(text.length / 90)));
   const { limits } = view;
@@ -303,170 +401,184 @@ function Plan({ thread, view, plan, project, onView, reload, others }: PlanProps
           This is a new plan. What you changed in the one before is still in its boxes.
         </p>
       )}
-      <Part
-        id={`${field}-goal`}
-        label="What works when it is done"
-        hint="The project’s people read this, in the commit and the report."
-        below={
-          <>
-            {plan && !patch.goal && plan.repeatsRequest && (
-              <p className="notice warn small">
-                It says a sentence of {asker}’s request again. Use your own words if others should
-                not read it.
-              </p>
-            )}
-            {plan && patch.goal === undefined && <Marked marks={plan.marks} part="goal" />}
-          </>
-        }
-      >
-        <textarea
-          id={`${field}-goal`}
-          aria-describedby={`${field}-goal-hint`}
-          rows={rows(now.goal, 2)}
-          value={now.goal}
-          readOnly={locked}
-          onChange={(e) => change({ goal: e.target.value })}
-        />
-      </Part>
-      <Part
-        id={`${field}-check`}
-        label="How MyPi knows that it is done"
-        hint="This command fails today, and must pass 3 times in the end."
-        below={
-          <>
-            {plan && (
-              <Trial
-                plan={plan}
-                changed={
-                  !!(patch.check ?? patch.files) ||
-                  patch.test !== undefined ||
-                  patch.network !== undefined
-                }
-              />
-            )}
-            {plan && patch.check === undefined && <Marked marks={plan.marks} part="check" />}
-          </>
-        }
-      >
-        <Command
-          id={`${field}-check`}
-          value={now.check}
-          readOnly={locked}
-          onChange={(check) => change({ check })}
-        />
-      </Part>
-      {now.test ? (
-        <details className="plan-test">
-          <summary>
-            The test it runs: <code>{now.test.name}</code>
-          </summary>
-          <p className="small muted">
-            It only checks this work, and is not kept. The agent adds one to the project’s own
-            tests.
-          </p>
-          <textarea
-            className="mono"
-            aria-label={`The test ${now.test.name}`}
-            rows={rows(now.test.text, 6)}
-            value={now.test.text}
-            spellCheck={false}
-            readOnly={locked}
-            onChange={(e) => change({ test: { ...now.test!, text: e.target.value } })}
-          />
-          {plan && patch.test === undefined && <Marked marks={plan.marks} part="test" />}
-        </details>
-      ) : null}
-      <div className="plan-two">
-        <Part
-          id={`${field}-files`}
-          label="Files it may change"
-          hint="One pattern a line, from the top of the project."
-          below={
-            <>
-              {!!plan?.keeps.length && (
-                <p className="small muted">
-                  Not{' '}
-                  {plan.keeps.map((path, i) => (
-                    <span key={path}>
-                      {i > 0 && ', '}
-                      <code>{path}</code>
-                    </span>
-                  ))}
-                  : the check runs it.
-                </p>
-              )}
-              {plan && !patch.files && <Marked marks={plan.marks} part="files" />}
-            </>
-          }
-        >
-          <textarea
-            id={`${field}-files`}
-            aria-describedby={`${field}-files-hint`}
-            className="mono"
-            rows={Math.max(3, now.files.length)}
-            value={now.files.join('\n')}
-            spellCheck={false}
-            readOnly={locked}
-            onChange={(e) => change({ files: e.target.value.split('\n') })}
-          />
-        </Part>
-        <Part
-          id={`${field}-tests`}
-          label="The project’s own tests"
-          hint="Every change must pass them too. Empty: none."
-          below={plan && patch.tests === undefined && <Marked marks={plan.marks} part="tests" />}
-        >
-          <Command
-            id={`${field}-tests`}
-            value={now.tests ?? ''}
-            readOnly={locked}
-            onChange={(tests) => change({ tests: tests || null })}
-          />
-        </Part>
-      </div>
-      <Part
-        id={`${field}-condition`}
-        label="Add a condition"
-        hint="Only the agent reads it, with your standards. Neither is in a commit, the report or the pull request."
-        below={
-          view.standards.length > 0 && (
-            <details className="small">
+      {!fields && plan && <PlanText plan={plan} asker={asker} />}
+      {fields && (
+        <>
+          <Part
+            id={`${field}-goal`}
+            label="What works when it is done"
+            hint="The project’s people read this, in the commit and the report."
+            below={
+              <>
+                {plan && !patch.goal && plan.repeatsRequest && (
+                  <p className="notice warn small">
+                    It says a sentence of {asker}’s request again. Use your own words if others
+                    should not read it.
+                  </p>
+                )}
+                {plan && patch.goal === undefined && <Marked marks={plan.marks} part="goal" />}
+              </>
+            }
+          >
+            <textarea
+              id={`${field}-goal`}
+              aria-describedby={`${field}-goal-hint`}
+              rows={rows(now.goal, 2)}
+              value={now.goal}
+              readOnly={locked}
+              onChange={(e) => change({ goal: e.target.value })}
+            />
+          </Part>
+          <Part
+            id={`${field}-check`}
+            label="How MyPi knows that it is done"
+            hint="This command fails today, and must pass 3 times in the end."
+            below={
+              <>
+                {plan && (
+                  <Trial
+                    plan={plan}
+                    changed={
+                      !!(patch.check ?? patch.files) ||
+                      patch.test !== undefined ||
+                      patch.network !== undefined
+                    }
+                  />
+                )}
+                {plan && patch.check === undefined && <Marked marks={plan.marks} part="check" />}
+              </>
+            }
+          >
+            <Command
+              id={`${field}-check`}
+              value={now.check}
+              readOnly={locked}
+              onChange={(check) => change({ check })}
+            />
+          </Part>
+          {now.test ? (
+            // Open from the start: it is part of what Start says yes to.
+            <details className="plan-test" open>
               <summary>
-                Your standards go with it, from <a href={href({ page: 'your-mypi' })}>your page</a>
+                The test it runs: <code>{now.test.name}</code>
               </summary>
-              <ul className="plan-standards">
-                {view.standards.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
+              <p className="small muted">
+                It only checks this work, and is not kept. The agent adds one to the project’s own
+                tests.
+              </p>
+              <textarea
+                className="mono"
+                aria-label={`The test ${now.test.name}`}
+                rows={rows(now.test.text, 6)}
+                value={now.test.text}
+                spellCheck={false}
+                readOnly={locked}
+                onChange={(e) => change({ test: { ...now.test!, text: e.target.value } })}
+              />
+              {plan && patch.test === undefined && <Marked marks={plan.marks} part="test" />}
             </details>
-          )
-        }
-      >
-        <textarea
+          ) : null}
+          <div className="plan-two">
+            <Part
+              id={`${field}-files`}
+              label="Files it may change"
+              hint="One pattern a line, from the top of the project."
+              below={
+                <>
+                  {!!plan?.keeps.length && (
+                    <p className="small muted">
+                      Not{' '}
+                      {plan.keeps.map((path, i) => (
+                        <span key={path}>
+                          {i > 0 && ', '}
+                          <code>{path}</code>
+                        </span>
+                      ))}
+                      : the check runs it.
+                    </p>
+                  )}
+                  {plan && !patch.files && <Marked marks={plan.marks} part="files" />}
+                </>
+              }
+            >
+              <textarea
+                id={`${field}-files`}
+                aria-describedby={`${field}-files-hint`}
+                className="mono"
+                rows={Math.max(3, now.files.length)}
+                value={now.files.join('\n')}
+                spellCheck={false}
+                readOnly={locked}
+                onChange={(e) => change({ files: e.target.value.split('\n') })}
+              />
+            </Part>
+            <Part
+              id={`${field}-tests`}
+              label="The project’s own tests"
+              hint="Every change must pass them too. Empty: none."
+              below={
+                plan && patch.tests === undefined && <Marked marks={plan.marks} part="tests" />
+              }
+            >
+              <Command
+                id={`${field}-tests`}
+                value={now.tests ?? ''}
+                readOnly={locked}
+                onChange={(tests) => change({ tests: tests || null })}
+              />
+            </Part>
+          </div>
+        </>
+      )}
+      {!fields && !adds && !now.condition ? (
+        can && (
+          <p>
+            <button className="link" disabled={locked} onClick={() => setAdds(true)}>
+              Add a condition
+            </button>{' '}
+            <span className="small muted">Only the agent reads it.</span>
+          </p>
+        )
+      ) : !fields && !adds && patch.condition === undefined ? (
+        <div className="plan-part">
+          <h3>You ask of it</h3>
+          <p className="plan-read">{now.condition}</p>
+          <p className="small muted">Only the agent reads this, with your standards.</p>
+        </div>
+      ) : (
+        <Part
           id={`${field}-condition`}
-          aria-describedby={`${field}-condition-hint`}
-          rows={rows(now.condition, 2)}
-          value={now.condition}
-          placeholder={can ? 'Keep the old name working until March.' : 'None'}
-          readOnly={locked}
-          onChange={(e) => change({ condition: e.target.value })}
-        />
-      </Part>
+          label="Add a condition"
+          hint="Only the agent reads it, with your standards. Neither is in a commit, the report or the pull request."
+          below={fields && <Standards lines={view.standards} />}
+        >
+          <textarea
+            id={`${field}-condition`}
+            aria-describedby={`${field}-condition-hint`}
+            autoFocus={adds}
+            rows={rows(now.condition, 2)}
+            value={now.condition}
+            placeholder={can ? 'Keep the old name working until March.' : 'None'}
+            readOnly={locked}
+            onChange={(e) => change({ condition: e.target.value })}
+          />
+        </Part>
+      )}
+      {!fields && <Standards lines={view.standards} />}
       <div className="plan-ticks">
         <Tick
           label="Let it use the network."
           means="Off, nothing it runs can reach out."
           checked={now.network}
           disabled={locked}
-          onChange={(network) => change({ network })}
+          onChange={(network) => tick({ network })}
         />
         <Tick
           label="Open the pull request when it passes."
           means="Off, you look at the result first."
           checked={now.pr}
           disabled={locked}
-          onChange={(pr) => change({ pr })}
+          onChange={(pr) => tick({ pr })}
         />
       </div>
       <dl className="plan-limits small">
@@ -556,15 +668,43 @@ function Plan({ thread, view, plan, project, onView, reload, others }: PlanProps
                   {busy === 'save' ? 'Saving, and trying the check…' : 'Save'}
                 </button>
                 {plan && (
-                  <button disabled={!!busy} onClick={() => setChanges(null)}>
+                  <button
+                    disabled={!!busy}
+                    onClick={() => {
+                      setChanges(null);
+                      setOpened(false);
+                      setAdds(false);
+                    }}
+                  >
                     Undo changes
                   </button>
                 )}
               </>
             ) : (
-              <button className="primary" disabled={!!busy || !!stops} onClick={() => void start()}>
-                {busy === 'start' ? 'Starting…' : again ? 'Start again' : 'Start'}
-              </button>
+              <>
+                <button
+                  className="primary"
+                  disabled={!!busy || !!stops}
+                  onClick={() => void start()}
+                >
+                  {busy === 'start'
+                    ? 'Starting…'
+                    : busy === 'save'
+                      ? 'Saving…'
+                      : again
+                        ? 'Start again'
+                        : 'Start'}
+                </button>
+                <button
+                  disabled={!!busy}
+                  onClick={() => {
+                    setOpened(!fields);
+                    setAdds(false);
+                  }}
+                >
+                  {fields ? 'Back to the text' : 'Change'}
+                </button>
+              </>
             )}
             {others}
             {stops && !busy && <span className="small warn-text">{stops}</span>}
@@ -694,8 +834,22 @@ export function RequestPart({
       {run && (
         <section className="card request-run" aria-label="The work">
           <p>{run.line}</p>
+          {/* What it is for once it passed: the pull request, theirs to open (T22). */}
+          {run.passed && (at === 'checked' || run.pull?.url) && (
+            <OpenPull
+              run={run}
+              asked
+              onDone={() => {
+                void load();
+                void onDone();
+              }}
+            />
+          )}
           <p className="actions">
-            <a className="button primary" href={href({ page: 'run', run: run.id })}>
+            <a
+              className={run.passed ? 'button' : 'button primary'}
+              href={href({ page: 'run', run: run.id })}
+            >
               {run.ended ? 'See the result' : 'Watch the work'}
             </a>
             {run.ended && others}
@@ -744,7 +898,7 @@ export function RequestPart({
           </div>
         </section>
       )}
-      {((state === 'ready' && plan) || (state === 'none' && blank && project)) &&
+      {((state === 'ready' && plan && waits) || (state === 'none' && blank && project)) &&
         folded(
           <Plan
             thread={thread}

@@ -7,12 +7,13 @@ import { specKeptLine } from '../../../../packages/shared/src/research-types.js'
 import { api, type ApiError } from '../api.js';
 import { host } from '../host.js';
 import { href } from '../routes.js';
-import { refreshTasks, useStore } from '../store.js';
+import { refreshSnapshot, refreshTasks, useStore } from '../store.js';
 import { withCode } from '../today/GetStarted.js';
 import { CopyLine } from '../ui/Copy.js';
 import { WatchThis } from '../watch/Watch.js';
 import { agentsSaid, agentsSaidLine, confirmedLine, mostlyWithdrawn } from '../words.js';
 import { endingOf, pullRequestCommand, whatWorked } from './ending.js';
+import { OpenPull } from './OpenPull.js';
 
 /** Whether the run's spec is still in its repository, of the run's kind. A run has its spec's name. */
 function useSpecHere(task: TaskView, ask: boolean): boolean {
@@ -147,6 +148,12 @@ export function WhatNext({
   const honest = (task.confirmation && confirmedLine(task.confirmation)) ?? whatWorked(report);
   // 0.33: beside the merge line, a pull request with the run's evidence card first.
   const pr = pullRequestCommand(task, tasks);
+  const button =
+    task.kind === 'build' &&
+    ending !== 'none' &&
+    task.kept > 0 &&
+    !!task.branch &&
+    (host().can('research/pr') || !!task.pull?.url);
   const said = ending === 'none' && task.kept === 0 ? agentsSaid(experiments) : null;
   // The agents said the number cannot move here (0.32): more of the same would not help.
   const stuck = ending === 'none' && task.kept === 0 && mostlyWithdrawn(experiments);
@@ -175,14 +182,20 @@ export function WhatNext({
   return (
     <section className="what-next" aria-labelledby="run-what-next">
       <h3 id="run-what-next">What next</h3>
-      {ending === 'gain' && task.branch && (
+      {ending === 'gain' && task.branch && button && task.request && (
+        // Work for a teammate goes back as a pull request: merging it by hand is not what they asked.
+        <p>
+          The change is on branch <code>{task.branch}</code>.
+        </p>
+      )}
+      {ending === 'gain' && task.branch && !(button && task.request) && (
         <>
           <p>
             The kept change is on branch <code>{task.branch}</code>. To keep it, merge it into your
             branch:
           </p>
           <CopyLine command={`git merge ${task.branch}`} where={`in ${task.repo}`} />
-          {pr && (
+          {pr && !button && (
             <>
               <p>
                 Or open a pull request with evidence: its card comes first. It needs <code>gh</code>
@@ -191,6 +204,20 @@ export function WhatNext({
               <CopyLine command={pr} where={`in ${task.repo}`} />
             </>
           )}
+        </>
+      )}
+      {/* A Build's change can be proposed from here (0.35), at this computer. */}
+      {button && (
+        <>
+          {ending === 'gain' && !task.request && !task.pull?.url && (
+            <p>Or open a pull request with it:</p>
+          )}
+          <OpenPull
+            run={task}
+            asked={!!task.request}
+            main={!!task.request}
+            onDone={() => void refreshSnapshot(task.id)}
+          />
         </>
       )}
       {/* One row of equal buttons (0.32): Watch this and another goal, or another goal and Run

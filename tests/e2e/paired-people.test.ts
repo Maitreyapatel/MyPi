@@ -124,10 +124,12 @@ describe.skipIf(!ready)('a paired browser', () => {
       await open('request-plan-asks', mode);
       expect(await texts('main .plan button')).toEqual(['Copy']);
       expect(await texts('main .plan .copy-line code')).toEqual(['mypi team start th_example0']);
+      // All of it is text, the command and the test whole; what may be ticked is there to read.
+      expect(await texts('main .plan textarea')).toEqual([]);
+      expect(await texts('main .plan .plan-command')).toContain('node --test test/uploads.test.js');
       expect(
         await chrome.evaluate(
-          `[...document.querySelectorAll('main .plan textarea')].every((f) => f.readOnly) &&
-           [...document.querySelectorAll('main .plan input')].every((f) => f.disabled)`,
+          `[...document.querySelectorAll('main .plan input')].every((f) => f.disabled)`,
         ),
       ).toBe(true);
       await look(`request-plan-${mode}`);
@@ -137,6 +139,22 @@ describe.skipIf(!ready)('a paired browser', () => {
       );
     }
     for (const { route } of paired.asked) expect(route).not.toMatch(/start|decline|plan\//);
+  }, 60_000);
+
+  it('opens no pull request: it reads the command for it, and where one is', async () => {
+    await open('request-checked', 'full');
+    expect(await texts('main .request-run :is(button, a)')).toEqual([
+      'Copy',
+      'See the result',
+      'Answer instead',
+    ]);
+    expect(await texts('main .request-run .copy-line code')).toEqual([
+      'mypi research pr request-4f1c9a',
+    ]);
+    await look('request-checked');
+    await open('request-proposed', 'view');
+    expect(await texts('main .said a')).toEqual(['github.com/acme/api #482']);
+    expect(paired.asked.map((a) => a.route)).not.toContain('research/pr');
   }, 60_000);
 
   it('that may only look, reads the draft and has no button to send, drop or delete', async () => {

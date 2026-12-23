@@ -529,6 +529,7 @@ export function ThreadPage({ id }: { id: string }) {
             key={m.id}
             message={m}
             name={nameOf(m.mine)}
+            work={t.kind === 'work'}
             actions={
               m.canTakeBack &&
               host().can('threads/takeback') && (

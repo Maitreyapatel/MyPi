@@ -13,6 +13,7 @@ import type {
   MyPiView,
   PersonView,
   PlanView,
+  RequestRun,
   RequestView,
   StartAnswer,
   ThreadDraft,
@@ -299,14 +300,13 @@ const PASSES: Partial<PlanView> = {
   },
   stops: 'Change the check first. It passes already, so it cannot say when the work is done.',
 };
-const run = (line: string, ended: boolean) => ({
-  id: 'run-1',
-  name: 'request-4f1c9a',
-  line,
-  ended,
-  passed: false,
-  pull: null,
-});
+const run = (
+  line: string,
+  ended: boolean,
+  passed = false,
+  pull: RequestRun['pull'] = null,
+): RequestRun => ({ id: 'run-1', name: 'request-4f1c9a', line, ended, passed, pull });
+const PULL = 'https://github.com/acme/api/pull/482';
 const OFFER: StartAnswer = {
   started: false,
   offer: {
@@ -706,6 +706,8 @@ export interface PeopleState {
   answers: Record<string, unknown>;
   /** What the page says once it shows this state. */
   says: string;
+  /** Pressed before anything is typed, by their words. */
+  first?: string[];
   /** Typed first: into the field this selector finds. */
   type?: [field: string, text: string];
   /** Pressed in turn, by their words, to come to the state; then it must say `then`. */
@@ -1089,6 +1091,8 @@ export const peopleStates = (): PeopleState[] => [
           goal: 'A failed upload can be sent again until the storage moves in March. The web page only needs POST /uploads/:id/retry.',
           unsure: 'The storage moves in March. Is it worth a route now, or after the move?',
           repeatsRequest: true,
+          stops:
+            'Say it in your own words first. The plan has a sentence of Ann’s request in it, and others will read it.',
           marks: [
             {
               part: 'goal',
@@ -1127,9 +1131,26 @@ export const peopleStates = (): PeopleState[] => [
     ),
   },
   {
+    name: 'request-plan-change',
+    hash: T,
+    says: 'It fails today, as it should.',
+    press: ['Change'],
+    then: 'Back to the text',
+    answers: wanted(view()),
+  },
+  {
+    name: 'request-plan-condition',
+    hash: T,
+    says: 'It fails today, as it should.',
+    press: ['Add a condition'],
+    then: 'Neither is in a commit',
+    answers: wanted(view()),
+  },
+  {
     name: 'request-plan-changed',
     hash: T,
     says: 'It fails today, as it should.',
+    first: ['Change'],
     type: [
       '.plan .plan-part textarea',
       'A failed upload can be sent again with `POST /uploads/:id/retry`, by its own person only.',
@@ -1221,8 +1242,53 @@ export const peopleStates = (): PeopleState[] => [
     hash: T,
     says: 'The check passed 3 of 3 times.',
     answers: wanted(
-      view({ run: run('The check passed 3 of 3 times. A second opinion agrees.', true) }),
+      view({ run: run('The check passed 3 of 3 times. A second opinion agrees.', true, true) }),
       { state: 'checked', needsYou: false, words: 'The work passed its check.' },
+    ),
+  },
+  {
+    name: 'request-checked-no-test',
+    hash: T,
+    says: 'The change brings no test.',
+    answers: wanted(
+      view({ run: run('The check passed 3 of 3 times.', true, true, { noTest: true }) }),
+      { state: 'checked', needsYou: false, words: 'The work passed its check.' },
+    ),
+  },
+  {
+    name: 'request-checked-push-failed',
+    hash: T,
+    says: 'You may not push to this repository',
+    answers: wanted(
+      view({
+        run: run('The check passed 3 of 3 times. A second opinion agrees.', true, true, {
+          problem: {
+            text: 'You may not push to this repository, so nothing was pushed.',
+            fix: 'Ask its owner for write access, then try again.',
+            at: ago(MINUTE),
+          },
+        }),
+      }),
+      { state: 'checked', needsYou: false, words: 'The work passed its check.' },
+    ),
+  },
+  {
+    name: 'request-proposed',
+    hash: T,
+    says: 'github.com/acme/api #482',
+    answers: wanted(
+      view({
+        run: run('The check passed 3 of 3 times. A second opinion agrees.', true, true, {
+          ...{ url: PULL, number: 482, at: ago(MINUTE) },
+        }),
+      }),
+      {
+        ...{ state: 'proposed', needsYou: false, words: 'The pull request is open.' },
+        messages: [
+          said('Ann', WANTED, ago(2 * HOUR)),
+          said('Your MyPi', `The pull request is open: ${PULL}`, ago(MINUTE)),
+        ],
+      },
     ),
   },
   {
@@ -1272,6 +1338,23 @@ export const peopleStates = (): PeopleState[] => [
         project: API,
         words: "Ben's MyPi is working on it.",
         messages: [said('You', WANTED, ago(HOUR))],
+      }),
+    ),
+  },
+  {
+    name: 'request-asker-proposed',
+    hash: T,
+    says: 'github.com/acme/api #482',
+    answers: thread(
+      asked({
+        kind: 'work',
+        state: 'proposed',
+        project: API,
+        words: "Ben's MyPi opened a pull request for you.",
+        messages: [
+          said('You', WANTED, ago(2 * HOUR)),
+          said("Ben's MyPi", `The pull request is open: ${PULL}`, ago(MINUTE)),
+        ],
       }),
     ),
   },

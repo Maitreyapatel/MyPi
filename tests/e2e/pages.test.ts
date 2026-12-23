@@ -1263,6 +1263,7 @@ async function seePeople(name: string, size: (typeof SIZES)[number]) {
   await chrome.answer(state.answers);
   await open(state.hash);
   await chrome.waitFor(says(state.says));
+  for (const words of state.first ?? []) await pressIn(words);
   if (state.type) await typeInto(...state.type);
   for (const words of state.press ?? []) await pressIn(words);
   if (state.then) await chrome.waitFor(says(state.then));

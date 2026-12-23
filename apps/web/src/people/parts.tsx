@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { DraftSource, ThreadLine, ThreadMessageView, ThreadSource } from '@mypi/shared';
 import { Logo } from '../ui/Logo.js';
 import { ago } from '../util.js';
-import { hasLook, waitsForComputer, WordBadge } from '../words.js';
+import { hasLook, pullRequestUrl, waitsForComputer, WordBadge } from '../words.js';
 import { day, initial, lengthWords, LIMIT, TAKES, threadWord, whose } from './model.js';
 
 /** Whose words these are, before they are read: a person's letter, or the π of a MyPi. */
@@ -251,13 +251,17 @@ export function Message({
   message: m,
   name,
   actions,
+  work = false,
 }: {
   message: ThreadMessageView;
   /** The name of who wrote it, or whose MyPi did. */
   name: string;
   actions?: ReactNode;
+  /** In a request for work a MyPi writes one thing: where the pull request is. Only that is a link. */
+  work?: boolean;
 }) {
   const mypi = m.via === 'mypi';
+  const pull = mypi && work ? pullRequestUrl(m.text) : null;
   return (
     <li className={`said${m.mine ? ' mine' : ''}`} tabIndex={-1} data-message={m.id}>
       <Mark name={name} mypi={mypi} />
@@ -266,11 +270,20 @@ export function Message({
           <strong>{m.by}</strong>
           <span className="small muted" title={new Date(m.at).toLocaleString()}>
             {m.sending ? 'on its way' : ago(m.at)}
-            {mypi && m.mine && ' · answered by itself'}
+            {mypi && m.mine && !work && ' · answered by itself'}
           </span>
         </p>
         <p className="said-text">
-          <Words text={m.text} />
+          {pull ? (
+            <>
+              The pull request is open:{' '}
+              <a href={pull.url} target="_blank" rel="noopener noreferrer">
+                {pull.place} #{pull.number}
+              </a>
+            </>
+          ) : (
+            <Words text={m.text} />
+          )}
         </p>
         {m.sources.length > 0 && (
           <div className="said-from">

@@ -195,7 +195,11 @@ export function Workspace(props: {
           {/* Work for a teammate (0.35): their request has the plan, and where it goes from here. */}
           {task.request && (
             <p>
-              <a href={href({ page: 'thread', thread: task.request })}>{askedForBy(task)}</a>
+              {task.requestGone ? (
+                askedForBy(task)
+              ) : (
+                <a href={href({ page: 'thread', thread: task.request })}>{askedForBy(task)}</a>
+              )}
             </p>
           )}
           <p className="muted small">

@@ -1,7 +1,8 @@
 // A request for work, all the way (0.35, STEP3 A9), with two real background services, a browser each, a
 // stand-in server and a stand-in model behind Pi: Ann asks from Ben's page. He reads the plan, adds a
 // condition, and presses Start. The real worker does the work in a sandbox where there is one, and both
-// read how it ends. Then the same from his terminal, with his MyPi stopped in the middle.
+// read how it ends. He presses "Open the pull request": his `git` and `gh`, both stand-ins, get it, and both
+// read where it is. Then the same from his terminal, with his MyPi stopped in the middle.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -12,9 +13,10 @@ import type { RequestView, TaskView, ThreadItem, ThreadPage } from '@mypi/shared
 import { requestName } from '../../apps/mypi/src/daemon/work-plan.js';
 import { chromePath, openChrome, type Chrome } from '../helpers/chrome.js';
 import { MYPI, mypi, ROOT, type Env } from '../helpers/cli.js';
+import { fakeHub, type FakeHub } from '../helpers/fake-hub.js';
 import { messageText } from '../helpers/fake-openai.js';
 import { haveTmux, openTerminal, type Terminal } from '../helpers/tmux.js';
-import { git } from '../helpers/tmp.js';
+import { git, tempDir } from '../helpers/tmp.js';
 import { service, twoServices, type TwoServices } from '../helpers/two-services.js';
 import { uiLink } from '../helpers/web.js';
 
@@ -25,8 +27,23 @@ let two: TwoServices;
 let ann: { env: Env; chrome: Chrome };
 let ben: { env: Env; chrome: Chrome };
 let terminal: Terminal | undefined;
+let hub: FakeHub;
+let place: Awaited<ReturnType<typeof tempDir>>;
+let restore: () => void = () => {};
 
 type Person = typeof ann;
+const person = async (env: Env, repo: string): Promise<Person> => {
+  const link = await uiLink(env, repo);
+  const chrome = await openChrome({ width: 1280, height: 900, scheme: 'light' });
+  await chrome.goto(link.url);
+  await chrome.waitFor(`!!document.querySelector('main h1')`);
+  return { env, chrome };
+};
+/** His MyPi stopped meanwhile, so his browser signs in anew. */
+const again = async (who: Person) => {
+  await who.chrome.close();
+  return person(who.env, two.repos.ben);
+};
 const says = (text: string) =>
   `!!document.querySelector('main')?.innerText.includes(${JSON.stringify(text)})`;
 const go = (who: Person, hash: string) =>
@@ -41,6 +58,29 @@ const press = async (who: Person, words: string, within = 'main') => {
   const button = `[...document.querySelectorAll(${JSON.stringify(`${within} :is(button, a, label)`)})].find((b) => b.innerText.trim().startsWith(${JSON.stringify(words)}) && !b.disabled)`;
   await who.chrome.waitFor(`!!${button}`, 60_000);
   await who.chrome.evaluate(`${button}.click()`);
+};
+/** A page in both schemes, on a wide window and a phone. */
+const looks = async (who: Person, name: string) => {
+  if (!SHOTS) return;
+  await mkdir(SHOTS, { recursive: true });
+  for (const width of [1280, 390])
+    for (const scheme of ['light', 'dark'] as const) {
+      const size = { width, height: 900, mobile: width === 390 };
+      await who.chrome.resize(size);
+      await who.chrome.setScheme(scheme);
+      if (size.mobile)
+        await who.chrome.evaluate(`document.querySelector('.rail [title="Close"]')?.click()`);
+      await sleep(300);
+      const height = await who.chrome.evaluate<number>('document.documentElement.scrollHeight');
+      await who.chrome.resize({ ...size, height: Math.max(900, height) });
+      await sleep(100);
+      await writeFile(
+        join(SHOTS, `${name}-${scheme}-${width}.png`),
+        await who.chrome.screenshot(true),
+      );
+    }
+  await who.chrome.resize({ width: 1280, height: 900 });
+  await who.chrome.setScheme('light');
 };
 const shot = async (who: Person, name: string) => {
   if (!SHOTS) return;
@@ -79,6 +119,10 @@ const run = async (id: string) =>
 
 beforeAll(async () => {
   if (!ready) return;
+  // Both services get these from their environment.
+  place = await tempDir('mypi-hub-');
+  hub = fakeHub(place.path);
+  restore = hub.use();
   two = await twoServices('mypi-work-', '', () => null, {
     files: {
       'src/orders.js': "exports.field = () => 'status';\n",
@@ -115,13 +159,6 @@ beforeAll(async () => {
       },
     ],
   });
-  const person = async (env: Env, repo: string): Promise<Person> => {
-    const link = await uiLink(env, repo);
-    const chrome = await openChrome({ width: 1280, height: 900, scheme: 'light' });
-    await chrome.goto(link.url);
-    await chrome.waitFor(`!!document.querySelector('main h1')`);
-    return { env, chrome };
-  };
   ann = await person(two.ann, two.repos.ann);
   ben = await person(two.ben, two.repos.ben);
 }, 240_000);
@@ -130,6 +167,8 @@ afterAll(async () => {
   await ann?.chrome.close();
   await ben?.chrome.close();
   await two?.close();
+  restore();
+  await place?.cleanup();
 }, 60_000);
 
 describe.skipIf(!ready)('Ann requests work from Ben', () => {
@@ -156,6 +195,23 @@ describe.skipIf(!ready)('Ann requests work from Ben', () => {
       says(bwrapAvailable() ? 'It fails today, as it should.' : 'It is tried when'),
     );
     expect(await ann.chrome.evaluate<string>('document.body.innerText')).not.toMatch(/plan\b/i);
+    // It opens as text: the command and the test it runs are there in full, and nothing to fill in.
+    const read = await ben.chrome.evaluate<string>(
+      `document.querySelector('main .plan').innerText`,
+    );
+    expect(read).toContain(`node .mypi/research/${requestName(id)}/state.test.js`);
+    expect(read).toContain("if (field() !== 'state') throw new Error(`it is ${field()}`);");
+    expect(
+      await ben.chrome.evaluate(`document.querySelectorAll('main .plan textarea').length`),
+    ).toBe(0);
+    await shot(ben, 'plan-text');
+    // Change turns it into fields, and back.
+    await press(ben, 'Change', 'main .plan');
+    await ben.chrome.waitFor(`document.querySelectorAll('main .plan textarea').length === 6`);
+    await press(ben, 'Back to the text', 'main .plan');
+    await ben.chrome.waitFor(`!document.querySelector('main .plan textarea')`);
+    await press(ben, 'Add a condition', 'main .plan');
+    await ben.chrome.waitFor(`!!document.querySelector('main .plan textarea')`);
     await type(ben, 'main .plan .plan-part:has([placeholder]) textarea', CONDITION);
     await ben.chrome.waitFor(says('Save your changes first.'));
     // What he typed stays while he looks at another page.
@@ -194,6 +250,37 @@ describe.skipIf(!ready)('Ann requests work from Ben', () => {
       expect(text.includes(word), word).toBe(false);
     // His own folder is as it was.
     expect(git(two.repos.ben, 'status', '--porcelain')).toBe('');
+    // Nothing went out by itself. He reads that the project gets no test, and opens it all the same.
+    expect(hub.calls()).toEqual([]);
+    await ben.chrome.waitFor(says('The change brings no test.'));
+    await press(ben, 'Open the pull request');
+    const ADDRESS = 'https://github.com/acme/api/pull/7';
+    for (const [who, name] of [
+      [ben, 'proposed'],
+      [ann, 'asker-proposed'],
+    ] as const) {
+      await who.chrome.waitFor(
+        `[...document.querySelectorAll('main .said a')].some((a) => a.href === '${ADDRESS}' && a.innerText === 'github.com/acme/api #7')`,
+        60_000,
+      );
+      await shot(who, name);
+    }
+    const [pull] = hub.pulls();
+    expect(pull).toMatchObject({
+      head: done.branch,
+      title: 'The orders module names its field state in place of status',
+    });
+    expect(pull!.body).toMatch(
+      /^Asked for by a teammate through MyPi\.\n\n<!-- mypi-evidence v1 -->/,
+    );
+    const sent = JSON.stringify(hub.calls());
+    for (const word of ['BRINDLEMOOR', 'ASKERMARK', 'Ann', id])
+      expect(sent, word).not.toContain(word);
+    expect(git(two.repos.ben, 'ls-remote', 'origin', done.branch!)).toContain(done.branch);
+    // An agent that runs the command is refused.
+    await expect(mypi(two.ben, two.repos.ben, 'research', 'pr', done.name)).rejects.toThrow(
+      'Only you open the pull request of a teammate’s request',
+    );
     // The run's page, and the list, say for whom it is.
     await press(ben, 'See the result');
     await ben.chrome.waitFor(says('Asked for by Ann'));
@@ -215,11 +302,12 @@ describe.skipIf(!ready)('Ann requests work from Ben', () => {
         text: 'Call it state here too.',
       });
       await planned(other);
-      const inTerminal = (...args: string[]) => {
+      const inTerminal = (...args: string[]) => atTerminal('team', ...args);
+      const atTerminal = (...args: string[]) => {
         terminal?.close();
         terminal = openTerminal(
           'sh',
-          ['-c', '"$@"; echo "exit=$?"; sleep 60', 'sh', MYPI, 'team', ...args],
+          ['-c', '"$@"; echo "exit=$?"; sleep 60', 'sh', MYPI, ...args],
           {
             cwd: two.repos.ben,
             env: two.ben,
@@ -261,9 +349,48 @@ describe.skipIf(!ready)('Ann requests work from Ben', () => {
         async () => (await stateFor(two.ann, other)) === 'checked',
         120_000,
       );
-      expect((await run(other))!.state).toBe('done');
-      expect((await request()).map((t) => t.state).sort()).toEqual(['checked', 'checked']);
+      const last = (await run(other))!;
+      expect(last.state).toBe('done');
+      expect((await request()).map((t) => t.state).sort()).toEqual(['checked', 'proposed']);
+      // And from there to its pull request, which she reads in her terminal.
+      const open = atTerminal('research', 'pr', last.name);
+      await open.waitFor('open a draft pull request? [y/N]');
+      open.line('y');
+      await open.waitFor('The pull request is open: https://github.com/acme/api/pull/8', 60_000);
+      await until(
+        'that Ann reads where it is',
+        async () => (await stateFor(two.ann, other)) === 'proposed',
+      );
+      expect(await mypi(two.ann, two.repos.ann, 'team', 'thread', other.slice(0, 11))).toContain(
+        'https://github.com/acme/api/pull/8',
+      );
+      // She deletes the thread. The run stays, and says so in place of a link that leads nowhere.
+      await service(two.ann, '/threads/delete', { id: other });
+      await until('that it is gone', async () => (await run(other))?.requestGone);
     },
     240_000,
   );
+
+  it('Ben’s run says that its request is gone; a run of his own in the project says what it reads', async () => {
+    const gone = (await service<{ tasks: TaskView[] }>(two.ben, '/research/list')).tasks.find(
+      (t) => t.requestGone,
+    );
+    // Without a terminal the second request was not made.
+    if (gone) {
+      ben = await again(ben);
+      await go(ben, `#/research/${gone.id}`);
+      await ben.chrome.waitFor(says('The request was deleted.'));
+      await ben.chrome.waitFor(says('It reads only the notes your team has.'));
+      expect(
+        await ben.chrome.evaluate(`!!document.querySelector('main .ws-head a[href*="threads"]')`),
+      ).toBe(false);
+      await looks(ben, 'run-request-gone');
+    }
+    await go(ben, `#/research/new?kind=build&repo=${encodeURIComponent(two.repos.ben)}`);
+    await ben.chrome.waitFor(says('It reads only the notes your team has'));
+    await looks(ben, 'new-run-in-a-team');
+    await press(ben, 'Private run');
+    await ben.chrome.waitFor(says('your team gets nothing of it'));
+    await looks(ben, 'new-run-private');
+  }, 120_000);
 });
