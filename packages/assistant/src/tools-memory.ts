@@ -264,7 +264,7 @@ export function memoryTool(deps: MemoryToolDeps, env: () => TurnEnv) {
         status: 'done',
         undo: done.undo,
       });
-      return toolText(`${done.summary}. (Undoable.)`);
+      return toolText(`${done.summary.replace(/\.$/, '')}. (Undoable.)`);
     },
   });
 }

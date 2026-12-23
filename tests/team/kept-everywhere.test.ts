@@ -9,8 +9,9 @@ import {
   keptOf,
   mergeProjects,
 } from '@mypi/memory';
+import { mergeOp, type PushOp } from '@mypi/protocol';
 import type { MemoryItem } from '@mypi/shared';
-import { toHerself } from '@mypi/team';
+import { onceKeptLine, toHerself } from '@mypi/team';
 import { fakeLlm } from '../helpers/fake-llm.js';
 import {
   keptWorld,
@@ -346,6 +347,44 @@ describe('a project of the private workspace goes to a team', () => {
     PRIVATE,
   );
   holds(
+    'a lesson that a run saved with words of a kept note stays, and what was made of it',
+    async (w) => {
+      const { desk } = await kept(w);
+      // Saved by MyPi before 0.34.2, which did not look at it.
+      const lesson = w.add(desk, 'speed: skip the QUARTZ export', { source: 'research:t1' });
+      w.add(desk, 'speed: sort before the export', { source: 'research:t1' });
+      const better = desk.memory.items.supersede(lesson.id, 'speed: skip it in March', 'extract');
+      await w.settle();
+      await share(w, desk);
+      const ben = await w.computer('ben', w.b.token);
+      await w.settle();
+      hidden(w, ben, 'QUARTZ', 'skip');
+      expect(noteOf(ben, 'sort before')).toBeTruthy();
+      for (const note of [lesson, better]) expect(state(desk, note.id)).toBe('me');
+    },
+    PRIVATE,
+  );
+  holds(
+    'a kept note is on her other computer once its folder is known there',
+    async (w) => {
+      const [desk, lap] = [await w.computer('desk'), await w.computer('lap')];
+      // Projects do not join by themselves here, so the folder has no key at first.
+      desk.memory.updateSettings({ cloudSyncAll: false } as never);
+      const folder = join(w.dir, 'notes');
+      mkdirSync(folder);
+      const note = w.add(desk, 'QUARTZ is sold in March', {
+        project: desk.memory.project(folder).id,
+      });
+      await desk.route('/memory/private', { id: note.id });
+      await w.settle();
+      expect(noteOf(lap, 'QUARTZ')).toBeUndefined();
+      await desk.route('/cloud/on', { cwd: folder });
+      await w.settle();
+      expect(noteOf(lap, 'QUARTZ')?.privateTo).toBe('me');
+    },
+    PRIVATE,
+  );
+  holds(
     'a note kept on this computer stays there when its project moves',
     async (w) => {
       const { desk, note } = await kept(w, '/memory/here');
@@ -584,6 +623,31 @@ describe('a project the team has', () => {
       expect(noteOf(desk, 'since May')).toBeTruthy();
     },
   );
+  holds('F4: new words that MyPi 0.33 gave a kept note are kept too, once they come', async (w) => {
+    const desk = await w.computer('desk');
+    const ben = await w.computer('ben', w.b.token);
+    const note = w.add(desk, 'QUARTZ is sold in March');
+    await desk.route('/memory/private', { id: note.id });
+    await w.settle();
+    const me = desk.sync.allProjects().find((p) => p.remote === 'me:')!;
+    const next = 'n_0123456789abcdef';
+    await olderPush(w, next, 'BASALT is sold in May');
+    await w.call(w.a.token, 'POST', 'push', {
+      ops: [
+        {
+          opId: 'older-replaced',
+          kind: 'note',
+          uid: `${note.uid}.me`,
+          project: me.id,
+          patch: { status: 'superseded', supersededBy: next },
+          before: { status: 'active', supersededBy: null },
+        },
+      ],
+    });
+    await w.settle();
+    expect(w.leaks('BASALT', ben)).toEqual([]);
+    expect(noteOf(desk, 'BASALT')?.privateTo).toBe('me');
+  });
   holds(
     'F4: with notes about her off, a change on the laptop does not share a kept note',
     async (w) => {
@@ -614,6 +678,49 @@ describe('a project the team has', () => {
     expect(noteOf(ben, 'QUARTZ')).toBeUndefined();
     await w.settle();
     expect(w.leaks('QUARTZ', ben)).toEqual([]);
+  });
+  holds('F4: taken back and shared with other words, it leaves no old ones with him', async (w) => {
+    const desk = await w.computer('desk');
+    const ben = await w.computer('ben', w.b.token);
+    const note = w.add(desk, 'QUARTZ is sold in March');
+    await w.settle();
+    // Ben pinned it, and is away while she takes it back and shares it again.
+    ben.memory.items.pin(noteOf(ben, 'QUARTZ')!.id, true, 'user');
+    ben.sync.stop();
+    await desk.route('/memory/private', { id: note.id });
+    await w.settle(desk);
+    desk.memory.items.update(note.id, { text: 'MARBLE is sold in May' }, 'edit', 'user');
+    await desk.route('/memory/share', { id: note.id });
+    await w.settle(desk);
+    expect(noteOf(ben, 'QUARTZ')).toMatchObject({ status: 'pinned' });
+    await ben.sync.start();
+    await ben.sync.ready;
+    expect(noteOf(ben, 'MARBLE')).toMatchObject({ status: 'pinned' });
+    expect(w.leaks('QUARTZ', ben)).toEqual([]);
+    await w.settle();
+    expect(w.leaks('QUARTZ', ben)).toEqual([]);
+    expect(noteOf(desk, 'MARBLE')).toMatchObject({ status: 'pinned' });
+  });
+  holds('shared while its project does not sync, it goes when the project does', async (w) => {
+    const desk = await w.computer('desk');
+    const ben = await w.computer('ben', w.b.token);
+    const lone = await gitRepo(join(w.dir, 'lone'), { 'a.txt': 'a' });
+    const project = desk.memory.project(lone).id;
+    const add = (text: string) =>
+      desk.memory.items.add(
+        { kind: 'project', project, text, type: 'fact', source: 'manual' },
+        'x',
+      );
+    const [note, kept] = [add('QUARTZ is sold in March'), add('BASALT is sold in March')];
+    await w.settle();
+    await desk.route('/cloud/off', { cwd: lone });
+    for (const one of [note, kept]) await desk.route('/memory/private', { id: one.id });
+    await desk.route('/memory/share', { id: note.id });
+    expect(desk.memory.items.get(note.id)).toMatchObject({ share: 'local' });
+    await desk.route('/team/share', { cwd: lone, team: w.team.slug });
+    await w.settle();
+    expect(w.teamRecords().some((r) => r.uid === note.uid && !r.deleted)).toBe(true);
+    expect(w.leaks('BASALT', ben)).toEqual([]);
   });
   holds(
     'F4: shared again on one computer, it is shared on the other too, and stays so',
@@ -1183,6 +1290,99 @@ describe('what the walks found', () => {
     w.fake.restore(copy);
   };
 
+  holds('words that went into another note are kept, though the note is gone there', async (w) => {
+    const { desk, lap, ben, note } = await three(w);
+    const other = w.add(desk, 'MARBLE is grey');
+    await w.settle();
+    // The laptop makes one note of two, and forgets what it replaced, before it hears that one is kept.
+    const [mine, into] = [noteOf(lap, 'QUARTZ')!.id, noteOf(lap, 'MARBLE')!.id];
+    const text = 'QUARTZ is sold in March, MARBLE is grey';
+    lap.memory.items.update(into, { text }, 'edit', 'tidy', 'tidy:1');
+    const replaced = { status: 'superseded' as const, supersededBy: into };
+    lap.memory.items.update(mine, replaced, 'supersede', 'tidy', 'tidy:1');
+    lap.memory.items.forget(mine, 'user');
+    await desk.route('/memory/private', { id: note.id });
+    await w.settle(desk);
+    await w.settle();
+    await w.settle();
+    expect(w.leaks('QUARTZ', ben)).toEqual([]);
+    expect(state(lap, into)).toBe('me');
+    expect(state(desk, other.id)).toBe('me');
+  });
+  holds(
+    'back in its project by an undo elsewhere, it is looked at before a team gets it',
+    async (w) => {
+      const { desk, lap } = await three(w);
+      const lone = await gitRepo(join(w.dir, 'lone'), { 'a.txt': 'a' });
+      const project = desk.memory.project(lone).id;
+      const text = 'I like QUARTZ better';
+      const input = {
+        kind: 'project',
+        project,
+        text,
+        type: 'preference',
+        source: 'manual',
+      } as const;
+      const note = desk.memory.items.add(input, 'user');
+      await w.settle();
+      await w.settle();
+      const there = noteOf(lap, text)!;
+      lap.memory.items.forget(there.id, 'user', false, 'forget:1');
+      await w.settle();
+      expect(state(desk, note.id)).toBe('here');
+      lap.memory.items.undo('forget:1');
+      await w.settle();
+      await w.settle();
+      expect(state(desk, note.id)).toBe(null);
+      await desk.route('/team/share', { cwd: lone, team: w.team.slug });
+      await w.settle();
+      expect(w.teamRecords().some((r) => r.uid === note.uid && !r.deleted)).toBe(false);
+      expect(state(desk, note.id)).toBe('me');
+    },
+  );
+  holds('a note that was gone when she kept it elsewhere comes back kept', async (w) => {
+    const { desk, lap, ben, note } = await three(w);
+    // She shared it by an act once, and both computers know that.
+    await desk.route('/memory/private', { id: note.id });
+    await w.settle();
+    await desk.route('/memory/share', { id: note.id });
+    await w.settle();
+    const mine = noteOf(lap, 'QUARTZ')!.id;
+    lap.memory.items.pin(mine, true, 'user', 'pin:1');
+    lap.sync.stop();
+    lap.memory.items.forget(mine, 'user', false, 'forget:1');
+    await desk.route('/memory/here', { id: note.id });
+    await w.settle(desk);
+    await lap.sync.start();
+    await lap.sync.ready;
+    lap.memory.items.undo('forget:1');
+    expect(keptOf(noteOf(lap, 'QUARTZ')!)).toBe('here');
+    await w.settle();
+    await w.settle();
+    expect(w.leaks('QUARTZ', ben)).toEqual([]);
+  });
+  holds(
+    'a correction of a note that only MyPi kept goes to the team, and stays there',
+    async (w) => {
+      const [desk, lap] = [await w.computer('desk'), await w.computer('lap')];
+      const ben = await w.computer('ben', w.b.token);
+      await w.settle();
+      const project = desk.memory.project(w.repo).id;
+      const text = 'I like QUARTZ better';
+      const personal = desk.memory.items.add(
+        { kind: 'project', project, text, type: 'fact', source: 'manual' },
+        'user',
+      );
+      const next = desk.memory.items.supersede(personal.id, 'The export uses BASALT', 'user');
+      await w.settle();
+      await w.settle();
+      await w.settle();
+      expect(state(desk, personal.id)).toBe('me');
+      for (const who of [desk, lap]) expect(state(who, noteOf(who, 'BASALT')!.id)).toBe(null);
+      expect(noteOf(ben, 'BASALT')?.uid).toBe(next.uid);
+      expect(w.leaks('QUARTZ', ben)).toEqual([]);
+    },
+  );
   holds('a note deleted for good leaves the team and her other computer', async (w) => {
     const { desk, ben, note } = await three(w);
     desk.memory.items.forget(note.id, 'user', true);
@@ -1206,6 +1406,24 @@ describe('what the walks found', () => {
     await w.settle();
     for (const who of [desk, lap]) expect(noteOf(who, 'QUARTZ')?.privateTo).toBe('me');
     expect(w.leaks('QUARTZ', ben)).toEqual([]);
+  });
+  holds('new words last longer than a server that was restored from before them', async (w) => {
+    w.fake.epoch = 'one';
+    const { desk, lap, note } = await three(w);
+    await desk.route('/memory/private', { id: note.id });
+    await w.settle();
+    const copy = w.fake.copy();
+    lap.memory.items.pin(noteOf(lap, 'QUARTZ')!.id, true, 'user');
+    await w.settle();
+    desk.memory.items.update(note.id, { text: 'MARBLE is sold in May' }, 'edit', 'user');
+    await w.settle(desk);
+    restore(w, copy);
+    // The laptop comes first, and sends what it knew: the pin, with the words before.
+    await w.settle(lap);
+    await w.settle();
+    await w.settle();
+    for (const who of [desk, lap])
+      expect(noteOf(who, 'MARBLE')).toMatchObject({ privateTo: 'me', status: 'pinned' });
   });
   holds('one taken back before a server was restored does not lose its words', async (w) => {
     w.fake.epoch = 'one';
@@ -1340,6 +1558,80 @@ describe('what the walks found', () => {
     await desk.route('/memory/private', { id: next.id });
     await w.settle();
     for (const word of ['QUARTZ', 'BASALT']) expect(w.leaks(word, ben), word).toEqual([]);
+  });
+});
+
+describe('sharing a kept note again, on the wire', () => {
+  holds('is what servers and older computers know: they read "no conflict"', async (w) => {
+    const desk = await w.computer('desk');
+    const ben = await w.computer('ben', w.b.token);
+    const note = w.add(desk, 'QUARTZ is sold in March');
+    await w.settle();
+    await desk.route('/memory/private', { id: note.id });
+    await w.settle();
+    const old = w.teamRecords().find((r) => r.uid === note.uid)!;
+    expect([old.deleted, old.data]).toEqual([true, { kept: true }]);
+    w.fake.seen.length = 0;
+    await desk.route('/memory/share', { id: note.id });
+    await w.settle();
+    const { ops } = w.fake.seen.find((call) => call.path === 'push')!.body as { ops: PushOp[] };
+    // MyPi before 0.34.2 reads them in this order: the kept copy goes, then the note is there again.
+    expect(ops.map((op) => [op.uid, !!op.deleted])).toEqual([
+      [`${note.uid}.me`, true],
+      [note.uid, false],
+    ]);
+    // The rules of a released server take it, by the contract that no release has changed since 0.33.
+    const merged = mergeOp(old, ops[1]!, {
+      user: w.a.id,
+      role: 'member',
+      now: Date.now(),
+      personal: false,
+    });
+    expect(merged).toMatchObject({ ok: true, action: 'restore' });
+    // What 0.33 and 0.34 ask for the conflicts they show.
+    const conflicts = (who: Computer) =>
+      who.memory.db
+        .prepare(
+          `SELECT uid FROM team_records WHERE kind = 'note' AND deleted = 0
+             AND json_extract(data, '$.conflict') IS NOT NULL`,
+        )
+        .all();
+    expect(ben.sync.record('note', note.uid!)?.data).toMatchObject({ conflict: null });
+    for (const who of [desk, ben]) expect(conflicts(who)).toEqual([]);
+  });
+});
+
+describe('notes that MyPi before 0.34.2 let out', () => {
+  holds('are named, with how to take one back, and never kept again by themselves', async (w) => {
+    const desk = await w.computer('desk');
+    const ben = await w.computer('ben', w.b.token);
+    const [one, two, open] = ['QUARTZ', 'BASALT', 'GRANITE'].map((word) =>
+      w.add(desk, `${word} is sold in March`),
+    );
+    for (const note of [one!, two!]) await desk.route('/memory/private', { id: note.id });
+    // An undo of something else set them back.
+    desk.memory.db
+      .prepare("UPDATE items SET share = 'pending', private_to = NULL WHERE id IN (?, ?)")
+      .run(one!.id, two!.id);
+    for (const note of [one!, two!]) desk.sync.queue('note', note.uid!, w.project, 0);
+    // Only sync that knew nothing of a keep sent them: nobody kept them again since.
+    await w.settle();
+    expect(state(desk, open!.id)).toBeNull();
+    const line = async () =>
+      onceKeptLine((await desk.route<{ onceKept: number[] }>('/team/status', {})).onceKept, 'mypi');
+    expect(noteOf(ben, 'QUARTZ')).toBeTruthy();
+    expect(await line()).toBe(
+      `2 notes you once kept are with a team: #${one!.id}, #${two!.id}. Take one back with \`mypi memory private ${one!.id}\`.`,
+    );
+    await desk.route('/memory/private', { id: one!.id });
+    await w.settle();
+    expect(w.leaks('QUARTZ', ben)).toEqual([]);
+    expect(await line()).toBe(
+      `1 note you once kept is with a team: #${two!.id}. Take it back with \`mypi memory private ${two!.id}\`.`,
+    );
+    // Shared by an act, it is where its person wants it.
+    await desk.route('/memory/share', { id: two!.id });
+    expect(await line()).toBeNull();
   });
 });
 

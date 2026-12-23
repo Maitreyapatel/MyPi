@@ -179,10 +179,11 @@ export class Memory {
       options.kind ??
       (placed || (options.type && options.type !== inferred.type) ? 'project' : inferred.kind);
     const type = options.type ?? inferred.type;
+    // Written by a tool or a run, and nobody says what the person typed: its words may be any note's.
+    const byModel =
+      options.byModel ?? (/^(tool|research)/.test(options.source ?? '') ? { said: [] } : undefined);
     const kept =
-      options.byModel && kind === 'project'
-        ? keptWhenWritten(this.db, this.items, text, options.byModel)
-        : null;
+      byModel && kind === 'project' ? keptWhenWritten(this.db, this.items, text, byModel) : null;
     return this.items.add(
       {
         kind,

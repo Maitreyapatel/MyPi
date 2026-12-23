@@ -169,6 +169,23 @@ describe('undo', () => {
     memory.items.undo(batches('pin')[0]);
     expect(memory.items.get(id)).toMatchObject({ status: 'active', privateTo: 'me' });
   });
+  test('of one act takes back that act, and leaves the words and links there are now', () => {
+    const id = add('QUARTZ is sold in March');
+    memory.items.pin(id, true, 'user');
+    memory.items.update(id, { text: 'BASALT is sold in May' }, 'edit', 'user');
+    const next = add('MARBLE is sold in June');
+    memory.items.update(id, { status: 'superseded', supersededBy: next }, 'supersede', 'tidy');
+    const batches = (op: string) =>
+      memory.items
+        .journal(50)
+        .filter((entry) => entry.op === op && entry.item === id)
+        .map((entry) => entry.batch);
+    // The text was changed after the pin: undoing the pin is not about it.
+    memory.items.undo(batches('pin')[0]);
+    expect(memory.items.get(id)).toMatchObject({ text: 'BASALT is sold in May', status: 'active' });
+    memory.items.undo(batches('edit')[0]);
+    expect(memory.items.get(id)).toMatchObject({ text: 'QUARTZ is sold in March' });
+  });
   test('cannot bring back the words of a note its author took back', () => {
     const theirs = add('Staging is on 8081');
     memory.db.prepare("UPDATE items SET author = 'u_ben' WHERE id = ?").run(theirs);

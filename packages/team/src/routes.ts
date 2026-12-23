@@ -180,7 +180,7 @@ export async function teamPlugin(host: TeamHost) {
         return { ...reply, ...(team ? { team } : {}), ...(told ? { notice: told } : {}) };
       });
   }
-  routes.set('/team/status', () => sync.status());
+  routes.set('/team/status', () => ({ ...sync.status(), onceKept: sync.onceKept() }));
   routes.set('/team/reload', async () => {
     await sync.reload();
     await sync.ready;

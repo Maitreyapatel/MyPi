@@ -171,6 +171,8 @@ export class Walker {
   readonly kept: Kept[] = [];
   /** The steps in which she shared something, by who has heard of them: each computer, and the server. */
   readonly heard = new Map<Computer | 'server', Set<number>>();
+  /** The steps in which she shared a note, by its id. */
+  readonly sharedNotes = new Map<string, number[]>();
   at = 0;
   copy: { data: ReturnType<KeptWorld['fake']['copy']>; projects: string } | null = null;
   /** Something happened after which not every open note has to be with the team. */
@@ -232,11 +234,21 @@ export class Walker {
         return text?.shared.length || (inPlace && text?.open);
       });
       const about = item.kind === 'profile' || (looksPersonal(item, ['Ann']) && !opened);
+      // New words of a note that is open here, and that she shared on the other computer after keeping it
+      // there: neither has come here yet, and they may as well be written after both.
+      const who = this.ann.find((one) => one.memory.items.get(item.id)?.uid === item.uid);
+      const uids = new Set(from.flatMap((word) => [...(this.texts.get(word)?.notes ?? [])]));
+      const since =
+        who && !about && keptOf(item) === null
+          ? [...uids]
+              .flatMap((uid) => this.sharedNotes.get(uid) ?? [])
+              .filter((step) => !this.hears(who).has(step))
+          : [];
       this.texts.set(word, {
         word,
         born: this.at,
         open: !about && keptOf(item) === null,
-        shared: [],
+        shared: since,
         notes: new Set([String(item.uid)]),
         near: new Set(),
         ever: new Set(),
@@ -489,9 +501,9 @@ export class Walker {
     for (const text of this.texts.values())
       if (seen && !seen.has(text.word)) for (const step of text.shared) knew.delete(step);
     // On this computer only, while its project is with no server: nothing can say it to the other one.
-    const project = this.project(who);
+    const team = who.sync.teamOf(this.project(who));
     const alone =
-      !who.sync.teamOf(project) &&
+      !(team && this.w.fake.projects.has(String(team.id))) &&
       !this.mine(who, { statuses: EVERY }).some(
         (n) => keptOf(n) === 'me' && wordsIn(n.text).some((word) => words.has(word)),
       );
@@ -499,6 +511,8 @@ export class Walker {
   }
   shares(who: Computer, item: Pick<MemoryItem, 'text' | 'uid'>) {
     this.hears(who).add(this.at);
+    const uid = String(item.uid);
+    this.sharedNotes.set(uid, [...(this.sharedNotes.get(uid) ?? []), this.at]);
     const open = new Set(
       this.mine(who, { about: false, statuses: EVERY })
         .filter((n) => !keptOf(n))
@@ -678,6 +692,9 @@ export class Walker {
             'user:review',
           ),
         );
+        // MyPi 0.33 corrected a kept note that way, in one moment: the open one may be kept with it.
+        if (keptOf(one) !== null)
+          for (const to of wordsIn(two.text)) this.texts.get(to)!.wasLost = true;
         // Neither has words of the other: together only while one is said to replace the other.
         for (const word of wordsIn(one.text))
           for (const to of wordsIn(two.text)) this.link(word, to, false);

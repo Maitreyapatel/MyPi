@@ -169,6 +169,11 @@ export function privateNotes(db: Db, project: string | null): MemoryItem[] {
     (note) => note.kind === 'profile' || places.includes(home(note)),
   );
 }
+/** Whether a text that a model wrote in this project has words of a note no team may have a word of. */
+export function fromPrivate(db: Db, project: string | null): (text: string) => boolean {
+  const secret = keptWords(privateNotes(db, project), { transcript: '' });
+  return (text) => secret(text) !== null;
+}
 /** What was private once, by the last entry of the journal read for it: read once, then only what is new. */
 const before = new WeakMap<Db, { last: number; notes: Map<string, MemoryItem> }>();
 /**

@@ -43,6 +43,24 @@ export type OpenState = Exclude<ShareState, 'private'>;
 /** An act of its person that keeps a note or shares it, by its name in the journal. */
 const ACTS: readonly string[] = ['private', 'here', 'share'];
 const isAct = (op: string) => ACTS.includes(op);
+/**
+ * What undo puts back. Of a note that is still here, only what that act changed: its words may be others
+ * since, and a note that something else replaced later is still replaced.
+ */
+function asBefore({ before, after }: JournalEntry, now: MemoryItem | null | undefined): MemoryItem {
+  const back = { ...before } as MemoryItem;
+  if (!now || !after) return back;
+  const [was, then] = [before, after] as Partial<MemoryItem>[] as [MemoryItem, MemoryItem];
+  const kept = (...keys: (keyof MemoryItem)[]) => {
+    if (keys.every((key) => JSON.stringify(was[key] ?? null) === JSON.stringify(then[key] ?? null)))
+      for (const key of keys) Object.assign(back, { [key]: now[key] });
+  };
+  kept('status', 'supersededBy');
+  for (const key of ['kind', 'type', 'project', 'text', 'quote'] as const) kept(key);
+  for (const key of ['confidence', 'held', 'hidden', 'paths'] as const) kept(key);
+  if (now.updated !== then.updated) back.updated = now.updated;
+  return back;
+}
 /** What was last said of a note: that it is kept, or open; by its person here, or by another computer. */
 export interface Said {
   how: 'me' | 'here' | 'open';
@@ -523,6 +541,23 @@ export class Items {
       .get(JSON.stringify(ids)) as Row;
     return Number(row.id ?? 0);
   }
+  /**
+   * Your notes that are open, though the last thing you said of them is that you keep them. MyPi before
+   * 0.34.2 let undo, leaving a project or another computer take that back.
+   */
+  onceKept(): MemoryItem[] {
+    const rows = this.db
+      .prepare(
+        `SELECT DISTINCT i.id FROM journal j JOIN items i ON i.id = j.item
+         WHERE (j.batch GLOB 'private:*' OR j.batch GLOB 'here:*') AND j.op IN ('private', 'here')
+           AND j.undone = 0 AND i.author IS NULL AND i.kind = 'project' AND i.private_to IS NULL
+           AND i.share != 'private' ORDER BY i.id`,
+      )
+      .all() as Row[];
+    return rows
+      .map((row) => this.require(Number(row.id)))
+      .filter((item) => ['me', 'here'].includes(this.said(item.id)?.how ?? ''));
+  }
   /** Its person shared this note by itself, as it stands in its line now: the others are kept, or may be. */
   sharedApart(id: number): boolean {
     const said = this.said(id);
@@ -530,6 +565,12 @@ export class Items {
   }
   /** Another note of its line is one you keep. */
   fromLine = (id: number) => this.line(id).some((n) => keptOf(this.require(n)));
+  /** It was kept only since it left its project, by nobody's word, and is there again: as open as it was. */
+  openAgain(id: number) {
+    const before = this.require(id);
+    this.setKept(id, 'shared', null);
+    this.log(newBatch('again'), 'sync', id, before, this.require(id), 'again');
+  }
   /** Its person shared it by itself on another computer, where it was open here already. */
   heardShared(id: number) {
     const item = this.require(id);
@@ -717,6 +758,28 @@ export class Items {
     if (!row?.copy || Number(row.item) === item.id) return null;
     return keptOf(JSON.parse(String(row.copy)) as MemoryItem);
   }
+  /**
+   * A note was kept on another computer after it went from this one: if undo brings it back, it is kept.
+   * Returns your note that had replaced it here, which may have its words.
+   */
+  keepGone(uid: string, how: 'me' | 'here'): number | null {
+    const row = this.db
+      .prepare(
+        `SELECT item, undone, coalesce(after, before) AS copy FROM journal
+         WHERE json_extract(coalesce(after, before), '$.uid') = ?
+           AND NOT EXISTS (SELECT 1 FROM items WHERE id = journal.item)
+         ORDER BY undone, id DESC LIMIT 1`,
+      )
+      .get(uid) as Row | undefined;
+    const was = row ? (JSON.parse(String(row.copy)) as MemoryItem) : null;
+    if (!row || !was || was.author) return null;
+    const kept = { ...was, share: 'private', privateTo: how === 'me' ? 'me' : null };
+    // It may be here already by its kept copy, under another number.
+    if (!this.db.prepare('SELECT 1 FROM items WHERE uid = ?').get(uid))
+      this.log(newBatch('kept'), 'sync', Number(row.item), was, kept, 'kept');
+    const next = row.undone || was.supersededBy === null ? undefined : this.get(was.supersededBy);
+    return next && !next.author ? next.id : null;
+  }
   /** Whether `note` replaces this one, by way of others or not. */
   replaces(note: number, from: number): boolean {
     const next = this.db.prepare('SELECT superseded_by AS id FROM items WHERE id = ?');
@@ -858,7 +921,7 @@ export class Items {
             .run(before.topic ?? null, before.topicBy ?? null, entry.item);
         } else if (entry.op === 'add') this.remove(entry.item);
         else if (isAct(entry.op)) this.undoAct(entry);
-        else if (entry.before) this.restore(entry.before as MemoryItem);
+        else if (entry.before) this.restore(asBefore(entry, was));
         this.db.prepare('UPDATE journal SET undone = 1 WHERE id = ?').run(entry.id);
         if (entry.op !== 'topic') this.onChange?.(was ?? null, this.get(entry.item) ?? null);
       }

@@ -63,6 +63,8 @@ const STRAYS = 'team.strays';
 interface Stray {
   uid: string;
   team: string;
+  /** Its person keeps it, also when it is not on this computer any more. */
+  kept?: boolean;
 }
 /** Suggestions this computer already left on teammates' notes (0.24), so none repeats. */
 const SUGGESTED = 'team.suggested';
@@ -285,6 +287,13 @@ export class TeamSync {
       pending: this.pending(),
       newer: this.newerRelease(),
     };
+  }
+  /** The numbers of your notes that you once kept, and that a team has now (`Items.onceKept`). */
+  onceKept(): number[] {
+    return this.items
+      .onceKept()
+      .filter((item) => this.standing(item))
+      .map((item) => item.id);
   }
   /** Your projects on the server: repositories and folders (not your `me:` project or handbooks). */
   projects() {
@@ -530,10 +539,11 @@ export class TeamSync {
     this.options.emit('memory.changed', { op: 'team' });
   }
   /** A record of this note has to go from this project; the note is in another one. @internal */
-  stray(uid: string, team: string) {
+  stray(uid: string, team: string, kept = false) {
     const all = getMeta<Stray[]>(this.db, STRAYS) ?? [];
     if (all.some((one) => one.uid === uid && one.team === team)) return;
-    setMeta(this.db, STRAYS, [...all, { uid, team }].slice(-2000));
+    const one: Stray = { uid, team, ...(kept ? { kept } : {}) };
+    setMeta(this.db, STRAYS, [...all, one].slice(-2000));
   }
   /** This is where the note stands. @internal */
   place(uid: string, at: Known) {
@@ -552,7 +562,7 @@ export class TeamSync {
     return all
       .filter(({ team }) => here.has(team))
       .slice(0, 100)
-      .map(({ uid, team }) => {
+      .map(({ uid, team, kept }) => {
         const item = this.itemOf(uid);
         const workspace = here.get(team)!.workspace;
         const base = {
@@ -562,7 +572,8 @@ export class TeamSync {
           project: team,
           ...(workspace && this.features.has('keys') ? { workspace } : {}),
         };
-        return item ? (this.removal(base, item.id) as PushOp) : { ...base, deleted: true };
+        const says = kept && this.features.has('keys') ? { patch: { kept: true } } : {};
+        return item ? (this.removal(base, item.id) as PushOp) : { ...base, deleted: true, ...says };
       });
   }
   /** Null: it is here again. @internal */
@@ -636,6 +647,8 @@ export class TeamSync {
       // It came here from a project of a server (you moved it, or took a merge back): it leaves there.
       if (stands && (!after || keptOf(after))) this.queue('note', item.uid, at.team, 0);
       if (stands && !after && keptOf(item)) this.rebase('note', item.uid, { kept: true });
+      // Shared, and there is nobody to share it with yet: it goes when the project does.
+      if (after?.share === 'shared') this.items.mark(after.id, 'local');
       if (after && !before && item.project) this.onUnjoined?.(item.project);
       return;
     }
@@ -852,7 +865,8 @@ export class TeamSync {
     if (!how || next.author || keptOf(next) || this.items.said(next.id)?.how === 'open') return;
     this.items.keep(next.id, how, { by: 'sync' });
   }
-  private live(kind: string, uid: string) {
+  /** @internal */
+  live(kind: string, uid: string) {
     return !!this.db
       .prepare(
         'SELECT 1 FROM team_records WHERE kind = ? AND uid = ? AND deleted = 0 AND version > 0',
@@ -1148,6 +1162,10 @@ export class TeamSync {
         } else if (op === null)
           this.db.prepare('DELETE FROM team_outbox WHERE kind = ? AND uid = ?').run(...key);
       }
+      // A shared note leaves `me:` first, and then stands in its project. MyPi before 0.34.2 reads them in
+      // this order: it takes the note away, and has it again.
+      const leaves = (op: PushOp) => Number(!!op.deleted && op.uid !== unkeptUid(op.uid));
+      ops.sort((a, b) => leaves(b) - leaves(a));
       const strays = this.strayOps();
       ops.unshift(...strays);
       if (!ops.length) return;
@@ -1426,6 +1444,7 @@ export class TeamSync {
    */
   private setApart() {
     this.joinLines();
+    this.keepCorrections();
     const standing = this.db.prepare(
       `SELECT i.id, i.uid, r.team, json_extract(r.data, '$.supersededBy') AS next FROM items i
        JOIN team_records r ON r.kind = 'note' AND r.uid = i.uid AND r.deleted = 0 AND r.version > 0
@@ -1452,6 +1471,29 @@ export class TeamSync {
       if (this.items.said(Number(id))?.how === 'open')
         queueMe(this, this.items.require(Number(id)), 0);
     sweepMe(this);
+  }
+  /**
+   * MyPi 0.33 made an open note of new words for a kept one. It learned them as it said that they replace the
+   * kept ones, and nothing says that they were shared by themselves: they are kept here, and leave the team.
+   * Not where MyPi kept the first one by itself, since only that one looks personal: it was replaced already
+   * as it came here.
+   */
+  private keepCorrections() {
+    const rows = this.db
+      .prepare(
+        `SELECT n.id FROM items i JOIN items n ON n.id = i.superseded_by
+         JOIN team_records m ON m.kind = 'note' AND m.uid = i.uid || '.me' AND m.deleted = 0
+         JOIN team_records r ON r.kind = 'note' AND r.uid = n.uid AND r.deleted = 0 AND r.version > 0
+         WHERE i.author IS NULL AND i.private_to = 'me' AND n.author IS NULL AND n.private_to IS NULL
+           AND n.share != 'private' AND json_type(r.data, '$.conflict') IS NULL
+           AND abs(json_extract(r.data, '$.learned') - m.updated) < 15000
+           AND (m.version > 1 OR EXISTS (SELECT 1 FROM team_records k
+             WHERE k.kind = 'note' AND k.uid = i.uid AND k.deleted = 1))
+           AND NOT EXISTS (SELECT 1 FROM journal j WHERE j.item = i.id AND j.op != 'sync'
+             AND json_extract(j.after, '$.supersededBy') = n.id)`,
+      )
+      .all() as Row[];
+    for (const { id } of rows) this.keepNext(this.items.require(Number(id)), 'me');
   }
   /** A note that was replaced, whose new words came after it: they are one line now. */
   private joinLines() {

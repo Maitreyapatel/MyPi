@@ -21,7 +21,16 @@ import {
   type TeamRecord,
 } from '@mypi/shared';
 import { sourceKind, toHerself } from './guard.js';
-import { isNews, isOld, keepHere, noteIn, openHere, takeChange, type Known } from './apply.js';
+import {
+  baseOf,
+  isNews,
+  isOld,
+  keepHere,
+  noteIn,
+  openHere,
+  takeChange,
+  type Known,
+} from './apply.js';
 import type { TeamSync } from './sync.js';
 
 /** Your `me:` project here, once the server made it. */
@@ -139,15 +148,13 @@ export function sweepMe(sync: TeamSync) {
     const item = sync.items.get(Number(row.id));
     if (!item || !inMe(item)) continue;
     const uid = meUid(item);
-    const there = sync.db
-      .prepare(
-        "SELECT 1 FROM team_records WHERE kind = 'note' AND uid = ? AND deleted = 0 AND version > 0",
-      )
-      .get(uid);
-    const waiting = sync.db
-      .prepare("SELECT 1 FROM team_outbox WHERE kind = 'note' AND uid = ?")
-      .get(uid);
-    if (there || waiting) continue;
+    const there = sync.known('note', uid);
+    const stands = there && !there.deleted && there.version > 0;
+    const waiting = sync.waiting('note', uid);
+    // Its folder has a key since, or another one: your other computers know by that where the note is.
+    const place = item.kind === 'project' ? keyOf(sync, item.project) : '';
+    if (stands && place && there.data.scope !== place && !waiting) queueMe(sync, item, 0);
+    if (stands || waiting) continue;
     if (item.kind === 'profile') sync.items.mark(item.id, 'pending');
     sync.queue('note', uid, String(me.id), 0);
     queued++;
@@ -315,9 +322,7 @@ function applyKept(
   const base = waiting
     ? waiting.base
     : kept === 'me'
-      ? known && !known.deleted
-        ? known.data
-        : null
+      ? baseOf(sync, known, item, note)
       : (own ?? (there && !there.deleted ? there.data : null));
   const changed = takeChange(sync, item, note, base, batch);
   // The change that waits is one of this note as it is there now.

@@ -135,6 +135,20 @@ export function takeChange(
       s.items.keep(item.id, keptOf(late), { by: 'sync', line: false });
   return 1;
 }
+/**
+ * The record this computer and another one both knew, for what the other one changed. After a server came back
+ * from a copy, words that this note had here before are only what the other computer had: no news.
+ */
+export function baseOf(
+  s: TeamSync,
+  known: Known | undefined,
+  item: MemoryItem,
+  note: RemoteNote,
+): Record<string, unknown> | null {
+  if (!known || known.deleted) return null;
+  const older = known.version < 0 && s.items.hadText(item.id, note.text);
+  return older ? { ...known.data, text: note.text } : known.data;
+}
 /** Keep words of a kept note that would be lost, as earlier words of it. The same id on every computer. */
 function otherWords(s: TeamSync, item: MemoryItem, text: string, batch: string) {
   const uid = `n_${sha256(`${item.uid} ${text}`).slice(0, 16)}`;
@@ -160,10 +174,18 @@ function otherWords(s: TeamSync, item: MemoryItem, text: string, batch: string) 
  * The person shared this note on another computer, with the words that came. It is shared here too. Words
  * it was given here meanwhile, which they did not see, stay kept.
  */
-export function openHere(s: TeamSync, item: MemoryItem, note: RemoteNote, batch: string): number {
+export function openHere(
+  s: TeamSync,
+  item: MemoryItem,
+  note: RemoteNote,
+  batch: string,
+  shared = true,
+): number {
   if (forTeam(item.text) !== note.text && s.items.rewritten(item.id))
     otherWords(s, item, item.text, batch);
-  s.items.keep(item.id, null, { by: 'sync' });
+  if (shared) s.items.keep(item.id, null, { by: 'sync' });
+  // Nobody shared it by an act: the first look at its words is still to come, when a team gets it.
+  else s.items.openAgain(item.id);
   s.items.applyRemote(String(item.uid), note, batch);
   return 1;
 }
@@ -219,6 +241,12 @@ export function applyRecord(s: TeamSync, r: TeamRecord, batch: string): number {
   // It stands in another project too, or did: one note has one place.
   const other = known && !known.deleted && known.version > 0 && known.team !== r.project;
   if (other && r.deleted) return 0;
+  // You kept it where it was last, and an older record of it stands in a project you were not in then.
+  const left = known?.deleted && known.data.kept === true && known.team !== r.project;
+  if (left && mine && !r.deleted && !(sharedByAct(r.data) && r.seq > known.seq)) {
+    s.stray(r.uid, r.project, true);
+    return (s.place(r.uid, known), 0);
+  }
   if (other && mine) {
     const stays = item && s.teamOf(item.project)?.id === known.team;
     s.stray(r.uid, stays ? r.project : known.team);
@@ -253,13 +281,25 @@ function applyTheirs(
   const waiting = s.waiting('note', r.uid);
   const next = r.data.supersededBy ?? null;
   const replaced = next !== null && waiting?.base && waiting.base.supersededBy !== next;
-  if (waiting && !(replaced && item?.status !== 'superseded')) return 0;
-  if (waiting) s.drop('note', r.uid);
+  const stays = waiting && !(replaced && item?.status !== 'superseded');
+  if (waiting && !stays) s.drop('note', r.uid);
   // A restored server has it again, though its author took it back: they do so again.
   if (known?.deleted && known.data.kept === true && isOld(r, known)) return 0;
   const project = projectOf(s, r.project);
   if (project === null) return 0;
-  const id = s.items.applyRemote(r.uid, noteIn(s, r, project, r.author), batch);
+  const note = noteIn(s, r, project, r.author);
+  // Its words are its author's, whatever you change of it. If they took it back and shared it again with
+  // other words, those before are not yours to have.
+  const reworded = !!item && item.text !== note.text;
+  if (reworded && sharedByAct(r.data)) s.takenBack.add(item.id);
+  if (stays) {
+    if (!reworded) return 0;
+    if (waiting!.base) s.rebase('note', r.uid, { ...waiting!.base, text: note.text });
+    const { status, supersededBy, held } = item;
+    s.items.applyRemote(r.uid, { ...note, status, supersededBy, held: !!held }, batch);
+    return 1;
+  }
+  const id = s.items.applyRemote(r.uid, note, batch);
   // Notes this one replaces may have arrived first.
   s.db
     .prepare(
@@ -284,7 +324,14 @@ function applyOwn(
   batch: string,
 ): number {
   if (r.deleted) {
-    if (!item || keptOf(item) || !isNews(r, known)) return 0;
+    if (!isNews(r, known)) return 0;
+    if (r.data.kept === true) {
+      const how = s.live('note', keptUid(r.uid)) ? 'me' : 'here';
+      const next = s.items.keepGone(r.uid, how);
+      // Its words went into another note of yours, before it was forgotten here: that one is of its line.
+      if (next !== null && !s.items.sharedApart(next)) keepHere(s, s.items.require(next), how);
+    }
+    if (!item || keptOf(item)) return 0;
     if (r.data.kept === true) return keptThere(s, item, known, batch);
     if (s.waiting('note', r.uid)) return 0;
     // It is gone from there, by someone who may remove it: it stays on this computer.
@@ -320,12 +367,12 @@ function applyOwn(
     // So does one that a server restored from a copy brings: the word in it is an old one.
     const heard = known?.deleted && known.data.kept === true && known.version > 0;
     const reached = heard && sharedByAct(r.data) && !s.untold(r.uid);
-    if ((back || reached) && isNews(r, known)) return openHere(s, item, note, batch);
+    if ((back || reached) && isNews(r, known)) return openHere(s, item, note, batch, reached);
     // The server came back from a copy, and another computer sent the note again as it knew it.
     if (known?.deleted && known.version < 0 && known.data.kept === true) s.tell(r.uid, true);
     // An older change from elsewhere, or an older MyPi: it stays kept, with that change. The record
     // leaves the project again, and new words that it names there are kept too (`setApart`).
-    const base = s.waiting('note', r.uid)?.base ?? (known && !known.deleted ? known.data : null);
+    const base = s.waiting('note', r.uid)?.base ?? baseOf(s, known, item, note);
     return takeChange(s, item, note, base, batch);
   }
   const waiting = s.waiting('note', r.uid);
@@ -348,7 +395,7 @@ function applyOwn(
     return changed;
   }
   s.items.mark(item.id, 'shared');
-  const changed = takeChange(s, item, note, known && !known.deleted ? known.data : null, batch);
+  const changed = takeChange(s, item, note, baseOf(s, known, item, note), batch);
   heard(s, r, known);
   // What was changed here while the project did not sync goes now.
   const now = s.items.require(item.id);
