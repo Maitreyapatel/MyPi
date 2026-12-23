@@ -7,7 +7,7 @@ import { appendFileSync, mkdirSync, symlinkSync, unlinkSync, writeFileSync } fro
 import { dirname, join } from 'node:path';
 import { indexSessions, Memory, openChecks, openDb, sessionChecks, type Db } from '@mypi/memory';
 import { codeNow, type CodeNow, type Detected } from '@mypi/research';
-import { evidenceProblem } from '@mypi/shared';
+import { evidenceProblem, localProjectId } from '@mypi/shared';
 import {
   forgetFolders,
   onRecordedChecks,
@@ -18,6 +18,7 @@ import {
 } from '../../apps/mypi/src/daemon/evidence.js';
 import { VERSION } from '../../apps/mypi/src/version.js';
 import { Jobs } from '../../apps/mypi/src/daemon/jobs.js';
+import { onServer } from '../helpers/on-server.js';
 import { git, gitRepo, tempDir, writeSession } from '../helpers/tmp.js';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
@@ -459,6 +460,7 @@ describe('sessionEvidence', () => {
       );
     const shared = note('Due dates are stored in UTC.', 'shared', 'u-chen');
     const own = note('PRIVATE-MARK my scratch habit', 'local', null);
+    onServer(db, localProjectId('github.com/acme/api'), shared, { author: 'u-chen' });
     db.prepare(
       'INSERT INTO recalls(session, at, refs, tokens, cited, applied) VALUES (?, 1, ?, 10, ?, ?)',
     ).run('s1', `["m:${shared}","m:${own}"]`, `["m:${shared}"]`, `["m:${own}"]`);

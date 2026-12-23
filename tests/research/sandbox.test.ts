@@ -375,6 +375,7 @@ test.skipIf(!bwrapAvailable())(
       });
       await mkdir(worktree, { recursive: true });
       await symlink(tool, join(worktree, '.tooling'));
+      execFileSync('git', ['init', '-q'], { cwd: worktree });
       process.env.HOME = home;
       const config: SandboxConfig = {
         isolation: 'bwrap',
@@ -385,6 +386,7 @@ test.skipIf(!bwrapAvailable())(
         network: false,
         cache: join(dir.path, 'cache'),
         protect: [],
+        linksOf: worktree,
       };
       const out = await runIsolated(
         config,
@@ -450,10 +452,14 @@ test.skipIf(resolv.startsWith('/etc/'))('names resolve when the network is on', 
       cache: join(dir.path, 'cache'),
       protect: [],
     };
-    expect(bwrapArgs(config, join(dir.path, 'home'))).toContain(dirname(resolv));
-    expect(bwrapArgs({ ...config, network: false }, join(dir.path, 'home'))).not.toContain(
-      dirname(resolv),
-    );
+    const args = bwrapArgs(config, join(dir.path, 'home'));
+    expect(args).toContain(resolv);
+    expect(args).not.toContain(dirname(resolv));
+    expect(bwrapArgs({ ...config, network: false }, join(dir.path, 'home'))).not.toContain(resolv);
+    if (bwrapAvailable()) {
+      const read = await runIsolated(config, 'grep -c nameserver /etc/resolv.conf');
+      expect(Number(read.stdout)).toBeGreaterThan(0);
+    }
   } finally {
     await dir.cleanup();
   }
@@ -688,7 +694,6 @@ for (const foreign of [false, true])
             network: false,
             cache: join(dir.path, 'cache'),
             protect: [],
-            links: !foreign,
             foreign,
           },
           `hello; nodeish; cat "$HOME/work/tools/lib/certs/cacert.pem"; ${read}; ls "$HOME/work"; echo end`,

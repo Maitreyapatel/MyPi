@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import {
@@ -339,6 +339,27 @@ async function extractedOffset(db: Db, row: Row, source: SessionSource): Promise
   const done = Number(row.indexed_offset);
   db.prepare('UPDATE sessions SET extracted_offset = ? WHERE id = ?').run(done, row.id as string);
   return done;
+}
+/**
+ * What the person typed in a session up to now, the last part of a long one. Nothing when nobody may read it, or
+ * its transcript is not here.
+ */
+export async function typedIn(db: Db, sessionId: string, maxChars = 400_000): Promise<string[]> {
+  const row = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) as Row | undefined;
+  if (!row || row.paused || row.forgotten || !existsSync(String(row.file))) return [];
+  const source =
+    SOURCES[(String(row.agent ?? 'pi') as Agent) in SOURCES ? (row.agent as Agent) : 'pi'];
+  // To the end of the file: what was typed a moment ago is not indexed yet.
+  const { size } = statSync(String(row.file));
+  const read = await readJsonl(String(row.file), Math.max(0, size - PASS_BYTES), PASS_BYTES);
+  const typed: string[] = [];
+  let chars = 0;
+  for (const line of read.lines.reverse()) {
+    for (const entry of source.parse(line.value).entries ?? [])
+      if (entry.kind === 'user') chars += typed.push(entry.text) && entry.text.length;
+    if (chars >= maxChars) break;
+  }
+  return typed;
 }
 /**
  * The next part of a session that learning has not seen, condensed for the extractor: about

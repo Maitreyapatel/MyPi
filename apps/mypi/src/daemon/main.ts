@@ -18,21 +18,26 @@ import { dirname, isAbsolute, join, sep } from 'node:path';
 import type { Server } from 'node:http';
 import { holdLock } from './lock.js';
 import {
-  LocalEmbedder,
-  Memory,
   cleanText,
   consolidateWithModel,
   keepReviewed,
+  keptNote,
+  keptOf,
+  keptWhenWritten,
+  latestEpisode,
+  type Llm,
+  LocalEmbedder,
+  Memory,
   memoryProblem,
   newBatch,
-  verifyEmbeddingModel,
-  withRuleUse,
-  latestEpisode,
   resetSession,
-  toEpisode,
   type Row,
   setSessionFlags,
-  type Llm,
+  toEpisode,
+  typedIn,
+  verifyEmbeddingModel,
+  withRuleUse,
+  type Writer,
 } from '@mypi/memory';
 import {
   ago,
@@ -47,6 +52,7 @@ import {
   type FeedProvider,
   type ItemKind,
   type ItemType,
+  type MemoryItem,
   type OtherAgent,
   validatePatch,
 } from '@mypi/shared';
@@ -181,16 +187,37 @@ export function memoryRoutes(d: DaemonContext) {
       ...(session ? { session } : {}),
     });
   });
-  routes.set('/memory/save', (b) => {
+  /** An agent that writes a note (0.34.2): its session, which says what it was given, and what was typed there. */
+  const writerOf = async (b: Record<string, unknown>): Promise<Writer> => {
+    const session = sessionOf(b, optStr(b, 'session', 200));
+    return session ? { said: await typedIn(memory.db, session), session } : {};
+  };
+  /** A note is saved or changed: by a person at once, by an agent once it is known what they typed. */
+  const writes =
+    (
+      byAgent: (b: Record<string, unknown>) => boolean,
+      write: (b: Record<string, unknown>, writer?: Writer) => unknown,
+    ) =>
+    (b: Record<string, unknown>) =>
+      byAgent(b) ? writerOf(b).then((writer) => write(b, writer)) : write(b);
+  /** The answer to an agent whose note stays with its person. */
+  const written = <T extends MemoryItem>(item: T, batch: string, kept: boolean) => ({
+    ...item,
+    batch,
+    ...(kept ? { note: keptNote(item.id) } : {}),
+  });
+  const sourceOf = (b: Record<string, unknown>) =>
+    typeof b.source === 'string' &&
+    /^(tool|user|tool:(claude-code|codex)|research:[\w-]+)$/.test(b.source)
+      ? b.source
+      : 'user';
+  const save = (b: Record<string, unknown>, writer?: Writer) => {
     const batch = newBatch('save');
-    const source =
-      typeof b.source === 'string' &&
-      /^(tool|user|tool:(claude-code|codex)|research:[\w-]+)$/.test(b.source)
-        ? b.source
-        : 'user';
+    const source = sourceOf(b);
     // Where it applies (0.34): a note with paths is a project note.
     const paths = pathsField(b.paths);
     const item = memory.remember(str(b, 'text', 600), {
+      ...(writer ? { byModel: writer } : {}),
       cwd: str(b, 'cwd'),
       ...(kind(b.kind) ? { kind: kind(b.kind)! } : {}),
       ...(type(b.type) ? { type: type(b.type)! } : {}),
@@ -202,8 +229,12 @@ export function memoryRoutes(d: DaemonContext) {
     });
     events.emit('memory.changed', { op: 'add', id: item.id });
     memory.workIn(str(b, 'cwd'));
-    return { ...item, batch };
-  });
+    return written(item, batch, !!writer && keptOf(item) !== null);
+  };
+  routes.set(
+    '/memory/save',
+    writes((b) => sourceOf(b) !== 'user', save),
+  );
   // A team rule comes with its three numbers (0.34).
   routes.set('/memory/get', (b) => withRuleUse(memory.db, [memory.items.require(int(b, 'id'))])[0]);
   routes.set('/memory/list', (b) => {
@@ -256,7 +287,7 @@ export function memoryRoutes(d: DaemonContext) {
     events.emit('memory.changed', { op: item.status === 'pinned' ? 'pin' : 'unpin', id });
     return item;
   });
-  routes.set('/memory/edit', (b) => {
+  const edit = (b: Record<string, unknown>, writer?: Writer) => {
     const old = int(b, 'id');
     const batch = newBatch('edit');
     // 0.34: `paths` changes where it applies ([] clears them); the text may then be left out.
@@ -271,18 +302,33 @@ export function memoryRoutes(d: DaemonContext) {
       events.emit('memory.changed', { op: 'edit', id: old });
       return { ...item, batch };
     }
+    const note = memory.items.require(old);
+    const kept =
+      writer && note.kind === 'project' && !keptOf(note)
+        ? keptWhenWritten(memory.db, memory.items, text, {
+            ...writer,
+            project: note.project,
+            old: note,
+          })
+        : null;
     const next = memory.items.supersede(
       old,
       text,
-      'user correction',
+      kept ? 'user correction (agent)' : 'user correction',
       batch,
       undefined,
       undefined,
       paths,
+      kept,
     );
     events.emit('memory.changed', { op: 'edit', id: next.id, old });
-    return { ...next, batch };
-  });
+    return written(next, batch, kept !== null);
+  };
+  // `agent` (0.34.2): Claude Code or Codex wrote it, not the person.
+  routes.set(
+    '/memory/edit',
+    writes((b) => isOtherAgent(b.agent), edit),
+  );
   routes.set('/memory/restore', (b) =>
     memory.items.update(int(b, 'id'), { status: 'active', supersededBy: null }, 'restore', 'user'),
   );

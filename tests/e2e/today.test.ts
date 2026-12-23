@@ -18,6 +18,7 @@ import { mypi, testEnv, type Env } from '../helpers/cli.js';
 import { teamPerson } from '../helpers/team-person.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 import { login } from '../helpers/web.js';
+import { toHerself } from '@mypi/team';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -533,11 +534,12 @@ describe('with a team (the stand-in server)', () => {
         isolation: 'worktree',
         direction: 'minimize',
       });
-    alice.sync.put('run', `${a.id}:t2`, shared.id, {
-      name: 'flaky tests',
-      goal: 'Fewer flaky tests',
-      state: 'done',
-    });
+    alice.sync.put(
+      'run',
+      `${a.id}:t2`,
+      shared.id,
+      toHerself({ name: 'flaky tests', goal: 'Fewer flaky tests', state: 'done' }),
+    );
     await flush();
     // Bob comments on Alice's note and on both runs; both correct the note at once (a conflict).
     const copy = bob.memory.items.list({ project: scope }).find((n) => n.uid === note.uid)!;
@@ -572,6 +574,7 @@ describe('with a team (the stand-in server)', () => {
       openThreads: ['Is the retry count right?'],
       nextStep: 'Add a backoff and a regression test',
     });
+    await alice.route('/team/handoff/preview', { cwd: repo, to: 'Bob' });
     const handed = await alice.route<{ uid: string }>('/team/handoff', { cwd: repo, to: 'Bob' });
     await flush();
 

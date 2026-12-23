@@ -167,6 +167,16 @@ interface SyncStatus {
   error: string | null;
   projects: { id: string; project: string; name: string; role: string }[];
   pending: { count: number; next: number | null };
+  /** From 0.34.2. */
+  onceKept?: number[];
+}
+/** Notes you once kept that a team has: which they are, and how to take one back. */
+export function onceKeptLine(ids: readonly number[] | undefined, command: string): string | null {
+  if (!ids?.length) return null;
+  const named = ids.slice(0, 8).map((id) => `#${id}`);
+  const list = [named.join(', '), ...(ids.length > 8 ? [`${ids.length - 8} more`] : [])];
+  const one = ids.length === 1;
+  return `${ids.length} note${one ? '' : 's'} you once kept ${one ? 'is' : 'are'} with a team: ${list.join(' and ')}. Take ${one ? 'it' : 'one'} back with \`${command} memory private ${ids[0]}\`.`;
 }
 /** The team project for the repository you are in. */
 async function here(cli: Cli) {
@@ -308,6 +318,8 @@ export async function teamCli(sub: string, cli: Cli) {
           );
         if (sync && sync.state !== 'ok')
           lines.push(`Sync: ${sync.state}${sync.error ? ` (${sync.error})` : ''}`);
+        const once = onceKeptLine(sync?.onceKept, cli.command);
+        if (once) lines.push(once);
         if (!me.projects.length)
           lines.push(`No shared projects yet. In a repository: \`${cli.command} team share\`.`);
         for (const p of me.projects)
@@ -372,6 +384,7 @@ export async function teamCli(sub: string, cli: Cli) {
         openThreads: string[];
         toName: string | null;
         warnings: string[];
+        print?: string;
       }>('/team/handoff/preview', args);
       cli.out(`Hand-off to ${draft.toName ?? 'everyone'} in ${draft.projectName}:`);
       if (draft.goal) cli.out(`  Goal: ${draft.goal}`);
@@ -381,7 +394,7 @@ export async function teamCli(sub: string, cli: Cli) {
       for (const w of draft.warnings) cli.out(w);
       if (!(await cli.confirm('Send it?', flags.values.has('yes'))))
         return cli.out('Nothing sent. Run it again with --yes to send without asking.');
-      await cli.call('/team/handoff', args);
+      await cli.call('/team/handoff', { ...args, ...(draft.print ? { print: draft.print } : {}) });
       return cli.out(
         `Sent. ${draft.toName ?? 'Your teammates'} will see it with their next message in ${draft.projectName}.`,
       );

@@ -19,6 +19,8 @@ export function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, {
     cwd,
     encoding: 'utf8',
+    // A git that never ends blocks the whole test process: then it is this call that fails, by its name.
+    timeout: 60_000,
     env: {
       ...process.env,
       GIT_CONFIG_GLOBAL: '/dev/null',

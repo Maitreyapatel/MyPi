@@ -200,19 +200,21 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
         const user =
           args.scope === 'user' &&
           (!type || ['preference', 'convention', 'command'].includes(type));
-        const item = await call<MemoryItem & { batch: string }>(
+        const item = await call<MemoryItem & { batch: string; note?: string }>(
           '/memory/save',
           {
             text: str(args.text, 'text', 600),
             cwd: ctx.cwd(),
             source: `tool:${agent}`,
+            agent,
+            session,
             kind: user ? 'profile' : 'project',
             ...(type ? { type } : {}),
           },
           { signal: ctx.signal },
         );
         batches.add(item.batch);
-        return `Saved as [m:${item.id}] (${item.kind}/${item.type}). Tell the person; they can undo it here (memory_undo with batch ${item.batch}) or in mypi ui.`;
+        return `Saved as [m:${item.id}] (${item.kind}/${item.type}). Tell the person; they can undo it here (memory_undo with batch ${item.batch}) or in mypi ui.${item.note ? ` ${item.note}` : ''}`;
       },
     },
     {
@@ -223,13 +225,13 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
       inputSchema: object({ id: { type: 'integer' }, text: { type: 'string' } }, ['id', 'text']),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       async run(args, ctx) {
-        const item = await call<MemoryItem & { batch: string }>(
+        const item = await call<MemoryItem & { batch: string; note?: string }>(
           '/memory/edit',
-          { id: id(args.id), text: str(args.text, 'text', 600) },
+          { id: id(args.id), text: str(args.text, 'text', 600), cwd: ctx.cwd(), agent, session },
           { signal: ctx.signal },
         );
         batches.add(item.batch);
-        return `Corrected: [m:${item.id}] replaces [m:${id(args.id)}] (undo: batch ${item.batch}).`;
+        return `Corrected: [m:${item.id}] replaces [m:${id(args.id)}] (undo: batch ${item.batch}).${item.note ? ` ${item.note}` : ''}`;
       },
     },
     {

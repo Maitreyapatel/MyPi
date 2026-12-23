@@ -62,8 +62,13 @@ function note(
   )!;
   return { id, uid };
 }
+/** What the team has of a note (guard.ts of @mypi/team): here all of them, as they are. */
+const has = (id: number) => {
+  const item = memory.items.require(id);
+  return { text: item.text, author: item.author ? (item.authorName ?? null) : 'Ann' };
+};
 const forChange = (files: string[], session = 'claude:s1', where = project) =>
-  rulesForChange(memory.db, memory.items, { project: where, files, session, me: 'Ann' });
+  rulesForChange(memory.db, memory.items, { project: where, files, session, has });
 
 describe('the team rules for the files of a change', () => {
   it('lists the rules whose paths match a changed file, the newest first; a rule with no paths never', () => {

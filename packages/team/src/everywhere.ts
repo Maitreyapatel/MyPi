@@ -160,8 +160,8 @@ export function everywhere(
     rekeying.add(from);
     void sync.api
       .post<TeamProjectInfo>(`projects/${String(team.id)}/key`, { key: identity.key })
-      .then((info) => {
-        sync.addProject(info);
+      .then(async (info) => {
+        await sync.join(info);
         host.emit('team.changed', {});
       })
       .catch((error: unknown) =>

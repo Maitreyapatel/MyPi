@@ -200,6 +200,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     network: spec.scope.network,
     cache: join(dir, 'cache'),
     protect: deps.protect,
+    linksOf: task.repo,
   };
   let common: string | undefined;
   // Commands may run on another machine over ssh; agents and their edits stay here.

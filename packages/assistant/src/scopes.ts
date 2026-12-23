@@ -144,6 +144,7 @@ async function setupScope(
     cache: join(deps.worktrees, `setup-${chat.id.slice(0, 8)}-cache`),
     protect: deps.protect,
     gitCommonDir: resolve(repo, await git(repo, 'rev-parse', '--git-common-dir')),
+    linksOf: repo,
   };
   const propose = defineTool({
     name: 'propose_spec',

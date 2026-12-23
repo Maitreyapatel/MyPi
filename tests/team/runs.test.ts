@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import type { ResearchSnapshot } from '@mypi/shared';
-import { teamView, weeklyDigest } from '@mypi/team';
+import type { Evidence, ResearchSnapshot } from '@mypi/shared';
+import { teamView, toHerself, weeklyDigest } from '@mypi/team';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 import { triedSection, TRIED_SHARE } from '@mypi/research';
 import { api, startBackend, type Backend } from '../helpers/backend.js';
 import { teamPerson } from '../helpers/team-person.js';
-import { rulesRecord, runRecord } from '../helpers/evidence-cards.js';
+import { notesOf, rulesRecord, runRecord } from '../helpers/evidence-cards.js';
 
 let dir: { path: string; cleanup: () => Promise<void> };
 let server: Backend;
@@ -471,8 +471,13 @@ describe('team research', () => {
     expect(shared()[0]?.data).toMatchObject({ best: 35, tried: [{ n: 2 }, { n: 1 }] });
   });
 
+  const teamHas = async (evidence: Evidence) => {
+    await notesOf(evidence, bob.sync, bob.sync.projects()[0]!.id);
+    await alice.sync.pull();
+  };
   it("a result carries the run's evidence where the server offers it; a teammate sees its card", async () => {
     // 0.33: the record as `/evidence/get` builds it for the run. Its time is no change.
+    await teamHas(runRecord());
     let made = 1;
     const evidence = () => ({ ...runRecord(), made: made++ });
     alice.routes.set('/evidence/get', (b) => {
@@ -549,6 +554,7 @@ describe('team research', () => {
     const fake = (server as Backend & { fake?: { noEvidence2: boolean } }).fake;
     if (!fake) return ctx.skip();
     const shared = () => server.records().filter((r) => r.kind === 'run');
+    await teamHas(rulesRecord());
     alice.routes.set('/evidence/get', () => ({ evidence: rulesRecord() }));
     fake.noEvidence2 = true;
     alice.sync.forgetInfo();
@@ -751,14 +757,19 @@ describe('team research', () => {
     // and again, with every note behind it.
     const team = alice.sync.teamOf(alice.memory.project(repo).id)!;
     for (let i = 0; i < 30; i++)
-      alice.sync.put('run', `${alice.id}:big-${i}`, String(team.id), {
-        name: `run ${i}`,
-        report: `${i} ${'A line of the report. '.repeat(1400)}`.slice(0, 29_000),
-        playbook: Array.from({ length: 40 }, () => ({
-          section: 'failed',
-          text: 'A long entry. '.repeat(21),
-        })),
-      });
+      alice.sync.put(
+        'run',
+        `${alice.id}:big-${i}`,
+        String(team.id),
+        toHerself({
+          name: `run ${i}`,
+          report: `${i} ${'A line of the report. '.repeat(1400)}`.slice(0, 29_000),
+          playbook: Array.from({ length: 40 }, () => ({
+            section: 'failed',
+            text: 'A long entry. '.repeat(21),
+          })),
+        }),
+      );
     const sizes = alice.memory.db
       .prepare("SELECT sum(length(data)) AS n FROM team_records WHERE uid LIKE '%:big-%'")
       .get() as { n: number };

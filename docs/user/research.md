@@ -134,10 +134,10 @@ The spec's sections decide the kind.
 ## How changes get kept
 
 1. MyPi makes a private worktree for each agent from the current best result. It starts from your
-   checkout: every `node_modules` folder and every top-level link (a toolchain or dataset link) is
-   copied in once, so tests run without installing again. Folders behind those links are readable;
-   credential folders inside them (`docker-config`, `.docker`, `.ssh`, `.aws`, `.npmrc`, …) stay
-   hidden.
+   checkout: every `node_modules` folder, and every link at the top that git ignores (one you made to a
+   toolchain or a dataset), is copied in once, so tests run without installing again. Folders behind
+   those links are readable, [but for a few](#safety-and-cost); credential folders inside them
+   (`docker-config`, `.docker`, `.ssh`, `.aws`, `.npmrc`, …) stay hidden.
 2. The agent edits and calls `submit_experiment`. With it, the agent says what it thinks holds the
    metric back and the metric value it expects, before MyPi measures anything. MyPi checks that
    only editable files changed and read-only files are untouched.
@@ -429,6 +429,17 @@ without a password prompt; `mypi research hosts test gpu1` checks it.
   folders: `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker` and `.azure`. Code such as
   `credentials.py` stays, and so do certificates such as `cacert.pem`. MyPi does not look inside
   `node_modules`, `site-packages` or `.git`.
+- **A link you made opens a dataset or a toolchain. A committed one opens nothing.** Anyone who commits to
+  the project can write such a link. A run follows the links at the top of your own folder that git does not
+  track. It follows none that is committed, or that a command or your setup made in the copy. Name the folder
+  under `data:` instead: MyPi says so when the project has such a link.
+- **Some places never open,** by a link or by `data:`: the whole disk, your home or what holds it, `/tmp` as a
+  whole, `/run`, `/proc`, `/sys` and `/dev`. Drives in `/run/media` do open.
+- **No run reaches the service of a running program** by its socket, in any folder it sees. So a command that
+  needs Nix's own service, such as `nix develop`, does not work in a run. Enter that shell yourself, run
+  `mypi daemon stop`, then start MyPi there: its tools are on a run's PATH then.
+- **MyPi writes through no link** in a copy or in your folder. When `.mypi` in your project is a link,
+  MyPi says so and writes nothing there.
 - **MyPi's own Node comes last on a run's PATH,** so `node` works in a run even on a computer with
   no Node of its own. Your own tools come first and win.
 - All agents share your model login. When the provider limits you, MyPi lowers the number of agents,

@@ -13,7 +13,6 @@ import {
   errorMessage,
   EVIDENCE_NOT_PUSHED,
   evidenceProblem,
-  evidenceV1,
   keyKind,
   localProjectId,
   serverText,
@@ -28,6 +27,7 @@ import {
   type EvidenceStateAnswer,
 } from '@mypi/shared';
 import { TeamError, type TeamApi } from './api.js';
+import { cardV1, cardWords, type Passed } from './guard.js';
 import type { TeamSync } from './sync.js';
 
 /**
@@ -268,9 +268,10 @@ export interface SendInput {
  * person asks again.
  */
 export async function sendEvidence(sync: TeamSync, input: SendInput): Promise<EvidenceSent> {
-  const e = input.evidence;
-  if (!e) return { state: 'held', why: 'nothing' };
-  const project = projectOf(e);
+  if (!input.evidence) return { state: 'held', why: 'nothing' };
+  const project = projectOf(input.evidence);
+  // The notes it names, asked again as it goes: one may be kept since it was built (guard.ts).
+  const e = cardWords(sync.db, project, input.evidence);
   const may = maySend(sync, project);
   if (may === 'no') return { state: 'held', why: decide(sync, project).off ?? 'no-server' };
   if (may === 'ask' && input.by !== 'person') return { state: 'held', why: 'ask' };
@@ -296,7 +297,7 @@ export async function sendEvidence(sync: TeamSync, input: SendInput): Promise<Ev
 }
 const sending = new Map<string, Promise<unknown>>();
 interface Sending {
-  e: Evidence;
+  e: Passed<Evidence>;
   branch: string;
   now: CardNow & { by: 'computer' };
   project: string;
@@ -333,7 +334,7 @@ async function send(sync: TeamSync, input: SendInput, card: Sending): Promise<Ev
   try {
     const answer = await postEvidence(api, String(team.id), {
       // Version 2 only where the server offers it (0.34): any other refuses it as a whole.
-      evidence: sync.features.has('evidence-2') ? e : evidenceV1(e),
+      evidence: sync.features.has('evidence-2') ? e : cardV1(e),
       now: nowBody(now),
       ...(input.pr ? { pr: input.pr } : {}),
     });
@@ -399,7 +400,7 @@ async function send(sync: TeamSync, input: SendInput, card: Sending): Promise<Ev
 async function postEvidence(
   api: TeamApi,
   team: string,
-  body: EvidencePostBody,
+  body: EvidencePostBody & { evidence: Passed<Evidence> },
 ): Promise<EvidencePostAnswer> {
   const answer = await api.post<EvidencePostAnswer>(
     `projects/${encodeURIComponent(team)}/evidence`,

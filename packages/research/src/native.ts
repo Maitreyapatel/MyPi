@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { topText } from './inside.js';
 
 /**
  * A native package the tests could not load (0.32). npm skips an optional native package, such as
@@ -140,7 +141,7 @@ interface Pkg {
 }
 const readPkg = (dir: string): Pkg | null => {
   try {
-    return JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as Pkg;
+    return JSON.parse(topText(dir, 'package.json')) as Pkg;
   } catch {
     return null;
   }

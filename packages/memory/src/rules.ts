@@ -258,25 +258,34 @@ export interface ChangeRule {
  * project or its handbook whose paths match a changed file, the newest first, at most 5. A rule
  * with no paths is never one. `session` is the session that did the work, `research:<run id>` for
  * a run: a rule had a `note_reach` row there when the agent had it. Reads only.
+ *
+ * `has` says what the team has of a note (guard.ts in @mypi/team). A rule goes by the team's words, and
+ * one it does not have is none (0.34.2): without `has`, there is no rule at all.
  */
 export function rulesForChange(
   db: Db,
   items: Items,
-  request: { project: string | null; files: string[]; session: string; me?: string | null },
+  request: {
+    project: string | null;
+    files: string[];
+    session: string;
+    has?: (note: number) => { text: string; author: string | null } | null;
+  },
 ): ChangeRule[] {
+  const has = request.has ?? (() => null);
   const team = teamRuleProjects(db, request.project);
   const files = [...new Set(request.files)].filter(Boolean);
   if (!team || !files.length) return [];
   const reached = db.prepare('SELECT 1 FROM note_reach WHERE session = ? AND item = ?');
-  const rules = items.placed(team, 'convention').filter((item) => item.uid);
+  const rules = items.placed(team, 'convention').filter((item) => item.uid && has(item.id));
   return notesNaming(rules, files, { any: true, limit: CHANGE_RULES }).found.map(({ item }) => ({
     uid: item.uid!,
     first:
-      item.text
-        .split('\n')
+      has(item.id)!
+        .text.split('\n')
         .find((line) => line.trim())
         ?.trim() ?? '',
-    author: item.author ? (item.authorName ?? null) : (request.me ?? null),
+    author: has(item.id)!.author,
     paths: item.paths ?? [],
     had: reached.get(request.session, item.id) !== undefined,
   }));

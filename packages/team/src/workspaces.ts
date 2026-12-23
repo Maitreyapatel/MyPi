@@ -25,7 +25,7 @@ export function sweep(sync: TeamSync, team: string) {
     )
     .all(String(row.project)) as Row[];
   for (const note of notes) {
-    sync.db.prepare("UPDATE items SET share = 'pending' WHERE id = ?").run(Number(note.id));
+    sync.items.mark(Number(note.id), 'pending');
     sync.queue('note', String(note.uid), team, 0);
   }
   return notes.length;
@@ -107,7 +107,7 @@ export async function adopt(sync: TeamSync, identity: Joinable, team?: string) {
     remote: known.key,
     ...(team ? { team } : {}),
   });
-  sync.addProject(info);
+  await sync.join(info);
   setOff(sync, identity.id, false);
   setOff(sync, known.id, false);
   sweep(sync, info.id);
