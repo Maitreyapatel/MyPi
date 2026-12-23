@@ -2,14 +2,8 @@
 
 ## Unreleased
 
-- **Fixed: a note you kept from the team stays yours when its words change.** Before, a correction of a private
-  note was saved as a new one, and that one was shared with the team. It also happened when MyPi
-  learned something newer about it from a session.
-- **What MyPi learns from a session never carries words of a private note into one your team has.** A new note
-  that only says a private one again is not saved.
 - **Fixed: a team's handbook sometimes did not come after a sign-in** until MyPi started again. It is asked
   for with each sync until the server answered.
-- `mypi memory tidy` no longer reads your private notes beside shared ones, and never makes one note of the two.
 - **Your MyPi has a page about you and rules you set,** for the questions teammates will ask it. See
   them with `mypi team agent`; it is off for each team until you turn it on.
 - **`mypi team agent draft` writes a first draft of the page** from your notes, your recent sessions
@@ -75,6 +69,18 @@ For servers:
 - **Scenarios may run in a person's own project** (`own`), and a deleted record may keep the fields
   its step names.
 - **`agentAnswersPerDay` joins `STANDING_POLICIES`.**
+
+## 0.34.1 (2026-12-22)
+
+A note you keep from your team stays with you.
+
+- **Fixed: a note you kept from the team was shared once its words changed.** A correction saved a new note, and
+  that one went to the team. It also happened when MyPi learned something newer from a session.
+- **What MyPi learns from a session carries no words of a private note into a shared one.** A new note that only
+  says a private one again is not saved.
+- `mypi memory tidy` no longer reads your private notes beside shared ones, and never makes one note of the two.
+- **If you corrected a private note before,** look at that project's notes under Knowledge. `mypi memory private N`
+  takes one back: your team's computers remove it with their next sync.
 
 ## 0.34.0 (2026-12-21)
 
