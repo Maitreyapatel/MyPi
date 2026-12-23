@@ -12,12 +12,13 @@ import {
   reportForPullRequest,
   reportMarkdown,
   requestCommit,
+  requestReport,
   requestTitle,
   type Answered,
   type Proposal,
   type TaskRecord,
 } from '@mypi/research';
-import type { ExperimentView } from '@mypi/shared';
+import type { EvidenceGap, ExperimentView } from '@mypi/shared';
 import { fakeHub, type FakeHub, type HubState } from '../helpers/fake-hub.js';
 import { clone } from '../helpers/request-work.js';
 import { git, tempDir } from '../helpers/tmp.js';
@@ -346,6 +347,75 @@ describe('the words of a pull request for a teammate', () => {
     for (const none of ['A change for the goal.', '  '])
       expect(requestCommit({ goal, pull: { title: 'Name it' } }, none)).toBe('Name it');
   });
+  describe('the report under its card', () => {
+    const task = {
+      name: 'request-1a2b3c',
+      goal: 'The orders route names its field `state`. Nothing else changes.',
+      spec: {
+        metric: { command: 'node .mypi/research/request-1a2b3c/state.test.js' },
+        check: 'npm test',
+      },
+      baseline: 0,
+      confirmation: { effect: 3 },
+      opinion: [{ verdict: 'pass', reasons: [], model: 'codex/default' }],
+      checker: 'codex/default',
+    } as unknown as TaskRecord;
+    const attempt = (status: string, hypothesis: string | null, note: string | null = null) =>
+      ({ status, hypothesis, note }) as ExperimentView;
+    const diffStat = 'src/orders.js | 2 +-\n 1 file changed';
+
+    it('is of the work: asked, changed, checked, tried and not checked', () => {
+      const attempts = [
+        attempt('discarded', 'Renamed it in the list only.', '1 vs 0: 0'),
+        attempt('discarded', 'Renamed the list too', 'broke the check (`npm test` exited 1)'),
+        attempt('timeout', null, 'agent ran out of time'),
+        attempt('cancelled', 'Never counted', 'stopped'),
+        attempt('kept', 'Named the field state in the route </details> and its test.'),
+      ];
+      const gaps: EvidenceGap[] = [
+        { kind: 'check-not-run', check: 'lint', command: 'npm run lint' },
+        { kind: 'not-repeated' },
+      ];
+      expect(requestReport(task, attempts, { diffStat, gaps }).split('\n')).toEqual([
+        ...['## What was asked', ''],
+        ...['The orders route names its field `state`. Nothing else changes.', ''],
+        ...['## What changed', ''],
+        ...['- Named the field state in the route &lt;/details> and its test.', ''],
+        ...['```', 'src/orders.js | 2 +-', ' 1 file changed', '```', ''],
+        ...['## How it was checked', ''],
+        '- A small test written for this work failed before the change, and passed 3 of 3 times at the end. It is not part of the change.',
+        '- `npm test`, the project’s own tests, passed with it.',
+        ...['- A second opinion (Codex) agrees.', ''],
+        ...['## What was tried and did not work', ''],
+        '- Renamed it in the list only: it did not pass the check.',
+        '- Renamed the list too: the project’s own tests failed with it.',
+        ...['- An attempt: it ran out of time.', ''],
+        ...['## What was not checked', ''],
+        '- `npm run lint` did not run on this code.',
+        '- It was not repeated on a second computer.',
+      ]);
+    });
+
+    it('says nothing that was not: no failure, no opinion, no test beside the check', () => {
+      const alone = {
+        ...task,
+        spec: { metric: { command: 'npm test' }, check: null },
+        opinion: [{ verdict: 'error', reasons: ['no model answers for pi here'], model: null }],
+      } as unknown as TaskRecord;
+      const text = requestReport(alone, [attempt('kept', 'A change for the goal.')], {
+        diffStat,
+        gaps: [{ kind: 'no-opinion' }, { kind: 'no-test-change' }],
+      });
+      expect(text).toContain('## What changed\n\n```\n');
+      expect(text).toContain(
+        '- `npm test` failed before the change, and passed 3 of 3 times at the end.',
+      );
+      expect(text).toContain('Nothing else was tried.');
+      expect(text).toContain('- Nobody gave a second opinion.\n- No test was added or changed.');
+      expect(text).not.toMatch(/second opinion \(|no model answers|own tests/);
+    });
+  });
+
   it('its title is the one in the plan, else what the goal says first; an address is only a pull request’s', () => {
     const goal = 'The orders route names its field `state`. Nothing else changes.';
     expect(requestTitle({ goal })).toBe('The orders route names its field `state`');

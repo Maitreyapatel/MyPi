@@ -442,8 +442,8 @@ When the work passed, press **Open the pull request** on the request or on its r
 that. MyPi pushes the run's branch to the project and opens a **draft** with `gh`, GitHub's own command. So
 you need `gh` on this computer, signed in, and the right to push.
 
-- **What it holds:** the change, the title you read in the plan, the [evidence card](evidence.md) and the
-  report. It says "Asked for by a teammate through MyPi." It does not say who, or what they wrote.
+- **What it holds:** the change, the title you read in the plan, the [evidence card](evidence.md) and a
+  report: what was asked, what changed, how it was checked, what did not work, and what nobody checked. It says "Asked for by a teammate through MyPi." It does not say who, or what they wrote.
 - **What it says of a second opinion:** MyPi asks another agent that can answer here, or another model of the one
   that did the work. The plan says which, or "No second opinion here". One that disagrees leaves the result
   unconfirmed. With none, the card names that under "Not checked".

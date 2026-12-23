@@ -7,6 +7,7 @@ import { normalizeRemote, projectIdentity } from '@mypi/memory';
 import {
   addressOf,
   ASKED_FOR,
+  git,
   openPullRequest,
   pullRequestBody,
   pullRequestCard,
@@ -14,6 +15,7 @@ import {
   pushedElsewhere,
   recallOf,
   remoteBase,
+  requestReport,
   requestTitle,
   type Board,
   type Proposal,
@@ -32,11 +34,10 @@ export const passed = (task: TaskRecord) =>
   task.state === 'done' && task.kept > 0 && task.confirmation?.effect === 3;
 
 /**
- * A report as it goes to a project for someone else. The agents wrote it: on GitHub `@name` in it would
- * call somebody, and `#1`, which is an attempt here, would point at an issue of the project.
+ * A report as it goes to a project for someone else. The agents wrote parts of it: on GitHub `@name` would
+ * call somebody, and `#12` would point at an issue of the project.
  */
-const forAll = (report: string, asked: boolean) =>
-  asked ? report.replace(/([@#])(?=\w)/g, '$1\u200b') : report;
+const forAll = (report: string) => report.replace(/([@#])(?=\w)/g, '$1\u200b');
 
 export interface PullDeps {
   d: Pick<DaemonContext, 'routes' | 'memory'>;
@@ -79,13 +80,23 @@ export class PullRequests {
     const { routes } = this.deps.d;
     const ask = <T>(route: string, body: Record<string, unknown>) =>
       Promise.resolve(routes.get(route)?.(body) as T | undefined);
-    const report = (await ask<{ text: string | null }>('/research/report', { task: task.id }))
-      ?.text;
     const evidence = (
       await ask<{ evidence: Evidence | null }>('/evidence/get', { run: task.id }).catch(() => null)
     )?.evidence;
     const card = await pullRequestCard(task.repo, task.branch, evidence ?? null).catch(() => null);
-    const body = pullRequestBody(card, forAll(report ?? '', !!task.request), task.name, COMMAND);
+    // For a teammate it is of the work. A run of one's own has its report as it is, about measuring too.
+    const report = task.request
+      ? forAll(
+          requestReport(task, this.deps.store.experiments(task.id), {
+            diffStat: await git(
+              task.repo,
+              ...['diff', '--stat', task.baseCommit!, task.bestCommit!],
+            ).catch(() => ''),
+            gaps: evidence?.gaps ?? [],
+          }),
+        )
+      : (await ask<{ text: string | null }>('/research/report', { task: task.id }))?.text;
+    const body = pullRequestBody(card, report ?? '', task.name, COMMAND);
     const what = { repo: task.repo, branch: task.branch!, commit: task.bestCommit! };
     if (!task.request) return { ...what, title: pullRequestTitle(task), body };
     // The folder may hold another repository by now, also one of another team.

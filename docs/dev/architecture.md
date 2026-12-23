@@ -166,6 +166,8 @@ into a plan, and a plan into a run of the one engine there is.
   `COMMIT:refs/heads/BRANCH`, so nothing git is set up to do can force it. A request's goes into its own
   project by name (`--repo`, `--base`), and nothing is pushed when git would push to another address. `tasks.pull` keeps the address, or why there is
   none.
+- `request-words.ts` makes what the project's people read: the title, the commit and the report under the card.
+  Nothing of a run is in them. No model reviews the check of a request or writes its lessons.
 - `threads/start` keeps the person's tick with the run, with the asker's last message. `Requests.propose`
   opens by it once, and only what the check and the second opinion confirmed. The thread then gets one
   message `via: 'mypi'` with the address, which moves it to `proposed`. When the server refuses it, `told`

@@ -86,7 +86,11 @@ const URL7 = 'https://github.com/acme/api/pull/7';
 
 describe('from checked work to a pull request', () => {
   it('Ben presses the button: his branch goes, a draft opens, and both read where it is', async () => {
-    const { work, id, task } = await worked();
+    const calls: string[] = [];
+    const { work, id, task } = await worked({
+      ...WORK,
+      other: (system) => (calls.push(system), '{}'),
+    });
     await inState(ann, id, 'checked');
     // Nothing goes by itself.
     await sleep(200);
@@ -115,8 +119,22 @@ describe('from checked work to a pull request', () => {
     expect(pull!.body).toContain('<details><summary>Full report</summary>');
     // Its attempt 1 is no issue 1 of the project, and nobody is called by it.
     const report = pull!.body.split('Full report</summary>')[1]!;
-    expect(report).toContain('Name the field state');
     expect(report).not.toMatch(/[@#]\w/);
+    // It is of the work. What a run says of measuring is nothing to the project's people.
+    expect(report.match(/^## .+$/gm)).toEqual([
+      '## What was asked',
+      '## What changed',
+      '## How it was checked',
+      '## What was tried and did not work',
+      '## What was not checked',
+    ]);
+    expect(report).toContain('- Name the field state\n');
+    expect(report).toContain('src/orders.js');
+    expect(report).not.toMatch(/Checks before|Lessons|Next ideas|metric|baseline|experiment/i);
+    // No model was asked to review the setup, or for lessons and ideas.
+    expect(calls.filter((system) => /setup of an automated|experiment log/.test(system))).toEqual(
+      [],
+    );
 
     // The thread, for both.
     const seen = await inState(ann, id, 'proposed');

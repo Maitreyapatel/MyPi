@@ -43,6 +43,9 @@
 - **Your teammate reads how the work goes** in the thread, and a run says for whom it is.
 - **Open the pull request with a button,** on a request whose work passed and on any finished Build run. It is a
   draft with the evidence and the report, and names nobody who asked. `mypi research pr` works as before.
+- **What the project's people read is about the work:** the plan shows the title, the commit says it, and the report
+  tells what was asked, what changed and how it was checked.
+- **The plan says who gives a second opinion,** or that nobody here can.
 - **"Open the pull request when it passes" is your yes in advance, for one request.** A second opinion that
   disagrees, or a change with no test, leaves it to you.
 - **A plan opens as text, with its command and test in full.** Change turns it into fields.

@@ -184,8 +184,9 @@ export async function finish(
   let task = store.get(id)!;
   const experiments = store.experiments(id);
   await deps.plan?.finish?.(ctx).catch(() => {});
+  // Of work for a teammate (0.35) nobody reads lessons of measuring or next ideas: no model is asked for them.
   const summary =
-    deps.summarize && experiments.some(counted)
+    deps.summarize && !task.request && experiments.some(counted)
       ? await deps
           .summarize(task, experiments, controller.signal, ctx.findings.list(id))
           .catch(() => ({ lessons: [] as string[], next: [] as string[], synthesis: '' }))

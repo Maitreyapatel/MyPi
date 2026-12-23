@@ -377,7 +377,8 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
         ...lintSpec(spec, {
           ownTest: !!task.request && spec.metric.command.includes(requestFolder(spec.name)),
         }),
-        ...((await deps.reviewSpec?.(spec).catch(() => [])) ?? []),
+        // The check of a teammate's request (0.35) was read by its person, and tried: no model reads it again.
+        ...((task.request ? null : await deps.reviewSpec?.(spec).catch(() => [])) ?? []),
       ];
       if (review.length) {
         store.update(task.id, { review });
