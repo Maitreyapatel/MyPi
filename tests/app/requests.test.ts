@@ -612,6 +612,10 @@ describe('the thread follows the run', () => {
     });
     await until(() => store.forRequest(id)!.state === 'running');
     expect(await refusal(ben.route('/threads/decline', { id }))).toContain('goes on already');
+    // Nor by the way a paired browser has: Ann would read "not now" while the work goes on.
+    const other = ben.route('/threads/state', { id, state: 'declined' });
+    expect(await refusal(other)).toContain('goes on already');
+    expect((await page(ann, id)).state).toBe('working');
     await ben.route('/research/stop', { task: store.forRequest(id)!.id });
     go();
     expect((await ended(id)).state).toBe('stopped');

@@ -308,6 +308,9 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
     if (state !== 'closed' && state !== 'declined') throw bad('Choose closed or declined.');
     if (state === 'declined' && (t.kind !== 'work' || t.owner !== sync.me))
       throw bad('Only a request for work that came to you can be declined.');
+    // The computer says "not now" of work once its run was stopped. Nobody says it while it goes on.
+    if (state === 'declined' && t.state === 'working')
+      throw bad('This work goes on already.', 'Stop its run, and the thread says "not now".');
     return { sent: await threads.move(t, state) };
   });
   routes.set('/threads/takeback', async (b) => {
