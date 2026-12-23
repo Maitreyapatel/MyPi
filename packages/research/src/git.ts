@@ -1,18 +1,9 @@
 import { lstatSync } from 'node:fs';
-import {
-  copyFile,
-  lstat,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readlink,
-  rm,
-  stat,
-  utimes,
-} from 'node:fs/promises';
+import { copyFile, lstat, mkdtemp, readlink, realpath, rm, stat, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { sha256, UserError, type EvidenceFile } from '@mypi/shared';
+import { copyInside, readInside } from './inside.js';
 import { run } from './process.js';
 import { globMatcher } from './spec.js';
 
@@ -122,7 +113,7 @@ export async function addDetachedWorktree(
     path,
     commit,
   ]);
-  await seedWorktree(repo, path, o);
+  await seedWorktree(repo, path);
 }
 /**
  * `cp` flags that copy a tree as it is. GNU cp (Linux) shares file blocks where the filesystem
@@ -130,7 +121,7 @@ export async function addDetachedWorktree(
  */
 export const copyTreeArgs = (platform: NodeJS.Platform = process.platform) =>
   platform === 'darwin' ? ['-a'] : ['-a', '--reflink=auto'];
-/** Whether `name` in `path` is there already, or has a link on its way (a foreign commit's). */
+/** Whether `name` in `path` is there already, or has a link on its way: the commit brought it. */
 function takenOrLinked(path: string, name: string): boolean {
   const parts = name.split('/');
   for (let i = 1; i <= parts.length; i++) {
@@ -141,7 +132,7 @@ function takenOrLinked(path: string, name: string): boolean {
   return false;
 }
 /** Copy what the checkout has but git ignores: installed packages (node_modules) and top-level links. */
-export async function seedWorktree(repo: string, path: string, o: Foreign = {}) {
+export async function seedWorktree(repo: string, path: string) {
   const ignored = await git(
     repo,
     'ls-files',
@@ -157,14 +148,14 @@ export async function seedWorktree(repo: string, path: string, o: Foreign = {}) 
     .map((e) => e.replace(/\/$/, ''))) {
     const link = !name.includes('/') && lstatSync(join(repo, name), { throwIfNoEntry: false });
     if (!(/(^|\/)node_modules$/.test(name) || (link && link.isSymbolicLink()))) continue;
-    // A foreign commit's own file or link there wins: copying through it could write anywhere.
-    if (o.foreign && takenOrLinked(path, name)) continue;
-    await mkdir(dirname(join(path, name)), { recursive: true });
-    const copy = await run('cp', [...copyTreeArgs(), join(repo, name), join(path, name)], {
-      timeout: 10 * 60_000,
+    // What the commit has there wins. A link on the way would lead the copy to another place.
+    if (takenOrLinked(path, name)) continue;
+    const from = join(repo, name);
+    await copyInside(from, path, name, async (to) => {
+      const copy = await run('cp', [...copyTreeArgs(), from, to], { timeout: 10 * 60_000 });
+      if (copy.code !== 0)
+        throw new UserError(`Could not copy ${name} into the run's copy: ${copy.stderr.trim()}`);
     });
-    if (copy.code !== 0)
-      throw new UserError(`Could not copy ${name} into the run's copy: ${copy.stderr.trim()}`);
   }
 }
 export const readRef = (cwd: string, branch: string) =>
@@ -458,18 +449,26 @@ export async function resetTo(cwd: string, commit: string) {
   await git(cwd, 'reset', '-q', '--hard', commit);
   await git(cwd, 'clean', '-qfd');
 }
+/** What a file is now: its content, or where a link leads and what is there inside the copy. */
+async function sumOf(cwd: string, file: string): Promise<string> {
+  const link = await readlink(join(cwd, file)).catch(() => null);
+  if (link === null) {
+    const text = await readInside(cwd, file, Infinity).catch(() => null);
+    return text ? sha256(text) : 'missing';
+  }
+  const root = await realpath(cwd);
+  const real = await realpath(join(cwd, file)).catch(() => '');
+  const text = real.startsWith(`${root}/`)
+    ? await readInside(root, real.slice(root.length + 1), Infinity).catch(() => null)
+    : null;
+  return sha256(`${link}\0${text ? sha256(text) : 'missing'}`);
+}
 /** Hash files matching the read-only globs, to detect tampering with the evaluation. */
 export async function checksums(cwd: string, globs: string[]): Promise<Map<string, string>> {
   const match = globMatcher(globs);
   const files = (await runFiles(cwd)).filter((f) => match(f));
   const sums = new Map<string, string>();
-  for (const file of files) {
-    try {
-      sums.set(file, sha256(await readFile(join(cwd, file))));
-    } catch {
-      sums.set(file, 'missing');
-    }
-  }
+  for (const file of files) sums.set(file, await sumOf(cwd, file));
   return sums;
 }
 export const sameChecksums = (a: Map<string, string>, b: Map<string, string>) =>

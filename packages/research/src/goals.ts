@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { goalValue, type GoalProgressView } from '@mypi/shared';
 import { git, removeWorktree } from './git.js';
@@ -16,6 +16,7 @@ import {
   PYTEST_BENCH_SCRIPT,
   TIME_SCRIPT,
 } from './goal-scripts.js';
+import { removeFolder, topText, writeInside } from './inside.js';
 import { copySupport, freshWorktree } from './lanes.js';
 import { measure } from './metric.js';
 import { nativeModule, skippedNative } from './native.js';
@@ -185,13 +186,7 @@ interface Found {
   problems: GoalProblem[];
 }
 
-const read = (repo: string, name: string) => {
-  try {
-    return readFileSync(join(repo, name), 'utf8');
-  } catch {
-    return '';
-  }
-};
+const read = topText;
 const has = (repo: string, name: string) => existsSync(join(repo, name));
 const isDir = (path: string) => {
   try {
@@ -1124,8 +1119,7 @@ export async function findGoals(options: {
     for (const plan of plans) {
       await copySupport(repo, path, plan.name);
       for (const f of plan.files) {
-        await mkdir(dirname(join(path, f.path)), { recursive: true });
-        await writeFile(join(path, f.path), f.content);
+        await writeInside(path, f.path, f.content, { whose: 'copy' });
       }
     }
     const tracked = (await git(path, 'ls-files')).split('\n').filter(Boolean);
@@ -1333,6 +1327,6 @@ export async function findGoals(options: {
     return done();
   } finally {
     await removeWorktree(repo, path);
-    await rm(path, { recursive: true, force: true }).catch(() => {});
+    await removeFolder(path);
   }
 }
