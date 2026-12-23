@@ -2,8 +2,8 @@
 // the report folded away, without the chart and the names of files that stay on this computer.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execFile } from 'node:child_process';
-import { rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import {
   openPullRequest,
   pullRequestBody,
@@ -165,6 +165,24 @@ describe('from a run’s branch to its pull request', () => {
       },
     ]);
     expect(git(origin, 'rev-parse', BRANCH)).toBe(commit);
+  });
+
+  it('the project’s own `pre-push` hook runs at a terminal, and never in the background', async () => {
+    const ran = join(dir.path, 'hook-ran');
+    // As many projects have it: a folder of hooks they committed, which an install turned on.
+    for (const folder of ['.git/hooks', '.hooks']) {
+      const hook = join(repo, folder, 'pre-push');
+      mkdirSync(dirname(hook), { recursive: true });
+      writeFileSync(hook, `#!/bin/sh\ntouch ${ran}\n`, { mode: 0o755 });
+      if (folder === '.hooks') git(repo, 'config', 'core.hooksPath', '.hooks');
+      await openPullRequest(proposal({ commit, into }));
+      expect(existsSync(ran), folder).toBe(false);
+      git(origin, 'update-ref', '-d', `refs/heads/${BRANCH}`);
+      await openPullRequest(proposal(), terminal);
+      expect(existsSync(ran), folder).toBe(true);
+      rmSync(ran);
+      git(origin, 'update-ref', '-d', `refs/heads/${BRANCH}`);
+    }
   });
 
   it('done again, it finds the one that is there', async () => {
