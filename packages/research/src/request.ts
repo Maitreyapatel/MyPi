@@ -1,10 +1,10 @@
 // A teammate's request as a run (0.35, STEP3 A9). The words of a request come from someone else, and a
 // model wrote the plan from them: so each part is judged here, by its own rule, before it stands in a
 // spec, whose lines are sections and shell commands. This is the only place where that text is made.
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { agentLine, findSecret, hasHidden, pathsProblem, UserError } from '@mypi/shared';
 import { removeWorktree } from './git.js';
+import { removeFolder, writeInside } from './inside.js';
 import { freshWorktree, supportFolder, tail, takeOutSupport } from './lanes.js';
 import { classifyFailure, commandFiles, unmatchedEditable } from './preflight.js';
 import { refusedCall, type Refused } from './refused.js';
@@ -183,9 +183,10 @@ export interface RequestTest {
 export const requestFolder = supportFolder;
 /** Put it where the check finds it, under `root`. */
 export async function writeRequestTest(root: string, name: string, test: RequestTest) {
-  const path = join(root, requestFolder(name), test.name);
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, test.text, { mode: 0o600 });
+  await writeInside(root, join(requestFolder(name), test.name), test.text, {
+    whose: 'copy',
+    mode: 0o600,
+  });
 }
 /** Why a test cannot be used, or null. */
 export function testProblem(test: RequestTest): string | null {
@@ -384,6 +385,6 @@ export async function tryCheck(options: {
     );
   } finally {
     await removeWorktree(repo, path);
-    await rm(path, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+    await removeFolder(path);
   }
 }

@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs';
-import { cp, lstat, readdir, rm, writeFile } from 'node:fs/promises';
+import { lstat, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import { UserError } from '@mypi/shared';
 import { addDetachedWorktree, git, removeWorktree, resetTo, type Foreign } from './git.js';
+import { copyInside, removeFolder, removeInside } from './inside.js';
 import { Measurements } from './measurements.js';
 import type { RunResult } from './process.js';
 import { runIsolated, type SandboxConfig } from './sandbox.js';
@@ -30,7 +32,7 @@ export class SetupFailure extends Error {
 export async function freshWorktree(repo: string, path: string, commit: string, o: Foreign = {}) {
   if (existsSync(path)) {
     await removeWorktree(repo, path);
-    await rm(path, { recursive: true, force: true });
+    await removeFolder(path);
   }
   await addDetachedWorktree(repo, path, commit, o);
 }
@@ -38,9 +40,17 @@ export async function freshWorktree(repo: string, path: string, commit: string, 
 export const supportFolder = (name: string) => `.mypi/research/${name}`;
 /** Files kept with the spec (`.mypi/research/<name>/`, e.g. a metric script) into a copy. */
 export async function copySupport(repo: string, copy: string, name: string): Promise<boolean> {
-  const support = join(repo, '.mypi', 'research', name);
+  const support = join(repo, supportFolder(name));
   if (!existsSync(support)) return false;
-  await cp(support, join(copy, '.mypi', 'research', name), { recursive: true });
+  // Someone may have committed a link in its place: what it names is copied only from the project itself.
+  const from = await realpath(support);
+  if ((await lstat(support)).isSymbolicLink() && !from.startsWith(`${await realpath(repo)}/`))
+    throw new UserError(
+      `\`${supportFolder(name)}\` in this project is a link that leads out of it, so MyPi does not use it.`,
+      'Put the files themselves there, then try again.',
+      'BAD_REQUEST',
+    );
+  await copyInside(from, copy, supportFolder(name));
   return true;
 }
 /**
@@ -58,17 +68,9 @@ export async function resetLane(path: string, commit: string, dir: string, name:
   await resetTo(path, commit);
   await copySupport(runInputs(dir), path, name);
 }
-/**
- * Take a run's helper files out of a copy, however they are there by now. A link that a command put in
- * place of a folder on the way goes too: followed, it would lead out of the copy.
- */
-export async function takeOutSupport(copy: string, name: string) {
-  for (const folder of ['.mypi', join('.mypi', 'research')]) {
-    const at = await lstat(join(copy, folder)).catch(() => null);
-    if (at && !at.isDirectory()) await rm(join(copy, folder), { force: true });
-  }
-  await rm(join(copy, '.mypi', 'research', name), { recursive: true, force: true });
-}
+/** Take a run's helper files out of a copy, however they are there by now. */
+export const takeOutSupport = (copy: string, name: string) =>
+  removeInside(copy, supportFolder(name));
 /**
  * Do `work` in a lane that does not have the test a teammate's request brought (0.35). The project's own
  * test command may collect every test there is, dot folders too (vitest does): it would find one that
@@ -137,7 +139,7 @@ export async function restartRun(
   const leftover = existsSync(folder) ? await readdir(folder) : [];
   for (const path of [...task.lanes.map((l) => l.path), ...leftover.map((e) => join(folder, e))])
     await removeWorktree(task.repo, path);
-  await rm(folder, { recursive: true, force: true });
+  await removeFolder(folder);
   await git(task.repo, 'worktree', 'prune').catch(() => {});
   new Measurements(db).clear(task.id);
   store.update(task.id, {

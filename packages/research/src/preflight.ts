@@ -1,9 +1,10 @@
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { existsSync, lstatSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
+import { isAbsolute, join, normalize, relative, resolve } from 'node:path';
 import type { ReviewItem } from '@mypi/shared';
 import { git, removeWorktree, trackedFiles } from './git.js';
+import { removeFolder, topText, writeInside } from './inside.js';
 import { copySupport, freshWorktree, runSetup, SetupFailure, tail } from './lanes.js';
 import { measure } from './metric.js';
 import { runIsolated, type SandboxConfig } from './sandbox.js';
@@ -147,9 +148,9 @@ export function classifyFailure(
 }
 /** Folders that usually hold build output: git ignores them, so run copies start without them. */
 const BUILT = /(?:^|\/)(?:dist|build|out|target|\.next|\.nuxt|\.svelte-kit|_build)\//;
-const readJson = (file: string): { scripts?: Record<string, unknown> } | null => {
+const readPackage = (repo: string): { scripts?: Record<string, unknown> } | null => {
   try {
-    return JSON.parse(readFileSync(file, 'utf8')) as { scripts?: Record<string, unknown> };
+    return JSON.parse(topText(repo, 'package.json')) as { scripts?: Record<string, unknown> };
   } catch {
     return null;
   }
@@ -175,16 +176,10 @@ export const runScript = (runner: NodeRunner, script: string) =>
 /** The command that builds this repository, read from its own files, or null. */
 export function buildCommand(repo: string, file = ''): string | null {
   const has = (name: string) => existsSync(join(repo, name));
-  if (readJson(join(repo, 'package.json'))?.scripts?.build)
-    return runScript(nodeRunner(repo), 'build');
+  if (readPackage(repo)?.scripts?.build) return runScript(nodeRunner(repo), 'build');
   if (has('Cargo.toml'))
     return /(?:^|\/)target\/debug\//.test(file) ? 'cargo build' : 'cargo build --release';
-  try {
-    if (/^build:/m.test(readFileSync(join(repo, 'Makefile'), 'utf8'))) return 'make build';
-  } catch {
-    // no Makefile
-  }
-  return null;
+  return /^build:/m.test(topText(repo, 'Makefile')) ? 'make build' : null;
 }
 /** What to do about a missing file that looks like a build output, or null for any other file. */
 function buildFix(file: string, spec: Spec, repo?: string): string | null {
@@ -366,10 +361,9 @@ export async function checkCopy(options: {
     await freshWorktree(repo, path, head);
     await copySupport(repo, path, spec.name);
     for (const file of options.files ?? []) {
-      const target = resolve(path, file.path);
-      if (!target.startsWith(`${path}/`)) continue;
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, file.content);
+      const target = relative(path, resolve(path, file.path));
+      if (!target || target.startsWith('..')) continue;
+      await writeInside(path, target, file.content, { whose: 'copy' });
     }
     const sandbox = options.sandbox(path);
     const ro = globMatcher(spec.scope.readOnly);
@@ -458,7 +452,7 @@ export async function checkCopy(options: {
     }
   } finally {
     await removeWorktree(repo, path);
-    await rm(path, { recursive: true, force: true }).catch(() => {});
+    await removeFolder(path);
   }
   const ok = problems.length === 0;
   return {

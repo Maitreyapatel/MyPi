@@ -1,7 +1,6 @@
 import { helpText, requireKnown, unknown } from './registry.js';
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import {
   currentBranch,
@@ -17,6 +16,7 @@ import {
   SPEC_TEMPLATE,
   unitOf,
   type Runs,
+  writeInside,
 } from '@mypi/research';
 import {
   AGENT_LABEL,
@@ -379,8 +379,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       const repo = await repoRoot(process.cwd());
       const file = join(repo, '.mypi', 'research', `${name ?? 'improve'}.md`);
       if (existsSync(file)) throw new UserError(`${file} already exists.`);
-      await mkdir(join(repo, '.mypi', 'research'), { recursive: true });
-      await writeFile(file, SPEC_TEMPLATE);
+      await writeInside(repo, relative(repo, file), SPEC_TEMPLATE, { whose: 'yours' });
       return out(
         `Wrote ${file}. Fill in the metric command, then run \`${COMMAND} research run ${name ?? 'improve'}\`.`,
       );

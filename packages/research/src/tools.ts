@@ -1,6 +1,6 @@
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { existsSync, realpathSync } from 'node:fs';
-import { dirname, relative, resolve, sep } from 'node:path';
+import { access } from 'node:fs/promises';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import {
   createBashToolDefinition,
   createEditToolDefinition,
@@ -11,6 +11,7 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import { UserError } from '@mypi/shared';
+import { folderInside, readInside, writeInside } from './inside.js';
 import { runIsolated, type SandboxConfig } from './sandbox.js';
 import { Mutex } from './schedule.js';
 import { globMatcher } from './spec.js';
@@ -20,7 +21,10 @@ export function confine(root: string, path: string): string {
   const rootReal = realpathSync(root);
   const absolute = resolve(rootReal, path);
   let probe = absolute;
-  while (!existsSync(probe) && dirname(probe) !== probe) probe = dirname(probe);
+  // A link that leads nowhere yet is there: written through, it would make the file it names.
+  while (!lstatSync(probe, { throwIfNoEntry: false }) && dirname(probe) !== probe)
+    probe = dirname(probe);
+  if (!existsSync(probe)) throw new UserError(`${path} is a link that leads nowhere.`);
   const realProbe = realpathSync(probe);
   const resolved = resolve(realProbe, relative(probe, absolute));
   if (resolved !== rootReal && !resolved.startsWith(rootReal + sep))
@@ -63,10 +67,24 @@ export function experimentTools(options: ExperimentToolsOptions): ToolDefinition
   const writable = (path: string) => {
     const resolved = confine(root, path);
     const rel = relative(realpathSync(root), resolved);
-    if (rel === '.git' || rel.startsWith(`.git${sep}`) || protectedFile(rel))
+    // Some file systems take `.GIT` for `.git`.
+    if (/^\.git(?:\/|$)/i.test(rel) || protectedFile(rel) || protectedFile(rel.toLowerCase()))
       throw new UserError(`${rel} is read-only in this experiment.`);
     return resolved;
   };
+  // Where a path leads was looked up by its name, and a command may run at this moment: what is there
+  // by now is opened without following any link, or not at all.
+  const inRoot = (resolved: string) => relative(realpathSync(root), resolved);
+  const load = async (resolved: string) => {
+    const base = [realpathSync(root), ...(options.extraRead ?? [])].find((folder) =>
+      resolved.startsWith(folder + sep),
+    );
+    const text = base ? await readInside(base, relative(base, resolved)) : null;
+    if (!text) throw new UserError(`${inRoot(resolved)} is no file that can be read here.`);
+    return text;
+  };
+  const save = (path: string, content: string) =>
+    writeInside(root, inRoot(writable(path)), content, { whose: 'stop' });
   const readable = (path: string) => {
     try {
       return confine(root, path);
@@ -83,21 +101,25 @@ export function experimentTools(options: ExperimentToolsOptions): ToolDefinition
   const inTurn = <T>(work: () => Promise<T>) => (ownTest ? turns.run(work) : work());
   const read = createReadToolDefinition(root, {
     operations: {
-      readFile: (p) => inTurn(async () => readFile(readable(p))),
+      readFile: (p) => inTurn(async () => load(readable(p))),
       access: (p) => inTurn(async () => access(readable(p))),
     },
   });
   const edit = createEditToolDefinition(root, {
     operations: {
-      readFile: async (p) => readFile(writable(p)),
-      writeFile: async (p, content) => writeFile(writable(p), content),
+      readFile: async (p) => load(writable(p)),
+      writeFile: save,
       access: async (p) => access(writable(p)),
     },
   });
   const write = createWriteToolDefinition(root, {
     operations: {
-      writeFile: async (p, content) => writeFile(writable(p), content),
-      mkdir: async (dir) => void (await mkdir(confine(root, dir), { recursive: true })),
+      writeFile: save,
+      mkdir: async (dir) => {
+        // Where a file in it may be written, the folder may be made.
+        const at = dirname(inRoot(writable(join(dir, 'file'))));
+        if (at !== '.') await folderInside(root, at, 'stop');
+      },
     },
   });
   const bash = createBashToolDefinition(root, {

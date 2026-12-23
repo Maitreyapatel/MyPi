@@ -16,6 +16,7 @@ export * from './goal-scripts.js';
 export * from './goals.js';
 export * from './ideas.js';
 export * from './inbox.js';
+export * from './inside.js';
 export * from './lead.js';
 export * from './lead-tools.js';
 export * from './plan.js';
