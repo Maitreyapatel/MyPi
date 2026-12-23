@@ -14,6 +14,7 @@ import { withCode } from '../today/GetStarted.js';
 import { CopyLine } from '../ui/Copy.js';
 import { toast } from '../ui/Toast.js';
 import { ago } from '../util.js';
+import { TITLE_MAX, workTitle } from '../words.js';
 import { day } from './model.js';
 import { Problem, UsedNote, UsedRow } from './parts.js';
 import { setTyped, useTyped } from './typed.js';
@@ -22,6 +23,7 @@ import { setTyped, useTyped } from './typed.js';
 export const planKey = (thread: string) => `plan:${thread}`;
 const EMPTY: PlanFields = {
   goal: '',
+  title: '',
   check: '',
   test: null,
   files: [],
@@ -127,6 +129,7 @@ const Command = ({
 );
 const WHERE: Record<PlanMark['part'], string> = {
   goal: 'The goal',
+  title: 'The title',
   check: 'The check',
   test: 'The test',
   files: 'The files',
@@ -232,6 +235,10 @@ function PlanText({ plan, asker }: { plan: PlanView; asker: string }) {
           </p>
         )}
         <Marked marks={plan.marks} part="goal" />
+      </Read>
+      <Read label="The pull request’s title">
+        <p className="plan-read">{plan.title || workTitle(plan.goal)}</p>
+        <Marked marks={plan.marks} part="title" />
       </Read>
       <Read label="How MyPi knows that it is done">
         <p className="small muted">This command fails today, and must pass 3 times in the end.</p>
@@ -427,6 +434,27 @@ function Plan({ thread, view, plan, project, onView, reload, others }: PlanProps
               value={now.goal}
               readOnly={locked}
               onChange={(e) => change({ goal: e.target.value })}
+            />
+          </Part>
+          <Part
+            id={`${field}-title`}
+            label="The pull request’s title"
+            hint="And its commit’s. Leave it empty for the first sentence above."
+            below={plan && patch.title === undefined && <Marked marks={plan.marks} part="title" />}
+          >
+            {/* One line that goes on in the next where the window is narrow. */}
+            <textarea
+              id={`${field}-title`}
+              aria-describedby={`${field}-title-hint`}
+              rows={1}
+              value={now.title}
+              maxLength={TITLE_MAX}
+              placeholder={workTitle(now.goal)}
+              readOnly={locked}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.preventDefault();
+              }}
+              onChange={(e) => change({ title: e.target.value })}
             />
           </Part>
           <Part

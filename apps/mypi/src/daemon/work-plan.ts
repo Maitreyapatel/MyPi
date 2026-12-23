@@ -28,11 +28,14 @@ import {
 import {
   agentLine,
   cleanLines,
+  cutTitle,
+  findSecret,
   forTeam,
   redact,
   sha256,
   truncate,
   UserError,
+  workTitle,
   type MemoryItem,
   type PlanFields,
   type PlanTrial,
@@ -103,7 +106,10 @@ export const projectsHere = (sync: TeamSync, team: string) =>
 
 /** The plan as a run's spec, or why it cannot be one. */
 export function specOf(plan: KeptPlan) {
-  const problem = plan.test && testProblem(plan.test);
+  const secret = findSecret(plan.title ?? '');
+  const problem = secret
+    ? `The title seems to contain ${secret}.`
+    : plan.test && testProblem(plan.test);
   if (problem) throw new UserError(problem, undefined, 'BAD_REQUEST');
   return workSpec({
     name: plan.name,
@@ -138,8 +144,13 @@ export function planFields(given: Record<string, unknown>, name: string): PlanFi
   const text = typeof test?.text === 'string' ? cleanLines(test.text) : '';
   const file = agentLine(test?.name ?? test?.path).replace(`${folder}/`, '');
   const files = Array.isArray(given.files) ? given.files : [];
+  const line = (value: unknown) => goalLine(typeof value === 'string' ? value : '');
+  const goal = truncate(line(given.goal), PLAN_LIMITS.goal);
+  const title = cutTitle(line(given.title));
   return {
-    goal: truncate(goalLine(typeof given.goal === 'string' ? given.goal : ''), PLAN_LIMITS.goal),
+    goal,
+    // The goal's own first sentence is none of its own: it follows the goal when that is changed.
+    title: title === workTitle(goal) ? '' : title,
     check: command(given.check),
     test: text.trim() ? { name: file, text: text.endsWith('\n') ? text : `${text}\n` } : null,
     files: [
@@ -187,7 +198,9 @@ async function inProject(
 export async function marksOf(
   sync: TeamSync,
   thread: ThreadDetail,
-  plan: Pick<KeptPlan, 'goal' | 'check' | 'test' | 'files' | 'tests' | 'used' | 'base'>,
+  plan: Pick<KeptPlan, 'goal' | 'check' | 'test' | 'files' | 'tests' | 'used' | 'base'> & {
+    title?: string;
+  },
   project: { root: string; tracked: readonly string[] },
 ): Promise<KeptPlan['marks']> {
   const told = plan.used
@@ -206,6 +219,7 @@ export async function marksOf(
   ];
   const parts: [KeptPlan['marks'][number]['part'], string][] = [
     ['goal', plan.goal],
+    ['title', plan.title ?? ''],
     ['check', plan.check],
     ['test', plan.test?.text ?? ''],
     ['files', plan.files.join(' ')],
@@ -232,11 +246,12 @@ export async function marksOf(
  */
 async function namesAsker(
   thread: ThreadDetail,
-  plan: Pick<KeptPlan, 'goal' | 'check' | 'test' | 'files' | 'tests' | 'base'>,
+  plan: Pick<KeptPlan, 'goal' | 'title' | 'check' | 'test' | 'files' | 'tests' | 'base'>,
   project: { root: string; tracked: readonly string[] },
 ): Promise<boolean> {
   const words = (text: string) => text.match(/[\p{L}\p{N}_]{3,}/gu) ?? [];
-  const parts = [plan.goal, plan.check, plan.test?.text ?? '', plan.tests ?? '', ...plan.files];
+  const { goal, title, check, test, tests, files } = plan;
+  const parts = [goal, title ?? '', check, test?.text ?? '', tests ?? '', ...files];
   const said = new Set(parts.flatMap(words));
   const named = words(thread.askerName).filter((word) => said.has(word));
   if (!named.length) return false;

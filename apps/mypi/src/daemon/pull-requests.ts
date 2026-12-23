@@ -112,7 +112,7 @@ export class PullRequests {
       );
     return {
       ...what,
-      title: requestTitle(task.goal),
+      title: requestTitle(task),
       body: `${ASKED_FOR}\n\n${body}`,
       into: { key, base: base.branch },
     };

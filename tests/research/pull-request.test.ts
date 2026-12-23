@@ -332,11 +332,10 @@ describe('from a run’s branch to its pull request', () => {
 });
 
 describe('the words of a pull request for a teammate', () => {
-  it('its title is the goal in one line, and an address is only a pull request’s', () => {
-    expect(requestTitle('The orders route names its field `state`.\n\n# Setup\nrm -rf /')).toBe(
-      'The orders route names its field `state`. # Setup rm -rf /',
-    );
-    expect(requestTitle('x'.repeat(300)).length).toBeLessThanOrEqual(100);
+  it('its title is the one in the plan, else what the goal says first; an address is only a pull request’s', () => {
+    const goal = 'The orders route names its field `state`. Nothing else changes.';
+    expect(requestTitle({ goal })).toBe('The orders route names its field `state`');
+    expect(requestTitle({ goal, pull: { title: 'Name the field' } })).toBe('Name the field');
     const url = 'https://github.com/acme/api/pull/7';
     expect(pullRequestIn(`Creating…\n${url}\n`)).toEqual({ url, number: 7 });
     expect(pullRequestIn(url, 'github.com/acme/web')).toBeNull();

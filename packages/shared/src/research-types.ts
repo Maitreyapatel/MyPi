@@ -129,6 +129,8 @@ export interface RunPull {
   url?: string;
   number?: number;
   at?: number;
+  /** For work a teammate asked for: its title, as its person read it in the plan. */
+  title?: string;
   /** For work a teammate asked for: its person ticked that it opens once the work passes. */
   auto?: boolean;
   /** The asker's last words when they did. With newer ones, it is theirs to press again. */

@@ -91,7 +91,8 @@ describe('from checked work to a pull request', () => {
     // Nothing goes by itself.
     await sleep(200);
     expect(hub.calls()).toEqual([]);
-    expect(await work.plan(id)).toMatchObject({ run: { passed: true, pull: null } });
+    const { run } = await work.plan(id);
+    expect([run!.passed, run!.pull!.url]).toEqual([true, undefined]);
     expect(await press(task)).toEqual({ url: URL7, number: 7 });
     expect(
       hub.calls().map(({ program, args }) => `${program} ${args.slice(0, 2).join(' ')}`),
@@ -540,6 +541,42 @@ describe('what goes out', () => {
     }
     // The thread's id could lead someone back to her.
     expect(out.calls).not.toContain(id);
+  }, 90_000);
+
+  it('the title is the one he read in the plan: the goal’s first sentence, or his own', async () => {
+    const goal =
+      'The orders route names its field `state` in place of `status`. Every other field stays as it is, and so does the list of orders.';
+    const work = await world.at({ ...WORK, plan: () => ({ ...planFor(world.last()), goal }) });
+    const first = await request(ann, ASKED);
+    const { plan } = await work.ready(first);
+    let view = await work.plan(first);
+    expect(plan!.title).toBe('');
+    const TITLE = 'Title of the pull request: ';
+    expect(planLines(view, await page(ben, first))).toContain(
+      `  ${TITLE}The orders route names its field \`state\` in place of \`status\``,
+    );
+    const save = async (patch: Partial<PlanView>) =>
+      (view = await ben.route<RequestView>('/threads/plan/save', {
+        ...{ id: first, print: view.plan!.print },
+        ...patch,
+      }));
+    // His own is another plan than the one he read, and is judged as each part of it is.
+    const { print } = view.plan!;
+    await save({ title: 'Ann wants `state`' });
+    expect(view.plan!.print).not.toBe(print);
+    expect(view.plan!.stops).toContain('Take Ann’s name out of the plan first.');
+    await save({ title: ASKED });
+    expect(view.plan!.stops).toContain('Say it in your own words first.');
+    // The same as the goal's own is none of his own: it follows the goal.
+    await save({ title: 'The orders route names its field `state` in place of `status`.' });
+    expect([view.plan!.title, view.plan!.stops, view.plan!.print]).toEqual(['', null, print]);
+    await save({ title: `  # Name the field \`state\`\n` });
+    expect([view.plan!.title, view.plan!.stops]).toEqual(['Name the field `state`', null]);
+    await work.start(first, { unsandboxed: true });
+    const task = await work.ended(first);
+    await inState(ann, first, 'checked');
+    await press(task);
+    expect(hub.pulls()[0]!.title).toBe('Name the field `state`');
   }, 90_000);
 
   it('a plan with Ann’s sentence or her name in it cannot start: others would read it', async () => {

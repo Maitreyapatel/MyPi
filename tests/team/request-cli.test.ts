@@ -24,6 +24,7 @@ const thread = {
 } as unknown as ThreadPage;
 const plan: PlanView = {
   goal: 'The orders route names its field state.',
+  title: '',
   check: 'node .mypi/research/request-1a2b3c/state.test.js',
   test: { name: 'state.test.js', text: "const a = 1;\nif (a) throw new Error('no');\n" },
   files: ['src/**', 'test/**'],
@@ -93,6 +94,7 @@ describe('the plan in the terminal', () => {
       '',
       "Your MyPi's plan for it in api (only you see this):",
       '  Goal: The orders route names its field state.',
+      '  Title of the pull request: The orders route names its field state',
       '  Done when this passes: node .mypi/research/request-1a2b3c/state.test.js',
       '    It fails today, as it should.',
       '    It runs a test of its own, state.test.js:',
@@ -168,7 +170,7 @@ describe('the plan in the terminal', () => {
     expect(there).toContain(`The pull request: ${url}`);
     expect(there).not.toContain(open);
     // Work that did not pass has none.
-    expect(lines({ run: { ...run, passed: false } })).not.toContain('pull request:');
+    expect(lines({ run: { ...run, passed: false } })).not.toMatch(/(?:The|its) pull request:/);
   });
   it('is under a thread only for the person it came to, at a terminal', async () => {
     const own = cli(view(), []);

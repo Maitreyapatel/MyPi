@@ -456,6 +456,32 @@ export const askedForBy = (run: {
     : run.requestGone
       ? 'The request was deleted.'
       : `Asked for by ${run.askedBy ?? 'a teammate'}`;
+/** The most characters of a pull request's title, and of its commit's first line. */
+export const TITLE_MAX = 100;
+/** A title that is too long ends at a word, with no code left open. */
+export function cutTitle(text: string): string {
+  const end = (part: string) => part.replace(/[\s.,;:]+$/, '');
+  const line = end(text.replace(/\s+/g, ' ').trim());
+  if (line.length <= TITLE_MAX) return line;
+  let part = line.slice(0, TITLE_MAX - 1);
+  if (line[TITLE_MAX - 1] !== ' ' && part.includes(' ')) part = part.slice(0, part.lastIndexOf(' '));
+  if ((part.match(/`/g)?.length ?? 0) % 2) part = part.slice(0, part.lastIndexOf('`'));
+  return `${end(part.replace(/[\uD800-\uDBFF]$/, ''))}…`;
+}
+/** The first sentence of a text: "e.g." ends none, nor does the point in `sum.js`. */
+function sentenceOf(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  for (const { index } of line.matchAll(/[.!?](?=\s+(?:["“'(]?[\p{Lu}\p{N}]|`)|$)/gu)) {
+    const sentence = line.slice(0, index + 1);
+    if (!/(?:^|[\s(])(?:e\.g|i\.e|etc|vs|cf|ca)\.$/i.test(sentence)) return sentence;
+  }
+  return line;
+}
+/**
+ * The title of work a teammate asked for (0.35), from what works when it is done: its first sentence. The plan
+ * shows it as it will be, and its person may give another one.
+ */
+export const workTitle = (goal: string): string => cutTitle(sentenceOf(goal));
 /**
  * The address of a pull request in what a MyPi wrote about work, fit to link to, or null: the one
  * `https://HOST/OWNER/REPO/pull/N` there (and what other code hosts call it), with nothing hidden in it.

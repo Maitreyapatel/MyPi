@@ -6,6 +6,7 @@ import {
   truncate,
   UserError,
   withoutHidden,
+  workTitle,
   type PlanMark,
   type RequestView,
   type StartAnswer,
@@ -22,6 +23,7 @@ const lines = (text: string, indent: string) =>
 /** The parts of a plan, as the terminal and the page name them. */
 export const PART: Record<PlanMark['part'], string> = {
   goal: 'the goal',
+  title: 'the title',
   check: 'the check',
   test: 'the test',
   files: 'the files',
@@ -68,6 +70,7 @@ export function planLines(
           `    It says a sentence of ${t.with.name}'s again. The project's people will read the goal.`,
         ]
       : []),
+    `  Title of the pull request: ${withoutHidden(plan.title || workTitle(plan.goal))}`,
     `  Done when this passes: ${showHidden(plan.check)}`,
     ...(plan.trial ? [`    ${plan.trial.text}`] : []),
   );

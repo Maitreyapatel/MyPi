@@ -33,6 +33,7 @@ import {
   readableNumber,
   readableNumbers,
   askedForBy,
+  cutTitle,
   recallLine,
   RESULT_WORDS,
   resultCounts,
@@ -40,10 +41,12 @@ import {
   sessionState,
   startToBest,
   STATE_WORDS,
+  TITLE_MAX,
   toneOf,
   WATCH_WORDS,
   watchState,
   waitsForProvider,
+  workTitle,
   type Tone,
 } from '../../packages/shared/src/words.js';
 import { ROOT } from '../helpers/cli.js';
@@ -822,4 +825,28 @@ test('a run for a teammate says so, and that its request is gone (0.35)', () => 
   expect(askedForBy({})).toBeNull();
   expect(askedForBy({ request: 'th_1', askedBy: 'Ann' })).toBe('Asked for by Ann');
   expect(askedForBy({ request: 'th_1', requestGone: true })).toBe('The request was deleted.');
+});
+
+test('the title of work: what its goal says first, whole when it fits, else cut at a word (0.35)', () => {
+  // The first real one was cut in the middle of a word, in its second sentence.
+  const real =
+    'Add an exported function `average` to sum.js, next to `sum`. It takes an array of numbers and returns their arithmetic mean. For an empty array it returns 0.';
+  expect(workTitle(real)).toBe('Add an exported function `average` to sum.js, next to `sum`');
+  for (const [goal, title] of [
+    ['The route answers 409.  Nothing else changes.', 'The route answers 409'],
+    ['Retry e.g. The Upload and then stop. More.', 'Retry e.g. The Upload and then stop'],
+    ['`sum` takes a list. `average` is new.', '`sum` takes a list'],
+    ['Say v1.2 in app.js', 'Say v1.2 in app.js'],
+    ['Does it work? It should.', 'Does it work?'],
+    ['', ''],
+  ] as const)
+    expect(workTitle(goal), goal).toBe(title);
+  const long = `The orders route names its field ${'and the next one '.repeat(8)}as \`state\``;
+  const cut = workTitle(long);
+  expect(cut.length).toBeLessThanOrEqual(TITLE_MAX);
+  expect(long.startsWith(`${cut.slice(0, -1)} `)).toBe(true);
+  // No code is left open, and a word that is all there is, is cut where it must be.
+  const code = `${'a word '.repeat(12)}then \`one two three four\` and more`;
+  expect(cutTitle(code)).toBe(`${'a word '.repeat(12)}then…`);
+  expect(cutTitle('x'.repeat(300))).toBe(`${'x'.repeat(TITLE_MAX - 1)}…`);
 });

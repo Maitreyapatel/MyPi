@@ -234,8 +234,11 @@ export function researchPlugin(
       base: string;
       test: RequestTest | null;
       directions: string[];
-      /** Its person ticked that the pull request opens once it passes; the asker's last words then. */
-      pull: { auto: true; asked: string } | null;
+      /**
+       * The title of its pull request. `auto`: its person ticked that it opens once the work passes, with the
+       * asker's last words then.
+       */
+      pull: { title: string; auto?: true; asked?: string };
     };
   }) => {
     const spec = parseSpec(input.text, input.path);

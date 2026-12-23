@@ -871,6 +871,8 @@ export interface ThreadPage extends ThreadView {
 export interface PlanFields {
   /** What should work when it is done, in one paragraph. */
   goal: string;
+  /** The title of the pull request and of its commit. Empty: the first sentence of the goal (`workTitle`). */
+  title: string;
   /** The command that fails today and passes when the work is done. */
   check: string;
   /** A small test that command runs, when the project has none for it: its file's name and its text. */
@@ -888,7 +890,7 @@ export interface PlanFields {
 }
 /** Where the words of a plan's part come from a private note: it would end in a commit and a report. */
 export interface PlanMark {
-  part: 'goal' | 'check' | 'test' | 'files' | 'tests';
+  part: 'goal' | 'title' | 'check' | 'test' | 'files' | 'tests';
   /** The note or summary, as you read it here. */
   source: DraftSource;
 }

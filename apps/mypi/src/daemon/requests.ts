@@ -26,6 +26,7 @@ import {
   THREAD_CODES,
   truncate,
   UserError,
+  workTitle,
   type PlanView,
   type RequestRun,
   type RequestView,
@@ -101,7 +102,7 @@ export interface RequestDeps {
       base: string;
       test: RequestTest | null;
       directions: string[];
-      pull: { auto: true; asked: string } | null;
+      pull: { title: string; auto?: true; asked?: string };
     };
   }) => Promise<{ task: TaskView }>;
   pulls: PullRequests;
@@ -110,6 +111,8 @@ export interface RequestDeps {
   /** Who gives the second opinion on a run, or `off`. Tests say it. */
   checker?: () => Promise<string>;
 }
+/** The title of the work, as its person reads it in the plan. */
+const titleOf = (plan: Pick<KeptPlan, 'goal' | 'title'>) => plan.title || workTitle(plan.goal);
 const active = (task: TaskRecord) => ACTIVE_STATES.includes(task.state) || task.state === 'paused';
 /** What a run that ended makes of its thread. One the person stopped is "Not now". */
 export const outcomeOf = (task: TaskRecord): ThreadState =>
@@ -213,7 +216,7 @@ export class Requests {
     return sha256(
       JSON.stringify([
         [t.id, lastAsked(t)?.id, project, this.standards()],
-        [goal, check, test && [test.name, test.text], files, tests, keeps],
+        [goal, titleOf(plan), check, test && [test.name, test.text], files, tests, keeps],
         [condition, network, pr],
       ]),
     ).slice(0, 32);
@@ -227,7 +230,8 @@ export class Requests {
    */
   private askerIn(t: ThreadDetail, plan: KeptPlan): string | null {
     const name = serverText(t.askerName) || 'your teammate';
-    const again = [plan.goal, plan.check, plan.test?.text ?? '', plan.tests ?? '', ...plan.files];
+    const { goal, title, check, test, tests, files } = plan;
+    const again = [goal, title ?? '', check, test?.text ?? '', tests ?? '', ...files];
     if (again.some((text) => this.saysAgain(t, text)))
       return `Say it in your own words first. The plan has a sentence of ${name}’s request in it, and others will read it.`;
     return plan.names
@@ -241,6 +245,7 @@ export class Requests {
     const sandbox = isSandboxed(this.deps.plan);
     return {
       ...rest,
+      title: plan.title ?? '',
       at,
       print: this.print(t, plan),
       project: teamProject(this.sync, t.team, project) ?? { key: project, name: project },
@@ -377,7 +382,7 @@ export class Requests {
     const base = same && now.base ? now.base : await remoteBase(root);
     const name = requestName(t.id);
     const given = Object.fromEntries(
-      ['goal', 'check', 'test', 'files', 'tests', 'condition', 'network', 'pr']
+      ['goal', 'title', 'check', 'test', 'files', 'tests', 'condition', 'network', 'pr']
         .filter((part) => b[part] !== undefined)
         .map((part) => [part, b[part]]),
     );
@@ -502,8 +507,11 @@ export class Requests {
               ...still.condition.split('\n').map(agentLine).filter(Boolean),
               ...this.standards(),
             ],
-            // Their yes to the pull request in advance, for this one request (T22).
-            pull: still.pr ? { auto: true, asked: lastAsked(now)?.id ?? '' } : null,
+            pull: {
+              title: titleOf(still),
+              // Their yes to the pull request in advance, for this one request (T22).
+              ...(still.pr && { auto: true as const, asked: lastAsked(now)?.id ?? '' }),
+            },
           },
         })
         .catch(async (error: unknown) => {

@@ -392,6 +392,7 @@ only you see. Your teammate reads "I've passed this to Ben". The plan has:
 - **what works when it is done,** in one line. It is in the report and the pull request, so the project's
   people read it. With your teammate's sentence or name in it, it cannot start: say it in your own words.
   When it has words of a private note, it says so;
+- **the title of the pull request,** which is the first sentence of that, or one you write under **Change**;
 - **how MyPi knows that it is done:** one command that fails today and must pass 3 times in the end. It
   may be a small test your MyPi wrote, which you can open and change. It never goes into the project, and
   the project's own tests run without it;
@@ -441,7 +442,7 @@ When the work passed, press **Open the pull request** on the request or on its r
 that. MyPi pushes the run's branch to the project and opens a **draft** with `gh`, GitHub's own command. So
 you need `gh` on this computer, signed in, and the right to push.
 
-- **What it holds:** the change, a title from the plan's first line, the [evidence card](evidence.md) and the
+- **What it holds:** the change, the title you read in the plan, the [evidence card](evidence.md) and the
   report. It says "Asked for by a teammate through MyPi." It does not say who, or what they wrote.
 - **What it says of a second opinion:** MyPi asks another agent that can answer here, or another model of the one
   that did the work. The plan says which, or "No second opinion here". One that disagrees leaves the result

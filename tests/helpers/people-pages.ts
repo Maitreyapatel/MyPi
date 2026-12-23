@@ -236,6 +236,7 @@ test('a failed upload can be tried again', async () => {
 `;
 const plan = (patch: Partial<PlanView> = {}): PlanView => ({
   goal: 'A failed upload can be sent again with `POST /uploads/:id/retry`. It goes back into the queue as if it were new, and the answer says that it waits. An upload that did not fail is refused with 409, and nothing else changes.',
+  title: '',
   check: 'node --test .mypi/research/request-4f1c9a/retry.test.js',
   test: { name: 'retry.test.js', text: TEST },
   files: ['src/uploads/**', 'test/uploads.test.js'],

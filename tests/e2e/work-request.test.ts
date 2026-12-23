@@ -48,6 +48,8 @@ const says = (text: string) =>
   `!!document.querySelector('main')?.innerText.includes(${JSON.stringify(text)})`;
 const go = (who: Person, hash: string) =>
   who.chrome.evaluate(`location.hash = ${JSON.stringify(hash)}`);
+/** Ben's own title for the pull request, in place of the goal's first sentence. */
+const TITLE = 'Name the state field in the orders module';
 const type = (who: Person, selector: string, text: string) =>
   who.chrome.evaluate(`(() => {
     const field = document.querySelector(${JSON.stringify(selector)});
@@ -200,6 +202,9 @@ describe.skipIf(!ready)('Ann requests work from Ben', () => {
       `document.querySelector('main .plan').innerText`,
     );
     expect(read).toContain(`node .mypi/research/${requestName(id)}/state.test.js`);
+    expect(read).toMatch(
+      /The pull request’s title\s+The orders module names its field state in place of status\n/,
+    );
     expect(read).toContain("if (field() !== 'state') throw new Error(`it is ${field()}`);");
     expect(
       await ben.chrome.evaluate(`document.querySelectorAll('main .plan textarea').length`),
@@ -207,9 +212,16 @@ describe.skipIf(!ready)('Ann requests work from Ben', () => {
     await shot(ben, 'plan-text');
     // Change turns it into fields, and back.
     await press(ben, 'Change', 'main .plan');
-    await ben.chrome.waitFor(`document.querySelectorAll('main .plan textarea').length === 6`);
+    await ben.chrome.waitFor(`document.querySelectorAll('main .plan textarea').length === 7`);
     await press(ben, 'Back to the text', 'main .plan');
     await ben.chrome.waitFor(`!document.querySelector('main .plan textarea')`);
+    // The title is his to change too.
+    await press(ben, 'Change', 'main .plan');
+    await ben.chrome.waitFor(`!!document.querySelector('main .plan textarea[id$="-title"]')`);
+    await type(ben, 'main .plan textarea[id$="-title"]', TITLE);
+    await press(ben, 'Save', 'main .plan');
+    await until('his title', async () => (await plan(id)).plan?.title === TITLE);
+    await ben.chrome.waitFor(`!document.querySelector('main .plan textarea') && ${says(TITLE)}`);
     await press(ben, 'Add a condition', 'main .plan');
     await ben.chrome.waitFor(`!!document.querySelector('main .plan textarea')`);
     await type(ben, 'main .plan .plan-part:has([placeholder]) textarea', CONDITION);
@@ -268,7 +280,7 @@ describe.skipIf(!ready)('Ann requests work from Ben', () => {
     const [pull] = hub.pulls();
     expect(pull).toMatchObject({
       head: done.branch,
-      title: 'The orders module names its field state in place of status',
+      title: TITLE,
     });
     expect(pull!.body).toMatch(
       /^Asked for by a teammate through MyPi\.\n\n<!-- mypi-evidence v1 -->/,
