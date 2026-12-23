@@ -5,7 +5,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { agentLine, findSecret, hasHidden, pathsProblem, UserError } from '@mypi/shared';
 import { removeWorktree } from './git.js';
-import { freshWorktree, tail } from './lanes.js';
+import { freshWorktree, supportFolder, tail, takeOutSupport } from './lanes.js';
 import { classifyFailure, commandFiles, unmatchedEditable } from './preflight.js';
 import { runIsolated, type SandboxConfig } from './sandbox.js';
 import { globMatcher, parseSpec, type Spec } from './spec.js';
@@ -179,7 +179,7 @@ export interface RequestTest {
   text: string;
 }
 /** The folder of a request's own test, from the top of the project: read-only for its agents. */
-export const requestFolder = (name: string) => `.mypi/research/${name}`;
+export const requestFolder = supportFolder;
 /** Put it where the check finds it, under `root`. */
 export async function writeRequestTest(root: string, name: string, test: RequestTest) {
   const path = join(root, requestFolder(name), test.name);
@@ -314,7 +314,7 @@ export function judgeCheck(
 
 /**
  * Try a check once, in a copy of the commit the work would start from, as a run does. With `tests`, the
- * project's own tests too: they must pass there, or no change could be kept.
+ * project's own tests too, without the request's test: they must pass there, or no change could be kept.
  */
 export async function tryCheck(options: {
   repo: string;
@@ -353,6 +353,8 @@ export async function tryCheck(options: {
     };
     const trial = judgeCheck(await once(spec.metric.command), spec, test, path);
     if (trial.state !== 'fails' || !options.tests || !spec.check) return trial;
+    if (test && !spec.check.includes(requestFolder(spec.name)))
+      await takeOutSupport(path, spec.name);
     const tests = await once(spec.check);
     if (tests.code === 0 && !tests.timedOut) return trial;
     return cannot(

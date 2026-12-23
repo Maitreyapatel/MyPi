@@ -368,7 +368,8 @@ only you see. Your teammate reads "I've passed this to Ben". The plan has:
 - **what works when it is done,** in one line. It is in the commit and the report, so the project's
   people read it. When it says your teammate's sentence again, or has words of a private note, it says so;
 - **how MyPi knows that it is done:** one command that fails today and must pass 3 times in the end. It
-  may be a small test your MyPi wrote, which you can open and change. It never goes into the project;
+  may be a small test your MyPi wrote, which you can open and change. It never goes into the project, and
+  the project's own tests run without it;
 - **the files the work may change,** and the project's own tests, which every change must pass too;
 - **what to decide first,** when something is not clear.
 

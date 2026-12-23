@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
@@ -23,16 +24,16 @@ import {
 import type { Board } from './board.js';
 import type { OwnDirections } from './directions.js';
 import { changedFiles, checksums, diff, runFiles, sameChecksums } from './git.js';
-import { resetLane } from './lanes.js';
+import { checkIn, resetLane, runInputs, withoutOwnTest } from './lanes.js';
 import { appendResult } from './journal.js';
 import { runExploration, type Findings } from './explore.js';
 import type { Measurement, MeasureOptions, MetricRun } from './metric.js';
 import type { MeasureKind, MeasureWhere } from './measurements.js';
 import { requestFolder } from './request.js';
-import { runIsolated, type SandboxConfig } from './sandbox.js';
+import type { SandboxConfig } from './sandbox.js';
 import { globMatcher, type Spec } from './spec.js';
 import type { Lane, TaskStore } from './store.js';
-import { experimentTools, type Submission } from './tools.js';
+import { experimentTools, type ExperimentToolsOptions, type Submission } from './tools.js';
 import { incumbentOf, integrate, measureCandidate } from './integrate.js';
 import type { Noise } from './policy.js';
 import { pastExperimentsTool } from './history.js';
@@ -130,10 +131,8 @@ export interface CriticInput {
   diff: string;
 }
 async function runCheck(ctx: RunContext, sandbox: SandboxConfig): Promise<string | null> {
-  const result = await runIsolated(sandbox, ctx.spec.check!, {
-    timeout: ctx.spec.budget.metricTimeoutMs,
-    signal: ctx.signal,
-  });
+  const request = !!ctx.store.get(ctx.id)!.request;
+  const result = await checkIn(sandbox, ctx.spec, { dir: ctx.dir, request, signal: ctx.signal });
   return result.code === 0
     ? null
     : `broke the check (\`${truncate(ctx.spec.check!, 60)}\` exited ${result.timedOut ? 'on timeout' : result.code})`;
@@ -177,9 +176,23 @@ export interface Outcome {
 
 /** Said to the agents of a request whose check is a test of its own (0.35): that one is not kept. */
 const OWN_TEST =
-  'The test under .mypi/ only checks this run and is not kept. Add a test of the same to the project’s own tests, in a file you may edit.';
+  'The test under .mypi/ only checks this run and is not kept. The project’s own tests run without it. Add a test of the same to them, in a file you may edit.';
 /** Said in place of what an agent wrote, when that told something only the agents may know (0.35). */
 const UNSAID = 'A change for the goal.';
+/**
+ * A request's own test in its lane, for the agent's commands: there for the check, and for a command that
+ * names its folder. The project's tests run without it, as MyPi runs them. Undefined: it has none.
+ */
+function ownTestOf(ctx: RunContext, lane: Lane): ExperimentToolsOptions['ownTest'] {
+  const { spec, dir } = ctx;
+  const { name } = spec;
+  if (!ctx.store.get(ctx.id)!.request || !existsSync(join(runInputs(dir), requestFolder(name))))
+    return undefined;
+  return {
+    finds: (command) => command.includes('.mypi') || command.includes(spec.metric.command),
+    without: (work) => withoutOwnTest({ path: lane.path, dir, name }, work),
+  };
+}
 /** What an agent handed in, as it goes into the commit, the report and the project's notes. */
 async function told(own: OwnDirections, s: Submission): Promise<Submission> {
   const said = async (text: string) => (await own.forOthers(text)) ?? UNSAID;
@@ -304,6 +317,7 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
           onWithdraw: (reason) => (withdrawal = reason),
           memorySearch: ctx.memorySearch,
           extraRead: spec.scope.data,
+          ownTest: ownTestOf(ctx, lane),
         }),
         pastExperimentsTool(store, ctx.id, task.repo),
         ...(ctx.extraTools?.(agentId, idea) ?? []),
