@@ -33,6 +33,9 @@ const same = (word: string, words: readonly string[]) =>
  * telling word is in the kept note and nowhere in the session, or two are and only the agent said them: it
  * may have had them from that very note. A new note says it again when most of its words are the kept note's.
  * `before`: the text of the note that is changed, whose words are no news.
+ *
+ * A note about you is read beside the others too, and no team may have it. Its words are often common ones
+ * ("prefers short answers"), so two that nobody said tell, or most of its words when you did not type them.
  */
 export function fromKept(
   text: string,
@@ -47,11 +50,11 @@ export function fromKept(
   const takes = (note: MemoryItem) => {
     const theirs = tellingWords(note.text);
     const its = words.filter((word) => near(word, theirs));
-    return (
-      its.some((word) => !same(word, said)) ||
-      its.filter((word) => !same(word, typed)).length > 1 ||
-      (before === undefined && its.length > 2 && its.length >= words.length * 0.6)
-    );
+    const unsaid = its.filter((word) => !same(word, said)).length;
+    const untyped = its.filter((word) => !same(word, typed)).length;
+    const mostly = its.length > 2 && its.length >= words.length * 0.6;
+    if (keptOf(note) !== null) return unsaid > 0 || untyped > 1 || (before === undefined && mostly);
+    return note.kind === 'profile' && (unsaid > 1 || (untyped > 1 && mostly));
   };
-  return kept.find((note) => keptOf(note) !== null && takes(note)) ?? null;
+  return kept.find(takes) ?? null;
 }
