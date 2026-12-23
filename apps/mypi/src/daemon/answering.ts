@@ -8,7 +8,7 @@
 // An answer that went by itself gets a second look, for its person only (A3b, second-look.ts). It is
 // taken in the lane of drafts, once the server has the answer. Every such answer gets one, so what the
 // server sees after an answer never depends on what the look finds: nothing of it calls the server,
-// counts for the limits of answers, is told to a paired browser, or keeps this MyPi busy.
+// counts for the limits of answers, sends an event to a paired browser, or keeps this MyPi busy.
 //
 // What the server and the asker see of a question that is passed on is the same every time: a claim,
 // the thread read, the claim renewed, the thread moved. Then nothing more, whether a draft follows,

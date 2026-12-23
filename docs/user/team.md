@@ -371,9 +371,9 @@ your teammate. When one of them changes the answer:
 - **the thread** shows it in a box, with the note it comes from. **Send** it as it stands, change it first,
   or **Drop** it. It never goes by itself, and it leaves when you or your teammate write in the thread.
 
-Your teammate, your team's server and your agents never learn that there was anything to add. So it shows
-only on the computer that answered: a page in a browser you paired passes through the server, and leaves it
-out.
+Your teammate and your agents never learn that there was anything to add. It is kept on the computer that
+answered, and on no server. A browser you paired with that computer shows it as it shows any draft, when
+you open Today or the thread there. No alert and no event tells of it.
 
 ### What your MyPi may use
 

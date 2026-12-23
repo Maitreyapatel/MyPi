@@ -44,11 +44,6 @@ const named = (b: Body, key: string): string => {
 };
 const optional = (b: Body, key: string): string | undefined =>
   b[key] === undefined || b[key] === null || b[key] === '' ? undefined : named(b, key);
-/**
- * The call comes from this computer: its page or its terminal. One from a paired browser is marked by
- * the link (`_remote`), and its answer passes the server, so it holds nothing of a second look.
- */
-const isHere = (b: Body) => b._remote === undefined;
 /** Text to send: without what nobody sees, and with home folders as `~`, as notes go to a team. */
 const words = (b: Body, key: string) => forTeam(cleanLines(named(b, key)));
 
@@ -246,7 +241,7 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
     if (!sync.link || (b.needs === true && !threads.offered())) return { threads: [] };
     threads.require();
     const person = optional(b, 'person');
-    const items = threads.all().map((t) => threadItem(threads, t, isHere(b)));
+    const items = threads.all().map((t) => threadItem(threads, t));
     const open = (t: (typeof items)[number]) =>
       t.needsYou || t.unread || !!t.notSent || !['answered', 'closed'].includes(t.state);
     return {
@@ -264,7 +259,7 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
     personOnly(b, 'read your drafts');
     const { id } = thread(b);
     await taken(id, b.wait);
-    return threadPage(threads, thread({ id }), isHere(b));
+    return threadPage(threads, thread({ id }));
   });
   routes.set('/threads/seen', (b) => {
     personOnly(b, 'say what you have read');
@@ -285,7 +280,7 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
     personOnly(b, 'send an answer');
     const t = thread(b);
     if (t.owner !== sync.me) throw bad('You asked this. Write in it with a reply instead.');
-    const draft = readDraft(sync, t, isHere(b));
+    const draft = readDraft(sync, t);
     const ready = draft?.state === 'ready' && b.own !== true ? draft : null;
     const text = optional(b, 'text') ? words(b, 'text') : ready && forTeam(cleanLines(ready.text));
     if (!text)
@@ -301,9 +296,8 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
     personOnly(b, 'drop a draft');
     const t = thread(b);
     const look = hasLook(threadItem(threads, t));
-    // A paired browser reads of no second look, so it drops none.
-    if (!look || isHere(b)) forgetDraft(sync, t.id);
-    if (look && isHere(b)) threads.tellHere(t.id);
+    forgetDraft(sync, t.id);
+    if (look) threads.tellHere(t.id);
     else threads.tell(t.id);
     return { ok: true };
   });
@@ -348,7 +342,7 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
    */
   function keeper(t: ThreadDetail, sent: string, usedPrivate: boolean, b: Body) {
     const text = (optional(b, 'note') ? words(b, 'note') : sent).replace(/\s+/g, ' ').trim();
-    const draft = readDraft(sync, t, isHere(b));
+    const draft = readDraft(sync, t);
     const wanted = optional(b, 'project');
     const key = wanted
       ? projectKey(sync, wanted, { id: t.team, name: 'this team' })

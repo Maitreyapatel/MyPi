@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import type { AgentUse, ThreadDetail } from '@mypi/shared';
 import { TeamError, wantedDrafts } from '@mypi/team';
+import { RemoteLink, type RemoteHost } from '@mypi/remote';
 import type { AgentResult } from '@mypi/research';
 import { keepAnswer, type UsedSource } from '../../apps/mypi/src/daemon/answer.js';
 import {
@@ -394,7 +395,7 @@ describe('what comes of it', () => {
       return draft?.state === 'ready' && draft;
     });
   const rows = () => ben.memory.db.prepare('SELECT thread, kind, state FROM thread_drafts').all();
-  const today = async (from?: object) =>
+  const today = async () =>
     (
       await todayFeed(
         {
@@ -405,7 +406,6 @@ describe('what comes of it', () => {
           log: () => {},
         } as never,
         0,
-        from,
       )
     ).needs.filter((item) => item.kind === 'ask');
 
@@ -473,18 +473,69 @@ describe('what comes of it', () => {
         ],
       },
     ]);
-    // His own list says which thread it is. A browser he paired reads all of this through the server.
+    // His own list says which thread it is.
     expect(await list(ben)).toMatchObject([{ id, draft: 'ready', needsYou: false }]);
-    const paired = { _remote: { browser: 'Chrome on Android', id: 'b_1' } };
-    expect(await today(paired)).toEqual([]);
-    expect(await list(ben, { all: true, ...paired })).toMatchObject([{ id, draft: null }]);
-    // Such a browser cannot send or drop what it does not know of.
-    await expect(ben.route('/threads/send', { id, ...paired })).rejects.toThrow('no draft to send');
-    await ben.route('/threads/drop', { id, ...paired });
-    await ready(id);
     await ben.route('/threads/drop', { id });
     expect([await today(), rows()]).toEqual([[], []]);
     expect((await read(ann, id)).messages).toHaveLength(2);
+  });
+
+  it('a browser he paired reads it when it asks, and may drop it; one that may only look, may not', async () => {
+    at(ben, model().llm);
+    const id = await ask();
+    await ready(id);
+    ben.routes.set('/today', async () => ({ needs: await today() }));
+    // The real link, from a signed call that was checked, on: what it lets through and what it answers.
+    const link = new RemoteLink({
+      state: ben.root,
+      routes: ben.routes,
+      run: async (path: string, body: Record<string, unknown>) => ({
+        status: 200,
+        value: await ben.route(path, body),
+      }),
+      forBrowser: (_path: string, value: unknown) => value,
+      knownRoots: () => [],
+      addAlive: () => {},
+      addBusy: () => {},
+      onStop: () => {},
+      lead: () => {},
+      on: () => () => {},
+      emit: () => {},
+      log: () => {},
+    } as unknown as RemoteHost) as unknown as {
+      trust: object;
+      execute(
+        envelope: object,
+        browser: object,
+      ): Promise<{ ok: boolean; value?: unknown; error?: { code: string } }>;
+    };
+    const browser = { id: 'b_1', label: 'Chrome on Android' };
+    const call = (op: string, args: object = {}) =>
+      link.execute({ op, args, id: op, at: Date.now() }, browser);
+    link.trust = { mode: 'view', browsers: [browser] };
+    expect(await call('today')).toMatchObject({
+      ok: true,
+      value: { needs: [{ id: `look:${id}` }] },
+    });
+    expect(await call('threads/list', { all: true })).toMatchObject({
+      value: { threads: [{ id, draft: 'ready' }] },
+    });
+    expect(await call('threads/get', { id })).toMatchObject({
+      value: { draft: { state: 'ready', text: FOUND, private: true } },
+    });
+    for (const op of ['threads/send', 'threads/drop'])
+      expect(await call(op, { id })).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+    await ready(id);
+    link.trust = { mode: 'full', browsers: [browser] };
+    const told = ben.emitted.length;
+    expect(await call('threads/drop', { id })).toMatchObject({ ok: true });
+    expect([rows(), (await read(ann, id)).messages.length]).toEqual([[], 2]);
+    // Nor does an event tell of that: only the page on this computer hears it.
+    expect(ben.emitted.slice(told)).toEqual([{ type: 'team.thread', thread: id, here: true }]);
+    const second = await ask();
+    await ready(second);
+    expect(await call('threads/send', { id: second })).toMatchObject({ ok: true });
+    await until(async () => (await read(ann, second)).messages.at(-1)!.text === FOUND);
   });
 
   it('sent, it is an ordinary message of Ben’s, and what he changed goes instead', async () => {

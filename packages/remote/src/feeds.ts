@@ -111,7 +111,8 @@ export class Feeds {
         const pending: DaemonEvent[] = [];
         let replaying = Number.isFinite(since);
         const off = this.host.on((event) => {
-          // Only for the page on this computer: the server would see that there was something.
+          // Only for the page on this computer: from an event at that moment the server could tell
+          // that there was something. A page there reads it when it next asks (STEP3 A3b).
           if (event.here) return;
           if (replaying) return void pending.push(event);
           this.take(emit, partial, event, fresh);

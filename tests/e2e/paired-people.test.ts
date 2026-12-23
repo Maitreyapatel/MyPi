@@ -108,6 +108,17 @@ describe.skipIf(!ready)('a paired browser', () => {
     await look('draft');
   }, 60_000);
 
+  it('reads what you may want to add after an answer, and sends or drops it, as any draft', async () => {
+    await open('draft-second-look', 'full');
+    expect(await texts('main .draft-actions button')).toEqual(['Send to Ann', 'Drop']);
+    expect((await texts('main .draft-used .badge'))[0]).toBe('private');
+    await look('draft-second-look');
+    await open('today-threads', 'full', 'You may want to add something.');
+    const item = (await texts('main .need')).find((t) => t.startsWith('After an answer'))!;
+    for (const button of ['Drop', 'Open']) expect(item.split(/\s+/)).toContain(button);
+    await look('today-second-look');
+  }, 60_000);
+
   it('that may only look, reads the draft and has no button to send, drop or delete', async () => {
     await open('draft', 'view');
     expect(await chrome.evaluate('document.querySelector("main .draft textarea").readOnly')).toBe(
@@ -116,6 +127,14 @@ describe.skipIf(!ready)('a paired browser', () => {
     expect(await texts('main button')).toEqual([]);
     expect(await chrome.evaluate(says('This browser can read here. It cannot send.'))).toBe(true);
     await look('draft-view-only');
+    // Also what it may want to add after an answer that went by itself.
+    await open('draft-second-look', 'view');
+    expect(await chrome.evaluate(says('You may want to add:'))).toBe(true);
+    expect(await texts('main button')).toEqual([]);
+    await open('today-threads', 'view');
+    const item = (await texts('main .need')).find((t) => t.startsWith('After an answer'))!;
+    expect(item.split(/\s+/)).toContain('Open');
+    expect(item).not.toContain('Drop');
     await open('person', 'view');
     expect(await texts('main button')).toEqual([]);
     expect(await chrome.evaluate(says('This browser can read here. It cannot ask.'))).toBe(true);

@@ -424,9 +424,8 @@ export class RemoteLink {
   private async execute(envelope: Envelope, browser: Browser): Promise<RemoteResult> {
     const { op } = envelope;
     // Who sent it, as this computer knows the browser (never what the page says): for the
-    // terminal's "From the dashboard (Chrome on Android)" and the session's history. For Today and
-    // threads (0.35), that the answer passes the server: it leaves out what the server may not know.
-    const args = /^(sessions\/|threads\/|today$)/.test(op)
+    // terminal's "From the dashboard (Chrome on Android)" and the session's history.
+    const args = op.startsWith('sessions/')
       ? { ...envelope.args, _remote: { browser: browser.label, id: browser.id } }
       : envelope.args;
     const no = refusal(op, args, this.trust!.mode, this.host.knownRoots, {

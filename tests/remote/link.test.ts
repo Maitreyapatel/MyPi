@@ -51,31 +51,3 @@ describe('remote use before sync has started', () => {
     expect(link.status().server).toBeNull();
   });
 });
-
-// 0.35: Today and threads leave out what the server may not know when a paired browser asks. The link
-// says so, and never the page: a page that says it is somebody else, or nobody, is still a browser.
-it('marks each call for Today, a thread or a session as one of a paired browser', async () => {
-  const ran: [string, Record<string, unknown>][] = [];
-  const link = new RemoteLink({
-    ...host(mkdtempSync(join(tmpdir(), 'mypi-remote-link-'))),
-    run: async (path, body) => (ran.push([path, body]), { status: 200, value: null }),
-  });
-  const browser = { id: 'b_1', label: 'Chrome on Android', key: '', added: 0, used: 0 };
-  const inside = link as unknown as {
-    trust: object;
-    execute(envelope: object, browser: object): Promise<{ ok: boolean }>;
-  };
-  inside.trust = { mode: 'full', browsers: [browser] };
-  const call = (op: string, args: Record<string, unknown> = {}) =>
-    inside.execute({ op, args, id: op, at: Date.now() }, browser);
-  const _remote = { browser: 'Chrome on Android', id: 'b_1' };
-  for (const op of ['today', 'threads/list', 'threads/get', 'threads/send', 'threads/drop'])
-    expect(await call(op, { id: 'th_1', _remote: null }), op).toMatchObject({ ok: true });
-  expect(ran.every(([, body]) => JSON.stringify(body._remote) === JSON.stringify(_remote))).toBe(
-    true,
-  );
-  expect(ran).toHaveLength(5);
-  // Any other call goes as it came.
-  await call('memory/list', { all: true });
-  expect(ran.at(-1)).toEqual(['/memory/list', { all: true }]);
-});

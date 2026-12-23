@@ -430,7 +430,6 @@ async function todayNeeds(
   tasks: TaskRecord[],
   project: (id: string | null | undefined) => TodayProject | undefined,
   sessions: SessionView[],
-  from: { _remote?: unknown },
 ): Promise<TodayItem[]> {
   const { db } = d.memory;
   const needs: TodayItem[] = [];
@@ -515,7 +514,7 @@ async function todayNeeds(
   }
   needs.push(...watchItems(d, named, project));
   needs.push(...(await teamItems(d, project, named)));
-  needs.push(...(await threadItems(d, project, from)));
+  needs.push(...(await threadItems(d, project)));
   needs.push(...(await evidenceItems(d, project, tasks)));
   return needs.sort((a, b) => b.at - a.at);
 }
@@ -717,13 +716,11 @@ const SHOWN = 600;
 async function threadItems(
   d: DaemonContext,
   project: (id: string | null | undefined) => TodayProject | undefined,
-  /** Who asks, when it is a paired browser: the threads' routes leave out what it may not have. */
-  from: { _remote?: unknown },
 ): Promise<TodayItem[]> {
-  const needs = await ask<{ threads: ThreadItem[] }>(d, '/threads/list', { ...from, needs: true });
+  const needs = await ask<{ threads: ThreadItem[] }>(d, '/threads/list', { needs: true });
   const items: TodayItem[] = [];
   for (const t of needs?.threads ?? []) {
-    const page = await ask<ThreadPage>(d, '/threads/get', { ...from, id: t.id });
+    const page = await ask<ThreadPage>(d, '/threads/get', { id: t.id });
     if (!page) continue;
     const href = `#/threads/${encodeURIComponent(t.id)}`;
     const local = t.project
@@ -928,13 +925,8 @@ async function evidenceItems(
 /**
  * Today on this computer: what needs the person, what is running, and what happened since
  * `lastVisit` (see `todaySince`). From data only: no model calls, and nothing from the server.
- * `from` holds the mark of a paired browser when one asks.
  */
-export async function todayFeed(
-  d: DaemonContext,
-  lastVisit: number,
-  from: { _remote?: unknown } = {},
-): Promise<TodayFeed> {
+export async function todayFeed(d: DaemonContext, lastVisit: number): Promise<TodayFeed> {
   const { db } = d.memory;
   const since = todaySince(lastVisit);
   const store = new TaskStore(db);
@@ -996,7 +988,7 @@ export async function todayFeed(
     )
     .get();
   return {
-    needs: await todayNeeds(d, since, tasks, project, live, from),
+    needs: await todayNeeds(d, since, tasks, project, live),
     running,
     since: {
       at: since,
@@ -1019,9 +1011,7 @@ export function homePlugin(d: DaemonContext) {
     start: await getStarted(d),
   }));
   // 0.28: Today. `home` stays for pages of older releases.
-  routes.set('/today', (b) =>
-    todayFeed(d, Number(b.since), b._remote === undefined ? {} : { _remote: b._remote }),
-  );
+  routes.set('/today', (b) => todayFeed(d, Number(b.since)));
   /**
    * Once a day after the configured hour (default 8), write and announce the summary. Asked for
    * ("Write it now" on Today), it is written at once, whatever the hour (0.32).

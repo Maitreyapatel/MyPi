@@ -173,8 +173,8 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'team/agent/disallow': 'never',
   // 0.35: threads with teammates. A paired browser is the person's own: it reads a draft as it reads
   // their private notes, and may ask, answer and send. Nothing here runs an agent on this computer.
-  // What it does not get is a second look at an answer that went by itself (STEP3 A3b): the server
-  // passes these answers on, and may not know that there was one.
+  // A second look at an answer that went by itself (STEP3 A3b) is a draft too, but no event tells of
+  // one (feeds.ts): the server would see when it came.
   'threads/list': 'read',
   'threads/get': 'read',
   'threads/people': 'read',

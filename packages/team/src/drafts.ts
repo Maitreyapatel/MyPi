@@ -4,8 +4,8 @@
 // table. The person sends a draft by `threads/send`, as their own words.
 //
 // A second look (STEP3 A3b) is a draft too: more to say after an answer that went by itself, because
-// of a note the answer could not have. That there is one says that there is such a note. So only the
-// page on this computer reads of it (`here`): what a paired browser gets passes through the server.
+// of a note the answer could not have. That there is one says that there is such a note. So nothing
+// tells of it by itself, not even to a browser the person paired: it is there when they ask.
 import { transaction, type Row } from '@mypi/memory';
 import {
   forTeam,
@@ -262,22 +262,18 @@ function closed(sync: TeamSync, t: ThreadDetail, { used = [], project }: Kept): 
 }
 /**
  * Whether a draft is being written or ready, for the person's own list. A second look tells of itself
- * only once it found something, and only `here`: a paired browser gets its pages through the server.
+ * only once it found something.
  */
-export function draftState(
-  sync: TeamSync,
-  t: ThreadDetail,
-  here = true,
-): 'writing' | 'ready' | null {
+export function draftState(sync: TeamSync, t: ThreadDetail): 'writing' | 'ready' | null {
   const draft = t.owner === sync.me ? kept(sync, t.id) : null;
-  if (!draft || !fits(t, draft) || (draft.kind === 'look' && !here)) return null;
+  if (!draft || !fits(t, draft)) return null;
   if (draft.state === 'wanted')
     return draft.kind === 'ask' && t.state === 'passed' ? 'writing' : null;
   return draft.state === 'ready' && !closed(sync, t, draft.data) ? 'ready' : null;
 }
-/** The draft of a thread as its person reads it, with all that it used. `here` as in `draftState`. */
-export function readDraft(sync: TeamSync, t: ThreadDetail, here = true): ThreadPage['draft'] {
-  const state = draftState(sync, t, here);
+/** The draft of a thread as its person reads it, with all that it used. */
+export function readDraft(sync: TeamSync, t: ThreadDetail): ThreadPage['draft'] {
+  const state = draftState(sync, t);
   if (state !== 'ready') return state && { state };
   const { at, data } = kept(sync, t.id)!;
   const { text = '', used = [], page = false, project, files = [], copied = [] } = data;

@@ -7,7 +7,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { AgentOptions, AgentResult } from '@mypi/research';
-import { loggedOp, OPS } from '@mypi/remote';
+import { Feeds, loggedOp, OPS } from '@mypi/remote';
 import { threadForAgent, type AgentUse } from '@mypi/shared';
 import { TeamError, wantedDrafts, writeAgent } from '@mypi/team';
 import {
@@ -354,6 +354,26 @@ describe('what Ann, the server and the logs can know', () => {
       };
     };
     const found = () => JSON.stringify({ cites: [1], add: true, text: FOUND });
+    /** What a paired browser hears of these events: the real feed, up to where the server takes it. */
+    const pairedFeed = async (told: { type: string }[]) => {
+      const heard: Record<string, unknown>[] = [];
+      let tell: (event: never) => void = () => {};
+      const feeds = new Feeds(
+        {
+          on: (listener) => ((tell = listener as never), () => {}),
+          run: () => Promise.resolve({ status: 200, value: { events: [] } }),
+          log: () => {},
+        },
+        async (batches) => {
+          for (const { events = [] } of batches) heard.push(...(events as typeof heard));
+        },
+      );
+      await feeds.start('s1', { topic: 'events' });
+      for (const event of told) tell({ at: 1, ...event } as never);
+      await sleep(600);
+      feeds.stopAll();
+      return heard.map(({ n: _n, ...event }) => event);
+    };
     const nothing = () => JSON.stringify({ cites: [], add: false, text: '' });
     beforeEach(async () => {
       looks = [];
@@ -398,22 +418,17 @@ describe('what Ann, the server and the logs can know', () => {
               ['id', 'at', 'created', 'updated', 'thread'].includes(key) ? '…' : v,
             ),
           ) as unknown;
-        const paired = { _remote: { browser: 'Chrome on Android', id: 'b_1' } };
-        const mine = (await list(ben, { all: true, ...paired })).find((t) => t.id === id);
         seen[name] = {
           outside: await outside(id, from),
-          // All that is told on Ann's computer, and on Ben's to anyone but the page there. Each once:
-          // two reads of the server's list may become one. The next test counts them.
-          alerts: [
-            ann.emitted.slice(from.ann),
-            ben.emitted.slice(from.ben).filter((e) => !e.here),
-          ].map((events) => [...new Set(events.map((e) => JSON.stringify(plain(e))))].sort()),
+          // All that is told on Ann's computer, and on Ben's in the feed of a browser he paired, which
+          // passes the server. Each once: two reads of the server's list may become one. The next test
+          // counts them.
+          alerts: [ann.emitted.slice(from.ann), await pairedFeed(ben.emitted.slice(from.ben))].map(
+            (events) => [...new Set(events.map((e) => JSON.stringify(plain(e))))].sort(),
+          ),
           // An agent of Ben's own reads the thread, and asks which are open.
           agent: plain([await read(ben, id), threadForAgent(await read(ben, id))]),
           open: (await list(ben, {})).filter((t) => t.id === id),
-          // A browser he paired gets its pages through the server.
-          paired: plain([mine, await ben.route('/threads/get', { id, ...paired })]),
-          pairedNeeds: await list(ben, { needs: true, ...paired }),
         };
       };
       // The first one runs into what came before it: his rule and his note are still on their way.
@@ -454,8 +469,9 @@ describe('what Ann, the server and the logs can know', () => {
           logs: [[], []],
         },
         open: [],
-        pairedNeeds: [],
       });
+      // The feed does carry something: that the thread changed, when its answer went.
+      expect(JSON.stringify((first![1] as { alerts: unknown }).alerts)).toContain('team.thread');
       const everywhere = JSON.stringify([
         Object.values(seen),
         server.fake.seen.filter((c) => !JSON.stringify(c.body).includes('"kind":"note"')),
@@ -517,10 +533,11 @@ describe('what Ann, the server and the logs can know', () => {
       await sleep(80);
       expect((await page(ben, id)).draft).toMatchObject({ state: 'ready', text: FOUND });
       expect(now()).toEqual(before);
-      // Only the page on this computer hears that there is something.
+      // Only the page on this computer hears that there is something. A paired browser hears nothing.
       expect(ben.emitted.slice(told)).toEqual(
         [id, second].map((thread) => ({ type: 'team.thread', thread, here: true })),
       );
+      expect(await pairedFeed(ben.emitted.slice(told))).toEqual([]);
     });
 
     it('it counts as a draft and never as an answer, so no later question is passed on for it', async () => {

@@ -118,10 +118,11 @@ sent until the server answers. A refusal that will not pass is told to its write
   `apps/mypi/src/daemon/second-look.ts`): one call with the question, that answer, and the notes near the
   question that the answer could not have. What it finds is a draft (`kind = 'look'` in `thread_drafts`),
   until anyone writes in the thread. **That there is one says that there is a private note,** so nothing
-  outside this computer may differ by it. Every answer is given one in the step that queues it; it is taken in
-  the lane of drafts once the server has the answer, calls nothing there, and counts for no limit of
-  answers. The routes leave it out for a paired browser (`_remote`, set by the link), whose pages pass the
-  server. Its event (`here: true`) goes neither to that browser nor to the stream Pi reads.
+  that the asker, the server or a log gets by itself may differ by it. Every answer is given one in the step
+  that queues it; it is taken in the lane of drafts once the server has the answer, calls nothing there, and
+  counts for no limit of answers. A browser the person paired reads it as any draft, when it asks: that
+  passes the server and is not kept there (ADR 0002). Its event (`here: true`) goes neither to that browser,
+  since the server could tell from its time, nor to the stream Pi reads.
 - **A draft is in one table and one route.** `drafts.ts` is all that reads `thread_drafts`; only
   `threads/get` (and the state in `threads/list`) goes to it. Agents get `threads/read`, whose view
   never looks there, and every other thread route refuses a call that names an agent.

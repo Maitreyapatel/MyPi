@@ -293,8 +293,9 @@ export interface DaemonEvent {
   /** Durable research events carry a sequence number (replayable); others don't. */
   seq?: number;
   /**
-   * 0.35: only for the page on this computer. A paired browser's feed passes the server, and every Pi
-   * process reads the shared stream: neither gets it.
+   * 0.35: only for the page on this computer (a second look, STEP3 A3b). The server could tell from an
+   * event in a paired browser's feed that there was something, and every Pi process reads the shared
+   * stream: neither gets it.
    */
   here?: true;
   [key: string]: unknown;

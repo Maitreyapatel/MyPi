@@ -185,7 +185,8 @@ export class Threads {
 
   /**
    * Tell the page on this computer alone, of something only its person may know (a second look). No
-   * paired browser hears it, since that passes the server, and nothing here that calls the server.
+   * paired browser hears it: an event at that moment would tell the server, which passes it on. Nor does
+   * anything here that calls the server.
    */
   tellHere(thread: string) {
     this.emit('team.thread', { thread, here: true });

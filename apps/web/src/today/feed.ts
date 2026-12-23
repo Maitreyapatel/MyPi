@@ -39,7 +39,7 @@ export const kindLabel = (kind: string): string =>
   (KIND_LABEL as Record<string, string | undefined>)[kind] ?? 'To do';
 /**
  * What the page calls an item. A second look at an answer (0.35, STEP3 A3b) is an `ask` by its kind, and
- * nobody asks: a kind of its own would be in MyPi Cloud's list too, and no server may know of one.
+ * nobody asks. A kind of its own would be in MyPi Cloud's list too, and the server has no such item.
  */
 export const itemLabel = ({ id, kind }: Pick<TodayItem, 'id' | 'kind'>): string =>
   id.startsWith('look:') ? 'After an answer' : kindLabel(kind);

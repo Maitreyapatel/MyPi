@@ -19,7 +19,7 @@
 - **A question passed to you comes with a draft that only you see.** `mypi team thread ID` shows it with
   everything it read; you send it, change it, drop it or write your own words.
 - **Your MyPi looks again after each answer it sent, for you alone.** When a private note changes that
-  answer, Today says that you may want to add something; your teammate and the server never learn of it.
+  answer, Today says that you may want to add something. Your teammate never learns of it.
 - **`mypi team request NAME "…"` asks a teammate to get something done.** They decide before anything
   starts.
 - **Threads with teammates show on Today and in alerts,** and are kept until either of you deletes them.

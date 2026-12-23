@@ -58,7 +58,7 @@ run's question, or a session waiting for an answer. The rest follow, newest firs
 
 Hand-off, Teammate's note, Conflict, Comment and the three about teammates' questions come only in a
 team. **Send** is there only when you can read the whole draft on Today and nothing in it is private.
-**After an answer** shows only on the computer that answered: see
+**After an answer** comes from the computer that answered, and nothing alerts you to it: see
 [After an answer that went by itself](team.md#after-an-answer-that-went-by-itself). The evidence items come where
 a project syncs to a MyPi server that posts cards: see [Evidence](evidence.md#in-the-app).
 
