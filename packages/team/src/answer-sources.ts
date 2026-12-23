@@ -141,6 +141,36 @@ export function draftSources(sync: TeamSync, { team }: { team: string }): DraftS
   return found;
 }
 
+/**
+ * What a run for a teammate's request may recall (STEP3 A9): the notes its project's team has, yours and
+ * your teammates', and those of the team's handbook, by their ids here. No note about you, none you keep
+ * from the team, none still on its way there, and no session summary. Nothing for a project no team has.
+ */
+export function runNotes(sync: TeamSync, project: string | null): Set<number> {
+  const team = sync.teamOf(project);
+  if (!team || team.personal || keyKind(String(team.remote)) === 'me') return new Set();
+  const book = `handbook:${String(team.workspace)}`;
+  const places = sync
+    .allProjects()
+    .filter((p) => !p.personal && (p.project === project || p.remote === book));
+  const theirs = sync.db.prepare(
+    `SELECT i.id, i.text FROM items i
+     JOIN team_projects p ON p.project = i.project AND p.remote = ? AND p.personal = 0
+     JOIN team_records r ON r.kind = 'note' AND r.uid = i.uid AND r.team = p.id
+       AND r.deleted = 0 AND r.version > 0
+     WHERE i.kind = 'project' AND i.author IS NOT NULL AND i.status IN ('active','pinned')
+       AND i.hidden = 0 AND i.held = 0`,
+  );
+  return new Set(
+    places.flatMap(({ remote }) => [
+      ...sharedNotes(sync, remote),
+      ...(theirs.all(remote) as Row[])
+        .filter((row) => !findSecret(String(row.text)))
+        .map((row) => Number(row.id)),
+    ]),
+  );
+}
+
 /** A note's words for a model, and what a source under an answer says of a shared one. */
 export interface NoteWords {
   uid: string;

@@ -177,6 +177,10 @@ export class Threads {
   /** Tell the pages and whoever listens here. */
   tell(thread?: string) {
     this.emit('team.thread', thread ? { thread } : {});
+    this.wake();
+  }
+  /** Tell only who listens here: there is something to do. */
+  wake() {
     for (const listener of this.listeners) listener();
   }
 
@@ -906,6 +910,19 @@ export class Threads {
     if (!isThread(answer)) throw new TeamError(0, 'The server gave no thread.');
     if (this.sync.api !== api) return;
     if (transaction(this.db, () => this.keep(answer, true))) this.tell(id);
+  }
+  /**
+   * Move a thread now, or not at all: nothing waits in the outbox. For a step the person's computer takes
+   * only when the server has it, so that two of their computers never do the same work.
+   */
+  async moveNow(t: Pick<ThreadDetail, 'id' | 'state'>, state: ThreadState): Promise<void> {
+    const api = this.api();
+    if (!api) throw new TeamError(0, 'The server cannot be asked now.');
+    const answer = await api.post<unknown>(`threads/${t.id}/state`, { from: t.state, state });
+    if (!isThread(answer)) throw new TeamError(0, 'The server gave no thread.');
+    if (this.sync.api !== api) throw new TeamError(0, 'Somebody else signed in meanwhile.');
+    transaction(this.db, () => this.keepOwn(answer));
+    this.tell(t.id);
   }
   /**
    * Queue an answer your MyPi gives by itself. `keep` counts it for the day's limits in the same step,

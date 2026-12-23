@@ -212,6 +212,8 @@ export class Memory {
       limit?: number;
       /** The agent session that asked (0.27): the notes found are logged for it. */
       session?: string;
+      /** Only these notes (0.35): what a run for a teammate may recall. */
+      only?: ReadonlySet<number>;
     } = {},
   ) {
     const project = options.project ?? (options.cwd ? this.project(options.cwd).id : null);
@@ -223,6 +225,7 @@ export class Memory {
       embedder: this.embedder,
       vectors: this.vectors,
       loose: true,
+      ...(options.only ? { only: options.only } : {}),
       params: { ...retrievalParams(this.db), tau: 0.05, cosGate: 0.2 },
     });
     const found = scored.slice(0, options.limit ?? 10);

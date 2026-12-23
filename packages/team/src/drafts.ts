@@ -6,16 +6,24 @@
 // A second look (STEP3 A3b) is a draft too: more to say after an answer that went by itself, because
 // of a note the answer could not have. That there is one says that there is such a note. So nothing
 // tells of it by itself, not even to a browser the person paired: it is there when they ask.
+//
+// A plan for a teammate's request (STEP3 A9) is the third kind: how it would be done, for its person to
+// change and to start, or not. It holds what they ask of the work too (its condition), and stays here
+// when the work has begun: a run takes from it only what `requests.ts` gives it.
 import { transaction, type Row } from '@mypi/memory';
 import {
   forTeam,
   keyKind,
   serverText,
   type DraftSource,
+  type PlanFields,
+  type PlanMark,
+  type PlanTrial,
   type ThreadDetail,
   type ThreadDraft,
   type ThreadPage,
   type ThreadSource,
+  type ThreadState,
 } from '@mypi/shared';
 import { rulesFor, useOf } from './agent.js';
 import { answerSources, noteWords } from './answer-sources.js';
@@ -32,15 +40,36 @@ export interface MadeDraft {
   files: string[];
   copied: { path: string; text: string }[];
 }
+/** A plan as it is kept: what its person may change, and what it was made from. */
+export interface KeptPlan extends PlanFields {
+  why: string;
+  unsure: string;
+  /** The project, by its key, and the name of the run: MyPi's own, from the thread's id. */
+  project: string;
+  name: string;
+  base: { branch: string; commit: string; at: number } | null;
+  /** Null: not tried as it stands. */
+  trial: PlanTrial | null;
+  /** The parts whose words come from a private note, and from which. */
+  marks: { part: PlanMark['part']; kind: 'note' | 'summary'; id: number }[];
+  /** Files the check runs, which the work may not change. */
+  keeps: string[];
+  used: MadeDraft['used'];
+  read: string[];
+}
 /**
  * `wanted`: one is to be written, or is being written now. It is there before the question is passed
- * on, so a computer that stops in between goes on with it. `sent`: on its way to the server.
+ * on, so a computer that stops in between goes on with it. `sent`: on its way to the server. `starting`:
+ * the person pressed Start on this plan, and the run is not there yet.
  */
-type DraftState = 'wanted' | 'ready' | 'sent';
-/** `ask`: the draft of an answer. `look`: a second look at an answer that went by itself. */
-type DraftKind = 'ask' | 'look';
+type DraftState = 'wanted' | 'ready' | 'sent' | 'starting';
+/**
+ * `ask`: the draft of an answer. `look`: a second look at an answer that went by itself. `plan`: for a
+ * request for work.
+ */
+type DraftKind = 'ask' | 'look' | 'plan';
 /** The rows of this file, among those of `thread_drafts`. */
-const OURS = "kind IN ('ask', 'look')";
+const OURS = "kind IN ('ask', 'look', 'plan')";
 interface Kept extends Partial<MadeDraft> {
   /** The asker's message it answers. With another one after it, it answers nothing. */
   message: string;
@@ -48,6 +77,9 @@ interface Kept extends Partial<MadeDraft> {
   reads: string[];
   /** A second look: the answer it is about, by its message. */
   answer?: string;
+  /** For a request: the plan, or why there is none, in words for its person. */
+  plan?: KeptPlan;
+  none?: string;
 }
 const kept = (sync: TeamSync, thread: string) => {
   const row = sync.db
@@ -105,11 +137,20 @@ export function wantLook(
   const message = lastAsked(t);
   if (message) want(sync, t.id, 'look', { message: message.id, reads: [...reads], answer });
 }
-/** What is to be written: a draft for a question, or a second look at an answer, by its message. */
+/** A plan is to be written for the request a thread is: in the project its person chose, if they did. */
+export function wantPlan(sync: TeamSync, t: ThreadDetail, project?: string) {
+  const message = lastAsked(t);
+  if (message)
+    want(sync, t.id, 'plan', { message: message.id, reads: [], ...(project && { project }) });
+}
+/** What is to be written: a draft for a question, a second look at an answer, or a plan. */
 export interface Wanted {
   message: string;
   look: boolean;
+  plan: boolean;
   reads: string[];
+  /** The project its person chose for a plan, by its key. */
+  project?: string;
 }
 /**
  * What is still to be written for this thread, or null. The person may have answered or dropped it
@@ -118,10 +159,15 @@ export interface Wanted {
 export function wantedFor(sync: TeamSync, t: ThreadDetail | null): Wanted | null {
   const draft = t?.owner === sync.me ? kept(sync, t.id) : null;
   if (draft?.state !== 'wanted' || !fits(t!, draft)) return null;
-  const { message, reads, answer } = draft.data;
-  if (draft.kind === 'look') return { message: answer!, look: true, reads };
-  return t!.state === 'passed' ? { message, look: false, reads } : null;
+  const { message, reads, answer, project } = draft.data;
+  if (draft.kind === 'look') return { message: answer!, look: true, plan: false, reads };
+  const plan = draft.kind === 'plan';
+  return t!.state === 'passed' || (plan && MAY_START.includes(t!.state))
+    ? { message, look: false, plan, reads, ...(plan && project ? { project } : {}) }
+    : null;
 }
+/** Where a request may be started from: when it waits for you, or for another try. */
+export const MAY_START: readonly ThreadState[] = ['passed', 'declined', 'failed', 'checked'];
 /** The threads with a draft to write, the first wanted first. */
 export const wantedDrafts = (sync: TeamSync): string[] =>
   (
@@ -153,6 +199,80 @@ export function saveDraft(
     return true;
   });
 }
+/** Keep the plan written for a request, or why there is none, when it is still wanted for that message. */
+export function savePlan(
+  sync: TeamSync,
+  t: ThreadDetail | null,
+  wanted: Pick<Wanted, 'message'>,
+  made: { plan: KeptPlan } | { none: string },
+): boolean {
+  return transaction(sync.db, () => {
+    if (!t || wantedFor(sync, t)?.message !== wanted.message) return false;
+    write(sync, t.id, { message: wanted.message, reads: [], ...made });
+    return true;
+  });
+}
+const write = (sync: TeamSync, thread: string, data: Kept) => {
+  const used = data.plan?.used ?? [];
+  sync.db
+    .prepare(
+      `UPDATE thread_drafts SET data = ?, used = ?, opened = ?, state = 'ready', at = ?
+       WHERE thread = ? AND kind = 'plan'`,
+    )
+    .run(
+      JSON.stringify(data),
+      JSON.stringify(used),
+      Number(used.some((source) => source.private)),
+      Date.now(),
+      thread,
+    );
+};
+/** What its person has of a request here: the plan, or why there is none. Null: neither. */
+export function planOf(
+  sync: TeamSync,
+  t: ThreadDetail,
+): { state: DraftState; at: number; plan: KeptPlan | null; none: string | null } | null {
+  const draft = t.owner === sync.me ? kept(sync, t.id) : null;
+  if (draft?.kind !== 'plan' || !fits(t, draft)) return null;
+  const { state, at, data } = draft;
+  const open =
+    data.plan && rulesFor(sync, t.team).work && !closed(sync, t, { ...data, ...data.plan })
+      ? data.plan
+      : null;
+  return { state, at, plan: open, none: data.none ?? null };
+}
+/**
+ * The person changed the plan, or it was tried: `change` gives what it is now, from what it is. False
+ * when it is not there to be changed: it is being started, or gone.
+ */
+export function changePlan(
+  sync: TeamSync,
+  t: ThreadDetail,
+  change: (now: KeptPlan | null) => KeptPlan | null,
+): boolean {
+  return transaction(sync.db, () => {
+    const now = planOf(sync, t);
+    if (now && now.state !== 'ready') return false;
+    const next = change(now?.plan ?? null);
+    const message = lastAsked(t);
+    if (!next || !message) return false;
+    // One they write themselves, where there was none.
+    if (!now) wantPlan(sync, t);
+    write(sync, t.id, { message: message.id, reads: [], plan: next });
+    return true;
+  });
+}
+/** The person starts it. False: it is not there, or being started already. */
+export const planStarts = (sync: TeamSync, thread: string) =>
+  setState(sync, thread, 'ready', 'starting');
+/** It was started, or could not be: it waits for its person again, who may start it again. */
+export const planStarted = (sync: TeamSync, thread: string) =>
+  setState(sync, thread, 'starting', 'ready');
+/** The requests that were being started when MyPi stopped. Nothing starts because it is back. */
+export const wereStarting = (sync: TeamSync): string[] =>
+  (sync.db.prepare("SELECT thread FROM thread_drafts WHERE state = 'starting'").all() as Row[]).map(
+    (row) => String(row.thread),
+  );
 /** Remove the draft of a thread, ready or not. */
 export const forgetDraft = (sync: TeamSync, thread: string) =>
   void sync.db.prepare(`DELETE FROM thread_drafts WHERE thread = ? AND ${OURS}`).run(thread);
@@ -172,7 +292,13 @@ export function settleDraft(sync: TeamSync, t: ThreadDetail) {
   // The answer it is about is on its way: the thread still waits, for the same question.
   const onItsWay =
     draft.state === 'wanted' && t.state === 'waiting' && draft.data.message === lastAsked(t)?.id;
-  if (draft.kind === 'look' ? !fits(t, draft) && !onItsWay : !asked) forgetDraft(sync, t.id);
+  // A plan stays while the work goes on, and after "Not now": it may be started again.
+  const over = {
+    look: !fits(t, draft) && !onItsWay,
+    ask: !asked,
+    plan: t.state === 'answered' || t.state === 'closed',
+  };
+  if (over[draft.kind]) forgetDraft(sync, t.id);
 }
 /** The person sends it. False: there is none, or it is on its way already. */
 export const draftSent = (sync: TeamSync, thread: string) =>
@@ -227,8 +353,9 @@ export function teamProject(sync: TeamSync, team: string, key: string | null | u
  * named, not even as "one of your own notes": that would say that there is one.
  */
 export function namesFor(sync: TeamSync, t: ThreadDetail, text: string): ThreadSource[] {
-  const draft = kept(sync, t.id)?.data;
-  if (!draft) return [];
+  const row = kept(sync, t.id);
+  if (!row || row.kind === 'plan') return [];
+  const draft = row.data;
   const { reads } = draft;
   const open = answerSources(sync, { team: t.team, asker: t.asker, reads });
   const readable = new Map(
@@ -268,14 +395,16 @@ export function draftState(sync: TeamSync, t: ThreadDetail): 'writing' | 'ready'
   const draft = t.owner === sync.me ? kept(sync, t.id) : null;
   if (!draft || !fits(t, draft)) return null;
   if (draft.state === 'wanted')
-    return draft.kind === 'ask' && t.state === 'passed' ? 'writing' : null;
+    return draft.kind !== 'look' && t.state === 'passed' ? 'writing' : null;
+  if (draft.kind === 'plan') return t.state === 'passed' && planOf(sync, t)?.plan ? 'ready' : null;
   return draft.state === 'ready' && !closed(sync, t, draft.data) ? 'ready' : null;
 }
-/** The draft of a thread as its person reads it, with all that it used. */
+/** The draft of a thread as its person reads it, with all that it used. A plan is read by itself (`planOf`). */
 export function readDraft(sync: TeamSync, t: ThreadDetail): ThreadPage['draft'] {
   const state = draftState(sync, t);
   if (state !== 'ready') return state && { state };
-  const { at, data } = kept(sync, t.id)!;
+  const { at, data, kind } = kept(sync, t.id)!;
+  if (kind === 'plan') return null;
   const { text = '', used = [], page = false, project, files = [], copied = [] } = data;
   const place = teamProject(sync, t.team, project);
   const asked = teamProject(sync, t.team, t.project);

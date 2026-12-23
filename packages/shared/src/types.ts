@@ -843,6 +843,100 @@ export interface ThreadPage extends ThreadView {
   /** Your own name, for the mark beside your words. */
   you?: string;
 }
+/** The parts of a plan that its person may change (0.35, STEP3 A9). Together they are what is started. */
+export interface PlanFields {
+  /** What should work when it is done, in one paragraph. */
+  goal: string;
+  /** The command that fails today and passes when the work is done. */
+  check: string;
+  /** A small test that command runs, when the project has none for it: its file's name and its text. */
+  test: { name: string; text: string } | null;
+  /** Patterns of the files the work may change, from the top of the project. */
+  files: string[];
+  /** The project's own tests: a command every change must pass too. Null: none. */
+  tests: string | null;
+  /** What you ask of the work, for its agents only. Empty: nothing. */
+  condition: string;
+  /** The work may use the network. */
+  network: boolean;
+  /** Open the pull request when it passes. */
+  pr: boolean;
+}
+/** Where the words of a plan's part come from a private note: it would end in a commit and a report. */
+export interface PlanMark {
+  part: 'goal' | 'check' | 'test' | 'files' | 'tests';
+  /** The note or summary, as you read it here. */
+  source: DraftSource;
+}
+/** What the one trial of the check said (`fails` is what it should say). */
+export interface PlanTrial {
+  /**
+   * `later`: it is tried when you press Start, since that needs your yes first: there is no sandbox here,
+   * or it needs the network you allowed.
+   */
+  state: 'fails' | 'passes' | 'cannot' | 'later';
+  text: string;
+  /** The last lines it printed. */
+  tail: string;
+}
+/** A plan for a teammate's request. It is on this computer only, and what you start is this one. */
+export interface PlanView extends PlanFields {
+  at: number;
+  /** Stands for all of it: `threads/start` takes only the plan you read. */
+  print: string;
+  project: { key: string; name: string };
+  /** The branch and the commit it was made from, and when that commit was made. */
+  base: { branch: string; commit: string; at: number } | null;
+  /** Why this way, and what you should decide: your MyPi's words, for you only. */
+  why: string;
+  unsure: string;
+  /** Null while it is being tried. */
+  trial: PlanTrial | null;
+  /** Why Start is off as the plan stands, or null. */
+  stops: string | null;
+  marks: PlanMark[];
+  /** The goal says a sentence of the request again, and the project's people will read the goal. */
+  repeatsRequest: boolean;
+  /** Files the check runs, which the work may not change. */
+  keeps: string[];
+  used: DraftSource[];
+  /** The files it read. */
+  read: string[];
+}
+/** The run of a request, as far as its thread's page needs it. */
+export interface RequestRun {
+  id: string;
+  name: string;
+  /** Where it is or how it ended, in one plain line. */
+  line: string;
+  ended: boolean;
+}
+/** A teammate's request to you as `threads/plan` gives it: for you alone, on this computer. */
+export interface RequestView {
+  /**
+   * `writing`: the plan is being written. `none`: there is none, with `why`. `ready`: it waits for you.
+   * `starting`: you pressed Start. `started`: it has a run.
+   */
+  state: 'writing' | 'none' | 'ready' | 'starting' | 'started';
+  plan: PlanView | null;
+  why: string | null;
+  run: RequestRun | null;
+  /** Your own standards, from the page about you: the agents get them, and nobody else. */
+  standards: string[];
+  limits: { attempts: number; minutes: number; attemptMinutes: number };
+  /** Commands run in a sandbox here. False: they would run as you. */
+  sandbox: boolean;
+  /** The team's projects with a folder here: a plan can be made in each. */
+  projects: { key: string; name: string }[];
+}
+/** What `threads/start` answers: the run, or what the work could start from instead. */
+export type StartAnswer =
+  | { started: true; run: string }
+  | {
+      started: false;
+      /** The project's remote could not be asked: this is the last commit that is here. */
+      offer: { branch: string; commit: string; at: number; why: string };
+    };
 /** What a teammate's MyPi takes, for the People page. */
 export interface ThreadPerson extends Named {
   you: boolean;
