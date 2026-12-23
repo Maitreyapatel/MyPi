@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { agentUid, type TodayItem } from '@mypi/shared';
 import { writeAgent } from '@mypi/team';
 import { todayFeed } from '../../apps/mypi/src/daemon/home.js';
+import { pushAll } from '../helpers/push.js';
 import { standInBackend } from '../helpers/backend.js';
 import { tempDir } from '../helpers/tmp.js';
 import {
@@ -130,7 +131,7 @@ it('nobody hears of it: no call, no line in the log, nothing an agent can ask fo
   const heard = async (use: 'team' | 'ask' | 'never') => {
     const from = { calls: server.fake.seen.length, events: ben.emitted.length };
     writeAgent(desk.sync, { what: 'project', project: API, use });
-    await desk.sync.push();
+    await pushAll(desk.sync);
     const by = server.fake.seen.length;
     await ben.sync.sync();
     await today(ben);

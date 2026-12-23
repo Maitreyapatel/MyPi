@@ -121,7 +121,11 @@ export function agentRoutes(
    * back with the answer, so a person who turned something off knows when that did not get there.
    */
   const changed = async (): Promise<Unsent> => {
-    const told = Promise.all([onChange(), sync.api && sync.push()]).catch(() => {});
+    // A push that runs already has nothing of what was written since it began: another follows it.
+    const push = async () => {
+      for (let i = 0; i < 2 && sync.api; i++) await sync.push();
+    };
+    const told = Promise.all([onChange(), push()]).catch(() => {});
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([told, new Promise((resolve) => (timer = setTimeout(resolve, HEARD_MS)))]);
     clearTimeout(timer);

@@ -3,6 +3,7 @@
 // never anything this computer would not show elsewhere.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PersonView } from '@mypi/shared';
+import { pushAll } from '../helpers/push.js';
 import { standInBackend } from '../helpers/backend.js';
 import {
   API,
@@ -37,7 +38,7 @@ const rule = async (who: Computer, text: string, paths: string[]) => {
   );
   who.memory.db.prepare("UPDATE items SET share = 'shared' WHERE id = ?").run(item.id);
   who.memory.db.prepare('UPDATE team_outbox SET due = 0').run();
-  await who.sync.push();
+  await pushAll(who.sync);
 };
 
 describe('someone you share a project with', () => {

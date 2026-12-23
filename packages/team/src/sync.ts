@@ -223,6 +223,8 @@ export class TeamSync {
       sweepAgent(this);
       this.sweepPaths();
       queueSummaries(this);
+      // One that runs already has nothing of what was queued since it began.
+      if (this.pushing) await this.pushing;
       await this.push();
       // This computer's topics for the notes the server now has (never fails the sync).
       await sendTopics(this);

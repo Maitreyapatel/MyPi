@@ -25,6 +25,7 @@ import {
   useOf,
   writeAgent,
 } from '@mypi/team';
+import { pushAll } from '../helpers/push.js';
 import { api, standInBackend } from '../helpers/backend.js';
 import { teamPerson } from '../helpers/team-person.js';
 import { tempDir } from '../helpers/tmp.js';
@@ -158,7 +159,7 @@ describe('your page and rules on your other computers', () => {
     });
     writeAgent(desktop.sync, use('team'));
     writeAgent(desktop.sync, more());
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     await laptop.sync.pull();
     expect(pageOf(laptop.sync)?.text).toBe('I own the web app.\n\nNow\n- The header');
     expect(useOf(laptop.sync, WEB)).toBe('team');
@@ -176,7 +177,7 @@ describe('your page and rules on your other computers', () => {
     expect(rules.allow).toMatchObject([{ person: 'u_ben', project: WEB, notes: true }]);
     // Taken back there, it is gone here, and here the stamp moves with it.
     writeAgent(laptop.sync, more(), true);
-    await laptop.sync.push();
+    await pushAll(laptop.sync);
     await desktop.sync.pull();
     expect(allowed(desktop.sync)).toEqual([]);
     expect(stamp(desktop.sync)).toBe(stamp(laptop.sync));
@@ -204,7 +205,7 @@ describe('your page and rules on your other computers', () => {
   for (const first of ['the change', 'the deletion'] as const)
     it(`taken back on one and changed on the other, ${first} sent first: the later one stays`, async () => {
       at(T, () => writeAgent(desktop.sync, more()));
-      await desktop.sync.push();
+      await pushAll(desktop.sync);
       await laptop.sync.pull();
       off(desktop);
       off(laptop);
@@ -231,14 +232,14 @@ describe('your page and rules on your other computers', () => {
     off(laptop);
     at(T + 5000, () => writeAgent(laptop.sync, use('never')));
     at(T, () => writeAgent(desktop.sync, use('team')));
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     // The laptop is back, and only pulls: the older one arrives while its own still waits.
     laptop.sync.api = desktop.sync.api;
     await laptop.sync.pull();
     expect(stored('project')).toMatchObject([{ use: 'team', at: T }]);
     expect(useOf(laptop.sync, WEB)).toBe('never');
     expect(laptop.sync.pending().count).toBe(1);
-    await laptop.sync.push();
+    await pushAll(laptop.sync);
     expect(stored('project')).toMatchObject([{ use: 'never', at: T + 5000 }]);
   });
 
@@ -246,12 +247,12 @@ describe('your page and rules on your other computers', () => {
     off(laptop);
     at(T, () => writeAgent(laptop.sync, use('team')));
     at(T + 5000, () => writeAgent(desktop.sync, use('never')));
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     const version = () => server.records().find((r) => r.kind === 'agent')?.version;
     expect(version()).toBe(1);
     // It pushes before it pulls.
     laptop.sync.api = desktop.sync.api;
-    await laptop.sync.push();
+    await pushAll(laptop.sync);
     expect(version()).toBe(1);
     expect(stored('project')).toMatchObject([{ use: 'never', at: T + 5000 }]);
     expect(useOf(laptop.sync, WEB)).toBe('never');
@@ -260,7 +261,7 @@ describe('your page and rules on your other computers', () => {
 
   it('a change is later than all before it, also when the clock went back a day', async () => {
     at(T, () => writeAgent(desktop.sync, use('team')));
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     await laptop.sync.pull();
     // The laptop's clock is a day behind. Its change is made after it saw the desktop's.
     at(T - 86_400_000, () => writeAgent(laptop.sync, use('never')));
@@ -270,7 +271,7 @@ describe('your page and rules on your other computers', () => {
     expect(stamp(laptop.sync)).toBe(T + 2);
     at(T - 86_400_000, () => writeAgent(laptop.sync, more(), true));
     expect(stamp(laptop.sync)).toBe(T + 3);
-    await laptop.sync.push();
+    await pushAll(laptop.sync);
     await desktop.sync.pull();
     expect(useOf(desktop.sync, WEB)).toBe('never');
     expect(stamp(desktop.sync)).toBe(T + 3);
@@ -331,7 +332,7 @@ describe('the print of the rules a computer would answer by', () => {
     off(desktop);
     at(T + 100, () => writeAgent(desktop.sync, use('never')));
     at(T + 101, () => writeAgent(laptop.sync, { what: 'page', text: 'I own the web app.' }));
-    await laptop.sync.push();
+    await pushAll(laptop.sync);
     expect(printOf(laptop.sync)).toBe(serverPrint());
     // The desktop is back. Until the laptop pulls, it has the newest stamp, and the old rule.
     off(laptop);
@@ -353,7 +354,7 @@ describe('the print of the rules a computer would answer by', () => {
     writeAgent(desktop.sync, more());
     writeAgent(desktop.sync, more(), true);
     expect(printOf(desktop.sync)).not.toBe(serverPrint());
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     expect(printOf(desktop.sync)).toBe(serverPrint());
     expect(printOf(laptop.sync)).not.toBe(serverPrint());
     await laptop.sync.pull();
@@ -382,7 +383,7 @@ describe('the print of the rules a computer would answer by', () => {
 
   it('never fits while there is a rule of a kind this MyPi does not know', async () => {
     writeAgent(desktop.sync, use('team'));
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     expect(knowsEveryRule(desktop.sync)).toBe(true);
     newer(false, T + 7);
     expect(printOf(desktop.sync)).not.toBe(serverPrint());
@@ -398,7 +399,7 @@ describe('the print of the rules a computer would answer by', () => {
 
   it('nor when a newer MyPi ran here once, and left such a rule in the table only', async () => {
     writeAgent(laptop.sync, use('team'));
-    await laptop.sync.push();
+    await pushAll(laptop.sync);
     expect(printOf(laptop.sync)).toBe(serverPrint());
     laptop.memory.db
       .prepare("INSERT INTO agent_records(uid, what, data, at) VALUES (?, 'quiet', '{}', ?)")
@@ -419,7 +420,7 @@ describe('the print of the rules a computer would answer by', () => {
 
   it('does not count a rule it has only a copy of, and does not obey yet', async () => {
     writeAgent(desktop.sync, use('never'));
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     await laptop.sync.pull();
     // As after an upgrade from 0.34, before the first sync.
     laptop.memory.db.prepare('DELETE FROM agent_records').run();
@@ -432,7 +433,7 @@ describe('the print of the rules a computer would answer by', () => {
   it('does not fit when two computers changed one rule at the same moment', async () => {
     writeAgent(desktop.sync, use('team'));
     const uid = `${ann.id}:project:`;
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     await laptop.sync.pull();
     expect(printOf(laptop.sync)).toBe(serverPrint());
     // The same `at`, another choice: the times alone would say that nothing differs.
@@ -460,7 +461,7 @@ describe('where your page and rules go, and where they do not', () => {
     const his = await computer('ben', ben.token);
     writeAgent(desktop.sync, { what: 'page', text: 'I own the web app.' });
     writeAgent(desktop.sync, more(ben.id));
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     await his.sync.sync();
     const me = desktop.sync.allProjects().find((p) => p.remote === 'me:')!.id;
     const sent = server.records().filter((r) => r.kind === 'agent');
@@ -508,7 +509,7 @@ describe('where your page and rules go, and where they do not', () => {
     writeAgent(desktop.sync, use('never'));
     writeAgent(desktop.sync, more());
     writeAgent(desktop.sync, more(), true);
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     await laptop.sync.pull();
     // As 0.34 leaves it: the records are there, the cursor is past them, and nothing read them.
     laptop.memory.db.prepare('DELETE FROM agent_records').run();
@@ -524,7 +525,7 @@ describe('where your page and rules go, and where they do not', () => {
     await desktop.sync.sync();
     const before = server.fake.copy();
     writeAgent(desktop.sync, use('never'));
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     server.fake.restore(before);
     expect(stored('project')).toEqual([]);
     await desktop.sync.sync();
@@ -594,7 +595,7 @@ describe('a time from the future', () => {
 
   it('that a server holds all the same is said, and never asked for again and again', async () => {
     writeAgent(desktop.sync, use('never'));
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     const [key, record] = [...server.fake.records.entries()].find(([, r]) => r.kind === 'agent')!;
     const far = { ...record.data, use: 'team', at: 8.64e15 };
     server.fake.records.set(key, { ...record, version: 9, seq: 1_000_000, data: far });
@@ -611,13 +612,13 @@ describe('a time from the future', () => {
 
   it('a clock that is days behind takes the rules of today, by the time the server wrote on them', async () => {
     writeAgent(desktop.sync, use('team'));
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     const setRight = clocksOff(-5 * DAY);
     await laptop.sync.pull();
     expect(useOf(laptop.sync, WEB)).toBe('team');
     // And what she closes there is newer than that, on the server too.
     writeAgent(laptop.sync, use('never'));
-    await laptop.sync.push();
+    await pushAll(laptop.sync);
     setRight();
     await desktop.sync.pull();
     expect(useOf(desktop.sync, WEB)).toBe('never');
@@ -661,6 +662,27 @@ describe('a time from the future', () => {
     expect(raw(agentUid(ann.id, use('never')))).toMatchObject({ here: 1 });
   }, 20_000);
 
+  it('is said also when another push was on its way as she changed it', async () => {
+    const setRight = clocksOff(3 * DAY);
+    const api = desktop.sync.api!;
+    const { post } = api;
+    let letGo = () => {};
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    api.post = (async (path: string, body: unknown) => {
+      if (path === 'push') await held;
+      return post.call(api, path, body);
+    }) as typeof post;
+    writeAgent(desktop.sync, use('ask'));
+    const first = desktop.sync.push();
+    const off = desktop.route<Unsent>('/team/agent/page', { text: 'I own the web app' });
+    letGo();
+    await first;
+    expect((await off).unsent?.text).toContain('The clock of this computer is ahead');
+    const waits = desktop.memory.db.prepare('SELECT error FROM team_outbox').all();
+    expect(waits.map((row) => row.error)).toEqual(['clock-ahead', 'clock-ahead']);
+    setRight();
+  });
+
   it('where nothing syncs but the switch, that one waits and goes in the same way', async () => {
     server.fake.noAgentPage = true;
     desktop.sync.forgetInfo();
@@ -703,7 +725,7 @@ describe('the most rules a person may have', () => {
 
   it('refused by the server, which knew of more: it is said until the server has it', async () => {
     writeAgent(desktop.sync, rule(0));
-    await desktop.sync.push();
+    await pushAll(desktop.sync);
     const [first] = [...server.fake.records.values()].filter((r) => r.kind === 'agent');
     for (let i = 1; i < LIMITS.agentRecords; i++) {
       const uid = agentUid(ann.id, rule(i));

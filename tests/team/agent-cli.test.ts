@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { addEpisode } from '@mypi/memory';
 import { agentCli, allowed, pageOf, rulesFor, useOf, type Cli } from '@mypi/team';
+import { pushAll } from '../helpers/push.js';
 import { api, standInBackend } from '../helpers/backend.js';
 import { teamPerson } from '../helpers/team-person.js';
 import { tempDir } from '../helpers/tmp.js';
@@ -263,7 +264,7 @@ describe('mypi team agent', () => {
     const share = async (text: string) => {
       add(text);
       ann.memory.db.prepare('UPDATE team_outbox SET due = 0').run();
-      await ann.sync.push();
+      await pushAll(ann.sync);
     };
     await share('The API listens on port 8080');
     expect(server.records().some((r) => r.project === id && r.kind === 'note')).toBe(true);

@@ -4,6 +4,7 @@
 import type { Threads } from '@mypi/team';
 import type { ThreadItem, ThreadPage, ThreadView } from '@mypi/shared';
 import { api, type Backend } from './backend.js';
+import { pushAll } from './push.js';
 import { teamPerson } from './team-person.js';
 
 export const API = 'github.com/acme/api';
@@ -73,7 +74,7 @@ export async function twoProjects(dir: string, server: Backend) {
       );
       who.memory.db.prepare("UPDATE items SET share = 'shared' WHERE id = ?").run(item.id);
       who.memory.db.prepare('UPDATE team_outbox SET due = 0').run();
-      await who.sync.push();
+      await pushAll(who.sync);
       return item.id;
     },
     /** A note someone keeps to their own computers. */

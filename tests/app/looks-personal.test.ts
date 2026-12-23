@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { memoryTools } from '@mypi/mcp';
 import type { SavedNote } from '@mypi/shared';
 import { memoryRoutes, type DaemonContext } from '../../apps/mypi/src/daemon/main.js';
+import { pushAll } from '../helpers/push.js';
 import { standInBackend } from '../helpers/backend.js';
 import { teamPerson } from '../helpers/team-person.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
@@ -20,7 +21,7 @@ const save = (text: string, more: Record<string, unknown> = {}) =>
 /** The notes in use on the team's server, by their words, once everything that waits has gone. */
 const shared = async () => {
   ann.memory.db.prepare('UPDATE team_outbox SET due = 0').run();
-  await ann.sync.push();
+  await pushAll(ann.sync);
   const project = [...server.fake.projects.values()].find((p) => p.remote.endsWith('/web'))!;
   return [...server.fake.records.values()]
     .filter((r) => r.kind === 'note' && r.project === project.id && !r.deleted)

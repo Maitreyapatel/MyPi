@@ -11,6 +11,7 @@ import { addEpisode } from '@mypi/memory';
 import { Board, TaskStore } from '@mypi/research';
 import type { ChatDetail, ChatView, TaskView } from '@mypi/shared';
 import { chatPlugin } from '../../apps/mypi/src/daemon/chat.js';
+import { pushAll } from '../helpers/push.js';
 import { annAndBen, submit, write } from '../helpers/request-work.js';
 import { messageText, type FakeRequest, type Reply } from '../helpers/fake-openai.js';
 import { git, gitRepo } from '../helpers/tmp.js';
@@ -76,7 +77,7 @@ beforeEach(async () => {
     text: 'The score is an integer. BOOKMARK',
     team: acme.team,
   });
-  await ben.sync.push();
+  await pushAll(ben.sync);
   // Within its ten minutes: it may still be kept.
   ben.memory.updateSettings({ teamPublishDelay: 600 } as never);
   ben.memory.remember('The score is cached. WAITSMARK', { cwd: repo, kind: 'project' });
@@ -272,7 +273,7 @@ async function run(
       "DELETE FROM team_outbox WHERE uid = (SELECT uid FROM items WHERE text LIKE '%WAITSMARK%')",
     )
     .run();
-  await ben.sync.push();
+  await pushAll(ben.sync);
   work.stopPump();
   return { started: task, ended };
 }
@@ -504,7 +505,7 @@ describe('a project of his own that goes to the team', () => {
     );
     await share();
     ben.memory.db.prepare('UPDATE team_outbox SET due = 0').run();
-    await ben.sync.push();
+    await pushAll(ben.sync);
     expect(solo()!.personal).toBe(false);
     expect(SECRET.filter((word) => theirs().includes(word))).toEqual([]);
     expect(world.server.records().filter((r) => r.kind === 'run' && !r.deleted)).toEqual([]);
@@ -513,7 +514,7 @@ describe('a project of his own that goes to the team', () => {
     work.store.update(ended.id, { state: 'done' });
     ben.fire({ type: 'research.state', task: ended.id });
     await sleep(200);
-    await ben.sync.push();
+    await pushAll(ben.sync);
     expect(theirs()).not.toContain('KEPTMARK');
   }, 90_000);
 
