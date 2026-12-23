@@ -49,8 +49,12 @@ export interface Said {
   by: 'user' | 'sync';
   /** Where the journal has it. */
   at?: number;
+  /** The note as its person shared it. */
+  shared?: MemoryItem;
   /** Its person shared it once, and took that back. */
   unshared?: boolean;
+  /** Open only because its person took back that they kept it: nobody said that a team may have it. */
+  undone?: boolean;
 }
 export type ItemPatch = Partial<
   Pick<
@@ -459,7 +463,8 @@ export class Items {
         if (said?.how === 'open' && (said.at ?? 0) > first) continue;
         if (said?.how !== 'open' && said?.by === 'user') continue;
         const same = keptOf(before) === how && (how !== null || before.share === 'shared');
-        if (same && (n !== id || by === 'sync')) continue;
+        // Kept already, but not by this person's word: now it is.
+        if (same && (by === 'sync' || (n !== id && this.said(n)?.by === 'user'))) continue;
         this.setKept(n, how ? 'private' : 'shared', how === 'me' ? 'me' : null);
         if (n === id && by === 'user') this.touch(n);
         const after = this.require(n);
@@ -524,9 +529,9 @@ export class Items {
     for (const row of rows) {
       if (row.undone) continue;
       const by = row.op === 'sync' ? ('sync' as const) : ('user' as const);
-      if (row.op === 'share' || String(row.batch).startsWith('shared:'))
-        return { how: 'open', by, at: Number(row.id) };
       const after = row.after ? (JSON.parse(String(row.after)) as MemoryItem) : null;
+      if (row.op === 'share' || String(row.batch).startsWith('shared:'))
+        return { how: 'open', by, at: Number(row.id), ...(after ? { shared: after } : {}) };
       const how = (after ? keptOf(after) : null) ?? (row.op === 'here' ? 'here' : 'me');
       return { how, by, ...(unshared ? { unshared } : {}) };
     }
@@ -535,7 +540,9 @@ export class Items {
     const before = first?.before ? (JSON.parse(String(first.before)) as MemoryItem) : null;
     const was = before ? keptOf(before) : null;
     if (!first) return null;
-    return was ? { how: was, by: 'sync' } : { how: 'open', by: 'user', at: Number(rows[0]!.id) };
+    return was
+      ? { how: was, by: 'sync' }
+      : { how: 'open', by: 'user', at: Number(rows[0]!.id), undone: true };
   }
   /** Whether a note had these words before, on this computer (as a team reads them). */
   hadText(id: number, text: string): boolean {

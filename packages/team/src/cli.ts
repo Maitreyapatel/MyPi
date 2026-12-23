@@ -372,6 +372,7 @@ export async function teamCli(sub: string, cli: Cli) {
         openThreads: string[];
         toName: string | null;
         warnings: string[];
+        print?: string;
       }>('/team/handoff/preview', args);
       cli.out(`Hand-off to ${draft.toName ?? 'everyone'} in ${draft.projectName}:`);
       if (draft.goal) cli.out(`  Goal: ${draft.goal}`);
@@ -381,7 +382,7 @@ export async function teamCli(sub: string, cli: Cli) {
       for (const w of draft.warnings) cli.out(w);
       if (!(await cli.confirm('Send it?', flags.values.has('yes'))))
         return cli.out('Nothing sent. Run it again with --yes to send without asking.');
-      await cli.call('/team/handoff', args);
+      await cli.call('/team/handoff', { ...args, ...(draft.print ? { print: draft.print } : {}) });
       return cli.out(
         `Sent. ${draft.toName ?? 'Your teammates'} will see it with their next message in ${draft.projectName}.`,
       );

@@ -20,6 +20,7 @@ import {
 } from '@mypi/shared';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
+import { toHerself, type Passed } from './guard.js';
 import { fitRun, ownTried, ranHere, runOf } from './tried.js';
 
 type Data = Record<string, unknown>;
@@ -68,11 +69,18 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
   const shared = new Map<string, string>();
   // The live cards this computer shows now. The server keeps them in memory only, so after it
   // restarts they are sent again as soon as the live channel is back.
-  const cards = new Map<string, { project: string; card: unknown; at: number }>();
+  const cards = new Map<string, { project: string; card: Passed<Data>; at: number }>();
+  /** The one call that shows a run while it works. */
+  const showLive = (project: string, uid: string, card: Passed<Data>) =>
+    sync.api?.request('PUT', 'live', { project, uid, card }).catch(() => {});
+  /** What a run says where its project syncs: to a team through the guard, else to yourself. */
+  const saidTo = (project: string, uid: string, data: Data) =>
+    sync.allProjects().some((p) => p.id === project && p.personal)
+      ? toHerself(data)
+      : sync.runWords(uid, project, data);
   sync.reconnected.push(() => {
     for (const [uid, { project, card, at }] of cards)
-      if (Date.now() - at < 10 * 60_000)
-        void sync.api?.request('PUT', 'live', { project, uid, card }).catch(() => {});
+      if (Date.now() - at < 10 * 60_000) void showLive(project, uid, card);
       else cards.delete(uid);
   });
   const runs = (team?: string) =>
@@ -209,7 +217,7 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     });
     if (shared.get(uid) === fingerprint) return;
     shared.set(uid, fingerprint);
-    sync.put('run', uid, team, fitRun({ ...result, finished: Date.now() }));
+    sync.put('run', uid, team, saidTo(team, uid, fitRun({ ...result, finished: Date.now() })));
   };
   const sharing = () => (memory.settings() as { teamShareRuns?: boolean }).teamShareRuns !== false;
   /**
@@ -263,9 +271,9 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       // At most one card update every 30 seconds per run.
       if (Date.now() - (sent.get(uid) ?? 0) < 30_000) return;
       sent.set(uid, Date.now());
-      const shown = card();
+      const shown = saidTo(String(team.id), uid, card());
       cards.set(uid, { project: String(team.id), card: shown, at: Date.now() });
-      await sync.api.request('PUT', 'live', { project: team.id, uid, card: shown }).catch(() => {});
+      await showLive(String(team.id), uid, shown);
       return;
     }
     sent.delete(uid);
@@ -281,10 +289,10 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     const team = snap?.task.project ? sync.teamOf(snap.task.project) : null;
     if (!snap || !team || !ACTIVE.has(snap.task.state) || !sharing() || !sync.api) return;
     const uid = `${sync.me}:${task}`;
-    const shown = cardOf(snap);
+    const shown = saidTo(String(team.id), uid, cardOf(snap));
     sent.set(uid, Date.now());
     cards.set(uid, { project: String(team.id), card: shown, at: Date.now() });
-    await sync.api.request('PUT', 'live', { project: team.id, uid, card: shown }).catch(() => {});
+    await showLive(String(team.id), uid, shown);
   };
   /** Let teammates steer one of your runs, or stop it (0.26). Off unless you turn it on. */
   routes.set('/team/steer', async (b) => {
@@ -349,7 +357,10 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     if (!team || !text) throw new UserError('Write a comment on a shared note or run.');
     if (findSecret(text)) throw new UserError('That comment seems to contain a secret.');
     // On a running research run: a suggestion its owner may let reach the run's agents (0.26).
-    const extra = kind === 'run' && b.direction === true ? { direction: true } : {};
+    const extra = kind === 'run' && b.direction === true ? { direction: true as const } : {};
+    // One of yours that you keep has no comments: nobody else knows that there is such a note.
+    if (kind === 'note' && !sync.noteStands(uid))
+      throw new UserError('Write a comment on a shared note or run.');
     return { uid: sync.comment(String(team), on, text.slice(0, LIMITS.comment), extra) };
   });
   /** The run's owner turns a teammate's comment into a note for the run's agents. */

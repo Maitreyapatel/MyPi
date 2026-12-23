@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import type { Evidence, ResearchSnapshot } from '@mypi/shared';
-import { teamView, weeklyDigest } from '@mypi/team';
+import { teamView, toHerself, weeklyDigest } from '@mypi/team';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 import { triedSection, TRIED_SHARE } from '@mypi/research';
 import { api, startBackend, type Backend } from '../helpers/backend.js';
 import { teamPerson } from '../helpers/team-person.js';
-import { rulesRecord, runRecord } from '../helpers/evidence-cards.js';
+import { notesOf, rulesRecord, runRecord } from '../helpers/evidence-cards.js';
 
 let dir: { path: string; cleanup: () => Promise<void> };
 let server: Backend;
@@ -471,19 +471,8 @@ describe('team research', () => {
     expect(shared()[0]?.data).toMatchObject({ best: 35, tried: [{ n: 2 }, { n: 1 }] });
   });
 
-  /** The team has the notes this evidence names: a record quotes no other (0.34.2). */
   const teamHas = async (evidence: Evidence) => {
-    const notes = [
-      ...evidence.relied.shared.map((note, i) => ({ uid: `n_relied${i}`, text: note.text })),
-      ...(evidence.v === 2 ? evidence.rules.map(({ uid, first }) => ({ uid, text: first })) : []),
-    ];
-    for (const { uid, text } of notes)
-      await bob.sync.send({
-        kind: 'note',
-        uid,
-        project: bob.sync.projects()[0]!.id,
-        patch: { text, type: 'convention', status: 'active', source: 'manual' },
-      });
+    await notesOf(evidence, bob.sync, bob.sync.projects()[0]!.id);
     await alice.sync.pull();
   };
   it("a result carries the run's evidence where the server offers it; a teammate sees its card", async () => {
@@ -768,14 +757,19 @@ describe('team research', () => {
     // and again, with every note behind it.
     const team = alice.sync.teamOf(alice.memory.project(repo).id)!;
     for (let i = 0; i < 30; i++)
-      alice.sync.put('run', `${alice.id}:big-${i}`, String(team.id), {
-        name: `run ${i}`,
-        report: `${i} ${'A line of the report. '.repeat(1400)}`.slice(0, 29_000),
-        playbook: Array.from({ length: 40 }, () => ({
-          section: 'failed',
-          text: 'A long entry. '.repeat(21),
-        })),
-      });
+      alice.sync.put(
+        'run',
+        `${alice.id}:big-${i}`,
+        String(team.id),
+        toHerself({
+          name: `run ${i}`,
+          report: `${i} ${'A line of the report. '.repeat(1400)}`.slice(0, 29_000),
+          playbook: Array.from({ length: 40 }, () => ({
+            section: 'failed',
+            text: 'A long entry. '.repeat(21),
+          })),
+        }),
+      );
     const sizes = alice.memory.db
       .prepare("SELECT sum(length(data)) AS n FROM team_records WHERE uid LIKE '%:big-%'")
       .get() as { n: number };

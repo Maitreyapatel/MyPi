@@ -20,7 +20,7 @@ import {
   type MemoryItem,
   type TeamRecord,
 } from '@mypi/shared';
-import { sourceKind } from './guard.js';
+import { sourceKind, toHerself } from './guard.js';
 import { isNews, isOld, keepHere, noteIn, openHere, takeChange, type Known } from './apply.js';
 import type { TeamSync } from './sync.js';
 
@@ -163,7 +163,7 @@ export function queueSummaries(sync: TeamSync, limit = 100) {
     const project = episode.project ? resolveProject(sync.db, episode.project) : null;
     // Summaries of projects that do not sync (temporary folders, switched off) stay here.
     if (project && !sync.teamOf(project)) continue;
-    sync.put('summary', episode.uid, String(me.id), {
+    const summary = {
       goal: episode.goal,
       summary: episode.summary.slice(0, 4000),
       decisions: episode.decisions.slice(0, 40).map((d) => d.slice(0, 600)),
@@ -175,7 +175,8 @@ export function queueSummaries(sync: TeamSync, limit = 100) {
       source: episode.source,
       scope: keyOf(sync, project),
       scopeName: nameOf(sync, project),
-    });
+    };
+    sync.put('summary', episode.uid, String(me.id), toHerself(summary));
     setEpisodeShare(sync.db, episode.uid, 'pending');
     queued++;
   }

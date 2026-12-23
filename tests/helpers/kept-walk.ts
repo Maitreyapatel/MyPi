@@ -10,7 +10,7 @@ import {
   type ExtractOp,
 } from '@mypi/memory';
 import { looksPersonal, UserError, type JournalEntry, type MemoryItem } from '@mypi/shared';
-import { TeamError } from '@mypi/team';
+import { teamHas, TeamError, toHerself } from '@mypi/team';
 import { fakeLlm } from './fake-llm.js';
 import { keptWorld, tables, type Computer, type KeptWorld } from './kept-world.js';
 import { memoryRoutes, type DaemonContext } from '../../apps/mypi/src/daemon/main.js';
@@ -42,6 +42,9 @@ const WEIGHTS = {
   learnReplace: 1,
   learnRetire: 1,
   tidy: 2,
+  // What is said of notes beside them: a card's words, and the result of a run.
+  card: 2,
+  runResult: 2,
   // Her computers and the server. One that does not sync is out of reach until it does.
   sync: 14,
   push: 3,
@@ -291,7 +294,9 @@ export class Walker {
       const one = seen.has(id) ? undefined : who.memory.items.get(id);
       seen.add(id);
       if (!one || one.author) continue;
-      for (const word of wordsIn(one.text)) words.add(word);
+      // Not a word that a model put into it from another note.
+      for (const word of wordsIn(one.text))
+        if (this.texts.get(word)?.notes.has(String(one.uid))) words.add(word);
       if (one.supersededBy) queue.push(one.supersededBy);
       for (const row of who.memory.db
         .prepare('SELECT id FROM items WHERE superseded_by = ? AND author IS NULL')
@@ -488,6 +493,8 @@ export class Walker {
     for (const word of wordsIn(item.text)) {
       const text = this.texts.get(word);
       text?.shared.push(this.at);
+      // Made team-wide: she shares one of the two notes that have it, and may keep the other.
+      if (text && text.notes.size > 1) text.twin = true;
     }
     // By itself, with all it said before: what is kept of its line, or only the other computer has, is
     // another note's now.
@@ -634,7 +641,8 @@ export class Walker {
           this.keeps(who, this.line(who, item), { news: false });
         await this.change(who, () => items.forget(item.id, 'user', b % 5 === 0));
         // What stood on both sides of it is one line still.
-        if (item.supersededBy && rest.length && items.line(rest[0]!).length !== rest.length)
+        const next = item.supersededBy ? items.get(item.supersededBy) : undefined;
+        if (next && !next.author && rest.length && items.line(rest[0]!).length !== rest.length)
           throw new Error('forgetting a note broke its line');
         return;
       }
@@ -789,6 +797,44 @@ export class Walker {
         for (const [{ id }, from] of made) this.wrote(items.get(id)!, from, true);
         return;
       }
+      case 'card': {
+        // What a card may say of a note is what the team has: nothing of one she keeps, at any moment.
+        const has = teamHas(who.memory.db, this.project(who));
+        const said = this.mine(who, { statuses: EVERY }).flatMap((n) => {
+          const words = has(n.id);
+          if (words && (keptOf(n) !== null || n.kind === 'profile'))
+            throw new Error(`a card names the note ${n.text}`);
+          return words ? wordsIn(words.text) : [];
+        });
+        const never = this.never().filter((w) => said.includes(w));
+        if (never.length) throw new Error(`a card says ${never.join()}`);
+        return;
+      }
+      case 'runResult': {
+        const team = who.sync.teamOf(this.project(who));
+        if (!team) return;
+        const secret = this.secret(who, a);
+        const says = `The export of ${secret ?? 'nothing'} is slow`;
+        const data = {
+          name: 'export',
+          goal: 'Make the export faster',
+          findings: ['It reads twice', says],
+          report: `# export\nIt reads twice.\n${says}.\n`,
+        };
+        const uid = `${w.a.id}:run${this.at}`;
+        // It ran on this computer: only here its words can be told from those of her notes.
+        who.memory.db
+          .prepare(
+            `INSERT INTO tasks(id, name, project, repo, spec_path, spec_hash, spec, mode, state, isolation, created)
+             VALUES (?, 'export', ?, ?, 'x.md', 'h', '{}', 'loop', 'done', 'worktree', 1)`,
+          )
+          .run(`run${this.at}`, this.project(who), w.repo);
+        const words = team.personal
+          ? toHerself(data)
+          : who.sync.runWords(uid, String(team.id), data);
+        who.sync.put('run', uid, String(team.id), words);
+        return;
+      }
       case 'sync':
         return this.online(who, () => who.sync.sync());
       case 'push':
@@ -919,21 +965,36 @@ export class Walker {
   // --- What must hold.
   /** Now, at any moment: no text that was only ever kept is anywhere else. */
   leaks(words: Iterable<string>, withBen: boolean): string[] {
-    const team = JSON.stringify(this.w.teamRecords());
+    const never = new Set(this.never());
+    const team = this.w.teamRecords();
+    const notes = JSON.stringify(team.filter((r) => r.kind !== 'run'));
+    const all = JSON.stringify(team);
     const his = withBen ? tables(this.ben).filter((t) => t.name !== 'projects') : [];
     const live = new Set(this.w.teamRecords().map((r) => r.uid));
     const out: string[] = [];
     for (const word of words) {
-      if (team.includes(word)) out.push(`${word} is in the team's records`);
+      // A run may say the words of a note that was shared when it said them.
+      const said = !never.has(word);
+      if ((said ? notes : all).includes(word)) out.push(`${word} is in the team's records`);
       // Earlier words of a note that he has, which was never taken back: they are in its history.
       const text = this.texts.get(word);
       const was =
         (text?.open || text?.shared.length) && [...text.notes].some((uid) => live.has(uid));
       for (const table of his)
-        if (table.text.includes(word) && !(was && table.name === 'journal'))
+        if (
+          table.text.includes(word) &&
+          !(was && table.name === 'journal') &&
+          !(said && table.name === 'team_records' && !this.inNotes(this.ben, word))
+        )
           out.push(`${word} is in Ben's ${table.name}`);
     }
     return out;
+  }
+  /** In a record of a note, as this computer knows it, or of anything else but a run. */
+  inNotes(who: Computer, word: string) {
+    return !!who.memory.db
+      .prepare("SELECT 1 FROM team_records WHERE kind != 'run' AND instr(data, ?) > 0")
+      .get(word);
   }
   /** After everyone synced: what she keeps is gone from everyone else, and nothing else is lost. */
   async end(): Promise<string[]> {

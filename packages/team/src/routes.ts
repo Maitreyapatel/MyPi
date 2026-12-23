@@ -1,6 +1,7 @@
 import { getMeta, newBatch, setMeta, type Kept, type Memory } from '@mypi/memory';
 import {
   pathsField,
+  sha256,
   UserError,
   type DaemonEvent,
   type MemoryItem,
@@ -8,9 +9,14 @@ import {
 } from '@mypi/shared';
 import { TeamError } from './api.js';
 import { cloudRoutes, mergeIntoProject, moveToTeam, upgradeNotice } from './cloud.js';
-import { dismissHandoff, draftHandoff, handoffs, sendHandoff } from './handoff.js';
+import {
+  dismissHandoff,
+  draftHandoff,
+  handoffs,
+  sendHandoff,
+  type HandoffDraft,
+} from './handoff.js';
 import { progressRoute } from './progress.js';
-import { shareCheck } from './guard.js';
 import { TeamSync } from './sync.js';
 import { watchTopics } from './topics.js';
 import { teamResearch } from './runs.js';
@@ -125,11 +131,7 @@ export async function teamPlugin(host: TeamHost) {
       blocked: [],
     };
     for (const note of notes) {
-      const d = shareCheck(
-        { ...note, share: note.share === 'local' ? 'pending' : (note.share ?? 'pending') },
-        true,
-        sync.names(),
-      );
+      const d = sync.mayGo(note, sync.standing(note));
       const group = d.share === 'shared' ? 'shared' : d.share === 'blocked' ? 'blocked' : 'private';
       groups[group].push({ id: note.id, text: note.text, ...(d.why ? { why: d.why } : {}) });
     }
@@ -321,15 +323,28 @@ export async function teamPlugin(host: TeamHost) {
       );
     return { workspace, project: book.project };
   };
-  // Hand-offs (0.26, ADR 0006): a previewed copy of a session summary for teammates.
-  const draftFor = (b: Record<string, unknown>) =>
-    draftHandoff(sync, memory.project(cwd(b)).id, {
+  // Hand-offs (0.26, ADR 0006): a previewed copy of a session summary for teammates. What was shown is
+  // what goes (0.34.2): the preview's answer has its `print`, and sending names it.
+  const shown = new Map<string, HandoffDraft>();
+  const asked = (b: Record<string, unknown>) => JSON.stringify([cwd(b), b.session, b.to]);
+  routes.set('/team/handoff/preview', async (b) => {
+    const draft = draftHandoff(sync, memory.project(cwd(b)).id, {
       ...(typeof b.session === 'string' && b.session ? { session: b.session } : {}),
       ...(typeof b.to === 'string' && b.to ? { to: b.to } : {}),
     });
-  routes.set('/team/handoff/preview', async (b) => draftFor(b));
+    const print = sha256(JSON.stringify(draft));
+    // A `mypi` from before 0.34.2 names no print: it gets what it was shown last for the same question.
+    for (const key of [print, asked(b)]) shown.set(key, draft);
+    while (shown.size > 40) shown.delete(shown.keys().next().value!);
+    return { ...draft, print };
+  });
   routes.set('/team/handoff', async (b) => {
-    const draft = draftFor(b);
+    const draft = shown.get(typeof b.print === 'string' ? b.print : asked(b));
+    if (!draft)
+      throw new UserError(
+        'Nothing was sent: look at the summary first.',
+        'Run `mypi team handoff` again. It shows what goes, then asks.',
+      );
     const uid = await sendHandoff(sync, draft);
     host.emit('team.changed', {});
     return { uid, draft };

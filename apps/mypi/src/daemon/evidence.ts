@@ -2,6 +2,7 @@ import {
   openChecks,
   remoteOf,
   repositoryOf,
+  resolveProject,
   sessionChecks,
   setChecks,
   setSnapshot,
@@ -20,7 +21,8 @@ import {
   type CodeNow,
   type Detected,
 } from '@mypi/research';
-import { errorMessage, type EvidenceV1 } from '@mypi/shared';
+import { errorMessage, localProjectId, type EvidenceV1 } from '@mypi/shared';
+import { teamHas } from '@mypi/team';
 import { VERSION } from '../version.js';
 
 /**
@@ -213,12 +215,15 @@ export async function sessionEvidence(
   const cwd =
     (typeof session?.cwd === 'string' && session.cwd) || rows.findLast((r) => r.cwd)?.cwd || null;
   const folder = cwd ? await folderOf(cwd, deps) : null;
+  const repo = cwd && folder?.repo ? remoteOf(cwd) : null;
+  // Its card goes to the team that has this repository, so that team's notes are the ones it names.
+  const project = repo ? resolveProject(db, localProjectId(repo)) : null;
   return buildSessionEvidence({
     session: sessionId,
     rows,
-    relied: readRelied(db, sessionId),
+    relied: readRelied(db, sessionId, teamHas(db, project)),
     detected: folder?.goals ?? null,
-    repo: cwd && folder?.repo ? remoteOf(cwd) : null,
+    repo,
     who: {
       person: personName(db),
       agent: typeof session?.agent === 'string' ? session.agent : null,

@@ -36,7 +36,17 @@ import { sweep } from './workspaces.js';
 import { forgetTopics, sendTopics, topicsFor } from './topics.js';
 import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
-import { looksPersonal, runWords, shareCheck, sourceKind } from './guard.js';
+import {
+  looksPersonal,
+  runWords,
+  shareCheck,
+  sourceKind,
+  suggestionWords,
+  typedWords,
+  UNREAD,
+  voteWords,
+  type Passed,
+} from './guard.js';
 
 /**
  * Notes of yours that went (0.34.2), in case a record of one comes again: from a project you were not in,
@@ -177,7 +187,7 @@ export class TeamSync {
     topicsFor(this, this.link.server, token);
     useFor(this, this.link.server, token);
     this.items.onChange = (before, after) => this.changed(before, after);
-    this.items.onSuggest = (item, patch, cause) => this.suggest(item, patch, cause);
+    this.items.onSuggest = (item, patch) => this.suggest(item, patch);
     this.abort = new AbortController();
     this.timer = setInterval(() => void this.tick(), 2000);
     this.timer.unref?.();
@@ -419,9 +429,9 @@ export class TeamSync {
   }
   /** False: this repository has another project here, which `refresh` has to look at first. */
   addProject(p: TeamProjectInfo): boolean {
-    const before = this.db.prepare('SELECT project FROM team_projects WHERE id = ?').get(p.id) as
-      | Row
-      | undefined;
+    const before = this.db
+      .prepare('SELECT project, personal FROM team_projects WHERE id = ?')
+      .get(p.id) as Row | undefined;
     const project = localProjectId(p.remote);
     // Another project of the server has this repository here. `refresh` says which one it is: a team's
     // before your private one, and none that is gone.
@@ -440,6 +450,7 @@ export class TeamSync {
            project = excluded.project`,
       )
       .run(p.id, project, p.name, p.remote, p.role, Date.now(), p.personal ? 1 : 0, p.team ?? null);
+    if (before?.personal && !p.personal) this.unread(p.id);
     // Its key changed on another computer (a remote was added): its notes follow it here.
     const old = before ? String(before.project) : null;
     if (old && old !== project && old !== 'me:') {
@@ -458,6 +469,10 @@ export class TeamSync {
     }
     return true;
   }
+  /** A team has it now, and nothing was pulled since (guard.ts). */
+  private unread(team: string) {
+    setMeta(this.db, UNREAD, [...new Set([...(getMeta<string[]>(this.db, UNREAD) ?? []), team])]);
+  }
   /** A project that the server just made, or let you in. */
   async join(p: TeamProjectInfo) {
     if (!this.addProject(p)) await this.refresh();
@@ -467,16 +482,14 @@ export class TeamSync {
    * went into, then this computer's copies merge the same way (notes, sessions, runs, topics).
    */
   followMerge(from: TeamProjectInfo, listed: { id: string; remote: string }[]) {
-    const row = this.db.prepare('SELECT project FROM team_projects WHERE id = ?').get(from.id) as
-      | Row
-      | undefined;
+    const known = this.db.prepare('SELECT project, personal FROM team_projects WHERE id = ?');
+    const row = known.get(from.id) as Row | undefined;
     const target = listed.find((p) => p.id === from.mergedInto);
     if (!row) return;
     // The project it went into is gone too (deleted, or you left it): as if removed.
     if (!target) return this.removeProject(from.id);
-    const into = this.db
-      .prepare('SELECT project FROM team_projects WHERE id = ?')
-      .get(target.id) as Row | undefined;
+    const into = known.get(target.id) as Row | undefined;
+    if (row.personal && !into?.personal) this.unread(target.id);
     const local = String(row.project);
     const there = into ? String(into.project) : localProjectId(target.remote);
     for (const table of ['team_records', 'team_outbox'])
@@ -680,20 +693,16 @@ export class TeamSync {
       );
   }
   /** Automation found a teammate's note outdated: leave a suggestion instead of changing it. */
-  private suggest(item: MemoryItem, patch: Record<string, unknown>, cause: string) {
+  private suggest(item: MemoryItem, patch: Record<string, unknown>) {
     const team = this.teamOf(item.project);
     if (!team || !item.uid) return;
-    const text =
-      patch.status === 'retired'
-        ? `MyPi thinks this note is out of date (${cause}).`
-        : patch.text
-          ? `MyPi suggests: ${String(patch.text)}`
-          : `MyPi suggests a change (${cause}).`;
+    const said = suggestionWords(this.items, item, patch);
+    if (!said) return;
     // The same suggestion once per note, not again with every daily run.
-    const key = `${item.uid}|${text}`;
+    const key = `${item.uid}|${said.text}`;
     const sent = getMeta<string[]>(this.db, SUGGESTED) ?? [];
     if (sent.includes(key)) return;
-    this.comment(String(team.id), `note:${item.uid}`, text, { suggestion: { ...patch, cause } });
+    this.put('comment', `c_${opId()}`, String(team.id), said);
     setMeta(this.db, SUGGESTED, [...sent, key].slice(-500));
   }
   /** Tell you when a teammate comments on your note or run. */
@@ -725,7 +734,7 @@ export class TeamSync {
     kind: 'comment' | 'vote' | 'run' | 'summary' | 'handoff',
     uid: string,
     team: string,
-    data: Record<string, unknown>,
+    data: Passed<Record<string, unknown>>,
   ) {
     this.db
       .prepare(
@@ -746,15 +755,15 @@ export class TeamSync {
     this.queue(kind, uid, team, kind === 'vote' ? 2000 : 0);
     return uid;
   }
-  /** A comment (or suggestion) on a note or run. */
-  comment(team: string, on: string, text: string, extra: Record<string, unknown> = {}) {
-    return this.put('comment', `c_${opId()}`, team, { on, text, ...extra });
+  /** A comment on a note or run, as its person typed it. */
+  comment(team: string, on: string, text: string, extra: { direction?: true } = {}) {
+    return this.put('comment', `c_${opId()}`, team, typedWords({ on, text, ...extra }));
   }
   /** Your vote on a team note (+1 useful, -1 not useful, 0 none). */
   vote(item: MemoryItem, value: number) {
     const team = this.teamOf(item.project);
     if (!team || !item.uid) return;
-    this.put('vote', `${item.uid}:${this.me}`, String(team.id), { note: item.uid, value });
+    this.put('vote', `${item.uid}:${this.me}`, String(team.id), voteWords(item.uid, value));
     this.countVotes(item.uid);
   }
   /** @internal */
@@ -891,6 +900,10 @@ export class TeamSync {
       // Local comments, votes and runs: send the whole record (the server keeps the author).
       if (!shadow || shadow.deleted) return null;
       const { local: _local, ...data } = old!;
+      // A vote or a comment names a note: one the team does not have is not named there.
+      const note = kind === 'vote' ? String(data.note) : /^note:(.+)$/.exec(String(data.on))?.[1];
+      if (note && !target?.personal && !this.live('note', note))
+        return this.waiting('note', note) ? undefined : null;
       const said =
         kind === 'run' && target && !target.personal
           ? this.runWords(uid, String(row.team), data)
@@ -931,19 +944,9 @@ export class TeamSync {
       this.items.keep(item.id, this.live('note', meUid(item)) ? 'me' : 'here', { by: 'sync' });
       return null;
     }
-    // "Shared" may be what your private workspace said of it: a team looks at it for the first time. So it
-    // does at new words that look personal, of a note that did not (undo brought them back, say).
-    const passed =
-      live &&
-      (old!.text === forTeam(item.text) ||
-        looksPersonal(old as { type: ItemType; text: string }, this.names()));
-    const seen = passed || !!target?.personal || !!item.author;
-    const first = item.share === 'shared' && !seen && !opened();
-    const decision = shareCheck(
-      first ? { ...item, share: 'pending' } : item,
-      target?.personal ? 'personal' : 'team',
-      this.names(),
-    );
+    const decision = target?.personal
+      ? shareCheck(item, 'personal')
+      : this.mayGo(item, live ? old! : undefined);
     // A note that looks personal goes to your own computers instead of the team.
     if (decision.keep && !item.author) this.keepPersonal(item.id);
     else if (decision.share !== 'private') this.items.mark(item.id, decision.share);
@@ -1010,24 +1013,48 @@ export class TeamSync {
     return { ...op, deleted: true, ...(kept ? { patch: { kept: true } } : {}) };
   }
   /** What a run's record says to the team that gets it (guard.ts). */
-  runWords(uid: string, team: string, data: Record<string, unknown>) {
-    const row = this.db.prepare('SELECT * FROM team_projects WHERE id = ?').get(team) as
+  runWords(
+    uid: string,
+    team: string,
+    data: Record<string, unknown>,
+    more: { held?: readonly string[]; here?: boolean } = {},
+  ) {
+    const row = this.db.prepare('SELECT project FROM team_projects WHERE id = ?').get(team) as
       | Row
       | undefined;
-    const book = this.handbookProjects().find((p) => p.workspace === row?.workspace);
-    return runWords(
-      this.db,
-      {
-        project: row ? String(row.project) : null,
-        held: [team, ...(book ? [book.id] : [])],
-        run: uid.slice(uid.indexOf(':') + 1),
-      },
-      data,
-    );
+    const project = row ? String(row.project) : null;
+    const run = uid.slice(uid.indexOf(':') + 1);
+    return runWords(this.db, { project, run, ...more }, data);
+  }
+  /** A record of this note stands on the server. */
+  noteStands = (uid: string) => this.live('note', uid);
+  /** What the team that has its project has of this note of yours. */
+  standing(item: MemoryItem) {
+    const known = item.uid ? this.known('note', item.uid) : undefined;
+    const team = this.teamOf(item.project);
+    const live = known && !known.deleted && known.version > 0 && known.team === team?.id;
+    return live && !team!.personal ? known.data : undefined;
   }
   private forgotKept(row: Row) {
     const base = row.base ? (JSON.parse(String(row.base)) as Record<string, unknown>) : null;
     return base?.kept === true && this.features.has('keys');
+  }
+  /**
+   * Whether a note of yours may go to a team, and with which words. Its first look decides about words that
+   * look personal, unless you shared them by an act of yours: that a note is "shared" may only be what your
+   * private workspace said of it, or be about other words, that undo has replaced. `there`: its record with
+   * that team now.
+   */
+  mayGo(item: MemoryItem, there?: Record<string, unknown>) {
+    if (item.author || keptOf(item)) return shareCheck(item, 'team', this.names());
+    const names = this.names();
+    const passed = (was?: { text?: unknown; type?: unknown }) =>
+      !!was &&
+      (forTeam(String(was.text)) === forTeam(item.text) ||
+        looksPersonal({ type: was.type as ItemType, text: String(was.text) }, names));
+    const said = this.items.said(item.id);
+    const open = passed(there) || (said?.how === 'open' && !said.undone && passed(said.shared));
+    return shareCheck({ ...item, share: open ? 'shared' : 'pending' }, 'team', names);
   }
   /** MyPi keeps a note that looks personal: this one alone, since only its words were looked at. */
   keepPersonal(id: number) {
@@ -1285,6 +1312,7 @@ export class TeamSync {
       }
       this.lastPull = Date.now();
       if (complete) {
+        if (getMeta<string[]>(this.db, UNREAD)?.length) setMeta(this.db, UNREAD, []);
         this.resendAfterRestore();
         this.setApart();
       }

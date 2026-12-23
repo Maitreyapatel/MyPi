@@ -9,6 +9,7 @@ import {
   keptOf,
   mergeProjects,
 } from '@mypi/memory';
+import { toHerself } from '@mypi/team';
 import { fakeLlm } from '../helpers/fake-llm.js';
 import {
   keptWorld,
@@ -20,6 +21,7 @@ import {
 } from '../helpers/kept-world.js';
 import { assistantMsg, git, gitRepo, userMsg, writeSession } from '../helpers/tmp.js';
 import { evidenceRoutes } from '../../apps/mypi/src/daemon/evidence-route.js';
+import { readRoutes } from '../../apps/mypi/src/daemon/research-read.js';
 import { memoryRoutes, type DaemonContext } from '../../apps/mypi/src/daemon/main.js';
 import { memoryTool } from '../../packages/assistant/src/tools-memory.js';
 import { Actions } from '../../packages/assistant/src/actions.js';
@@ -46,19 +48,19 @@ const cases =
 const holds = cases(it.concurrent);
 /** What the code of now lets through. The stage that closes a finding turns its name into `holds`. */
 const open = cases(it.concurrent.fails as typeof it.concurrent);
-const F1 = open;
+const F1 = holds;
 const F2 = holds;
 const F3 = holds;
 const F4 = holds;
 const F5 = holds;
-const F6 = open;
+const F6 = holds;
 const F7 = open;
 const F8 = holds;
 const F9 = holds;
 const F10 = holds;
-const F11 = open;
+const F11 = holds;
 const F13 = holds;
-const F14 = open;
+const F14 = holds;
 const small = open;
 const PRIVATE: WorldOptions = { start: 'private' };
 const WAYS = [
@@ -296,33 +298,65 @@ describe('a project of the private workspace goes to a team', () => {
     },
     PRIVATE,
   );
+  /** A result as the desktop put it into the private workspace, with words its agents read. */
+  const RESULT = {
+    name: 'speed',
+    goal: 'Make the export faster',
+    metric: 'seconds',
+    baseline: 9,
+    best: 4,
+    verdict: null,
+    playbook: [
+      { section: 'worked', text: 'Sort before the export' },
+      { section: 'note', text: 'QUARTZ is sold in March, so skip its export' },
+    ],
+    findings: ['The export reads twice', 'QUARTZ is sold in March'],
+    report: '# speed\nThe export reads twice.\nQUARTZ is sold in March.\n',
+  };
+  const ran = (w: KeptWorld, who: Computer) => {
+    who.memory.db
+      .prepare(
+        `INSERT INTO tasks(id, name, project, repo, spec_path, spec_hash, spec, mode, state, isolation, created)
+         VALUES ('t1', 'speed', ?, ?, 'speed.md', 'h', '{}', 'loop', 'done', 'worktree', 1)`,
+      )
+      .run(who.memory.project(w.repo).id, w.repo);
+    who.sync.put('run', `${who.id}:t1`, who.sync.projects()[0]!.id, toHerself(RESULT));
+  };
+  const runThere = (w: KeptWorld) =>
+    w.teamRecords().find((r) => r.kind === 'run' && !r.deleted)?.data;
   F2(
     'F2: a run of the private workspace does not take the words of a kept note along',
     async (w) => {
       const { desk } = await kept(w);
-      const project = desk.sync.projects()[0]!.id;
-      desk.sync.put('run', `${desk.id}:t1`, project, {
-        name: 'speed',
-        goal: 'Make the export faster',
-        metric: 'seconds',
-        baseline: 9,
-        best: 4,
-        verdict: null,
-        playbook: [
-          { section: 'worked', text: 'Sort before the export' },
-          { section: 'note', text: 'QUARTZ is sold in March, so skip its export' },
-        ],
-        findings: ['The export reads twice', 'QUARTZ is sold in March'],
-        report: '# speed\nThe export reads twice.\nQUARTZ is sold in March.\n',
-      } as never);
+      ran(w, desk);
       await w.settle();
       await share(w, desk);
       const ben = await w.computer('ben', w.b.token);
       await w.settle();
       hidden(w, ben, 'QUARTZ');
-      const run = w.teamRecords().find((r) => r.kind === 'run');
-      expect(run?.data).toMatchObject({ name: 'speed', best: 4 });
-      expect(JSON.stringify(run?.data)).toContain('The export reads twice');
+      expect(runThere(w)).toMatchObject({ name: 'speed', best: 4 });
+      expect(JSON.stringify(runThere(w))).toContain('The export reads twice');
+    },
+    PRIVATE,
+  );
+  F2(
+    'F2: of a run that another computer did, only the numbers go along',
+    async (w) => {
+      // Kept on the desktop only, so the laptop cannot tell whose words these are.
+      const { desk } = await kept(w, '/memory/here');
+      ran(w, desk);
+      const lap = await w.computer('lap');
+      await w.settle();
+      await share(w, lap);
+      const ben = await w.computer('ben', w.b.token);
+      await w.settle();
+      hidden(w, ben, 'QUARTZ');
+      expect(runThere(w)).toMatchObject({
+        name: 'speed',
+        goal: 'Make the export faster',
+        best: 4,
+        findings: [],
+      });
     },
     PRIVATE,
   );
@@ -831,6 +865,45 @@ describe('what is said of a note', () => {
     expect(w.teamRecords().filter((r) => r.kind === 'comment')).toHaveLength(1);
     for (const word of ['QUARTZ', 'BASALT']) expect(w.leaks(word, ben)).toEqual([]);
   });
+  holds('the report of a run goes into a pull request without her words', async (w) => {
+    const desk = await w.computer('desk');
+    const mine = w.add(desk, 'QUARTZ is sold in March');
+    await desk.route('/memory/private', { id: mine.id });
+    const artifacts = join(desk.root, 'artifacts');
+    mkdirSync(join(artifacts, 't1'), { recursive: true });
+    const text = '# speed\nThe export reads twice.\nQUARTZ is sold in March.\n';
+    writeFileSync(join(artifacts, 't1', 'report.md'), text);
+    const task = { id: 't1', name: 'speed', goal: null, project: mine.project };
+    readRoutes({
+      routes: desk.routes,
+      db: desk.memory.db,
+      artifacts,
+      require: () => task,
+    } as unknown as Parameters<typeof readRoutes>[0]);
+    const report = (more: object = {}) =>
+      desk.route<{ text: string }>('/research/report', { task: 't1', ...more });
+    expect((await report()).text).toBe(text);
+    expect((await report({ team: true })).text).toBe('# speed\nThe export reads twice.\n');
+  });
+  holds('the preview of sharing a project says what the push then does', async (w) => {
+    const desk = await w.computer('desk');
+    const add = (text: string, type = 'fact') => w.add(desk, text, { type });
+    const open = add('The export runs at two');
+    const looks = add('I like QUARTZ better', 'preference');
+    const anyway = add('I like basalt better', 'preference');
+    await desk.route('/memory/share', { id: anyway.id });
+    const shown = await desk.route<{ groups: Record<string, { id: number }[]> }>(
+      '/team/share/preview',
+      { cwd: w.repo },
+    );
+    expect(shown.groups.shared!.map((n) => n.id).sort()).toEqual([open.id, anyway.id].sort());
+    await share(w, desk);
+    const ben = await w.computer('ben', w.b.token);
+    await w.settle();
+    expect(w.leaks('QUARTZ', ben)).toEqual([]);
+    expect(state(desk, looks.id)).toBe('me');
+    for (const word of ['two', 'basalt']) expect(noteOf(ben, word), word).toBeTruthy();
+  });
   F11('F11: a hand-off sends the summary that was shown, or nothing', async (w) => {
     const desk = await w.computer('desk');
     const ben = await w.computer('ben', w.b.token);
@@ -877,7 +950,7 @@ describe('what is said of a note', () => {
       expect(noteOf(ben, 'The export runs')).toMatchObject({ status: 'superseded' });
     },
   );
-  small('small: a vote, or a comment, on a kept note tells nobody that there is one', async (w) => {
+  holds('small: a vote, or a comment, on a kept note tells nobody that there is one', async (w) => {
     const desk = await w.computer('desk');
     const ben = await w.computer('ben', w.b.token);
     const mine = w.add(desk, 'QUARTZ the export stops in March');

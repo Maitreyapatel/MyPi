@@ -1,13 +1,12 @@
 // Signing in to a server (MyPi Cloud, or one your organisation runs) and choosing which
 // repositories sync to your private workspace there.
-import { keptOf, type Memory } from '@mypi/memory';
+import type { Memory } from '@mypi/memory';
 import {
   cloudUrl,
   errorMessage,
   UserError,
   versionProblem,
   type InfoResponse,
-  type MemoryItem,
   type PushOp,
   type TeamProjectInfo,
   type TeamWorkspace,
@@ -23,10 +22,10 @@ import {
   type LinkQuestion,
   type SyncScreen,
 } from './everywhere.js';
-import { shareCheck } from './guard.js';
 import { meOn, meRow } from './me.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
+import { ranHere } from './tried.js';
 import { adopt, cantJoin, forget, hasPrivate, setOff, switchedOff } from './workspaces.js';
 
 type Body = Record<string, unknown>;
@@ -496,8 +495,6 @@ async function leaveFirst(sync: TeamSync, project: string) {
       | undefined;
     return found && sync.items.get(found.id);
   };
-  const check = (item: MemoryItem) =>
-    shareCheck(keptOf(item) ? item : { ...item, share: 'pending' }, 'team', sync.names());
   const send = async (op: Omit<PushOp, 'opId'>) => {
     try {
       await sync.send(op);
@@ -510,15 +507,15 @@ async function leaveFirst(sync: TeamSync, project: string) {
   };
   for (const { uid } of records('note')) {
     const item = itemOf(uid);
-    if (item && check(item).keep) sync.keepPersonal(item.id);
+    if (item && sync.mayGo(item).keep) sync.keepPersonal(item.id);
   }
   const gone = new Set<string>();
   for (const { uid, data } of records('note')) {
     const item = itemOf(uid);
     // One that is no longer here was forgotten, and its removal is still on its way. One that was changed
     // here stands there with its old words: those are looked at too.
-    const may = item && check(item).share === 'shared';
-    if (may && check({ ...item, text: String(data.text) }).share === 'shared') continue;
+    const may = item && sync.mayGo(item).share === 'shared';
+    if (may && sync.mayGo({ ...item, text: String(data.text) }).share === 'shared') continue;
     const op = { kind: 'note' as const, uid, project };
     await send(item ? sync.removal(op, item.id) : { ...op, deleted: true });
     if (may) sync.queue('note', uid, project, 0);
@@ -529,7 +526,8 @@ async function leaveFirst(sync: TeamSync, project: string) {
       if (gone.has(String(data.note ?? data.on ?? '').replace(/^note:/, '')))
         await send({ kind, uid, project, deleted: true });
   for (const { uid, data } of records('run')) {
-    const said = sync.runWords(uid, project, data);
+    const here = ranHere(sync.db, uid.slice(uid.indexOf(':') + 1));
+    const said = sync.runWords(uid, project, data, { held: [project], here });
     if (JSON.stringify(said) === JSON.stringify(data)) continue;
     // A field cannot be taken out of a record, so it is made anew.
     await send({ kind: 'run', uid, project, deleted: true });

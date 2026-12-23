@@ -9,6 +9,7 @@ import {
   UserError,
   type TeamRecord,
 } from '@mypi/shared';
+import { shownWords } from './guard.js';
 import type { TeamSync } from './sync.js';
 
 /**
@@ -129,13 +130,8 @@ export function draftHandoff(
 /** Send a previewed hand-off: one record in the team project, then a push. */
 export async function sendHandoff(sync: TeamSync, draft: HandoffDraft) {
   const uid = `h_${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
-  sync.put('handoff', uid, draft.project, {
-    goal: draft.goal,
-    done: draft.done,
-    nextStep: draft.nextStep,
-    openThreads: draft.openThreads,
-    to: draft.to,
-  });
+  const { goal, done, nextStep, openThreads, to } = draft;
+  sync.put('handoff', uid, draft.project, shownWords({ goal, done, nextStep, openThreads, to }));
   await sync.push();
   return uid;
 }

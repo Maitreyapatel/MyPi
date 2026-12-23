@@ -12,6 +12,7 @@ import {
   type EvidenceV1,
   type EvidenceV2,
 } from '@mypi/protocol';
+import type { TeamSync } from '@mypi/team';
 
 export const COMMIT = '9c41e07a5b0d4f3e8a7c6b5d4e3f2a1b0c9d8e7f';
 export const LATER = 'a3f8c12d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b';
@@ -208,6 +209,23 @@ export const sessionRecord = (): EvidenceV1 => ({
   client: '0.33.0',
 });
 
+/**
+ * A team gets the notes that this evidence names, by one of its members: a record quotes no other note
+ * (0.34.2).
+ */
+export async function notesOf(evidence: Evidence, member: TeamSync, project: string) {
+  const notes = [
+    ...evidence.relied.shared.map((note, i) => ({ uid: `n_relied${i}`, text: note.text })),
+    ...(evidence.v === 2 ? evidence.rules.map(({ uid, first }) => ({ uid, text: first })) : []),
+  ];
+  for (const { uid, text } of notes)
+    await member.send({
+      kind: 'note',
+      uid,
+      project,
+      patch: { text, type: 'convention', status: 'active', source: 'manual' },
+    });
+}
 export const view = (now: CardView['now'], more: Partial<CardView> = {}): CardView => ({
   now,
   title: null,
