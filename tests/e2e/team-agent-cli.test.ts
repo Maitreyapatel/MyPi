@@ -102,15 +102,16 @@ describe('a note for a team’s project', () => {
     expect(said).toBe(
       `Saved #${id} (preference, about web). ${stays} Undo with \`mypi memory undo\`.\n`,
     );
-    // A computer asks for its team's handbook once each time it starts, and right after a sign-in that
-    // may go wrong. This is about the words, so it starts its sync again when the handbook is not here.
-    const book = () =>
-      service('/team/handbook').then(
-        () => true,
-        () => false,
-      );
-    if (!(await book())) await service('/team/reload');
-    expect(await book()).toBe(true);
+    // The team's handbook comes with a sync, at the latest with the next one after this sign-in.
+    await expect
+      .poll(async () => {
+        await service('/team/sync');
+        return service('/team/handbook').then(
+          () => true,
+          () => false,
+        );
+      })
+      .toBe(true);
     expect(await remember('--team', 'I am away on Fridays.')).toMatch(
       /^Saved #\d+ to Acme's handbook\. It looks personal/,
     );

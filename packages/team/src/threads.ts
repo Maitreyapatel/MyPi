@@ -37,7 +37,7 @@ import {
   type ThreadState,
 } from '@mypi/shared';
 import { chosenTeams, knownTeams, printOf, rulesFor, stamp } from './agent.js';
-import { TeamError, type TeamApi } from './api.js';
+import { passesByItself, TeamError, type TeamApi } from './api.js';
 import { draftNotSent, forgetDraft, forgetLook, settleDraft } from './drafts.js';
 import type { TeamSync } from './sync.js';
 
@@ -53,9 +53,6 @@ const LOOK_AGAIN = 20;
 const PATIENCE_MS = 8000;
 /** An alert is for news: not for what a computer that was off for days catches up with. */
 const NEWS_MS = 86_400_000;
-/** Refusals that pass by themselves: no answer, signed out, too old, too many calls, a failure there. */
-const passes = (status: number) =>
-  status === 0 || [401, 408, 425, 426, 429].includes(status) || status >= 500;
 
 /** Where this computer is in the server's list of threads, for one account. */
 interface Place {
@@ -577,7 +574,7 @@ export class Threads {
       refusal = null;
       kept = () => void this.pull();
     }
-    if (refusal && passes(refusal.status)) {
+    if (refusal && passesByItself(refusal.status)) {
       this.db
         .prepare(
           'UPDATE thread_outbox SET attempts = attempts + 1, next = ?, error = ? WHERE id = ?',

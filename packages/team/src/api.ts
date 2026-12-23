@@ -10,6 +10,9 @@ export class TeamError extends Error {
     super(message);
   }
 }
+/** Refusals that pass by themselves: no answer, signed out, too old, too many calls, a failure there. */
+export const passesByItself = (status: number) =>
+  status === 0 || [401, 408, 425, 426, 429].includes(status) || status >= 500;
 /** Private addresses where plain http is acceptable: this computer and Tailscale. */
 function privateHost(host: string) {
   if (['localhost', '127.0.0.1', '::1', '[::1]'].includes(host) || host.endsWith('.ts.net'))

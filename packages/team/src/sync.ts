@@ -17,7 +17,7 @@ import {
   type TeamRecord,
   type TeamWorkspace,
 } from '@mypi/shared';
-import { TeamApi, TeamError } from './api.js';
+import { passesByItself, TeamApi, TeamError } from './api.js';
 import { loadToken, readLink, type TeamLink } from './credentials.js';
 import { applyRecord } from './apply.js';
 import { sweep } from './workspaces.js';
@@ -99,7 +99,7 @@ export class TeamSync {
   readonly synced: (() => Promise<void>)[] = [];
   /** Run after each pull that brought records. */
   readonly pulled: (() => void)[] = [];
-  /** Teams whose handbook this computer asked the server for (once per start). */
+  /** Teams whose handbook the server was asked for and answered about (once per start). */
   private handbooks = new Set<string>();
   /** The first sync after start (start itself never waits for the network). */
   ready: Promise<void> = Promise.resolve();
@@ -341,9 +341,15 @@ export class TeamSync {
       const missing = (me.teams ?? []).filter(
         (t) => !t.personal && !have.has(`handbook:${t.id}`) && !this.handbooks.has(t.id),
       );
+      const api = this.api!;
       for (const team of missing) {
-        this.handbooks.add(team.id);
-        await this.api!.post(`teams/${team.id}/handbook`, {}).catch(() => {});
+        // A no is an answer too. Without one the next sync asks again, also when this one was stopped
+        // on its way: a sign-in starts the sync anew.
+        const answered = await api.post(`teams/${team.id}/handbook`, {}).then(
+          () => true,
+          (error: unknown) => error instanceof TeamError && !passesByItself(error.status),
+        );
+        if (answered && this.api === api) this.handbooks.add(team.id);
       }
       if (missing.length) me = await this.api!.get<MeResponse>(mePath);
     }
