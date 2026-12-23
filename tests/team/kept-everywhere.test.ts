@@ -1758,12 +1758,10 @@ describe('notes that MyPi before 0.34.2 let out', () => {
   });
 });
 
-// Left as it is in 0.34.2, and written down here: with notes about you switched off on one computer
-// (`mypi cloud me off`), the next change of such a note there takes its record out of the person's own
-// project. The other computers read that as "forgotten", and lose the note. No teammate gets anything.
-describe('"cloud me off" on one computer, then a change there', () => {
-  const off = cases(it.skip as unknown as typeof it.concurrent);
-  for (const [what, make] of [
+// `mypi cloud me off` says that what is on the server stays there until its person forgets the note. MyPi before
+// 0.34.2 took a note out of there at its next change, and the other computers read that as "forgotten".
+describe('"cloud me off" on one computer', () => {
+  const kinds: [string, (w: KeptWorld, desk: Computer) => MemoryItem | Promise<MemoryItem>][] = [
     ['a note about her', (w, desk) => w.about(desk, 'BASALT prefers holidays by the lake')],
     [
       'a note she keeps',
@@ -1773,15 +1771,68 @@ describe('"cloud me off" on one computer, then a change there', () => {
         return note;
       },
     ],
-  ] as [string, (w: KeptWorld, desk: Computer) => MemoryItem | Promise<MemoryItem>][])
-    off(`${what} stays on the laptop`, async (w) => {
+  ];
+  for (const [what, make] of kinds) {
+    const begin = async (w: KeptWorld) => {
       const [desk, lap] = [await w.computer('desk'), await w.computer('lap')];
       const note = await make(w, desk);
       await w.settle();
-      expect(noteOf(lap, 'BASALT')).toBeTruthy();
+      expect(noteOf(lap, 'BASALT')).toMatchObject({ status: 'active' });
       await desk.route('/cloud/me', { on: false });
+      return { desk, lap, note };
+    };
+    holds(`${what} stays on the laptop, and changes go when it is on again`, async (w) => {
+      const { desk, lap, note } = await begin(w);
       desk.memory.items.pin(note.id, true, 'user');
       await w.settle();
-      expect(noteOf(lap, 'BASALT')).toBeTruthy();
+      expect(noteOf(lap, 'BASALT')).toMatchObject({ status: 'active' });
+      await desk.route('/cloud/me', { on: true });
+      await w.settle();
+      expect(noteOf(lap, 'BASALT')).toMatchObject({ status: 'pinned' });
     });
+    holds(`${what} is retired there when it is on again`, async (w) => {
+      const { desk, lap, note } = await begin(w);
+      desk.memory.items.update(note.id, { status: 'retired' }, 'retire', 'user');
+      await w.settle();
+      expect(noteOf(lap, 'BASALT')).toMatchObject({ status: 'active' });
+      await desk.route('/cloud/me', { on: true });
+      await w.settle();
+      expect(noteOf(lap, 'BASALT')).toMatchObject({ status: 'retired' });
+    });
+    holds(`${what} goes from the laptop when she forgets it`, async (w) => {
+      const { desk, lap, note } = await begin(w);
+      desk.memory.items.forget(note.id, 'user');
+      await w.settle();
+      expect(noteOf(lap, 'BASALT')).toBeUndefined();
+    });
+  }
+  holds('a kept note that she shares there goes to the team, and its kept copy goes', async (w) => {
+    const [desk, lap] = [await w.computer('desk'), await w.computer('lap')];
+    const ben = await w.computer('ben', w.b.token);
+    const note = w.add(desk, 'BASALT is sold in May');
+    await desk.route('/memory/private', { id: note.id });
+    await w.settle();
+    await desk.route('/cloud/me', { on: false });
+    await desk.route('/memory/share', { id: note.id });
+    await w.settle();
+    expect(noteOf(ben, 'BASALT')).toBeTruthy();
+    expect(state(lap, noteOf(lap, 'BASALT')!.id)).toBeNull();
+    expect(desk.sync.live('note', `${note.uid}.me`)).toBe(false);
+  });
+  holds('a note she keeps while it is off leaves the team, and stays on the laptop', async (w) => {
+    const [desk, lap] = [await w.computer('desk'), await w.computer('lap')];
+    const ben = await w.computer('ben', w.b.token);
+    const note = w.add(desk, 'BASALT is sold in May');
+    await w.settle();
+    await desk.route('/cloud/me', { on: false });
+    await desk.route('/memory/private', { id: note.id });
+    await w.settle();
+    expect(w.leaks('BASALT', ben)).toEqual([]);
+    expect(state(lap, noteOf(lap, 'BASALT')!.id)).toBe('here');
+    await desk.route('/cloud/me', { on: true });
+    await w.settle();
+    expect(noteOf(desk, 'BASALT')).toBeTruthy();
+    expect(noteOf(lap, 'BASALT')).toBeTruthy();
+    expect(w.leaks('BASALT', ben)).toEqual([]);
+  });
 });

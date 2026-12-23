@@ -12,9 +12,11 @@ import {
 import {
   findSecret,
   forTeam,
+  getMeta,
   keptUid,
   keyKind,
   localProjectId,
+  setMeta,
   unkeptUid,
   type ItemType,
   type MemoryItem,
@@ -37,6 +39,8 @@ import type { TeamSync } from './sync.js';
 export const meRow = (sync: TeamSync) =>
   (sync.db.prepare("SELECT * FROM team_projects WHERE remote = 'me:'").get() as Row | undefined) ??
   null;
+/** A note in your `me:` project changed here while `cloud me off` (0.34.2). */
+export const ME_UNSENT = 'team.me.unsent';
 /** Notes about you and summaries go to your other computers (the server offers it, and you agreed). */
 export function meOn(sync: TeamSync) {
   const setting = (sync.options.memory.settings() as { cloudSyncMe?: boolean }).cloudSyncMe;
@@ -143,11 +147,13 @@ export function sweepMe(sync: TeamSync) {
   const rows = sync.db
     .prepare(
       `SELECT id FROM items WHERE author IS NULL AND uid IS NOT NULL
-       AND ((kind = 'profile' AND share != 'private' AND status IN ('active','pinned'))
-         OR (kind = 'project' AND private_to = 'me'))`,
+       AND ((kind = 'profile' AND share != 'private') OR (kind = 'project' AND private_to = 'me'))`,
     )
     .all() as Row[];
   let queued = 0;
+  // Changes made here while it was off: each is compared with its record, so only what differs goes.
+  const unsent = getMeta<boolean>(sync.db, ME_UNSENT) === true;
+  if (unsent) setMeta(sync.db, ME_UNSENT, false);
   for (const row of rows) {
     const item = sync.items.get(Number(row.id));
     if (!item || !inMe(item)) continue;
@@ -158,9 +164,12 @@ export function sweepMe(sync: TeamSync) {
     // Its folder has a key since: your other computers know by that where the note is. Another key than the
     // one there is no reason: each computer may know the folder by its own.
     const place = item.kind === 'project' ? keyOf(sync, item.project) : '';
-    if (stands && place && !there.data.scope && !waiting) queueMe(sync, item, 0);
+    if (stands && (unsent || (place && !there.data.scope)) && !waiting) queueMe(sync, item, 0);
     if (stands || waiting) continue;
-    if (item.kind === 'profile') sync.items.mark(item.id, 'pending');
+    if (item.kind === 'profile') {
+      if (item.status !== 'active' && item.status !== 'pinned') continue;
+      sync.items.mark(item.id, 'pending');
+    }
     sync.queue('note', uid, String(me.id), 0);
     queued++;
   }

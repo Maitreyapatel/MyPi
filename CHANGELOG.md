@@ -23,6 +23,8 @@ A note you keep stays with you, whatever happens to it, until you share it.
 - **A note shared while its project did not sync goes to the team when the project does.** It never did before.
 - **`mypi memory forget N --purge` removes the note from the server too.** It stayed there before, and on your other computers.
 - **Fixed: after a server was restored from a copy, a note could go from all your computers.**
+- **Fixed: after `mypi cloud me off`, changing a note about you took it from your other computers.** What is on the server stays there
+  now, and your changes go when you turn it on again.
 - **Fixed: sync stopped for good when a repository whose project was merged got a new one.**
 - **Upgrade all your computers.** An older MyPi on another computer can still share a note you keep, when it changed the note before it
   heard of that. One on 0.34.2 takes the note back, but not a correction that the older one made of it. What you kept on an older

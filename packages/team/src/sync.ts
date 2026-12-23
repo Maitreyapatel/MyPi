@@ -73,7 +73,9 @@ const SUGGESTED = 'team.suggested';
 import {
   applyMe,
   inMe,
+  ME_UNSENT,
   meData,
+  meOn,
   meRow,
   meUid,
   projectFor,
@@ -1143,6 +1145,9 @@ export class TeamSync {
       | Row
       | undefined;
     const item = found ? this.items.get(Number(found.id)) : undefined;
+    // `cloud me off`: what is there stays there, until you forget the note or share it. Its record going would
+    // say "forgotten" to your other computers. What changed here goes when you turn it on again (`sweepMe`).
+    if (item && inMe(item) && !meOn(this)) return (setMeta(this.db, ME_UNSENT, true), null);
     const data = meData(this, item);
     if (data === 'blocked' && item?.kind === 'profile') this.items.mark(item.id, 'blocked');
     // Shared again: its kept copy goes with it, not before, or your other computers would lose it.
@@ -1501,10 +1506,10 @@ export class TeamSync {
     sweepMe(this);
   }
   /**
-   * MyPi 0.33 made an open note of new words for a kept one. It learned them as it said that they replace the
-   * kept ones, and nothing says that they were shared by themselves: they are kept here, and leave the team.
-   * Not one in the handbook: "team-wide" is an act. Nor where MyPi kept the first one by itself, since only that one looks personal: it was replaced already
-   * as it came here.
+   * MyPi 0.33 made an open note of new words for a kept one. It learned them as it said that they
+   * replace the kept ones, and nothing says that they were shared by themselves: they are kept here,
+   * and leave the team. Not one in the handbook: "team-wide" is an act. Nor where MyPi kept the first
+   * one by itself, since only that one looks personal: it was replaced already as it came here.
    */
   private keepCorrections() {
     const rows = this.db
