@@ -104,6 +104,18 @@ describe('a note kept from the team', () => {
     );
   });
 
+  it('one that went to the team before can be taken back: it leaves your teammates too', async (ctx) => {
+    if (!server.joinTeam) return ctx.skip();
+    const went = add('The old export is wrong.');
+    add('Staging listens on 4310.');
+    await settle();
+    expect(bens()).toContain('The old export is wrong.');
+    await ann.route('/memory/private', { id: went.id });
+    await settle();
+    expect(bens()).toEqual(['Staging listens on 4310.']);
+    expect(ann.memory.items.get(went.id)).toMatchObject({ share: 'private', privateTo: 'me' });
+  });
+
   it('your correction of a teammate’s note is a new note for everyone, as before', async (ctx) => {
     if (!server.joinTeam) return ctx.skip();
     add('Staging listens on 4300.');
