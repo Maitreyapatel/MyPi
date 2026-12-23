@@ -10,7 +10,6 @@ import {
   startToBest,
   truncate,
   UserError,
-  workTitle,
   type CardNow,
   type Evidence,
   type TaskView,
@@ -295,9 +294,6 @@ export function pullRequestTitle(
       : '';
   return `research: ${t.name}${measured}`;
 }
-/** The title for work a teammate asked for: as its plan had it when its person pressed Start. */
-export const requestTitle = (task: Pick<TaskRecord, 'goal' | 'pull'>) =>
-  task.pull?.title || workTitle(agentLine(task.goal));
 /** Said on top of such a pull request. No name: the project's people may be others than the team's. */
 export const ASKED_FOR = 'Asked for by a teammate through MyPi.';
 

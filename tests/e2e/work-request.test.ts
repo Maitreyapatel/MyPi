@@ -253,6 +253,7 @@ describe.skipIf(!ready)('Ann requests work from Ben', () => {
     expect([done.state, done.kept]).toEqual(['done', 1]);
     const log = git(two.repos.ben, 'log', '-p', '--format=%B', `main..${done.branch}`);
     expect(log).toContain("+exports.field = () => 'state';");
+    expect(log.startsWith(`${TITLE}\n`)).toBe(true);
     const { text } = await service<{ text: string }>(two.ben, '/research/report', {
       task: done.id,
     });

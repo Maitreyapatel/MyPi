@@ -11,6 +11,7 @@ import {
   pullRequestTitle,
   reportForPullRequest,
   reportMarkdown,
+  requestCommit,
   requestTitle,
   type Answered,
   type Proposal,
@@ -332,6 +333,19 @@ describe('from a run’s branch to its pull request', () => {
 });
 
 describe('the words of a pull request for a teammate', () => {
+  it('its commit is the title, then the agent’s sentence whole, and closes and calls nothing', () => {
+    const goal = 'The orders route names its field `state`. Nothing else changes.';
+    const said =
+      'Named the field `state` in the route and in its test, as @dara asked in #12, since every page reads it from there and none of them knows of `status`.';
+    const commit = requestCommit({ goal }, said);
+    const [title, blank, ...body] = commit.split('\n');
+    expect([title, blank]).toEqual(['The orders route names its field `state`', '']);
+    expect(body.join(' ')).toBe(said.replace('@dara', 'dara').replace('#12', 'no. 12'));
+    expect(Math.max(...body.map((line) => line.length))).toBeLessThanOrEqual(72);
+    // What the agent said was for the agents alone, or nothing: the title says it.
+    for (const none of ['A change for the goal.', '  '])
+      expect(requestCommit({ goal, pull: { title: 'Name it' } }, none)).toBe('Name it');
+  });
   it('its title is the one in the plan, else what the goal says first; an address is only a pull request’s', () => {
     const goal = 'The orders route names its field `state`. Nothing else changes.';
     expect(requestTitle({ goal })).toBe('The orders route names its field `state`');

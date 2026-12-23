@@ -464,7 +464,8 @@ export function cutTitle(text: string): string {
   const line = end(text.replace(/\s+/g, ' ').trim());
   if (line.length <= TITLE_MAX) return line;
   let part = line.slice(0, TITLE_MAX - 1);
-  if (line[TITLE_MAX - 1] !== ' ' && part.includes(' ')) part = part.slice(0, part.lastIndexOf(' '));
+  if (line[TITLE_MAX - 1] !== ' ' && part.includes(' '))
+    part = part.slice(0, part.lastIndexOf(' '));
   if ((part.match(/`/g)?.length ?? 0) % 2) part = part.slice(0, part.lastIndexOf('`'));
   return `${end(part.replace(/[\uD800-\uDBFF]$/, ''))}…`;
 }

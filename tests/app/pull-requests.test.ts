@@ -100,6 +100,10 @@ describe('from checked work to a pull request', () => {
     // What was checked is on the project's remote, on the run's own branch; the main one did not move.
     expect(git(origin, 'rev-parse', task.branch!)).toBe(task.bestCommit);
     expect(git(origin, 'rev-parse', 'main')).toBe(task.baseCommit);
+    // The project's history says what was done, by the title of the plan: nothing of attempts or numbers.
+    expect(git(origin, 'log', '--format=%an|%B', `main..${task.branch!}`).trim()).toBe(
+      'MyPi research|The orders route names its field `state` in place of `status`\n\nName the field state',
+    );
     const [pull] = hub.pulls();
     expect(pull!.title).toBe('The orders route names its field `state` in place of `status`');
     expect(pull!.args).toEqual(

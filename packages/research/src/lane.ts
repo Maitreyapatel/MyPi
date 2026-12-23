@@ -30,6 +30,7 @@ import { runExploration, type Findings } from './explore.js';
 import type { Measurement, MeasureOptions, MetricRun } from './metric.js';
 import type { MeasureKind, MeasureWhere } from './measurements.js';
 import { requestFolder } from './request.js';
+import { UNSAID } from './request-words.js';
 import type { SandboxConfig } from './sandbox.js';
 import { globMatcher, type Spec } from './spec.js';
 import type { Lane, TaskStore } from './store.js';
@@ -177,8 +178,6 @@ export interface Outcome {
 /** Said to the agents of a request whose check is a test of its own (0.35): that one is not kept. */
 const OWN_TEST =
   'The test under .mypi/ only checks this run and is not kept. The project’s own tests run without it. Add a test of the same to them, in a file you may edit.';
-/** Said in place of what an agent wrote, when that told something only the agents may know (0.35). */
-const UNSAID = 'A change for the goal.';
 /**
  * A request's own test in its lane, for the agent's commands: there for the check, and for a command that
  * names its folder. The project's tests run without it, as MyPi runs them. Undefined: it has none.
