@@ -148,6 +148,11 @@ into a plan, and a plan into a run of the one engine there is.
   is, dot folders too. So the spec's check runs `withoutOwnTest` (`lanes.ts`), at Start, before the first
   attempt and in each one, and so do the agent's commands that do not name the test. The run's own copy puts
   it back, or the next reset of the lane does.
+- **What is committed never leads out of a copy.** `inside.ts` is the one way MyPi writes, copies, deletes and
+  reads in a folder that others wrote in: each folder on the way is opened by itself, and no link is followed.
+  The sandbox follows links of the person's folder only (`linksOf`), and none for a request (`foreign`).
+  `neverOpened` (`sandbox.ts`) has the places no link opens. Every git call goes through `git.ts`, which lets a
+  repository name no program; in a request's copy the person's filters are off too (`holdForeign`).
 - `refusedCall` (`refused.ts`) tells a runner that does not know an option from the project's own program,
   where a new option may be the work.
 - **The condition and the standards are `directions.json` in the run's folder,** apart from the board. What

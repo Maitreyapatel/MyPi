@@ -135,9 +135,9 @@ The spec's sections decide the kind.
 
 1. MyPi makes a private worktree for each agent from the current best result. It starts from your
    checkout: every `node_modules` folder and every top-level link (a toolchain or dataset link) is
-   copied in once, so tests run without installing again. Folders behind those links are readable;
-   credential folders inside them (`docker-config`, `.docker`, `.ssh`, `.aws`, `.npmrc`, …) stay
-   hidden.
+   copied in once, so tests run without installing again. Folders behind those links are readable,
+   [but for a few](#safety-and-cost); credential folders inside them (`docker-config`, `.docker`,
+   `.ssh`, `.aws`, `.npmrc`, …) stay hidden.
 2. The agent edits and calls `submit_experiment`. With it, the agent says what it thinks holds the
    metric back and the metric value it expects, before MyPi measures anything. MyPi checks that
    only editable files changed and read-only files are untouched.
@@ -429,6 +429,13 @@ without a password prompt; `mypi research hosts test gpu1` checks it.
   folders: `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker` and `.azure`. Code such as
   `credentials.py` stays, and so do certificates such as `cacert.pem`. MyPi does not look inside
   `node_modules`, `site-packages` or `.git`.
+- **A link opens a dataset or a toolchain, never the rest of your computer.** Teammates commit to your
+  projects too. A run follows the links at the top of your own folder of the project. It does not follow
+  one that a command, or your setup, made in the copy: name such a folder under `data:`. Never opened, by
+  a link or by `data:`: the whole disk, your home or what holds it, `/tmp` as a whole, `/run`, `/proc`,
+  `/sys`, `/dev`, and a folder with a running program's socket in it. Drives in `/run/media` do open.
+- **MyPi writes through no link** in a copy or in your folder. When `.mypi` in your project is a link,
+  MyPi says so and writes nothing there.
 - **MyPi's own Node comes last on a run's PATH,** so `node` works in a run even on a computer with
   no Node of its own. Your own tools come first and win.
 - All agents share your model login. When the provider limits you, MyPi lowers the number of agents,

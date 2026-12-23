@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Fixed: a link in a project could open too much of your computer to a run.** The sandbox now follows only
+  the links of your own folder, and never to the whole disk, your home, or a running program's socket.
+- **Fixed: a command in a run could have git on your computer start a program.** The copy's `.git` cannot be
+  changed from the sandbox now, and git looks into no repository inside a copy.
+- **MyPi writes, copies and deletes through no link,** in a run's copy or in your folder. When `.mypi` in your
+  project is a link, MyPi says so and writes nothing there.
 - **Fixed: a run in a team's project could repeat your private notes in what the team gets.** Such a run now
   reads only the notes the team has; `--private` (or **Private run**) lets one read all, and shares nothing.
 - **When a project moves from your private workspace to a team, results of its runs stay with you.** Those
