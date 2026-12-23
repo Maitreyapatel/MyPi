@@ -148,6 +148,8 @@ into a plan, and a plan into a run of the one engine there is.
   is, dot folders too. So the spec's check runs `withoutOwnTest` (`lanes.ts`), at Start, before the first
   attempt and in each one, and so do the agent's commands that do not name the test. The run's own copy puts
   it back, or the next reset of the lane does.
+- `refusedCall` (`refused.ts`) tells a runner that does not know an option from the project's own program,
+  where a new option may be the work.
 - **The condition and the standards are `directions.json` in the run's folder,** apart from the board. What
   an agent writes is replaced when it says them again, and a change that copies them is rejected
   (`directions.ts`).

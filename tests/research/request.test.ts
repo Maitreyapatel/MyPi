@@ -3,7 +3,7 @@
 // person told the agents alone stays out of all that the run leaves behind.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   bwrapAvailable,
   filesOfCheck,
@@ -244,6 +244,132 @@ describe('what one run of the check says', () => {
   });
 });
 
+describe('a program that does not take the command it is given', () => {
+  let copy: string;
+  beforeAll(async () => {
+    copy = await gitRepo(join(dir.path, 'cli'), {
+      'package.json': JSON.stringify({
+        bin: { orders: 'bin/orders.js' },
+        scripts: {
+          test: 'vitest run --watchh',
+          orders: 'node bin/orders.js',
+          check: 'npm run orders --',
+        },
+      }),
+      'bin/orders.js': '',
+      'tool/__main__.py': '',
+    });
+  });
+  const judge = (check: string, code: number, output: string, node: string | null = null) =>
+    judgeCheck({ code, output, timedOut: false }, spec({ check }).spec, null, copy, node);
+  it('says nothing about the work, and is named, with the version of Node', () => {
+    for (const [check, code, output, text] of [
+      [
+        'node --test x.js',
+        9,
+        '/usr/bin/node: bad option: --test',
+        '`node` is 10.19.0 here, and does not know `--test`, so nothing ran.',
+      ],
+      [
+        'npm test',
+        9,
+        '> t\n> node --test\n\nnode: bad option: --test',
+        '`node` is 10.19.0 here, and does not know `--test`, so nothing ran.',
+      ],
+      [
+        'npm test',
+        1,
+        'CACError: Unknown option `--watchh`',
+        '`vitest` does not know `--watchh`, so nothing ran.',
+      ],
+      [
+        'npx vitest run --not-an-option=1',
+        1,
+        'CACError: Unknown option `--notAnOption`',
+        '`vitest` does not know `--not-an-option`, so nothing ran.',
+      ],
+      [
+        'node node_modules/vitest/vitest.mjs run --foo',
+        1,
+        'Unknown option `--foo`',
+        '`vitest.mjs` does not know `--foo`, so nothing ran.',
+      ],
+      [
+        'pnpm exec jest --foo',
+        1,
+        '● Unrecognized CLI Parameter:\n\n  Unrecognized option "foo".',
+        '`jest` does not know `--foo`, so nothing ran.',
+      ],
+      [
+        'python3 -m pytest -q --foo',
+        4,
+        'ERROR: usage: __main__.py [options]\n__main__.py: error: unrecognized arguments: --foo',
+        '`pytest` does not know `--foo`, so nothing ran.',
+      ],
+      [
+        'cargo test --foo',
+        1,
+        "error: unexpected argument '--foo' found",
+        '`cargo` does not know `--foo`, so nothing ran.',
+      ],
+      [
+        'go test -foo ./...',
+        2,
+        'flag provided but not defined: -foo',
+        '`go` does not know `-foo`, so nothing ran.',
+      ],
+      [
+        'npx tsc --foo',
+        1,
+        "error TS5023: Unknown compiler option '--foo'.",
+        '`tsc` does not know `--foo`, so nothing ran.',
+      ],
+      [
+        'grep -xj a b',
+        2,
+        "grep: invalid option -- 'j'",
+        '`grep` does not know `-xj`, so nothing ran.',
+      ],
+      [
+        'bash --foo x.sh',
+        2,
+        'bash: --foo: invalid option',
+        '`bash` does not know `--foo`, so nothing ran.',
+      ],
+      [
+        'npm run lint && python3 -m unittest',
+        2,
+        'usage: python3 -m unittest [-h] [-v]',
+        '`unittest` only printed how it is used, so nothing ran.',
+      ],
+    ] as [string, number, string, string][]) {
+      const said = judge(check, code, output, '10.19.0');
+      expect([said.state, said.text], output).toEqual(['cannot', text]);
+    }
+    expect(judge('node --test x.js', 9, 'node: bad option: --test').text).toBe(
+      '`node` does not know `--test`, so nothing ran.',
+    );
+  });
+  it('an option the project’s own program does not have yet is what the work may be', () => {
+    for (const [check, output] of [
+      ['node bin/orders.js list --json', "error: unknown option '--json'"],
+      ['./bin/orders.js --json', 'Unknown option: --json'],
+      ['npx orders --json', 'unknown option --json'],
+      ['npm run orders -- --json', "error: unknown option '--json'"],
+      ['npm run check -- --json', "error: unknown option '--json'"],
+      ['npm run orders -- list', 'Usage: orders <command>'],
+      ['python3 -m tool --json', 'tool: error: unrecognized arguments: --json'],
+      ['cargo run -- --json', "error: unexpected argument '--json' found"],
+      // A test printed it: no word of the command itself.
+      [
+        'npx vitest run test/cli.test.js',
+        "AssertionError: expected \"error: unknown option '--json'\" to be ''",
+      ],
+    ] as [string, string][])
+      expect(judge(check, 1, output).state, check).toBe('fails');
+  });
+});
+
 let dir: Awaited<ReturnType<typeof tempDir>>;
 let origin: string;
 let repo: string;
@@ -326,7 +452,7 @@ describe('a check is tried in a copy of the commit the work starts from', () => 
   const attempt = async (
     patch: Partial<WorkSpecInput>,
     given: { name: string; text: string } | null = FAILS,
-    options: { tests?: boolean } = {},
+    { path: first, ...options }: { tests?: boolean; path?: string } = {},
   ) => {
     const base = (await remoteBase(repo))!;
     const path = join(dir.path, 'worktrees', 'trial');
@@ -342,6 +468,7 @@ describe('a check is tried in a copy of the commit the work starts from', () => 
         worktree: copy,
         readOnly: [],
         data: [],
+        ...(first ? { path: [first] } : {}),
         network: made.spec.scope.network,
         cache: join(dir.path, 'cache'),
         protect: [],
@@ -368,6 +495,20 @@ describe('a check is tried in a copy of the commit the work starts from', () => 
     expect((await attempt({ files: ['lib/**'] })).text).toBe(
       'None of the files the plan may change is in the project.',
     );
+  });
+  it('Node is asked for its version when it does not know an option, and for nothing else', async () => {
+    const node = `is ${process.versions.node} here, and does not know \`--not-an-option\``;
+    const check = 'node --not-an-option';
+    const paths = { path: dirname(process.execPath) };
+    expect((await attempt({ check }, null, paths)).text).toContain(node);
+    expect(
+      await attempt({ tests: 'node --not-an-option x.js' }, FAILS, { tests: true, ...paths }),
+    ).toMatchObject({
+      state: 'cannot',
+      text: expect.stringContaining(
+        `The project's own tests (\`node --not-an-option x.js\`) did not run: \`node\` ${node}`,
+      ) as string,
+    });
   });
   it('the project’s own tests must pass there first, when they are asked for', async () => {
     expect((await attempt({ tests: 'npm test' }, FAILS, { tests: true })).state).toBe('fails');

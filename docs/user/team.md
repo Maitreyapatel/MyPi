@@ -374,7 +374,8 @@ only you see. Your teammate reads "I've passed this to Ben". The plan has:
 - **what to decide first,** when something is not clear.
 
 Before you press Start, MyPi runs that one command and nothing else: in a sandbox, on a copy of the
-project's main branch, without the network. So you read whether it fails for the right reason.
+project's main branch, without the network. So you read whether it fails for the right reason. When Node
+does not know an option in it, MyPi asks Node for its version, and tells you.
 
 Change any part, then **Save**. **Add a condition** is for the agent alone, such as "keep the old name
 until March". It goes with your standards from [your page](#the-page-about-you). MyPi keeps both out of
