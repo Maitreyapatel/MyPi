@@ -63,7 +63,11 @@ export function useStore<T>(selector: (s: State) => T): T {
     () => selector(state),
   );
 }
+/** How often the rail was closed: what was asked for before that does not open it again. */
+let closings = 0;
+export const railClosings = () => closings;
 export function setRail(patch: Partial<State['rail']>) {
+  if (state.rail.open && patch.open === false) closings++;
   set({ rail: { ...state.rail, ...patch } });
   remember.set('rail', { ...state.rail, back: null });
 }

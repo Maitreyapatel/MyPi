@@ -1871,6 +1871,38 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       }
   }, 90_000);
 
+  it('a new conversation leaves Ask MyPi closed when you closed it first, and is there when you open it', async () => {
+    await chrome.resize(SIZES[0]!);
+    await open(runAt());
+    await shown('run');
+    await chrome.waitFor(has('aside.rail'));
+    // The server's answer arrives in the very moment the panel is closed: what a slow one does by chance.
+    await chrome.evaluate(`(() => {
+      const real = window.fetch;
+      const closed = new Promise((go) => addEventListener('click', (e) =>
+        e.target.closest?.("aside.rail button[title='Close']") && go()));
+      window.fetch = async (...sent) => {
+        const answer = await real(...sent);
+        if (!String(sent[0]?.url ?? sent[0]).includes('chat/new')) return answer;
+        window.newChat = (await answer.clone().json()).chat.id;
+        await closed;
+        return answer;
+      };
+    })()`);
+    const click = (title: string) =>
+      chrome.evaluate(`document.querySelector("aside.rail button[title='${title}']").click()`);
+    await click('New conversation');
+    await chrome.waitFor('!!window.newChat');
+    await click('Close');
+    // It is the chosen one by now. The panel is as it was left.
+    await chrome.waitFor(
+      `Object.entries(localStorage).some(([key, kept]) => key.includes('rail') && JSON.parse(kept).chat === window.newChat)`,
+    );
+    expect(await chrome.evaluate<boolean>(has('aside.rail'))).toBe(false);
+    await press('Talk to this run');
+    await chrome.waitFor(has('aside.rail'));
+  }, 60_000);
+
   it('says a run state and an attempt result in the words people read', async () => {
     await chrome.resize(SIZES[0]!);
     await open(pageHash(entry('run-attempts'), ids));
