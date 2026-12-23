@@ -3,9 +3,12 @@
 // and fails there found a difference to mend here.
 import {
   agentUid,
+  CLOCK_AHEAD,
   EVERYONE,
   firstMessageId,
   isAgentTime,
+  isAhead,
+  keyKind,
   mayMove,
   messageProblem,
   rulesPrint,
@@ -29,6 +32,7 @@ import {
   type ThreadSource,
   type ThreadState,
 } from '@mypi/protocol';
+import { isWhole } from './fake-names.js';
 
 /** What the threads need of the rest of the stand-in server. */
 export interface ThreadHost {
@@ -38,13 +42,15 @@ export interface ThreadHost {
   epoch(): string | undefined;
   team(key: string): { id: string; personal: boolean; members: Map<string, unknown> } | undefined;
   role(project: string, user: string): string | null;
-  /** The next number of a change, for the whole server. */
-  next(): number;
   /** A live event to one person's own computers. */
   tell(user: string, event: string, data: object): void;
 }
-type Kept = Omit<Thread, 'askerName' | 'ownerName' | 'seen'> & {
+type Kept = Omit<Thread, 'askerName' | 'ownerName' | 'seen' | 'seq'> & {
   messages: ThreadMessage[];
+  /** The number of its last change for each of the two, among that person's own. */
+  numbers: Map<string, number>;
+  /** The asker's number of the asked person's last change that was news to them. */
+  told: number;
   /** What each of the two has looked at. */
   looked: Map<string, number>;
   /** Its owner had another thread by this id, so they never see this one. */
@@ -52,7 +58,7 @@ type Kept = Omit<Thread, 'askerName' | 'ownerName' | 'seen'> & {
   /** The ids of messages that were taken back, with whose they were. */
   taken: Map<string, string>;
 };
-type Claim = { token: string; stamp: number; rules: string; until: number };
+type Claim = { token: string; stamp: number; rules: string; reads: string[]; until: number };
 class Refused extends Error {
   constructor(
     readonly status: number,
@@ -67,8 +73,34 @@ const fail = (status: number, message: string, code?: string): never => {
 };
 const hasOnly = (body: object, names: string[]) =>
   names.every((name) => name in body) && Object.keys(body).every((key) => names.includes(key));
-const areRules = (stamp: unknown, rules: unknown) =>
-  (stamp === 0 || isAgentTime(stamp)) && typeof rules === 'string' && /^[0-9a-f]{64}$/.test(rules);
+/** What a computer reads when it sent a time from the future. */
+export const AHEAD_SAID = 'The clock of this computer is ahead. Set it right, then sync again.';
+const areRules = (stamp: unknown, rules: unknown) => {
+  if (isAhead(stamp, Date.now())) fail(400, AHEAD_SAID, CLOCK_AHEAD);
+  return (
+    (stamp === 0 || isAgentTime(stamp)) && typeof rules === 'string' && /^[0-9a-f]{64}$/.test(rules)
+  );
+};
+const whole = (...texts: string[]) => {
+  if (!texts.every(isWhole)) fail(400, 'The text holds half of a character. Write it again.');
+};
+/** The states in which there is news for the person who asked. */
+const NEWS: readonly ThreadState[] = ['answered', 'proposed', 'declined', 'failed'];
+
+/** The one thing a MyPi says about work, before the address of its pull request. */
+const SENTENCE = 'The pull request is open: ';
+const PULL =
+  /^https:\/\/(\S+?)\/(?:pull|pulls|pull-requests|(?:-\/)?merge_requests)\/[1-9]\d{0,9}$/;
+/** The address in a message that is an address and nothing else, or that sentence with it. */
+function pullAddress(text: string) {
+  const said = text.startsWith(SENTENCE) ? text.slice(SENTENCE.length) : text;
+  const address = said.toLowerCase();
+  const place = PULL.exec(address)?.[1];
+  if (said.length > THREAD_LIMITS.path || !place) return null;
+  return URL.canParse(address) && new URL(address).href === address ? { address, place } : null;
+}
+/** A key without git's own port: the web has none there. */
+const plainKey = (key: string) => key.toLowerCase().replace(/^([^/:]+):\d+(?=\/)/, '$1');
 
 export class FakeThreads {
   /** Every thread, by its asker and its id: an id is unique for one asker. */
@@ -81,6 +113,15 @@ export class FakeThreads {
   asked: { thread: string; token: string; answer: string }[] = [];
   /** Threads in one answer to `GET threads`. */
   page = 50;
+  /** How many changes of each person's threads there were: a number of the whole server tells of others. */
+  private numbers = new Map<string, number>();
+  private readonly next = (user: string) => {
+    const n = (this.numbers.get(user) ?? this.base) + 1;
+    this.numbers.set(user, n);
+    return n;
+  };
+  /** What the numbers of someone new begin at: a copy that is put back raises them all. */
+  private base = 0;
   constructor(private host: ThreadHost) {}
 
   /** What a backup would hold now. */
@@ -93,13 +134,15 @@ export class FakeThreads {
    */
   restore(copy: ReturnType<FakeThreads['copy']>) {
     this.claims.clear();
+    const jump = 1_000_000_000;
+    this.base += jump;
+    for (const [user, n] of this.numbers) this.numbers.set(user, n + jump);
     for (const t of copy.threads) {
       const since = this.threads.get(`${t.asker} ${t.id}`)?.taken ?? new Map<string, string>();
       if (!since.size) continue;
       t.taken = new Map([...t.taken, ...since]);
       t.messages = t.messages.filter((m) => !since.has(m.id));
-      if (t.state === 'answered' && [...since.values()].includes(t.owner) && !this.isAnswered(t))
-        t.state = 'passed';
+      t.state = this.afterTakeBack(t);
     }
     this.threads = new Map(
       copy.threads
@@ -157,13 +200,14 @@ export class FakeThreads {
     );
   }
   detail(t: Kept, me: string): ThreadDetail {
-    const { looked, hidden: _hidden, taken: _taken, messages, project, ...head } = t;
+    const { looked, numbers, hidden: _h, taken: _t, told: _told, messages, project, ...head } = t;
     const name = (user: string) => this.host.people().get(user)?.name ?? 'Former member';
     return {
       ...head,
       askerName: name(t.asker),
       ownerName: name(t.owner),
       project: project && (t.asker === me || this.projectIn(t.team, project, me)) ? project : null,
+      seq: numbers.get(me) ?? 0,
       seen: looked.get(me) ?? 0,
       messages: structuredClone(messages),
     };
@@ -172,8 +216,11 @@ export class FakeThreads {
   private tell(t: Kept) {
     for (const user of this.people(t)) this.host.tell(user, 'thread', { id: t.id });
   }
-  private changed(t: Kept, to: ThreadState = t.state) {
-    Object.assign(t, { state: to, updated: Date.now(), seq: this.host.next() });
+  private changed(t: Kept, by: string, to: ThreadState = t.state) {
+    Object.assign(t, { state: to, updated: Date.now() });
+    // Someone who never sees the thread gets no number: a gap would tell them of it.
+    for (const user of this.people(t)) t.numbers.set(user, this.next(user));
+    if (by === t.owner && NEWS.includes(to)) t.told = t.numbers.get(t.asker)!;
     if (to !== 'waiting' && to !== 'passed') this.claims.delete(t);
     this.tell(t);
   }
@@ -181,21 +228,34 @@ export class FakeThreads {
     const claim = this.claims.get(t);
     return claim && claim.until > Date.now() ? claim : null;
   }
-  /** Whether the asked person's words, or their MyPi's, stand after the asker's last message. */
-  private isAnswered(t: Kept) {
-    const asked = Math.max(...t.messages.filter((m) => m.author === t.asker).map((m) => m.at));
-    return t.messages.some((m) => m.author === t.owner && m.at > asked);
+  /** The state after either person took a message back: what the last of those left makes of it. */
+  private afterTakeBack(t: Kept): ThreadState {
+    if (!['waiting', 'passed', 'answered'].includes(t.state)) return t.state;
+    const last = t.messages.at(-1)!;
+    if (last.author === t.asker) return t.state === 'answered' ? 'passed' : t.state;
+    return t.kind === 'work' && last.via === 'mypi' ? 'proposed' : 'answered';
   }
+  private look(t: Kept, me: string, seq: number) {
+    const seen = Math.max(t.looked.get(me) ?? 0, Math.min(seq, t.numbers.get(me) ?? 0));
+    t.looked.set(me, seen);
+    return seen;
+  }
+  /** The projects of the thread's team that both people are in, as the asker reads them now. */
+  private readsOf = (t: Kept) =>
+    [...this.host.projects().values()]
+      .filter((p) => p.team === t.team && this.host.role(p.id, t.owner))
+      .filter((p) => this.host.role(p.id, t.asker))
+      .map((p) => p.id)
+      .sort();
   private add(t: Kept, message: Omit<ThreadMessage, 'at'>) {
     t.messages.push({ ...message, at: Math.max(Date.now(), (t.messages.at(-1)?.at ?? 0) + 1) });
   }
   forget(t: Kept) {
     this.threads.delete(`${t.asker} ${t.id}`);
     this.claims.delete(t);
-    const seq = this.host.next();
     for (const user of this.people(t)) {
       const started = user === t.asker ? t.created : null;
-      this.gone.set(`${user} ${t.id}`, { user, id: t.id, seq, started });
+      this.gone.set(`${user} ${t.id}`, { user, id: t.id, seq: this.next(user), started });
     }
     this.tell(t);
   }
@@ -287,6 +347,8 @@ export class FakeThreads {
       fail(409, 'Another of your computers is at this thread now.', THREAD_CODES.claimed);
     if (!this.areNewest(t.team, me, claim.stamp, claim.rules))
       fail(409, 'Your rules changed since this answer was begun.', THREAD_CODES.oldRules);
+    if (claim.reads.join() !== this.readsOf(t).join())
+      movedOn('What your teammate reads changed since this answer was begun. Claim it again.');
     if (!message.sources?.length)
       fail(400, 'An answer that goes by itself names at least one source.');
   }
@@ -297,12 +359,16 @@ export class FakeThreads {
       fail(403, 'Only the computer of the person who was asked can answer as their MyPi.');
     if (!mayMove('work', t.state, 'proposed', 'computer'))
       fail(409, 'This thread has moved on since. Look at it again.', THREAD_CODES.movedOn);
+    if (!this.agentOf(t.team, me)!.on)
+      fail(409, 'Your MyPi is off in this team.', THREAD_CODES.off);
     if (message.sources?.length)
       fail(400, 'The message with a pull request names no source: the pull request says it all.');
-    const found = message.text.match(/https?:\/\/\S+/g) ?? [];
-    const place = /^https:\/\/(\S+?)\/pull\/[1-9]\d{0,9}$/.exec(found[0]?.toLowerCase() ?? '')?.[1];
-    if (found.length !== 1 || !place || !this.projectIn(t.team, place, me))
-      fail(400, 'This message needs one https address: a pull request in a project of this team.');
+    const place = pullAddress(message.text)?.place;
+    const theirs = [...this.host.projects().values()].filter(
+      (p) => p.team === t.team && keyKind(p.remote) === 'address' && this.host.role(p.id, me),
+    );
+    if (!place || !theirs.some((p) => [p.remote, plainKey(p.remote)].includes(place)))
+      fail(400, 'Send the https address of a pull request in a project of this team, and no more.');
   }
 
   /** `/v1/teams/:team/…` and `/v1/threads…`; null when the path is none of these. */
@@ -360,6 +426,7 @@ export class FakeThreads {
     const problem = threadBodyProblem(body);
     if (problem) fail(400, problem);
     const { id, to, kind, text, project = null } = body as unknown as ThreadBody;
+    whole(text);
     const mine = this.threads.get(`${me} ${id}`);
     if (mine) {
       const same =
@@ -389,6 +456,7 @@ export class FakeThreads {
     if (since(3_600_000) >= THREAD_LIMITS.perHour || since(86_400_000) >= THREAD_LIMITS.perDay)
       fail(429, 'You started many threads in a short time. Wait a while, then try again.');
     const at = Date.now();
+    const hidden = this.knows(id, to);
     const thread: Kept = {
       id,
       team: team.id,
@@ -400,10 +468,11 @@ export class FakeThreads {
       state: 'waiting',
       created: at,
       updated: at,
-      seq: this.host.next(),
+      numbers: new Map([me, ...(hidden ? [] : [to])].map((user) => [user, this.next(user)])),
+      told: 0,
       messages: [],
       looked: new Map(),
-      hidden: this.knows(id, to),
+      hidden,
       taken: new Map(),
     };
     this.threads.set(`${me} ${id}`, thread);
@@ -428,7 +497,7 @@ export class FakeThreads {
     if (route === 'GET 1 threads ') {
       const since = Math.max(0, Math.floor(Number(url.searchParams.get('since'))) || 0);
       const rows = [
-        ...this.mine(me).map((thread) => ({ seq: thread.seq, thread, gone: '' })),
+        ...this.mine(me).map((thread) => ({ seq: thread.numbers.get(me)!, thread, gone: '' })),
         ...[...this.gone.values()]
           .filter((g) => g.user === me)
           .map((g) => ({ seq: g.seq, thread: null, gone: g.id })),
@@ -466,8 +535,7 @@ export class FakeThreads {
       const problem = seenProblem(body);
       if (problem) fail(400, problem);
       const before = t.looked.get(me) ?? 0;
-      const seen = Math.max(before, Math.min(Number(body.seq), t.seq));
-      t.looked.set(me, seen);
+      const seen = this.look(t, me, Number(body.seq));
       if (seen > before) this.host.tell(me, 'thread', { id: t.id });
       return { seen };
     }
@@ -476,9 +544,14 @@ export class FakeThreads {
       const problem = messageProblem(body, asked ? 'owner' : 'asker');
       if (problem) fail(400, problem);
       const message = body as unknown as MessageBody;
+      whole(message.text, ...(message.sources ?? []).flatMap((s) => Object.values(s).map(String)));
+      const pull = message.via === 'mypi' && t.kind === 'work';
+      // Of a pull request only the address is taken: the sentence around it is this server's.
+      const address = pull && pullAddress(message.text)?.address;
+      const text = address ? `${SENTENCE}${address}` : message.text;
       const there = t.messages.find((m) => m.id === message.id);
       if (there) {
-        if (there.author !== me || there.text !== message.text || there.via !== message.via)
+        if (there.author !== me || there.text !== text || there.via !== message.via)
           fail(409, 'Another message in this thread has this id.');
         return this.detail(t, me);
       }
@@ -488,7 +561,6 @@ export class FakeThreads {
       if (taken === me) return this.detail(t, me);
       if (taken) fail(409, 'Another message in this thread has this id.');
       if (t.state === 'closed') movedOn('This thread is closed. Start a new one.');
-      const pull = message.via === 'mypi' && t.kind === 'work';
       if (pull) this.mayPropose(t, me, message);
       else if (message.via === 'mypi') this.mayAnswerAlone(t, me, token, message);
       const them = this.agentOf(t.team, t.owner)!;
@@ -497,11 +569,11 @@ export class FakeThreads {
       if (t.messages.length >= THREAD_LIMITS.messages)
         fail(409, `A thread has at most ${THREAD_LIMITS.messages} messages. Start a new one.`);
       const sources = this.sourcesOf(t, message);
-      this.add(t, { id: message.id, author: me, via: message.via, text: message.text, sources });
+      this.add(t, { id: message.id, author: me, via: message.via, text, sources });
       if (!asked) this.claims.delete(t);
       const to: ThreadState = pull ? 'proposed' : asked ? 'answered' : 'waiting';
       const actor: ThreadActor = message.via === 'mypi' ? 'computer' : asked ? 'owner' : 'asker';
-      this.changed(t, mayMove(t.kind, t.state, to, actor) ? to : undefined);
+      this.changed(t, me, mayMove(t.kind, t.state, to, actor) ? to : undefined);
     }
     if (route === 'POST 3 threads state') {
       const { from, state } = body as unknown as StateBody;
@@ -518,10 +590,12 @@ export class FakeThreads {
         const claim = this.claimOf(t);
         if (claim && claim.token !== token)
           fail(409, 'Another of your computers is at this thread now.', THREAD_CODES.claimed);
-        if (state === 'proposed')
-          fail(400, 'Send the message with the pull request’s address: that moves the thread.');
       }
-      this.changed(t, state);
+      // Only a message makes these: alone, the asker would read of an answer and find none.
+      if (state === 'answered') fail(400, 'Write the answer: that moves the thread.');
+      if (state === 'proposed')
+        fail(400, 'Send the message with the pull request’s address: that moves the thread.');
+      this.changed(t, me, state);
     }
     if (route === 'DELETE 4 threads messages') {
       const message =
@@ -532,8 +606,9 @@ export class FakeThreads {
       t.messages.splice(t.messages.indexOf(message), 1);
       t.taken.set(message.id, message.author);
       if (!asked) this.claims.delete(t);
-      const back = asked && !this.isAnswered(t) && mayMove(t.kind, t.state, 'passed', 'owner');
-      this.changed(t, back ? 'passed' : undefined);
+      this.changed(t, me, this.afterTakeBack(t));
+      // An answer that stands again is no news to an asker who had read it.
+      if (!asked && (t.looked.get(me) ?? 0) >= t.told) this.look(t, me, Number.MAX_SAFE_INTEGER);
     }
     return this.detail(t, me);
   }
@@ -553,12 +628,9 @@ export class FakeThreads {
       if (held && held.token !== token)
         fail(409, 'Another of your computers is at this thread now.', THREAD_CODES.claimed);
       const until = Date.now() + THREAD_LIMITS.claimMs;
-      this.claims.set(t, { token, stamp, rules, until });
+      const reads = this.readsOf(t);
+      this.claims.set(t, { token, stamp, rules, reads, until });
       this.asked.push({ thread: t.id, token, answer: 'held' });
-      const reads = [...this.host.projects().values()]
-        .filter((p) => p.team === t.team && this.host.role(p.id, me))
-        .filter((p) => this.host.role(p.id, t.asker))
-        .map((p) => p.id);
       return { until, reads };
     } catch (error) {
       const answer = error instanceof Refused ? (error.code ?? String(error.status)) : 'error';

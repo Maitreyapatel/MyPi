@@ -124,7 +124,11 @@ export interface Thread {
   state: ThreadState;
   created: number;
   updated: number;
-  /** The server's number of its last change. */
+  /**
+   * The number of its last change among the caller's own: every change of a thread has one for each of
+   * the two, and they say nothing of each other. The same on all of the caller's computers and the
+   * dashboard, as the cursor of `GET threads` is, which only grows.
+   */
   seq: number;
   /**
    * The `seq` up to which the caller has looked, 0 if never. It is the caller's own: the other person
@@ -242,7 +246,9 @@ export interface ThreadEvent {
 /**
  * The `code` of a refusal a computer acts on by itself. `old-rules`: its rules are not the person's
  * newest (see `ClaimBody`), so it syncs and asks again. `claimed`: another of their computers has it.
- * `moved-on`: the thread is no longer in the state the sender saw. `off`: that MyPi is not on.
+ * `moved-on`: the thread is no longer in the state the sender saw, or what its asker reads has changed
+ * since it was claimed: an answer is begun again, with a new claim. `off`: that MyPi is not on.
+ * `CLOCK_AHEAD` is one more, for a stamp from the future.
  */
 export const THREAD_CODES = {
   oldRules: 'old-rules',

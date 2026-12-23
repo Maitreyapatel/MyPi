@@ -60,6 +60,8 @@ export const LIMITS = {
   /** Your MyPi's page or one of its rules (0.35), in JSON characters, and the page's text. */
   agent: 8000,
   agentPage: 4000,
+  /** Records of kind `agent` a person may have, those taken back too. One that is there may change. */
+  agentRecords: 1000,
   /** Topic assignments in one `PUT /v1/topics/:project` (0.22). */
   topicsPerCall: 500,
   /** A topic's name. */

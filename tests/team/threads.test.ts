@@ -416,6 +416,31 @@ describe('who is signed in, and in which team', () => {
     expect((await page(ann, id)).messages.map((m) => m.text)).toContain('From Ann');
   });
 
+  it('two people of one thread on one memory: each reads it by their own numbers', async () => {
+    // Ann has more changes behind her than Ben, so her number of their thread is higher than his.
+    await acme.on(acme.chen);
+    for (const question of ['One', 'Two', 'Three'])
+      await ann.route('/threads/ask', { person: 'Chen', question });
+    const { id } = await ask('Which port?');
+    await until(() => ben.threads.get(id));
+    expect(ann.threads.get(id)!.seq).toBeGreaterThan(ben.threads.get(id)!.seq);
+    // Meanwhile Ben answers on a computer of his own, and then signs in on hers.
+    await ben.route('/threads/reply', { id, text: 'It is 80.' });
+    await until(() => ann.threads.get(id)?.state === 'answered');
+    ann.sync.stop();
+    await ben.route('/threads/reply', { id, text: 'On staging, that is.' });
+    const link = ann.sync.link!;
+    ann.sync.link = { ...link, user: { ...link.user, id: ben.id, name: 'Ben' } };
+    ann.sync.api = ben.sync.api;
+    // Before the first list he has looked at nothing of it by any number of his.
+    ann.threads.look(ann.threads.get(id)!);
+    expect(waiting(ann)).toEqual([]);
+    await ann.threads.pull();
+    const his = ann.threads.get(id)!;
+    expect(his.messages.map((m) => m.text)).toContain('On staging, that is.');
+    expect([his.seq, his.seen]).toEqual([ben.threads.get(id)!.seq, 0]);
+  });
+
   it('the People list has each one once, by name, with what their MyPi takes', async () => {
     await acme.on(acme.chen, { answers: false });
     const { teams } = await ann.route<{ teams: ThreadPeople[] }>('/threads/people');

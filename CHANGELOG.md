@@ -80,6 +80,13 @@ For servers:
 - **`THREAD_MOVES` has `working` to `declined`,** by the computer of the person asked: they stopped the work.
 - **On a `work` thread a message `via: 'mypi'` is the pull request's address,** from the computer of the person
   asked. It has no sources and moves the thread from `checked` to `proposed`.
+- **`Thread.seq` and the cursor of `GET threads` are each person's own numbers.** A number of the whole server would
+  tell everyone that two others wrote to each other.
+- **Only a message makes `answered` or `proposed`:** a `state` call to either is refused.
+- **`moved-on` also refuses an answer when what the asker reads changed** since the thread was claimed.
+- **`clock-ahead` (`CLOCK_AHEAD`):** the refusal of an `agent` record or a stamp more than a day past the server's clock
+  (`AGENT_AHEAD`). The newest one wins, so one dated years ahead could never be taken back.
+- **`LIMITS.agentRecords`:** at most 1,000 `agent` records a person, those taken back too. One that is there may change.
 - **`seen`:** `Thread.seen` and `POST threads/:thread/seen` say up to which change the caller has looked.
   It never goes back, is no change of the thread, and reaches the caller's own computers only.
 - **Scenarios may run in a person's own project** (`own`), and a deleted record may keep the fields

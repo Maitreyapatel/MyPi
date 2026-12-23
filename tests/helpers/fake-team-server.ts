@@ -5,9 +5,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import {
   API_HEADER,
   cardStatus,
+  CLOCK_AHEAD,
   EVIDENCE_NOT_PUSHED,
   evidenceProblem,
   heldAfterMove,
+  isAhead,
   keyKind,
   LEGACY_KINDS,
   LIMITS,
@@ -30,7 +32,8 @@ import {
   type TeamRecord,
 } from '@mypi/protocol';
 import { FakeLinks } from './fake-links.js';
-import { FakeThreads } from './fake-threads.js';
+import { isWhole, personProblem, projectName, teamProblem } from './fake-names.js';
+import { AHEAD_SAID, FakeThreads } from './fake-threads.js';
 
 interface Person {
   id: string;
@@ -204,7 +207,6 @@ export class FakeTeamServer {
     epoch: () => this.epoch,
     team: (key) => this.findTeam(key),
     role: (project, user) => this.role(project, user),
-    next: () => ++this.seq,
     tell: (user, event, data) => {
       for (const s of this.streams)
         if (s.user === user) s.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -383,6 +385,8 @@ export class FakeTeamServer {
   }
   /** A new account; returns its sign-in token. */
   addPerson(name: string, email: string) {
+    const problem = personProblem(name);
+    if (problem) throw new Error(problem);
     const person = {
       id: id('u'),
       name,
@@ -553,6 +557,16 @@ export class FakeTeamServer {
         return { opId, ok: false, error: 'A note has no field "paths".' };
       if (this.noAgentPage && op.kind === 'agent')
         return { opId, ok: false, error: 'Unknown record kind.' };
+      // The newest rule wins, so none is from the future.
+      if (op.kind === 'agent' && isAhead(op.patch?.at, Date.now()))
+        return { opId, ok: false, error: AHEAD_SAID, code: CLOCK_AHEAD };
+      if (
+        op.kind === 'agent' &&
+        !Object.values(op.patch ?? {})
+          .map(String)
+          .every(isWhole)
+      )
+        return { opId, ok: false, error: 'The text holds half of a character. Write it again.' };
       const merged = mergeOp(old, op, {
         user,
         role: this.role(op.project, user),
@@ -568,6 +582,17 @@ export class FakeTeamServer {
           ok: false,
           error: merged.error,
           ...(merged.code ? { code: merged.code } : {}),
+        };
+      else if (
+        merged.action === 'create' &&
+        op.kind === 'agent' &&
+        [...this.records.values()].filter((r) => r.kind === 'agent' && r.project === op.project)
+          .length >= LIMITS.agentRecords
+      )
+        result = {
+          opId,
+          ok: false,
+          error: `Your MyPi has ${LIMITS.agentRecords} rules, which is the most. Change one of them.`,
         };
       else if (merged.action === 'none')
         result = { opId, ok: true, ...(old ? { record: old } : {}) };
@@ -645,7 +670,7 @@ export class FakeTeamServer {
       };
     const project: Project = {
       id: id('p'),
-      name: String(body.name ?? ''),
+      name: projectName(String(body.name ?? '')),
       remote,
       members: new Map([[me, { role: 'owner' as const, joined: Date.now() }]]),
       ...(home ? { team: home.id, personal: home.personal } : {}),
@@ -1145,7 +1170,9 @@ export class FakeTeamServer {
     }
     if (route === 'POST auth') return answer(200, { ok: true });
     if (route === 'POST teams') {
-      const team = this.addTeam(me, String(body.name ?? ''));
+      const problem = teamProblem(String(body.name ?? ''));
+      if (problem) return fail(400, problem);
+      const team = this.addTeam(me, String(body.name ?? '').trim());
       return answer(
         200,
         this.teamsOf(me).find((t) => t.id === team.id),

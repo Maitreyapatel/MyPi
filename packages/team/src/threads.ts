@@ -54,7 +54,10 @@ const PATIENCE_MS = 8000;
 /** An alert is for news: not for what a computer that was off for days catches up with. */
 const NEWS_MS = 86_400_000;
 
-/** Where this computer is in the server's list of threads, for one account. */
+/**
+ * Where this computer is in the server's list of threads, for one account. The cursor, and each thread's
+ * `seq` and `seen`, are numbers of that person's own: those of somebody else say nothing beside them.
+ */
 interface Place {
   account: string;
   epoch: string | null;
@@ -405,6 +408,12 @@ export class Threads {
     let left = false;
     try {
       const place = this.place();
+      const last = getMeta<Place>(this.db, AT);
+      // Somebody else was signed in here, and the threads the two share have that person's numbers.
+      if (last && last.account !== this.account)
+        this.db
+          .prepare('UPDATE threads SET seq = 0, seen = 0 WHERE asker = ?1 OR owner = ?1')
+          .run(this.sync.me);
       // From the start, the list is whole: what is not on it is not there any more.
       let whole = place.cursor === 0;
       // The first list of all is what was there before this computer: it brings no news.
@@ -842,7 +851,8 @@ export class Threads {
   }
   /** You looked at a thread as it is here. The other person never learns it. */
   look(t: ThreadDetail) {
-    const news = t.seq > t.seen;
+    // Until the first list of an account, the numbers here may be somebody else's.
+    const news = t.seq > t.seen && this.place().epoch !== null;
     transaction(this.db, () => {
       // One that never reached the server stays until it is deleted, with why.
       if (t.seq > 0) this.clearNotSent(t.id);

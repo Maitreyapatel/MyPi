@@ -78,3 +78,14 @@ it('a copy that is put back leaves out what was taken back or deleted since', as
   expect([back.state, back.messages.map((m) => m.text)]).toEqual(['passed', ['Which port?']]);
   expect((await call(ann, 'GET', `threads/${thread(2)}`)).status).toBe(404);
 });
+
+it('a copy that is put back raises everybody’s numbers', async () => {
+  const before = (await start(1)).body.seq;
+  server.fake.restore(server.fake.copy());
+  expect((await say(ann, 1, 1, 'Still there?')).body.seq).toBeGreaterThan(before + 1_000_000);
+});
+
+it('nobody is called as a MyPi is, or by a name with something hidden in it', () => {
+  for (const name of ['Your MyPi', 'ben’s  mypi', "Ben's MyPi", 'Be\u200bn', 'B\u202een', ' '])
+    expect(() => server.fake.addPerson(name, 'x@example.com'), name).toThrow();
+});

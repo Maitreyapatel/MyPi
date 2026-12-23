@@ -78,6 +78,19 @@ export const AGENT_FIELDS: Record<AgentWhat, readonly string[]> = {
 const LATEST = 8.64e15;
 export const isAgentTime = (v: unknown): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= LATEST;
+/**
+ * How far past a clock the time of a record may lie. The newest one wins, so nobody could ever change or
+ * take back one that is dated years ahead. A server refuses it, as it refuses such a stamp, with the
+ * code `CLOCK_AHEAD`; a computer counts it as none.
+ */
+export const AGENT_AHEAD = 86_400_000;
+export const isAhead = (at: unknown, now: number): boolean =>
+  typeof at === 'number' && at > now + AGENT_AHEAD;
+/**
+ * The `code` of that refusal, of a record in a push, of a claim and of a switch: the clock of the computer
+ * that sent it is ahead. What was refused is sent again once that is set right.
+ */
+export const CLOCK_AHEAD = 'clock-ahead';
 /** The id of a person or a team, as servers make them. */
 export const isPlainId = (v: unknown): v is string =>
   typeof v === 'string' && /^[\w-]{1,64}$/.test(v);

@@ -411,8 +411,8 @@ const NOTE_PATHS = [
  *   `at` wins on every computer. A rule you took back stays as a row with `deleted` 1 and no data,
  *   so its `at` still counts and reaches your other computers.
  * - `threads` and `thread_messages`: threads with teammates, as the server last gave them. `owner`
- *   is the person asked, `seq` the server's number of the thread's last change (an older answer
- *   that arrives late changes nothing), `seen` when you last looked. `via` is 'person' or 'mypi';
+ *   is the person asked, `seq` the number of the thread's last change among your own (an older
+ *   answer that arrives late changes nothing), `seen` the one up to which you looked. `via` is 'person' or 'mypi';
  *   `sources` is a JSON list of `ThreadSource`. A message's id is its sender's, so it is one of its
  *   thread only: a teammate cannot make a message of another thread disappear by using its id.
  * - `thread_outbox`: what waits to go to the server: `op` and its body, in the order made. `thread`

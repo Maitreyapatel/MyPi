@@ -1322,6 +1322,6 @@ it('seen: looked at on one computer, it is no news on the other, and nobody else
   for (const again of desk.sync.reconnected) again();
   await until(async () => (await list(desk, { needs: true })).length === 0);
   const thread = [...server.fake.threads.threads.values()][0]!;
-  expect(server.fake.threads.detail(thread, ben.id).seen).toBeLessThan(thread.seq + 1);
+  expect(server.fake.threads.detail(thread, ben.id).seen).toBe(0);
   expect(JSON.stringify(ben.threads.get(id))).not.toContain('chen-desk');
 });
