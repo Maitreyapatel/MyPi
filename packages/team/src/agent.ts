@@ -3,12 +3,15 @@
 // project to your own other computers, whole records at a time, and the newest one wins.
 import { getMeta, setMeta, toEpisode, toItem, transaction, type Row } from '@mypi/memory';
 import {
+  AGENT_AHEAD,
   AGENT_USES,
   agentUid,
   agentUidWhat,
+  CLOCK_AHEAD,
   EVERYONE,
   findSecret,
   isAgentTime,
+  isAhead,
   isPlainId,
   keyKind,
   LIMITS,
@@ -41,6 +44,8 @@ interface Kept {
   at: number;
   deleted: boolean;
   data: Record<string, unknown>;
+  /** Written on this computer. */
+  here: boolean;
 }
 const toKept = (row: Row): Kept => {
   let data: unknown;
@@ -54,26 +59,51 @@ const toKept = (row: Row): Kept => {
     at: Number(row.at),
     deleted: !!row.deleted,
     data: data && typeof data === 'object' ? (data as Record<string, unknown>) : {},
+    here: !!row.here,
   };
 };
+/**
+ * What time it is at least: this computer's clock may be days behind, and the server writes its own time
+ * on each record it takes. By a clock that is behind, rules made today would lie in the future.
+ */
+export const clockOf = (sync: TeamSync): number =>
+  Math.max(
+    Date.now(),
+    Number(
+      (
+        sync.db
+          .prepare(
+            "SELECT max(updated) AS at FROM team_records WHERE kind = 'agent' AND version > 0",
+          )
+          .get() as Row
+      ).at ?? 0,
+    ),
+  );
+/**
+ * Whether a record counts at all. The newest one wins, so nobody could take back one that is dated far
+ * ahead: from elsewhere it is none. One written here holds: this computer's clock was ahead then, and
+ * `setRight` dates it anew.
+ */
+const counts = (r: Pick<Kept, 'at' | 'here'>, now: number) => r.here || !isAhead(r.at, now);
 const kept = (sync: TeamSync, uid: string): Kept | null => {
   const row = sync.db.prepare('SELECT * FROM agent_records WHERE uid = ?').get(uid) as
     | Row
     | undefined;
-  return row ? toKept(row) : null;
+  const record = row ? toKept(row) : null;
+  return record && counts(record, clockOf(sync)) ? record : null;
 };
 /** Your own records (another person may have been signed in with this memory before). */
-const mine = (sync: TeamSync, what?: string): Kept[] =>
-  !sync.me
-    ? []
-    : (
-        sync.db
-          .prepare(
-            `SELECT * FROM agent_records WHERE substr(uid, 1, length(?)) = ? ${what ? 'AND what = ?' : ''}
-             ORDER BY at, uid`,
-          )
-          .all(`${sync.me}:`, `${sync.me}:`, ...(what ? [what] : [])) as Row[]
-      ).map(toKept);
+const mine = (sync: TeamSync, what?: string): Kept[] => {
+  if (!sync.me) return [];
+  const now = clockOf(sync);
+  const rows = sync.db
+    .prepare(
+      `SELECT * FROM agent_records WHERE substr(uid, 1, length(?)) = ? ${what ? 'AND what = ?' : ''}
+       ORDER BY at, uid`,
+    )
+    .all(`${sync.me}:`, `${sync.me}:`, ...(what ? [what] : [])) as Row[];
+  return rows.map(toKept).filter((r) => counts(r, now));
+};
 /**
  * When your page or any rule last changed, rules taken back included; 0 with none. A server keeps
  * the newest it was told, and refuses a question to a computer whose stamp is older.
@@ -81,8 +111,11 @@ const mine = (sync: TeamSync, what?: string): Kept[] =>
 export function stamp(sync: TeamSync): number {
   if (!sync.me) return 0;
   const row = sync.db
-    .prepare('SELECT max(at) AS at FROM agent_records WHERE substr(uid, 1, length(?)) = ?')
-    .get(`${sync.me}:`, `${sync.me}:`) as Row;
+    .prepare(
+      `SELECT max(at) AS at FROM agent_records
+       WHERE substr(uid, 1, length(?1)) = ?1 AND (here = 1 OR at <= ?2)`,
+    )
+    .get(`${sync.me}:`, clockOf(sync) + AGENT_AHEAD) as Row;
   return Number(row.at ?? 0);
 }
 /**
@@ -124,9 +157,63 @@ export function printOf(sync: TeamSync): string {
   const known = mine(sync).filter((r) => agentUidWhat(sync.me, r.uid));
   return rulesPrint([...known, ...unread(sync).map((r) => (r.deleted ? r : { ...r, at: 0 }))]);
 }
+/** Your records as the server last gave them, each with its own time. */
+const serverHas = (sync: TeamSync, me: string): Kept[] =>
+  (
+    sync.db
+      .prepare(
+        "SELECT uid, data, deleted FROM team_records WHERE kind = 'agent' AND team = ? AND version > 0",
+      )
+      .all(me) as Row[]
+  )
+    .map((row) => toKept({ ...row, at: 0 }))
+    .map((r) => ({ ...r, at: Number(r.data.at) }));
+/** A rule the server did not take, by its id: when it was made, and why not in the server's words. */
+const REFUSED = 'agent.refused';
+type Refusals = Record<string, { at: number; why: string }>;
+/** Keep why the server did not take a record, or that it has it now. */
+export function noteRefused(sync: TeamSync, uid: string, why: string | null) {
+  const { [uid]: known, ...others } = getMeta<Refusals>(sync.db, REFUSED) ?? {};
+  if (why === null && !known) return;
+  const at = kept(sync, uid)?.at ?? 0;
+  setMeta(sync.db, REFUSED, why === null ? others : { ...others, [uid]: { at, why } });
+}
+/**
+ * Why what you last changed did not reach your server, so that neither your other computers nor the
+ * server go by it, and what to do; null when nothing is held up:
+ * - the clock of this computer is ahead. The change waits here and goes once that is set right;
+ * - the server did not take a rule, for good.
+ */
+export function unsentProblem(sync: TeamSync): { text: string; fix: string } | null {
+  if (!sync.me) return null;
+  const ahead = sync.db
+    .prepare(
+      `SELECT 1 FROM team_outbox
+         WHERE kind = 'agent' AND error = ?1 AND substr(uid, 1, length(?2) + 1) = ?2 || ':'
+       UNION ALL SELECT 1 FROM thread_outbox
+         WHERE op = 'agent' AND error = ?1 AND json_extract(body, '$.by') = ?3`,
+    )
+    .get(CLOCK_AHEAD, sync.me, `${sync.link?.server ?? ''}|${sync.me}`);
+  if (ahead)
+    return {
+      text: 'The clock of this computer is ahead, so your last change of the rules waits here.',
+      fix: 'Set the clock right. Then the change goes by itself.',
+    };
+  const refused = Object.entries(getMeta<Refusals>(sync.db, REFUSED) ?? {}).find(
+    ([uid, { at }]) => uid.startsWith(`${sync.me}:`) && kept(sync, uid)?.at === at,
+  );
+  return refused
+    ? {
+        text: `Your server did not take a change of your rules. It said: ${refused[1].why}`,
+        fix: 'Change that rule again, or another one.',
+      }
+    : null;
+}
 /**
  * Why this computer cannot answer for you by the rules it has, and what to do; null when it can. Every
  * claim it made would be refused, so it is said instead of tried in silence:
+ * - a change of them did not reach the server (`unsentProblem`);
+ * - the server has one that is dated ahead of this computer's clock, so it counts as none here;
  * - a newer MyPi made a rule that this one cannot read;
  * - notes about you no longer sync (`cloud-sync-me` is off), and a rule changed since. The server goes
  *   by the rules that did sync, for all your computers.
@@ -137,18 +224,20 @@ export function rulesProblem(sync: TeamSync): { text: string; fix: string } | nu
       text: 'A newer MyPi made a rule that this one cannot read, so it answers nobody.',
       fix: 'Run `mypi upgrade` on this computer.',
     };
+  const unsent = unsentProblem(sync);
+  if (unsent) return unsent;
+  const own = meRow(sync);
+  if (own && serverHas(sync, String(own.id)).some((r) => isAhead(r.at, clockOf(sync))))
+    return {
+      text: 'Your server has a rule of yours from the future, which does not count here. So it answers nobody.',
+      fix: 'Change that rule once the server is updated.',
+    };
   const off = (sync.options.memory.settings() as { cloudSyncMe?: boolean }).cloudSyncMe === false;
   const me = off ? meRow(sync) : null;
   if (!me) return null;
-  const there = (
-    sync.db
-      .prepare(
-        "SELECT uid, data, deleted FROM team_records WHERE kind = 'agent' AND team = ? AND version > 0",
-      )
-      .all(String(me.id)) as Row[]
-  ).map((row) => toKept({ ...row, at: 0 }));
+  const there = serverHas(sync, String(me.id));
   if (!there.length) return null;
-  const print = rulesPrint(there.map((r) => ({ ...r, at: Number(r.data.at) })));
+  const print = rulesPrint(there);
   return print === printOf(sync)
     ? null
     : {
@@ -159,15 +248,50 @@ export function rulesProblem(sync: TeamSync): { text: string; fix: string } | nu
 const store = (sync: TeamSync, uid: string, what: string, now: Omit<Kept, 'uid'>) =>
   sync.db
     .prepare(
-      `INSERT INTO agent_records(uid, what, data, at, deleted) VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO agent_records(uid, what, data, at, deleted, here) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(uid) DO UPDATE SET what = excluded.what, data = excluded.data, at = excluded.at,
-         deleted = excluded.deleted`,
+         deleted = excluded.deleted, here = excluded.here`,
     )
-    .run(uid, what, JSON.stringify(now.data), now.at, Number(now.deleted));
+    .run(uid, what, JSON.stringify(now.data), now.at, Number(now.deleted), Number(now.here));
+/**
+ * What was written here while this computer's clock was ahead, once the clock is right: it is dated now,
+ * in the order it was written. So the server takes it, and a later change wins over it.
+ */
+function setRight(sync: TeamSync) {
+  if (!sync.me) return;
+  const now = clockOf(sync);
+  const late = mine(sync).filter((r) => isAhead(r.at, now));
+  if (!late.length) return;
+  const others = mine(sync).filter((r) => !isAhead(r.at, now));
+  let at = Math.max(now, ...others.map((r) => r.at + 1));
+  transaction(sync.db, () => {
+    for (const r of late) {
+      const data = r.deleted ? r.data : { ...r.data, at };
+      sync.db
+        .prepare('UPDATE agent_records SET at = ?, data = ? WHERE uid = ?')
+        .run(at++, JSON.stringify(data), r.uid);
+    }
+  });
+}
+/** A person has so many records at most, those taken back too: one more is refused here in words. */
+function roomFor(sync: TeamSync, uid: string) {
+  const known = sync.db
+    .prepare(
+      `SELECT uid FROM agent_records WHERE substr(uid, 1, length(?1)) = ?1
+       UNION SELECT uid FROM team_records
+         WHERE kind = 'agent' AND version > 0 AND substr(uid, 1, length(?1)) = ?1`,
+    )
+    .all(`${sync.me}:`) as Row[];
+  if (known.length < LIMITS.agentRecords || known.some((row) => row.uid === uid)) return;
+  throw new UserError(
+    `Your MyPi has ${LIMITS.agentRecords.toLocaleString('en-US')} rules, which is the most.`,
+    'Change one of them. Those you took back count too.',
+  );
+}
 /**
  * Keep a record, or take a rule back (`deleted`), and send it on its way to your other computers.
- * Its time is later than that of every record here, also when this computer's clock went back:
- * else an older rule would win over it, and the stamp would say that nothing changed.
+ * Its time is later than that of every record here that counts, also when this computer's clock went
+ * back: else an older rule would win over it, and the stamp would say that nothing changed.
  */
 export function writeAgent(sync: TeamSync, record: AgentDraft, deleted = false): number {
   if (!sync.me)
@@ -176,6 +300,8 @@ export function writeAgent(sync: TeamSync, record: AgentDraft, deleted = false):
       'Sign in with `mypi login`, or join a team with `mypi team join LINK`.',
     );
   const uid = agentUid(sync.me, record);
+  roomFor(sync, uid);
+  setRight(sync);
   return transaction(sync.db, () => {
     const at = Math.max(Date.now(), stamp(sync) + 1);
     const data = { ...record, at };
@@ -187,6 +313,7 @@ export function writeAgent(sync: TeamSync, record: AgentDraft, deleted = false):
       at,
       deleted,
       data: deleted ? {} : data,
+      here: true,
     });
     const me = meRow(sync);
     if (me && travels(sync)) sync.queue('agent', uid, String(me.id), 0);
@@ -210,7 +337,8 @@ export function applyAgent(
 ): boolean {
   const what = agentUidWhat(sync.me, r.uid);
   const at = r.data.at;
-  if (!what || !isAgentTime(at)) return false;
+  // One from the future is none: nothing the person does later would be newer.
+  if (!what || !isAgentTime(at) || isAhead(at, clockOf(sync))) return false;
   const here = kept(sync, r.uid);
   if (here && here.at > at) return false;
   const data = r.deleted ? {} : r.data;
@@ -220,13 +348,13 @@ export function applyAgent(
     JSON.stringify(here.data) === JSON.stringify(data)
   )
     return false;
-  store(sync, r.uid, what, { at, deleted: r.deleted, data });
+  store(sync, r.uid, what, { at, deleted: r.deleted, data, here: false });
   return true;
 }
-const shadowAt = (row: Row | undefined) => {
+const shadowAt = (sync: TeamSync, row: Row | undefined) => {
   if (!row || Number(row.version) <= 0) return 0;
   const at = (JSON.parse(String(row.data)) as { at?: unknown }).at;
-  return isAgentTime(at) ? at : 0;
+  return isAgentTime(at) && !isAhead(at, clockOf(sync)) ? at : 0;
 };
 /** The op for one record; null when the server has this one or a newer one. */
 export function buildAgentOp(
@@ -234,9 +362,10 @@ export function buildAgentOp(
   base: Omit<PushOp, 'patch'>,
   shadow: Row | undefined,
 ): PushOp | null {
+  setRight(sync);
   const here = kept(sync, base.uid);
   const what = agentUidWhat(sync.me, base.uid);
-  if (!here || !what || !travels(sync) || shadowAt(shadow) >= here.at) return null;
+  if (!here || !what || !travels(sync) || shadowAt(sync, shadow) >= here.at) return null;
   return here.deleted
     ? { ...base, deleted: true, patch: { what, at: here.at } }
     : { ...base, patch: here.data };
@@ -248,6 +377,7 @@ export function buildAgentOp(
  * after a failed push: this runs when the server has just answered.
  */
 export function sweepAgent(sync: TeamSync): number {
+  setRight(sync);
   const me = meRow(sync);
   if (!me) return 0;
   const rows = sync.db
@@ -264,7 +394,7 @@ export function sweepAgent(sync: TeamSync): number {
   if (!travels(sync)) return 0;
   let queued = 0;
   for (const record of mine(sync)) {
-    if (shadowAt(shadows.get(record.uid)) >= record.at) continue;
+    if (shadowAt(sync, shadows.get(record.uid)) >= record.at) continue;
     sync.queue('agent', record.uid, String(me.id), 0);
     queued++;
   }
@@ -729,6 +859,7 @@ export async function agentView(sync: TeamSync, team?: string): Promise<MyPiView
     page: pageOf(sync),
     synced: travels(sync),
     stamp: stamp(sync),
+    unsent: unsentProblem(sync),
     teams: await Promise.all(teams.map((t) => teamAgentView(sync, t))),
     own: ruleProjects(sync)
       .filter((p) => p.personal)

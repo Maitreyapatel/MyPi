@@ -1,7 +1,13 @@
 // What a server decides about threads (0.35, STEP3 A5, A9), and a client counts on. This file runs against
 // the stand-in server here and against the real one in its own repository, so the two cannot drift.
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import type { ThreadDetail } from '@mypi/protocol';
+import {
+  agentUid,
+  LIMITS,
+  type MeResponse,
+  type PushResult,
+  type ThreadDetail,
+} from '@mypi/protocol';
 import { api, startBackend, type Backend } from '../helpers/backend.js';
 import { tempDir } from '../helpers/tmp.js';
 
@@ -168,6 +174,42 @@ it('a time more than a day ahead is refused: of a rule, a switch and a claim', a
   expect(refused(await put(stamp))).toEqual([...ahead, 'clock-ahead']);
   expect(refused(await claim(1, { ...RULES, stamp }))).toEqual([...ahead, 'clock-ahead']);
   expect((await put(Date.now() + DAY / 2)).status).toBe(200);
+});
+
+it('a rule from the future is refused, and one more than a thousand', async () => {
+  const { projects } = (await call<MeResponse>(ben, 'GET', 'me')).body;
+  const own = projects.find((p) => p?.remote === 'me:')!.id;
+  let sent = 0;
+  const push = async (persons: string[], at: number) => {
+    const ops = persons.map((person) => {
+      const what = { what: 'allow', team, person, project: 'github.com/acme/api' } as const;
+      const patch = { ...what, notes: true, about: false, at };
+      const uid = agentUid(ben.id, patch);
+      return {
+        opId: `op_${String(++sent).padStart(12, '0')}`,
+        kind: 'agent',
+        uid,
+        project: own,
+        patch,
+      };
+    });
+    const { results } = (await call<{ results: PushResult[] }>(ben, 'POST', 'push', { ops })).body;
+    return results.filter((r) => !r.ok).map((r) => [r.error, r.code]);
+  };
+  const ahead = 'The clock of this computer is ahead. Set it right, then sync again.';
+  expect(await push(['u_0'], Date.now() + 2 * 86_400_000)).toEqual([[ahead, 'clock-ahead']]);
+  for (let from = 0; from < LIMITS.agentRecords; from += LIMITS.pushOps)
+    expect(
+      await push(
+        Array.from({ length: LIMITS.pushOps }, (_, i) => `u_${from + i}`),
+        1,
+      ),
+    ).toEqual([]);
+  expect(await push(['u_one_more'], 1)).toEqual([
+    ['Your MyPi has 1000 rules, which is the most. Change one of them.', undefined],
+  ]);
+  // One that is there may always change.
+  expect(await push(['u_7'], 2)).toEqual([]);
 });
 
 it('the name of a team or a project holds nothing that is hidden', async () => {

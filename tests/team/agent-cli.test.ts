@@ -163,6 +163,29 @@ describe('mypi team agent', () => {
     expect(rulesFor(ann.sync, acme).on).toBe(false);
   });
 
+  it('says when a change did not reach the server, also of a MyPi that is off now', async () => {
+    await run(['on']);
+    await run(['allow', 'Ben', '--project', 'web', '--yes']);
+    // By the server's clock this computer lives in three days.
+    server.fake.now = () => Date.now() - 3 * 86_400_000;
+    const waits =
+      'The clock of this computer is ahead, so your last change of the rules waits here. Set the clock right. Then the change goes by itself.';
+    expect(await run(['off'])).toBe(`Off for Acme.\n${waits}`);
+    expect(await run(['use', 'web', 'never'])).toBe(`web: never.\n${waits}`);
+    expect(await run(['disallow', 'Ben', '--project', 'web'])).toBe(
+      `Done. Ben Ode no longer gets more from web.\n${waits}`,
+    );
+    const file = join(dir.path, 'page.txt');
+    writeFileSync(file, 'I own the web app');
+    expect(await run(['edit', '--file', file])).toContain(waits);
+    // Shown once more whenever the page and rules are read.
+    expect((await run([])).split(waits)).toHaveLength(2);
+    server.fake.now = () => Date.now();
+    await ann.sync.sync();
+    expect(await run([])).not.toContain('clock');
+    expect(await run(['off'])).toBe('Off for Acme.');
+  });
+
   it('what opens something needs a person at a terminal; closing works from anywhere', async () => {
     await run(['allow', 'Ben', '--project', 'web', '--yes']);
     await run(['on']);

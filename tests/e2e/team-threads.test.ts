@@ -129,4 +129,22 @@ describe('the person who was asked', () => {
     for (const env of [ann, ben])
       expect(log(env)).not.toMatch(/draft|passed|upload|staging|three times/i);
   }, 90_000);
+
+  it('and that turning it off did not reach the server, while this clock is ahead', async () => {
+    const doctor = () => mypi(ben, at(ben), 'doctor').catch((error: Error) => error.message);
+    const waits =
+      'The clock of this computer is ahead, so your last change of the rules waits here.';
+    // By the server's clock Ben's computer lives in three days.
+    two.server.fake.now = () => Date.now() - 3 * 86_400_000;
+    expect(await team(ben, 'agent', 'off')).toContain(`Off for Acme.\n${waits}`);
+    const known = () => [...two.server.fake.threads.agents.values()].map((agent) => agent.on);
+    expect([await doctor(), known()]).toEqual([
+      expect.stringContaining(`Your MyPi: ${waits}`),
+      [true],
+    ]);
+    two.server.fake.now = () => Date.now();
+    await service(ben, '/team/sync');
+    expect(known()).toEqual([false]);
+    expect(await doctor()).not.toContain('Your MyPi:');
+  }, 90_000);
 });

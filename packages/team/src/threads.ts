@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { getMeta, setMeta, transaction, type Row } from '@mypi/memory';
 import {
   cleanLines,
+  CLOCK_AHEAD,
   errorMessage,
   firstMessageId,
   isPlainId,
@@ -156,7 +157,7 @@ export class Threads {
   ) {
     sync.onThread = (data) => void this.heard(String(data.id ?? ''));
     sync.synced.push(() => this.afterSync());
-    sync.pulled.push(() => this.publish());
+    sync.pulled.push(() => void this.publish());
     sync.reconnected.push(() => void this.lookAgain());
     setInterval(() => {
       if (sync.api && this.mine().some((row) => row.next <= Date.now())) void this.flush();
@@ -518,7 +519,7 @@ export class Threads {
     if (!server) return;
     await this.pull();
     if (!sync.api) return;
-    this.publish();
+    void this.publish();
     this.db.prepare('UPDATE thread_outbox SET next = 0').run();
     await this.flush();
     if (sync.api) this.tell();
@@ -594,16 +595,20 @@ export class Threads {
       refusal = null;
       kept = () => void this.pull();
     }
-    if (refusal && passesByItself(refusal.status)) {
+    // The switch, sent while this computer's clock is ahead: it goes again until that is set right.
+    const ahead = refusal?.code === CLOCK_AHEAD;
+    if (refusal && (ahead || passesByItself(refusal.status))) {
       this.db
         .prepare(
           'UPDATE thread_outbox SET attempts = attempts + 1, next = ?, error = ? WHERE id = ?',
         )
         .run(
           Date.now() + Math.min(3_600_000, 2000 * 2 ** Math.min(row.attempts, 10)),
-          String(refusal.status),
+          ahead ? CLOCK_AHEAD : String(refusal.status),
           row.id,
         );
+      // Your MyPi's page says so.
+      if (ahead) this.emit('team.changed', {});
       return [0, 401, 426].includes(refusal.status) ? 'stop' : 'waits';
     }
     transaction(this.db, () => {
@@ -885,9 +890,9 @@ export class Threads {
   /**
    * Tell the server your switch, with the stamp and the print of your rules, in each team where you
    * ever set it and where that changed since the server last heard: after a change here, and after a
-   * sync that brought one from another computer.
+   * sync that brought one from another computer. It ends once the server has said something to that.
    */
-  publish() {
+  async publish(): Promise<void> {
     if (!this.sync.api || !this.offered()) return;
     const known = this.published();
     const teams = known?.account === this.account ? known.teams : {};
@@ -898,7 +903,7 @@ export class Threads {
       this.queue('agent', null, { team });
       queued = true;
     }
-    if (queued) void this.flush();
+    if (queued) await this.flush();
   }
   /** Whether your MyPi is on in any team you are in. */
   anyOn(): boolean {

@@ -28,6 +28,7 @@ import {
   rulesFor,
   stamp,
   teamPeople,
+  unsentProblem,
   useOf,
   writeAgent,
 } from './agent.js';
@@ -83,7 +84,7 @@ export function pageText(raw: string): string {
 }
 
 /** What a rule about one more person says it did, and what it opens. */
-export interface AllowAnswer {
+export interface AllowAnswer extends Unsent {
   rule: MyPiAllowView;
   opens: MyPiOpens;
   /** False for a preview: nothing was changed. */
@@ -94,18 +95,37 @@ export interface AllowAnswer {
   team: string;
   on: boolean;
 }
-export interface UseAnswer {
+export interface UseAnswer extends Unsent {
   project: MyPiProjectView;
   /** People who still get more from it, by a rule of their own. */
   still: MyPiAllowView[];
 }
 
-export function agentRoutes(host: TeamHost, sync: TeamSync, onChange: () => void = () => {}) {
+/** How long a change waits to hear whether the server has it. Without an answer it is on its way. */
+const HEARD_MS = 2000;
+/** What a change says besides: it holds here, and did not reach the server, with what to do. */
+export interface Unsent {
+  unsent?: { text: string; fix: string };
+}
+
+export function agentRoutes(
+  host: TeamHost,
+  sync: TeamSync,
+  onChange: () => Promise<void> | void = () => {},
+) {
   const { routes } = host;
-  const changed = () => {
-    // The server hears of it at once: it refuses a computer whose rules are older.
-    onChange();
+  /**
+   * The server hears of a change at once: it refuses a computer whose rules are older. What it says comes
+   * back with the answer, so a person who turned something off knows when that did not get there.
+   */
+  const changed = async (): Promise<Unsent> => {
+    const told = Promise.all([onChange(), sync.api && sync.push()]).catch(() => {});
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([told, new Promise((resolve) => (timer = setTimeout(resolve, HEARD_MS)))]);
+    clearTimeout(timer);
     host.emit('team.changed', {});
+    const unsent = unsentProblem(sync);
+    return unsent ? { unsent } : {};
   };
   /** The team a rule is for: the project's own, else the one named, else your only one. */
   const teamFor = (b: Body, project: ReturnType<typeof findProject>) => {
@@ -126,14 +146,13 @@ export function agentRoutes(host: TeamHost, sync: TeamSync, onChange: () => void
   };
 
   routes.set('/team/agent', (b) => agentView(sync, optional(b, 'team')));
-  routes.set('/team/agent/page', (b) => {
+  routes.set('/team/agent/page', async (b) => {
     personOnly(b);
     if (typeof b.text !== 'string') throw bad('Missing "text".');
     writeAgent(sync, { what: 'page', text: pageText(b.text) });
-    changed();
-    return { page: pageOf(sync), stamp: stamp(sync) };
+    return { page: pageOf(sync), stamp: stamp(sync), ...(await changed()) };
   });
-  routes.set('/team/agent/switch', (b) => {
+  routes.set('/team/agent/switch', async (b) => {
     personOnly(b);
     const team = findTeam(sync, optional(b, 'team'));
     const now = rulesFor(sync, team.id);
@@ -144,10 +163,9 @@ export function agentRoutes(host: TeamHost, sync: TeamSync, onChange: () => void
       work: yes(b, 'work') ?? now.work,
     };
     writeAgent(sync, { what: 'team', team: team.id, ...next });
-    changed();
-    return { ...team, ...next };
+    return { ...team, ...next, ...(await changed()) };
   });
-  routes.set('/team/agent/use', (b): UseAnswer => {
+  routes.set('/team/agent/use', async (b): Promise<UseAnswer> => {
     personOnly(b);
     const project = findProject(sync, named(b, 'project'));
     const use = AGENT_USES.find((u) => u === b.use);
@@ -159,8 +177,9 @@ export function agentRoutes(host: TeamHost, sync: TeamSync, onChange: () => void
         'Choose ask or never, or share the project with a team first.',
       );
     writeAgent(sync, { what: 'project', project: project.key, use });
-    changed();
+    const heard = await changed();
     return {
+      ...heard,
       project: {
         key: project.key,
         name: project.name,
@@ -204,12 +223,14 @@ export function agentRoutes(host: TeamHost, sync: TeamSync, onChange: () => void
         `Change that first: \`mypi team agent use ${project.name} ask\`.`,
       );
     const preview = yes(b, 'preview') === true;
+    let heard: Unsent = {};
     if (!preview) {
       const { at: _, ...record } = rule;
       rule.at = writeAgent(sync, record);
-      changed();
+      heard = await changed();
     }
     return {
+      ...heard,
       rule: allowView(sync, rule, people),
       opens: opens(sync, rule),
       saved: !preview,
@@ -255,7 +276,6 @@ export function agentRoutes(host: TeamHost, sync: TeamSync, onChange: () => void
     const { rule, view } = found[0]!;
     const { at: _, ...record } = rule;
     writeAgent(sync, record, true);
-    changed();
-    return { rule: view };
+    return { rule: view, ...(await changed()) };
   });
 }

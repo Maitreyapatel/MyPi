@@ -16,7 +16,7 @@ import {
   type MyPiProjectView,
   type MyPiView,
 } from '@mypi/shared';
-import type { AllowAnswer, UseAnswer } from './agent-routes.js';
+import type { AllowAnswer, Unsent, UseAnswer } from './agent-routes.js';
 import type { Cli } from './cli.js';
 import { readLink } from './credentials.js';
 
@@ -76,10 +76,16 @@ export function agentLines(view: MyPiView, command = 'mypi'): string[] {
   return lines;
 }
 /** What keeps your MyPi from answering from this computer now, with what to do about each. */
-export const missingLines = (view: MyPiView): string[] =>
-  (view.ready?.lines ?? [])
+export const missingLines = (view: MyPiView): string[] => {
+  const lines = (view.ready?.lines ?? [])
     .filter((line) => !line.ok)
     .map((line) => [line.text, line.fix].filter(Boolean).join(' '));
+  // While it is off everywhere nothing else is told of it, and the server may not know that it is off.
+  return [...new Set([...unsentLines(view), ...lines])];
+};
+/** That what you changed did not reach your server, with what to do. */
+const unsentLines = ({ unsent }: Pick<MyPiView, 'unsent'> | Unsent): string[] =>
+  unsent ? [`${unsent.text} ${unsent.fix}`] : [];
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** Everything a rule opens, for the person to read before they say yes. */
 export function opensLines(opened: MyPiOpens, rule: MyPiAllowView): string[] {
@@ -137,7 +143,11 @@ async function standardInput(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 async function savePage(cli: Cli, text: string) {
-  const { page } = await cli.call<{ page: { text: string } | null }>('/team/agent/page', { text });
+  const { page, unsent } = await cli.call<{ page: { text: string } | null } & Unsent>(
+    '/team/agent/page',
+    { text },
+  );
+  for (const line of unsentLines({ unsent: unsent ?? null })) cli.out(line);
   cli.out(
     page
       ? `Saved your page (${page.text.length.toLocaleString('en-US')} characters). Teammates' answers can use it.`
@@ -213,7 +223,7 @@ export async function agentCli(cli: Cli, atTerminal: () => boolean = terminal) {
       if (flags.json) return;
       // Off everywhere, nothing here needs MyPi to run while nobody is at the computer.
       const view = await cli.call<MyPiView>('/team/agent', {});
-      if (now.on) for (const line of missingLines(view)) cli.out(line);
+      for (const line of now.on ? missingLines(view) : unsentLines(view)) cli.out(line);
       if (now.on || !view.teams.some((t) => t.on)) await cli.stayUp?.(now.on);
       return;
     }
@@ -253,6 +263,7 @@ export async function agentCli(cli: Cli, atTerminal: () => boolean = terminal) {
       const done = await cli.call<UseAnswer>('/team/agent/use', { project, use });
       return cli.emit(flags, done, () => [
         `${done.project.name}: ${USE_WORDS[done.project.use]}.`,
+        ...unsentLines(done),
         // "Ask me first" is for everyone but the people you made a rule for.
         ...(done.project.use === 'ask'
           ? done.still.map(
@@ -295,22 +306,24 @@ export async function agentCli(cli: Cli, atTerminal: () => boolean = terminal) {
         person: rule.person,
         project: rule.project,
       });
-      return cli.emit(flags, done, () => `Done. ${rule.name} gets more from ${rule.projectName}.`);
+      return cli.emit(flags, done, () => [
+        `Done. ${rule.name} gets more from ${rule.projectName}.`,
+        ...unsentLines(done),
+      ]);
     }
     case 'disallow': {
       const project = cli.flag('project');
       const person = rest.join(' ');
       if (!person || !project) throw usage('disallow NAME --project NAME');
-      const done = await cli.call<{ rule: MyPiAllowView }>('/team/agent/disallow', {
+      const done = await cli.call<{ rule: MyPiAllowView } & Unsent>('/team/agent/disallow', {
         ...named,
         person,
         project,
       });
-      return cli.emit(
-        flags,
-        done,
-        () => `Done. ${done.rule.name} no longer gets more from ${done.rule.projectName}.`,
-      );
+      return cli.emit(flags, done, () => [
+        `Done. ${done.rule.name} no longer gets more from ${done.rule.projectName}.`,
+        ...unsentLines(done),
+      ]);
     }
   }
   throw usage('[on|off|edit|draft|use|allow|disallow]');

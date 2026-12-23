@@ -42,6 +42,8 @@ export interface ThreadHost {
   epoch(): string | undefined;
   team(key: string): { id: string; personal: boolean; members: Map<string, unknown> } | undefined;
   role(project: string, user: string): string | null;
+  /** What time it is there. */
+  now(): number;
   /** A live event to one person's own computers. */
   tell(user: string, event: string, data: object): void;
 }
@@ -75,8 +77,8 @@ const hasOnly = (body: object, names: string[]) =>
   names.every((name) => name in body) && Object.keys(body).every((key) => names.includes(key));
 /** What a computer reads when it sent a time from the future. */
 export const AHEAD_SAID = 'The clock of this computer is ahead. Set it right, then sync again.';
-const areRules = (stamp: unknown, rules: unknown) => {
-  if (isAhead(stamp, Date.now())) fail(400, AHEAD_SAID, CLOCK_AHEAD);
+const areRules = (stamp: unknown, rules: unknown, now: number) => {
+  if (isAhead(stamp, now)) fail(400, AHEAD_SAID, CLOCK_AHEAD);
   return (
     (stamp === 0 || isAgentTime(stamp)) && typeof rules === 'string' && /^[0-9a-f]{64}$/.test(rules)
   );
@@ -217,7 +219,7 @@ export class FakeThreads {
     for (const user of this.people(t)) this.host.tell(user, 'thread', { id: t.id });
   }
   private changed(t: Kept, by: string, to: ThreadState = t.state) {
-    Object.assign(t, { state: to, updated: Date.now() });
+    Object.assign(t, { state: to, updated: this.host.now() });
     // Someone who never sees the thread gets no number: a gap would tell them of it.
     for (const user of this.people(t)) t.numbers.set(user, this.next(user));
     if (by === t.owner && NEWS.includes(to)) t.told = t.numbers.get(t.asker)!;
@@ -226,7 +228,7 @@ export class FakeThreads {
   }
   private claimOf(t: Kept) {
     const claim = this.claims.get(t);
-    return claim && claim.until > Date.now() ? claim : null;
+    return claim && claim.until > this.host.now() ? claim : null;
   }
   /** The state after either person took a message back: what the last of those left makes of it. */
   private afterTakeBack(t: Kept): ThreadState {
@@ -248,7 +250,10 @@ export class FakeThreads {
       .map((p) => p.id)
       .sort();
   private add(t: Kept, message: Omit<ThreadMessage, 'at'>) {
-    t.messages.push({ ...message, at: Math.max(Date.now(), (t.messages.at(-1)?.at ?? 0) + 1) });
+    t.messages.push({
+      ...message,
+      at: Math.max(this.host.now(), (t.messages.at(-1)?.at ?? 0) + 1),
+    });
   }
   forget(t: Kept) {
     this.threads.delete(`${t.asker} ${t.id}`);
@@ -416,7 +421,7 @@ export class FakeThreads {
       if (
         !hasOnly(body, ['on', 'answers', 'code', 'work', 'stamp', 'rules']) ||
         ![agent.on, agent.answers, agent.code, agent.work].every((f) => typeof f === 'boolean') ||
-        !areRules(agent.stamp, agent.rules)
+        !areRules(agent.stamp, agent.rules, this.host.now())
       )
         fail(400, 'Send { on, answers, code, work, stamp, rules }.');
       const now = this.agents.get(`${team.id} ${me}`);
@@ -452,10 +457,10 @@ export class FakeThreads {
       ...[...this.threads.values()].filter((t) => t.asker === me).map((t) => t.created),
       ...[...this.gone.values()].filter((g) => g.user === me).map((g) => g.started ?? 0),
     ];
-    const since = (ms: number) => begun.filter((when) => when > Date.now() - ms).length;
+    const since = (ms: number) => begun.filter((when) => when > this.host.now() - ms).length;
     if (since(3_600_000) >= THREAD_LIMITS.perHour || since(86_400_000) >= THREAD_LIMITS.perDay)
       fail(429, 'You started many threads in a short time. Wait a while, then try again.');
-    const at = Date.now();
+    const at = this.host.now();
     const hidden = this.knows(id, to);
     const thread: Kept = {
       id,
@@ -616,7 +621,7 @@ export class FakeThreads {
     try {
       if (t.owner !== me) fail(403, 'Only the person who was asked can answer this thread.');
       const { stamp, rules } = body as { stamp: number; rules: string };
-      if (!hasOnly(body, ['stamp', 'rules']) || !areRules(stamp, rules))
+      if (!hasOnly(body, ['stamp', 'rules']) || !areRules(stamp, rules, this.host.now()))
         fail(400, 'Send { stamp, rules }.');
       const held = this.claimOf(t);
       if (t.state !== 'waiting' && !(t.state === 'passed' && held?.token === token))
@@ -627,7 +632,7 @@ export class FakeThreads {
         fail(409, 'This computer does not have your newest rules yet.', THREAD_CODES.oldRules);
       if (held && held.token !== token)
         fail(409, 'Another of your computers is at this thread now.', THREAD_CODES.claimed);
-      const until = Date.now() + THREAD_LIMITS.claimMs;
+      const until = this.host.now() + THREAD_LIMITS.claimMs;
       const reads = this.readsOf(t);
       this.claims.set(t, { token, stamp, rules, reads, until });
       this.asked.push({ thread: t.id, token, answer: 'held' });

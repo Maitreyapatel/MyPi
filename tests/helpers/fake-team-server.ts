@@ -197,6 +197,8 @@ export class FakeTeamServer {
    * Like such a server, it refuses records of kind `agent`.
    */
   noAgentPage = false;
+  /** What time it is on the server, when a test turns the clock of the computers: all are one process. */
+  now = () => Date.now();
   /** A server from before 0.35: no threads (no `threads`, and none of their routes). */
   noThreads = false;
   /** Threads between two people of a team, through their MyPis (0.35). */
@@ -207,6 +209,7 @@ export class FakeTeamServer {
     epoch: () => this.epoch,
     team: (key) => this.findTeam(key),
     role: (project, user) => this.role(project, user),
+    now: () => this.now(),
     tell: (user, event, data) => {
       for (const s of this.streams)
         if (s.user === user) s.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -558,7 +561,7 @@ export class FakeTeamServer {
       if (this.noAgentPage && op.kind === 'agent')
         return { opId, ok: false, error: 'Unknown record kind.' };
       // The newest rule wins, so none is from the future.
-      if (op.kind === 'agent' && isAhead(op.patch?.at, Date.now()))
+      if (op.kind === 'agent' && isAhead(op.patch?.at, this.now()))
         return { opId, ok: false, error: AHEAD_SAID, code: CLOCK_AHEAD };
       if (
         op.kind === 'agent' &&
@@ -570,7 +573,7 @@ export class FakeTeamServer {
       const merged = mergeOp(old, op, {
         user,
         role: this.role(op.project, user),
-        now: Date.now(),
+        now: this.now(),
         personal: !!target?.personal,
         ...(target ? { key: target.remote } : {}),
         ...(target?.team ? { workspace: target.team } : {}),
@@ -604,7 +607,7 @@ export class FakeTeamServer {
           ...merged.next,
           updatedBy: user,
           seq: ++this.seq,
-          updated: Date.now(),
+          updated: this.now(),
         };
         this.records.set(key, record);
         this.send(op.project, 'nudge');

@@ -470,9 +470,11 @@ describe('the switch and the rules, for the server', () => {
     await until(() => ben.threads.get(id));
     // No project of the team is one that both of them read.
     expect(await claimed(ben, id)).toEqual([]);
-    await ben.route('/team/agent/use', { project: 'api', use: 'never' });
     // The rule itself is on its way: until the server has it, nobody answers by the old one.
+    const held = vi.spyOn(ben.sync, 'push').mockResolvedValue(undefined);
+    await ben.route('/team/agent/use', { project: 'api', use: 'never' });
     expect(await claimed(ben, id)).toBe('old-rules');
+    held.mockRestore();
     await ben.sync.sync();
     expect(await claimed(ben, id)).toEqual([]);
     await ben.route('/team/agent/switch', { on: false });

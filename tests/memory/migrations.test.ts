@@ -546,7 +546,7 @@ describe('a memory made by MyPi 0.34.0 (the release before 0.35)', () => {
         .sort();
     // Migration 24: your page and rules, threads and what waits to go, drafts, answers. All empty.
     const tables = {
-      agent_records: ['at', 'data', 'deleted', 'uid', 'what'],
+      agent_records: ['at', 'data', 'deleted', 'here', 'uid', 'what'],
       threads: [
         'asker',
         'asker_name',

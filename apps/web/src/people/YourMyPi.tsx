@@ -459,6 +459,12 @@ export function YourMyPiPage({ tab }: { tab?: MyPiTab | undefined }) {
   const on = view.teams.some((t) => t.on);
   return page(
     <>
+      {/* The others go by what they had before. On the tab with "Ready on …" it is a line of that. */}
+      {view.unsent && !(tab === 'team' && view.ready) && (
+        <p className="notice warn small" role="status">
+          {withCode(view.unsent.text)} {withCode(view.unsent.fix)}
+        </p>
+      )}
       {!tab && <AboutYou view={view} reload={load} />}
       {tab === 'team' && <InYourTeam view={view} show={setView} reload={load} />}
       {tab === 'projects' && <ProjectsPart view={view} show={setView} reload={load} />}

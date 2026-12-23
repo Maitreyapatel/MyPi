@@ -1,12 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { mergeProjects, newBatch, transaction, type Memory, type Row } from '@mypi/memory';
 import {
+  CLOCK_AHEAD,
   compareVersions,
   type InfoResponse,
   errorMessage,
   getMeta,
+  isAhead,
   keyKind,
   localProjectId,
+  serverText,
   setMeta,
   unkeptUid,
   type MemoryItem,
@@ -24,7 +27,7 @@ import { sweep } from './workspaces.js';
 import { forgetTopics, sendTopics, topicsFor } from './topics.js';
 import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
-import { applyAgent, buildAgentOp, keepTeams, sweepAgent } from './agent.js';
+import { applyAgent, buildAgentOp, clockOf, keepTeams, noteRefused, sweepAgent } from './agent.js';
 import { fromFullRun, shareCheck, sourceKind } from './guard.js';
 import type { Threads } from './threads.js';
 
@@ -313,7 +316,9 @@ export class TeamSync {
       await this.push().catch((error: unknown) =>
         this.options.log(`team: push failed: ${errorMessage(error)}`),
       );
-    if (Date.now() - this.lastPull > 300_000) await this.sync().catch(() => {});
+    const since = Date.now() - this.lastPull;
+    // Below 0 the clock was set back: what waited for that, or was timed by the old one, goes now.
+    if (since > 300_000 || since < 0) await this.sync().catch(() => {});
   }
   pullSoon() {
     return this.guard(() => this.pull()).catch(() => {});
@@ -872,6 +877,15 @@ export class TeamSync {
               .run(Date.now() + 2000, opId(), op.kind, op.uid);
             continue;
           }
+          // The clock of this computer is ahead (0.35): it waits, and goes again with each sync.
+          if (!result.ok && result.code === CLOCK_AHEAD) {
+            this.db
+              .prepare(
+                'UPDATE team_outbox SET attempts = attempts + 1, due = ?, op = ?, error = ? WHERE kind = ? AND uid = ?',
+              )
+              .run(Date.now() + 300_000, opId(), CLOCK_AHEAD, op.kind, op.uid);
+            continue;
+          }
           this.db
             .prepare('DELETE FROM team_outbox WHERE kind = ? AND uid = ?')
             .run(op.kind, op.uid);
@@ -885,9 +899,13 @@ export class TeamSync {
             if (result.record) applyAgent(this, result.record);
             else if (!result.ok)
               this.options.log(`team: a rule of your MyPi not synced: ${result.error}`);
-            // Changed here while this was on its way: that goes next.
+            noteRefused(this, op.uid, result.ok ? null : serverText(result.error) || 'nothing');
+            // Changed here while this was on its way: that goes next. Not over one the server has from
+            // the future: it would answer the same each time.
             const next = { ...op, team: op.project, op: opId(), base: null };
-            if (result.ok && this.buildOp(next)) this.queue(op.kind, op.uid, op.project, 0);
+            const stays = isAhead(result.record?.data.at, clockOf(this));
+            if (result.ok && !stays && this.buildOp(next))
+              this.queue(op.kind, op.uid, op.project, 0);
             continue;
           }
           const toMe = meRow(this)?.id === op.project;

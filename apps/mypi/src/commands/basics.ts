@@ -487,6 +487,9 @@ export async function doctor(contexts: Contexts) {
       const mine = await ipc<MyPiView>(socket, '/team/agent', {}).catch(() => null);
       for (const l of mine?.ready?.lines ?? [])
         line(l.ok ? 'ok' : 'optional', `Your MyPi: ${l.text}`, l.fix);
+      // Off everywhere, and the server does not know it: what it holds is older.
+      if (mine?.unsent && !mine.ready)
+        line('optional', `Your MyPi: ${mine.unsent.text}`, mine.unsent.fix);
       // A newer MyPi is out: informational, nothing is broken.
       if (status?.newer) {
         const { upgradeNotice } = await import('@mypi/team');

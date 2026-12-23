@@ -379,6 +379,10 @@ const wrong = (text: string, fix: string) => ({
   ok: false,
   lines: [READY.lines[0]!, { ok: false, text, fix }, READY.lines[2]!],
 });
+const CLOCK = {
+  text: 'The clock of this computer is ahead, so your last change of the rules waits here.',
+  fix: 'Set the clock right. Then the change goes by itself.',
+};
 const mypi = (patch: Partial<MyPiView> = {}): MyPiView => ({
   page: { text: MY_PAGE, at: ago(2 * DAY) },
   synced: true,
@@ -1466,6 +1470,22 @@ export const peopleStates = (): PeopleState[] => [
     hash: '#/you/agent/team',
     says: 'Off. When on, it answers from notes you shared',
     answers: { ...IN_ACME, 'team/agent': mypi({ teams: [OFF], ready: null }) },
+  },
+  {
+    name: 'your-mypi-clock',
+    hash: '#/you/agent/team',
+    says: 'The clock of this computer is ahead',
+    answers: {
+      ...IN_ACME,
+      'team/agent': mypi({ unsent: CLOCK, ready: wrong(CLOCK.text, CLOCK.fix) }),
+    },
+  },
+  {
+    // Turned off everywhere, and the server does not know it yet.
+    name: 'your-mypi-clock-off',
+    hash: '#/you/agent/team',
+    says: 'The clock of this computer is ahead',
+    answers: { ...IN_ACME, 'team/agent': mypi({ teams: [OFF], ready: null, unsent: CLOCK }) },
   },
   {
     name: 'your-mypi-codex',

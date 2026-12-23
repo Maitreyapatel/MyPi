@@ -19,6 +19,9 @@
   you, or never. `mypi team agent allow NAME` gives one person more, and lists what that opens first.
 - **Your page and rules sync to your own computers only.** The newest change wins, also when two
   computers changed the same rule while apart.
+- **A rule dated in the future counts as none,** so nobody can set one that you could never take back.
+- **When a change of your rules does not reach your server, MyPi says so:** the clock of this computer is ahead,
+  or you have 1,000 rules. See Your MyPi, `mypi team agent` and `mypi doctor`.
 - **Ask a teammate's MyPi with `mypi team ask NAME "…"`,** or from your agent (`team_ask`). It answers
   from what its rules let you have, with its sources, or passes the question to its person.
 - **A question passed to you comes with a draft that only you see.** `mypi team thread ID` shows it with

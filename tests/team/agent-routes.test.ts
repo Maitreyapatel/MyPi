@@ -77,6 +77,7 @@ describe('Your MyPi', () => {
       page: null,
       synced: true,
       stamp: 0,
+      unsent: null,
       teams: [
         {
           id: acme,

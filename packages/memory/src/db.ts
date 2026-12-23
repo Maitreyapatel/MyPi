@@ -409,7 +409,9 @@ const NOTE_PATHS = [
  * - `agent_records`: your page and every rule you made for your MyPi, the truth on this computer.
  *   `what` is 'page', 'team', 'project' or 'allow'; `data` is the record's fields, JSON. The newest
  *   `at` wins on every computer. A rule you took back stays as a row with `deleted` 1 and no data,
- *   so its `at` still counts and reaches your other computers.
+ *   so its `at` still counts and reaches your other computers. `here` is 1 for one written on this
+ *   computer: it holds also when this computer's clock was ahead then, and is dated anew. One from
+ *   elsewhere that is dated ahead counts as none.
  * - `threads` and `thread_messages`: threads with teammates, as the server last gave them. `owner`
  *   is the person asked, `seq` the number of the thread's last change among your own (an older
  *   answer that arrives late changes nothing), `seen` the one up to which you looked. `via` is 'person' or 'mypi';
@@ -431,7 +433,7 @@ const NOTE_PATHS = [
  */
 const AGENT_PAGE = [
   `CREATE TABLE agent_records(uid TEXT PRIMARY KEY, what TEXT NOT NULL, data TEXT NOT NULL,
-     at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0)`,
+     at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, here INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE threads(id TEXT PRIMARY KEY, team TEXT, asker TEXT, owner TEXT, asker_name TEXT,
      owner_name TEXT, kind TEXT, project TEXT, title TEXT, state TEXT, created INTEGER,
      updated INTEGER, seq INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0)`,

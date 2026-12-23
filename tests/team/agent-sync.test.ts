@@ -2,7 +2,14 @@
 // every one of them and on the server, whoever sends first, also a rule taken back, and also when a
 // computer's clock is wrong. A rule that was lost on the way would let an old copy answer for you.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { rulesPrint, type AgentDraft, type AgentUse } from '@mypi/shared';
+import {
+  agentUid,
+  LIMITS,
+  rulesPrint,
+  type AgentDraft,
+  type AgentUse,
+  type MyPiView,
+} from '@mypi/shared';
 import {
   allowed,
   applyAgent,
@@ -10,8 +17,11 @@ import {
   pageOf,
   printOf,
   rulesFor,
+  rulesProblem,
   stamp,
   travels,
+  type Unsent,
+  unsentProblem,
   useOf,
   writeAgent,
 } from '@mypi/team';
@@ -51,6 +61,12 @@ const more = (person = 'u_ben'): AgentDraft => ({
   notes: true,
   about: false,
 });
+const SWITCHED = {
+  ...{ what: 'team' as const, answers: true, code: true, work: true },
+  get team() {
+    return team;
+  },
+};
 /** A computer is off, or out of reach: what is done there waits. */
 const off = (c: Computer) => c.sync.stop();
 const on = async (c: Computer) => {
@@ -528,6 +544,183 @@ describe('where your page and rules go, and where they do not', () => {
     desktop.sync.link = null;
     expect(stamp(desktop.sync)).toBe(0);
     expect(() => writeAgent(desktop.sync, use('team'))).toThrow('not signed in');
+  });
+});
+
+describe('a time from the future', () => {
+  const DAY = 86_400_000;
+  /** The computers' clocks are so far off, and the server's is right. Returns how to set them right. */
+  const clocksOff = (by: number) => {
+    const { now } = Date;
+    server.fake.now = now;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + by);
+    return () => clock.mockRestore();
+  };
+  const raw = (uid: string) =>
+    desktop.memory.db.prepare('SELECT at, here FROM agent_records WHERE uid = ?').get(uid);
+  /** A record as a server without the rule would give it, and as it would lie here from before. */
+  const planted = (draft: AgentDraft, time: number) => {
+    const uid = agentUid(ann.id, draft);
+    const data = { ...draft, at: time };
+    desktop.memory.db
+      .prepare('INSERT OR REPLACE INTO agent_records(uid, what, data, at) VALUES (?, ?, ?, ?)')
+      .run(uid, draft.what, JSON.stringify(data), time);
+    return { uid, data, deleted: false };
+  };
+
+  it('from another computer is none: what it says does not hold, and the next change wins', async () => {
+    const now = Date.now();
+    for (const time of [now + DAY + 60_000, 8.64e15]) {
+      const uid = agentUid(ann.id, more());
+      const data = { ...more(), at: time } as Record<string, unknown>;
+      expect(applyAgent(desktop.sync, { uid, data, deleted: false }), String(time)).toBe(false);
+      // One that lies here already, from wherever it came.
+      planted(more(), time);
+      planted(use('team'), time);
+      expect(allowed(desktop.sync)).toEqual([]);
+      expect(useOf(desktop.sync, WEB)).toBe('people');
+      expect(stamp(desktop.sync)).toBeLessThanOrEqual(now + DAY);
+      // She takes it back, and chooses for the project: taken here, on the server and elsewhere.
+      writeAgent(desktop.sync, more(), true);
+      const at = writeAgent(desktop.sync, use('never'));
+      expect(at).toBeLessThan(Date.now() + 1000);
+      await desktop.sync.sync();
+      await laptop.sync.sync();
+      for (const c of [desktop, laptop])
+        expect([useOf(c.sync, WEB), allowed(c.sync)]).toEqual(['never', []]);
+      expect(printOf(desktop.sync)).toBe(serverPrint());
+    }
+  });
+
+  it('that a server holds all the same is said, and never asked for again and again', async () => {
+    writeAgent(desktop.sync, use('never'));
+    await desktop.sync.push();
+    const [key, record] = [...server.fake.records.entries()].find(([, r]) => r.kind === 'agent')!;
+    const far = { ...record.data, use: 'team', at: 8.64e15 };
+    server.fake.records.set(key, { ...record, version: 9, seq: 1_000_000, data: far });
+    await desktop.sync.sync();
+    expect(useOf(desktop.sync, WEB)).toBe('never');
+    expect(rulesProblem(desktop.sync)?.text).toContain('a rule of yours from the future');
+    const pushes = () => server.fake.seen.filter((call) => call.path === 'push').length;
+    writeAgent(desktop.sync, use('ask'));
+    const before = pushes();
+    await desktop.sync.push();
+    await desktop.sync.push();
+    expect(pushes()).toBe(before + 1);
+  });
+
+  it('a clock that is days behind takes the rules of today, by the time the server wrote on them', async () => {
+    writeAgent(desktop.sync, use('team'));
+    await desktop.sync.push();
+    const setRight = clocksOff(-5 * DAY);
+    await laptop.sync.pull();
+    expect(useOf(laptop.sync, WEB)).toBe('team');
+    // And what she closes there is newer than that, on the server too.
+    writeAgent(laptop.sync, use('never'));
+    await laptop.sync.push();
+    setRight();
+    await desktop.sync.pull();
+    expect(useOf(desktop.sync, WEB)).toBe('never');
+  });
+
+  it('written here while this clock was ahead: it holds, waits, is said, and goes once that is right', async () => {
+    writeAgent(desktop.sync, { ...SWITCHED, on: true });
+    writeAgent(desktop.sync, more());
+    await desktop.sync.sync();
+    const setRight = clocksOff(3 * DAY);
+    // She closes three things, and the server takes none of them.
+    const off = await desktop.route<Unsent>('/team/agent/switch', { on: false });
+    expect(off.unsent).toEqual({
+      text: 'The clock of this computer is ahead, so your last change of the rules waits here.',
+      fix: 'Set the clock right. Then the change goes by itself.',
+    });
+    writeAgent(desktop.sync, more(), true);
+    writeAgent(desktop.sync, use('never'));
+    await desktop.sync.sync();
+    expect(desktop.logged.join()).not.toContain('not synced');
+    expect(stored('project')).toEqual([]);
+    const holds = () => [
+      rulesFor(desktop.sync, team).on,
+      allowed(desktop.sync),
+      useOf(desktop.sync, WEB),
+    ];
+    expect(holds()).toEqual([false, [], 'never']);
+    // The clock is set right. Nothing that she closed opens for a moment, whatever is asked first.
+    setRight();
+    expect(holds()).toEqual([false, [], 'never']);
+    expect((await desktop.route<MyPiView>('/team/agent')).unsent).toEqual(off.unsent);
+    // By itself: nobody presses anything.
+    await vi.waitFor(() => expect(unsentProblem(desktop.sync)).toBeNull(), 8000);
+    expect(stamp(desktop.sync)).toBeLessThan(Date.now() + 1000);
+    await laptop.sync.pull();
+    expect(holds()).toEqual([false, [], 'never']);
+    expect([rulesFor(laptop.sync, team).on, allowed(laptop.sync), useOf(laptop.sync, WEB)]).toEqual(
+      [false, [], 'never'],
+    );
+    expect(printOf(laptop.sync)).toBe(printOf(desktop.sync));
+    expect(raw(agentUid(ann.id, use('never')))).toMatchObject({ here: 1 });
+  }, 20_000);
+
+  it('where nothing syncs but the switch, that one waits and goes in the same way', async () => {
+    server.fake.noAgentPage = true;
+    desktop.sync.forgetInfo();
+    await desktop.sync.sync();
+    await desktop.route('/team/agent/switch', { on: true });
+    const known = () => server.fake.threads.agents.get(`${team} ${ann.id}`);
+    expect(known()).toMatchObject({ on: true });
+    const setRight = clocksOff(3 * DAY);
+    const off = await desktop.route<Unsent>('/team/agent/switch', { on: false });
+    expect([off.unsent?.fix, known()!.on]).toEqual([
+      'Set the clock right. Then the change goes by itself.',
+      true,
+    ]);
+    setRight();
+    await desktop.sync.sync();
+    expect([unsentProblem(desktop.sync), known()!.on]).toEqual([null, false]);
+  });
+});
+
+describe('the most rules a person may have', () => {
+  /** So many rules of hers, about people nobody knows, here or on the server. */
+  const rule = (n: number) => more(`u_${n}`);
+  const here = (n: number) => {
+    const add = desktop.memory.db.prepare(
+      'INSERT INTO agent_records(uid, what, data, at) VALUES (?, ?, ?, ?)',
+    );
+    for (let i = 0; i < n; i++)
+      add.run(agentUid(ann.id, rule(i)), 'allow', JSON.stringify({ ...rule(i), at: T + i }), T + i);
+  };
+  it('one more is refused here in words; one that is there may change', async () => {
+    here(LIMITS.agentRecords);
+    const said = 'Your MyPi has 1,000 rules, which is the most.';
+    expect(() => writeAgent(desktop.sync, use('never'))).toThrow(said);
+    await expect(desktop.route('/team/agent/page', { text: 'I own web' })).rejects.toThrow(said);
+    writeAgent(desktop.sync, rule(7), true);
+    expect(allowed(desktop.sync)).toHaveLength(LIMITS.agentRecords - 1);
+    // Taken back, it counts still: that it was is kept.
+    expect(() => writeAgent(desktop.sync, use('never'))).toThrow(said);
+  });
+
+  it('refused by the server, which knew of more: it is said until the server has it', async () => {
+    writeAgent(desktop.sync, rule(0));
+    await desktop.sync.push();
+    const [first] = [...server.fake.records.values()].filter((r) => r.kind === 'agent');
+    for (let i = 1; i < LIMITS.agentRecords; i++) {
+      const uid = agentUid(ann.id, rule(i));
+      server.fake.records.set(`${first!.project}/agent/${uid}`, { ...first!, uid, seq: 0 });
+    }
+    const { unsent } = await desktop.route<Unsent>('/team/agent/page', { text: 'I own web' });
+    expect(unsent).toEqual({
+      text: 'Your server did not take a change of your rules. It said: Your MyPi has 1000 rules, which is the most. Change one of them.',
+      fix: 'Change that rule again, or another one.',
+    });
+    expect(rulesProblem(desktop.sync)).toEqual(unsent);
+    for (const [key, r] of server.fake.records)
+      if (r.kind === 'agent' && r.uid === agentUid(ann.id, rule(5)))
+        server.fake.records.delete(key);
+    await desktop.sync.sync();
+    expect(unsentProblem(desktop.sync)).toBeNull();
+    expect(stored('page')).toHaveLength(1);
   });
 });
 

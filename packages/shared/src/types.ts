@@ -649,6 +649,8 @@ export interface MyPiView {
   synced: boolean;
   /** When your page or any rule last changed, one taken back included; 0 with none. */
   stamp: number;
+  /** Your last change did not reach your server: why, and what to do. The others go by older rules. */
+  unsent?: { text: string; fix: string } | null;
   teams: MyPiTeamView[];
   /** The projects of your private workspace. */
   own: MyPiProjectView[];
