@@ -407,7 +407,7 @@ function Plan({ thread, view, plan, project, onView, reload, others }: PlanProps
           <Part
             id={`${field}-goal`}
             label="What works when it is done"
-            hint="The project’s people read this, in the commit and the report."
+            hint="The project’s people read this, in the pull request and its report."
             below={
               <>
                 {plan && !patch.goal && plan.repeatsRequest && (
