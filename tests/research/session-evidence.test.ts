@@ -14,6 +14,8 @@ import {
   type SessionRow,
 } from '@mypi/research';
 import { evidenceProblem, renderCard, type EvidenceFile } from '@mypi/shared';
+import { teamHas } from '@mypi/team';
+import { onServer } from '../helpers/on-server.js';
 import { tempDir } from '../helpers/tmp.js';
 
 const NOW = Date.UTC(2026, 11, 19, 12);
@@ -428,6 +430,9 @@ describe('reliedOn and readRelied', () => {
       const waiting = note('SECRET-MARK not sent to the team yet', 'pending', null);
       const kept = note('SECRET-MARK kept on this computer', 'private', null);
       const unused = note('Shown and never used.', 'shared', 'u-chen');
+      for (const id of [teammate, unused]) onServer(db, 'p1', id, { author: 'u-chen' });
+      onServer(db, 'p1', mine, { author: 'u-me' });
+      const has = teamHas(db, 'p1');
       const recall = (session: string, refs: number[], cited: number[], applied: number[]) =>
         db
           .prepare(
@@ -444,7 +449,7 @@ describe('reliedOn and readRelied', () => {
       recall('s2', [teammate], [teammate], []);
       // Nobody is signed in: the person's own shared note has no name to give.
       expect(personName(db)).toBeNull();
-      expect(readRelied(db, 's1')).toEqual({
+      expect(readRelied(db, 's1', has)).toEqual({
         shared: [
           { text: 'Tests share one database.', author: 'Chen', at: 1000 },
           { text: 'Compiled fixtures are not safe to cache.', author: null, at: 1000 },
@@ -454,7 +459,8 @@ describe('reliedOn and readRelied', () => {
       });
       setMeta(db, 'team.me', 'u-ann');
       expect(personName(db)).toBe('Ann');
-      const relied = readRelied(db, 's1');
+      db.prepare("INSERT INTO team_users(id, name) VALUES ('u-me', 'Ann')").run();
+      const relied = readRelied(db, 's1', teamHas(db, 'p1'));
       expect(relied.shared[1]).toEqual({
         text: 'Compiled fixtures are not safe to cache.',
         author: 'Ann',
@@ -462,7 +468,9 @@ describe('reliedOn and readRelied', () => {
       });
       expect(JSON.stringify(relied)).not.toContain('SECRET-MARK');
       // Another session's rows are its own; a session with none relied on nothing.
-      expect(readRelied(db, 's2')).toMatchObject({ private: 0, shown: 1 });
+      expect(readRelied(db, 's2', has)).toMatchObject({ private: 0, shown: 1 });
+      // Who does not say what the team has gets no words, only the count.
+      expect(readRelied(db, 's1')).toEqual({ shared: [], private: 5, shown: 6 });
       expect(readRelied(db, 'no-such-session')).toEqual({ shared: [], private: 0, shown: 0 });
       // The builder takes it as it is.
       const e = buildSessionEvidence(input([], { relied }));

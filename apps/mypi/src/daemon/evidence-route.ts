@@ -34,6 +34,7 @@ import {
   type EvidenceV1,
   type EvidenceV2,
 } from '@mypi/shared';
+import { teamHas } from '@mypi/team';
 import { optStr } from './body.js';
 import { sessionEvidence, snapshotChecks } from './evidence.js';
 import type { DaemonContext } from './main.js';
@@ -333,7 +334,7 @@ export function evidenceRoutes(
       project,
       files,
       session,
-      me: personName(db),
+      has: teamHas(db, project),
     });
     const ask = routes.get('/team/experts');
     const people =
@@ -383,6 +384,7 @@ export function evidenceRoutes(
       store,
       client: VERSION,
       person: personName(db),
+      has: teamHas(db, runProject(task)),
       ...(branch && branch !== task.branch ? { branch } : {}),
       ...(branch && code?.base ? { base: code.base } : {}),
     };

@@ -17,6 +17,7 @@ import { forgetFolders } from '../../apps/mypi/src/daemon/evidence.js';
 import { evidenceRoutes, type EvidenceAnswer } from '../../apps/mypi/src/daemon/evidence-route.js';
 import type { DaemonContext } from '../../apps/mypi/src/daemon/main.js';
 import { spec } from '../helpers/research.js';
+import { onServer } from '../helpers/on-server.js';
 import { git, gitRepo, tempDir, writeSession } from '../helpers/tmp.js';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
@@ -520,6 +521,7 @@ describe('version 2: the team rules for the changed files, and who knows the are
       },
       'test',
     )!;
+    onServer(memory.db, where ?? memory.project(repo).id, id, { author });
     return { id, uid };
   }
 

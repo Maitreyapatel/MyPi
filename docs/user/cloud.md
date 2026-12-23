@@ -178,7 +178,9 @@ mypi team share --team acme-robotics   # in the project
 ```
 
 `team share` shows which notes go, then moves the project from your private workspace into the
-team. Notes that look personal leave it first: they stay on your own computers, never the team.
+team. Notes you keep and notes that look personal leave it first: they stay on your own computers,
+never the team. So do lines of your runs' results that have words of such a note; a run that
+another computer did goes with its numbers only. If something can't leave, nothing goes.
 The server moves the project only if nothing changed since that check, so a note from another
 computer gets the same check first. Everyone in the team gets the project. Research and web notes
 wait for a teammate's OK again.

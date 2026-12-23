@@ -3,9 +3,11 @@
 import type { Memory } from '@mypi/memory';
 import {
   cloudUrl,
+  errorMessage,
   UserError,
   versionProblem,
   type InfoResponse,
+  type PushOp,
   type TeamProjectInfo,
   type TeamWorkspace,
 } from '@mypi/shared';
@@ -20,10 +22,11 @@ import {
   type LinkQuestion,
   type SyncScreen,
 } from './everywhere.js';
-import { shareCheck } from './guard.js';
 import { meOn, meRow } from './me.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
+import { deletedSince, fromPrivate, sourceKind } from './guard.js';
+import { ranHere } from './tried.js';
 import { adopt, cantJoin, forget, hasPrivate, setOff, switchedOff } from './workspaces.js';
 
 type Body = Record<string, unknown>;
@@ -417,14 +420,14 @@ export async function cloudCli(sub: string, cli: Cli) {
   });
 }
 /**
- * What `team share --team` does to a project that is already in your private workspace. Notes
- * that look personal leave it first (kept to your own computers), and the server moves it only
+ * What `team share --team` does to a project that is already in your private workspace. What no
+ * team may have leaves it first (`leaveFirst`), and the server moves it only
  * when nothing changed since: another computer's note gets the same check before it goes.
  */
 export async function moveToTeam(sync: TeamSync, project: string, team: string) {
   for (let attempt = 0; ; attempt++) {
     await sync.pull().catch(() => {});
-    await keepPersonalFirst(sync, project);
+    await leaveFirst(sync, project);
     try {
       const info = await sync.api!.post<TeamProjectInfo>(`projects/${project}/move`, {
         team,
@@ -441,7 +444,7 @@ export async function moveToTeam(sync: TeamSync, project: string, team: string) 
 /**
  * Merge a project of your private workspace into another of your projects (0.25), for example
  * two copies of one folder after it moved. The server moves every note; this computer and your
- * others then merge their copies. Into a team's project, notes that look personal leave first.
+ * others then merge their copies. Into a team's project, what no team may have leaves first.
  */
 export async function mergeIntoProject(sync: TeamSync, from: string, into: string) {
   if (!sync.features.has('merge'))
@@ -454,7 +457,7 @@ export async function mergeIntoProject(sync: TeamSync, from: string, into: strin
     | undefined;
   for (let attempt = 0; ; attempt++) {
     await sync.pull().catch(() => {});
-    if (target && !target.personal) await keepPersonalFirst(sync, from);
+    if (target && !target.personal) await leaveFirst(sync, from);
     try {
       const info = await sync.api!.post<TeamProjectInfo>(`projects/${from}/merge`, {
         into,
@@ -468,26 +471,81 @@ export async function mergeIntoProject(sync: TeamSync, from: string, into: strin
     }
   }
 }
-/** Before a project's notes reach a team: notes that look personal stay on your own computers. */
-async function keepPersonalFirst(sync: TeamSync, project: string) {
-  const row = sync.db.prepare('SELECT * FROM team_projects WHERE id = ?').get(project) as
-    | Record<string, unknown>
+/**
+ * Before the records of a project of your private workspace reach a team (0.34.2): what no team may have
+ * leaves it, whatever its state. Notes you keep, notes that look personal, the votes and comments on
+ * them, and what your runs say with their words. When one cannot leave, nothing goes.
+ */
+async function leaveFirst(sync: TeamSync, project: string) {
+  const row = sync.db.prepare('SELECT project FROM team_projects WHERE id = ?').get(project) as
+    | { project: string }
     | undefined;
-  if (!row || !sync.features.has('me')) return;
-  const notes = sync.items
-    .list({ project: String(row.project), kind: 'project', limit: 10_000 })
-    .filter((n) => !n.author && n.privateTo !== 'me');
-  for (const note of notes) {
-    const decision = shareCheck(
-      { ...note, share: note.share === 'private' ? 'private' : 'pending' },
-      'team',
-      sync.names(),
-    );
-    if (!decision.keep) continue;
-    sync.db.prepare("UPDATE items SET private_to = 'me' WHERE id = ?").run(note.id);
-    await sync
-      .send({ kind: 'note', uid: String(note.uid), project, deleted: true, patch: { kept: true } })
-      .catch(() => {});
+  if (!row) return;
+  const records = (kind: string) =>
+    (
+      sync.db
+        .prepare(
+          `SELECT uid, data FROM team_records WHERE kind = ? AND team = ? AND author = ?
+             AND deleted = 0 AND version > 0`,
+        )
+        .all(kind, project, sync.me) as { uid: string; data: string }[]
+    ).map(({ uid, data }) => ({ uid, data: JSON.parse(data) as Record<string, unknown> }));
+  const itemOf = (uid: string) => {
+    const found = sync.db.prepare('SELECT id FROM items WHERE uid = ?').get(uid) as
+      | { id: number }
+      | undefined;
+    return found && sync.items.get(found.id);
+  };
+  const send = async (op: Omit<PushOp, 'opId'>) => {
+    try {
+      await sync.send(op);
+    } catch (error) {
+      throw new UserError(
+        `Nothing went to the team: something you keep could not leave the project first (${errorMessage(error)}).`,
+        'Check your connection, then try again.',
+      );
+    }
+  };
+  // What a run saved here before 0.34.2 was not looked at. Its new words, if any, came from it.
+  const borrowed = fromPrivate(sync.db, row.project);
+  for (const { uid, data } of records('note')) {
+    const item = itemOf(uid);
+    if (!item) continue;
+    if (sync.mayGo(item).keep) sync.keepPersonal(item.id);
+    else if (
+      (data.source === 'research' || sourceKind(item.source) === 'research') &&
+      sync.items.said(item.id)?.how !== 'open' &&
+      borrowed(item.text)
+    )
+      sync.items.keep(item.id, sync.features.has('me') ? 'me' : 'here', { by: 'sync' });
+  }
+  const gone = new Set<string>();
+  for (const { uid, data } of records('note')) {
+    const item = itemOf(uid);
+    // One that is no longer here was forgotten, and its removal is still on its way. One that was changed
+    // here stands there with its old words: those are looked at too.
+    const may = item && sync.mayGo(item).share === 'shared';
+    if (may && sync.mayGo({ ...item, text: String(data.text) }).share === 'shared') continue;
+    const op = { kind: 'note' as const, uid, project };
+    await send(item ? sync.removal(op, item.id) : { ...op, deleted: true });
+    if (may) sync.queue('note', uid, project, 0);
+    else gone.add(uid);
+  }
+  for (const kind of ['vote', 'comment'] as const)
+    for (const { uid, data } of records(kind))
+      if (gone.has(String(data.note ?? data.on ?? '').replace(/^note:/, '')))
+        await send({ kind, uid, project, deleted: true });
+  for (const { uid, data } of records('run')) {
+    const run = uid.slice(uid.indexOf(':') + 1);
+    const task = sync.db.prepare('SELECT created FROM tasks WHERE id = ?').get(run) as
+      | { created: number }
+      | undefined;
+    const here = ranHere(sync.db, run) && !deletedSince(sync.db, Number(task?.created ?? 0));
+    const said = sync.runWords(uid, project, data, { held: [project], here });
+    if (JSON.stringify(said) === JSON.stringify(data)) continue;
+    // A field cannot be taken out of a record, so it is made anew.
+    await send({ kind: 'run', uid, project, deleted: true });
+    await send({ kind: 'run', uid, project, patch: said });
   }
 }
 /** The newest change of a project this computer has seen, so the server can say it changed since. */

@@ -46,6 +46,8 @@ export async function teamPerson(
   const routes = new Map<string, (b: Record<string, unknown>) => unknown>();
   const listeners: ((event: never) => void)[] = [];
   const emitted: { type: string; [key: string]: unknown }[] = [];
+  /** What the background service would write in its log. */
+  const logged: string[] = [];
   routes.set('/memory/feedback', (b) => memory.items.feedback(Number(b.id), b.helpful === true));
   // What the background service has before the team plugin wraps it: a session in a folder is
   // work there, which makes its project join your private workspace (0.20).
@@ -59,7 +61,7 @@ export async function teamPerson(
     routes,
     state: join(root, 'state'),
     config: join(root, 'config'),
-    log: () => {},
+    log: (line) => void logged.push(line),
     emit: (type, data) => void emitted.push({ type, ...data }),
     addAlive: () => {},
     on: (listener) => void listeners.push(listener as never),
@@ -73,5 +75,5 @@ export async function teamPerson(
   const route = <T = unknown>(path: string, body: Record<string, unknown> = {}) =>
     Promise.resolve(routes.get(path)!(body) as T);
   void repo;
-  return { memory, sync, routes, route, fire, emitted, id: me.body.user.id };
+  return { memory, sync, routes, route, fire, emitted, logged, root, id: me.body.user.id };
 }
