@@ -76,9 +76,9 @@ export function experimentTools(options: ExperimentToolsOptions): ToolDefinition
   // by now is opened without following any link, or not at all.
   const inRoot = (resolved: string) => relative(realpathSync(root), resolved);
   const load = async (resolved: string) => {
-    const base = [realpathSync(root), ...(options.extraRead ?? [])].find((folder) =>
-      resolved.startsWith(folder + sep),
-    );
+    const base = [root, ...(options.extraRead ?? []).filter((extra) => existsSync(extra))]
+      .map((folder) => realpathSync(folder))
+      .find((folder) => resolved.startsWith(folder + sep));
     const text = base ? await readInside(base, relative(base, resolved)) : null;
     if (!text) throw new UserError(`${inRoot(resolved)} is no file that can be read here.`);
     return text;
@@ -89,10 +89,9 @@ export function experimentTools(options: ExperimentToolsOptions): ToolDefinition
     try {
       return confine(root, path);
     } catch (error) {
-      for (const extra of options.extraRead ?? []) {
-        const absolute = resolve(path);
-        if (absolute === extra || absolute.startsWith(extra + sep)) return absolute;
-      }
+      // A folder of the spec's data: links in it count when they stay in it, as in the sandbox.
+      for (const extra of options.extraRead ?? [])
+        if (resolve(path).startsWith(extra + sep) && existsSync(extra)) return confine(extra, path);
       throw error;
     }
   };

@@ -182,7 +182,7 @@ it('helper files that are a link out of the project are not taken from there', a
 });
 
 describe('the files an agent changes', () => {
-  const tools = (readOnly: string[] = []) => {
+  const tools = (readOnly: string[] = [], extraRead: string[] = []) => {
     const sandbox: SandboxConfig = {
       isolation: 'worktree',
       worktree: copy,
@@ -192,7 +192,7 @@ describe('the files an agent changes', () => {
       cache: join(dir.path, 'cache'),
       protect: [],
     };
-    const all = experimentTools({ sandbox, readOnly, onSubmit: () => {} });
+    const all = experimentTools({ sandbox, readOnly, extraRead, onSubmit: () => {} });
     return (name: string, args: object) =>
       all
         .find((t) => t.name === name)!
@@ -223,6 +223,18 @@ describe('the files an agent changes', () => {
     for (const path of ['.git', '.GIT/config', '.mypi/x', '.MyPi/research/x'])
       expect(await call('write', { path, content: 'x' }), path).toContain('read-only');
     expect(readdirSync(copy)).toEqual([]);
+  });
+  it('or in the data the spec names, where links stay in it', async () => {
+    const data = join(dir.path, 'data');
+    put(join(data, 'v2/rows.csv'), 'ROWS');
+    link('v2', join(data, 'latest'));
+    link(join(theirs, 'config'), join(data, 'out'));
+    link(data, join(dir.path, 'set'));
+    for (const folder of [data, join(dir.path, 'set')]) {
+      const call = tools([], [folder, join(dir.path, 'gone')]);
+      expect(await call('read', { path: join(folder, 'latest/rows.csv') })).toContain('ROWS');
+      expect(await call('read', { path: join(folder, 'out') })).toContain('outside');
+    }
   });
   it('a pipe does not stop MyPi', async () => {
     execFileSync('mkfifo', [join(copy, 'pipe')]);

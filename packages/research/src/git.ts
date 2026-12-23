@@ -43,19 +43,22 @@ export async function gitWith(
 ): Promise<string> {
   return (await gitRaw(cwd, extra, args, input)).trim();
 }
+/** For a list of files that decides what is guarded: of a very long one, not only the end is kept. */
+const WHOLE = 512 * 1024 * 1024;
 /** As gitWith, with the output as git wrote it: a list ended by NUL keeps every byte of a name. */
 async function gitRaw(
   cwd: string,
   extra: NodeJS.ProcessEnv,
   args: string[],
   input?: string,
+  most = 8 * 1024 * 1024,
 ): Promise<string> {
   const off = foreignCopies.get(cwd);
   const result = await run('git', [...NOTHING_RUNS, ...(off?.args ?? []), ...args], {
     cwd,
     env: { ...env(), ...off?.env, ...extra },
     timeout: 120_000,
-    maxBytes: 8 * 1024 * 1024,
+    maxBytes: most,
     ...(input !== undefined ? { input } : {}),
   });
   if (result.code !== 0)
@@ -364,7 +367,7 @@ export async function trackedFiles(cwd: string, commit?: string | null): Promise
   const args = commit
     ? ['ls-tree', '-r', '-z', '--name-only', '--full-tree', commit]
     : ['ls-files', '-z'];
-  return (await gitRaw(cwd, {}, args)).split('\0').filter(Boolean);
+  return listed(await gitRaw(cwd, {}, args, undefined, WHOLE));
 }
 /**
  * Everything but the spec's folder (0.32). The spec and its helper files under `.mypi/` are a
@@ -377,7 +380,7 @@ const NO_INPUTS = ['--', '.', ':(exclude).mypi'];
  * into one with git itself, by the settings it finds there, and a command may have written those (0.35).
  */
 async function ownFiles(cwd: string): Promise<string[]> {
-  const entries = listed(await gitRaw(cwd, {}, ['ls-files', '-s', '-z']));
+  const entries = listed(await gitRaw(cwd, {}, ['ls-files', '-s', '-z'], undefined, WHOLE));
   return [
     ...NO_INPUTS,
     ...entries
@@ -587,7 +590,7 @@ export async function commitAll(cwd: string, message: string): Promise<string> {
 }
 /** Tracked files, and the run's inputs under `.mypi/`, which are never committed (0.32). */
 export async function runFiles(cwd: string): Promise<string[]> {
-  const tracked = (await git(cwd, 'ls-files')).split('\n');
+  const tracked = (await gitRaw(cwd, {}, ['ls-files'], undefined, WHOLE)).split('\n');
   const inputs = (await git(cwd, 'ls-files', '--others', '--', '.mypi')).split('\n');
   return [...new Set([...tracked, ...inputs].filter(Boolean))];
 }
