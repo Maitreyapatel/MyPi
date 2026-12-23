@@ -98,7 +98,8 @@ export function experimentTools(options: ExperimentToolsOptions): ToolDefinition
   };
   const { ownTest } = options;
   const turns = new Mutex();
-  const inTurn = <T>(work: () => Promise<T>) => (ownTest ? turns.run(work) : work());
+  const inTurn = <T>(work: () => Promise<T>) =>
+    ownTest || options.sandbox.foreign ? turns.run(work) : work();
   const read = createReadToolDefinition(root, {
     operations: {
       readFile: (p) => inTurn(async () => load(readable(p))),

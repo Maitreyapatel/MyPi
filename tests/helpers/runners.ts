@@ -1,6 +1,7 @@
 // Projects whose test command finds tests in its own way (0.35): what stands beside a request's own test.
-import { mkdirSync, symlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { lstatSync, mkdirSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { ROOT } from './cli.js';
 
 /** Runs every `*.test.js` there is, each by itself, in folders that begin with a dot too, as vitest does. */
@@ -23,10 +24,33 @@ process.exit(failed.length ? 1 : 0);
 const SOURCE = {
   'src/orders.js': "exports.field = () => 'status';\n",
   'package-lock.json': '{}\n',
-  '.gitignore': 'node_modules\ntools\n',
+  '.gitignore': 'node_modules\n',
 };
 const script = (test: string) => `${JSON.stringify({ scripts: { test } })}\n`;
 const PLAIN = "if (!require('../src/orders.js').field()) throw new Error('no field');\n";
+
+/** Put this repository's own vitest into a project, with all that it needs, as an install does. */
+export function installVitest(modules: string) {
+  const store = realpathSync(join(ROOT, 'node_modules', '.pnpm'));
+  const packages = new Set<string>();
+  const add = (path: string) => {
+    const id = relative(store, path).split('/')[0]!;
+    if (id === '..' || packages.has(id)) return;
+    packages.add(id);
+    const beside = join(store, id, 'node_modules');
+    for (const name of readdirSync(beside))
+      for (const one of name.startsWith('@') ? readdirSync(join(beside, name)) : ['.']) {
+        const at = join(beside, name, one);
+        if (lstatSync(at).isSymbolicLink()) add(realpathSync(at));
+      }
+  };
+  const vitest = realpathSync(join(ROOT, 'node_modules', 'vitest'));
+  add(vitest);
+  const target = join(modules, '.pnpm');
+  mkdirSync(target, { recursive: true });
+  execFileSync('cp', ['-a', ...[...packages].map((id) => join(store, id)), target]);
+  symlinkSync(join('.pnpm', relative(store, vitest)), join(modules, 'vitest'));
+}
 
 export interface Runner {
   files: Record<string, string>;
@@ -48,18 +72,12 @@ export const RUNNERS: Record<string, Runner> = {
   vitest: {
     files: {
       ...SOURCE,
-      'package.json': script('node tools/vitest/vitest.mjs run'),
+      'package.json': script('node node_modules/vitest/vitest.mjs run'),
       'test/orders.test.mjs': `import { expect, test } from 'vitest';
 import { field } from '../src/orders.js';
 test('has a field', () => expect(field()).toBeTruthy());
 `,
     },
-    // This repository's own, by a link at the top, which a sandbox shows. What vitest writes stays in the copy.
-    install: (repo) => {
-      const own = join(ROOT, 'node_modules');
-      symlinkSync(own, join(repo, 'tools'));
-      mkdirSync(join(repo, 'node_modules'));
-      symlinkSync(join(own, 'vitest'), join(repo, 'node_modules', 'vitest'));
-    },
+    install: (repo) => installVitest(join(repo, 'node_modules')),
   },
 };

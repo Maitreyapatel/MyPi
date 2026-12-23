@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, realpathSync, mkdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { agentHomes, mypiPaths, piAgentDir } from '@mypi/shared';
@@ -22,12 +22,13 @@ export interface SandboxConfig {
   protect: string[];
   gitCommonDir?: string | undefined;
   /**
-   * Whether the copy's top-level links out of it stay readable (a toolchain or dataset link): yes
-   * unless false. A pull request's copy (0.33) gets false: its links could point anywhere.
+   * The person's own folder of the project: what its top-level links lead to (a toolchain, a dataset) stays
+   * readable. The copy's own links open nothing (0.35): a command could have made one a moment ago. Left
+   * out for someone else's commit, a pull request's (0.33) or a request's (0.35).
    */
-  links?: boolean | undefined;
+  linksOf?: string | undefined;
   /**
-   * A pull request's copy (0.33): only the exact folders on PATH (a `bin` folder's parent) and
+   * Someone else's commit (0.33): only the exact folders on PATH (a `bin` folder's parent) and
    * the named toolchains are mounted, never a whole folder of the home. A home folder too big
    * to look through for secret files stops the command.
    */
@@ -64,7 +65,34 @@ const real = (path: string) => {
     return resolve(path);
   }
 };
-const inside = (path: string, root: string) => path === root || path.startsWith(root + sep);
+const inside = (path: string, root: string) =>
+  path === root || path.startsWith(root === sep ? sep : root + sep);
+/** The running system: its programs' sockets, their memory, the devices. */
+const LIVE = ['/run', '/var/run', '/proc', '/sys', '/dev'];
+/** What every program shares, as a whole. A folder in it is a folder like any other. */
+const SHARED = [sep, '/tmp', '/var/tmp'];
+/** Where some systems put a removable drive. */
+const DRIVE = /^\/run\/media\/[^/]+\/[^/]+/;
+/**
+ * Whether a run never opens this folder or file, whatever a link or a spec says (0.35): a teammate may have
+ * committed either. That is the whole disk, the home or what holds it, the running system, and all that
+ * holds or lies in what is protected. `path`: a real path.
+ */
+export function neverOpened(
+  path: string,
+  home = process.env.HOME ?? homedir(),
+  protect: string[] = protectedPaths(home),
+): boolean {
+  if (SHARED.includes(path) || (LIVE.some((live) => inside(path, live)) && !DRIVE.test(path)))
+    return true;
+  if (protect.some((p) => inside(path, p))) return true;
+  return [real(home), ...LIVE, ...protect].some((kept) => inside(kept, path));
+}
+/** What a link of the person's folder leads to, or null when a run never opens it or it is gone. */
+export function behindLink(link: string): string | null {
+  const target = real(link);
+  return existsSync(target) && !neverOpened(target) ? target : null;
+}
 /**
  * Credentials hidden inside any folder bound into the sandbox: a linked toolchain, and since 0.32
  * the toolchain folders in the home, such as cargo's `credentials.toml`.
@@ -365,6 +393,23 @@ export function secretsIn(
   scans.set(root, scan);
   return scan;
 }
+/** The folders in one, itself among them, where a running program has a socket: down to `depth` more. */
+function withSockets(dir: string, depth = 2): string[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  if (entries.some((entry) => entry.isSocket())) return [dir];
+  return depth
+    ? entries
+        .slice(0, 2000)
+        .flatMap((entry) =>
+          entry.isDirectory() ? withSockets(join(dir, entry.name), depth - 1) : [],
+        )
+    : [];
+}
 /** bubblewrap arguments: system read-only, $HOME hidden, toolchains read-only, only the worktree writable. */
 export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? homedir()): string[] {
   const protect = protectedPaths(home, config.protect);
@@ -426,22 +471,38 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
   mkdirSync(config.cache, { recursive: true, mode: 0o700 });
   args.push('--bind', config.cache, join(home, '.cache'));
   args.push('--bind', worktree, worktree);
-  if (config.gitCommonDir && existsSync(config.gitCommonDir))
-    args.push('--ro-bind', real(config.gitCommonDir), real(config.gitCommonDir));
-  for (const file of config.readOnly)
-    if (existsSync(file)) args.push('--ro-bind', real(file), real(file));
+  if (config.gitCommonDir && existsSync(config.gitCommonDir)) {
+    const common = real(config.gitCommonDir);
+    args.push('--ro-bind', common, common);
+  }
+  // A link among them could lead out of the copy: what it names is not opened by it (0.35).
+  for (const file of config.readOnly) {
+    const at = real(file);
+    if (existsSync(at) && inside(at, worktree)) args.push('--ro-bind', at, at);
+  }
   const ro = (dir: string) => {
-    if (!existsSync(dir) || protect.some((p) => inside(dir, p) || inside(p, dir))) return;
+    if (neverOpened(dir, home, protect)) return;
+    const stat = statSync(dir, { throwIfNoEntry: false });
+    if (!stat?.isDirectory() && !stat?.isFile()) return;
+    // Whoever reaches a program's socket can talk to it, also where nothing can be written.
+    const live = stat.isDirectory() ? withSockets(dir) : [];
+    if (live.includes(dir)) return;
     args.push('--ro-bind', dir, dir);
+    if (!stat.isDirectory()) return;
     hide(dir);
     if (inside(dir, homeReal)) hideDeep(dir);
+    for (const folder of live) args.push('--tmpfs', folder);
   };
   for (const dir of config.data) ro(real(dir));
-  // Top-level links out of the copy (a toolchain or dataset link) stay readable.
-  if (config.links !== false)
-    for (const entry of readdirSync(worktree, { withFileTypes: true }))
-      if (entry.isSymbolicLink() && !inside(real(join(worktree, entry.name)), worktree))
-        ro(real(join(worktree, entry.name)));
+  // Top-level links of the person's folder (a toolchain or dataset link) stay readable.
+  if (config.linksOf) {
+    const own = real(config.linksOf);
+    for (const entry of readdirSync(own, { withFileTypes: true }))
+      if (entry.isSymbolicLink()) {
+        const target = real(join(own, entry.name));
+        if (!inside(target, own)) ro(target);
+      }
+  }
   for (const entry of (config.path ?? []).filter((p) => p.startsWith('/')).map(real))
     ro(/^\.?bin$/.test(basename(entry)) ? dirname(entry) : entry);
   args.push('--chdir', worktree);

@@ -347,7 +347,7 @@ export async function tryCheck(options: {
   if ((await unmatchedEditable(repo, spec, commit)).length === spec.scope.editable.length)
     return cannot('None of the files the plan may change is in the project.');
   try {
-    await freshWorktree(repo, path, commit);
+    await freshWorktree(repo, path, commit, { foreign: true });
     if (test) await writeRequestTest(path, spec.name, test);
     const sandbox = options.sandbox(path);
     sandbox.readOnly = [

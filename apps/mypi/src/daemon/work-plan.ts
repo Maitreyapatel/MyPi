@@ -257,6 +257,8 @@ const sandboxOf =
     cache: `${copy}-agent`,
     protect: deps.protect,
     gitCommonDir: common,
+    // What the project's people committed: no link of it leads out, and no folder of the home is whole.
+    foreign: true,
   });
 /** One trial of a plan's check, at a commit. `yes`: the person pressed Start on this very plan. */
 export async function trial(

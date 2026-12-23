@@ -385,6 +385,7 @@ test.skipIf(!bwrapAvailable())(
         network: false,
         cache: join(dir.path, 'cache'),
         protect: [],
+        linksOf: worktree,
       };
       const out = await runIsolated(
         config,
@@ -688,7 +689,6 @@ for (const foreign of [false, true])
             network: false,
             cache: join(dir.path, 'cache'),
             protect: [],
-            links: !foreign,
             foreign,
           },
           `hello; nodeish; cat "$HOME/work/tools/lib/certs/cacert.pem"; ${read}; ls "$HOME/work"; echo end`,

@@ -405,6 +405,7 @@ export function researchPlugin(
         cache: join(context.dirs.worktrees, `check-${id}-cache`),
         protect: [context.vault, context.paths.config, context.paths.data, context.dirs.agent],
         gitCommonDir: common,
+        linksOf: repo,
       }),
     }).finally(() => Promise.all(scratch.map((p) => rm(p, { recursive: true, force: true }))));
     return {
@@ -450,6 +451,7 @@ export function researchPlugin(
             cache,
             protect: [context.vault, context.paths.config, context.paths.data, context.dirs.agent],
             gitCommonDir: common,
+            linksOf: repo,
           }),
         });
       } finally {

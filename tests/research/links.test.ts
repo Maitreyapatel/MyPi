@@ -1,21 +1,36 @@
 // 0.35: what is committed, or made by a command, never leads out of a copy. Teammates commit to the projects
 // a run works in, and one who asks for work may commit first. Made-up files in temporary folders only.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer, type Server } from 'node:net';
 import { dirname, join } from 'node:path';
-
+import { openDb } from '@mypi/memory';
 import {
   addDetachedWorktree,
+  Board,
+  bwrapArgs,
   bwrapAvailable,
   copySupport,
+  neverOpened,
+  parseSpec,
+  runCoordinator,
+  runIsolated,
+  TaskStore,
   tryCheck,
   workSpec,
   type SandboxConfig,
   type WorkSpecInput,
 } from '@mypi/research';
-
+import { fakeAgent, seen, type Step } from '../helpers/research.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 
 const NAME = 'request-1a2b3c4d5e';
@@ -23,6 +38,7 @@ const FILES = {
   'src/a.js': 'exports.a = 1;\n',
   'package.json': '{ "scripts": { "test": "node src/a.js" } }\n',
 };
+const DONE = { 'src/a.js': 'exports.a = 2;\n' };
 const CHECK = 'grep -q "a = 2" src/a.js';
 const old = { HOME: process.env.HOME, PATH: process.env.PATH };
 let dir: Awaited<ReturnType<typeof tempDir>>;
@@ -85,6 +101,191 @@ const specOf = ({ check = CHECK, ...patch }: Partial<WorkSpecInput> = {}) => {
   spec.metric.command = check;
   return spec;
 };
+/** The one trial of a request's check before Start. */
+const trial = (check: string, patch: Partial<WorkSpecInput> = {}) =>
+  tryCheck({
+    repo,
+    commit: git(repo, 'rev-parse', 'origin/main'),
+    spec: specOf({ check, ...patch }),
+    test: null,
+    path: join(dir.path, 'worktrees/trial'),
+    sandbox: sandbox({ foreign: true }),
+  });
+const bash = (command: string) => ({ tool: 'bash', args: { command: `${command}; echo over` } });
+/** A run, with what its agent does: for a teammate's request, or one of Ben's own. */
+async function runOf(steps: Record<number, Step>, whose: 'request' | 'own' = 'request') {
+  const db = openDb(join(dir.path, 'mypi.sqlite'));
+  try {
+    const store = new TaskStore(db);
+    const id = 'task-links';
+    store.create({
+      id,
+      name: NAME,
+      project: 'p-api',
+      repo,
+      specPath: '',
+      specHash: 'h',
+      spec: specOf(),
+      kind: 'build',
+      isolation: bwrapAvailable() ? 'bwrap' : 'worktree',
+      direction: null,
+      ...(whose === 'request' ? { request: 'th_1', base: git(repo, 'rev-parse', 'HEAD') } : {}),
+    });
+    const task = await runCoordinator(id, {
+      store,
+      board: new Board(db),
+      artifacts: join(dir.path, 'research'),
+      worktrees: join(dir.path, 'worktrees'),
+      agentDir: join(dir.path, 'agent'),
+      model: { provider: 'fixture', model: 'fixture', reasoning: 'off' },
+      protect: [],
+      tickMs: 20,
+      agent: fakeAgent(steps, new Map()),
+    });
+    const attempts = store.experiments(id).map((e) => [e.status, e.note]);
+    return { task, attempts, said: (seen.get(1) ?? []).join('\n') };
+  } finally {
+    db.close();
+  }
+}
+
+describe.skipIf(!bwrapAvailable())('a link that is committed', () => {
+  const read = 'cat x/plan.txt o/plan.txt x/id_made_up';
+  it('opens nothing to the check of a request, before Start and in the run', async () => {
+    commit((at) => {
+      symlinkSync('/', join(at, 'x'));
+      symlinkSync(join(home, 'work/other'), join(at, 'o'));
+      symlinkSync('/run', join(at, 'r'));
+    });
+    const look = `cat o/plan.txt x${home}/work/other/plan.txt x${home}/.ssh/id_made_up; ls r/ x/home x/tmp`;
+    const said = await trial(`${look}; false`);
+    expect(said.state).toBe('fails');
+    expect(said.tail).not.toMatch(/ANOTHER|MADE-UP/);
+    expect(said.tail).toContain("cannot access 'r/'");
+    const ran = await runOf({ 1: { calls: [bash(look)], files: DONE, submit: 'Two' } });
+    expect(ran.said).toContain('over');
+    expect(ran.said).not.toMatch(/ANOTHER|MADE-UP/);
+    expect(ran.attempts).toEqual([['kept', 'acceptance passes']]);
+  }, 60_000);
+
+  it('to a file, named as one the check runs, opens nothing', async () => {
+    commit((at) => {
+      mkdirSync(join(at, 'test'));
+      symlinkSync(join(home, '.ssh/id_made_up'), join(at, 'test/a.test.js'));
+    });
+    const said = await trial('cat test/a.test.js; false', { keep: ['test/a.test.js'] });
+    expect(said.tail).not.toContain('MADE-UP');
+    // In a run of his own the files that may only be read are taken by a pattern.
+    const args = bwrapArgs(
+      sandbox({ readOnly: [join(repo, 'test/a.test.js')], linksOf: repo })(repo),
+    );
+    expect(args).not.toContain(join(home, '.ssh/id_made_up'));
+  });
+
+  it('in a run of one’s own, a dataset opens, and what is hidden in the home stays so', async () => {
+    const set = join(home, 'datasets/set');
+    put(join(set, 'rows.csv'), 'ROWS\n');
+    put(join(set, '.env'), 'A MADE-UP KEY\n');
+    commit((at) => {
+      symlinkSync(set, join(at, 'data'));
+      symlinkSync('/', join(at, 'x'));
+      symlinkSync(home, join(at, 'h'));
+      symlinkSync(join(home, '.ssh'), join(at, 's'));
+    });
+    const { said } = await runOf(
+      {
+        1: {
+          calls: [
+            bash(`cat data/rows.csv data/.env h/work/other/plan.txt s/id_made_up; ls x${home}`),
+          ],
+        },
+      },
+      'own',
+    );
+    expect(said).toContain('ROWS');
+    expect(said).not.toMatch(/ANOTHER|MADE-UP/);
+  }, 60_000);
+
+  it('to a folder where a running program has a socket: it cannot be reached', async () => {
+    const at = join(dir.path, 'share');
+    put(join(at, 'rows.csv'), 'ROWS\n');
+    const heard: string[] = [];
+    const servers: Server[] = [];
+    for (const path of ['in/a', 'live/b']) {
+      mkdirSync(dirname(join(at, path)), { recursive: true });
+      const server = createServer((c) => c.on('data', (text) => heard.push(String(text))));
+      await new Promise<void>((resolve) => server.listen(join(at, path), resolve));
+      servers.push(server);
+    }
+    symlinkSync(at, join(repo, 'share'));
+    symlinkSync(join(at, 'live'), join(repo, 'live'));
+    symlinkSync(join(at, 'live/b'), join(repo, 'sock'));
+    const says = (path: string) =>
+      `node -e "require('net').connect('${path}').on('connect',function(){this.end('hello')}).on('error',(e)=>console.log(e.code))"`;
+    const out = await runIsolated(
+      sandbox({ linksOf: repo, path: [dirname(process.execPath)] })(repo),
+      ['cat share/rows.csv', ...['share/in/a', 'live/b', 'sock'].map(says)].join('; '),
+    );
+    for (const server of servers) server.close();
+    expect(out.stdout, out.stderr).toContain('ROWS');
+    expect(out.stdout.match(/ENOENT/g)).toHaveLength(3);
+    expect(heard).toEqual([]);
+  });
+
+  it(`does not open what a command could have made one for (${read})`, async () => {
+    const { said } = await runOf(
+      {
+        1: {
+          calls: [bash(`ln -s ${home}/work/other o; ln -s ${home}/.ssh x`), bash(read)],
+        },
+      },
+      'own',
+    );
+    expect(said).toContain('over');
+    expect(said).not.toMatch(/ANOTHER|MADE-UP/);
+  }, 60_000);
+});
+
+it('places a run never opens, whatever a link or a spec says', () => {
+  const real = realpathSync(home);
+  const kept = [join(real, '.ssh'), join(real, '.local/share/mypi')];
+  const never = (path: string) => neverOpened(path, home, kept);
+  for (const path of [
+    ...['/', '/tmp', '/var/tmp', '/run', '/run/user/1000', '/run/docker.sock', '/var/run', '/var'],
+    ...['/proc/1', '/sys', '/dev/shm', '/run/media', '/run/media/ben'],
+    ...[real, dirname(real), join(real, '.ssh'), join(real, '.ssh/id'), join(real, '.local')],
+  ])
+    expect(never(path), path).toBe(true);
+  for (const path of [
+    ...[
+      '/data/set',
+      '/mnt/disk',
+      '/media/ben/disk',
+      '/run/media/ben/disk',
+      '/run/media/ben/disk/set',
+    ],
+    ...['/tmp/set', '/opt/tool', '/runs', '/devices', join(real, 'datasets'), join(real, '.nvm')],
+  ])
+    expect(never(path), path).toBe(false);
+});
+
+describe('git on this computer', () => {
+  it('runs none of the person’s filters on what a request works on; on their own runs it does', async () => {
+    commit((at) => put(join(at, '.gitattributes'), '*.js filter=mine\n'));
+    const mark = (what: string) => join(dir.path, `${what}-ran`);
+    const ran = () => ['smudge', 'clean'].filter((what) => existsSync(mark(what)));
+    for (const what of ['smudge', 'clean'])
+      git(repo, 'config', `filter.mine.${what}`, `touch ${mark(what)}; cat`);
+    expect((await trial(CHECK)).state).toBe('fails');
+    const { attempts } = await runOf({ 1: { files: DONE, submit: 'Two' } });
+    expect(attempts).toEqual([['kept', 'acceptance passes']]);
+    expect(ran()).toEqual([]);
+    rmSync(join(dir.path, 'mypi.sqlite'));
+    await runOf({ 1: { files: DONE, submit: 'Two' } }, 'own');
+    expect(ran()).toEqual(['smudge', 'clean']);
+  }, 60_000);
+});
+
 describe('packages of the person’s folder', () => {
   const lane = () => join(dir.path, 'lane');
   it('are not copied through a link the project committed on the way', async () => {
@@ -106,6 +307,17 @@ describe('packages of the person’s folder', () => {
       expect(existsSync(join(lane(), 'node_modules/dep/index.js'))).toBe(true);
       git(repo, 'worktree', 'remove', '--force', lane());
     }
+  });
+  it('behind a link of their own are copied for a request, and other links are not', async () => {
+    commit((at) => put(join(at, '.gitignore'), 'node_modules\ntool\n'));
+    put(join(home, 'work/main/node_modules/dep/index.js'), 'PACKAGE');
+    symlinkSync(join(home, 'work/main/node_modules'), join(repo, 'node_modules'));
+    symlinkSync(join(home, 'work/other'), join(repo, 'tool'));
+    await addDetachedWorktree(repo, lane(), 'HEAD', { foreign: true });
+    const what = execFileSync('ls', ['-la', lane()], { encoding: 'utf8' });
+    expect(existsSync(join(lane(), 'node_modules/dep/index.js'))).toBe(true);
+    expect(what).not.toContain('->');
+    expect(what).not.toContain('tool');
   });
 });
 
@@ -137,7 +349,7 @@ describe('what MyPi itself writes into a copy', () => {
           spec: specOf({ check: `node .mypi/research/${NAME}/config` }),
           test: TEST,
           path: join(dir.path, 'worktrees/trial'),
-          sandbox: sandbox({ isolation, path: [dirname(process.execPath)] }),
+          sandbox: sandbox({ foreign: true, isolation, path: [dirname(process.execPath)] }),
         });
         expect([place, said.state, said.tail]).toEqual([place, 'fails', '']);
         expect(readFileSync(join(his, rest), 'utf8')).toBe('HIS OWN\n');
@@ -155,7 +367,7 @@ describe('what MyPi itself writes into a copy', () => {
       }),
       test: TEST,
       path: join(dir.path, 'worktrees/trial'),
-      sandbox: sandbox({ isolation: 'worktree' }),
+      sandbox: sandbox({ foreign: true, isolation: 'worktree' }),
       tests: true,
     });
     expect(said.state).toBe('fails');
@@ -178,4 +390,16 @@ describe('what MyPi itself writes into a copy', () => {
     );
     expect(readFileSync(join(his, 'research', NAME, 'helper.js'), 'utf8')).toBe('HIS OWN\n');
   });
+});
+
+it('a spec’s folders are asked the same', () => {
+  const spec = parseSpec(
+    `# Goal\nFaster.\n\n# Metric\ncommand: true\ndirection: minimize\n\n# Scope\neditable: src/**\ndata: /, /run/user/1000, ${home}/datasets\n`,
+    'speed.md',
+  );
+  mkdirSync(join(home, 'datasets'));
+  const args = bwrapArgs(sandbox({ data: spec.scope.data })(repo)).join(' ');
+  expect(args).not.toContain('--ro-bind / /');
+  expect(args).not.toContain('--ro-bind /run/user');
+  expect(args).toContain(`--ro-bind ${home}/datasets ${home}/datasets`);
 });
