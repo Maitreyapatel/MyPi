@@ -44,7 +44,7 @@ const WORK: typeof ASK = {
   waiting: { answered: 'o', passed: 'c', declined: 'o', closed: 'ao' },
   passed: { answered: 'o', waiting: 'a', declined: 'o', working: 'c', closed: 'ao' },
   answered: { passed: 'o', waiting: 'a', closed: 'ao' },
-  working: { checked: 'c', failed: 'c', closed: 'ao' },
+  working: { checked: 'c', failed: 'c', declined: 'c', closed: 'ao' },
   checked: { proposed: 'c', declined: 'o', working: 'c', closed: 'ao' },
   proposed: { waiting: 'a', closed: 'ao' },
   declined: { waiting: 'a', working: 'c', closed: 'ao' },

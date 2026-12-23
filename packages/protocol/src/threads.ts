@@ -291,6 +291,8 @@ export const THREAD_MOVES: readonly ThreadMove[] = [
   { from: 'checked', to: 'working', by: ['computer'], kind: 'work' },
   { from: 'working', to: 'checked', by: ['computer'], kind: 'work' },
   { from: 'working', to: 'failed', by: ['computer'], kind: 'work' },
+  // They stopped the run: that is "Not now", said by the computer that knows of it.
+  { from: 'working', to: 'declined', by: ['computer'], kind: 'work' },
   { from: 'checked', to: 'proposed', by: ['computer'], kind: 'work' },
   // Either person may end it, wherever it is. A closed thread stays closed.
   ...THREAD_STATES.filter((state) => state !== 'closed').map(

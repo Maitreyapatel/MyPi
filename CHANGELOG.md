@@ -59,6 +59,7 @@ For servers:
   answer (`ClaimBody`) unless its print is that of the records it holds.
 - **`threads`:** `threads.ts` has the types, sizes and allowed moves of threads between two people.
   A server lists the feature only once it answers those routes.
+- **`THREAD_MOVES` has `working` to `declined`,** by the computer of the person asked: they stopped the work.
 - **`seen`:** `Thread.seen` and `POST threads/:thread/seen` say up to which change the caller has looked.
   It never goes back, is no change of the thread, and reaches the caller's own computers only.
 - **Scenarios may run in a person's own project** (`own`), and a deleted record may keep the fields
