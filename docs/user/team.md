@@ -360,6 +360,56 @@ What you type stays while the page is open: also when you look at another page, 
 when your teammate writes more meanwhile. Closing the tab asks first. **Take back** removes something
 you or your MyPi wrote. **Delete thread** removes it all, for both of you.
 
+### When someone requests work
+
+A request is a teammate's words, and nothing in it runs. Your MyPi reads it, and writes a **plan** that
+only you see. Your teammate reads "I've passed this to Ben". The plan has:
+
+- **what works when it is done,** in one line. It is in the commit and the report, so the project's
+  people read it. When it says your teammate's sentence again, or has words of a private note, it says so;
+- **how MyPi knows that it is done:** one command that fails today and must pass 3 times in the end. It
+  may be a small test your MyPi wrote, which you can open and change. It never goes into the project;
+- **the files the work may change,** and the project's own tests, which every change must pass too;
+- **what to decide first,** when something is not clear.
+
+Before you press Start, MyPi runs that one command and nothing else: in a sandbox, on a copy of the
+project's main branch, without the network. So you read whether it fails for the right reason.
+
+Change any part, then **Save**. **Add a condition** is for the agent alone, such as "keep the old name
+until March". It goes with your standards from [your page](#the-page-about-you). MyPi keeps both out of
+commits, the report, the evidence card, the thread and the pull request. A word of them can still end up in
+the code itself, so look at the change before you share it.
+
+Then you choose:
+
+- **Start** begins a [run](research.md) on this computer, in a copy of the project, from the newest main
+  branch of its remote. Your own folder is not touched. The work gets the notes your team has, and no
+  private one. It ends after 3 attempts or 30 minutes;
+- **Not now** tells your teammate so, with a reason if you write one;
+- **Answer instead** sends your own words.
+
+Nothing starts without you: no agent can press Start, and no browser you paired with this computer. If the
+request, the plan or your standards changed since you read them, you are asked to read them again.
+
+| Your teammate reads                    | What it means                                              |
+| -------------------------------------- | ---------------------------------------------------------- |
+| Ben's MyPi is working on it.           | You pressed Start                                          |
+| The work is done. Ben looks at it now. | The check passed 3 of 3 times. You decide what is next     |
+| The work did not pass its check.       | No attempt passed. You can change the plan and start again |
+| Ben said: not now.                     | You said so, or you stopped the run                        |
+
+You open the pull request yourself, from the run's page, or tick **Open the pull request when it passes**
+in the plan. **Where the computer has no sandbox**, nothing runs before Start, and Start asks you each time
+whether the agent's commands may run as you.
+
+In a terminal:
+
+```sh
+mypi team thread ID       # the request and its plan
+mypi team start ID        # shows the plan again, then asks
+mypi team decline ID      # "not now", with a reason if you like
+```
+
 ### After an answer that went by itself
 
 An answer from notes you shared can be right and still mislead, because of something only you know. "An

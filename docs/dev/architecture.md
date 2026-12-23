@@ -131,6 +131,26 @@ sent until the server answers. A refusal that will not pass is told to its write
 - An answer and its row in `agent_answers` are queued in one transaction, which reads the day's
   limits again.
 
+**Requests for work** (0.35, STEP3 A9). `Requests` (`apps/mypi/src/daemon/requests.ts`) turns a request
+into a plan, and a plan into a run of the one engine there is.
+
+- `composePlan` (`work-plan.ts`) reads a copy of the last fetched default branch. The model has the same
+  tools as for a draft and `submit_plan`; nothing it says runs before MyPi has checked its form.
+- **A plan is a row of `thread_drafts`** (`kind = 'plan'`). Its print covers each field, the last message of
+  the asker and the person's standards. `threads/start` needs the print they read, and the server to take
+  the move to `working`, before a run exists. `start`, `decline` and changes of a plan are `never` for a
+  paired browser; agents have no way to them.
+- `workSpec` (`packages/research/src/request.ts`) writes the spec by code. It is read again and must be equal
+  field by field, so no text of a plan becomes a heading or a second command.
+- `tasks.request` and `tasks.base` hold the thread and the commit. Such a run takes no files of the
+  person's checkout, recalls only notes the team has, and shares no earlier try.
+- **The condition and the standards are `directions.json` in the run's folder,** apart from the board. What
+  an agent writes is replaced when it says them again, and a change that copies them is rejected
+  (`directions.ts`).
+- The thread follows the run's state in the store, not its events, so it is right after a restart.
+
+`tests/app/requests-hostile.test.ts` records every program that starts while hostile requests come in.
+
 **The pages of people** (0.35, STEP3 A8) are in `apps/web/src/people`. `model.ts` and `parts.tsx` take
 everything as props, so MyPi Cloud can draw the same from its own data. `typed.ts` keeps what a person
 typed until it was sent, in the tab's memory only: a draft may hold private notes, so no word of one

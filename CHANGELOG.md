@@ -26,6 +26,16 @@
   answer, Today says that you may want to add something. Your teammate never learns of it.
 - **`mypi team request NAME "…"` asks a teammate to get something done.** They decide before anything
   starts.
+- **A request comes with a plan that only you see:** what works when it is done, a command that proves it, and
+  the files it may change. You change it, press Start, say "not now" or answer.
+- **Start does the work on your computer, in a copy of the project,** from the newest main branch of its
+  remote. Before Start only the plan's one command ran, in a sandbox and without the network.
+- **Nothing starts without you:** no agent and no paired browser can, nor a plan that changed since you read
+  it. In a terminal: `mypi team start ID` and `mypi team decline ID`.
+- **A condition and your standards go to the agent alone.** MyPi keeps them out of commits, reports, cards,
+  threads and pull requests.
+- **Your teammate reads how the work goes** in the thread, and a run says for whom it is.
+- **Runs in the browser's menu is now called Research runs.** Addresses and commands stay the same.
 - **Threads with teammates show on Today and in alerts,** and are kept until either of you deletes them.
   What you write while the server is away goes later, in order, once.
 - **An agent can ask a teammate and read a thread, and nothing more.** Requesting work, answering, drafts
