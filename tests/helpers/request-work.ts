@@ -258,12 +258,12 @@ export const planFor = (id: string): GivenPlan => ({
 });
 export const DONE = write('src/orders.js', "exports.field = () => 'state';\n");
 /** Ann, and Ben with his folder of the project, his MyPi on. `at` puts his computer to work. */
-export async function annAndBen(name: string) {
+export async function annAndBen(name: string, files?: Record<string, string>) {
   const dir = await tempDir(name);
   const server = await standInBackend('MyPi Cloud', { privateWorkspaces: true });
   const acme = await twoProjects(dir.path, server);
   await acme.on(acme.ben);
-  const { repo, origin } = await clone(dir.path);
+  const { repo, origin } = await clone(dir.path, files);
   let work: Workplace | null = null;
   /** The request that came last, by its thread's id. */
   const last = () => [...server.fake.threads.threads.values()].at(-1)!.id;

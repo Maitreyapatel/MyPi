@@ -814,6 +814,30 @@ describe('buildRunEvidence, from a stored run', () => {
     }
   });
 
+  it('a request’s own test is none of the project’s; its tests count when each change had to pass them', async () => {
+    const run = await stored();
+    try {
+      const name = 'request-1a2b3c';
+      const command = `node --test .mypi/research/${name}/state.test.js`;
+      const spec = run.task.spec!;
+      const gaps = (check: string | null, request: string | null = 'th_1') =>
+        run
+          .build({
+            name,
+            kind: 'build',
+            request,
+            spec: { ...spec, check, metric: { ...spec.metric, command } },
+          })
+          .gaps.flatMap((g) => (g.kind === 'check-not-run' ? [g.check] : []));
+      expect(gaps(null)).toEqual(['test', 'lint', 'coverage']);
+      expect(gaps('npm test')).toEqual(['lint', 'coverage']);
+      // A run of your own is as it was.
+      expect(gaps(null, null)).toEqual(['lint', 'coverage']);
+    } finally {
+      run.db.close();
+      await run.dir.cleanup();
+    }
+  });
   it('reads the changed files from git, and a changed test file closes that gap', async () => {
     const run = await stored();
     try {

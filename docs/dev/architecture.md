@@ -144,6 +144,12 @@ into a plan, and a plan into a run of the one engine there is.
   field by field, so no text of a plan becomes a heading or a second command.
 - `tasks.request` and `tasks.base` hold the thread and the commit. Such a run takes no files of the
   person's checkout, recalls only notes the team has, and shares no earlier try.
+- **The request's own test and the project's tests never meet.** A test command may collect every test there
+  is, dot folders too. So the spec's check runs `withoutOwnTest` (`lanes.ts`), at Start, before the first
+  attempt and in each one, and so do the agent's commands that do not name the test. The run's own copy puts
+  it back, or the next reset of the lane does.
+- `refusedCall` (`refused.ts`) tells a runner that does not know an option from the project's own program,
+  where a new option may be the work.
 - **The condition and the standards are `directions.json` in the run's folder,** apart from the board. What
   an agent writes is replaced when it says them again, and a change that copies them is rejected
   (`directions.ts`).

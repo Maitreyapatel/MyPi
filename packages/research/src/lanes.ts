@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { cp, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, lstat, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { addDetachedWorktree, git, removeWorktree, resetTo, type Foreign } from './git.js';
@@ -34,6 +34,8 @@ export async function freshWorktree(repo: string, path: string, commit: string, 
   }
   await addDetachedWorktree(repo, path, commit, o);
 }
+/** The folder of a spec's helper files, from the top of a repository or a copy of it. */
+export const supportFolder = (name: string) => `.mypi/research/${name}`;
 /** Files kept with the spec (`.mypi/research/<name>/`, e.g. a metric script) into a copy. */
 export async function copySupport(repo: string, copy: string, name: string): Promise<boolean> {
   const support = join(repo, '.mypi', 'research', name);
@@ -55,6 +57,49 @@ export async function takeInputs(repo: string, dir: string, name: string) {
 export async function resetLane(path: string, commit: string, dir: string, name: string) {
   await resetTo(path, commit);
   await copySupport(runInputs(dir), path, name);
+}
+/**
+ * Take a run's helper files out of a copy, however they are there by now. A link that a command put in
+ * place of a folder on the way goes too: followed, it would lead out of the copy.
+ */
+export async function takeOutSupport(copy: string, name: string) {
+  for (const folder of ['.mypi', join('.mypi', 'research')]) {
+    const at = await lstat(join(copy, folder)).catch(() => null);
+    if (at && !at.isDirectory()) await rm(join(copy, folder), { force: true });
+  }
+  await rm(join(copy, '.mypi', 'research', name), { recursive: true, force: true });
+}
+/**
+ * Do `work` in a lane that does not have the test a teammate's request brought (0.35). The project's own
+ * test command may collect every test there is, dot folders too (vitest does): it would find one that
+ * fails until the work is done, or for good when it is written for another runner. The run's own copy
+ * puts it back; if MyPi stops before that, the next reset of the lane does.
+ */
+export async function withoutOwnTest<T>(
+  lane: { path: string; dir: string; name: string },
+  work: () => Promise<T>,
+): Promise<T> {
+  await takeOutSupport(lane.path, lane.name);
+  try {
+    return await work();
+  } finally {
+    await takeOutSupport(lane.path, lane.name);
+    await copySupport(runInputs(lane.dir), lane.path, lane.name);
+  }
+}
+/** Run the spec's check in a lane. For a request it is the project's own tests, and only those. */
+export function checkIn(
+  sandbox: SandboxConfig,
+  spec: Spec,
+  o: { dir: string; request: boolean; signal: AbortSignal },
+): Promise<RunResult> {
+  const { worktree: path } = sandbox;
+  const run = () =>
+    runIsolated(sandbox, spec.check!, { timeout: spec.budget.metricTimeoutMs, signal: o.signal });
+  // A command that names the folder asks for what is in it.
+  return o.request && !spec.check!.includes(supportFolder(spec.name))
+    ? withoutOwnTest({ path, dir: o.dir, name: spec.name }, run)
+    : run();
 }
 /** Run the spec's setup command in a copy; its output goes to `log`. Throws a SetupFailure. */
 export async function runSetup(

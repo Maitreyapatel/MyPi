@@ -5,8 +5,9 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { agentLine, findSecret, hasHidden, pathsProblem, UserError } from '@mypi/shared';
 import { removeWorktree } from './git.js';
-import { freshWorktree, tail } from './lanes.js';
+import { freshWorktree, supportFolder, tail, takeOutSupport } from './lanes.js';
 import { classifyFailure, commandFiles, unmatchedEditable } from './preflight.js';
+import { refusedCall, type Refused } from './refused.js';
 import { runIsolated, type SandboxConfig } from './sandbox.js';
 import { globMatcher, parseSpec, type Spec } from './spec.js';
 
@@ -179,7 +180,7 @@ export interface RequestTest {
   text: string;
 }
 /** The folder of a request's own test, from the top of the project: read-only for its agents. */
-export const requestFolder = (name: string) => `.mypi/research/${name}`;
+export const requestFolder = supportFolder;
 /** Put it where the check finds it, under `root`. */
 export async function writeRequestTest(root: string, name: string, test: RequestTest) {
   const path = join(root, requestFolder(name), test.name);
@@ -250,12 +251,18 @@ const ENDINGS = [
   '/index.ts',
   '/__init__.py',
 ];
-/** What one run of a check says. `copy`: where it ran. */
+/** A program that did not take the command, in a sentence. `node`: the version of the Node there is here. */
+const refusedText = ({ program, option }: Refused, node: string | null) =>
+  option === null
+    ? `\`${program}\` only printed how it is used, so nothing ran.`
+    : `\`${program}\`${program === 'node' && node ? ` is ${node} here, and` : ''} does not know \`${option}\`, so nothing ran.`;
+/** What one run of a check says. `copy`: where it ran. `node`: the version of Node, when Node refused it. */
 export function judgeCheck(
   result: { code: number; output: string; timedOut: boolean },
   spec: Spec,
   test: RequestTest | null,
   copy: string,
+  node: string | null = null,
 ): CheckTrial {
   const { code, timedOut } = result;
   const output = result.output.split(`${copy}/`).join('');
@@ -277,6 +284,8 @@ export function judgeCheck(
     return said('cannot', 'Its command is not there, so it failed without looking at the code.');
   if (!spec.scope.network && NETWORK.test(output))
     return said('cannot', 'It needs the network, which is off.', true);
+  const refused = refusedCall(spec.metric.command, output, copy);
+  if (refused) return said('cannot', refusedText(refused, node));
   if (NO_TESTS.test(output)) return said('cannot', 'It found no test to run.');
   const { cause, message } = classifyFailure('metric', { code, output, timedOut }, spec, copy);
   if (code === 127 || NO_PROGRAM.test(output))
@@ -314,7 +323,7 @@ export function judgeCheck(
 
 /**
  * Try a check once, in a copy of the commit the work would start from, as a run does. With `tests`, the
- * project's own tests too: they must pass there, or no change could be kept.
+ * project's own tests too, without the request's test: they must pass there, or no change could be kept.
  */
 export async function tryCheck(options: {
   repo: string;
@@ -351,12 +360,26 @@ export async function tryCheck(options: {
       });
       return { code, timedOut, output: `${stdout}\n${stderr}`.trim() };
     };
-    const trial = judgeCheck(await once(spec.metric.command), spec, test, path);
+    /** What refused a command, with the version of Node when it was Node: it does not say that itself. */
+    const refusal = async (command: string, output: string) => {
+      const refused = refusedCall(command, output, path);
+      const asked = refused?.program === 'node' ? await once('node --version') : null;
+      return { refused, node: /\d+\.\d+\.\d+/.exec(asked?.output ?? '')?.[0] ?? null };
+    };
+    const { command } = spec.metric;
+    const first = await once(command);
+    const { node } = first.code ? await refusal(command, first.output) : { node: null };
+    const trial = judgeCheck(first, spec, test, path, node);
     if (trial.state !== 'fails' || !options.tests || !spec.check) return trial;
+    if (test && !spec.check.includes(requestFolder(spec.name)))
+      await takeOutSupport(path, spec.name);
     const tests = await once(spec.check);
     if (tests.code === 0 && !tests.timedOut) return trial;
+    const why = await refusal(spec.check, tests.output);
     return cannot(
-      `The project's own tests (\`${spec.check}\`) do not pass today, so no change could pass them.`,
+      why.refused
+        ? `The project's own tests (\`${spec.check}\`) did not run: ${refusedText(why.refused, why.node)}`
+        : `The project's own tests (\`${spec.check}\`) do not pass today, so no change could pass them.`,
       tests.output.split(`${path}/`).join(''),
     );
   } finally {
