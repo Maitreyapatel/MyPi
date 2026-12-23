@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: a link in a project could open too much of your computer to a run.** Now a run follows only a link you
+  made yourself at the top of your folder, and never one to the whole disk or your home.
+- **What a run opens no more:** the folder behind a link that is committed, or that your setup command makes. Name
+  that folder under `data:` in the spec; MyPi tells you of a committed one when a run starts.
+- **Fixed: a command in a run could have git on your computer start a program.** The copy's `.git` cannot be
+  changed from the sandbox now, and git looks into no repository inside a copy.
+- **Fixed: a run could reach a running program by its socket,** such as Nix's service. So `nix develop` does not
+  work in a run: enter that shell, run `mypi daemon stop`, then start MyPi there.
+- **MyPi writes, copies and deletes through no link,** in a run's copy or in your folder. When `.mypi` in your
+  project is a link, MyPi says so: put a plain folder in its place.
+
 ## 0.34.1 (2026-12-22)
 
 A note you keep from your team stays with you.
