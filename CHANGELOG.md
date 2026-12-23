@@ -17,6 +17,8 @@ A note you keep stays with you, whatever happens to it, until you share it.
 - **A hand-off sends the summary you were shown,** or nothing.
 - **A project that goes from your private workspace to a team leaves behind what you keep.** Results of runs that another computer did
   go with their numbers only. If something cannot leave first, nothing goes, and MyPi says so.
+- **A note that left the project on one computer stays out** when you only pinned it or called it wrong on another. New words still
+  bring it back.
 - **Undo takes back one act of a note, and no more.** Undoing an older one leaves the words the note got since, and what replaced it.
 - **A note shared while its project did not sync goes to the team when the project does.** It never did before.
 - **`mypi memory forget N --purge` removes the note from the server too.** It stayed there before, and on your other computers.

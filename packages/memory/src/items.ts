@@ -16,6 +16,7 @@ import {
 } from '@mypi/shared';
 import { newBatch, transaction, type Db, type Row } from './db.js';
 import { labelItems, resolveProject, undoProjectChange } from './projects.js';
+import { tellingWords } from './terms.js';
 
 export interface NewItem {
   kind: ItemKind;
@@ -514,7 +515,8 @@ export class Items {
   }
   /**
    * The notes a note replaced and those that replace it, its own number first. Yours only. `without`: not
-   * by way of that one.
+   * by way of that one. One that the tidy put its words into counts as long as it has them, also when the
+   * note was restored since.
    */
   line(id: number, without?: number): number[] {
     const next = this.db.prepare('SELECT superseded_by AS id FROM items WHERE id = ?');
@@ -527,8 +529,26 @@ export class Items {
       found.add(n);
       for (const row of [...(next.all(n) as Row[]), ...(last.all(n) as Row[])])
         if (row.id !== null) queue.push(Number(row.id));
+      queue.push(...this.tidiedInto(n));
     }
     return [...found];
+  }
+  /** The notes that the tidy merged this one into, and that still have words of it. */
+  private tidiedInto(id: number): number[] {
+    // By the start of the batch, which has an index; the journal has none for the note.
+    const rows = this.db
+      .prepare(
+        `SELECT json_extract(after, '$.supersededBy') AS id, json_extract(before, '$.text') AS text
+         FROM journal WHERE batch GLOB 'tidy-model:*' AND op = 'supersede' AND item = ? AND undone = 0`,
+      )
+      .all(id) as Row[];
+    return rows
+      .filter((row) => {
+        const into = row.id === null ? undefined : this.get(Number(row.id));
+        const has = new Set(into ? tellingWords(into.text) : []);
+        return tellingWords(String(row.text ?? '')).some((word) => has.has(word));
+      })
+      .map((row) => Number(row.id));
   }
   /** Where the journal has the last change of which of these notes replaces which. */
   private linkedAt(ids: readonly number[]): number {
@@ -613,6 +633,21 @@ export class Items {
     return was
       ? { how: was, by: 'sync' }
       : { how: 'open', by: 'user', at: Number(rows[0]!.id), undone: true };
+  }
+  /** A team has this note of yours: not only your private workspace, where any note is shared. */
+  withTeam({ project, share }: MemoryItem): boolean {
+    const team = this.db.prepare('SELECT 1 FROM team_projects WHERE project = ? AND personal = 0');
+    return share === 'shared' && !!project && !!team.get(project);
+  }
+  /** How a note was kept that its person shared since with other words than these. */
+  private keptWith({ id, text }: MemoryItem): Kept {
+    const said = this.said(id);
+    if (said?.how !== 'open' || !said.shared || said.shared.text === text) return null;
+    const copies = this.acts(id)
+      .filter((row) => !row.undone)
+      .flatMap((row) => [row.after, row.before])
+      .map((copy) => (copy ? keptOf(JSON.parse(String(copy)) as MemoryItem) : null));
+    return copies.find((how) => how !== null) ?? null;
   }
   /** Whether a note had these words before, on this computer (as a team reads them). */
   hadText(id: number, text: string): boolean {
@@ -1025,6 +1060,11 @@ export class Items {
     // Words from a time when it was kept come back to a note that is shared now: nobody shared those.
     if (here && keptOf(item) && !keptOf(here) && here.text !== item.text)
       return this.keepLine(item.id, keptOf(item));
+    // So do words of a note that was kept, and shared since with others.
+    if (!(here && (keptOf(here) || here.text === item.text))) {
+      const unshared = this.keptWith(item);
+      if (unshared) return this.keepLine(item.id, unshared);
+    }
     if (here || keptOf(item)) return;
     // This copy is from before it was kept, and it was forgotten since. Or it comes back into a line that
     // is kept since: it has the earlier words of what is kept.

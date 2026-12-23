@@ -885,12 +885,17 @@ export class TeamSync {
         .prepare('SELECT remote, personal, workspace FROM team_projects WHERE id = ?')
         .get(String(row.team)) as Row | undefined;
     let target = place();
-    if (!target && kind === 'note') {
-      // That project was merged or is gone: the note goes to the one it is in now, if that syncs.
-      const home = this.teamOf(this.itemOf(uid)?.project ?? null);
-      if (!home) return null;
-      row = { ...row, team: home.id!, base: null };
-      target = place();
+    if (kind === 'note' && target?.remote !== 'me:') {
+      // That project was merged or is gone, or the note moved while this waited: it goes to the one it is in
+      // now, if that syncs.
+      const item = this.itemOf(uid);
+      const home = this.teamOf(item?.project ?? null);
+      if (!target && !home) return null;
+      const elsewhere = item && !item.author && !keptOf(item) && home && home.id !== row.team;
+      if (!target || elsewhere) {
+        row = { ...row, team: home!.id!, base: null };
+        target = place();
+      }
     }
     // The workspace this op was built for: if the project moved since, the server refuses it and
     // this computer checks it again under the new rules.
@@ -1475,7 +1480,7 @@ export class TeamSync {
   /**
    * MyPi 0.33 made an open note of new words for a kept one. It learned them as it said that they replace the
    * kept ones, and nothing says that they were shared by themselves: they are kept here, and leave the team.
-   * Not where MyPi kept the first one by itself, since only that one looks personal: it was replaced already
+   * Not one in the handbook: "team-wide" is an act. Nor where MyPi kept the first one by itself, since only that one looks personal: it was replaced already
    * as it came here.
    */
   private keepCorrections() {
@@ -1485,6 +1490,7 @@ export class TeamSync {
          JOIN team_records m ON m.kind = 'note' AND m.uid = i.uid || '.me' AND m.deleted = 0
          JOIN team_records r ON r.kind = 'note' AND r.uid = n.uid AND r.deleted = 0 AND r.version > 0
          WHERE i.author IS NULL AND i.private_to = 'me' AND n.author IS NULL AND n.private_to IS NULL
+           AND n.project = i.project
            AND n.share != 'private' AND json_type(r.data, '$.conflict') IS NULL
            AND abs(json_extract(r.data, '$.learned') - m.updated) < 15000
            AND (m.version > 1 OR EXISTS (SELECT 1 FROM team_records k
@@ -1514,7 +1520,8 @@ export class TeamSync {
   }
   /**
    * An answer may be an old one: of a push that went through, whose answer did not come, and since then
-   * the project was merged, or the note moved.
+   * the project was merged, or the note moved. A removal in another project than the note's says nothing of
+   * it, but for a teammate's note from before the server was restored: nothing else tells that it is gone.
    * @internal
    */
   saveRecord(r: TeamRecord) {
@@ -1527,7 +1534,8 @@ export class TeamSync {
            version = excluded.version, deleted = excluded.deleted, data = excluded.data, seq = excluded.seq,
            updated = excluded.updated, team = excluded.team
            WHERE (excluded.team = team_records.team AND excluded.version >= team_records.version)
-             OR (excluded.team != team_records.team AND (excluded.deleted = 0 OR team_records.deleted = 1)
+             OR (excluded.team != team_records.team AND (excluded.deleted = 0 OR team_records.deleted = 1
+                 OR (team_records.version < 0 AND excluded.author != ?))
                AND (excluded.seq > team_records.seq OR team_records.version < 0))`,
       )
       .run(
@@ -1542,6 +1550,7 @@ export class TeamSync {
         r.seq,
         r.created,
         r.updated,
+        this.me,
       );
   }
   /** Apply one record from the server; returns 1 when a note changed here. */

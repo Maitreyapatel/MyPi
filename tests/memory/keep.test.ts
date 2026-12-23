@@ -32,6 +32,21 @@ const batches = (op: string) =>
     .map((entry) => entry.batch);
 
 describe('keeping a note', () => {
+  test('holds for a note that the tidy put its words into, also once it is restored', () => {
+    const [mine, into] = [add('QUARTZ is sold in March'), add('MARBLE is grey')];
+    const text = 'MARBLE is grey, QUARTZ is sold in March';
+    memory.items.update(into, { text }, 'edit', 'tidy: merge', 'tidy-model:1');
+    const gone = { status: 'superseded' as const, supersededBy: into };
+    memory.items.update(mine, gone, 'supersede', 'tidy: merge', 'tidy-model:1');
+    memory.items.update(mine, { status: 'active', supersededBy: null }, 'restore', 'user');
+    memory.items.keep(mine, 'me');
+    expect(kept(mine, into)).toEqual(['me', 'me']);
+    // Once its words are gone from there, that note is another one.
+    memory.items.keep(into, null);
+    memory.items.update(into, { text: 'BASALT is black' }, 'edit', 'user');
+    memory.items.keep(mine, 'here');
+    expect(kept(mine, into)).toEqual(['here', null]);
+  });
   test('holds for its whole line, and one undo gives all of it back', () => {
     const first = add('Port 8080');
     const second = correct(first, 'Port 8081');
@@ -168,6 +183,21 @@ describe('undo', () => {
     memory.items.forget(id, 'user');
     memory.items.undo(batches('pin')[0]);
     expect(memory.items.get(id)).toMatchObject({ status: 'active', privateTo: 'me' });
+  });
+  test('brings words that were kept back as kept, though the note was shared with others since', () => {
+    const id = add('QUARTZ is sold in March');
+    memory.items.pin(id, true, 'user');
+    memory.items.keep(id, 'me');
+    memory.items.update(id, { text: 'BASALT is black' }, 'edit', 'user');
+    memory.items.keep(id, null);
+    const batch = (op: string) =>
+      memory.items.journal(50).find((entry) => entry.op === op && entry.item === id)!.batch;
+    memory.items.undo(batch('add'));
+    expect(memory.items.get(id)).toBeUndefined();
+    // The copy is from before it was kept, with the words that she then kept.
+    memory.items.undo(batch('pin'));
+    expect(memory.items.get(id)).toMatchObject({ text: 'QUARTZ is sold in March' });
+    expect(kept(id)).toEqual(['me']);
   });
   test('of one act takes back that act, and leaves the words and links there are now', () => {
     const id = add('QUARTZ is sold in March');

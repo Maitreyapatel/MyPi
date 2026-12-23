@@ -158,6 +158,9 @@ interface Kept {
   /** Where she kept it, and whether the other computer heard of that. Never, when the project went before. */
   who: Computer;
   told: boolean | 'never';
+  /** Its batch in the journal, and whether she took it back. */
+  batch?: string | undefined;
+  undone?: boolean;
 }
 const WORD = /\bz[a-y]{9}\b/g;
 const wordsIn = (text: string) => [...new Set(text.match(WORD) ?? [])];
@@ -278,8 +281,11 @@ export class Walker {
         this.texts.get(b)?.near.delete(a);
       }
   }
-  /** What stood in a line with this note once, and is known here by itself: it is another note now. */
-  apart(who: Computer, item: MemoryItem) {
+  /**
+   * What stood in a line with this note once, and is known here by itself: it is another note now. `elsewhere`:
+   * not if her other computer has them in one line.
+   */
+  apart(who: Computer, item: MemoryItem, elsewhere = false) {
     const all = new Set(this.mine(who, { statuses: EVERY }).map((n) => String(n.uid)));
     const line = new Set(who.memory.items.line(item.id).map((id) => who.memory.items.get(id)!.uid));
     const apart = (word: string) => {
@@ -289,10 +295,25 @@ export class Walker {
     for (const text of this.texts.values())
       if (text.notes.has(String(item.uid)))
         for (const other of [...text.near])
-          if (apart(other)) {
+          if (apart(other) && !(elsewhere && this.together(who, text.word, other))) {
             text.near.delete(other);
             this.texts.get(other)?.near.delete(text.word);
           }
+  }
+  /** The notes of these two texts stand in one line on her other computer. */
+  together(but: Computer, a: string, b: string) {
+    const owners = (word: string) => this.texts.get(word)?.notes ?? new Set<string>();
+    return this.ann.some(
+      (who) =>
+        who !== but &&
+        this.mine(who, { statuses: EVERY })
+          .filter((n) => owners(a).has(String(n.uid)))
+          .some((n) =>
+            who.memory.items
+              .line(n.id)
+              .some((id) => owners(b).has(String(who.memory.items.get(id)!.uid))),
+          ),
+    );
   }
   /** The words that are of this note, and not put into it from another one by a model. */
   own(item: MemoryItem) {
@@ -300,6 +321,17 @@ export class Walker {
   }
   nearOf(item: MemoryItem) {
     return wordsIn(item.text).flatMap((word) => [word, ...(this.texts.get(word)?.near ?? [])]);
+  }
+  /** A note, those it replaced and those that replace it, as they are linked now. */
+  chain(who: Computer, id: number): number[] {
+    const own = this.mine(who, { statuses: EVERY });
+    const found = new Set([id]);
+    for (const n of found)
+      for (const one of own)
+        if (one.supersededBy === n) found.add(one.id);
+        else if (one.id === n && own.some((next) => next.id === one.supersededBy))
+          found.add(one.supersededBy!);
+    return [...found];
   }
   /** The words of a note and of those it replaced or that replaced it, on this computer. */
   line(who: Computer, item: MemoryItem): Set<string> {
@@ -340,7 +372,8 @@ export class Walker {
    */
   reached(now: boolean) {
     const hidden = new Set<string>();
-    for (const { at, knew, words, again, news, told } of this.kept) {
+    for (const { at, knew, words, again, news, told, undone } of this.kept) {
+      if (now && undone) continue;
       const queue = [...words];
       const seen = new Set<string>();
       while (queue.length) {
@@ -470,7 +503,9 @@ export class Walker {
   async keep(who: Computer, item: MemoryItem | undefined, route: string) {
     if (!item) return;
     // Corrected on both computers at once, or shared by itself: here they are not of one line any more.
-    for (const n of this.mine(who, { about: false, statuses: EVERY })) this.apart(who, n);
+    for (const one of this.ann)
+      for (const n of this.mine(one, { about: false, statuses: EVERY }))
+        this.apart(one, n, one !== who);
     const words = this.line(who, item);
     // One of the line that was not kept yet: the act is for all of it.
     const open = this.mine(who, { about: false, statuses: EVERY }).some(
@@ -481,6 +516,8 @@ export class Walker {
     const done = await this.change(who, () => who.route<MemoryItem>(route, { id: item.id }));
     if (!done || item.kind !== 'project') return;
     this.keeps(who, words, { news: open, seen });
+    const act = who.memory.items.journal(20).find((e) => ['private', 'here'].includes(e.op));
+    this.kept.at(-1)!.batch = act?.batch;
   }
   /** `seen`: the texts that were open on that computer before. */
   keeps(
@@ -530,6 +567,13 @@ export class Walker {
     const its = [...this.texts.values()].filter(
       (text) => text.notes.has(String(item.uid)) || wordsIn(item.text).includes(text.word),
     );
+    // It looks personal, and a model gave it other words on the other computer meanwhile: those are as open.
+    const there = this.ann.find((one) => one !== who);
+    const same = there && this.mine(there, { statuses: EVERY }).find((n) => String(n.uid) === uid);
+    if (same && !keptOf(same))
+      for (const text of its)
+        if (text.inPlace && !text.open && wordsIn(same.text).includes(text.word))
+          text.shared.push(this.at);
     for (const text of its)
       for (const other of [...text.near]) {
         if (open.has(other) || its.some((one) => one.word === other)) continue;
@@ -560,6 +604,7 @@ export class Walker {
     });
     const done = await this.change(who, () => who.memory.items.undo(batch));
     if (!done) return;
+    for (const one of this.kept) if (one.batch === batch && one.who === who) one.undone = true;
     for (const words of going) this.keeps(who, words, { news: false });
     for (const entry of entries) {
       const now = who.memory.items.get(entry.item);
@@ -670,14 +715,14 @@ export class Walker {
       case 'forget': {
         const item = pickOf(this.mine(who, { statuses: EVERY }), a);
         if (!item) return;
-        const rest = items.line(item.id).filter((id) => id !== item.id);
+        const rest = this.chain(who, item.id).filter((id) => id !== item.id);
         // Its removal says that it was kept: a computer where she had shared it keeps it, with its line.
         if (item.kind === 'project' && keptOf(item))
           this.keeps(who, this.line(who, item), { news: false });
         await this.change(who, () => items.forget(item.id, 'user', b % 5 === 0));
         // What stood on both sides of it is one line still.
         const next = item.supersededBy ? items.get(item.supersededBy) : undefined;
-        if (next && !next.author && rest.length && items.line(rest[0]!).length !== rest.length)
+        if (next && !next.author && rest.length && this.chain(who, rest[0]!).length !== rest.length)
           throw new Error('forgetting a note broke its line');
         return;
       }
@@ -1049,14 +1094,21 @@ export class Walker {
       Number(
         (who.memory.db.prepare('SELECT count(*) AS n FROM team_outbox').get() as { n: number }).n,
       );
+    const has = () =>
+      w.server
+        .records()
+        .map((r) => r.seq)
+        .join();
     let round = 0;
     for (; round < 12; round++) {
+      const before = has();
       for (const who of everyone) {
         w.due(who);
         await who.sync.sync();
       }
       await this.quiet();
-      if (round > 1 && !everyone.some(waits)) break;
+      // The last one to send something may have been the last of the round: everyone hears of it first.
+      if (round > 1 && !everyone.some(waits) && has() === before) break;
     }
     const problems = this.leaks(this.hidden(), true);
     if (round === 12)
@@ -1066,8 +1118,10 @@ export class Walker {
     const history = ann.flatMap((who) => tables(who).map((table) => table.text)).join('\n');
     const all = [...this.texts.values()];
     const rewritten = new Set(all.flatMap((text) => (text.inPlace ? [...text.notes] : [])));
+    // So is a word that a model took from a note which she forgot.
     const past = (text: Text) =>
-      [...text.notes].some((uid) => rewritten.has(uid)) && history.includes(text.word);
+      (text.wasLost || [...text.notes].some((uid) => rewritten.has(uid))) &&
+      history.includes(text.word);
     for (const text of all)
       if (!text.gone && !text.lostOn.size && !present.has(text.word) && !past(text))
         problems.push(`${text.word} of step ${text.born} is on none of her computers`);
@@ -1100,6 +1154,10 @@ export class Walker {
         const his = ben.memory.items
           .list({ status: [...EVERY], limit: 10_000 })
           .find((n) => n.uid === note.uid);
+        // Kept with another one of its line, which an agent wrote with words of a kept note, and she kept.
+        const inLine = (who: Computer, list: MemoryItem[]) =>
+          list.some((n) => n.uid === note.uid && who.memory.items.line(n.id).length > 1);
+        if (keptOf(note) && ann.some((who, j) => inLine(who, notes[j]!))) continue;
         if (!his) problems.push(`Ben does not have ${words.join()} (${note.share}, computer ${i})`);
       }
     });

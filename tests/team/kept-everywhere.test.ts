@@ -1180,6 +1180,31 @@ describe('what a model writes', () => {
     await w.settle();
     expect(w.leaks('QUARTZ', ben)).toEqual([]);
   });
+  holds('nor beside one that looks so and that her other computer shared', async (w) => {
+    const [desk, lap] = [await w.computer('desk'), await w.computer('lap')];
+    const ben = await w.computer('ben', w.b.token);
+    const shared = w.add(desk, 'I like MARBLE better');
+    // Before it went anywhere: nothing tells the laptop that this was an act.
+    await desk.route('/memory/share', { id: shared.id });
+    await w.settle();
+    const there = noteOf(lap, 'MARBLE')!;
+    const mine = w.add(lap, 'I leave the company in April, QUARTZ');
+    const text = 'I like MARBLE better, I leave in April, QUARTZ';
+    const llm = fakeLlm([
+      (_system, user) =>
+        JSON.stringify({
+          actions:
+            user.includes('QUARTZ') && user.includes('MARBLE')
+              ? [{ action: 'merge', ids: [there.id, mine.id], text }]
+              : [],
+        }),
+    ]);
+    await consolidateWithModel(lap.memory.db, lap.memory.items, llm);
+    await w.settle();
+    await w.settle();
+    expect(noteOf(ben, 'MARBLE')).toBeTruthy();
+    expect(w.leaks('QUARTZ', ben)).toEqual([]);
+  });
   holds('what is learned into a shared note has no words of hers', async (w) => {
     const desk = await w.computer('desk');
     const ben = await w.computer('ben', w.b.token);
@@ -1383,6 +1408,44 @@ describe('what the walks found', () => {
       expect(w.leaks('QUARTZ', ben)).toEqual([]);
     },
   );
+  holds('replaced by two at once, a kept note does not go to and fro for ever', async (w) => {
+    const { desk, lap, note } = await three(w);
+    await desk.route('/memory/private', { id: note.id });
+    await w.settle();
+    lap.sync.stop();
+    lap.memory.items.supersede(noteOf(lap, 'QUARTZ')!.id, 'BASALT is black', 'user');
+    desk.memory.items.supersede(note.id, 'MARBLE is grey', 'user');
+    await w.settle(desk);
+    await lap.sync.start();
+    await lap.sync.ready;
+    for (let i = 0; i < 3; i++) await w.settle();
+    const sent = () => w.fake.seen.filter((call) => call.path === 'push').length;
+    const before = sent();
+    for (let i = 0; i < 3; i++) await w.settle();
+    expect(sent()).toBe(before);
+    for (const who of [desk, lap])
+      for (const word of ['QUARTZ', 'BASALT', 'MARBLE'])
+        expect(
+          keptOf(
+            who.memory.items
+              .list({ status: ['active', 'pinned', 'superseded'] })
+              .find((n) => n.text.includes(word))!,
+          ),
+        ).toBe('me');
+  });
+  holds(
+    '"memory team-wide" of a kept note stays in the handbook when her laptop hears',
+    async (w) => {
+      const { desk, ben, note } = await three(w);
+      await desk.route('/memory/private', { id: note.id });
+      await w.settle();
+      desk.memory.updateSettings({ teamPublishDelay: 10 } as never);
+      await desk.route('/memory/team-wide', { id: note.id });
+      for (let i = 0; i < 3; i++) await w.settle();
+      expect(noteOf(ben, 'QUARTZ')).toMatchObject({ status: 'active' });
+      expect(state(desk, note.id)).toBe('me');
+    },
+  );
   holds('a note deleted for good leaves the team and her other computer', async (w) => {
     const { desk, ben, note } = await three(w);
     desk.memory.items.forget(note.id, 'user', true);
@@ -1407,6 +1470,31 @@ describe('what the walks found', () => {
     for (const who of [desk, lap]) expect(noteOf(who, 'QUARTZ')?.privateTo).toBe('me');
     expect(w.leaks('QUARTZ', ben)).toEqual([]);
   });
+  holds(
+    'kept, shared and kept again: a restored server forgets the last one, and she does not',
+    async (w) => {
+      w.fake.epoch = 'one';
+      const { desk, lap, ben, note } = await three(w);
+      await desk.route('/memory/private', { id: note.id });
+      await w.settle();
+      const copy = w.fake.copy();
+      await desk.route('/memory/share', { id: note.id });
+      await w.settle();
+      // The laptop is away as she keeps it again, and knows it as shared.
+      lap.sync.stop();
+      await desk.route('/memory/here', { id: note.id });
+      await w.settle(desk);
+      restore(w, copy);
+      await desk.sync.sync();
+      await lap.sync.start();
+      await lap.sync.ready;
+      await w.settle();
+      await w.settle();
+      await w.settle();
+      expect(keptOf(desk.memory.items.require(note.id))).not.toBeNull();
+      expect(w.leaks('QUARTZ', ben)).toEqual([]);
+    },
+  );
   holds('new words last longer than a server that was restored from before them', async (w) => {
     w.fake.epoch = 'one';
     const { desk, lap, note } = await three(w);

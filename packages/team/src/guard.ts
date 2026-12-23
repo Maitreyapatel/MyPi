@@ -263,10 +263,16 @@ export function runWords(
     .filter((text) => typeof text === 'string')
     .join(' ')
     .replace(/\s+/g, ' ');
-  const secret = keptWords(privateNotes(db, project), {
-    transcript: `user: ${known}`,
-    read: runRead(db, run),
-  });
+  // Its record may stand in another project than the one it ran in here: a merge was undone on this computer.
+  const ran = db.prepare('SELECT project FROM tasks WHERE id = ?').get(run) as Row | undefined;
+  const places = new Set([project, ran?.project ? String(ran.project) : project]);
+  const secret = keptWords(
+    [...places].flatMap((place) => privateNotes(db, place)),
+    {
+      transcript: `user: ${known}`,
+      read: runRead(db, run),
+    },
+  );
   const hers = (line: string) => !here || secret(line) !== null;
   const has = (value: unknown): boolean => {
     if (typeof value === 'string') return value.split('\n').some(hers);

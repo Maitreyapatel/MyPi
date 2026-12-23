@@ -121,11 +121,15 @@ export function meData(
     ...(sync.features.has('note-paths') ? { paths: item.paths?.length ? item.paths : null } : {}),
   };
 }
-/** Whether a note says the same as its record in `me:`: its words, state and place, not its folder's name. */
+/**
+ * Whether a note says the same as its record in `me:`: its words, state and place, not its folder's name.
+ * What replaces it there may be a note that is not here, or that is for this computer only: a record that
+ * names one stays as it is, or two computers would answer each other for ever.
+ */
 export function sameIn(sync: TeamSync, item: MemoryItem, data: Record<string, unknown>): boolean {
   const now = meData(sync, item);
   if (!now || now === 'blocked') return true;
-  return ['text', 'type', 'status', 'supersededBy', 'paths'].every(
+  return ['text', 'type', 'status', ...(data.supersededBy ? [] : ['supersededBy']), 'paths'].every(
     (key) => JSON.stringify(now[key] ?? null) === JSON.stringify(data[key] ?? null),
   );
 }
@@ -151,9 +155,10 @@ export function sweepMe(sync: TeamSync) {
     const there = sync.known('note', uid);
     const stands = there && !there.deleted && there.version > 0;
     const waiting = sync.waiting('note', uid);
-    // Its folder has a key since, or another one: your other computers know by that where the note is.
+    // Its folder has a key since: your other computers know by that where the note is. Another key than the
+    // one there is no reason: each computer may know the folder by its own.
     const place = item.kind === 'project' ? keyOf(sync, item.project) : '';
-    if (stands && place && there.data.scope !== place && !waiting) queueMe(sync, item, 0);
+    if (stands && place && !there.data.scope && !waiting) queueMe(sync, item, 0);
     if (stands || waiting) continue;
     if (item.kind === 'profile') sync.items.mark(item.id, 'pending');
     sync.queue('note', uid, String(me.id), 0);

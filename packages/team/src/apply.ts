@@ -113,7 +113,8 @@ export function takeChange(
   const mine =
     (!replaced || back) && (base ? !same(base.status, item.status) : item.status !== 'active');
   if (moved && !mine) Object.assign(next, { status: note.status, supersededBy: note.supersededBy });
-  // The note that replaces it may have come only now.
+  // The note that replaces it may have come only now. Replaced by two at once, each computer knows it by its
+  // own one: both are of its line.
   else if (item.status === 'superseded' && note.status === 'superseded')
     next.supersededBy ??= note.supersededBy;
   if (!base || same(base.type, item.type)) next.type = note.type;
@@ -132,7 +133,7 @@ export function takeChange(
   const late = next.supersededBy !== item.supersededBy && s.items.get(next.supersededBy ?? 0);
   if (late && keptOf(late) && !keptOf(item) && s.items.said(late.id)?.by === 'user')
     if (s.items.said(item.id)?.how !== 'open')
-      s.items.keep(item.id, keptOf(late), { by: 'sync', line: false });
+      s.items.keep(item.id, keptOf(late), { by: 'sync', line: s.items.line(item.id, late.id) });
   return 1;
 }
 /**
@@ -183,10 +184,11 @@ export function openHere(
 ): number {
   if (forTeam(item.text) !== note.text && s.items.rewritten(item.id))
     otherWords(s, item, item.text, batch);
+  // The words first: the share is for those.
+  s.items.applyRemote(String(item.uid), note, batch);
   if (shared) s.items.keep(item.id, null, { by: 'sync' });
   // Nobody shared it by an act: the first look at its words is still to come, when a team gets it.
   else s.items.openAgain(item.id);
-  s.items.applyRemote(String(item.uid), note, batch);
   return 1;
 }
 /**
@@ -324,6 +326,8 @@ function applyOwn(
   batch: string,
 ): number {
   if (r.deleted) {
+    // The server came back from a copy with an earlier keep of yours, and has forgotten the last one.
+    if (item && keptOf(item) && r.data.kept === true && isOld(r, known)) s.tell(r.uid, true);
     if (!isNews(r, known)) return 0;
     if (r.data.kept === true) {
       const how = s.live('note', keptUid(r.uid)) ? 'me' : 'here';
@@ -333,7 +337,10 @@ function applyOwn(
     }
     if (!item || keptOf(item)) return 0;
     if (r.data.kept === true) return keptThere(s, item, known, batch);
-    if (s.waiting('note', r.uid)) return 0;
+    // New words given to it here go, and it is there again. A pin, or "wrong", does not bring it back.
+    const waiting = s.waiting('note', r.uid);
+    if (waiting && !(waiting.base && forTeam(item.text) === waiting.base.text)) return 0;
+    if (waiting) s.drop('note', r.uid);
     // It is gone from there, by someone who may remove it: it stays on this computer.
     s.items.keep(item.id, 'here', { by: 'sync', line: false });
     return 1;

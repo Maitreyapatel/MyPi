@@ -17,9 +17,12 @@ export const keptIn = (items: Items, projects?: readonly (string | null | undefi
     if (projects && !projects.includes(item.project)) return false;
     return keptOf(item) !== null || personalStill(items, item);
   });
-/** It looks personal, and its person has not shared it: a team's first look keeps it (`TeamSync.mayGo`). */
+/**
+ * It looks personal, and its person has not shared it: a team's first look keeps it (`TeamSync.mayGo`).
+ * One that a team has was shared, though this computer may not know by which act.
+ */
 export const personalStill = (items: Items, item: MemoryItem) =>
-  looksPersonal(item) && items.said(item.id)?.how !== 'open';
+  looksPersonal(item) && items.said(item.id)?.how !== 'open' && !items.withTeam(item);
 /** Of a transcript (`sessionWindow`), only what the person typed: no reply, command, tool or error. */
 export const typedBy = (transcript: string) =>
   transcript
