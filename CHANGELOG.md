@@ -6,6 +6,8 @@
   nothing now, and one you made never opens the whole disk or your home.
 - **A run that needs what a committed link leads to** must have that folder under `data:` in its spec. MyPi names
   the link when a run starts.
+- **Fixed: a run could reach a running program by its socket,** such as Nix's service, in a folder the sandbox
+  shows. `nix develop` does not work in a run any more: enter that shell, `mypi daemon stop`, start MyPi there.
 - **Fixed: a command in a run could have git on your computer start a program.** The copy's `.git` cannot be
   changed from the sandbox now, and git looks into no repository inside a copy.
 - **MyPi writes, copies and deletes through no link,** in a run's copy or in your folder. When `.mypi` in your

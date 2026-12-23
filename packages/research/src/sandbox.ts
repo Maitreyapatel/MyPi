@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   realpathSync,
   statSync,
@@ -401,13 +402,16 @@ export interface SecretScan {
   at: number;
   files: string[];
   dirs: string[];
+  /** Folders with a socket in them. */
+  live: string[];
   /** Every entry was looked at. */
   whole: boolean;
 }
 const scans = new Map<string, SecretScan>();
 /**
- * The secret files and folders at any depth in `root`, without following links out of it. A
- * link named like a secret is hidden at its target, when that is in `root` too. Kept 5 minutes.
+ * The secret files and folders at any depth in `root`, and the folders with a socket in them, without
+ * following links out of it. A link named like a secret is hidden at its target, when that is in `root`
+ * too. Kept 5 minutes.
  */
 export function secretsIn(
   root: string,
@@ -416,7 +420,7 @@ export function secretsIn(
 ): SecretScan {
   const known = scans.get(root);
   if (known && Date.now() - known.at < SCAN_MS && known.whole) return known;
-  const scan: SecretScan = { at: Date.now(), files: [], dirs: [], whole: true };
+  const scan: SecretScan = { at: Date.now(), files: [], dirs: [], live: [], whole: true };
   const hideAt = (path: string) => {
     const target = real(path);
     if (!inside(target, root) || !existsSync(target)) return;
@@ -444,7 +448,8 @@ export function secretsIn(
         else if (!SKIPPED.has(entry.name) && !skip.includes(path)) stack.push(path);
       } else if (entry.isSymbolicLink()) {
         if (SECRET_DIRS.has(entry.name) || secretName(entry.name)) hideAt(path);
-      } else if (entry.isFile() && secretName(entry.name)) scan.files.push(path);
+      } else if (entry.isSocket()) scan.live.push(dir);
+      else if (entry.isFile() && secretName(entry.name)) scan.files.push(path);
     }
   }
   if (scans.size >= 256) scans.clear();
@@ -470,25 +475,50 @@ function plainSettings(common: string): string | null {
   writeFileSync(file, plain, { mode: 0o600 });
   return file;
 }
-/** The folders in one, itself among them, where a running program has a socket: down to `depth` more. */
-function withSockets(dir: string, depth = 2): string[] {
-  let entries;
+/** Where running programs listen now, as Linux lists them, each socket by its real path. */
+function sockets(): string[] {
   try {
-    entries = readdirSync(dir, { withFileTypes: true });
+    const paths = readFileSync('/proc/net/unix', 'utf8').matchAll(/^(?:\S+\s+){7}(\/.+)$/gm);
+    return [
+      ...new Set([...paths].map((found) => join(real(dirname(found[1]!)), basename(found[1]!)))),
+    ];
   } catch {
     return [];
   }
-  if (entries.some((entry) => entry.isSocket())) return [dir];
-  return depth
-    ? entries
-        .slice(0, 2000)
-        .flatMap((entry) =>
-          entry.isDirectory() ? withSockets(join(dir, entry.name), depth - 1) : [],
-        )
-    : [];
 }
+/** What is in a folder: nothing when it is not this person's to read. */
+function entriesOf(dir: string) {
+  try {
+    return readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+/** The folders in one, itself among them, where there is a socket: down to `depth` more. */
+function withSockets(dir: string, depth = 2): string[] {
+  const entries = entriesOf(dir);
+  return [
+    ...(entries.some((entry) => entry.isSocket()) ? [dir] : []),
+    ...(depth
+      ? entries
+          .slice(0, 2000)
+          .flatMap((entry) =>
+            entry.isDirectory() ? withSockets(join(dir, entry.name), depth - 1) : [],
+          )
+      : []),
+  ];
+}
+/** Nix builds and fetches for whoever reaches its service here, also before anyone asked it anything. */
+const NIX_SERVICE = '/nix/var/nix/daemon-socket';
+/** The most that is opened one by one beside sockets: bubblewrap takes 9,000 words in all. */
+const BESIDE = 1500;
 /** bubblewrap arguments: system read-only, $HOME hidden, toolchains read-only, only the worktree writable. */
-export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? homedir()): string[] {
+export function bwrapArgs(
+  config: SandboxConfig,
+  home = process.env.HOME ?? homedir(),
+  /** The system's own folders. Tests name others. */
+  system = systemDirs(),
+): string[] {
   const protect = protectedPaths(home, config.protect);
   const args = [
     '--unshare-all',
@@ -496,7 +526,38 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
     '--die-with-parent',
     '--new-session',
   ];
-  for (const path of systemDirs()) args.push('--ro-bind', path, path);
+  const listening = sockets();
+  let room = BESIDE;
+  /**
+   * Open a folder read-only, without the sockets in it: whoever reaches one can talk to its program, also
+   * where nothing can be written. A folder that has one is made anew from what is beside it, or stands empty
+   * when that is very much. `found`: such folders that are known already.
+   */
+  const open = (dir: string, found: string[] = []) => {
+    args.push('--ro-bind', dir, dir);
+    const at = real(dir);
+    const live = [
+      ...found.map((folder) => real(folder)),
+      ...listening.filter((path) => inside(path, at)).map((path) => dirname(path)),
+      ...(inside(NIX_SERVICE, at) ? [NIX_SERVICE] : []),
+    ].filter((folder) => existsSync(folder));
+    // By their names, the outer folder before one in it.
+    for (const folder of [...new Set(live)].sort()) {
+      const place = join(dir, relative(at, folder));
+      args.push('--tmpfs', place);
+      const beside = entriesOf(folder);
+      if (beside.length > room) continue;
+      room -= beside.length;
+      for (const entry of beside) {
+        const path = join(folder, entry.name);
+        if (entry.isSymbolicLink())
+          args.push('--symlink', readlinkSync(path), join(place, entry.name));
+        else if (entry.isDirectory() || entry.isFile())
+          args.push('--ro-bind', path, join(place, entry.name));
+      }
+    }
+  };
+  for (const path of system) open(path);
   // /etc/resolv.conf often points into /run (systemd-resolved): without it no name resolves. The file
   // alone: what is beside it are sockets of the running system, and its folder may be /run itself (0.35).
   const resolv = real('/etc/resolv.conf');
@@ -523,8 +584,9 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
   const homeReal = real(home);
   const worktree = real(config.worktree);
   // In a folder of the home, at any depth (0.33). The copy itself and its cache are its own.
+  const skipped = [worktree, real(config.cache)];
   const hideDeep = (dir: string) => {
-    const scan = secretsIn(dir, [worktree, real(config.cache)]);
+    const scan = secretsIn(dir, skipped);
     if (!scan.whole && config.foreign)
       throw new Error(
         `MyPi could not look through ${dir} for secret files: it holds more than ${SECRET_SCAN_LIMIT} entries.`,
@@ -541,7 +603,7 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
   };
   args.push('--tmpfs', '/tmp', '--tmpfs', home);
   for (const dir of toolchainDirs(home, process.env.PATH, protect, config.foreign === true)) {
-    args.push('--ro-bind', dir, dir);
+    open(dir, secretsIn(dir, skipped).live);
     hide(dir);
     hideDeep(dir);
   }
@@ -565,17 +627,14 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
   const link = join(worktree, '.git');
   if (existsSync(link) && real(link) === link) args.push('--ro-bind', link, link);
   const ro = (dir: string) => {
-    if (neverOpened(dir, home, protect)) return;
-    const stat = statSync(dir, { throwIfNoEntry: false });
-    if (!stat?.isDirectory() && !stat?.isFile()) return;
-    // Whoever reaches a program's socket can talk to it, also where nothing can be written.
-    const live = stat.isDirectory() ? withSockets(dir) : [];
-    if (live.includes(dir)) return;
-    args.push('--ro-bind', dir, dir);
-    if (!stat.isDirectory()) return;
+    // Not there, or not this person's to read.
+    if (!existsSync(dir) || neverOpened(dir, home, protect)) return;
+    const stat = statSync(dir);
+    if (!stat.isDirectory() && !stat.isFile()) return;
+    if (!stat.isDirectory()) return void args.push('--ro-bind', dir, dir);
+    open(dir, withSockets(dir));
     hide(dir);
     if (inside(dir, homeReal)) hideDeep(dir);
-    for (const folder of live) args.push('--tmpfs', folder);
   };
   for (const dir of config.data) ro(real(dir));
   // Links the person made at the top of their folder (to a toolchain, a dataset) stay readable.

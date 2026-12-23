@@ -434,8 +434,10 @@ without a password prompt; `mypi research hosts test gpu1` checks it.
   track. It follows none that is committed, or that a command or your setup made in the copy. Name the folder
   under `data:` instead: MyPi says so when the project has such a link.
 - **Some places never open,** by a link or by `data:`: the whole disk, your home or what holds it, `/tmp` as a
-  whole, `/run`, `/proc`, `/sys`, `/dev`, and a folder with a running program's socket in it. Drives in
-  `/run/media` do open.
+  whole, `/run`, `/proc`, `/sys` and `/dev`. Drives in `/run/media` do open.
+- **No run reaches the service of a running program** by its socket, in any folder it sees. So a command that
+  needs Nix's own service, such as `nix develop`, does not work in a run. Enter that shell yourself, run
+  `mypi daemon stop`, then start MyPi there: its tools are on a run's PATH then.
 - **MyPi writes through no link** in a copy or in your folder. When `.mypi` in your project is a link,
   MyPi says so and writes nothing there.
 - **MyPi's own Node comes last on a run's PATH,** so `node` works in a run even on a computer with

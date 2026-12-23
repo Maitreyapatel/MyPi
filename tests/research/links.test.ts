@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -242,32 +243,6 @@ describe.skipIf(!bwrapAvailable())('a link that is committed', () => {
     expect(topLinks(repo)).toEqual({ own: [], tracked: ['mine'] });
   });
 
-  it('to a folder where a running program has a socket: it cannot be reached', async () => {
-    const at = join(dir.path, 'share');
-    put(join(at, 'rows.csv'), 'ROWS\n');
-    const heard: string[] = [];
-    const servers: Server[] = [];
-    for (const path of ['in/a', 'live/b']) {
-      mkdirSync(dirname(join(at, path)), { recursive: true });
-      const server = createServer((c) => c.on('data', (text) => heard.push(String(text))));
-      await new Promise<void>((resolve) => server.listen(join(at, path), resolve));
-      servers.push(server);
-    }
-    symlinkSync(at, join(repo, 'share'));
-    symlinkSync(join(at, 'live'), join(repo, 'live'));
-    symlinkSync(join(at, 'live/b'), join(repo, 'sock'));
-    const says = (path: string) =>
-      `node -e "require('net').connect('${path}').on('connect',function(){this.end('hello')}).on('error',(e)=>console.log(e.code))"`;
-    const out = await runIsolated(
-      sandbox({ linksOf: repo, path: [dirname(process.execPath)] })(repo),
-      ['cat share/rows.csv', ...['share/in/a', 'live/b', 'sock'].map(says)].join('; '),
-    );
-    for (const server of servers) server.close();
-    expect(out.stdout, out.stderr).toContain('ROWS');
-    expect(out.stdout.match(/ENOENT/g)).toHaveLength(3);
-    expect(heard).toEqual([]);
-  });
-
   it(`does not open what a command could have made one for (${read})`, async () => {
     const { said } = await runOf(
       {
@@ -280,6 +255,93 @@ describe.skipIf(!bwrapAvailable())('a link that is committed', () => {
     expect(said).toContain('over');
     expect(said).not.toMatch(/ANOTHER|MADE-UP/);
   }, 60_000);
+});
+
+describe.skipIf(!bwrapAvailable())('the sockets of running programs', () => {
+  const heard: string[] = [];
+  let servers: Server[] = [];
+  const listen = async (path: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    const server = createServer((c) => c.on('data', (text) => heard.push(String(text))));
+    await new Promise<void>((resolve) => server.listen(path, resolve));
+    servers.push(server);
+  };
+  afterEach(() => {
+    for (const server of servers) server.close();
+    servers = [];
+    // Whoever connects to one says something to it.
+    expect(heard).toEqual([]);
+  });
+  const says = (path: string) =>
+    `node -e "require('net').connect('${path}').on('connect',function(){this.end('hello')}).on('error',(e)=>console.log(e.code))"`;
+  const node = [dirname(process.execPath)];
+
+  it('are not behind a link or in a folder of the spec, and what is beside them is', async () => {
+    const at = join(dir.path, 'share');
+    put(join(at, 'rows.csv'), 'ROWS\n');
+    put(join(at, 'live/in/more.csv'), 'MORE\n');
+    put(join(at, '.npmrc'), 'A MADE-UP KEY\n');
+    symlinkSync('in/more.csv', join(at, 'live/newest'));
+    for (const path of ['a', 'live/b', 'live/in/c']) await listen(join(at, path));
+    symlinkSync(at, join(repo, 'share'));
+    symlinkSync(join(at, 'live'), join(repo, 'live'));
+    symlinkSync(join(at, 'live/b'), join(repo, 'sock'));
+    const look = [
+      'cat share/rows.csv live/in/more.csv share/live/newest share/.npmrc',
+      ...['share/a', 'share/live/b', 'live/b', 'live/in/c', 'sock'].map(says),
+    ].join('; ');
+    for (const more of [{ linksOf: repo }, { data: [at] }]) {
+      const { stdout } = await runIsolated(sandbox({ ...more, path: node })(repo), look);
+      expect(stdout.split('\n').slice(0, 3)).toEqual(['ROWS', 'MORE', 'MORE']);
+      expect(stdout.match(/ENOENT/g)).toHaveLength(5);
+      expect(stdout).not.toContain('MADE-UP');
+    }
+  });
+
+  it('are not in a toolchain of the home, and its programs run', async () => {
+    const tools = join(home, '.local/bin');
+    put(join(tools, 'hello'), '#!/bin/sh\necho hello from a tool\n', 0o755);
+    put(join(home, '.nvm/lib/a.js'), 'A LIBRARY\n');
+    await listen(join(tools, 'agent.sock'));
+    await listen(join(home, '.nvm/run/service'));
+    process.env.PATH = `${tools}:${old.PATH}`;
+    for (const foreign of [true, false]) {
+      const { stdout } = await runIsolated(
+        sandbox({ foreign, path: node })(repo),
+        `hello; cat ~/.nvm/lib/a.js; ${says(join(tools, 'agent.sock'))}; ${says(join(home, '.nvm/run/service'))}`,
+      );
+      expect(stdout).toBe('hello from a tool\nA LIBRARY\nENOENT\nENOENT\n');
+    }
+  });
+
+  it('one in a folder that only its program may read does not stop a run, nor do very many files beside', async () => {
+    const tools = join(home, '.nvm');
+    for (let i = 0; i < 1600; i++) put(join(tools, `many/${i}`), '');
+    put(join(tools, 'lib/a.js'), 'A LIBRARY\n');
+    await listen(join(tools, 'many/s'));
+    await listen(join(tools, 'shut/s'));
+    chmodSync(join(tools, 'shut'), 0o100);
+    symlinkSync(join(tools, 'shut'), join(repo, 'shut'));
+    const { stdout, stderr } = await runIsolated(
+      sandbox({ linksOf: repo, data: [join(tools, 'shut/s'), join(tools, 'shut')] })(repo),
+      'cat ~/.nvm/lib/a.js; ls ~/.nvm/many ~/.nvm/shut | wc -l',
+    );
+    chmodSync(join(tools, 'shut'), 0o700);
+    // Both stand empty: `ls` says only their names.
+    expect([stdout, stderr]).toEqual(['A LIBRARY\n3\n', '']);
+  });
+
+  it('are not in a folder of the system: one that listens there is known to the system', async () => {
+    // As Nix's service has one in /nix, or a program one of its own in /opt.
+    const opt = join(realpathSync(dir.path), 'opt');
+    put(join(opt, 'tool/bin/x'), '');
+    await listen(join(opt, 'tool/run/deep/er/than/looked/s'));
+    const args = bwrapArgs(sandbox()(repo), home, [opt]).join(' ');
+    expect(args).toContain(`--ro-bind ${opt} ${opt} --tmpfs ${opt}/tool/run/deep/er/than/looked `);
+    expect(bwrapArgs(sandbox()(repo), home, [join(opt, 'tool/bin')]).join(' ')).not.toContain(
+      `--tmpfs ${opt}`,
+    );
+  });
 });
 
 it('places a run never opens, whatever a link or a spec says', () => {
