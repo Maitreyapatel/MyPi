@@ -66,6 +66,7 @@ export async function watchWorker(context: ResolvedContext, id: string) {
           ...Object.values(agentHomes()).map((h) => h.home),
         ],
         gitCommonDir: common,
+        linksOf: watch.repo,
       }),
     });
     say(

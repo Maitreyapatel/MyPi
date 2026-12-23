@@ -1,10 +1,18 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, realpathSync, mkdirSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { agentHomes, mypiPaths, piAgentDir } from '@mypi/shared';
 import { runOnHost, type Host } from './hosts.js';
-import { run, type RunOptions, type RunResult } from './process.js';
+import { run, wholePaths, type RunOptions, type RunResult } from './process.js';
 
 export type Isolation = 'bwrap' | 'worktree';
 export interface SandboxConfig {
@@ -22,12 +30,14 @@ export interface SandboxConfig {
   protect: string[];
   gitCommonDir?: string | undefined;
   /**
-   * Whether the copy's top-level links out of it stay readable (a toolchain or dataset link): yes
-   * unless false. A pull request's copy (0.33) gets false: its links could point anywhere.
+   * The person's own folder of the project: what the top-level links lead to that they made themselves (a
+   * toolchain, a dataset) stays readable. A link that is committed opens nothing (0.34.2): any teammate can
+   * write it. Nor does one that is only in the copy: a command could have made it a moment ago. Left out for
+   * someone else's commit, a pull request's (0.33).
    */
-  links?: boolean | undefined;
+  linksOf?: string | undefined;
   /**
-   * A pull request's copy (0.33): only the exact folders on PATH (a `bin` folder's parent) and
+   * Someone else's commit (0.33): only the exact folders on PATH (a `bin` folder's parent) and
    * the named toolchains are mounted, never a whole folder of the home. A home folder too big
    * to look through for secret files stops the command.
    */
@@ -64,7 +74,75 @@ const real = (path: string) => {
     return resolve(path);
   }
 };
-const inside = (path: string, root: string) => path === root || path.startsWith(root + sep);
+const inside = (path: string, root: string) =>
+  path === root || path.startsWith(root === sep ? sep : root + sep);
+/** The running system: its programs' sockets, their memory, the devices. */
+const LIVE = ['/run', '/var/run', '/proc', '/sys', '/dev'];
+/** What every program shares, as a whole. A folder in it is a folder like any other. */
+const SHARED = [sep, '/tmp', '/var/tmp'];
+/** Where some systems put a removable drive. */
+const DRIVE = /^\/run\/media\/[^/]+\/[^/]+/;
+/**
+ * Whether a run never opens this folder or file, whatever a link or a spec says (0.34.2): a teammate may have
+ * committed either. That is the whole disk, the home or what holds it, the running system, and all that
+ * holds or lies in what is protected. `path`: a real path.
+ */
+export function neverOpened(
+  path: string,
+  home = process.env.HOME ?? homedir(),
+  protect: string[] = protectedPaths(home),
+): boolean {
+  if (SHARED.includes(path) || (LIVE.some((live) => inside(path, live)) && !DRIVE.test(path)))
+    return true;
+  if (protect.some((p) => inside(path, p))) return true;
+  return [real(home), ...LIVE, ...protect].some((kept) => inside(kept, path));
+}
+/**
+ * What a link at the top of a project, or of a folder in it, leads to outside of the project. Null: it stays
+ * in the project, where a committed link may be next on the way; a run never opens the place; or it is gone.
+ */
+export function behindLink(
+  repo: string,
+  name: string,
+  home = process.env.HOME ?? homedir(),
+  protect: string[] = protectedPaths(home),
+): string | null {
+  const project = real(repo);
+  const link = join(project, name);
+  const next = resolve(dirname(link), readlinkSync(link));
+  // As it is written, and as it is: another name of the project's folder may lead there too.
+  if ([next, real(dirname(next))].some((at) => inside(at, project))) return null;
+  const target = real(next);
+  const open = existsSync(target) && !inside(target, project);
+  return open && !neverOpened(target, home, protect) ? target : null;
+}
+/**
+ * The links at the top of a person's folder: those they made themselves, and those git tracks, which anyone
+ * who commits to the project can write. When git cannot say, all are taken for tracked.
+ */
+export function topLinks(repo: string): { own: string[]; tracked: string[] } {
+  const links = readdirSync(repo, { withFileTypes: true })
+    .filter((entry) => entry.isSymbolicLink())
+    .map((entry) => entry.name);
+  if (!links.length) return { own: [], tracked: [] };
+  try {
+    const known = execFileSync('git', ['--literal-pathspecs', 'ls-files', '-z', '--', ...links], {
+      cwd: repo,
+      env: wholePaths(process.env),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 20_000,
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    const tracked = new Set(known.split('\0'));
+    return {
+      own: links.filter((name) => !tracked.has(name)),
+      tracked: links.filter((name) => tracked.has(name)),
+    };
+  } catch {
+    return { own: [], tracked: links };
+  }
+}
 /**
  * Credentials hidden inside any folder bound into the sandbox: a linked toolchain, and since 0.32
  * the toolchain folders in the home, such as cargo's `credentials.toml`.
@@ -309,13 +387,16 @@ export interface SecretScan {
   at: number;
   files: string[];
   dirs: string[];
+  /** Folders with a socket in them. */
+  live: string[];
   /** Every entry was looked at. */
   whole: boolean;
 }
 const scans = new Map<string, SecretScan>();
 /**
- * The secret files and folders at any depth in `root`, without following links out of it. A
- * link named like a secret is hidden at its target, when that is in `root` too. Kept 5 minutes.
+ * The secret files and folders at any depth in `root`, and the folders with a socket in them, without
+ * following links out of it. A link named like a secret is hidden at its target, when that is in `root`
+ * too. Kept 5 minutes.
  */
 export function secretsIn(
   root: string,
@@ -324,7 +405,7 @@ export function secretsIn(
 ): SecretScan {
   const known = scans.get(root);
   if (known && Date.now() - known.at < SCAN_MS && known.whole) return known;
-  const scan: SecretScan = { at: Date.now(), files: [], dirs: [], whole: true };
+  const scan: SecretScan = { at: Date.now(), files: [], dirs: [], live: [], whole: true };
   const hideAt = (path: string) => {
     const target = real(path);
     if (!inside(target, root) || !existsSync(target)) return;
@@ -352,15 +433,58 @@ export function secretsIn(
         else if (!SKIPPED.has(entry.name) && !skip.includes(path)) stack.push(path);
       } else if (entry.isSymbolicLink()) {
         if (SECRET_DIRS.has(entry.name) || secretName(entry.name)) hideAt(path);
-      } else if (entry.isFile() && secretName(entry.name)) scan.files.push(path);
+      } else if (entry.isSocket()) scan.live.push(dir);
+      else if (entry.isFile() && secretName(entry.name)) scan.files.push(path);
     }
   }
   if (scans.size >= 256) scans.clear();
   scans.set(root, scan);
   return scan;
 }
+/** Where running programs listen now, as Linux lists them, each socket by its real path. */
+function sockets(): string[] {
+  try {
+    const paths = readFileSync('/proc/net/unix', 'utf8').matchAll(/^(?:\S+\s+){7}(\/.+)$/gm);
+    return [
+      ...new Set([...paths].map((found) => join(real(dirname(found[1]!)), basename(found[1]!)))),
+    ];
+  } catch {
+    return [];
+  }
+}
+/** What is in a folder: nothing when it is not this person's to read. */
+function entriesOf(dir: string) {
+  try {
+    return readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+/** The folders in one, itself among them, where there is a socket: down to `depth` more. */
+function withSockets(dir: string, depth = 2): string[] {
+  const entries = entriesOf(dir);
+  return [
+    ...(entries.some((entry) => entry.isSocket()) ? [dir] : []),
+    ...(depth
+      ? entries
+          .slice(0, 2000)
+          .flatMap((entry) =>
+            entry.isDirectory() ? withSockets(join(dir, entry.name), depth - 1) : [],
+          )
+      : []),
+  ];
+}
+/** Nix builds and fetches for whoever reaches its service here, also before anyone asked it anything. */
+const NIX_SERVICE = '/nix/var/nix/daemon-socket';
+/** The most that is opened one by one beside sockets: bubblewrap takes 9,000 words in all. */
+const BESIDE = 1500;
 /** bubblewrap arguments: system read-only, $HOME hidden, toolchains read-only, only the worktree writable. */
-export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? homedir()): string[] {
+export function bwrapArgs(
+  config: SandboxConfig,
+  home = process.env.HOME ?? homedir(),
+  /** The system's own folders. Tests name others. */
+  system = systemDirs(),
+): string[] {
   const protect = protectedPaths(home, config.protect);
   const args = [
     '--unshare-all',
@@ -368,11 +492,42 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
     '--die-with-parent',
     '--new-session',
   ];
-  for (const path of systemDirs()) args.push('--ro-bind', path, path);
-  // /etc/resolv.conf often points into /run (systemd-resolved): without it no name resolves.
+  const listening = sockets();
+  let room = BESIDE;
+  /**
+   * Open a folder read-only, without the sockets in it: whoever reaches one can talk to its program, also
+   * where nothing can be written. A folder that has one is made anew from what is beside it, or stands empty
+   * when that is very much. `found`: such folders that are known already.
+   */
+  const open = (dir: string, found: string[] = []) => {
+    args.push('--ro-bind', dir, dir);
+    const at = real(dir);
+    const live = [
+      ...found.map((folder) => real(folder)),
+      ...listening.filter((path) => inside(path, at)).map((path) => dirname(path)),
+      ...(inside(NIX_SERVICE, at) ? [NIX_SERVICE] : []),
+    ].filter((folder) => existsSync(folder));
+    // By their names, the outer folder before one in it.
+    for (const folder of [...new Set(live)].sort()) {
+      const place = join(dir, relative(at, folder));
+      args.push('--tmpfs', place);
+      const beside = entriesOf(folder);
+      if (beside.length > room) continue;
+      room -= beside.length;
+      for (const entry of beside) {
+        const path = join(folder, entry.name);
+        if (entry.isSymbolicLink())
+          args.push('--symlink', readlinkSync(path), join(place, entry.name));
+        else if (entry.isDirectory() || entry.isFile())
+          args.push('--ro-bind', path, join(place, entry.name));
+      }
+    }
+  };
+  for (const path of system) open(path);
+  // /etc/resolv.conf often points into /run (systemd-resolved): without it no name resolves. The file
+  // alone: what is beside it are sockets of the running system, and its folder may be /run itself (0.34.2).
   const resolv = real('/etc/resolv.conf');
-  if (config.network && !inside(resolv, '/etc'))
-    args.push('--ro-bind-try', dirname(resolv), dirname(resolv));
+  if (config.network && !inside(resolv, '/etc')) args.push('--ro-bind-try', resolv, resolv);
   args.push('--ro-bind-try', '/sys', '/sys', '--proc', '/proc', '--dev', '/dev');
   for (const name of existsSync('/dev')
     ? readdirSync('/dev').filter((n) => n.startsWith('nvidia'))
@@ -395,8 +550,9 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
   const homeReal = real(home);
   const worktree = real(config.worktree);
   // In a folder of the home, at any depth (0.33). The copy itself and its cache are its own.
+  const skipped = [worktree, real(config.cache)];
   const hideDeep = (dir: string) => {
-    const scan = secretsIn(dir, [worktree, real(config.cache)]);
+    const scan = secretsIn(dir, skipped);
     if (!scan.whole && config.foreign)
       throw new Error(
         `MyPi could not look through ${dir} for secret files: it holds more than ${SECRET_SCAN_LIMIT} entries.`,
@@ -413,7 +569,7 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
   };
   args.push('--tmpfs', '/tmp', '--tmpfs', home);
   for (const dir of toolchainDirs(home, process.env.PATH, protect, config.foreign === true)) {
-    args.push('--ro-bind', dir, dir);
+    open(dir, secretsIn(dir, skipped).live);
     hide(dir);
     hideDeep(dir);
   }
@@ -422,24 +578,32 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
   args.push('--bind', worktree, worktree);
   if (config.gitCommonDir && existsSync(config.gitCommonDir))
     args.push('--ro-bind', real(config.gitCommonDir), real(config.gitCommonDir));
-  for (const file of config.readOnly)
-    if (existsSync(file)) args.push('--ro-bind', real(file), real(file));
+  // A link among them could lead out of the copy: what it names is not opened by it (0.34.2).
+  for (const file of config.readOnly) {
+    const at = real(file);
+    if (existsSync(at) && inside(at, worktree)) args.push('--ro-bind', at, at);
+  }
   // It names the repository, and git on this computer goes by it. A command that could write it would
   // choose which programs git starts, outside of here (0.34.2).
   const link = join(worktree, '.git');
   if (existsSync(link) && real(link) === link) args.push('--ro-bind', link, link);
   const ro = (dir: string) => {
-    if (!existsSync(dir) || protect.some((p) => inside(dir, p) || inside(p, dir))) return;
-    args.push('--ro-bind', dir, dir);
+    // Not there, or not this person's to read.
+    if (!existsSync(dir) || neverOpened(dir, home, protect)) return;
+    const stat = statSync(dir);
+    if (!stat.isDirectory() && !stat.isFile()) return;
+    if (!stat.isDirectory()) return void args.push('--ro-bind', dir, dir);
+    open(dir, withSockets(dir));
     hide(dir);
     if (inside(dir, homeReal)) hideDeep(dir);
   };
   for (const dir of config.data) ro(real(dir));
-  // Top-level links out of the copy (a toolchain or dataset link) stay readable.
-  if (config.links !== false)
-    for (const entry of readdirSync(worktree, { withFileTypes: true }))
-      if (entry.isSymbolicLink() && !inside(real(join(worktree, entry.name)), worktree))
-        ro(real(join(worktree, entry.name)));
+  // Links the person made at the top of their folder (to a toolchain, a dataset) stay readable.
+  if (config.linksOf)
+    for (const name of topLinks(config.linksOf).own) {
+      const target = behindLink(config.linksOf, name, home, protect);
+      if (target) ro(target);
+    }
   for (const entry of (config.path ?? []).filter((p) => p.startsWith('/')).map(real))
     ro(/^\.?bin$/.test(basename(entry)) ? dirname(entry) : entry);
   args.push('--chdir', worktree);

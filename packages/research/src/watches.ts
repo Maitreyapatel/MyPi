@@ -525,7 +525,7 @@ export async function openCopy(o: CopyOptions): Promise<WatchCopy> {
   if (spec.kind === 'explore')
     throw new UserError('The spec has no metric or acceptance command now: nothing to measure.');
   const sandbox = o.sandbox(o.path, spec);
-  if (o.foreign) Object.assign(sandbox, { links: false, foreign: true });
+  if (o.foreign) Object.assign(sandbox, { linksOf: undefined, foreign: true });
   const readOnly = globMatcher(spec.scope.readOnly);
   sandbox.readOnly = (await git(o.path, 'ls-files'))
     .split('\n')

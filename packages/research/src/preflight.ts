@@ -7,7 +7,7 @@ import { git, removeWorktree } from './git.js';
 import { removeFolder, topText, writeInside } from './inside.js';
 import { copySupport, freshWorktree, runSetup, SetupFailure, tail } from './lanes.js';
 import { measure } from './metric.js';
-import { runIsolated, type SandboxConfig } from './sandbox.js';
+import { behindLink, runIsolated, topLinks, type SandboxConfig } from './sandbox.js';
 import { globMatcher, type Spec } from './spec.js';
 
 /**
@@ -288,6 +288,15 @@ export async function staticChecks(
       add('low', `\`path: ${entry}\` does not exist in the repository.`);
     else if (isAbsolute(entry) && !existsSync(entry))
       add('low', `\`path: ${entry}\` does not exist.`);
+  if (options.sandboxed)
+    for (const name of topLinks(repo).tracked) {
+      const target = behindLink(repo, name);
+      if (target && !allowed.some((folder) => `${target}/`.startsWith(`${folder}/`)))
+        add(
+          'medium',
+          `\`${name}\` is a link in the project, so the run does not open it. Name the folder under \`data:\`.`,
+        );
+    }
   return items;
 }
 

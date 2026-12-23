@@ -340,7 +340,6 @@ export async function measureRepeat(o: RepeatOptions): Promise<RepeatResult> {
         ...o.sandbox(copy),
         cache,
         network: false,
-        links: false,
         foreign: true,
       }),
       logDir: join(o.dir, 'logs'),
