@@ -14,7 +14,8 @@ const typedBy = (transcript: string) =>
     .join('\n');
 /** The same word in another form, taken widely: "renamed" is in "Renaming the field". */
 const near = (word: string, words: readonly string[]) => {
-  const stem = word.slice(0, Math.max(3, word.length - 2));
+  // Four letters at least: "stay" is not "state".
+  const stem = word.slice(0, Math.max(4, word.length - 2));
   return words.some((other) => other.startsWith(stem));
 };
 /** The same word, taken narrowly: "order" is "orders", and "state" is not "status". */
