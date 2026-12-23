@@ -343,7 +343,7 @@ export async function teamPlugin(host: TeamHost) {
     if (!book)
       throw new UserError(
         `${workspace.name} has no handbook here yet.`,
-        'It arrives with the next sync: `mypi team sync`, then try again.',
+        'It comes with the next sync, in about 5 minutes. To ask for it now: `mypi daemon restart`.',
       );
     return { workspace, project: book.project };
   };

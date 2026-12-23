@@ -105,6 +105,41 @@ test('every mypi command mentioned in README and docs/user exists, with real fla
   expect(problems).toEqual([]);
 });
 
+/** The `mypi …` commands named in the strings of the team client, each as a person would type it. */
+async function named() {
+  const folder = 'packages/team/src';
+  const found: { file: string; command: string; quoted: boolean; value: boolean }[] = [];
+  for (const file of (await readdir(join(ROOT, folder))).filter((f) => f.endsWith('.ts'))) {
+    const text = (await src(`${folder}/${file}`))
+      // Comments are for whoever reads the code. In a string, `//` stands only after `https:`.
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1')
+      // The command's own name, as the person has it, and any other value.
+      .replace(/\$\{(?:\w+\.)?(?:command|COMMAND|commandName\(\))\}/g, 'mypi')
+      .replace(/\$\{[^{}]*\}/g, 'X')
+      .replaceAll('\\`', '`');
+    for (const m of text.matchAll(/(`?)\bmypi((?: [a-z][\w-]*)+)( X)?/g))
+      found.push({ file, command: m[2]!.trim(), quoted: m[1] === '`', value: !!m[3] });
+  }
+  return found;
+}
+test('every mypi command named in a message of the team client exists', async () => {
+  const problems: string[] = [];
+  const commands = await named();
+  // The names are really read: from a string, a template and a line that wraps them in backticks.
+  expect(commands.length).toBeGreaterThan(60);
+  for (const { file, command, quoted, value } of commands) {
+    const words = command.split(' ');
+    const known = findCommand(words);
+    // `mypi team ${sub}`: the word that is missing here is a value of the code.
+    if (!known && value && COMMANDS.some((s) => words.every((w, i) => s.words[i] === w))) continue;
+    // `mypi cloud sync` is no command either: `cloud` takes no word after it.
+    const extra = quoted && known && !known.spec.args && known.rest.length > 0;
+    if (!known || extra) problems.push(`${file}: \`mypi ${command}\``);
+  }
+  expect(problems).toEqual([]);
+});
+
 test('typos get a suggestion instead of starting Pi', async () => {
   expect(suggest(['stauts'])).toBe('status');
   expect(suggest(['forget', '42'])).toBe('memory forget');
