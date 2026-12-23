@@ -484,6 +484,8 @@ describe('what comes of it', () => {
     at(ben, model().llm);
     const id = await ask();
     await ready(id);
+    // Her computer hears of the answer in its own time.
+    await comes(id, 'answered');
     ben.routes.set('/today', async () => ({ needs: await today() }));
     // The real link, from a signed call that was checked, on: what it lets through and what it answers.
     const link = new RemoteLink({
