@@ -4,13 +4,14 @@ const STOP = new Set(
   us was we were what when where which who why will with would you your just about also any make use
   using want need get let lets like ok okay yes can't don't i'm it's`.split(/\s+/),
 );
-export function queryTerms(text: string): string[] {
-  const terms: string[] = [];
+/** The words of a text that say what it is about, each once, as they stand. */
+export function tellingWords(text: string): string[] {
+  const words = new Set<string>();
   for (const raw of text.toLowerCase().match(/[\p{L}\p{N}_][\p{L}\p{N}_.-]*/gu) ?? []) {
     const word = raw.replace(/[.-]+$/, '');
-    if (word.length < 2 || STOP.has(word) || terms.includes(word)) continue;
-    terms.push(word);
-    if (terms.length >= 30) break;
+    if (word.length > 1 && !STOP.has(word)) words.add(word);
   }
-  return terms;
+  return [...words];
 }
+/** The words a search looks for. */
+export const queryTerms = (text: string): string[] => tellingWords(text).slice(0, 30);

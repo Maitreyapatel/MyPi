@@ -1,0 +1,56 @@
+// A note you kept from the team, and learning from a session. The model that learns reads your notes, the
+// kept ones too, so that it does not learn them twice. What it writes into a note your team has, or into
+// a new one, goes to the team. So code looks at the words here: a prompt could not hold this.
+import type { MemoryItem } from '@mypi/shared';
+import { keptOf } from './items.js';
+import { tellingWords } from './terms.js';
+
+/** Of a transcript (`sessionWindow`), only what the person typed: no reply, command, tool or error. */
+const typedBy = (transcript: string) =>
+  transcript
+    .split(/\n(?=user: |assistant: |\$ |\(| {2}error: )/)
+    .filter((turn) => turn.startsWith('user: '))
+    .map((turn) => turn.slice(6))
+    .join('\n');
+/** The same word in another form, taken widely: "renamed" is in "Renaming the field". */
+const near = (word: string, words: readonly string[]) => {
+  const stem = word.slice(0, Math.max(3, word.length - 2));
+  return words.some((other) => other.startsWith(stem));
+};
+/** The same word, taken narrowly: "order" is "orders", and "state" is not "status". */
+const same = (word: string, words: readonly string[]) =>
+  words.some(
+    (other) =>
+      other === word ||
+      (Math.min(word.length, other.length) > 3 &&
+        Math.abs(word.length - other.length) < 4 &&
+        (other.startsWith(word) || word.startsWith(other))),
+  );
+
+/**
+ * The kept note that a learned text takes its words from or says again, or null. It takes them when one
+ * telling word is in the kept note and nowhere in the session, or two are and only the agent said them: it
+ * may have had them from that very note. A new note says it again when most of its words are the kept note's.
+ * `before`: the text of the note that is changed, whose words are no news.
+ */
+export function fromKept(
+  text: string,
+  kept: readonly MemoryItem[],
+  { transcript, before }: { transcript: string; before?: string },
+): MemoryItem | null {
+  if (!kept.length) return null;
+  const words = tellingWords(text);
+  const old = tellingWords(before ?? '');
+  const said = [...tellingWords(transcript), ...old];
+  const typed = [...tellingWords(typedBy(transcript)), ...old];
+  const takes = (note: MemoryItem) => {
+    const theirs = tellingWords(note.text);
+    const its = words.filter((word) => near(word, theirs));
+    return (
+      its.some((word) => !same(word, said)) ||
+      its.filter((word) => !same(word, typed)).length > 1 ||
+      (before === undefined && its.length > 2 && its.length >= words.length * 0.6)
+    );
+  };
+  return kept.find((note) => keptOf(note) !== null && takes(note)) ?? null;
+}

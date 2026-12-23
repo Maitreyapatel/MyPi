@@ -1,7 +1,8 @@
 import { agentLine, ITEM_TYPES, truncate, type ItemType, type MemoryItem } from '@mypi/shared';
 import { countBudget, newBatch, transaction, type Db } from './db.js';
 import { addEpisode } from './episodes.js';
-import { Items } from './items.js';
+import { Items, keptOf } from './items.js';
+import { fromKept } from './kept.js';
 import { completeJson, type Llm, type LlmUsage } from './llm.js';
 import { prompt } from './prompt-files.js';
 import { projectName } from './projects.js';
@@ -165,6 +166,16 @@ async function similarActive(
   }
   return undefined;
 }
+/** Whether a changed text would carry words of a kept note into a note that others read. */
+function intoShared(
+  item: MemoryItem | undefined,
+  text: string,
+  kept: readonly MemoryItem[],
+  { transcript }: Delta,
+) {
+  if (item?.kind !== 'project' || keptOf(item) !== null) return false;
+  return !!fromKept(text, kept, { transcript, before: item.text });
+}
 /** Apply validated ops in one journal batch. Ops that fail grounding or reference unknown ids are skipped. */
 export async function applyExtraction(
   ctx: ExtractContext,
@@ -178,6 +189,10 @@ export async function applyExtraction(
   const counts = { added: 0, updated: 0, retired: 0, skipped: 0 };
   let planned = 0;
   const plan: (() => void)[] = [];
+  // What you kept from the team in this project. Nothing the team has is written with its words.
+  const kept = ctx.items
+    .list({ project: delta.project, limit: 100_000 })
+    .filter((item) => !item.author && keptOf(item) !== null);
   for (const op of output.ops) {
     if (op.op === 'noop') continue;
     if (!quoteGrounded(op.quote, delta.transcript) || (op.op !== 'add' && !allowed.has(op.id))) {
@@ -190,7 +205,9 @@ export async function applyExtraction(
         counts.skipped++;
         continue;
       }
-      const duplicate = await similarActive(ctx, op.text, { kind: op.kind, project });
+      const duplicate =
+        (await similarActive(ctx, op.text, { kind: op.kind, project })) ??
+        (project && fromKept(op.text, kept, delta));
       if (duplicate) {
         plan.push(() => ctx.items.touch(duplicate.id));
         counts.skipped++;
@@ -217,6 +234,8 @@ export async function applyExtraction(
         );
         counts.added++;
       });
+    } else if (op.op !== 'retire' && intoShared(ctx.items.get(op.id), op.text, kept, delta)) {
+      counts.skipped++;
     } else if (op.op === 'update') {
       plan.push(() => {
         ctx.items.update(op.id, { text: op.text, quote: op.quote }, 'update', 'extract', batch);
