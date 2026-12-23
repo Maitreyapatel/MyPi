@@ -166,7 +166,13 @@ export function privateNotes(db: Db, project: string | null): MemoryItem[] {
     .all() as Row[];
   // An entry of the journal names the project as it was: it may be merged since.
   const home = (note: MemoryItem) => (note.project ? resolveProject(db, note.project) : null);
-  return [...now.map(toItem), ...earlier(db)].filter(
+  // One that you shared since, with the same words, is private no more.
+  const open = db.prepare(
+    `SELECT 1 FROM items WHERE id = ? AND text = ? AND author IS NULL AND kind = 'project'
+       AND private_to IS NULL AND share = 'shared'`,
+  );
+  const gone = [...earlier(db)].filter((note) => !open.get(note.id, note.text));
+  return [...now.map(toItem), ...gone].filter(
     (note) => note.kind === 'profile' || places.includes(home(note)),
   );
 }

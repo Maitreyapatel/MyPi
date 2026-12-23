@@ -65,7 +65,16 @@ function asBefore({ before, after }: JournalEntry, now: MemoryItem | null | unde
   return back;
 }
 /** Undo of a keep, refused: the note has words since that nobody shared. */
-class StaysKept extends UserError {}
+class StaysKept extends UserError {
+  constructor(
+    message: string,
+    fix: string,
+    /** Its place in the journal. */
+    readonly at: number,
+  ) {
+    super(message, fix);
+  }
+}
 /** What a model does of its person's notes, in the journal: Pi's agent, the others, a run, Ask MyPi. */
 const BY_MODEL = /^(tool|research)\b|\((agent|assistant)\)$|^assistant$/;
 /** How the journal names a note that MyPi keeps since it looks personal. */
@@ -956,25 +965,29 @@ export class Items {
   }
   /** Undo a batch (default: the most recent one that isn't undone yet). Returns the batch id. */
   undo(batch?: string): { batch: string; changes: number } {
-    if (batch) return this.undoBatch(batch);
-    const latest = this.db.prepare(
-      `SELECT batch FROM journal WHERE undone = 0 AND op NOT IN ('feedback','topic','sync')
-         AND batch != ? ORDER BY id DESC LIMIT 1`,
-    );
-    const last = latest.get('') as Row | undefined;
-    if (!last) throw new UserError('Nothing to undo.');
+    const older = (than: number) =>
+      this.db
+        .prepare(
+          `SELECT id, batch FROM journal WHERE undone = 0 AND op NOT IN ('feedback','topic','sync')
+             AND id < ? ORDER BY id DESC LIMIT 1`,
+        )
+        .get(than) as { id: number; batch: string } | undefined;
+    const target = batch ?? older(Number.MAX_SAFE_INTEGER)?.batch;
+    if (!target) throw new UserError('Nothing to undo.');
     try {
-      return this.undoBatch(String(last.batch));
+      return this.undoBatch(target);
     } catch (error) {
       if (!(error instanceof StaysKept)) throw error;
       // It would be in the way for good. What is older goes only by its name: its person may not mean it.
-      const older = latest.get(String(last.batch)) as Row | undefined;
-      const entry = older && this.journal(1, String(older.batch))[0];
-      const words = ((entry?.before ?? entry?.after) as Partial<MemoryItem> | null)?.text;
+      const before = older(error.at);
+      const entry = before && this.journal(1, before.batch)[0];
       if (!entry) throw error;
+      const words = ((entry.before ?? entry.after) as Partial<MemoryItem> | null)?.text;
+      const what = `"${entry.op}"${words ? ` of "${truncate(words, 60)}"` : ''}`;
+      const command = `${commandName()} memory undo ${entry.batch.slice(-8)}`;
       throw new UserError(
         error.message,
-        `${error.fix} The change before it is "${entry.op}"${words ? ` of "${truncate(words, 60)}"` : ''}. To undo that one: \`${commandName()} memory undo ${entry.batch.slice(-8)}\`.`,
+        `${error.fix} The change before it is ${what}. To undo that one: \`${command}\`.`,
       );
     }
   }
@@ -1037,6 +1050,7 @@ export class Items {
       throw new StaysKept(
         `[m:${words?.id ?? now.id}] has new words since you kept it, and they stay yours.`,
         `To share them: \`${commandName()} memory share ${words?.id ?? now.id}\`.`,
+        entry.id,
       );
     this.setKept(now.id, kept ? 'private' : this.stateOf(before), before.privateTo ?? null);
   }

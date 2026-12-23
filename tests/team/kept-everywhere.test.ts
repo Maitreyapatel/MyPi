@@ -1832,6 +1832,9 @@ describe('what is in the way of nothing else', () => {
         'The change before it is "pin" of "The queue drains before a deploy".',
       );
       expect(desk.memory.items.require(other.id).status).toBe('pinned');
+      // By its name it says the same.
+      const keep = batchOf(desk, note.id, 'private');
+      expect(() => desk.memory.items.undo(keep)).toThrow(/has new words since you kept it/);
       // By its name it goes.
       desk.memory.items.undo(/memory undo (\S+)`\.$/.exec(why.fix!)![1]!);
       expect(desk.memory.items.require(other.id).status).toBe('active');
@@ -1850,6 +1853,21 @@ describe('what is in the way of nothing else', () => {
       report: 'It reads twice.\nThe QUARTZ part is slow.',
     });
     expect(said.report).toBe('It reads twice.');
+  });
+  holds('a run may say the words of a note that she kept once, and shared since', async (w) => {
+    const desk = await w.computer('desk');
+    const note = w.add(desk, 'GRANITE is sold in March');
+    const other = w.add(desk, 'QUARTZ is sold in March');
+    for (const { id } of [note, other]) await desk.route('/memory/private', { id });
+    await w.settle();
+    await desk.route('/memory/share', { id: note.id });
+    await w.settle();
+    const said = desk.sync.runWords(`${w.a.id}:run1`, w.project, {
+      name: 'import',
+      goal: 'Make the import faster',
+      report: 'The GRANITE part reads twice.\nThe QUARTZ part is slow.',
+    });
+    expect(said.report).toBe('The GRANITE part reads twice.');
   });
   holds('a comment waits for no note that a restored server lost', async (w) => {
     const desk = await w.computer('desk');

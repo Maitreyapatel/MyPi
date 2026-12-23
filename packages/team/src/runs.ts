@@ -217,8 +217,8 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       ...(result.evidence ? { evidence: { ...result.evidence, made: 0 } } : {}),
     });
     if (shared.get(uid) === fingerprint) return;
-    shared.set(uid, fingerprint);
     sync.put('run', uid, team, saidTo(team, uid, fitRun({ ...result, finished: Date.now() })));
+    shared.set(uid, fingerprint);
   };
   const sharing = () => (memory.settings() as { teamShareRuns?: boolean }).teamShareRuns !== false;
   /**

@@ -314,7 +314,7 @@ export function memoryRoutes(d: DaemonContext) {
     const next = memory.items.supersede(
       old,
       text,
-      writer ? 'user correction (agent)' : 'user correction',
+      kept ? 'user correction (agent)' : 'user correction',
       batch,
       undefined,
       undefined,
