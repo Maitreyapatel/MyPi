@@ -10,6 +10,10 @@
 // server sees after an answer never depends on what the look finds: nothing of it calls the server,
 // counts for the limits of answers, sends an event to a paired browser, or keeps this MyPi busy.
 //
+// A request for work always goes to its person, with a plan in place of a draft (A9, work-plan.ts), or
+// with why there is none. It is written in the lane of drafts, within the same limits a day, and starts
+// nothing: only its person does (requests.ts).
+//
 // What the server and the asker see of a question that is passed on is the same every time: a claim,
 // the thread read, the claim renewed, the thread moved. Then nothing more, whether a draft follows,
 // fails, or was never wanted, and whatever the reason was. Nothing here logs any of that either.
@@ -18,18 +22,20 @@ import { callsToday, countBudget, transaction, type Llm } from '@mypi/memory';
 import { answersAlone } from '@mypi/harness';
 import { hasAutostart } from '@mypi/remote';
 import { removeStaleReadings } from '@mypi/research';
-import { THREAD_CODES, type MyPiReady, type ThreadDetail } from '@mypi/shared';
+import { agentHomes, THREAD_CODES, type MyPiReady, type ThreadDetail } from '@mypi/shared';
 import {
   forgetDraft,
   lastAsked,
   oneAtATime,
   rulesProblem,
   saveDraft,
+  savePlan,
   TeamError,
   wantDraft,
   wantedDrafts,
   wantedFor,
   wantLook,
+  wantPlan,
   type TeamSync,
   type Threads,
 } from '@mypi/team';
@@ -41,6 +47,7 @@ import { answerLimit, composeAnswer, keepAnswer, type Answered } from './answer.
 import type { DaemonContext } from './main.js';
 import type { ReadSessionDeps } from './read-session.js';
 import { composeLook } from './second-look.js';
+import { composePlan, projectsHere, type PlanDeps, type Planned } from './work-plan.js';
 
 /**
  * Drafts a day, and of those for one asker, with the second looks that ask a model. Past them a question
@@ -48,6 +55,11 @@ import { composeLook } from './second-look.js';
  */
 export const DRAFTS_PER_DAY = 30;
 export const DRAFTS_PER_ASKER = 10;
+/**
+ * How long a computer without a folder of the project leaves a request to another of its person's
+ * computers, which may have one. Shorter than the minute after which its asker reads that it waits.
+ */
+export const LEAVE_MS = 45_000;
 /** How often one question is begun again: with newer rules, or after a claim that ran out. */
 const AGAIN = 2;
 /** How long an answer waits for the server before it goes on by itself, through the outbox. */
@@ -62,6 +74,11 @@ export interface AnsweringDeps {
   /** The model behind a setting, and who runs a draft's session. Tests give their own. */
   llm?: (ref: string | null) => Promise<Llm | null>;
   agent?: ReadSessionDeps['agent'];
+  /** Folders no command of a plan may see, and whether commands are isolated here (`PlanDeps`). */
+  protect?: string[];
+  sandboxed?: boolean;
+  /** In place of `LEAVE_MS`. */
+  leaveMs?: number;
 }
 const heardIn =
   (sync: TeamSync): HeardModel =>
@@ -94,6 +111,19 @@ export class Answering {
     return this.working > 0;
   }
 
+  /** What a plan is made with here, also when its person changes it (requests.ts). */
+  get planDeps(): PlanDeps {
+    const { agentDir, worktrees, agent, protect = [], sandboxed } = this.deps;
+    return {
+      sync: this.sync,
+      agentDir,
+      worktrees,
+      protect,
+      heard: heardIn(this.sync),
+      ...(agent ? { agent } : {}),
+      ...(sandboxed === undefined ? {} : { sandboxed }),
+    };
+  }
   /** Begin: with what waited while this computer was off, then with each change. */
   start() {
     const again = () => {
@@ -130,7 +160,9 @@ export class Answering {
     for (;;) {
       // With rules the server cannot take, every claim is refused. `ready` says so to the person.
       if (this.stopped || this.refused || rulesProblem(this.sync)) return;
-      const t = threads.toAnswer().find((one) => this.left.get(one.id) !== one.seq);
+      const t = threads
+        .toAnswer()
+        .find((one) => this.left.get(one.id) !== one.seq && !this.leaves(one));
       if (!t) return;
       this.working++;
       // Whatever goes wrong with one question, the others are taken up.
@@ -143,6 +175,21 @@ export class Answering {
       const now = threads.toAnswer().find((other) => other.id === t.id);
       if (now?.seq === t.seq) this.left.set(t.id, t.seq);
     }
+  }
+  /**
+   * A request for work in a project that has no folder here is left for a moment to another computer of
+   * its person, which may have one. Then it is taken up all the same: they are to know of it.
+   */
+  private leaves(t: ThreadDetail): boolean {
+    if (
+      t.kind !== 'work' ||
+      projectsHere(this.sync, t.team).some((p) => !t.project || p.key === t.project)
+    )
+      return false;
+    const left = t.updated + (this.deps.leaveMs ?? LEAVE_MS) - Date.now();
+    if (left <= 0) return false;
+    setTimeout(() => this.kick(), left + 50).unref();
+    return true;
   }
   /** One question, from the claim to the answer or to its person. */
   private async one(id: string) {
@@ -189,10 +236,10 @@ export class Answering {
         return went.status === 400 ? 'refused' : this.refusal(went);
       }
     }
-    // Past the day's model calls there is no draft. A request for work gets its plan in C5.
+    // Past the day's model calls there is no draft.
     const none =
       composed && 'pass' in composed && ['call-limit', 'no-question'].includes(composed.pass);
-    return this.pass(t, held, t.kind === 'ask' && !none);
+    return this.pass(t, held, t.kind === 'work' ? 'plan' : none ? null : 'draft');
   }
   /** Hold a thread: the projects its asker reads, or what to do instead. */
   private hold(id: string): Promise<string[] | Tried> {
@@ -222,22 +269,27 @@ export class Answering {
     ).catch(() => ({ pass: 'model-failed' as const }));
   }
   /**
-   * To its person. The draft is wanted before the thread moves, so a computer that stops in between
-   * still writes it, and written after: the asker reads "I've passed this to Ben." at the same moment
-   * either way. The claim is renewed every time, also when no draft will be written.
+   * To its person. The draft, or the plan of a request, is wanted before the thread moves, so a computer
+   * that stops in between still writes it, and written after: the asker reads "I've passed this to Ben."
+   * at the same moment either way. The claim is renewed every time, also when no draft will be written.
    */
-  private async pass(t: ThreadDetail, reads: string[], draft: boolean): Promise<Tried> {
+  private async pass(
+    t: ThreadDetail,
+    reads: string[],
+    what: 'draft' | 'plan' | null,
+  ): Promise<Tried> {
     const { threads } = this.deps;
+    const want = (now: ThreadDetail) =>
+      what === 'plan' ? wantPlan(this.sync, now) : wantDraft(this.sync, now, reads);
     // The asker wrote on meanwhile, and nobody has read that yet.
     if (threads.get(t.id)?.seq !== t.seq) return 'again';
-    if (draft) wantDraft(this.sync, t, reads);
+    if (what) want(t);
     else forgetDraft(this.sync, t.id);
     try {
       await threads.claim(t.id);
       await threads.pass(t.id);
       const now = threads.get(t.id);
-      if (draft && now?.state === 'passed' && lastAsked(now)?.id !== lastAsked(t)?.id)
-        wantDraft(this.sync, now, reads);
+      if (what && now?.state === 'passed' && lastAsked(now)?.id !== lastAsked(t)?.id) want(now);
       return 'done';
     } catch (error) {
       // Without an answer from the server the thread may have moved all the same.
@@ -269,6 +321,16 @@ export class Answering {
         if (!this.stopped && !still()) over.abort();
       });
       const signal = AbortSignal.any([this.stopping.signal, over.signal]);
+      if (wanted.plan) {
+        const made = await this.plan(thread, wanted.project, signal).catch(
+          (): Planned => ({ none: 'Your MyPi could not write a plan for this.' }),
+        );
+        off();
+        if (this.stopped) return;
+        savePlan(sync, threads.get(id), wanted, made);
+        threads.tell(id);
+        continue;
+      }
       const made = await (
         wanted.look ? this.look(thread, wanted.reads, signal) : this.draft(thread, signal)
       ).catch((): Drafted => ({ none: 'failed' }));
@@ -294,6 +356,20 @@ export class Answering {
         { thread },
         signal,
       );
+    } finally {
+      this.working--;
+    }
+  }
+  /** The plan for a request, or why there is none. Nothing of the request is done by it. */
+  private async plan(
+    thread: ThreadDetail,
+    project: string | undefined,
+    signal: AbortSignal,
+  ): Promise<Planned> {
+    const take = () => this.takeDraft(thread.asker);
+    this.working++;
+    try {
+      return await composePlan(this.planDeps, { thread, project, take }, signal);
     } finally {
       this.working--;
     }
@@ -399,6 +475,14 @@ export function answeringPlugin(d: DaemonContext, threads: Threads): Answering {
     threads,
     agentDir: d.context.dirs.agent,
     worktrees: d.context.dirs.worktrees,
+    // As a run's own commands: MyPi's folders and the agents', whatever their settings say.
+    protect: [
+      d.context.vault,
+      d.context.paths.config,
+      d.context.paths.data,
+      d.context.dirs.agent,
+      ...Object.values(agentHomes()).map((home) => home.home),
+    ],
   });
   d.addBusy(() => answering.busy);
   d.onStop(() => answering.stop());

@@ -1,0 +1,638 @@
+// A teammate's request as work on this computer (0.35, STEP3 A9): its plan for the person to read and
+// change, Start, "Not now", and the thread that follows the run.
+//
+// Nothing starts without its person (T22). `threads/start` is the only way a request becomes a run. It
+// takes the print of the plan the person read, and refuses any other. No agent may call it, no browser
+// that was paired, and nothing calls it when MyPi starts again: a Start that was broken off is undone.
+//
+// Until then a teammate's words reach a model that only reads, and one command of the plan is tried in a
+// sandbox with no network. After it, a run gets the text that `workSpec` made, and nothing else of them.
+import { join } from 'node:path';
+import { agentModel, detect } from '@mypi/harness';
+import {
+  remoteBase,
+  repeats,
+  REQUEST_LIMITS,
+  type RequestTest,
+  type TaskRecord,
+  type TaskStore,
+} from '@mypi/research';
+import {
+  ACTIVE_STATES,
+  agentLine,
+  findSecret,
+  OTHER_AGENTS,
+  runSessionId,
+  sha256,
+  truncate,
+  UserError,
+  type MemoryItem,
+  type PlanView,
+  type RequestRun,
+  type RequestView,
+  type StartAnswer,
+  type TaskView,
+  type ThreadDetail,
+  type ThreadState,
+} from '@mypi/shared';
+import {
+  changePlan,
+  forgetDraft,
+  lastAsked,
+  MAY_START,
+  noteWords,
+  oneAtATime,
+  pageOf,
+  passesByItself,
+  planOf,
+  planStarted,
+  planStarts,
+  rulesFor,
+  runNotes,
+  TeamError,
+  teamProject,
+  usedSource,
+  wantPlan,
+  wereStarting,
+  type KeptPlan,
+  type TeamSync,
+  type Threads,
+} from '@mypi/team';
+import { contextDefaultModel, readSettings } from '../models.js';
+import { COMMAND } from '../version.js';
+import { standardsOf } from './agent-draft.js';
+import type { DaemonContext } from './main.js';
+import {
+  folderOf,
+  isSandboxed,
+  planFields,
+  planProblem,
+  projectsHere,
+  requestName,
+  settlePlan,
+  specOf,
+  trial,
+  tried,
+  type PlanDeps,
+} from './work-plan.js';
+
+type Body = Record<string, unknown>;
+const bad = (message: string, fix?: string, code = 'BAD_REQUEST') =>
+  new UserError(message, fix, code);
+const CHANGED = 'The plan changed since you read it, so nothing started.';
+
+export interface RequestDeps {
+  threads: Threads;
+  plan: PlanDeps;
+  store: Pick<TaskStore, 'forRequest'>;
+  /** Start a run (`researchPlugin`). */
+  startTask: (input: {
+    repo: string;
+    path: string;
+    text: string;
+    fresh: boolean;
+    worktreeOnly: boolean;
+    autonomy: 'auto';
+    agents: number;
+    lead: boolean;
+    checker: string;
+    request: { thread: string; base: string; test: RequestTest | null; directions: string[] };
+  }) => Promise<{ task: TaskView }>;
+  /** Who gives the second opinion on a run, or `off`. Tests say it. */
+  checker?: () => Promise<string>;
+}
+const active = (task: TaskRecord) => ACTIVE_STATES.includes(task.state) || task.state === 'paused';
+/** The check passed each time it was run on the result: what a Build run's end check counts. */
+const passed = (task: TaskRecord) =>
+  task.state === 'done' && task.kept > 0 && task.confirmation?.effect === 3;
+/** What a run that ended makes of its thread. One the person stopped is "Not now". */
+export const outcomeOf = (task: TaskRecord): ThreadState =>
+  task.state === 'stopped' ? 'declined' : passed(task) ? 'checked' : 'failed';
+/** Where a request's run is or how it ended, in one plain line for its person. */
+export function runLine(task: TaskRecord): string {
+  if (task.state === 'paused') return 'The work is paused.';
+  if (active(task))
+    return task.experiments
+      ? `The work goes on: ${task.experiments} of ${task.maxExperiments} attempts are done.`
+      : 'The work has begun.';
+  if (task.state === 'stopped') return 'You stopped the work.';
+  if (task.error) return `The work could not go on. ${truncate(agentLine(task.error), 300)}`;
+  const said = task.opinion?.at(-1);
+  if (passed(task))
+    return [
+      'The check passed 3 of 3 times.',
+      said?.verdict === 'pass' && 'A second opinion agrees.',
+      said?.verdict === 'fail' &&
+        `A second opinion says it misses the goal: ${agentLine(said.reasons[0] ?? 'it gave no reason.')}`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  if (task.kept) return task.confirmation?.line ?? 'The result could not be checked again.';
+  if (task.stopReason?.includes('time limit'))
+    return `The ${REQUEST_LIMITS.minutes} minutes ran out before an attempt passed the check.`;
+  return task.experiments === 1
+    ? 'One attempt was made, and it did not pass the check.'
+    : `None of ${task.experiments} attempts passed the check.`;
+}
+
+export class Requests {
+  /** Requests being started by this very process. */
+  private readonly at = new Set<string>();
+  /** Requests whose Start was broken off, until it is known whether the server heard of it. */
+  private readonly brokenOff = new Set<string>();
+  readonly follow = oneAtATime(() => this.followAll());
+  constructor(private readonly deps: RequestDeps) {}
+  private get sync(): TeamSync {
+    return this.deps.threads.sync;
+  }
+
+  // ─── What the person reads ──────────────────────────────────────────────────────────────────────
+
+  /** Your standards, as the agents of a request get them, and nobody else. */
+  private standards = () => standardsOf(pageOf(this.sync)?.text);
+  /** Stands for the whole plan, for the request it answers, and for what goes with it. */
+  private print(t: ThreadDetail, plan: KeptPlan): string {
+    const { goal, check, test, files, tests, condition, network, pr, project, keeps } = plan;
+    return sha256(
+      JSON.stringify([
+        [t.id, lastAsked(t)?.id, project, this.standards()],
+        [goal, check, test && [test.name, test.text], files, tests, keeps],
+        [condition, network, pr],
+      ]),
+    ).slice(0, 32);
+  }
+  private planView(t: ThreadDetail, plan: KeptPlan, at: number): PlanView {
+    const { marks, used, project, name: _name, ...rest } = plan;
+    const source = (one: { kind: 'note' | 'summary'; id: number; private: boolean }) =>
+      usedSource(this.sync, { ...one, cited: true });
+    const sandbox = isSandboxed(this.deps.plan);
+    return {
+      ...rest,
+      at,
+      print: this.print(t, plan),
+      project: teamProject(this.sync, t.team, project) ?? { key: project, name: project },
+      stops:
+        planProblem(plan) ??
+        (!plan.trial
+          ? 'The check was not tried yet.'
+          : plan.trial.state === 'passes' || plan.trial.state === 'cannot'
+            ? `Change the check first. ${plan.trial.text}`
+            : plan.trial.state === 'later' && sandbox && !plan.network
+              ? 'The check was not tried yet.'
+              : null),
+      marks: marks.flatMap(({ part, kind, id }) => {
+        const found = source({ kind, id, private: true });
+        return found ? [{ part, source: found }] : [];
+      }),
+      repeatsRequest: t.messages.some((m) => m.author === t.asker && repeats(plan.goal, m.text, 8)),
+      used: used.flatMap((one) => source(one) ?? []),
+    };
+  }
+  view(t: ThreadDetail): RequestView {
+    const { plan: deps, store } = this.deps;
+    const row = planOf(this.sync, t);
+    const task = store.forRequest(t.id);
+    const run: RequestRun | null = task
+      ? { id: task.id, name: task.name, line: runLine(task), ended: !active(task) }
+      : null;
+    const on = rulesFor(this.sync, t.team);
+    const waits = MAY_START.includes(t.state);
+    const state =
+      t.state === 'working' || (run && !run.ended)
+        ? 'started'
+        : row?.state === 'starting'
+          ? 'starting'
+          : row?.state === 'wanted' && waits
+            ? 'writing'
+            : row?.plan
+              ? 'ready'
+              : 'none';
+    return {
+      state,
+      plan: row?.plan ? this.planView(t, row.plan, row.at) : null,
+      why:
+        state !== 'none'
+          ? null
+          : !on.on || !on.work
+            ? 'Your MyPi does not take on work in this team.'
+            : (row?.none ??
+              (waits
+                ? 'There is no plan for this on this computer.'
+                : 'Your MyPi has not looked at it yet.')),
+      run,
+      standards: this.standards(),
+      limits: {
+        attempts: REQUEST_LIMITS.attempts,
+        minutes: REQUEST_LIMITS.minutes,
+        attemptMinutes: REQUEST_LIMITS.attemptMinutes,
+      },
+      sandbox: isSandboxed(deps),
+      projects: projectsHere(this.sync, t.team),
+    };
+  }
+
+  // ─── What the person does ───────────────────────────────────────────────────────────────────────
+
+  /** A request that waits for its person, and that nothing works on now. */
+  private open(t: ThreadDetail): ThreadDetail {
+    if (this.at.has(t.id)) throw bad('This work is being started already.', undefined, 'CONFLICT');
+    const run = this.deps.store.forRequest(t.id);
+    if (t.state === 'working' || (run && active(run)))
+      throw bad(
+        'This work goes on already.',
+        run ? `See it with \`${COMMAND} research status ${run.name}\`.` : undefined,
+        'CONFLICT',
+      );
+    if (!MAY_START.includes(t.state))
+      throw bad(
+        'This request does not wait for you.',
+        `See it: \`${COMMAND} team thread ${t.id.slice(0, 11)}\`.`,
+        'CONFLICT',
+      );
+    const { on, work } = rulesFor(this.sync, t.team);
+    if (!on || !work)
+      throw bad(
+        'Your MyPi does not take on work in this team.',
+        'Turn that on under Your MyPi, in your browser.',
+      );
+    return t;
+  }
+  /** Have a plan written: where none is, or a new one. */
+  make(t: ThreadDetail, project?: string) {
+    this.open(t);
+    if (project && !folderOf(this.sync, t.team, project))
+      throw bad('No folder of that project is on this computer.', 'Choose one that is here.');
+    wantPlan(this.sync, t, project);
+    this.deps.threads.tellHere(t.id);
+    this.deps.threads.wake();
+  }
+  /** Keep the plan as its person changed it, then try its check again if that may say something else now. */
+  async save(t: ThreadDetail, b: Body): Promise<RequestView> {
+    const { sync } = this;
+    this.open(t);
+    const now = planOf(sync, t)?.plan ?? null;
+    const print = now ? this.print(t, now) : '';
+    if (now && b.print !== print)
+      throw bad(
+        'The plan changed since you read it.',
+        'Look at it again, then change it.',
+        'CONFLICT',
+      );
+    const key = typeof b.project === 'string' && b.project ? b.project : now?.project;
+    const root = key ? folderOf(sync, t.team, key) : null;
+    if (!key || !root)
+      throw bad(
+        'Say which project of this team it is in.',
+        'Choose one with a folder on this computer.',
+      );
+    const same = now?.project === key;
+    const base = same && now.base ? now.base : await remoteBase(root);
+    const name = requestName(t.id);
+    const given = Object.fromEntries(
+      ['goal', 'check', 'test', 'files', 'tests', 'condition', 'network', 'pr']
+        .filter((part) => b[part] !== undefined)
+        .map((part) => [part, b[part]]),
+    );
+    const plan: KeptPlan = {
+      why: '',
+      unsure: '',
+      used: [],
+      read: [],
+      keeps: [],
+      marks: [],
+      ...now,
+      ...planFields({ ...now, ...given }, name),
+      project: key,
+      name,
+      base: base && { branch: base.branch, commit: base.commit, at: base.at },
+      trial: null,
+    };
+    const next = await settlePlan(sync, t, plan, root);
+    const judged = (one: KeptPlan) =>
+      JSON.stringify([one.check, one.test, one.files, one.keeps, one.network, one.base?.commit]);
+    if (now && judged(now) === judged(next)) next.trial = now.trial;
+    const keep = (from: string, to: KeptPlan) =>
+      changePlan(sync, t, (is) => ((is ? this.print(t, is) : '') === from ? to : null));
+    if (!keep(print, next))
+      throw bad(
+        'The plan changed since you read it.',
+        'Look at it again, then change it.',
+        'CONFLICT',
+      );
+    if (!next.trial) {
+      const said = await tried(this.deps.plan, next, root);
+      // Not when it was changed again meanwhile: that one gets a trial of its own.
+      if (said) keep(this.print(t, next), { ...next, trial: said });
+    }
+    this.deps.threads.tellHere(t.id);
+    return this.view(this.deps.threads.get(t.id) ?? t);
+  }
+
+  /**
+   * The person pressed Start on the plan with this print. All that can be refused is before the thread
+   * moves; the server takes that move once, so two computers of theirs never do the same work.
+   */
+  async start(t: ThreadDetail, b: Body): Promise<StartAnswer> {
+    const { threads, plan: deps } = this.deps;
+    const { sync } = this;
+    this.open(t);
+    const plan = planOf(sync, t)?.plan;
+    if (!plan) throw bad('There is no plan to start.', 'Make one first, or write it yourself.');
+    if (typeof b.print !== 'string' || b.print !== this.print(t, plan))
+      throw bad(CHANGED, 'Read it again, then start it.', 'CONFLICT');
+    const view = this.planView(t, plan, 0);
+    if (view.stops) throw bad(view.stops);
+    if (view.marks.length && b.private !== true)
+      throw bad(
+        'A part of the plan has words of a private note, and the project’s people will read it.',
+        'Change those words, or say that they may go.',
+      );
+    const sandbox = isSandboxed(deps);
+    if (!sandbox && b.unsandboxed !== true)
+      throw bad(
+        'This computer cannot isolate the work. The agent’s commands run as you.',
+        'Say yes to that for this request, or do not start it here.',
+      );
+    const root = folderOf(sync, t.team, plan.project);
+    if (!root) throw bad('The project’s folder is not on this computer any more.');
+    this.model();
+    if (!planStarts(sync, t.id)) throw bad(CHANGED, 'Read it again, then start it.', 'CONFLICT');
+    this.at.add(t.id);
+    threads.tellHere(t.id);
+    let undo = true;
+    try {
+      const base = await this.base(root, plan, b);
+      if ('offer' in base) return { started: false, offer: base.offer };
+      // The check, and the project's own tests, on the very code the work begins with.
+      const said = await trial(deps, plan, { root, commit: base.commit, yes: true });
+      if (said.state !== 'fails') {
+        const at = { branch: base.branch, commit: base.commit, at: base.at };
+        planStarted(sync, t.id);
+        changePlan(sync, t, (is) => (is ? { ...is, base: at, trial: said } : null));
+        throw bad(`Nothing started. ${said.text}`, 'Change the plan, then start it again.');
+      }
+      const checker = await this.checker();
+      // What the person said yes to still holds: nobody wrote on, and no rule changed meanwhile.
+      const now = await threads.read(t.id);
+      if (!now)
+        throw bad('Your server cannot be reached now, so nothing started.', 'Try again soon.');
+      const still = MAY_START.includes(now.state) ? planOf(sync, now)?.plan : null;
+      if (!still || this.print(now, still) !== b.print)
+        throw bad(CHANGED, 'Read it again, then start it.', 'CONFLICT');
+      const { text, spec } = specOf(still);
+      this.brokenOff.add(t.id);
+      await threads.moveNow(now, 'working').catch((error: unknown) => {
+        const refused = error instanceof TeamError && !passesByItself(error.status);
+        if (refused) this.brokenOff.delete(t.id);
+        // Without an answer the thread may have moved all the same: `follow` finds out.
+        else undo = false;
+        throw bad(
+          refused
+            ? 'The request moved on meanwhile, so nothing started.'
+            : 'Your server cannot be reached now, so nothing started.',
+          'Look at it again.',
+          'CONFLICT',
+        );
+      });
+      const started = await this.deps
+        .startTask({
+          repo: root,
+          // Never written: the run keeps its text, as "Investigate it" does.
+          path: join(root, '.mypi', 'research', `${spec.name}.md`),
+          text,
+          fresh: true,
+          worktreeOnly: !sandbox,
+          autonomy: 'auto',
+          agents: 1,
+          lead: false,
+          checker,
+          request: {
+            thread: t.id,
+            base: base.commit,
+            test: still.test,
+            directions: [
+              ...still.condition.split('\n').map(agentLine).filter(Boolean),
+              ...this.standards(),
+            ],
+          },
+        })
+        .catch(async (error: unknown) => {
+          await threads.move(threads.get(t.id) ?? now, 'failed').catch(() => {});
+          throw error;
+        });
+      return { started: true, run: started.task.id };
+    } finally {
+      this.at.delete(t.id);
+      if (undo) {
+        this.brokenOff.delete(t.id);
+        planStarted(sync, t.id);
+      }
+      threads.tellHere(t.id);
+      void this.follow().catch(() => {});
+    }
+  }
+  /** The commit the work begins with: the remote's default branch as it is now, or what the person chose. */
+  private async base(root: string, plan: KeptPlan, b: Body) {
+    const chosen = typeof b.base === 'string' ? b.base : null;
+    const found = await remoteBase(root, { fetch: !chosen });
+    if (!found)
+      throw bad('The project has no main branch here, so the work has nothing to start from.');
+    if (found.from === 'fetched') return found;
+    // They chose the last one that is here, by its id: it is still that one.
+    if (chosen && chosen === found.commit) return found;
+    const why =
+      found.from === 'own'
+        ? 'This project has no remote called origin.'
+        : 'The project’s remote could not be reached.';
+    return { offer: { branch: found.branch, commit: found.commit, at: found.at, why } };
+  }
+  /** The model that does the work, as a run chooses it. */
+  private model(): string {
+    const { researchModel } = this.sync.options.memory.settings() as { researchModel?: string };
+    const choice = contextDefaultModel(readSettings(this.deps.plan.agentDir));
+    if (researchModel) return researchModel;
+    if (!choice)
+      throw bad(
+        'No model is chosen for research.',
+        `Choose one: \`${COMMAND} settings research-model PROVIDER/MODEL\`, or /model in Pi.`,
+      );
+    return `${choice.provider}/${choice.model}`;
+  }
+  /** A second opinion: the one that is set, else another agent that can run here, else none. */
+  private async checker(): Promise<string> {
+    if (this.deps.checker) return this.deps.checker();
+    const { researchCheckerModel: set } = this.sync.options.memory.settings() as {
+      researchCheckerModel?: string | null;
+    };
+    if (set) return set;
+    const doer = agentModel(this.model())?.agent ?? 'pi';
+    for (const agent of OTHER_AGENTS)
+      if (agent !== doer && (await detect(agent)).can.run) return agent;
+    return doer !== 'pi' && contextDefaultModel(readSettings(this.deps.plan.agentDir))
+      ? 'pi'
+      : 'off';
+  }
+
+  /** "Not now", with why, when they say it. */
+  async decline(t: ThreadDetail, why?: string): Promise<boolean> {
+    const { threads } = this.deps;
+    if (this.at.has(t.id) || t.state === 'working') {
+      const run = this.deps.store.forRequest(t.id);
+      throw bad(
+        'This work goes on already.',
+        run ? `Stop it with \`${COMMAND} research stop ${run.name}\`.` : undefined,
+        'CONFLICT',
+      );
+    }
+    if (!['waiting', 'passed', 'checked'].includes(t.state))
+      throw bad('This request does not wait for you.', undefined, 'CONFLICT');
+    if (planOf(this.sync, t)?.state === 'wanted') forgetDraft(this.sync, t.id);
+    const sent = await threads.move(t, 'declined');
+    // After it: words before it would be an answer.
+    return why ? (await threads.say(threads.get(t.id) ?? t, why)) && sent : sent;
+  }
+
+  // ─── The thread follows the run ─────────────────────────────────────────────────────────────────
+
+  /** When MyPi starts: a Start that was broken off is no Start. */
+  begin() {
+    for (const thread of wereStarting(this.sync)) {
+      this.brokenOff.add(thread);
+      planStarted(this.sync, thread);
+    }
+    void this.follow().catch(() => {});
+  }
+  private async followAll() {
+    const { threads, store } = this.deps;
+    if (!this.sync.me) return;
+    const waiting = new Set(
+      threads.mine().flatMap((row) => (row.op === 'state' ? [row.thread] : [])),
+    );
+    for (const t of threads.all()) {
+      if (t.kind !== 'work' || t.owner !== this.sync.me || waiting.has(t.id) || this.at.has(t.id))
+        continue;
+      const run = store.forRequest(t.id);
+      const broken = this.brokenOff.has(t.id);
+      // Whether the server moved it before the Start was broken off, only the server can say.
+      const now = broken ? await threads.read(t.id) : t;
+      if (!now) continue;
+      const to = this.next(now, run, broken);
+      if (to) await threads.move(now, to).catch(() => {});
+      if (broken) {
+        this.brokenOff.delete(t.id);
+        planStarted(this.sync, t.id);
+        threads.tellHere(t.id);
+      }
+    }
+  }
+  private next(t: ThreadDetail, run: TaskRecord | undefined, broken: boolean): ThreadState | null {
+    const ended = !run || !active(run);
+    if (broken && t.state === 'working' && ended) return 'failed';
+    if (!run) return null;
+    if (!ended) return t.state === 'passed' || t.state === 'failed' ? 'working' : null;
+    return t.state === 'working' ? outcomeOf(run) : null;
+  }
+}
+
+/** What a run for a teammate may recall, in place of all that a run of yours may (STEP3 A9). */
+export function sharedRecall(
+  d: Pick<DaemonContext, 'routes' | 'memory'>,
+  sync: TeamSync,
+  store: Pick<TaskStore, 'get'>,
+) {
+  const { routes, memory } = d;
+  /** The run of a session, when it is one for a teammate. */
+  const requested = (session: unknown) => {
+    const prefix = runSessionId('');
+    const run =
+      typeof session === 'string' && session.startsWith(prefix)
+        ? store.get(session.slice(prefix.length))
+        : undefined;
+    return run?.request ? run : null;
+  };
+  const search = routes.get('/memory/search')!;
+  routes.set('/memory/search', async (b) => {
+    const run = requested(b.session);
+    if (!run) return search(b);
+    const only = runNotes(sync, run.project);
+    const { items } = await memory.search(String(b.query ?? ''), {
+      ...(run.project ? { project: run.project } : {}),
+      only,
+      limit: 8,
+      session: String(b.session),
+    });
+    // Your own note in the words the team has: the copy here may say more.
+    const shown = items.flatMap((item): MemoryItem[] => {
+      const words = item.author ? item : noteWords(sync, { id: item.id, onServer: true });
+      return words && !findSecret(words.text) ? [{ ...item, text: words.text }] : [];
+    });
+    return { items: shown, archive: [] };
+  });
+  const rules = routes.get('/rules/lane');
+  if (rules)
+    routes.set('/rules/lane', async (b) => {
+      const run = requested(b.session);
+      const said = (await rules(b)) as { text: string | null; rules: string[] };
+      if (!run || !said.text) return said;
+      const only = runNotes(sync, run.project);
+      const lines = said.text.split('\n').filter((line) => {
+        const id = /^- \[m:(\d+)\]/.exec(line)?.[1];
+        return id !== undefined && only.has(Number(id));
+      });
+      return { ...said, text: lines.join('\n') || null };
+    });
+}
+
+export function requestRoutes(d: DaemonContext, requests: Requests, threads: Threads) {
+  const { routes } = d;
+  const { sync } = threads;
+  /** A request to you, by its id or the beginning of it. For you only: an agent has no way to it. */
+  const request = async (b: Body, what: string): Promise<ThreadDetail> => {
+    if (b.agent !== undefined && b.agent !== null)
+      throw bad(
+        `Only you ${what}.`,
+        `Open it with \`${COMMAND} ui\`, or use \`${COMMAND} team thread\`.`,
+      );
+    const { id } = (await routes.get('/threads/get')!({ id: b.id })) as { id: string };
+    const t = threads.get(id)!;
+    if (t.kind !== 'work' || t.owner !== sync.me)
+      throw bad('That is no request for work that came to you.');
+    return t;
+  };
+  routes.set('/threads/plan', async (b) => requests.view(await request(b, 'read a plan')));
+  routes.set('/threads/plan/make', async (b) => {
+    const t = await request(b, 'have a plan made');
+    requests.make(t, typeof b.project === 'string' && b.project ? b.project : undefined);
+    return requests.view(threads.get(t.id) ?? t);
+  });
+  routes.set('/threads/plan/save', async (b) =>
+    requests.save(await request(b, 'change a plan'), b),
+  );
+  routes.set('/threads/start', async (b) => requests.start(await request(b, 'start work'), b));
+  routes.set('/threads/decline', async (b) => {
+    const t = await request(b, 'decline a request');
+    const why = typeof b.why === 'string' && b.why.trim() ? b.why.trim() : undefined;
+    return { sent: await requests.decline(t, why) };
+  });
+}
+
+/** On the background service: the routes at once, and the threads follow once this one leads. */
+export function requestsPlugin(
+  d: DaemonContext,
+  deps: Omit<RequestDeps, 'store'> & { store: TaskStore },
+): Requests {
+  const requests = new Requests(deps);
+  const { threads, store } = deps;
+  requestRoutes(d, requests, threads);
+  sharedRecall(d, threads.sync, store);
+  const again = () => void requests.follow().catch(() => {});
+  d.lead(() => {
+    requests.begin();
+    d.events.on((event) => {
+      if (event.type.startsWith('research.')) again();
+    });
+    threads.on(again);
+    threads.sync.synced.push(() => Promise.resolve(again()));
+  });
+  return requests;
+}

@@ -203,6 +203,12 @@ export const EXPOSED_ROUTES = [
     'takeback',
     'delete',
     'seen',
+    // A teammate's request: its plan, and what only the person at this computer does with it.
+    'plan',
+    'plan/make',
+    'plan/save',
+    'start',
+    'decline',
   ].map((r) => `threads/${r}`),
   ...['status', 'screen', 'link', 'me'].map((r) => `cloud/${r}`),
   'agents/status',

@@ -44,8 +44,9 @@ export interface ReadSessionDeps {
 export interface ReadSessionInput {
   /** The only notes and summaries it can find. */
   sources: DraftSources;
-  /** The repository it may read a copy of, or null. */
+  /** The repository it may read a copy of, or null; `commit`: of that one, not of what is checked out. */
   repo: string | null;
+  commit?: string | undefined;
   model: ModelChoice;
   request: ModelRequest;
   /** The tool that hands in the result and ends the session. */
@@ -134,7 +135,7 @@ export async function readSession(
   const scratch = `${root}-agent`;
   // Without its copy a session still has the notes.
   await removeStaleReadings(deps.worktrees);
-  if (input.repo) copy = await openReadingCopy(input.repo, root).catch(() => null);
+  if (input.repo) copy = await openReadingCopy(input.repo, root, input.commit).catch(() => null);
   try {
     /** The last call is kept for handing in. */
     const counted = (tool: ToolDefinition): ToolDefinition => ({

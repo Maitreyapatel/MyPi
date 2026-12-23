@@ -177,6 +177,7 @@ async function verify(archive) {
       'app/node_modules/@mypi/research/dist/prompts/setup.md',
       'app/node_modules/@mypi/assistant/dist/prompts/answer.md',
       'app/node_modules/@mypi/assistant/dist/prompts/second-look.md',
+      'app/node_modules/@mypi/assistant/dist/prompts/work-plan.md',
       'app/node_modules/@mypi/extension/dist/index.js',
       'app/node_modules/@mypi/memory/dist/embed-worker.js',
       'app/node_modules/@mypi/memory/dist/prompts/extract.md',

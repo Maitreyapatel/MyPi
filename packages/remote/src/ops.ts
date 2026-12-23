@@ -188,6 +188,13 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'threads/takeback': 'change',
   'threads/delete': 'change',
   'threads/seen': 'change',
+  // A teammate's request (STEP3 A9): a paired browser reads its plan. Whether work starts on this
+  // computer, and how, is said only at this computer.
+  'threads/plan': 'read',
+  'threads/plan/make': 'never',
+  'threads/plan/save': 'never',
+  'threads/start': 'never',
+  'threads/decline': 'never',
   'cloud/status': 'read',
   'cloud/screen': 'read',
   'cloud/link': 'change',
@@ -245,7 +252,7 @@ export const classOf = (op: string, args: Record<string, unknown>): OpClass | nu
 /** How an op is written in this computer's log of what browsers did (`remote.log`). A name that would
  * tell that a thread had a draft (0.35) is not in it: what was done in a thread reads the same. */
 export const loggedOp = (op: string): string =>
-  ['threads/send', 'threads/drop', 'threads/reply'].includes(op) ? 'threads' : op;
+  ['threads/send', 'threads/drop', 'threads/reply', 'threads/plan'].includes(op) ? 'threads' : op;
 /** What a browser may do in a mode: the ops it is offered (sent to the server for the dashboard). */
 export function offeredOps(mode: RemoteMode, sessions = false): string[] {
   if (mode === 'off') return [];

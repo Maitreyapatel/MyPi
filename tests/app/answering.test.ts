@@ -142,7 +142,7 @@ const allow = async (body: Record<string, unknown>) => {
 const everything = ({ memory: { db } }: Computer) =>
   (
     db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '%fts%'")
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '*_fts*'")
       .all() as { name: string }[]
   ).map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]);
 
@@ -191,7 +191,8 @@ describe('Ben’s rules decide who gets an answer (A1)', () => {
   it('answers off: every question goes to Ben with a draft; work goes to him without one', async () => {
     await acme.share(ben, 'Staging listens on port 4310.');
     await acme.on(ben, { answers: false });
-    const { llm } = at(ben);
+    // No folder of a project of the team is here, so there is no plan either (requests.test.ts).
+    const { llm } = at(ben, { leaveMs: 0 });
     const id = await ask(chen);
     await comes(chen, id, 'passed');
     expect((await drafted(id)).text).toContain('4310');
@@ -1121,7 +1122,10 @@ describe('what an agent, a paired browser and Today get', () => {
   });
 
   it('every route is offered to a paired browser as the design says, and reads the same in its log', () => {
-    const threads = Object.entries(OPS).filter(([op]) => op.startsWith('threads/'));
+    // What a request's person does with its plan is only for this computer (requests.test.ts).
+    const threads = Object.entries(OPS).filter(
+      ([op]) => op.startsWith('threads/') && !/^threads\/(plan|start$|decline$)/.test(op),
+    );
     expect(threads.filter(([, cls]) => cls === 'read').map(([op]) => op)).toEqual([
       'threads/list',
       'threads/get',

@@ -113,6 +113,34 @@ export function draftRequest(input: AskedQuestion): ModelRequest {
     }),
   };
 }
+/** What the plan of a request is made for: the project it is in, and where its own test would stand. */
+export interface PlanPlace {
+  /** The project's name. */
+  project: string;
+  /** Its own test command, when MyPi knows it. */
+  tests: string | null;
+  /** The folder of the request's own test, from the top of the project. */
+  folder: string;
+}
+/**
+ * The request that starts a plan for the person (STEP3 A9). The page about them is not in it: what is
+ * theirs alone must not get into a goal or a check, which end in a commit and a report.
+ */
+export function planRequest(input: Omit<AskedQuestion, 'page'>, place: PlanPlace): ModelRequest {
+  const { person, asker, question, earlier } = asked({ ...input, page: null });
+  return {
+    system: promptFile(import.meta.url, 'work-plan'),
+    user: asData({
+      person,
+      asker,
+      request: question,
+      earlier,
+      project: agentLine(place.project),
+      ...(place.tests ? { tests: agentLine(place.tests) } : {}),
+      folder: place.folder,
+    }),
+  };
+}
 /**
  * The whole request for a second look at an answer that went by itself (STEP3 A3b), for its person only:
  * the question, that answer, and the notes the answer could not have. The page is not in it.

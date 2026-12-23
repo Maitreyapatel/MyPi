@@ -7,7 +7,7 @@ import { homePlugin } from './home.js';
 import { findSecret, UserError } from '@mypi/shared';
 import { int, optStr } from './body.js';
 import { forBrowser, webServer } from './http.js';
-import { registerDaemonPlugin } from './main.js';
+import { registerDaemonPlugin, type DaemonContext } from './main.js';
 import { memoryMapPlugin } from './memory-map.js';
 import { notifier } from './notify.js';
 import { researchPlugin } from './research.js';
@@ -16,7 +16,9 @@ import { sessionsPlugin } from './sessions.js';
 import { VERSION } from '../version.js';
 
 registerDaemonPlugin((d) => agentRoutes(d));
-registerDaemonPlugin((d) => void researchPlugin(d));
+/** What a teammate's request needs of research (0.35), of the service it is in. */
+const research = new WeakMap<DaemonContext, ReturnType<typeof researchPlugin>>();
+registerDaemonPlugin((d) => void research.set(d, researchPlugin(d)));
 registerDaemonPlugin((d) => evidenceRoutes(d));
 registerDaemonPlugin((d) => notifier(d));
 registerDaemonPlugin((d) => memoryMapPlugin(d));
@@ -49,7 +51,10 @@ registerDaemonPlugin(async (d) => {
   agentDraftRoute(d, sync);
   // 0.35: teammates' questions, answered or passed to the person with a draft.
   const { answeringPlugin } = await import('./answering.js');
-  answeringPlugin(d, sync.threads!);
+  const { planDeps } = answeringPlugin(d, sync.threads!);
+  // Its requests for work, which only the person starts.
+  const { requestsPlugin } = await import('./requests.js');
+  requestsPlugin(d, { threads: sync.threads!, plan: planDeps, ...research.get(d)! });
   // Remote use rides on the team sign-in: the same server, the same account.
   const { remotePlugin } = await import('@mypi/remote');
   await remotePlugin({

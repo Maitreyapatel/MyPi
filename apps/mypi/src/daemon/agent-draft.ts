@@ -142,6 +142,27 @@ export function draftText(raw: string): string {
   return write();
 }
 
+/**
+ * What the page says under "My standards", a line each, and nothing else of the page (STEP3 A9): the agents
+ * of a teammate's request get it as the person's directions. A page with a secret in it counts as none.
+ */
+export function standardsOf(page: string | null | undefined): string[] {
+  if (!page || findSecret(page)) return [];
+  const headings = PAGE_PARTS.map(([heading]) => heading.toLowerCase());
+  const at = PAGE_PARTS.findIndex(([heading]) => heading === 'My standards');
+  let here = false;
+  const found: string[] = [];
+  for (const line of cleanLines(page).split('\n')) {
+    const text = bare(line).toLowerCase();
+    const part = headings.findIndex((h) => text === h || text.startsWith(`${h}: `));
+    if (part >= 0) here = part === at;
+    const said = part < 0 ? line : bare(line).slice(headings[part]!.length + 1);
+    const plain = agentLine(said.replace(/^\s*[-*•]\s*/, ''));
+    if (here && plain && plain !== PAGE_PARTS[at]![1]) found.push(truncate(plain, 300));
+  }
+  return found.slice(0, 20);
+}
+
 /** Write the draft. It counts as one of the day's calls for learning, and stops at their limit. */
 export async function draftPage(
   sync: TeamSync,
