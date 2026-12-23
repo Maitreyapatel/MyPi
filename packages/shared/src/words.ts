@@ -445,6 +445,11 @@ export function movedWords(gain: number, direction?: string | null): string {
   return `${readableNumber(Math.abs(gain))} ${gain > 0 ? better : worse}`;
 }
 
+/** For whom a run is, when a teammate asked for the work (0.35); null for one of your own. */
+export const askedForBy = (run: {
+  request?: string | null;
+  askedBy?: string | null;
+}): string | null => (run.request ? `Asked for by ${run.askedBy ?? 'a teammate'}` : null);
 /** A thread with a teammate, as far as its words need (0.35, a `ThreadLine`). */
 export interface ThreadLike {
   kind: string;

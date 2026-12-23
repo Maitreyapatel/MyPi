@@ -1,4 +1,5 @@
-// Threads in the terminal (0.35, STEP3 A7): `mypi team ask | request | threads | thread | reply`.
+// Threads in the terminal (0.35, STEP3 A7): `mypi team ask | request | threads | thread | reply`, and what
+// a request's person does with it: `start | decline` (request-cli.ts).
 import {
   ago,
   hasLook,
@@ -6,17 +7,17 @@ import {
   truncate,
   UserError,
   withoutHidden,
+  type RequestView,
   type ThreadItem,
   type ThreadPage,
   type ThreadView,
 } from '@mypi/shared';
 import type { Cli } from './cli.js';
+import { declineCli, planLines, shortId, startCli } from './request-cli.js';
 
 /** How long `mypi team ask` waits for an answer, in seconds. */
 const ASK_WAIT = 60;
 const ASK_TURN = 10;
-/** The beginning of a thread's id, which names it in every command. */
-const shortId = (id: string) => id.slice(0, 11);
 const day = (at: number | null) => (at ? new Date(at).toISOString().slice(0, 10) : 'no date');
 /** A teammate's text on a terminal: its lines, with nothing that steers the screen. */
 const lines = (text: string, indent = '  ') =>
@@ -46,8 +47,12 @@ export function askedLines(t: ThreadView): string[] {
     ...(t.state === 'waiting' ? quotes(t) : []),
   ];
 }
-/** One thread, whole. With the draft only where the caller has it. */
-export function threadLines(t: ThreadPage | ThreadView, command = 'mypi'): string[] {
+/** One thread, whole. With the draft, or the plan of a request, only where the caller has it. */
+export function threadLines(
+  t: ThreadPage | ThreadView,
+  command = 'mypi',
+  plan: RequestView | null = null,
+): string[] {
   const draft = 'draft' in t ? t.draft : null;
   const out = [
     `${t.mine ? `You asked ${t.with.name}` : `${t.with.name} asked you`} in ${t.team.name}${t.project ? `, about ${t.project.name}` : ''}. ${t.words}`,
@@ -55,7 +60,8 @@ export function threadLines(t: ThreadPage | ThreadView, command = 'mypi'): strin
     ...quotes(t),
   ];
   if (t.notSent) out.push('', `Not sent: ${t.notSent.why}`, ...lines(t.notSent.text));
-  if (draft?.state === 'writing') out.push('', 'Your MyPi is writing a draft.');
+  if (plan) out.push(...planLines(plan, t, command));
+  else if (draft?.state === 'writing') out.push('', 'Your MyPi is writing a draft.');
   if (draft?.state === 'ready') {
     out.push(
       '',
@@ -84,7 +90,11 @@ export function threadLines(t: ThreadPage | ThreadView, command = 'mypi'): strin
       `  Send it as it is: \`${command} team reply ${shortId(t.id)} --draft\`.`,
     );
   }
-  if (t.needsYou) out.push('', `Answer: \`${command} team reply ${shortId(t.id)} "…"\`.`);
+  if (t.needsYou)
+    out.push(
+      ...(plan ? [] : ['']),
+      `Answer${plan ? ' instead' : ''}: \`${command} team reply ${shortId(t.id)} "…"\`.`,
+    );
   return out;
 }
 
@@ -155,7 +165,7 @@ export async function threadCli(sub: string, cli: Cli, atTerminal: () => boolean
         threads.length
           ? threads.flatMap((t) => [
               `${shortId(t.id)}  ${t.mine ? `you → ${t.with.name}` : `${t.with.name} → you`}  ${ago(t.updated)}  ${truncate(withoutHidden(t.title), 70)}`,
-              `             ${t.words}${atTerminal() && t.draft === 'ready' ? (hasLook(t) ? ' You may want to add something.' : ' A draft is ready.') : ''}`,
+              `             ${t.words}${atTerminal() && t.draft === 'ready' ? (hasLook(t) ? ' You may want to add something.' : ` A ${t.kind === 'work' ? 'plan' : 'draft'} is ready.`) : ''}`,
             ])
           : flags.values.has('all')
             ? [`No threads yet. Ask a teammate: \`${command} team ask NAME "…"\`.`]
@@ -169,7 +179,21 @@ export async function threadCli(sub: string, cli: Cli, atTerminal: () => boolean
         id: first,
       });
       if (own) await cli.call('/threads/seen', { id: t.id });
-      return cli.emit(flags, t, () => threadLines(t, command));
+      // A request to you has a plan in place of a draft.
+      const plan =
+        own && t.kind === 'work' && !t.mine
+          ? await cli.call<RequestView>('/threads/plan', { id: t.id })
+          : null;
+      return cli.emit(flags, plan ? { ...t, plan } : t, () => threadLines(t, command, plan));
+    }
+    case 'start':
+    case 'decline': {
+      if (!first) throw usage(sub === 'start' ? 'start ID' : 'decline ID ["WHY"]');
+      personOnly(sub === 'start' ? 'start work' : 'decline a request');
+      const t = await cli.call<ThreadPage>('/threads/get', { id: first });
+      if (t.kind !== 'work' || t.mine)
+        throw new UserError('That is no request for work that came to you.');
+      return sub === 'start' ? startCli(cli, t) : declineCli(cli, t, text);
     }
     case 'reply': {
       const draft = flags.values.has('draft');
@@ -184,5 +208,5 @@ export async function threadCli(sub: string, cli: Cli, atTerminal: () => boolean
       );
     }
   }
-  throw usage('ask|request|threads|thread|reply');
+  throw usage('ask|request|threads|thread|reply|start|decline');
 }

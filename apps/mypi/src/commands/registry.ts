@@ -220,9 +220,11 @@ const TABLE = `
     --team NAME                 Which team, when they are in two of yours
   team threads                  Your open threads with teammates, and those with news
     --all                       Every thread
-  team thread ID                One thread, with the draft your MyPi wrote for you
+  team thread ID                One thread, with the draft or the plan your MyPi wrote for you
   team reply ID "TEXT"          Write in a thread: your answer, or more to your question
     --draft                     Send the draft as it is, instead of a text
+  team start ID                 Start the work a teammate asked you for: it shows the plan, and asks first
+  team decline ID ["WHY"]       Say "not now" to a request for work, with why if you like
   team agent                    Your MyPi: the page about you, whether it is on for a team, and who gets what
   team agent on|off             Turn your MyPi on or off for a team
     --team NAME                 Which team (default: your only one)

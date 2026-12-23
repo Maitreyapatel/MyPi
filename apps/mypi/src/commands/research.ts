@@ -19,6 +19,7 @@ import {
 import {
   AGENT_LABEL,
   agentRefLabel,
+  askedForBy,
   isOtherAgent,
   ago,
   attemptResult,
@@ -36,6 +37,7 @@ import {
   UserError,
   waitsForProvider,
   watchState,
+  withoutHidden,
   type CardNow,
   type DaemonEvent,
   type ExperimentView,
@@ -93,7 +95,8 @@ export function taskLine(t: TaskView, why = false) {
       : why && waitsForProvider(t)
         ? ` · ${providerWaitWords(t.resumeAt!)}`
         : '';
-  return `${t.name.padEnd(20)} ${state.label.padEnd(9)} ${progress}${metric}${agents}${questions} · ${ago(t.created)}${error}`;
+  const asked = why && askedForBy(t) ? ` · ${withoutHidden(askedForBy(t)!)}` : '';
+  return `${t.name.padEnd(20)} ${state.label.padEnd(9)} ${progress}${metric}${agents}${questions} · ${ago(t.created)}${asked}${error}`;
 }
 /** One mark per word of an attempt's result (or its state, while it has none). */
 const ICON: Record<string, string> = {
@@ -494,6 +497,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       if (!flags.values.has('follow') || flags.json)
         emit(flags, detail, () => [
           taskLine(detail.task),
+          ...(askedForBy(detail.task) ? [`  ${withoutHidden(askedForBy(detail.task)!)}`] : []),
           // Waiting for the provider (0.32): until when, and that it goes on by itself.
           ...(waitsForProvider(detail.task)
             ? [`  ${providerWaitLine(detail.task.resumeAt!)}`]

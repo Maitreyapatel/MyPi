@@ -342,6 +342,8 @@ export async function teamCli(sub: string, cli: Cli) {
     case 'threads':
     case 'thread':
     case 'reply':
+    case 'start':
+    case 'decline':
       // 0.35 (STEP3 A7): threads with teammates. The background service keeps and sends them.
       return threadCli(sub, cli);
   }

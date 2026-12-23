@@ -13,6 +13,7 @@ export * from './thread-view.js';
 export * from './thread-routes.js';
 export * from './person-view.js';
 export * from './thread-cli.js';
+export * from './request-cli.js';
 export * from './sync.js';
 export * from './routes.js';
 export * from './cli.js';
