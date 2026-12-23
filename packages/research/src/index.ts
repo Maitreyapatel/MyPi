@@ -31,6 +31,7 @@ export * from './opinion.js';
 export * from './measurements.js';
 export * from './per-item.js';
 export * from './process.js';
+export * from './pull-request.js';
 export * from './reading.js';
 export * from './reads.js';
 export * from './repeat.js';

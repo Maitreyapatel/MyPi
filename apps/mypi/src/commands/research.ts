@@ -2,19 +2,21 @@ import { helpText, requireKnown, unknown } from './registry.js';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import {
-  codeAt,
-  commitOf,
   currentBranch,
   describeEvent,
-  reportForPullRequest,
+  openPullRequest,
+  pullRequestBody,
+  pullRequestCard,
+  pullRequestTitle,
   repoRoot,
   scheduleText,
   setupPrompt,
   shortSha,
   SPEC_TEMPLATE,
   unitOf,
+  type Runs,
 } from '@mypi/research';
 import {
   AGENT_LABEL,
@@ -31,7 +33,6 @@ import {
   readableNumber,
   readableNumbers,
   recallLine,
-  renderCard,
   runState,
   startToBest,
   truncate,
@@ -39,14 +40,13 @@ import {
   waitsForProvider,
   watchState,
   withoutHidden,
-  type CardNow,
   type DaemonEvent,
   type ExperimentView,
   type QuestionView,
   type TaskView,
   type WatchView,
 } from '@mypi/shared';
-import type { Contexts, ResolvedContext } from '../context.js';
+import type { Contexts } from '../context.js';
 import type { EvidenceAnswer } from '../daemon/evidence-route.js';
 import { call, ensureDaemon } from '../daemon/client.js';
 import { launchPi } from '../launch.js';
@@ -228,51 +228,19 @@ function checkerFlag(flags: ReturnType<typeof parseFlags>) {
     );
   return { checker: value };
 }
-/** A run's pull request title: its name, and its numbers when it measured a metric. */
-export function pullRequestTitle(
-  t: Pick<TaskView, 'name' | 'kind' | 'metricName' | 'baseline' | 'best'>,
-) {
-  const measured =
-    t.kind !== 'build' && t.metricName && t.baseline !== null && t.best !== null
-      ? ` (${t.metricName} ${startToBest(t.baseline, t.best)})`
-      : '';
-  return `research: ${t.name}${measured}`;
-}
-/** GitHub keeps at most 65 536 characters of a pull request's body. */
-const BODY_MAX = 65_000;
-/**
- * A run's pull request body (0.33): its evidence card, then its report folded away, without the
- * chart and the names of files that stay on this computer. A report too long to fit is cut.
- */
-export function pullRequestBody(card: string | null, report: string, name: string): string {
-  const text = reportForPullRequest(report);
-  if (!card) return text;
-  const fold = (inside: string) =>
-    `<details><summary>Full report</summary>\n\n${inside}\n\n</details>\n`;
-  const room = BODY_MAX - card.length - fold('').length - 1;
-  const more = `\n\nThe report goes on: \`${COMMAND} research report ${name}\` shows all of it.`;
-  const fits = text.length <= room ? text : `${text.slice(0, room - more.length - 1)}…${more}`;
-  return `${card}\n${fold(fits)}`;
-}
-/**
- * The run's evidence card for its pull request: judged against the branch as it is pushed, with
- * the team's notes only counted.
- */
-async function prCard(context: ResolvedContext, repo: string, t: TaskView) {
-  const { evidence } = await call<EvidenceAnswer>(
-    context,
-    '/evidence/get',
-    { cwd: repo, run: t.id },
-    60_000,
-  );
-  if (!evidence) return null;
-  const tip = t.branch ? await commitOf(repo, t.branch) : null;
-  const now: CardNow =
-    tip && evidence.base
-      ? { by: 'computer', ...(await codeAt(repo, tip, evidence.base)) }
-      : { by: 'record' };
-  return renderCard(evidence, { now, title: null, pr: null, notes: 'count' });
-}
+/** `git push` and `gh` at a terminal: what they print shows as it comes, and they may ask you something. */
+const atTerminal: Runs = (program, args, cwd) =>
+  new Promise((resolve) => {
+    const child = spawn(program, args, { cwd, stdio: ['inherit', 'pipe', 'pipe'] });
+    const said = { stdout: '', stderr: '' };
+    for (const stream of ['stdout', 'stderr'] as const)
+      child[stream].on('data', (chunk: Buffer) => {
+        said[stream] += chunk.toString();
+        process[stream].write(chunk);
+      });
+    child.once('error', (error) => resolve({ ...said, code: null, stderr: error.message }));
+    child.once('close', (code) => resolve({ ...said, code: code ?? 1 }));
+  });
 export async function researchCommand(contexts: Contexts, args: string[]) {
   const [sub = 'status', ...rest] = args;
   const flags = parseFlags(rest, RESEARCH_SWITCHES);
@@ -733,36 +701,26 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
         task: t.id,
       });
       // 0.33: the run's evidence card first, as anyone who can read the pull request may see it.
-      const card = await prCard(context, detail.repo, t).catch((error: unknown) => {
-        out(`The pull request has no evidence card: ${errorMessage(error)}`);
-        return null;
-      });
-      try {
-        execFileSync('git', ['push', '-u', 'origin', t.branch], {
-          cwd: detail.repo,
-          stdio: 'inherit',
+      const card = await call<EvidenceAnswer>(
+        context,
+        '/evidence/get',
+        { cwd: detail.repo, run: t.id },
+        60_000,
+      )
+        .then(({ evidence }) => pullRequestCard(detail.repo, t.branch, evidence))
+        .catch((error: unknown) => {
+          out(`The pull request has no evidence card: ${errorMessage(error)}`);
+          return null;
         });
-        execFileSync(
-          'gh',
-          [
-            'pr',
-            'create',
-            '--draft',
-            '--head',
-            t.branch,
-            '--title',
-            pullRequestTitle(t),
-            '--body',
-            pullRequestBody(card, report.text ?? '', t.name),
-          ],
-          { cwd: detail.repo, stdio: 'inherit' },
-        );
-      } catch {
-        throw new UserError(
-          'Could not open the pull request.',
-          'Check that `gh` is installed and logged in, and the repo has an origin remote.',
-        );
-      }
+      await openPullRequest(
+        {
+          repo: detail.repo,
+          branch: t.branch,
+          title: pullRequestTitle(t),
+          body: pullRequestBody(card, report.text ?? '', t.name, COMMAND),
+        },
+        atTerminal,
+      );
       return;
     }
     case 'ask': {

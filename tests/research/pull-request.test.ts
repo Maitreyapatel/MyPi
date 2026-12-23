@@ -1,9 +1,25 @@
 // `mypi research pr` (0.33): the pull request's title, and its body: the run's evidence card, then
 // the report folded away, without the chart and the names of files that stay on this computer.
-import { describe, expect, it } from 'vitest';
-import { reportForPullRequest, reportMarkdown, type TaskRecord } from '@mypi/research';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { execFile } from 'node:child_process';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  openPullRequest,
+  pullRequestBody,
+  pullRequestIn,
+  pullRequestTitle,
+  reportForPullRequest,
+  reportMarkdown,
+  requestTitle,
+  type Answered,
+  type Proposal,
+  type TaskRecord,
+} from '@mypi/research';
 import type { ExperimentView } from '@mypi/shared';
-import { pullRequestBody, pullRequestTitle } from '../../apps/mypi/src/commands/research.js';
+import { fakeHub, type FakeHub, type HubState } from '../helpers/fake-hub.js';
+import { clone } from '../helpers/request-work.js';
+import { git, tempDir } from '../helpers/tmp.js';
 
 /** A finished run's real report, as `reportMarkdown` writes it. */
 function report() {
@@ -92,5 +108,245 @@ describe('the title of a pull request', () => {
     expect(pullRequestTitle({ ...run, kind: 'build' } as never)).toBe('research: speed');
     expect(pullRequestTitle({ ...run, best: null } as never)).toBe('research: speed');
     expect(pullRequestTitle({ ...run, metricName: null } as never)).toBe('research: speed');
+  });
+});
+
+describe('from a run’s branch to its pull request', () => {
+  const BRANCH = 'mypi/research/speed-1a2b3c';
+  let dir: { path: string; cleanup: () => Promise<void> };
+  let hub: FakeHub;
+  let restore: () => void;
+  let repo: string;
+  let origin: string;
+  let commit: string;
+  beforeEach(async () => {
+    dir = await tempDir('mypi-pr-');
+    ({ repo, origin } = await clone(dir.path));
+    git(repo, 'checkout', '-q', '-b', BRANCH);
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'Name the field state');
+    commit = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-q', 'main');
+    hub = fakeHub(dir.path);
+    restore = hub.use();
+  });
+  afterEach(async () => {
+    restore();
+    await dir.cleanup();
+  });
+  const proposal = (more: Partial<Proposal> = {}): Proposal => ({
+    ...{ repo, branch: BRANCH, title: 'research: speed', body: 'The card.' },
+    ...more,
+  });
+  const into = { key: 'github.com/acme/api', base: 'main' };
+  /** The same two programs, as a terminal runs them. */
+  const terminal = (program: string, args: string[], cwd: string) =>
+    new Promise<Answered>((resolve) =>
+      execFile(program, args, { cwd }, (error, stdout, stderr) =>
+        resolve({ code: error ? Number(error.code) || 1 : 0, stdout, stderr }),
+      ),
+    );
+  const refusal = (more: Partial<Proposal> = {}) =>
+    openPullRequest(proposal(more)).then(
+      () => 'it went',
+      (error: { message: string; fix: string }) => `${error.message} ${error.fix}`,
+    );
+
+  it('at a terminal: the two commands of before, and no other that changes anything', async () => {
+    const made = await openPullRequest(proposal(), terminal);
+    expect(made).toEqual({ url: 'https://github.com/acme/api/pull/7', number: 7 });
+    expect(hub.calls()).toEqual([
+      { program: 'git', args: ['push', '-u', 'origin', BRANCH] },
+      {
+        program: 'gh',
+        args: [
+          ...['pr', 'create', '--draft', '--head', BRANCH],
+          ...['--title', 'research: speed', '--body', 'The card.'],
+        ],
+      },
+    ]);
+    expect(git(origin, 'rev-parse', BRANCH)).toBe(commit);
+  });
+
+  it('done again, it finds the one that is there', async () => {
+    const first = await openPullRequest(proposal({ commit, into }));
+    expect(first).toEqual({ url: 'https://github.com/acme/api/pull/7', number: 7 });
+    expect(await openPullRequest(proposal({ commit, into }))).toEqual(first);
+    expect(await openPullRequest(proposal(), terminal)).toEqual(first);
+    expect(hub.pulls()).toHaveLength(1);
+    // Also from a `gh` that says no address.
+    hub.set({ gh: 'silent' });
+    git(repo, 'branch', `${BRANCH}x`, BRANCH);
+    expect(await openPullRequest(proposal({ branch: `${BRANCH}x` }))).toMatchObject({ number: 8 });
+  });
+
+  it('what was checked is what goes, to its own branch and into the project it is for', async () => {
+    // Git is set up to force, to push tags along, and to write a run's branches to the default one.
+    git(repo, 'config', 'push.followTags', 'true');
+    git(repo, 'config', 'remote.origin.push', `+refs/heads/${BRANCH}:refs/heads/main`);
+    git(repo, 'tag', '-a', 'secret-tag', '-m', 'mine', commit);
+    const main = git(origin, 'rev-parse', 'main');
+    await openPullRequest(proposal({ commit, into }));
+    expect(git(origin, 'tag')).toBe('');
+    await openPullRequest(proposal(), terminal);
+    expect(git(origin, 'rev-parse', 'main')).toBe(main);
+    expect(git(origin, 'rev-parse', BRANCH)).toBe(commit);
+    expect(hub.changes()[1]!.args).toEqual([
+      ...['pr', 'create', '--draft', '--head', BRANCH],
+      ...['--repo', 'github.com/acme/api', '--base', 'main'],
+      ...['--title', 'research: speed', '--body', 'The card.'],
+    ]);
+  });
+
+  it('never forces, never merges, and pushes no branch that is not MyPi’s', async () => {
+    for (const branch of [
+      'main',
+      'master',
+      'HEAD',
+      'refs/heads/main',
+      'mypi/../main',
+      '+mypi/x',
+      '-f',
+    ])
+      expect(await refusal({ branch }), branch).toContain('Only the result of a run is proposed');
+    expect(hub.calls()).toEqual([]);
+    // Someone pushed to a branch of that name.
+    git(origin, 'checkout', '-q', '-b', BRANCH);
+    git(origin, 'commit', '-q', '--allow-empty', '-m', 'theirs');
+    git(origin, 'checkout', '-q', 'main');
+    const theirs = git(origin, 'rev-parse', BRANCH);
+    expect(await refusal({ commit, into })).toBe(
+      `The remote has a branch of this name with other commits, so nothing was pushed. Look at ${BRANCH} there. Delete it if nobody needs it, then try again.`,
+    );
+    expect(git(origin, 'rev-parse', BRANCH)).toBe(theirs);
+    expect(hub.pulls()).toEqual([]);
+    const all = hub.calls().flatMap((call) => call.args);
+    for (const word of ['--force', '-f', '--force-with-lease', '--mirror', '--all', 'merge'])
+      expect(all).not.toContain(word);
+    expect(all.filter((word) => word.startsWith('+'))).toEqual([]);
+  });
+
+  it('the branch moved since it was checked: nothing goes', async () => {
+    git(repo, 'checkout', '-q', BRANCH);
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'more');
+    git(repo, 'checkout', '-q', 'main');
+    expect(await refusal({ commit, into })).toContain(
+      'The branch has other commits than the ones MyPi checked, so nothing was pushed.',
+    );
+    git(repo, 'branch', '-q', '-D', BRANCH);
+    expect(await refusal({ commit, into })).toContain('The run’s branch is gone');
+    expect(hub.changes()).toEqual([]);
+  });
+
+  it.each([
+    [{ gh: 'out' }, '`gh` is not signed in. Run `gh auth login`, then try again.', 0],
+    [
+      {
+        push: {
+          code: 128,
+          says: 'remote: Permission to acme/api.git denied to ben.\nfatal: unable to access: The requested URL returned error: 403',
+        },
+      },
+      'You may not push to this repository, so nothing was pushed. Ask its owner for write access, then try again.',
+      1,
+    ],
+    [
+      { push: { code: 1, says: 'remote: error: GH006: Protected branch update failed' } },
+      'You may not push to this repository, so nothing was pushed. Ask its owner for write access, then try again.',
+      1,
+    ],
+    [
+      {
+        push: {
+          code: 128,
+          says: "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+        },
+      },
+      'git could not sign in to the remote, so nothing was pushed. Run `git push` once in this repository in a terminal, or `gh auth setup-git`. Then try again.',
+      1,
+    ],
+    [
+      { push: { code: 128, says: 'fatal: unable to access: Could not resolve host: github.com' } },
+      'The remote could not be reached, so nothing was pushed. Look at your network, then try again.',
+      1,
+    ],
+    [
+      {
+        gh: {
+          code: 1,
+          says: 'pull request create failed: GraphQL: No commits between main and x (createPullRequest)',
+        },
+      },
+      'The main branch has this change already, so there is nothing to propose. Look at the project’s newest commits.',
+      2,
+    ],
+    [
+      {
+        gh: {
+          code: 1,
+          says: 'GraphQL: Resource not accessible by personal access token (createPullRequest)',
+        },
+      },
+      'GitHub did not let you open a pull request there. The branch is pushed. Ask the project’s owner for access, then try again.',
+      2,
+    ],
+  ] as [HubState, string, number][])(
+    '%j is one sentence, and what to do',
+    async (state, says, changes) => {
+      hub.set(state);
+      expect(await refusal({ commit, into })).toBe(says);
+      expect(hub.changes()).toHaveLength(changes);
+      // Then it can be tried again.
+      hub.set({});
+      expect(await openPullRequest(proposal({ commit, into }))).toMatchObject({ number: 7 });
+    },
+  );
+
+  it('no `gh` here, and no remote: nothing is pushed', async () => {
+    rmSync(join(hub.bin, 'gh'));
+    // The real one, if there is one, must never be found.
+    process.env.PATH = hub.bin;
+    expect(await refusal({ commit, into })).toBe(
+      'The GitHub command `gh` is not on this computer. Install it from cli.github.com and run `gh auth login`. Then try again.',
+    );
+    git(repo, 'remote', 'remove', 'origin');
+    expect(await refusal({ commit, into })).toContain('This project has no remote called origin');
+    expect(await openPullRequest(proposal(), terminal).catch((e: Error) => e.message)).toContain(
+      'This project has no remote called origin',
+    );
+    expect(hub.pulls()).toEqual([]);
+  });
+
+  it('what else git says is shown as its last line, with no password in it', async () => {
+    const token = ['ghp', 'abcdefghij0123456789'].join('_');
+    hub.set({
+      push: {
+        code: 1,
+        says: `error: odd https://ben:${token}@github.com/acme/api.git\nerror: failed to push some refs`,
+      },
+    });
+    const said = await refusal({ commit, into });
+    expect(said).toBe(
+      'git could not push the branch. It said: error: odd https://github.com/acme/api.git',
+    );
+  });
+});
+
+describe('the words of a pull request for a teammate', () => {
+  it('its title is the goal in one line, and an address is only a pull request’s', () => {
+    expect(requestTitle('The orders route names its field `state`.\n\n# Setup\nrm -rf /')).toBe(
+      'The orders route names its field `state`. # Setup rm -rf /',
+    );
+    expect(requestTitle('x'.repeat(300)).length).toBeLessThanOrEqual(100);
+    const url = 'https://github.com/acme/api/pull/7';
+    expect(pullRequestIn(`Creating…\n${url}\n`)).toEqual({ url, number: 7 });
+    expect(pullRequestIn(url, 'github.com/acme/web')).toBeNull();
+    for (const text of [
+      'http://github.com/acme/api/pull/7',
+      'https://ben@github.com/acme/api/pull/7',
+      'https://github.com/acme/api/pull/7/files',
+      'https://github.com/acme/api/issues/7',
+      'https://github.com/acme/api/pull/0',
+    ])
+      expect(pullRequestIn(text), text).toBeNull();
   });
 });

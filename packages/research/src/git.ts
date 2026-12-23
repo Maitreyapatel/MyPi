@@ -263,7 +263,7 @@ export interface RemoteBase {
  * Nobody is asked for a password: a background service has no terminal, and a window that opens by itself
  * would be worse than "could not be reached".
  */
-async function quietRemote(cwd: string): Promise<NodeJS.ProcessEnv> {
+export async function quietRemote(cwd: string): Promise<NodeJS.ProcessEnv> {
   const own =
     process.env.GIT_SSH_COMMAND ||
     process.env.GIT_SSH ||
