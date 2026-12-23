@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: `mypi team share --team` took along notes you had kept with `memory private`.** They leave the project before it goes to
+  the team.
+
 ## 0.34.1 (2026-12-22)
 
 A note you keep from your team stays with you.
