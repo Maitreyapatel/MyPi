@@ -36,6 +36,13 @@
 - **A condition and your standards go to the agent alone.** MyPi keeps them out of commits, reports, cards,
   threads and pull requests.
 - **Your teammate reads how the work goes** in the thread, and a run says for whom it is.
+- **Open the pull request with a button,** on a request whose work passed and on any finished Build run. It is a
+  draft with the evidence and the report, and names nobody who asked. `mypi research pr` works as before.
+- **"Open the pull request when it passes" is your yes in advance, for one request.** A second opinion that
+  disagrees, or a change with no test, leaves it to you.
+- **A plan opens as text, with its command and test in full.** Change turns it into fields.
+- **Each way a pull request can fail is one sentence with what to do.** Then try again: the work stays checked.
+- **Deleting a request does not stop its work.** The run's page says that the request is gone.
 - **Runs in the browser's menu is now called Research runs.** Addresses and commands stay the same.
 - **Threads with teammates show on Today and in alerts,** and are kept until either of you deletes them.
   What you write while the server is away goes later, in order, once.
@@ -71,6 +78,8 @@ For servers:
 - **`threads`:** `threads.ts` has the types, sizes and allowed moves of threads between two people.
   A server lists the feature only once it answers those routes.
 - **`THREAD_MOVES` has `working` to `declined`,** by the computer of the person asked: they stopped the work.
+- **On a `work` thread a message `via: 'mypi'` is the pull request's address,** from the computer of the person
+  asked. It has no sources and moves the thread from `checked` to `proposed`.
 - **`seen`:** `Thread.seen` and `POST threads/:thread/seen` say up to which change the caller has looked.
   It never goes back, is no change of the thread, and reaches the caller's own computers only.
 - **Scenarios may run in a person's own project** (`own`), and a deleted record may keep the fields

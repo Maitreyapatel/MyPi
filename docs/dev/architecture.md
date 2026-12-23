@@ -148,8 +148,19 @@ into a plan, and a plan into a run of the one engine there is.
   an agent writes is replaced when it says them again, and a change that copies them is rejected
   (`directions.ts`).
 - The thread follows the run's state in the store, not its events, so it is right after a restart.
+- **One function opens a pull request,** `openPullRequest` (`packages/research/src/pull-request.ts`): for
+  `mypi research pr` with the person's terminal, and for `research/pr` in the background service
+  (`pull-requests.ts`, class `never`). The service pushes the very commit the end check measured, as
+  `COMMIT:refs/heads/BRANCH`, so nothing git is set up to do can force it or send it elsewhere. A request's
+  goes into its own project by name (`--repo`, `--base`). `tasks.pull` keeps the address, or why there is
+  none.
+- `threads/start` keeps the person's tick with the run, with the asker's last message. `Requests.propose`
+  opens by it once, and only what the check and the second opinion confirmed. The thread then gets one
+  message `via: 'mypi'` with the address, which moves it to `proposed`.
 
 `tests/app/requests-hostile.test.ts` records every program that starts while hostile requests come in.
+`tests/app/pull-requests.test.ts` reads what the stand-in `git` and `gh` (`tests/helpers/fake-hub.ts`) got,
+and looks there for a word of each thing that stays with the person.
 
 **The pages of people** (0.35, STEP3 A8) are in `apps/web/src/people`. `model.ts` and `parts.tsx` take
 everything as props, so MyPi Cloud can draw the same from its own data. `typed.ts` keeps what a person

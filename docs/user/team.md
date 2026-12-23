@@ -344,6 +344,26 @@ mypi team threads                                    # what is open; --all for e
 **Ask MyPi** can write the question for you: "ask Ben how often uploads are retried". It shows you the
 question, and only your click sends it.
 
+### Ask a teammate's MyPi to get something done
+
+You do the web page, Ben does the api, and you need something changed there. You need not know his code,
+nor have it:
+
+1. Open Ben under **People** and write what should work when it is done. Name the project if you know it.
+   Then press **Request work**. In a terminal: `mypi team request Ben "Add a retry route"`.
+2. Ben reads it, with a plan his MyPi wrote. He starts it, answers you himself, or says "not now". Nothing
+   starts before he has decided.
+3. His own agent does the work on his computer, in a copy of the project. You read how it goes in the
+   thread, and on Today when it ends.
+4. It comes back as a draft pull request in his project, with the evidence that it works. You read "Ben's
+   MyPi opened a pull request for you", with its address.
+
+What you write is a request, not a command: his MyPi reads it as text, and he decides. The pull request
+says that a teammate asked, and names nobody. To say more, write in the thread: he decides again. Either of
+you can delete it, and that does not stop work he has started.
+
+If you are the one who is asked, read [When someone requests work](#when-someone-requests-work).
+
 ### When someone asks you
 
 What your MyPi may not answer, or cannot, comes to you. It is on **Today** and in your alerts, with a
@@ -369,8 +389,9 @@ you or your MyPi wrote. **Delete thread** removes it all, for both of you.
 A request is a teammate's words, and nothing in it runs. Your MyPi reads it, and writes a **plan** that
 only you see. Your teammate reads "I've passed this to Ben". The plan has:
 
-- **what works when it is done,** in one line. It is in the commit and the report, so the project's
-  people read it. When it says your teammate's sentence again, or has words of a private note, it says so;
+- **what works when it is done,** in one line. It is in the report and the pull request, so the project's
+  people read it. With your teammate's sentence or name in it, it cannot start: say it in your own words.
+  When it has words of a private note, it says so;
 - **how MyPi knows that it is done:** one command that fails today and must pass 3 times in the end. It
   may be a small test your MyPi wrote, which you can open and change. It never goes into the project;
 - **the files the work may change,** and the project's own tests, which every change must pass too;
@@ -379,10 +400,13 @@ only you see. Your teammate reads "I've passed this to Ben". The plan has:
 Before you press Start, MyPi runs that one command and nothing else: in a sandbox, on a copy of the
 project's main branch, without the network. So you read whether it fails for the right reason.
 
-Change any part, then **Save**. **Add a condition** is for the agent alone, such as "keep the old name
-until March". It goes with your standards from [your page](#the-page-about-you). MyPi keeps both out of
-commits, the report, the evidence card, the thread and the pull request. A word of them can still end up in
-the code itself, so look at the change before you share it.
+The plan opens as text to read, with the command and the test it runs in full. **Change** turns it into
+fields; then **Save**. **Add a condition** is for the agent alone, such as "keep the old name until March".
+It goes with your standards from [your page](#the-page-about-you). MyPi keeps both out of commits, the
+report, the evidence card, the thread and the pull request. Two things it cannot promise:
+
+- one word of them can still end up in the code itself, so look at the change before you share it;
+- when the agent asks you something during the work, your answer is not checked in this way.
 
 Then you choose:
 
@@ -399,12 +423,36 @@ request, the plan or your standards changed since you read them, you are asked t
 | -------------------------------------- | ---------------------------------------------------------- |
 | Ben's MyPi is working on it.           | You pressed Start                                          |
 | The work is done. Ben looks at it now. | The check passed 3 of 3 times. You decide what is next     |
+| Ben's MyPi opened a pull request.      | You pressed the button, or ticked it for this request      |
 | The work did not pass its check.       | No attempt passed. You can change the plan and start again |
 | Ben said: not now.                     | You said so, or you stopped the run                        |
 
-You open the pull request yourself, from the run's page, or tick **Open the pull request when it passes**
-in the plan. **Where the computer has no sandbox**, nothing runs before Start, and Start asks you each time
-whether the agent's commands may run as you.
+**Where the computer has no sandbox**, nothing runs before Start, and Start asks you each time whether the
+agent's commands may run as you.
+
+#### The pull request
+
+When the work passed, press **Open the pull request** on the request or on its run. Nothing went out before
+that. MyPi pushes the run's branch to the project and opens a **draft** with `gh`, GitHub's own command. So
+you need `gh` on this computer, signed in, and the right to push.
+
+- **What it holds:** the change, a title from the plan's first line, the [evidence card](evidence.md) and the
+  report. It says "Asked for by a teammate through MyPi." It does not say who, or what they wrote.
+- **What it never does:** merge, force a push, or push to the main branch.
+- **When it cannot,** it says why in a sentence: no `gh`, signed out, no right to push, a branch with other
+  commits. The work stays checked, and **Try again** tries again.
+- **When the change brings no test,** the page says so. The test your MyPi wrote only checked this work and
+  stays on your computer.
+
+Your teammate reads "Ben's MyPi opened a pull request for you", on Today and in an alert. Its address is in
+the thread for both of you.
+
+**Open the pull request when it passes** in the plan is your yes in advance, for this one request. MyPi then
+opens it by itself and tells you at once. It leaves the pull request to you when a second opinion disagrees
+or could not be had, when the change brings no test, or when your teammate wrote more meanwhile.
+
+Deleting the thread does not stop the work. The run's page then says "The request was deleted.", and you can
+still open the pull request. Nobody is told.
 
 In a terminal:
 
@@ -412,6 +460,7 @@ In a terminal:
 mypi team thread ID       # the request and its plan
 mypi team start ID        # shows the plan again, then asks
 mypi team decline ID      # "not now", with a reason if you like
+mypi research pr NAME     # the pull request, once it passed; `team thread` names the run
 ```
 
 ### After an answer that went by itself
@@ -536,7 +585,8 @@ sets the run up.
 
 **A private run** may read all your notes, and your team gets nothing of it. Tick **Private run** on the
 new-run form, or use `mypi research run NAME --private`. What it learned is saved as notes you keep. It
-stays private: to give the team a result, start the run again without it.
+stays private: to give the team a result, start the run again without it. A pull request of it carries its
+report, so MyPi asks you first.
 
 **Let teammates steer a run.** In **Work → Team**, tick **Let teammates suggest directions** under
 your own run. Teammates then see **as a direction** next to the comment box under it. Such a suggestion reaches the run's agents at once, marked as a teammate's
