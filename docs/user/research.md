@@ -267,7 +267,7 @@ does not change a run already started; a run keeps its second opinion when it re
 
 ## Watching and steering
 
-Each run has a page: **Work → Runs**, then the run. Its top says where it runs and how it is set
+Each run has a page: **Work → Research runs**, then the run. Its top says where it runs and how it is set
 up. Its controls set the mode, the number of agents and the lead, and pause, resume or stop the
 run. A question the run asks shows there too, with its answers. Below are four tabs:
 

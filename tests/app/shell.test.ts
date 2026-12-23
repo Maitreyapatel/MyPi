@@ -179,7 +179,7 @@ test('the places, and the foot with Team, Settings and Help, each open on its ow
   expect(model.brand).toEqual({ href: '#/' });
   expect(model.places).toEqual({
     today: { href: '#/', needs: 2 },
-    // Work is the one list; Runs and Sessions under it are that list with a filter.
+    // Work is the one list; Research runs and Sessions under it are that list with a filter.
     work: { href: '#/work', runs: '#/work?kind=runs', sessions: '#/work?kind=sessions' },
     knowledge: { href: '#/knowledge' },
   });

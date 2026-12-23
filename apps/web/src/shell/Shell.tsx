@@ -32,7 +32,7 @@ function Count({ n, needs }: { n: number | undefined; needs?: boolean }) {
     </span>
   );
 }
-/** Today, Work (its runs and sessions), Knowledge, then the app's own places. */
+/** Today, Work (its research runs and sessions), Knowledge, then the app's own places. */
 function Places({ model }: { model: ShellModel }) {
   const { places, current, chips } = model;
   const knowledge = current.place === 'knowledge';
@@ -58,7 +58,7 @@ function Places({ model }: { model: ShellModel }) {
           <ul>
             <li>
               <a href={places.work.runs} aria-current={page(current.work === 'runs')}>
-                Runs
+                Research runs
               </a>
             </li>
             {places.work.sessions && (
@@ -268,7 +268,7 @@ function Sheet({ model, onClose }: { model: ShellModel; onClose: () => void }) {
         <ul className="shell-sheet-places">
           <li>
             <a href={places.work.runs} aria-current={page(current.work === 'runs')}>
-              Runs
+              Research runs
             </a>
           </li>
           {places.work.sessions && (

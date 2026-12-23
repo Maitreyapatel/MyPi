@@ -384,12 +384,18 @@ export function WorkList({
     </>
   );
 }
+/** What the page is called with one kind chosen: as the rail calls it. */
+const WORK_HEAD: Partial<Record<string, string>> = {
+  runs: 'Research runs',
+  sessions: 'Sessions',
+};
 export function WorkPage({ route }: { route: Extract<PageTarget, { page: 'work' }> }) {
   const { page: _page, ...choice } = route;
   return (
     <section className="work">
       <header className="row spread work-head">
-        <h1>Work</h1>
+        {/* The two lists the rail names are called there as here. */}
+        <h1>{WORK_HEAD[choice.kind ?? ''] ?? 'Work'}</h1>
         <StartButtons />
       </header>
       <BeingSetUp />

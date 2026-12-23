@@ -829,8 +829,8 @@ function shows(name: string): string | undefined {
     ),
     // Work: both projects' runs, sessions and watches in one list, under the run being set up.
     work: both(h1('Work'), says('Being set up'), workRows(7)),
-    'work-runs': both(h1('Work'), kindIs('runs'), workRows(2)),
-    'work-sessions': both(h1('Work'), kindIs('sessions'), workRows(2)),
+    'work-runs': both(h1('Research runs'), kindIs('runs'), workRows(2)),
+    'work-sessions': both(h1('Sessions'), kindIs('sessions'), workRows(2)),
     // Knowledge (0.30): the notes about you in a few lines, what was learned this week, and every
     // project with its notes, each leading to its Knowledge tab.
     knowledge: both(
@@ -1244,7 +1244,7 @@ const typeInto = (field: string, text: string) =>
   })()`);
 const pressIn = (words: string) =>
   chrome.evaluate(
-    `[...document.querySelectorAll('main :is(button, label)')].filter((b) => b.innerText.trim().startsWith(${JSON.stringify(words)})).at(-1).click()`,
+    `[...document.querySelectorAll('main :is(button, label, summary)')].filter((b) => b.innerText.trim().startsWith(${JSON.stringify(words)})).at(-1).click()`,
   );
 /** A page as tall as what it holds, so what sticks to the window's edge stands where it ends. */
 async function tall(size: (typeof SIZES)[number], see: () => Promise<void>) {
@@ -1294,7 +1294,8 @@ async function seePeople(name: string, size: (typeof SIZES)[number]) {
 }
 /** Controls of the page with no name for a screen reader, and words that do not fit their button. */
 const NAMELESS = `[...document.querySelectorAll('main .people :is(button, a[href], input, select, textarea)')]
-  .filter((el) => el.getClientRects().length)
+  // What is folded away has no words of its own to read yet.
+  .filter((el) => el.checkVisibility({ contentVisibilityAuto: true }))
   .flatMap((el) => {
     const label = el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.innerText?.trim() || el.closest('label')?.innerText.trim() ||
       (el.id && document.querySelector('label[for="' + el.id + '"]')?.innerText) || '';
@@ -1652,7 +1653,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     const sheet = 'dialog.shell-sheet a';
     // Work's two lists, the projects (most recent first), then the foot of the rail.
     const links = await texts(sheet);
-    expect(links.slice(0, 2)).toEqual(['Runs', 'Sessions']);
+    expect(links.slice(0, 2)).toEqual(['Research runs', 'Sessions']);
     // The first project needs you: its watch got worse (0.31).
     expect(links.slice(2, -3).sort()).toEqual(['site', 'toy\n, needs you']);
     expect(links.slice(-3)).toEqual(['Team', 'Settings', 'Help']);
@@ -1953,7 +1954,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(await chrome.evaluate<boolean>(has("main .work-filters [role='radiogroup']"))).toBe(
       false,
     );
-    // Work is the open place in the rail; with a kind, Runs or Sessions under it is.
+    // Work is the open place in the rail; with a kind, Research runs or Sessions under it is.
     const open_ = () => texts(".shell-places a[aria-current='page']");
     expect((await open_()).map((text) => text.split('\n')[0])).toEqual(['Work']);
 
@@ -1962,7 +1963,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       SITE_RUN,
       'speed',
     ]);
-    expect(await open_()).toEqual(['Runs']);
+    expect(await open_()).toEqual(['Research runs']);
     await choose('Kind', 'explore');
     expect((await filtered('#/work?kind=explore', 1)).map((row) => row[1])).toEqual([
       'Investigate',

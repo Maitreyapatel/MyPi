@@ -260,8 +260,8 @@ describe.skipIf(!ready)('the pages of a person in a team', () => {
     // The result's page leads back to the team's runs.
     await open(`#/team/run/${encodeURIComponent(result)}`, h1(RESULT));
     expect(await attrs('main a[href="#/work?who=team"]', 'href')).toEqual(['#/work?who=team']);
-    // A shared result is one of the runs: the rail marks Runs, under Work.
-    expect(await texts(".shell-places a[aria-current='page']")).toEqual(['Runs']);
+    // A shared result is one of the runs: the rail marks Research runs, under Work.
+    expect(await texts(".shell-places a[aria-current='page']")).toEqual(['Research runs']);
     expect(await look('result', `#/team/run/${encodeURIComponent(result)}`, h1(RESULT))).toEqual(
       [],
     );
