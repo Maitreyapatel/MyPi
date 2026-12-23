@@ -55,7 +55,8 @@ export function commandProblem(command: string, what: string): string | null {
   // A spec leaves out what stands after it: another command would run than the one that is shown.
   if (/(?:^|\s)#/.test(command))
     return `${what} holds a # that starts a remark. What follows it would be left out.`;
-  const secret = findSecret(command);
+  // MyPi made the random part of its own folder: with a test's name after it, it reads as a key.
+  const secret = findSecret(command.replace(/\.mypi\/research\/request-[0-9a-f]+\//g, ''));
   return secret ? `${what} seems to contain ${secret}.` : null;
 }
 /** Why the files a work may change cannot be used, or null. */
@@ -65,7 +66,8 @@ export function filesProblem(files: readonly string[]): string | null {
   if (problem) return problem;
   const odd = files.find((file) => /[,#\\]|\s/.test(file));
   if (odd) return `"${odd}" has a space or a sign that a list of files cannot hold.`;
-  const own = files.find((file) => /^\.(?:git|mypi)(?:\/|$)/.test(file));
+  // Some file systems take `.GIT` for `.git`.
+  const own = files.find((file) => /^\.(?:git|mypi)(?:\/|$)/i.test(file));
   return own ? `"${own}" is not the project's own code.` : null;
 }
 

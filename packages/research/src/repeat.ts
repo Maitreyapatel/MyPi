@@ -84,7 +84,10 @@ export function repeatableCheck(e: Evidence): RepeatCheck | { refused: string } 
     const m = e.measure;
     if (!check || !m) return { refused: REPEAT_WORDS.noCheck };
     // A teammate's request (0.35): its own test is in no commit, so here it would fail for being absent.
-    if (/^request-[0-9a-f]{6}$/.test(e.ref) && check.command.includes(`${supportFolder(e.ref)}/`))
+    if (
+      /^request-[0-9a-f]{6,20}$/.test(e.ref) &&
+      check.command.includes(`${supportFolder(e.ref)}/`)
+    )
       return { refused: REPEAT_WORDS.ownTest };
     const reader = readerOf(m.metric);
     if (reader && m.direction && m.metric)

@@ -62,11 +62,11 @@ import type { DaemonContext } from './main.js';
 import { passed, type PullRequests } from './pull-requests.js';
 import {
   folderOf,
+  newRequestName,
   isSandboxed,
   planFields,
   planProblem,
   projectsHere,
-  requestName,
   settlePlan,
   specOf,
   trial,
@@ -335,7 +335,7 @@ export class Requests {
       );
     const same = now?.project === key;
     const base = same && now.base ? now.base : await remoteBase(root);
-    const name = requestName(t.id);
+    const name = now?.name ?? newRequestName();
     const given = Object.fromEntries(
       ['goal', 'check', 'test', 'files', 'tests', 'condition', 'network', 'pr']
         .filter((part) => b[part] !== undefined)

@@ -10,7 +10,6 @@ import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { bwrapAvailable } from '@mypi/research';
 import type { RequestView, TaskView, ThreadItem, ThreadPage } from '@mypi/shared';
-import { requestName } from '../../apps/mypi/src/daemon/work-plan.js';
 import { chromePath, openChrome, type Chrome } from '../helpers/chrome.js';
 import { MYPI, mypi, ROOT, type Env } from '../helpers/cli.js';
 import { fakeHub, type FakeHub } from '../helpers/fake-hub.js';
@@ -199,7 +198,7 @@ describe.skipIf(!ready)('Ann requests work from Ben', () => {
     const read = await ben.chrome.evaluate<string>(
       `document.querySelector('main .plan').innerText`,
     );
-    expect(read).toContain(`node .mypi/research/${requestName(id)}/state.test.js`);
+    expect(read).toMatch(/node \.mypi\/research\/request-[0-9a-f]{10}\/state\.test\.js/);
     expect(read).toContain("if (field() !== 'state') throw new Error(`it is ${field()}`);");
     expect(
       await ben.chrome.evaluate(`document.querySelectorAll('main .plan textarea').length`),
@@ -232,7 +231,8 @@ describe.skipIf(!ready)('Ann requests work from Ben', () => {
     await press(ben, 'Start', 'main .plan');
     await ann.chrome.waitFor(says("Ben Ode's MyPi is working on it."), 60_000);
     const task = await until('the run', () => run(id));
-    expect(task).toMatchObject({ askedBy: 'Ann', name: requestName(id), kind: 'build' });
+    expect(task).toMatchObject({ askedBy: 'Ann', kind: 'build' });
+    expect((await plan(id)).plan!.check).toContain(`/${task.name}/`);
     await ann.chrome.waitFor(says('The work is done. Ben Ode looks at it now.'), 120_000);
     await ben.chrome.waitFor(says('The check passed 3 of 3 times.'));
     await shot(ben, 'checked');
