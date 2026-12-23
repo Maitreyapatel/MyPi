@@ -145,7 +145,7 @@ export function WorkRows({
             <span className="work-main">
               <strong>{row.title}</strong>
               <span className="small muted">
-                {[row.by, row.progress].filter(Boolean).join(' · ')}
+                {[row.by, row.asked, row.progress].filter(Boolean).join(' · ')}
               </span>
             </span>
             <span className="work-meta">

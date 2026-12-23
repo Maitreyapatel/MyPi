@@ -6,7 +6,7 @@ import { href } from '../routes.js';
 import { refreshSnapshot, setRail, useSnapshot, useStore } from '../store.js';
 import { RUN_KIND } from '../today/feed.js';
 import { ago } from '../util.js';
-import { agentCouldNotRun, runState, waitsForProvider, WordBadge } from '../words.js';
+import { askedForBy, agentCouldNotRun, runState, waitsForProvider, WordBadge } from '../words.js';
 import { AgentsTab } from './Agents.js';
 import { AttemptsTab } from './Attempts.js';
 import { QuestionCard } from './QuestionCard.js';
@@ -177,12 +177,19 @@ export function Workspace(props: {
             ) : (
               project
             )}{' '}
-            / <a href={href({ page: 'work', kind: 'runs' })}>Runs</a> · {RUN_KIND[task.kind]}
+            / <a href={href({ page: 'work', kind: 'runs' })}>Research runs</a> ·{' '}
+            {RUN_KIND[task.kind]}
           </p>
           <h1>
             {task.name} <WordBadge word={runState(task)} />
           </h1>
           {task.goal && <p className="goal">{task.goal}</p>}
+          {/* Work for a teammate (0.35): their request has the plan, and where it goes from here. */}
+          {task.request && (
+            <p>
+              <a href={href({ page: 'thread', thread: task.request })}>{askedForBy(task)}</a>
+            </p>
+          )}
           <p className="muted small">
             {task.host !== 'local'
               ? `Commands run on ${task.host}`

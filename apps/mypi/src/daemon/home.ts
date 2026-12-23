@@ -777,11 +777,17 @@ async function threadItems(
       add({
         kind: 'ask',
         title: `${t.with.name} ${t.kind === 'work' ? 'requests work' : 'asks'}: ${t.title}`,
-        detail: plain
-          ? `Only you see this draft: ${draft.text}`
-          : draft
-            ? 'Your MyPi wrote a draft. Open it to see what it used.'
-            : 'Open it to answer in your own words.',
+        // A plan is read and started on its own page, never from here.
+        detail:
+          t.kind === 'work'
+            ? t.draft === 'ready'
+              ? 'Your MyPi wrote a plan. Nothing starts before you have read it and said yes.'
+              : 'Open it to decide. Nothing starts before you say yes.'
+            : plain
+              ? `Only you see this draft: ${draft.text}`
+              : draft
+                ? 'Your MyPi wrote a draft. Open it to see what it used.'
+                : 'Open it to answer in your own words.',
         actions: draft
           ? [
               ...(plain
