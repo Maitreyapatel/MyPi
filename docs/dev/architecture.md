@@ -158,6 +158,8 @@ into a plan, and a plan into a run of the one engine there is.
   an agent writes is replaced when it says them again, and a change that copies them is rejected
   (`directions.ts`).
 - The thread follows the run's state in the store, not its events, so it is right after a restart.
+- `chooseChecker` (`second-opinion.ts`) takes who reads the result besides the check: only one that can run and was
+  not refused at its last call, and never the model that does the work. The plan names it before Start.
 - **One function opens a pull request,** `openPullRequest` (`packages/research/src/pull-request.ts`): for
   `mypi research pr` with the person's terminal, and for `research/pr` in the background service
   (`pull-requests.ts`, class `never`). The service pushes the very commit the end check measured, as

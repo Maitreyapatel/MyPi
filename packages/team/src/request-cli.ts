@@ -98,6 +98,9 @@ export function planLines(
     sandbox
       ? '  It works in a copy, in a sandbox.'
       : "  This computer cannot isolate the work. The agent's commands run as you.",
+    view.opinion
+      ? `  At the end the check runs 3 times, and ${view.opinion} gives a second opinion.`
+      : '  At the end the check runs 3 times. No second opinion here.',
     ...plan.marks.map(
       ({ part, source }) =>
         `  Words of a private note are in ${PART[part]}: ${truncate(withoutHidden(source.text.replace(/\s+/g, ' ')), 160)}`,

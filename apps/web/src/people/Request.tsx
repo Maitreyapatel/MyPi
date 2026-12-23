@@ -604,6 +604,14 @@ function Plan({ thread, view, plan, project, onView, reload, others }: PlanProps
           <dt>Where it works</dt>
           <dd>{view.sandbox ? 'In a copy, in a sandbox' : 'In a copy, without a sandbox'}</dd>
         </div>
+        <div>
+          <dt>At the end</dt>
+          <dd>
+            {view.opinion
+              ? `The check, 3 times. ${view.opinion} gives a second opinion.`
+              : 'The check, 3 times. No second opinion here.'}
+          </dd>
+        </div>
       </dl>
       {plan && (plan.used.length > 0 || plan.read.length > 0) && (
         <details className="small plan-used">

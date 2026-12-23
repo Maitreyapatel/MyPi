@@ -53,6 +53,7 @@ const view = (patch: Partial<RequestView> = {}, of: Partial<PlanView> = {}): Req
   standards: ['Every change has a test'],
   limits: { attempts: 3, minutes: 30, attemptMinutes: 10 },
   sandbox: true,
+  opinion: null,
   projects: [],
   ...patch,
 });
@@ -112,11 +113,17 @@ describe('the plan in the terminal', () => {
       '  Network: off. Pull request when it passes: you open it.',
       '  At most 3 attempts and 30 minutes, 10 for each attempt.',
       '  It works in a copy, in a sandbox.',
+      '  At the end the check runs 3 times. No second opinion here.',
       '',
       'Start it: `mypi team start th_01234567`.',
       'Not now: `mypi team decline th_01234567 ["why"]`.',
       'Change the plan in your browser: `mypi ui`.',
     ]);
+  });
+  it('names who gives a second opinion, when somebody here can', () => {
+    expect(planLines(view({ opinion: 'Codex' }), thread)).toContain(
+      '  At the end the check runs 3 times, and Codex gives a second opinion.',
+    );
   });
   it('shows what hides in a command, and steers no screen', () => {
     const text = planLines(

@@ -657,6 +657,18 @@ describe('the thread follows the run', () => {
     expect(runs()).toBe(states.length);
   }, 120_000);
 
+  it('the plan says who gives a second opinion, before Start: somebody, or nobody here', async () => {
+    let by = 'off';
+    const { ready, plan } = await world.at({}, { checker: async () => by });
+    const id = await request(ann, ASKED);
+    expect((await ready(id)).opinion).toBeNull();
+    by = 'codex/default';
+    const { now } = Date;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + 61_000);
+    expect((await plan(id)).opinion).toBe('Codex');
+    clock.mockRestore();
+  });
+
   it('a second opinion that disagrees is told to Ben, and the check stays the check', async () => {
     const { id, ended, plan } = await one({});
     const task = await ended(id);

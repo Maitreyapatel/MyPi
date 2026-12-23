@@ -8,7 +8,6 @@
 // Until then a teammate's words reach a model that only reads, and one command of the plan is tried in a
 // sandbox with no network. After it, a run gets the text that `workSpec` made, and nothing else of them.
 import { join } from 'node:path';
-import { agentModel, detect } from '@mypi/harness';
 import {
   remoteBase,
   repeats,
@@ -20,8 +19,8 @@ import {
 import {
   ACTIVE_STATES,
   agentLine,
+  agentRefLabel,
   errorMessage,
-  OTHER_AGENTS,
   serverText,
   sha256,
   THREAD_CODES,
@@ -62,6 +61,7 @@ import { COMMAND } from '../version.js';
 import { standardsOf } from './agent-draft.js';
 import type { DaemonContext } from './main.js';
 import { passed, type PullRequests } from './pull-requests.js';
+import { chooseChecker } from './second-opinion.js';
 import {
   folderOf,
   isSandboxed,
@@ -189,6 +189,8 @@ const AGAIN_AT_MOST_MS = 3_600_000;
 export class Requests {
   /** Runs whose address the server refused: when it goes again, and after how many tries. */
   private readonly later = new Map<string, { at: number; tries: number; off: boolean }>();
+  /** Who would give a second opinion, as the plan last said it. */
+  private said: { at: number; by: string | null } | null = null;
   /** Requests being started by this very process. */
   private readonly at = new Set<string>();
   /** Requests whose Start was broken off, until it is known whether the server heard of it. */
@@ -260,7 +262,7 @@ export class Requests {
       used: used.flatMap((one) => source(one) ?? []),
     };
   }
-  view(t: ThreadDetail): RequestView {
+  async view(t: ThreadDetail): Promise<RequestView> {
     const { plan: deps, store } = this.deps;
     const row = planOf(this.sync, t);
     const task = store.forRequest(t.id);
@@ -306,6 +308,7 @@ export class Requests {
         attemptMinutes: REQUEST_LIMITS.attemptMinutes,
       },
       sandbox: isSandboxed(deps),
+      opinion: waits ? await this.opinion() : null,
       projects: projectsHere(this.sync, t.team),
     };
   }
@@ -490,7 +493,7 @@ export class Requests {
           autonomy: 'auto',
           agents: 1,
           lead: false,
-          checker,
+          checker: checker ?? 'off',
           request: {
             thread: t.id,
             base: base.commit,
@@ -545,19 +548,30 @@ export class Requests {
       );
     return `${choice.provider}/${choice.model}`;
   }
-  /** A second opinion: the one that is set, else another agent that can run here, else none. */
-  private async checker(): Promise<string> {
-    if (this.deps.checker) return this.deps.checker();
+  /** Who gives the second opinion, or null when nobody here can (second-opinion.ts). */
+  private async checker(): Promise<string | null> {
+    if (this.deps.checker) {
+      const given = await this.deps.checker();
+      return given === 'off' ? null : given;
+    }
     const { researchCheckerModel: set } = this.sync.options.memory.settings() as {
       researchCheckerModel?: string | null;
     };
-    if (set) return set;
-    const doer = agentModel(this.model())?.agent ?? 'pi';
-    for (const agent of OTHER_AGENTS)
-      if (agent !== doer && (await detect(agent)).can.run) return agent;
-    return doer !== 'pi' && contextDefaultModel(readSettings(this.deps.plan.agentDir))
-      ? 'pi'
-      : 'off';
+    return chooseChecker({
+      db: this.sync.db,
+      agentDir: this.deps.plan.agentDir,
+      doer: this.model(),
+      set,
+    });
+  }
+  /** The same for the plan, asked at most once a minute: the page reads it again with each change. */
+  private async opinion(): Promise<string | null> {
+    if (this.said && Date.now() - this.said.at < 60_000 && this.said.at <= Date.now())
+      return this.said.by;
+    // Without a model for the work there is none for this either, and Start says so.
+    const ref = await this.checker().catch(() => null);
+    this.said = { at: Date.now(), by: ref && agentRefLabel(ref) };
+    return this.said.by;
   }
 
   /** "Not now", with why, when they say it. */

@@ -443,8 +443,9 @@ you need `gh` on this computer, signed in, and the right to push.
 
 - **What it holds:** the change, a title from the plan's first line, the [evidence card](evidence.md) and the
   report. It says "Asked for by a teammate through MyPi." It does not say who, or what they wrote.
-- **What it says of a second opinion:** MyPi asks another agent or model by itself, when one can answer here. One that
-  disagrees leaves the result unconfirmed. With none, the card names that under "Not checked".
+- **What it says of a second opinion:** MyPi asks another agent that can answer here, or another model of the one
+  that did the work. The plan says which, or "No second opinion here". One that disagrees leaves the result
+  unconfirmed. With none, the card names that under "Not checked".
 - **What it never does:** merge, force a push, or push to the main branch.
 - **When it cannot,** it says why in a sentence: no `gh`, signed out, no right to push, a branch with other
   commits. The work stays checked, and **Try again** tries again.

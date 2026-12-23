@@ -953,6 +953,8 @@ export interface RequestView {
   limits: { attempts: number; minutes: number; attemptMinutes: number };
   /** Commands run in a sandbox here. False: they would run as you. */
   sandbox: boolean;
+  /** Who would read the result besides the check, by name. Null: nobody here can. */
+  opinion: string | null;
   /** The team's projects with a folder here: a plan can be made in each. */
   projects: { key: string; name: string }[];
 }

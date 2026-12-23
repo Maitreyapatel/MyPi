@@ -270,6 +270,7 @@ const view = (patch: Partial<RequestView> = {}, of: Partial<PlanView> = {}): Req
   standards: ['Every change to an order has a test', 'No new package for one function'],
   limits: { attempts: 3, minutes: 30, attemptMinutes: 10 },
   sandbox: true,
+  opinion: 'Codex',
   projects: [API],
   ...patch,
 });
@@ -1141,7 +1142,7 @@ export const peopleStates = (): PeopleState[] => [
     says: 'This computer cannot isolate the work.',
     answers: wanted(
       view(
-        { sandbox: false },
+        { sandbox: false, opinion: null },
         { trial: { state: 'later', text: 'It is tried when you press Start.', tail: '' } },
       ),
     ),
