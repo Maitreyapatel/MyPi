@@ -531,7 +531,14 @@ computer. When your model refused its last call, for its sign-in or its name, `d
 The page and rules sync to your own other computers, as notes about you do, and the newest change
 wins. When a change does not reach your server, MyPi says so on the page **Your MyPi**, in `mypi team
 agent` and in `mypi doctor`: until it does, your other computers go by the older rules. Most often the
-clock of this computer is ahead. Set it right, and the change goes by itself. On a team edition they stay on the computer where you set them. Only you open something to
+clock of this computer is ahead. Set it right, and the change goes by itself.
+
+When a rule that opens more comes from another computer of yours, Today says so once: "Chen gets more from
+api now. It was set on another computer." Only your own computers say it. If that was not you, somebody has
+your sign-in. Run `mypi logout --all`, which signs out every computer, and change your password. Then sign in
+again, and take the rule back under **Projects** in Your MyPi.
+
+On a team edition the page and rules stay on the computer where you set them. Only you open something to
 teammates, at your computer. A browser you paired shows those choices and cannot change them. It can
 edit the page, and read and send a draft. An agent can do none of this.
 

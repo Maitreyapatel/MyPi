@@ -69,6 +69,7 @@ describe('the operation list', () => {
       // Looking first would send private notes through the server: not that either.
       ['team/agent/allow', { person: 'u_ben', project: 'web', preview: true }],
       ['team/agent/disallow', { person: 'u_ben', project: 'web' }],
+      ['team/agent/opened', {}],
     ] as const) {
       expect(EXPOSED_ROUTES).toContain(op);
       for (const mode of ['view', 'full'] as const) {
@@ -81,6 +82,12 @@ describe('the operation list', () => {
     // The page comes back as it is, to be edited and saved again: a mark in it would be saved.
     const text = 'Bring to me\npassword: ask Ben';
     expect(maskResult('team/agent', { page: { text, at: 1 } })).toEqual({ page: { text, at: 1 } });
+    // What Today says at this computer only does not leave it.
+    const [asks, opened] = [{ id: 'ask:th_1' }, { id: 'opened:u_ann:allow:1', here: true }];
+    expect(maskResult('today', { needs: [asks, opened], running: [] })).toEqual({
+      needs: [asks],
+      running: [],
+    });
   });
 
   it('a repeat of a pull request is for the person at this computer only (0.33)', () => {

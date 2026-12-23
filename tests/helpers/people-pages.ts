@@ -435,6 +435,18 @@ const OPENS: MyPiOpens = {
   personal: 2,
   shared: 14,
 };
+const opened = (uid: string, title: string, at: number): TodayItem => ({
+  ...{ id: `opened:${uid}`, kind: 'opened', here: true, project: api, title, at },
+  detail: 'It was set on another computer.',
+  href: '#/you/agent/projects',
+  actions: [
+    { label: 'Dismiss', route: 'team/agent/opened', body: { dismiss: uid }, done: 'Dismissed.' },
+  ],
+});
+const OPENED = [
+  opened('u_ann:allow:1', 'Chen gets more from api now.', ago(2 * MINUTE)),
+  opened('u_ann:project:2', 'Anyone in Acme gets answers from api now.', ago(3 * HOUR)),
+];
 const DID: AnswerDone[] = [
   {
     thread: 'th_example0000000001',
@@ -1571,6 +1583,13 @@ export const peopleStates = (): PeopleState[] => [
     hash: '#/memories/you',
     says: 'Your team does not see these notes.',
     answers: IN_ACME,
+  },
+  {
+    // Rules that open more and came from another computer.
+    name: 'today-opened',
+    hash: '#/',
+    says: 'Chen gets more from api now.',
+    answers: { ...IN_ACME, today: { ...TODAY, needs: OPENED } },
   },
   {
     name: 'today-threads',

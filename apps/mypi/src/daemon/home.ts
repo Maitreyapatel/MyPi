@@ -16,6 +16,7 @@ import {
   CLOUD_URL,
   cloudUrl,
   errorMessage,
+  EVERYONE,
   EVIDENCE_AT_COMPUTER,
   EVIDENCE_POST_CONFIRM,
   EVIDENCE_SENT,
@@ -26,6 +27,7 @@ import {
   truncate,
   type GetStarted,
   type MemoryItem,
+  type MyPiOpenedView,
   type ProgressResponse,
   type HomeRun,
   type HomeView,
@@ -516,6 +518,7 @@ async function todayNeeds(
   needs.push(...watchItems(d, named, project));
   needs.push(...(await teamItems(d, project, named)));
   needs.push(...(await threadItems(d, project)));
+  needs.push(...(await openedItems(d, project)));
   needs.push(...(await evidenceItems(d, project, tasks)));
   return needs.sort((a, b) => b.at - a.at);
 }
@@ -844,6 +847,42 @@ async function threadItems(
       });
   }
   return items;
+}
+/**
+ * A rule of Your MyPi that opens more and was made on another computer of the person (0.35): if that was
+ * not them, somebody has their sign-in. Said at this computer only (`here`), until they dismiss it.
+ */
+async function openedItems(
+  d: DaemonContext,
+  project: (id: string | null | undefined) => TodayProject | undefined,
+): Promise<TodayItem[]> {
+  const answer = await ask<{ opened: MyPiOpenedView[] }>(d, '/team/agent/opened');
+  return (answer?.opened ?? []).map((o): TodayItem => {
+    const { name } = o.project;
+    return {
+      id: `opened:${o.uid}`,
+      kind: 'opened',
+      here: true,
+      project: project(o.project.id) ?? { name },
+      title:
+        o.person === null
+          ? `Anyone in ${o.team ?? 'the team'} gets answers from ${name} now.`
+          : o.person === EVERYONE
+            ? `Everyone in ${name} gets more from it now.`
+            : `${o.person} gets more from ${name} now.`,
+      detail: 'It was set on another computer.',
+      at: o.at,
+      href: '#/you/agent/projects',
+      actions: [
+        {
+          label: 'Dismiss',
+          route: 'team/agent/opened',
+          body: { dismiss: o.uid },
+          done: 'Dismissed.',
+        },
+      ],
+    };
+  });
 }
 /** How a run is named in a command: by its name, or by its id when a newer run has that name. */
 const runRef = (id: string, tasks: TaskRecord[]) => {

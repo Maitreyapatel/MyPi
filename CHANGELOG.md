@@ -20,6 +20,8 @@
 - **Your page and rules sync to your own computers only.** The newest change wins, also when two
   computers changed the same rule while apart.
 - **A rule dated in the future counts as none,** so nobody can set one that you could never take back.
+- **Today says when a rule that opens more was set on another computer of yours.** Somebody with your sign-in could
+  do that. Only your own computers say it.
 - **When a change of your rules does not reach your server, MyPi says so:** the clock of this computer is ahead,
   or you have 1,000 rules. See Your MyPi, `mypi team agent` and `mypi doctor`.
 - **Ask a teammate's MyPi with `mypi team ask NAME "…"`,** or from your agent (`team_ask`). It answers

@@ -22,6 +22,7 @@ import {
   type AgentAllow,
   type MyPiAllowView,
   type AgentDraft,
+  type MyPiOpenedView,
   type MyPiOpenNote,
   type MyPiOpens,
   type MyPiProjectView,
@@ -193,7 +194,7 @@ export function unsentProblem(sync: TeamSync): { text: string; fix: string } | n
        UNION ALL SELECT 1 FROM thread_outbox
          WHERE op = 'agent' AND error = ?1 AND json_extract(body, '$.by') = ?3`,
     )
-    .get(CLOCK_AHEAD, sync.me, `${sync.link?.server ?? ''}|${sync.me}`);
+    .get(CLOCK_AHEAD, sync.me, accountOf(sync));
   if (ahead)
     return {
       text: 'The clock of this computer is ahead, so your last change of the rules waits here.',
@@ -315,10 +316,63 @@ export function writeAgent(sync: TeamSync, record: AgentDraft, deleted = false):
       data: deleted ? {} : data,
       here: true,
     });
+    forgetOpened(sync, uid);
     const me = meRow(sync);
     if (me && travels(sync)) sync.queue('agent', uid, String(me.id), 0);
     return at;
   });
+}
+
+// --- A rule that opens more, made on another computer of yours.
+// Somebody with a stolen sign-in would make one, and nothing else would show it. So Today says it on each
+// computer it reaches. It is kept here only: no server, no teammate and no agent hears of it.
+
+/** Such rules by their id, with when each came, until you have dismissed them. */
+const OPENED = 'agent.opened';
+/** Whose rules this computer has had whole: those it began with are no news. */
+const HAD_ALL = 'agent.hadAll';
+const accountOf = (sync: TeamSync) => `${sync.link?.server ?? ''}|${sync.me}`;
+const openedHere = (sync: TeamSync) => getMeta<Record<string, number>>(sync.db, OPENED) ?? {};
+/** Whether a rule gives somebody more than the one before it did. */
+const opensMore = (now: Record<string, unknown>, before: Record<string, unknown> = {}) =>
+  now.what === 'project'
+    ? now.use === 'team' && before.use !== 'team'
+    : now.what === 'allow' &&
+      ((now.notes === true && before.notes !== true) ||
+        (now.about === true && before.about !== true));
+/** You have seen it, or changed that rule on this computer: it is no news any more. */
+export function forgetOpened(sync: TeamSync, uid: string) {
+  const { [uid]: known, ...others } = openedHere(sync);
+  if (known !== undefined) setMeta(sync.db, OPENED, others);
+}
+/** What came from another computer and still opens more, the newest first. Nothing here asks the server. */
+export function openedElsewhere(sync: TeamSync): MyPiOpenedView[] {
+  const known = getMeta<Record<string, Person[]>>(sync.db, PEOPLE) ?? {};
+  const teams = knownTeams(sync);
+  return Object.entries(openedHere(sync))
+    .flatMap(([uid, at]): MyPiOpenedView[] => {
+      const record = uid.startsWith(`${sync.me}:`) ? kept(sync, uid) : null;
+      if (!record || record.deleted || !opensMore(record.data)) return [];
+      const key = String(record.data.project);
+      const row = placeRow(sync, key);
+      // Set to "never" since, or in no team: nothing of it is open.
+      if (useOf(sync, key) === 'never' || (record.data.what === 'project' && row?.personal))
+        return [];
+      const project = {
+        key,
+        name: serverText(row?.name) || key.split('/').at(-1)!,
+        id: row ? String(row.project) : null,
+      };
+      const team = teams.find((t) => t.id === (record.data.team ?? row?.workspace))?.name;
+      if (record.data.what === 'project')
+        return [{ uid, at, project, team: team ?? null, person: null }];
+      const id = String(record.data.person);
+      const name =
+        id === EVERYONE ? null : nameOfPerson(sync, id, known[String(record.data.team)] ?? []);
+      const person = name === null ? EVERYONE : name === id ? 'A teammate' : name;
+      return [{ uid, at, project, team: team ?? null, person }];
+    })
+    .sort((a, b) => b.at - a.at);
 }
 
 // --- Between your own computers.
@@ -349,6 +403,12 @@ export function applyAgent(
   )
     return false;
   store(sync, r.uid, what, { at, deleted: r.deleted, data, here: false });
+  const before = here && !here.deleted ? here.data : {};
+  if (
+    opensMore(data, before) &&
+    (getMeta<string[]>(sync.db, HAD_ALL) ?? []).includes(accountOf(sync))
+  )
+    setMeta(sync.db, OPENED, { ...openedHere(sync), [r.uid]: Date.now() });
   return true;
 }
 const shadowAt = (sync: TeamSync, row: Row | undefined) => {
@@ -391,6 +451,9 @@ export function sweepAgent(sync: TeamSync): number {
         deleted: !!row.deleted,
         data: JSON.parse(String(row.data)) as Record<string, unknown>,
       });
+  // From now on, a rule that comes is one that was made since.
+  const had = getMeta<string[]>(sync.db, HAD_ALL) ?? [];
+  if (!had.includes(accountOf(sync))) setMeta(sync.db, HAD_ALL, [...had, accountOf(sync)]);
   if (!travels(sync)) return 0;
   let queued = 0;
   for (const record of mine(sync)) {

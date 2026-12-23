@@ -33,6 +33,8 @@ export const KIND_LABEL: Record<TodayKind, string> = {
   // 0.35: threads with teammates.
   ask: 'A teammate asks',
   answer: 'Answer',
+  // 0.35: a rule that opens more came from another computer.
+  opened: 'Your MyPi',
 };
 /** What the page calls a kind: a kind a newer computer or server sends still gets a label. */
 export const kindLabel = (kind: string): string =>

@@ -546,7 +546,9 @@ export type TodayKind =
   | 'evidence-refused'
   // 0.35 (STEP3 A7): a teammate's question or request that waits for you, and an answer you got.
   | 'ask'
-  | 'answer';
+  | 'answer'
+  // 0.35: a rule of Your MyPi that opens more, made on another computer. Only at this computer.
+  | 'opened';
 /** A project as Today names it, and its scope on the computer that sent it, when known. */
 export interface TodayProject {
   name: string;
@@ -595,6 +597,8 @@ export interface TodayItem {
    * The one question on evidence is answered only at the computer (`evidence/choose`).
    */
   atComputer?: string;
+  /** 0.35: only for the pages at this computer. A paired browser's Today comes without it. */
+  here?: boolean;
 }
 /** A run at work or a live session. The page says its state in the words of `words.ts`. */
 export interface TodayRunning {
@@ -658,6 +662,19 @@ export interface MyPiView {
   ready?: MyPiReady | null;
   /** MyPi starts when you log in here, so it can answer while nobody is at this computer. */
   atLogin?: boolean;
+}
+/** A rule that opens more, made on another computer of yours: for Today on this computer only. */
+export interface MyPiOpenedView {
+  /** The rule's id, to dismiss it by. */
+  uid: string;
+  /** When it came to this computer. */
+  at: number;
+  /** `id`: the project's scope here, when this computer has it. */
+  project: { key: string; name: string; id: string | null };
+  /** The team's name, when it is known here. */
+  team: string | null;
+  /** Who gets more, by name; `people` for everyone in the project; null: anyone in the team. */
+  person: string | null;
 }
 /** One team's switch, the rules that hold there, and its other people. */
 export interface MyPiTeamView {

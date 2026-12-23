@@ -21,7 +21,9 @@ import {
   findPerson,
   findProject,
   findTeam,
+  forgetOpened,
   knownTeams,
+  openedElsewhere,
   opens,
   pageOf,
   rulePlace,
@@ -238,6 +240,12 @@ export function agentRoutes(
       team: team.name,
       on: rulesFor(sync, team.id).on,
     };
+  });
+  /** Rules that open more and were made on another computer, for Today; `dismiss`: one was seen. */
+  routes.set('/team/agent/opened', (b) => {
+    personOnly(b);
+    if (b.dismiss !== undefined) forgetOpened(sync, named(b, 'dismiss'));
+    return { opened: openedElsewhere(sync) };
   });
   // Taking a rule back needs no server, and works for someone who has left the team.
   routes.set('/team/agent/disallow', async (b) => {

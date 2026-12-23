@@ -73,7 +73,8 @@ on the server and in `applyAgent` here, deleted rules too, and `sweepAgent` sett
 each sync. Since the newest wins, a record dated more than a day ahead counts as none (`AGENT_AHEAD`,
 judged by this clock or the server's time on the records, whichever is later). One written here while
 this clock was ahead holds (`here`), waits in the outbox, and is dated anew once the clock is right;
-`unsentProblem` says so. `useOf` and `rulesFor` read the rules, and take a value they do not know as "no".
+`unsentProblem` says so. A rule that opens more and came from another computer is on Today once
+(`openedElsewhere`), at this computer only: `TodayItem.here` keeps it from a paired browser. `useOf` and `rulesFor` read the rules, and take a value they do not know as "no".
 **`opens` says which private notes and summaries a "who gets more" rule opens. It is part of the
 privacy boundary:** its table of `share` and `privateTo` is held by `tests/team/agent-opens.test.ts`.
 `sharedBy` gives the shared notes that go with them. `printOf` stands for every rule here

@@ -172,6 +172,7 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'team/agent/use': 'never',
   'team/agent/allow': 'never',
   'team/agent/disallow': 'never',
+  'team/agent/opened': 'never', // that a rule came from another computer is said at this one only
   // 0.35: threads with teammates. A paired browser is the person's own: it reads a draft as it reads
   // their private notes, and may ask, answer and send. Nothing here runs an agent on this computer.
   // A second look at an answer that went by itself (STEP3 A3b) is a draft too, but no event tells of
@@ -340,6 +341,11 @@ export function refusal(
   }
   return null;
 }
+/** Today without what is only for the pages at this computer (`TodayItem.here`, 0.35). */
+function withoutHere(value: unknown): unknown {
+  const feed = value as { needs?: { here?: boolean }[] } | null;
+  return Array.isArray(feed?.needs) ? { ...feed, needs: feed.needs.filter((n) => !n.here) } : value;
+}
 /** Mask what a reply carries: the alert topic and token never; secrets in any display text. */
 export function maskResult(op: string, value: unknown): unknown {
   if (op === 'memory/settings' && value && typeof value === 'object') {
@@ -350,7 +356,8 @@ export function maskResult(op: string, value: unknown): unknown {
   if (EDITABLE.has(op)) return value;
   // A coding session's text: the stronger mask (tool output can hold any file's contents). Today
   // carries what sessions wait for, so it gets the same.
-  if (op.startsWith('sessions/') || op === 'today') return maskLive(value);
+  if (op === 'today') return maskLive(withoutHere(value));
+  if (op.startsWith('sessions/')) return maskLive(value);
   return maskStrings(value);
 }
 /** Trim a reply that would not fit the relay (long diffs, transcripts), saying so. */
