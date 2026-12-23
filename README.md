@@ -104,7 +104,8 @@ Details and options: [install](docs/user/install.md).
 - Transcripts and the archive never leave the computer, apart from those model calls.
   With remote use on, what you look at passes through to browsers you paired.
 - Signed in, your notes, notes about you and session summaries sync to your private workspace,
-  which only you see. Notes about you and summaries never reach a team.
+  which only you see. Notes about you and summaries never go to a team. Your MyPi can use one to answer a
+  teammate only when you send that answer, or where you allowed it.
 - Pi checks for new model lists and package updates in the background. `PI_OFFLINE=1` turns that
   off.
 
@@ -135,7 +136,8 @@ mypi team join LINK
 ```
 
 A team gets the notes of projects you share with it, and its handbook. Notes about you and your
-session summaries never reach a team. Notes with secrets are blocked before they go.
+session summaries never go to a team. Notes with secrets are blocked before they go. Teammates can ask
+your MyPi for an answer or for work, once you turn it on: you choose what it may use, and who gets more.
 
 Team sync needs a server. That is MyPi Cloud, or a team edition your organisation runs. Both are
 separate, closed-source products, and this repository has no server. The contract between client
@@ -145,7 +147,7 @@ and server is open: see `packages/protocol` and the
 ## Docs
 
 - [Get started](docs/user/get-started.md) · [Install](docs/user/install.md) ·
-  [Today](docs/user/today.md) · [Runs](docs/user/research.md) · [Evidence](docs/user/evidence.md) ·
+  [Today](docs/user/today.md) · [Research runs](docs/user/research.md) · [Evidence](docs/user/evidence.md) ·
   [Knowledge](docs/user/memory.md) · [Assistant](docs/user/assistant.md) ·
   [Claude Code and Codex](docs/user/other-agents.md) ·
   [MyPi Cloud](docs/user/cloud.md) · [Teams](docs/user/team.md) · [Pi packages and settings](docs/user/packages-and-settings.md) ·

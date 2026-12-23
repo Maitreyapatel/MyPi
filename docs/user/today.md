@@ -14,7 +14,7 @@ The box at the top starts something:
   measures the goals it finds there and starts a small run of the one you pick. See
   [Get started](get-started.md#3-pick-a-repository-and-a-goal).
 - **Improve a number**, **Build to a check** and **Investigate a question** open New run with that
-  kind of run. See [Runs](research.md#three-kinds-of-run).
+  kind of run. See [Research runs](research.md#three-kinds-of-run).
 - **Open a session** starts a coding session from the browser. See [sessions](sessions.md).
 - Or type what you want, such as "make the test suite faster", and press **Ask MyPi to draft it**.
   Ask MyPi opens beside the page and helps you write it up. See [assistant](assistant.md).

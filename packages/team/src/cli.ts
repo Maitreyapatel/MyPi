@@ -380,7 +380,7 @@ export async function teamCli(sub: string, cli: Cli) {
         cli.out(
           `${preview.runs === 1 ? 'One research result stays' : `${preview.runs} research results stay`} on your computers: those runs read all your notes.`,
         );
-      cli.out('Notes about you never leave this computer.');
+      cli.out('Notes about you never go to a team.');
       if (!(await cli.confirm('Share?', flags.values.has('yes'))))
         return cli.out('Nothing shared. Run it again with --yes to share without asking.');
       const result = await cli.call<{ project: TeamProjectInfo }>('/team/share', {

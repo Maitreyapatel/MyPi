@@ -256,7 +256,8 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
         <span>
           <strong>Sync notes about you and session summaries to your other computers</strong>
           <span className="muted small">
-            They never reach a team. Off: they stay on this computer.
+            They never go to a team. Your MyPi can use one to answer a teammate only when you send
+            that answer, or where you allowed it. Off: they stay on this computer.
           </span>
         </span>
       </label>

@@ -1,4 +1,4 @@
-# Runs
+# Research runs
 
 A run is a small team working on one goal while you do something else:
 
