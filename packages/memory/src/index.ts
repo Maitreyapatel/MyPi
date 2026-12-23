@@ -9,6 +9,7 @@ export * from './eval.js';
 export * from './evidence-choice.js';
 export * from './extract.js';
 export * from './items.js';
+export * from './kept.js';
 export * from './llm.js';
 export * from './memory.js';
 export * from './note-use.js';

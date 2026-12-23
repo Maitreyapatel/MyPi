@@ -1,0 +1,177 @@
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fromKept, Memory } from '@mypi/memory';
+import { fakeLlm } from '../helpers/fake-llm.js';
+import { assistantMsg, gitRepo, tempDir, userMsg, writeSession } from '../helpers/tmp.js';
+
+// Learning reads the notes you kept from the team, so that it does not learn them twice. Their words never
+// end in a note the team has, or in a new one, whatever the model writes.
+let dir: Awaited<ReturnType<typeof tempDir>>;
+let memory: Memory;
+let repo: string;
+beforeEach(async () => {
+  dir = await tempDir();
+  await mkdir(join(dir.path, 'vault'));
+  repo = await gitRepo(join(dir.path, 'repo'), { 'a.txt': 'a' });
+  memory = Memory.open({ vault: join(dir.path, 'vault'), sessions: join(dir.path, 'sessions') });
+});
+afterEach(async () => {
+  memory.close();
+  await dir.cleanup();
+});
+const remember = (text: string) => memory.remember(text, { cwd: repo, type: 'fact' });
+const keep = (id: number, privateTo: 'me' | null = 'me') =>
+  memory.items.update(id, { share: 'private', privateTo }, 'private', 'user');
+/** One session is learned from, and the model answers with these changes. */
+async function learn(turns: [user: string, agent: string], ops: object[], session = 's1') {
+  await writeSession(join(dir.path, 'sessions'), session, repo, [
+    userMsg(turns[0]),
+    assistantMsg(turns[1]),
+  ]);
+  await memory.index();
+  const llm = fakeLlm([() => JSON.stringify({ ops, episode: { summary: 'Worked on orders.' } })]);
+  return memory.extract(session, llm);
+}
+const texts = () => memory.items.list({ limit: 100 }).map((n) => n.text);
+const SHARED = 'An order status is one of new, paid, shipped or refunded.';
+const KEPT = 'Renaming the order status field to state is planned for January.';
+
+describe('words of a note kept from the team', () => {
+  for (const privateTo of ['me', null] as const)
+    test(`never go into a shared note (${privateTo ?? 'here'})`, async () => {
+      const shared = remember(SHARED);
+      keep(remember(KEPT).id, privateTo);
+      for (const op of ['update', 'supersede']) {
+        const done = await learn(
+          ['Please colour the badges by the order status.', 'Done: one colour for each status.'],
+          [
+            {
+              op,
+              id: shared.id,
+              text: 'The order status field, state from January, is new, paid, shipped or refunded.',
+              quote: 'colour the badges',
+            },
+          ],
+          op,
+        );
+        expect(done).toMatchObject({ updated: 0, skipped: 1 });
+      }
+      expect(texts().sort()).toEqual([SHARED, KEPT].sort());
+    });
+
+  test('nor when the agent said them: it may have had them from that note', async () => {
+    const shared = remember(SHARED);
+    keep(remember(KEPT).id);
+    const done = await learn(
+      [
+        'Please colour the badges by the order status.',
+        'It becomes state in January, so I wrapped it.',
+      ],
+      [
+        {
+          op: 'update',
+          id: shared.id,
+          text: 'The order status, state from January, is new, paid, shipped or refunded.',
+          quote: 'colour the badges',
+        },
+        {
+          op: 'add',
+          kind: 'project',
+          type: 'fact',
+          text: 'The order status field becomes state in January.',
+          quote: 'It becomes state in January',
+        },
+      ],
+    );
+    expect(done).toMatchObject({ added: 0, updated: 0, skipped: 2 });
+    expect(texts().sort()).toEqual([SHARED, KEPT].sort());
+  });
+
+  test('a kept note still learns, and stays kept', async () => {
+    const kept = remember(KEPT);
+    keep(kept.id);
+    const done = await learn(
+      ['The rename of the status field moved to February.', 'Noted.'],
+      [
+        {
+          op: 'supersede',
+          id: kept.id,
+          text: 'Renaming the order status field to state is planned for February.',
+          quote: 'moved to February',
+        },
+      ],
+    );
+    expect(done).toMatchObject({ updated: 1 });
+    const now = memory.items.list({ limit: 10 });
+    expect(now).toMatchObject([{ share: 'private', privateTo: 'me' }]);
+    expect(now[0]!.text).toContain('February');
+  });
+
+  test('what you say yourself, and what has nothing to do with it, is learned as before', async () => {
+    const shared = remember(SHARED);
+    keep(remember(KEPT).id);
+    const done = await learn(
+      [
+        'The order status can also be cancelled now. Deploys go out on Tuesdays only.',
+        'I added cancelled to the list.',
+      ],
+      [
+        {
+          op: 'supersede',
+          id: shared.id,
+          text: 'An order status is one of new, paid, shipped, refunded or cancelled.',
+          quote: 'can also be cancelled now',
+        },
+        {
+          op: 'add',
+          kind: 'project',
+          type: 'convention',
+          text: 'Deploys go out on Tuesdays only.',
+          quote: 'Deploys go out on Tuesdays only',
+        },
+      ],
+    );
+    expect(done).toMatchObject({ added: 1, updated: 1, skipped: 0 });
+    expect(texts()).toEqual(
+      expect.arrayContaining([
+        'Deploys go out on Tuesdays only.',
+        'An order status is one of new, paid, shipped, refunded or cancelled.',
+      ]),
+    );
+  });
+
+  test('without a kept note nothing changes: words that nobody said are taken as before', async () => {
+    const shared = remember(SHARED);
+    remember(KEPT);
+    const done = await learn(
+      ['Please colour the badges by the order status.', 'Done.'],
+      [
+        {
+          op: 'update',
+          id: shared.id,
+          text: 'The order status field, state from January, is new, paid, shipped or refunded.',
+          quote: 'colour the badges',
+        },
+      ],
+    );
+    expect(done).toMatchObject({ updated: 1 });
+  });
+
+  test('"state" is not "status", and what a command shows is not what you typed', () => {
+    const kept = remember(KEPT);
+    keep(kept.id);
+    const notes = [memory.items.require(kept.id)];
+    const from = (text: string, transcript: string) =>
+      fromKept(text, notes, { transcript, before: SHARED })?.id ?? null;
+    const text = 'An order status or state is one of new, paid, shipped or refunded.';
+    expect(from(text, 'user: colour the order status')).toBe(kept.id);
+    expect(from(text, 'user: the status is a state now')).toBeNull();
+    // Two words that only the agent or a command said.
+    const two = 'An order status is new, paid, shipped or refunded, and state in January.';
+    expect(from(two, 'user: go on\nassistant: state, in January')).toBe(kept.id);
+    expect(from(two, 'user: go on\n$ grep state january.md')).toBe(kept.id);
+    expect(from(two, 'user: go on\n(tool notes.read state january)')).toBe(kept.id);
+    expect(from(two, 'user: it is state\nfrom January')).toBeNull();
+  });
+});
