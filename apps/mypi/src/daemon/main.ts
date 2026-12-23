@@ -32,12 +32,12 @@ import {
   newBatch,
   resetSession,
   type Row,
-  sessionWindow,
   setSessionFlags,
   toEpisode,
-  typedBy,
+  typedIn,
   verifyEmbeddingModel,
   withRuleUse,
+  type Writer,
 } from '@mypi/memory';
 import {
   ago,
@@ -187,23 +187,24 @@ export function memoryRoutes(d: DaemonContext) {
       ...(session ? { session } : {}),
     });
   });
-  /**
-   * What the person typed in the session of an agent that writes a note (0.34.2). Nothing, when the caller
-   * does not name it, or its transcript is not here: then nobody can tell their words from those of a note.
-   */
-  const saidIn = async (b: Record<string, unknown>) => {
+  /** An agent that writes a note (0.34.2): its session, which says what it was given, and what was typed there. */
+  const writerOf = async (b: Record<string, unknown>): Promise<Writer> => {
     const session = sessionOf(b, optStr(b, 'session', 200));
-    const words = session ? await sessionWindow(memory.db, session, 400_000, 0) : undefined;
-    return words ? [typedBy(words.transcript)] : [];
+    if (!session) return {};
+    // The notes that Pi's agent looks up are not in the log: it may have had any.
+    return {
+      said: await typedIn(memory.db, session),
+      ...(isOtherAgent(b.agent) ? { session } : {}),
+    };
   };
   /** A note is saved or changed: by a person at once, by an agent once it is known what they typed. */
   const writes =
     (
       byAgent: (b: Record<string, unknown>) => boolean,
-      write: (b: Record<string, unknown>, said?: string[]) => unknown,
+      write: (b: Record<string, unknown>, writer?: Writer) => unknown,
     ) =>
     (b: Record<string, unknown>) =>
-      byAgent(b) ? saidIn(b).then((said) => write(b, said)) : write(b);
+      byAgent(b) ? writerOf(b).then((writer) => write(b, writer)) : write(b);
   /** The answer to an agent whose note stays with its person. */
   const written = <T extends MemoryItem>(item: T, batch: string, kept: boolean) => ({
     ...item,
@@ -215,13 +216,13 @@ export function memoryRoutes(d: DaemonContext) {
     /^(tool|user|tool:(claude-code|codex)|research:[\w-]+)$/.test(b.source)
       ? b.source
       : 'user';
-  const save = (b: Record<string, unknown>, said?: string[]) => {
+  const save = (b: Record<string, unknown>, writer?: Writer) => {
     const batch = newBatch('save');
     const source = sourceOf(b);
     // Where it applies (0.34): a note with paths is a project note.
     const paths = pathsField(b.paths);
     const item = memory.remember(str(b, 'text', 600), {
-      ...(said ? { byModel: { said } } : {}),
+      ...(writer ? { byModel: writer } : {}),
       cwd: str(b, 'cwd'),
       ...(kind(b.kind) ? { kind: kind(b.kind)! } : {}),
       ...(type(b.type) ? { type: type(b.type)! } : {}),
@@ -233,7 +234,7 @@ export function memoryRoutes(d: DaemonContext) {
     });
     events.emit('memory.changed', { op: 'add', id: item.id });
     memory.workIn(str(b, 'cwd'));
-    return written(item, batch, !!said && keptOf(item) !== null);
+    return written(item, batch, !!writer && keptOf(item) !== null);
   };
   routes.set(
     '/memory/save',
@@ -291,7 +292,7 @@ export function memoryRoutes(d: DaemonContext) {
     events.emit('memory.changed', { op: item.status === 'pinned' ? 'pin' : 'unpin', id });
     return item;
   });
-  const edit = (b: Record<string, unknown>, said?: string[]) => {
+  const edit = (b: Record<string, unknown>, writer?: Writer) => {
     const old = int(b, 'id');
     const batch = newBatch('edit');
     // 0.34: `paths` changes where it applies ([] clears them); the text may then be left out.
@@ -308,8 +309,12 @@ export function memoryRoutes(d: DaemonContext) {
     }
     const note = memory.items.require(old);
     const kept =
-      said && note.kind === 'project' && !keptOf(note)
-        ? keptWhenWritten(memory.db, memory.items, text, { said, old: note })
+      writer && note.kind === 'project' && !keptOf(note)
+        ? keptWhenWritten(memory.db, memory.items, text, {
+            ...writer,
+            project: note.project,
+            old: note,
+          })
         : null;
     const next = memory.items.supersede(
       old,

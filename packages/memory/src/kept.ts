@@ -2,8 +2,9 @@
 // kept ones too, so that it does not learn them twice. What it writes into a note your team has, or into
 // a new one, goes to the team. So code looks at the words here: a prompt could not hold this.
 import { commandName, getMeta, looksPersonal, type MemoryItem } from '@mypi/shared';
-import type { Db } from './db.js';
+import type { Db, Row } from './db.js';
 import { keptOf, type Items, type Kept } from './items.js';
+import { handbookFor } from './search.js';
 import { tellingWords } from './terms.js';
 
 /**
@@ -24,7 +25,7 @@ export const keptIn = (items: Items, projects?: readonly (string | null | undefi
 export const personalStill = (items: Items, item: MemoryItem) =>
   looksPersonal(item) && items.said(item.id)?.how !== 'open' && !items.withTeam(item);
 /** Of a transcript (`sessionWindow`), only what the person typed: no reply, command, tool or error. */
-export const typedBy = (transcript: string) =>
+const typedBy = (transcript: string) =>
   transcript
     .split(/\n(?=user: |assistant: |\$ |\(| {2}error: )/)
     .filter((turn) => turn.startsWith('user: '))
@@ -46,11 +47,30 @@ const same = (word: string, words: readonly string[]) =>
         (other.startsWith(word) || word.startsWith(other))),
   );
 
+/** Asked for few of the notes, and then for many texts. */
+const once = (ask: () => boolean) => {
+  let answer: boolean | undefined;
+  return () => (answer ??= ask());
+};
+
+/** What is known of the writer of a text, and of the notes it may have words of. */
+export interface Judged {
+  /** The session: what the person typed, and what was said beside that. */
+  transcript: string;
+  /** The text of the note that is changed: its words are no news. */
+  before?: string;
+  /**
+   * The notes an agent was given; null: nobody knows, so any. Left out for a model that MyPi asks: it had all
+   * of `kept` before it.
+   */
+  read?: ReadonlySet<number> | null;
+  /** MyPi keeps this note by itself (`Items.keptByItself`): one word of it does not tell. */
+  byItself?: (id: number) => boolean;
+}
 /**
  * The kept note that a learned text takes its words from or says again, or null. It takes them when one
  * telling word is in the kept note and nowhere in the session, or two are and only the agent said them: it
  * may have had them from that very note. A new note says it again when most of its words are the kept note's.
- * `before`: the text of the note that is changed, whose words are no news.
  *
  * A note about you is read beside the others too, and no team may have it. Its words are often common ones
  * ("prefers short answers"), so two that nobody said tell, or most of its words when you did not type them.
@@ -58,19 +78,16 @@ const same = (word: string, words: readonly string[]) =>
 export const fromKept = (
   text: string,
   kept: readonly MemoryItem[],
-  said: { transcript: string; before?: string },
-): MemoryItem | null => keptWords(kept, said)(text);
+  judged: Judged,
+): MemoryItem | null => keptWords(kept, judged)(text);
 /**
- * The same question for many texts (`fromKept`). `read`: the notes a model is known to have read. One word
- * of another does not tell: the model may have it from anywhere, so it is judged as a note about you is.
+ * The same question for many texts (`fromKept`). An agent that writes in a project has most of its words from
+ * there: "deploy" in a note about you says nothing. So a note it was not given (`read`) is taken only when the
+ * text says it again, and one that MyPi keeps by itself is judged as a note about you is.
  */
 export function keptWords(
   kept: readonly MemoryItem[],
-  {
-    transcript,
-    before,
-    read,
-  }: { transcript: string; before?: string; read?: ReadonlySet<number> | null },
+  { transcript, before, read, byItself }: Judged,
 ): (text: string) => MemoryItem | null {
   if (!kept.length) return () => null;
   const old = tellingWords(before ?? '');
@@ -79,39 +96,76 @@ export function keptWords(
   const notes = kept.map((note) => ({
     note,
     theirs: tellingWords(note.text),
-    tells: keptOf(note) !== null && (!read || read.has(note.id)),
+    given: read === undefined || !!read?.has(note.id),
+    /** One word of it tells: you keep it, and the writer had it, or nobody knows. */
+    tells: once(
+      () => keptOf(note) !== null && (!read || read.has(note.id)) && !byItself?.(note.id),
+    ),
   }));
   return (text) => {
     const words = tellingWords(text);
-    const takes = ({ note, theirs, tells }: (typeof notes)[number]) => {
+    const takes = ({ theirs, given, tells }: (typeof notes)[number]) => {
       const its = words.filter((word) => near(word, theirs));
+      if (!its.length) return false;
       const unsaid = its.filter((word) => !same(word, said)).length;
       const untyped = its.filter((word) => !same(word, typed)).length;
       const mostly = its.length > 2 && its.length >= words.length * 0.6;
-      if (tells) return unsaid > 0 || untyped > 1 || (before === undefined && mostly);
-      const hers = keptOf(note) !== null || note.kind === 'profile' || looksPersonal(note);
-      return hers && (unsaid > 1 || (untyped > 1 && mostly));
+      if ((untyped > 1 && mostly) || (given && unsaid > 1)) return true;
+      return (unsaid > 0 || untyped > 1 || (before === undefined && mostly)) && tells();
     };
     return notes.find(takes)?.note ?? null;
   };
 }
 
+/** The notes MyPi gave the agent of this session, by its log, with the notes of their lines. Null: no log. */
+export function readIn(items: Items, session: string): ReadonlySet<number> | null {
+  const rows = items.db.prepare('SELECT refs FROM recalls WHERE session = ?').all(session);
+  if (!rows.length) return null;
+  const refs = rows.flatMap((row) => JSON.parse(String((row as Row).refs)) as string[]);
+  const ids = refs.filter((ref) => ref.startsWith('m:')).map((ref) => Number(ref.slice(2)));
+  return new Set([...new Set(ids)].flatMap((id) => [id, ...items.line(id)]));
+}
+/** Who wrote a note for its person, as far as it is known. */
+export interface Writer {
+  /** What the person typed there. */
+  said?: readonly string[];
+  /** The agent's session: the log says which notes it was given. */
+  session?: string | undefined;
+  /** The project the note is for: what its team has, everybody there may say. */
+  project?: string | null;
+  /** The note that it corrects. */
+  old?: MemoryItem;
+}
 /**
- * A model writes a note for its person: Ask MyPi, or an agent through its tools (0.34.2). It may have read
- * any note of theirs, so words of one they keep, or of one about them, make the new one kept too. `said`:
- * what the person typed there, as far as it is known. `old`: the note that it corrects.
+ * A model writes a note for its person: Ask MyPi, or an agent through its tools (0.34.2). Words of a note
+ * they keep, or most of one about them, make the new one kept too.
  */
 export function keptWhenWritten(
   db: Db,
   items: Items,
   text: string,
-  { said = [], old }: { said?: readonly string[]; old?: MemoryItem } = {},
+  { said = [], session, project = null, old }: Writer = {},
 ): Kept {
   const notes = keptIn(items).filter((note) => note.id !== old?.id);
-  const transcript = said.map((words) => `user: ${words.replace(/\s+/g, ' ')}`).join('\n');
-  if (!fromKept(text, notes, { transcript, ...(old ? { before: old.text } : {}) })) return null;
-  return getMeta<string[]>(db, 'team.features')?.includes('me') ? 'me' : 'here';
+  if (!notes.length) return null;
+  const mine = new Set(notes.map((note) => note.id));
+  const places = [project, handbookFor(db, project)];
+  const open = items
+    .list({ limit: 100_000 })
+    .filter((note) => places.includes(note.project) && !mine.has(note.id));
+  const transcript = [...said, ...(project ? open.map((note) => note.text) : [])]
+    .map((words) => `user: ${words.replace(/\s+/g, ' ')}`)
+    .join('\n');
+  const taken = fromKept(text, notes, {
+    transcript,
+    read: session ? readIn(items, session) : null,
+    byItself: (id) => items.keptByItself(id),
+    ...(old ? { before: old.text } : {}),
+  });
+  if (!taken) return null;
+  // With no server yet it is for the person's computers: it goes there once they sign in.
+  return getMeta<string[]>(db, 'team.features')?.includes('me') === false ? 'here' : 'me';
 }
 /** What the answer says of such a note. */
 export const keptNote = (id: number) =>
-  `It has words of a note you keep, so it stays yours. To share it: \`${commandName()} memory share ${id}\`.`;
+  `It has words of a note that is only yours, so it stays yours. To share it: \`${commandName()} memory share ${id}\`.`;

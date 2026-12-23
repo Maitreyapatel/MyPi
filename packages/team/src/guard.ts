@@ -1,14 +1,15 @@
 import {
   fromKept,
   handbookFor,
+  Items,
   keptIn,
   keptOf,
   keptWords,
+  readIn,
   resolveProject,
   teamRuleProjects,
   toItem,
   type Db,
-  type Items,
   type Row,
 } from '@mypi/memory';
 import {
@@ -171,7 +172,11 @@ export function privateNotes(db: Db, project: string | null): MemoryItem[] {
 }
 /** Whether a text that a model wrote in this project has words of a note no team may have a word of. */
 export function fromPrivate(db: Db, project: string | null): (text: string) => boolean {
-  const secret = keptWords(privateNotes(db, project), { transcript: '' });
+  const secret = keptWords(privateNotes(db, project), {
+    transcript: '',
+    read: null,
+    byItself: (id) => new Items(db).keptByItself(id),
+  });
   return (text) => secret(text) !== null;
 }
 /** What was private once, by the last entry of the journal read for it: read once, then only what is new. */
@@ -198,13 +203,6 @@ function earlier(db: Db): Iterable<MemoryItem> {
     }
   }
   return seen.notes.values();
-}
-/** The notes a run read, when this computer logged them; null: it may have read any. */
-function runRead(db: Db, run: string): ReadonlySet<number> | null {
-  const rows = db.prepare('SELECT refs FROM recalls WHERE session = ?').all(runSessionId(run));
-  if (!rows.length) return null;
-  const refs = (rows as Row[]).flatMap((row) => JSON.parse(String(row.refs)) as string[]);
-  return new Set(refs.filter((ref) => ref.startsWith('m:')).map((ref) => Number(ref.slice(2))));
 }
 /** The first line of a note, as a card quotes it. */
 const firstLine = (text: string) =>
@@ -266,11 +264,13 @@ export function runWords(
   // Its record may stand in another project than the one it ran in here: a merge was undone on this computer.
   const ran = db.prepare('SELECT project FROM tasks WHERE id = ?').get(run) as Row | undefined;
   const places = new Set([project, ran?.project ? String(ran.project) : project]);
+  const items = new Items(db);
   const secret = keptWords(
     [...places].flatMap((place) => privateNotes(db, place)),
     {
       transcript: `user: ${known}`,
-      read: runRead(db, run),
+      read: readIn(items, runSessionId(run)),
+      byItself: (id) => items.keptByItself(id),
     },
   );
   const hers = (line: string) => !here || secret(line) !== null;

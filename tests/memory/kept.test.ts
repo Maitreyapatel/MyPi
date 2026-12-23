@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { consolidateWithModel, fromKept, keptWhenWritten, Memory } from '@mypi/memory';
+import { consolidateWithModel, fromKept, keptOf, keptWhenWritten, Memory } from '@mypi/memory';
 import { fakeLlm } from '../helpers/fake-llm.js';
 import { assistantMsg, gitRepo, tempDir, userMsg, writeSession } from '../helpers/tmp.js';
 
@@ -246,25 +246,88 @@ describe('words of a note about you', () => {
 describe('a note that a model writes for its person', () => {
   const written = (text: string, more: Parameters<typeof keptWhenWritten>[3] = {}) =>
     keptWhenWritten(memory.db, memory.items, text, more);
+  /** What MyPi's log says an agent was given in a session. */
+  const given = (...ids: number[]) => {
+    memory.db
+      .prepare("INSERT INTO recalls(session, at, refs, tokens, why) VALUES ('s1', 1, ?, 1, '[]')")
+      .run(JSON.stringify(ids.map((id) => `m:${id}`)));
+    return { session: 's1' };
+  };
+  const about = (text: string) => memory.remember(text, { cwd: repo, kind: 'profile' });
+  const project = () => memory.project(repo).id;
+
   test('is kept when it has a word of a kept note that nobody said', () => {
     keep(remember(KEPT).id);
-    expect(written('Renaming the status field waits.')).toBe('here');
+    expect(written('Renaming the status field waits.')).toBe('me');
     expect(written('Refunds take a month.')).toBeNull();
     expect(written('Renaming waits.', { said: ['Is the renaming still planned?'] })).toBeNull();
   });
-  test('goes to the other computers too, where the server has a place for it', () => {
+  test('stays on this computer where the server has no place for it', () => {
     keep(remember(KEPT).id);
-    memory.db
-      .prepare("INSERT INTO meta(key, value) VALUES ('team.features', ?)")
-      .run(JSON.stringify(['me']));
+    const features = (list: string[]) =>
+      memory.db
+        .prepare("INSERT OR REPLACE INTO meta(key, value) VALUES ('team.features', ?)")
+        .run(JSON.stringify(list));
+    features(['me']);
     expect(written('Renaming the status field waits.')).toBe('me');
+    features([]);
+    expect(written('Renaming the status field waits.')).toBe('here');
   });
-  test('is not kept for one common word of a note about the person, or that looks personal', () => {
-    memory.remember('Prefers short answers in Dutch', { cwd: repo, kind: 'profile' });
-    memory.remember('I leave the company in April', { cwd: repo, kind: 'project' });
-    expect(written('The export answers in seconds.')).toBeNull();
-    expect(written('Short answers go out in Dutch.')).toBe('here');
-    expect(written('The company moves its export in April.')).toBe('here');
+  test('goes by what the agent was given: a kept note it never had tells only when it is said again', () => {
+    const mine = keep(remember(KEPT).id);
+    const other = remember('Refunds take a month.');
+    expect(written('Renaming the export waits.', given(other.id))).toBeNull();
+    expect(written(`Note: ${KEPT}`, { session: 's1' })).toBe('me');
+    expect(written('Renaming the export waits.', given(mine.id))).toBe('me');
+  });
+  test('is kept for two words of a note about the person that it was given, or when it says one again', () => {
+    const note = about('Prefers short answers in Dutch');
+    expect(written('The export answers in seconds.', given(note.id))).toBeNull();
+    expect(written('Short summaries go out in Dutch.', { session: 's1' })).toBe('me');
+    // Nobody says that it had that note: ordinary words are no sign.
+    expect(written('Short summaries go out in Dutch.')).toBeNull();
+    expect(written('Give short answers in Dutch.')).toBe('me');
+  });
+  test('may have the words that the open notes of its project have', () => {
+    keep(remember('The export stops for acme').id);
+    expect(written('The acme import is slow', { project: project() })).toBe('me');
+    remember('Invoices for acme go out on Mondays');
+    expect(written('The acme import is slow', { project: project() })).toBeNull();
+  });
+  test('one that MyPi keeps by itself does not make the next one kept', () => {
+    keep(remember('The export stops for acme').id);
+    const save = (text: string) =>
+      memory.remember(text, { cwd: repo, kind: 'project', source: 'tool:claude-code' });
+    const first = save('Acme wants the nightly backup of invoices');
+    expect(keptOf(first)).toBe('me');
+    expect(memory.items.keptByItself(first.id)).toBe(true);
+    expect(keptOf(save('A backup runs before every migration'))).toBeNull();
+    // From now on it is the person's own word.
+    memory.items.keep(first.id, 'me');
+    expect(memory.items.keptByItself(first.id)).toBe(false);
+  });
+  test('ordinary notes stay open, however many notes about the person there are', () => {
+    for (const text of [
+      'Prefers short answers',
+      'Uses pnpm, not npm or yarn',
+      'Works on the billing service',
+      'Wants the tests run before a commit',
+      'Uses Postgres every day and knows SQL well',
+      'Does deploys on Tuesday and Thursday',
+      'Prefers environment variables over config files',
+      'Uses Docker Compose for local services',
+    ])
+      about(text);
+    const saved = [
+      'Integration tests need a running Postgres: start it with docker compose up db',
+      'Run pnpm db:migrate after pulling, or the api tests fail',
+      'Deploys drain the queue before they stop the old workers',
+      'The billing service reads its config from environment variables',
+      'The release pipeline runs the tests before it tags the commit',
+    ].map((text) =>
+      memory.remember(text, { cwd: repo, kind: 'project', source: 'tool:claude-code' }),
+    );
+    expect(saved.map(keptOf)).toEqual(saved.map(() => null));
   });
 });
 test('the tidy keeps a note that looks personal so, and apart from the open ones', async () => {

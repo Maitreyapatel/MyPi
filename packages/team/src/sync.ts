@@ -1172,11 +1172,13 @@ export class TeamSync {
   async push({ pulled = false } = {}) {
     if (this.pushing) return this.pushing;
     this.pushing = (async () => {
-      // Look first: a note that waits here may be kept on another computer since.
+      // Look first: a note that waits here may be kept on another computer since. When that fails, what may
+      // have words of one waits, and the rest goes: a comment, a hand-off.
+      let blind: { error: unknown } | null = null;
       if (!pulled && this.notesDue())
         await this.pull().catch((error: unknown) => {
+          blind = { error };
           this.later(error);
-          throw error;
         });
       const ops: PushOp[] = [];
       let bytes = 0;
@@ -1186,6 +1188,7 @@ export class TeamSync {
           .all(Date.now()) as Row[];
       for (const row of [...due(), ...due()]) {
         if (ops.some((o) => o.kind === row.kind && o.uid === row.uid)) continue;
+        if (blind && (row.kind === 'note' || row.kind === 'run')) continue;
         const op = this.buildOp(row, ops);
         const key = [row.kind as string, row.uid as string] as const;
         if (op) {
@@ -1201,7 +1204,10 @@ export class TeamSync {
       ops.sort((a, b) => leaves(b) - leaves(a));
       const strays = this.strayOps();
       ops.unshift(...strays);
-      if (!ops.length) return;
+      if (!ops.length) {
+        if (blind) throw (blind as { error: unknown }).error;
+        return;
+      }
       let results: PushResult[];
       try {
         results = (await this.api!.post<{ results: PushResult[] }>('push', { ops })).results;
@@ -1290,12 +1296,15 @@ export class TeamSync {
       .prepare("SELECT 1 FROM team_outbox WHERE kind = 'note' AND due <= ?")
       .get(Date.now());
   }
-  /** The server did not answer: what is due waits a little longer each time. */
+  /** The server did not answer: these wait a little longer each time. Without `ops`, the notes and runs due. */
   private later(error: unknown, ops?: PushOp[]) {
     const set = `UPDATE team_outbox SET attempts = attempts + 1,
       due = ? + min(3600000, 2000 * (1 << min(attempts, 10))), error = ?`;
     const now = Date.now();
-    if (!ops) this.db.prepare(`${set} WHERE due <= ?`).run(now, errorMessage(error), now);
+    if (!ops)
+      this.db
+        .prepare(`${set} WHERE due <= ? AND kind IN ('note', 'run')`)
+        .run(now, errorMessage(error), now);
     for (const op of ops ?? [])
       this.db
         .prepare(`${set} WHERE kind = ? AND uid = ?`)

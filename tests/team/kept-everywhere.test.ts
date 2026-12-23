@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   addEpisode,
@@ -1082,7 +1082,7 @@ describe('what a model writes', () => {
         text: 'The export stops in March: QUARTZ',
         type: 'fact',
       });
-      expect(saved).toContain('It has words of a note you keep, so it stays yours.');
+      expect(saved).toContain('It has words of a note that is only yours, so it stays yours.');
       const edited = await ask({
         op: 'edit',
         id: shared.id,
@@ -1098,7 +1098,11 @@ describe('what a model writes', () => {
     const ben = await w.computer('ben', w.b.token);
     const shared = w.add(desk, 'The export runs at two');
     const mine = w.add(desk, 'QUARTZ the acme contract ends in March');
-    w.about(desk, 'BASALT prefers holidays by the lake');
+    const lake = w.about(desk, 'BASALT prefers holidays by the lake');
+    // The brief of its session had the note about her.
+    desk.memory.db
+      .prepare("INSERT INTO recalls(session, at, refs, tokens, why) VALUES ('s1', 1, ?, 1, '[]')")
+      .run(JSON.stringify([`m:${lake.id}`]));
     await desk.route('/memory/private', { id: mine.id });
     await w.settle();
     const saved = await desk.route<{ id: number; note?: string }>('/memory/save', {
@@ -1108,11 +1112,12 @@ describe('what a model writes', () => {
       kind: 'project',
       type: 'decision',
     });
-    expect(saved.note).toContain('It has words of a note you keep');
+    expect(saved.note).toContain('It has words of a note that is only yours');
     await desk.route('/memory/edit', {
       id: shared.id,
       text: 'The export runs at two until the BASALT holidays',
       agent: 'claude-code',
+      session: 's1',
     });
     await w.settle();
     for (const word of ['QUARTZ', 'BASALT']) expect(w.leaks(word, ben)).toEqual([]);
@@ -1135,15 +1140,38 @@ describe('what a model writes', () => {
         kind: 'project',
         ...(session ? { session } : {}),
       });
-    const known = await save('s1');
-    expect([state(desk, known.id), known.note]).toEqual([null, undefined]);
     // Without the session nobody can tell. A person who saves it is never asked.
     expect((await save()).note).toContain('To share it: `mypi memory share');
+    const known = await save('s1');
+    expect([state(desk, known.id), known.note]).toEqual([null, undefined]);
     const own = await desk.route<{ id: number }>('/memory/save', {
       text: 'The export stops in March, QUARTZ',
       cwd: w.repo,
     });
     expect(state(desk, own.id)).toBeNull();
+  });
+  holds('F7: what was typed a moment ago counts, at the end of a long session too', async (w) => {
+    const desk = await w.computer('desk', w.a.token, withMemoryRoutes);
+    const mine = w.add(desk, 'QUARTZ the acme contract ends in March');
+    await desk.route('/memory/private', { id: mine.id });
+    const talk = Array.from({ length: 600 }, () => [
+      userMsg(`Go on with the next file please. ${'It is a long one. '.repeat(50)}`),
+      assistantMsg('Done.'),
+    ]).flat();
+    const folder = join(desk.root, 'sessions');
+    const file = await writeSession(folder, 's1', w.repo, talk);
+    await desk.memory.index();
+    // Not indexed yet.
+    const text = 'The export stops in March, because of the QUARTZ contract';
+    appendFileSync(String(file), `${JSON.stringify(userMsg(`Remember for the team: ${text}`))}\n`);
+    const saved = await desk.route<{ id: number }>('/memory/save', {
+      text,
+      cwd: w.repo,
+      source: 'tool',
+      kind: 'project',
+      session: 's1',
+    });
+    expect(state(desk, saved.id)).toBeNull();
   });
   holds("F7: an agent's words of hers do not replace a teammate's note", async (w) => {
     const desk = await w.computer('desk', w.a.token, withMemoryRoutes);
@@ -1755,6 +1783,45 @@ describe('notes that MyPi before 0.34.2 let out', () => {
     // Shared by an act, it is where its person wants it.
     await desk.route('/memory/share', { id: two!.id });
     expect(await line()).toBeNull();
+  });
+});
+
+describe('what is in the way of nothing else', () => {
+  holds('an undo that cannot be done is passed over, and named', async (w) => {
+    const [desk, lap] = [await w.computer('desk'), await w.computer('lap')];
+    const other = w.add(desk, 'The queue drains before a deploy');
+    const note = w.add(desk, 'The export runs at two');
+    await w.settle();
+    desk.memory.items.pin(other.id, true, 'user');
+    await desk.route('/memory/private', { id: note.id });
+    await w.settle();
+    lap.memory.items.supersede(noteOf(lap, 'at two')!.id, 'The export runs at nine', 'user');
+    await w.settle();
+    const done = desk.memory.items.undo();
+    expect(done.batch).toMatch(/^pin:/);
+    expect(done.left).toEqual([expect.stringMatching(/has new words since you kept it/)]);
+    expect(desk.memory.items.require(other.id).status).toBe('active');
+    // By its name it says why, as before.
+    const keep = batchOf(desk, note.id, 'private');
+    expect(() => desk.memory.items.undo(keep)).toThrow(/has new words since you kept it/);
+    expect(state(desk, note.id)).toBe('me');
+  });
+  holds('when the server does not say what is new, notes wait and a comment goes', async (w) => {
+    const desk = await w.computer('desk');
+    const ben = await w.computer('ben', w.b.token);
+    w.add(ben, 'GRANITE is sold in April');
+    await w.settle();
+    const theirs = noteOf(desk, 'GRANITE')!;
+    w.add(desk, 'QUARTZ is sold in March');
+    desk.sync.comment(w.project, `note:${theirs.uid}`, 'Is it May now?');
+    w.due(desk);
+    w.fake.cut = (_method, path) => (path === 'pull' ? 'before' : null);
+    await desk.sync.push();
+    w.fake.cut = null;
+    const there = JSON.stringify(w.teamRecords());
+    expect([there.includes('Is it May now?'), there.includes('QUARTZ')]).toEqual([true, false]);
+    await w.settle();
+    expect(noteOf(ben, 'QUARTZ')).toBeTruthy();
   });
 });
 

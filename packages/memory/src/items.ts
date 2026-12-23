@@ -4,6 +4,7 @@ import {
   forTeam,
   ITEM_KINDS,
   ITEM_TYPES,
+  looksPersonal,
   pathsProblem,
   UserError,
   redact,
@@ -61,6 +62,14 @@ function asBefore({ before, after }: JournalEntry, now: MemoryItem | null | unde
   for (const key of ['confidence', 'held', 'hidden', 'paths'] as const) kept(key);
   if (now.updated !== then.updated) back.updated = now.updated;
   return back;
+}
+/** Undo of a keep, refused: the note has words since that nobody shared. */
+class StaysKept extends UserError {}
+export interface Undone {
+  batch: string;
+  changes: number;
+  /** Newer changes that could not be undone, and why (0.34.2). */
+  left?: string[];
 }
 /** What was last said of a note: that it is kept, or open; by its person here, or by another computer. */
 export interface Said {
@@ -535,7 +544,6 @@ export class Items {
   }
   /** The notes that the tidy merged this one into, and that still have words of it. */
   private tidiedInto(id: number): number[] {
-    // By the start of the batch, which has an index; the journal has none for the note.
     const rows = this.db
       .prepare(
         `SELECT json_extract(after, '$.supersededBy') AS id, json_extract(before, '$.text') AS text
@@ -598,7 +606,6 @@ export class Items {
   }
   /** What was said of a note being kept or shared, the newest first. */
   private acts(id: number): Row[] {
-    // By the start of the batch, which has an index; the journal has none for the note.
     return this.db
       .prepare(
         `SELECT id, op, batch, before, after, undone FROM journal WHERE item = ? AND (${[
@@ -633,6 +640,17 @@ export class Items {
     return was
       ? { how: was, by: 'sync' }
       : { how: 'open', by: 'user', at: Number(rows[0]!.id), undone: true };
+  }
+  /**
+   * MyPi keeps this note by itself: it looks personal, or a model wrote it with words of one you keep
+   * (`keptWhenWritten`). You said nothing of it, nor of a note of its line.
+   */
+  keptByItself(id: number): boolean {
+    const said = this.said(id);
+    if (said) return said.by === 'sync' && looksPersonal(this.require(id));
+    if (this.line(id).some((n) => this.said(n)?.by === 'user')) return false;
+    const first = this.db.prepare('SELECT op FROM journal WHERE item = ? ORDER BY id LIMIT 1');
+    return (first.get(id) as Row | undefined)?.op === 'add';
   }
   /** A team has this note of yours: not only your private workspace, where any note is shared. */
   withTeam({ project, share }: MemoryItem): boolean {
@@ -881,10 +899,7 @@ export class Items {
       undone: Boolean(row.undone),
     }));
   }
-  /**
-   * A teammate took these notes back: their words go from the journal too, and undo cannot bring them
-   * back. One pass for all of them, since the journal has no index for a note.
-   */
+  /** A teammate took these notes back: their words go from the journal too, and undo cannot bring them back. */
   forgetWords(ids: number[]) {
     if (!ids.length) return;
     this.db
@@ -922,30 +937,41 @@ export class Items {
     }
     return changes;
   }
-  /** Undo a batch (default: the most recent one that isn't undone yet). Returns the batch id. */
-  undo(batch?: string): { batch: string; changes: number } {
+  /**
+   * Undo a batch (default: the most recent one that isn't undone yet). Returns the batch id. By default it
+   * passes over one that cannot be undone any more, and says which (`left`): it would be in the way for good.
+   */
+  undo(batch?: string): Undone {
+    if (batch) return this.undoBatch(batch);
+    const latest = this.db.prepare(
+      `SELECT batch FROM journal WHERE undone = 0 AND op NOT IN ('feedback','topic','sync')
+         AND batch NOT IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 1`,
+    );
+    const passed = new Map<string, StaysKept>();
+    for (;;) {
+      const row = latest.get(JSON.stringify([...passed.keys()])) as Row | undefined;
+      if (!row) throw [...passed.values()][0] ?? new UserError('Nothing to undo.');
+      try {
+        const done = this.undoBatch(String(row.batch));
+        return passed.size ? { ...done, left: [...passed.values()].map((e) => e.message) } : done;
+      } catch (error) {
+        if (!(error instanceof StaysKept)) throw error;
+        passed.set(String(row.batch), error);
+      }
+    }
+  }
+  private undoBatch(batch: string): Undone {
     return transaction(this.db, () => {
       // A short id from `memory journal` is the end of a batch id.
-      const full =
-        batch &&
-        (
-          this.db
-            .prepare(
-              'SELECT batch FROM journal WHERE batch = ? OR substr(batch, -length(?)) = ? ORDER BY id DESC LIMIT 1',
-            )
-            .get(batch, batch, batch) as Row | undefined
-        )?.batch;
-      const target =
-        (full ? String(full) : batch) ??
-        (
-          this.db
-            .prepare(
-              "SELECT batch FROM journal WHERE undone = 0 AND op NOT IN ('feedback','topic','sync') ORDER BY id DESC LIMIT 1",
-            )
-            .get() as Row | undefined
-        )?.batch;
-      if (!target) throw new UserError('Nothing to undo.');
-      const entries = this.journal(10000, String(target)).filter(
+      const full = (
+        this.db
+          .prepare(
+            'SELECT batch FROM journal WHERE batch = ? OR substr(batch, -length(?)) = ? ORDER BY id DESC LIMIT 1',
+          )
+          .get(batch, batch, batch) as Row | undefined
+      )?.batch;
+      const target = full ? String(full) : batch;
+      const entries = this.journal(10000, target).filter(
         (entry) => !entry.undone && entry.op !== 'sync',
       );
       if (!entries.length) throw new UserError(`Nothing to undo in ${target}.`);
@@ -972,7 +998,7 @@ export class Items {
         const now = entry.op === 'share' ? this.get(entry.item) : undefined;
         if (now && keptOf(now)) this.keepLine(now.id, keptOf(now));
       }
-      return { batch: String(target), changes: entries.length };
+      return { batch: target, changes: entries.length };
     });
   }
   /**
@@ -990,7 +1016,7 @@ export class Items {
     const next = now.supersededBy === after?.supersededBy ? null : now.supersededBy;
     const words = next === null ? null : this.get(next);
     if (!kept && ((words && keptOf(words)) || (after && now.text !== after.text)))
-      throw new UserError(
+      throw new StaysKept(
         `[m:${words?.id ?? now.id}] has new words since you kept it, and they stay yours.`,
         `To share them: \`${commandName()} memory share ${words?.id ?? now.id}\`.`,
       );

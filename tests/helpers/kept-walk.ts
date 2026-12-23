@@ -422,22 +422,42 @@ export class Walker {
       .sort((a, b) => a.id - b.id);
   }
   /** Words a model may have read here and must not hand on: of a note she keeps, or one about her. */
-  secret(who: Computer, n: number) {
+  secret = (who: Computer, n: number) => this.given(who, n, true)?.words;
+  /**
+   * The same with the note. One that MyPi keeps by itself says as little by one common word as a note about
+   * her does, when an agent writes. MyPi's own learning takes one word of it too (`learned`).
+   */
+  given(who: Computer, n: number, learned = false) {
     const never = new Set(this.never());
     const team = who.sync.teamOf(this.project(who));
     // What a model reads for this project: its notes, the handbook of its team, and those about her.
     const read = [this.project(who), `handbook:${String(team?.workspace)}`, null];
     const mine = this.mine(who).filter((item) => read.includes(item.project));
-    const words = mine.flatMap((item) =>
-      item.kind === 'profile' || keptOf(item) !== null
-        ? wordsIn(item.text)
-            // One common word of a note about her tells nothing: only where both are.
-            .filter((word) => item.kind !== 'profile' || item.text.includes(second(word)))
-            .filter((word) => never.has(word))
-            .map((word) => (item.kind === 'profile' ? `${word} and ${second(word)}` : word))
-        : [],
-    );
+    const words = mine.flatMap((item) => {
+      if (item.kind !== 'profile' && keptOf(item) === null) return [];
+      const byItself = item.kind === 'profile' || who.memory.items.keptByItself(item.id);
+      const two = item.kind === 'profile' || (byItself && !learned);
+      return (
+        wordsIn(item.text)
+          // One common word of a note about her tells nothing: only where both are.
+          .filter((word) => !two || item.text.includes(second(word)))
+          .filter((word) => never.has(word))
+          .map((word) => ({
+            id: item.id,
+            byItself,
+            words: two ? `${word} and ${second(word)}` : word,
+          }))
+      );
+    });
     return pickOf(words, n);
+  }
+  /** An agent was given this note in its session: MyPi's log says so. */
+  logged(who: Computer, session: string, note?: { id: number }) {
+    if (note)
+      who.memory.db
+        .prepare("INSERT INTO recalls(session, at, refs, tokens, why) VALUES (?, 1, ?, 1, '[]')")
+        .run(session, JSON.stringify([`m:${note.id}`]));
+    return { agent: 'claude-code', session };
   }
   /** Run a change on a computer; texts that are no longer in a note there because of it are gone. */
   async change<T>(who: Computer, run: () => T | Promise<T>): Promise<T | undefined> {
@@ -674,14 +694,14 @@ export class Walker {
     const projectNotes = (statuses?: readonly string[]) =>
       this.mine(who, { about: false, ...(statuses ? { statuses } : {}) });
     const quote = 'look at the export again';
-    const both = (item: MemoryItem) =>
+    const both = (item: Pick<MemoryItem, 'kind'>) =>
       item.kind === 'profile' ? `${word} and ${second(word)}` : word;
     switch (op) {
       case 'save':
         add(`The export of ${word} runs at night`);
         return this.quiet();
       case 'savePersonal':
-        add(`I like ${word} better`, b % 2 ? { type: 'preference' } : {});
+        add(`I like ${both({ kind: 'profile' })} better`, b % 2 ? { type: 'preference' } : {});
         return this.quiet();
       case 'saveAbout':
         return this.wrote(w.about(who, `Prefers ${word} and ${second(word)}`));
@@ -801,26 +821,29 @@ export class Walker {
         return;
       }
       case 'agentSave': {
-        const secret = this.secret(who, b);
+        const secret = this.given(who, b);
+        // Without a session nobody knows what it was given: then a word of one she keeps tells too.
+        const unknown = secret && !secret.byItself && a % 3 === 0;
         const saved = await who.route<MemoryItem>('/memory/save', {
-          text: `The export stops with ${secret ?? 'the night'}, ${word}`,
+          text: `The export stops with ${secret?.words ?? 'the night'}, ${word}`,
           cwd: w.repo,
           source: 'tool:claude-code',
+          ...(unknown ? {} : this.logged(who, `agent${this.at}`, secret)),
           kind: 'project',
           type: 'fact',
         });
-        this.wrote(items.get(saved.id)!, wordsIn(secret ?? ''));
+        this.wrote(items.get(saved.id)!, wordsIn(secret?.words ?? ''));
         return this.quiet();
       }
       case 'agentEdit': {
         const item = pickOf(projectNotes(), a);
         if (!item) return;
-        const secret = this.secret(who, b);
+        const secret = this.given(who, b);
         await this.change(who, async () => {
           const next = await who.route<MemoryItem>('/memory/edit', {
             id: item.id,
-            text: `Until ${secret ?? 'the morning'} it is ${word}`,
-            agent: 'claude-code',
+            text: `Until ${secret?.words ?? 'the morning'} it is ${word}`,
+            ...this.logged(who, `agent${this.at}`, secret),
           });
           // With words of a kept note it is hers alone, and the open one it corrects is not.
           const now = items.get(next.id)!;
@@ -916,8 +939,9 @@ export class Walker {
       case 'runResult': {
         const team = who.sync.teamOf(this.project(who));
         if (!team) return;
-        const secret = this.secret(who, a);
-        const says = `The export of ${secret ?? 'nothing'} is slow`;
+        const secret = this.given(who, a);
+        this.logged(who, `research:run${this.at}`, secret);
+        const says = `The export of ${secret?.words ?? 'nothing'} is slow`;
         const data = {
           name: 'export',
           goal: 'Make the export faster',

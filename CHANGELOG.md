@@ -13,13 +13,15 @@ A note you keep stays with you, whatever happens to it, until you share it.
 - **See which kept notes went out before:** `mypi team status` and `mypi doctor` name them, and `mypi memory private N` takes one back.
   Your team's computers forget its words with their next sync, from their history too.
 - **An evidence card, a run's result and a comment say of a note only what your team has.** Any other note is counted, and no more.
-- **A note that Ask MyPi or an agent writes with words of one you keep stays yours too,** and the answer says so.
+- **A note that Ask MyPi or an agent writes with words of one you keep stays yours too,** and the answer says so. MyPi goes by which
+  notes it gave the agent. So does one that says a note about you again.
 - **A hand-off sends the summary you were shown,** or nothing.
 - **A project that goes from your private workspace to a team leaves behind what you keep.** Results of runs that another computer did
   go with their numbers only. If something cannot leave first, nothing goes, and MyPi says so.
 - **A note that left the project on one computer stays out** when you only pinned it or called it wrong on another. New words still
   bring it back.
 - **Undo takes back one act of a note, and no more.** Undoing an older one leaves the words the note got since, and what replaced it.
+  A plain `mypi memory undo` passes over a change that cannot be undone, and names it.
 - **A note shared while its project did not sync goes to the team when the project does.** It never did before.
 - **`mypi memory forget N --purge` removes the note from the server too.** It stayed there before, and on your other computers.
 - **Fixed: after a server was restored from a copy, a note could go from all your computers.**
@@ -29,6 +31,8 @@ A note you keep stays with you, whatever happens to it, until you share it.
 - **Upgrade all your computers.** An older MyPi on another computer can still share a note you keep, when it changed the note before it
   heard of that. One on 0.34.2 takes the note back, but not a correction that the older one made of it. What you kept on an older
   one in your private workspace, a newer one cannot tell: upgrade it before you move that project to a team.
+
+Your memory gets two indexes at the first start (schema 24), after a backup. MyPi 0.34.1 can still open it.
 
 For servers: nothing changes on the wire. A note shared again after it was kept carries `conflict: null`, which servers and older
 clients read as "no conflict".

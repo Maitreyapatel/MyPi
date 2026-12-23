@@ -71,8 +71,8 @@ export function applyMemory(
 ): { summary: string; undo: Undo } {
   const { items } = deps;
   // This model may have read any note: words of one its person keeps make the new one theirs too.
-  const kept = (text: string, old?: MemoryItem) =>
-    keptWhenWritten(deps.db, items, text, { said, ...(old ? { old } : {}) });
+  const kept = (text: string, project: string | null, old?: MemoryItem) =>
+    keptWhenWritten(deps.db, items, text, { said, project, ...(old ? { old } : {}) });
   const ending = (item: MemoryItem, how: unknown) =>
     how && keptOf(item) ? `. ${keptNote(item.id)}` : '';
   const id = () => {
@@ -86,7 +86,7 @@ export function applyMemory(
     const type = (ITEM_TYPES as readonly string[]).includes(p.type ?? '')
       ? (p.type as ItemType)
       : 'fact';
-    const how = scope ? kept(p.text) : null;
+    const how = scope ? kept(p.text, scope) : null;
     const item = items.add(
       {
         kind: scope ? 'project' : 'profile',
@@ -104,7 +104,7 @@ export function applyMemory(
   } else if (p.op === 'edit') {
     const old = id();
     if (!p.text?.trim()) throw new UserError('Give the corrected text.');
-    const how = old.kind === 'project' && !keptOf(old) ? kept(p.text, old) : null;
+    const how = old.kind === 'project' && !keptOf(old) ? kept(p.text, old.project, old) : null;
     const next = items.supersede(
       old.id,
       p.text,

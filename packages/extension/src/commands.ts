@@ -147,8 +147,17 @@ async function search(
   if (action && map[action]) await act(ctx, daemon, state, map[action]!, id);
 }
 async function undo(ctx: ExtensionCommandContext, daemon: Daemon) {
-  const result = await daemon.call<{ batch: string; changes: number }>('/memory/undo', {});
-  ctx.ui.notify(`Undid ${result.changes} memory change${result.changes === 1 ? '' : 's'}.`, 'info');
+  const result = await daemon.call<{ batch: string; changes: number; left?: string[] }>(
+    '/memory/undo',
+    {},
+  );
+  ctx.ui.notify(
+    [
+      ...(result.left ?? []).map((why) => `Not undone: ${why}`),
+      `Undid ${result.changes} memory change${result.changes === 1 ? '' : 's'}.`,
+    ].join('\n'),
+    'info',
+  );
 }
 async function status(ctx: ExtensionCommandContext, daemon: Daemon) {
   const s = await daemon.call<MemoryStatus>('/status', {});
