@@ -8,6 +8,15 @@ import { run } from './process.js';
 import { behindLink } from './sandbox.js';
 import { globMatcher } from './spec.js';
 
+/**
+ * git runs no program that a repository names: no hook, no watcher of files, nothing in a repository inside
+ * this one. The person's own filters are another matter: see `foreignCopies`.
+ */
+const NOTHING_RUNS = [
+  'core.hooksPath=/dev/null',
+  'core.fsmonitor=false',
+  'submodule.recurse=false',
+].flatMap((setting) => ['-c', setting]);
 /** The copies that hold someone else's commit, with what turns off the person's filters in each. */
 const foreignCopies = new Map<string, Awaited<ReturnType<typeof filtersOff>>>();
 /** From now on every git call in this copy runs none of the person's filters (0.35). */
@@ -42,17 +51,13 @@ async function gitRaw(
   input?: string,
 ): Promise<string> {
   const off = foreignCopies.get(cwd);
-  const result = await run(
-    'git',
-    ['-c', 'core.hooksPath=/dev/null', ...(off?.args ?? []), ...args],
-    {
-      cwd,
-      env: { ...env(), ...off?.env, ...extra },
-      timeout: 120_000,
-      maxBytes: 8 * 1024 * 1024,
-      ...(input !== undefined ? { input } : {}),
-    },
-  );
+  const result = await run('git', [...NOTHING_RUNS, ...(off?.args ?? []), ...args], {
+    cwd,
+    env: { ...env(), ...off?.env, ...extra },
+    timeout: 120_000,
+    maxBytes: 8 * 1024 * 1024,
+    ...(input !== undefined ? { input } : {}),
+  });
   if (result.code !== 0)
     throw new UserError(
       `git ${args[0]} failed: ${(result.stderr || result.stdout).trim().split('\n').slice(-3).join(' ')}`,
@@ -367,12 +372,26 @@ export async function trackedFiles(cwd: string, commit?: string | null): Promise
  * brings none, and never meets the person's own untracked copy.
  */
 const NO_INPUTS = ['--', '.', ':(exclude).mypi'];
+/**
+ * The same for a copy that commands ran in, without the repositories inside it (submodules). git would look
+ * into one with git itself, by the settings it finds there, and a command may have written those (0.35).
+ */
+async function ownFiles(cwd: string): Promise<string[]> {
+  const entries = listed(await gitRaw(cwd, {}, ['ls-files', '-s', '-z']));
+  return [
+    ...NO_INPUTS,
+    ...entries
+      .filter((entry) => entry.startsWith('160000 '))
+      .map((entry) => `:(exclude,literal)${entry.slice(entry.indexOf('\t') + 1)}`),
+  ];
+}
 /** Files changed (tracked or new) relative to `base`, as repo-relative paths; `.mypi/` aside. */
 export async function changedFiles(cwd: string, base: string): Promise<string[]> {
-  const tracked = (await git(cwd, 'diff', '--name-only', base, ...NO_INPUTS)).split('\n');
-  const untracked = (
-    await git(cwd, 'ls-files', '--others', '--exclude-standard', ...NO_INPUTS)
-  ).split('\n');
+  const own = await ownFiles(cwd);
+  const tracked = (await git(cwd, 'diff', '--name-only', base, ...own)).split('\n');
+  const untracked = (await git(cwd, 'ls-files', '--others', '--exclude-standard', ...own)).split(
+    '\n',
+  );
   return [...new Set([...tracked, ...untracked].filter(Boolean))];
 }
 /** Reading only: git takes no lock it can do without. */
@@ -555,12 +574,14 @@ export async function codeAt(
 }
 /** The change since `base`, `.mypi/` aside. */
 export async function diff(cwd: string, base: string): Promise<string> {
-  await git(cwd, 'add', '-A', '-N', ...NO_INPUTS);
-  return git(cwd, 'diff', '--binary', base, ...NO_INPUTS);
+  await git(cwd, 'add', '-A', '-N', ...(await ownFiles(cwd)));
+  // Asked again: a repository that was made there is one of these now.
+  const own = await ownFiles(cwd);
+  return git(cwd, 'diff', '--binary', '--no-ext-diff', '--no-textconv', base, ...own);
 }
 /** Commit everything but `.mypi/`. */
 export async function commitAll(cwd: string, message: string): Promise<string> {
-  await git(cwd, 'add', '-A', ...NO_INPUTS);
+  await git(cwd, 'add', '-A', ...(await ownFiles(cwd)));
   await git(cwd, 'commit', '-q', '--allow-empty', '-m', message);
   return head(cwd);
 }
@@ -572,7 +593,8 @@ export async function runFiles(cwd: string): Promise<string[]> {
 }
 export async function resetTo(cwd: string, commit: string) {
   await git(cwd, 'reset', '-q', '--hard', commit);
-  await git(cwd, 'clean', '-qfd');
+  // Twice: a repository that a command made there goes too.
+  await git(cwd, 'clean', '-qffd');
 }
 /** What a file is now: its content, or where a link leads and what is there inside the copy. */
 async function sumOf(cwd: string, file: string): Promise<string> {

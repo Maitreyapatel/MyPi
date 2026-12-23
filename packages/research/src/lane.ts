@@ -361,7 +361,8 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
     outcome.nextIdeas = sub?.nextIdeas ?? [];
     board.activity(agentId, 'checking the change', 'checking');
     const changed = await changedFiles(lane.path, base);
-    const outside = changed.filter((f) => !editable(f) || readOnly(f));
+    // A name that ends in a slash is a repository made in the project: git would keep only its commit's id.
+    const outside = changed.filter((f) => !editable(f) || readOnly(f) || f.endsWith('/'));
     if (agent.rateLimited) {
       outcome.limit = agent.limit;
       await discard('cancelled', `provider limit: ${truncate(agent.limit?.message ?? '', 120)}`);

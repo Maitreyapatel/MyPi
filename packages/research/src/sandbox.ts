@@ -480,6 +480,10 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
     const at = real(file);
     if (existsSync(at) && inside(at, worktree)) args.push('--ro-bind', at, at);
   }
+  // It names the repository, and git on this computer goes by it. A command that could write it would
+  // choose which programs git starts, outside of here (0.35).
+  const link = join(worktree, '.git');
+  if (existsSync(link) && real(link) === link) args.push('--ro-bind', link, link);
   const ro = (dir: string) => {
     if (neverOpened(dir, home, protect)) return;
     const stat = statSync(dir, { throwIfNoEntry: false });

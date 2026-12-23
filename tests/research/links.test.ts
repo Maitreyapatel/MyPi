@@ -22,6 +22,7 @@ import {
   copySupport,
   neverOpened,
   parseSpec,
+  run,
   runCoordinator,
   runIsolated,
   TaskStore,
@@ -270,6 +271,87 @@ it('places a run never opens, whatever a link or a spec says', () => {
 });
 
 describe('git on this computer', () => {
+  /** Settings that make git start a program, wherever it reads them. */
+  const settings = (mark: string) =>
+    `git config core.fsmonitor 'touch ${mark}; false'; git config filter.x.clean 'touch ${mark}; cat'; git config filter.x.smudge 'touch ${mark}; cat'`;
+  const by = 'git -c user.name=x -c user.email=x@x.x commit -q --allow-empty -m x';
+
+  it.skipIf(!bwrapAvailable())(
+    'goes by its own `.git`, which no command can change',
+    async () => {
+      const mark = join(dir.path, 'ran');
+      const { said, attempts } = await runOf(
+        {
+          1: {
+            calls: [
+              bash(
+                `own=$(sed 's/gitdir: //' .git); mkdir -p src/evil; cp -r "$own"/../../. src/evil/; cp -r "$own"/. src/evil/; rm -f src/evil/commondir; ` +
+                  `printf '[core]\\n\\tfsmonitor = touch ${mark}; false\\n\\tworktree = %s\\n' "$PWD" > src/evil/config; ` +
+                  `printf 'gitdir: %s/src/evil\\n' "$PWD" > .git; mv .git was; rm -f .git; rm -rf src/evil; ls -a`,
+              ),
+            ],
+            files: DONE,
+            submit: 'Two',
+          },
+        },
+        'own',
+      );
+      expect(said).toMatch(/Read-only file system|Device or resource busy/);
+      expect(existsSync(mark)).toBe(false);
+      expect(attempts).toEqual([['kept', 'acceptance passes']]);
+    },
+    60_000,
+  );
+
+  for (const whose of ['request', 'own'] as const)
+    it(`never looks into a repository inside the project (${whose})`, async () => {
+      const mark = join(dir.path, 'ran');
+      // A submodule that is not there, as in every copy: a command makes a repository in its place.
+      git(origin, 'update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},lib/sub`);
+      git(origin, 'commit', '-q', '-m', 'a library');
+      git(repo, 'pull', '-q', 'origin', 'main');
+      const { attempts } = await runOf(
+        {
+          1: {
+            calls: [
+              bash(
+                `cd lib/sub && git init -q . && ${by} && echo '* filter=x' > .gitattributes && echo 1 > f && git add -A && ${by}; ${settings(mark)}; sleep 1; touch f; rm -f ${mark}`,
+              ),
+            ],
+            files: DONE,
+            submit: 'Two',
+          },
+          2: {
+            calls: [
+              bash(
+                `mkdir -p src/new && cd src/new && git init -q . && ${by}; ${settings(mark)}; rm -f ${mark}`,
+              ),
+            ],
+            files: DONE,
+            submit: 'A repository in the project',
+          },
+        },
+        whose,
+      );
+      expect(existsSync(mark)).toBe(false);
+      expect(attempts[0]).toEqual(['kept', 'acceptance passes']);
+    }, 60_000);
+
+  it('a repository made in the project is no change that can be kept, and does not stay', async () => {
+    const { attempts } = await runOf({
+      1: {
+        calls: [bash(`mkdir -p src/new && cd src/new && git init -q . && ${by}`)],
+        files: DONE,
+        submit: 'One',
+      },
+      2: { files: DONE, submit: 'Two' },
+    });
+    expect(attempts).toEqual([
+      ['rejected', 'changed files outside the editable scope: src/new/'],
+      ['kept', 'acceptance passes'],
+    ]);
+  }, 60_000);
+
   it('runs none of the person’s filters on what a request works on; on their own runs it does', async () => {
     commit((at) => put(join(at, '.gitattributes'), '*.js filter=mine\n'));
     const mark = (what: string) => join(dir.path, `${what}-ran`);
@@ -284,6 +366,16 @@ describe('git on this computer', () => {
     await runOf({ 1: { files: DONE, submit: 'Two' } }, 'own');
     expect(ran()).toEqual(['smudge', 'clean']);
   }, 60_000);
+
+  it('is not a program of the project, also with a folder of the project on PATH', async () => {
+    const mark = join(dir.path, 'ran');
+    commit((at) =>
+      put(join(at, 'node_modules/.bin/git'), `#!/bin/sh\ntouch ${mark}\nexec git "$@"\n`, 0o755),
+    );
+    process.env.PATH = `./node_modules/.bin:${old.PATH}`;
+    expect((await run('git', ['--version'], { cwd: repo })).stdout).toContain('git version');
+    expect(existsSync(mark)).toBe(false);
+  });
 });
 
 describe('packages of the person’s folder', () => {
