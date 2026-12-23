@@ -58,6 +58,8 @@ const FORGOTTEN = 'team.forgotten';
 type Forgotten = 'kept' | 'open' | 'heard';
 /** Notes you kept here again, which no record says (0.34.2). */
 const UNTOLD = 'team.untold';
+/** Notes of yours that went, and the ones that had replaced them: by their ids, without any words. */
+const WENT = 'team.went';
 /** Records of your notes in a project they are not in any more, to take away there (0.34.2). */
 const STRAYS = 'team.strays';
 interface Stray {
@@ -583,6 +585,23 @@ export class TeamSync {
     const next = Object.entries({ ...all, ...(how ? { [uid]: how } : {}) }).slice(-2000);
     setMeta(this.db, FORGOTTEN, Object.fromEntries(next));
   }
+  /** `next`: the id of the note that had replaced it. Null: it is here again. */
+  private went(uid: string, next: string | null) {
+    const { [uid]: was, ...all } = getMeta<Record<string, string>>(this.db, WENT) ?? {};
+    if (!was && !next) return;
+    const now = Object.entries({ ...all, ...(next ? { [uid]: next } : {}) }).slice(-2000);
+    setMeta(this.db, WENT, Object.fromEntries(now));
+  }
+  /**
+   * Your note that had replaced this one, which was deleted for good here: the journal says nothing of it.
+   * Null when you shared that one by itself. @internal
+   */
+  replacedGone(uid: string): number | null {
+    const next = this.itemOf(getMeta<Record<string, string>>(this.db, WENT)?.[uid] ?? '');
+    if (!next || next.author) return null;
+    const said = this.items.said(next.id);
+    return said?.how === 'open' && said.by === 'user' ? null : next.id;
+  }
   /** @internal */
   forgotten = (uid: string) => getMeta<Record<string, Forgotten>>(this.db, FORGOTTEN)?.[uid];
   /** A note of yours that comes from another computer. @internal */
@@ -637,6 +656,10 @@ export class TeamSync {
     if (inMe(item) || there) queueMe(this, item, there ? 2000 : 0);
     if (!after) this.remember(item.uid, keptOf(item) ? 'kept' : 'open');
     else if (!before) this.remember(item.uid, null);
+    if (!after || !before) {
+      const next = !after && item.supersededBy ? this.items.get(item.supersededBy)?.uid : null;
+      this.went(item.uid, next ?? null);
+    }
     if (item.kind !== 'project') return;
     const at = this.known('note', item.uid);
     // You kept it here: until a record says so, no other computer can know.

@@ -158,6 +158,8 @@ interface Kept {
   /** Where she kept it, and whether the other computer heard of that. Never, when the project went before. */
   who: Computer;
   told: boolean | 'never';
+  /** The words of its notes that the server can tell of. One it never had, kept on one computer, is not. */
+  heard: Set<string>;
   /** Its batch in the journal, and whether she took it back. */
   batch?: string | undefined;
   undone?: boolean;
@@ -202,25 +204,30 @@ export class Walker {
   met(who: Computer, told: boolean) {
     const [here, there] = [this.hears(who), this.hears('server')];
     if (told) for (const step of here) there.add(step);
-    for (const kept of this.kept) if (kept.who !== who && this.tells(kept)) kept.told ||= true;
+    for (const kept of this.kept) {
+      const words = kept.who === who ? [] : this.tells(kept);
+      if (words.length) kept.told ||= true;
+      for (const word of words) kept.heard.add(word);
+    }
     for (const step of there) here.add(step);
   }
-  /** The server has something that says to the other computer that this note is kept. */
-  tells({ words }: Kept) {
-    const uids = new Set([...words].flatMap((word) => [...(this.texts.get(word)?.notes ?? [])]));
-    return this.w.server
-      .records()
-      .some((r) =>
-        r.deleted
-          ? r.data.kept === true && uids.has(r.uid)
-          : /\.me$/.test(r.uid) && uids.has(r.uid.slice(0, -3)),
-      );
+  /** The words of whose notes the server says to the other computer that they are kept. */
+  tells({ words }: Kept): string[] {
+    const kept = new Set(
+      this.w.server
+        .records()
+        .filter((r) => (r.deleted ? r.data.kept === true : /\.me$/.test(r.uid)))
+        .map((r) => r.uid.replace(/\.me$/, '')),
+    );
+    return [...words].filter((word) =>
+      [...(this.texts.get(word)?.notes ?? [])].some((uid) => kept.has(uid)),
+    );
   }
   /** Projects that are gone since the last step take with them what nobody heard. */
   gone(before: readonly string[]) {
     const now = new Set(this.w.fake.projects.keys());
     if (before.every((id) => now.has(id))) return;
-    for (const kept of this.kept) if (!kept.told && !this.tells(kept)) kept.told = 'never';
+    for (const kept of this.kept) if (!kept.told && !this.tells(kept).length) kept.told = 'never';
   }
   /** A note of hers now has this text. */
   /** `apart`: they are together only while one is said to replace the other. */
@@ -372,16 +379,22 @@ export class Walker {
    */
   reached(now: boolean) {
     const hidden = new Set<string>();
-    for (const { at, knew, words, again, news, told, undone } of this.kept) {
+    for (const { at, knew, words, again, news, told, undone, heard } of this.kept) {
       if (now && undone) continue;
+      const unheard = (word: string) => now && told === true && words.has(word) && !heard.has(word);
       const queue = [...words];
       const seen = new Set<string>();
       while (queue.length) {
         const text = this.texts.get(queue.pop()!);
-        if (!text || seen.has(text.word)) continue;
+        if (!text || seen.has(text.word) || unheard(text.word)) continue;
         if (now && text.shared.some((when) => when > at || !knew.has(when))) continue;
         if (now && again && text.shared.length && !words.has(text.word)) continue;
         if (now && (text.twin || !news || told === 'never')) continue;
+        // Kept, changed and shared again before anyone could hear of it: the other one may bring it back.
+        const shares = [...text.notes].flatMap((uid) => this.sharedNotes.get(uid) ?? []);
+        if (now && !told && shares.some((when) => when > at)) continue;
+        // She forgot it on one computer, and the other knows what replaced it: neither knows the whole line.
+        if (now && text.lost.size && !words.has(text.word)) continue;
         // She forgot it on the other computer meanwhile, which then has no way to hear that it is kept.
         if (now && !told && text.wasLost) continue;
         seen.add(text.word);
@@ -544,7 +557,8 @@ export class Walker {
       !this.mine(who, { statuses: EVERY }).some(
         (n) => keptOf(n) === 'me' && wordsIn(n.text).some((word) => words.has(word)),
       );
-    this.kept.push({ at: this.at, knew, words, again, news, who, told: alone ? 'never' : false });
+    const told = alone ? ('never' as const) : false;
+    this.kept.push({ at: this.at, knew, words, again, news, who, told, heard: new Set() });
   }
   shares(who: Computer, item: Pick<MemoryItem, 'text' | 'uid'>) {
     this.hears(who).add(this.at);
@@ -1158,6 +1172,11 @@ export class Walker {
         const inLine = (who: Computer, list: MemoryItem[]) =>
           list.some((n) => n.uid === note.uid && who.memory.items.line(n.id).length > 1);
         if (keptOf(note) && ann.some((who, j) => inLine(who, notes[j]!))) continue;
+        // Or it was of a line then, that MyPi kept.
+        const ever = new Set(words);
+        for (const word of ever) for (const one of this.texts.get(word)!.ever) ever.add(one);
+        const others = notes.flat().filter((n) => n.uid !== note.uid && keptOf(n));
+        if (keptOf(note) && others.some((n) => wordsIn(n.text).some((w) => ever.has(w)))) continue;
         if (!his) problems.push(`Ben does not have ${words.join()} (${note.share}, computer ${i})`);
       }
     });

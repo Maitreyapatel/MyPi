@@ -184,7 +184,8 @@ export function openHere(
 ): number {
   if (forTeam(item.text) !== note.text && s.items.rewritten(item.id))
     otherWords(s, item, item.text, batch);
-  // The words first: the share is for those.
+  // What waited here was its removal. The words first: the share is for those.
+  s.drop('note', String(item.uid));
   s.items.applyRemote(String(item.uid), note, batch);
   if (shared) s.items.keep(item.id, null, { by: 'sync' });
   // Nobody shared it by an act: the first look at its words is still to come, when a team gets it.
@@ -331,9 +332,10 @@ function applyOwn(
     if (!isNews(r, known)) return 0;
     if (r.data.kept === true) {
       const how = s.live('note', keptUid(r.uid)) ? 'me' : 'here';
-      const next = s.items.keepGone(r.uid, how);
+      const went = s.items.keepGone(r.uid, how);
+      const next = went === undefined ? s.replacedGone(r.uid) : went;
       // Its words went into another note of yours, before it was forgotten here: that one is of its line.
-      if (next !== null && !s.items.sharedApart(next)) keepHere(s, s.items.require(next), how);
+      if (next !== null) keepHere(s, s.items.require(next), how);
     }
     if (!item || keptOf(item)) return 0;
     if (r.data.kept === true) return keptThere(s, item, known, batch);

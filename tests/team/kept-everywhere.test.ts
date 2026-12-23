@@ -1334,6 +1334,23 @@ describe('what the walks found', () => {
     expect(state(lap, into)).toBe('me');
     expect(state(desk, other.id)).toBe('me');
   });
+  holds('also when it was deleted for good there', async (w) => {
+    const { desk, lap, ben, note } = await three(w);
+    w.add(desk, 'MARBLE is grey');
+    await w.settle();
+    const [mine, into] = [noteOf(lap, 'QUARTZ')!.id, noteOf(lap, 'MARBLE')!.id];
+    const text = 'QUARTZ is sold in March, MARBLE is grey';
+    lap.memory.items.update(into, { text }, 'edit', 'tidy', 'tidy:1');
+    const replaced = { status: 'superseded' as const, supersededBy: into };
+    lap.memory.items.update(mine, replaced, 'supersede', 'tidy', 'tidy:1');
+    lap.memory.items.forget(mine, 'user', true);
+    await desk.route('/memory/private', { id: note.id });
+    await w.settle(desk);
+    await w.settle();
+    await w.settle();
+    expect(w.leaks('QUARTZ', ben)).toEqual([]);
+    expect(state(lap, into)).toBe('me');
+  });
   holds(
     'back in its project by an undo elsewhere, it is looked at before a team gets it',
     async (w) => {
@@ -1406,6 +1423,24 @@ describe('what the walks found', () => {
       for (const who of [desk, lap]) expect(state(who, noteOf(who, 'BASALT')!.id)).toBe(null);
       expect(noteOf(ben, 'BASALT')?.uid).toBe(next.uid);
       expect(w.leaks('QUARTZ', ben)).toEqual([]);
+    },
+  );
+  holds(
+    'new words after a share are not lost to a computer that just changed the note',
+    async (w) => {
+      const { desk, lap, note } = await three(w);
+      await desk.route('/memory/private', { id: note.id });
+      await w.settle();
+      lap.memory.items.pin(noteOf(lap, 'QUARTZ')!.id, true, 'user');
+      await desk.route('/memory/share', { id: note.id });
+      await w.settle(desk);
+      // The laptop hears of the share while its own change still waits.
+      await lap.sync.pull();
+      desk.memory.items.update(note.id, { text: 'MARBLE is sold in May' }, 'edit', 'user');
+      await w.settle(desk);
+      await w.settle();
+      await w.settle();
+      for (const who of [desk, lap]) expect(noteOf(who, 'MARBLE')?.uid).toBe(note.uid);
     },
   );
   holds('replaced by two at once, a kept note does not go to and fro for ever', async (w) => {

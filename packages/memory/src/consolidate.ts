@@ -154,6 +154,8 @@ export async function consolidateWithModel(
           );
           if (valid.length < 2) continue;
           const [first, ...rest] = valid;
+          // Notes that one of these replaced before: their words may be in the new text too (`Items.line`).
+          const earlier = items.line(first!).filter((id) => !valid.includes(id));
           items.update(
             first!,
             { text: action.text, confidence: 0.6 },
@@ -169,6 +171,7 @@ export async function consolidateWithModel(
               'tidy: merge',
               batch,
             );
+          for (const id of earlier) items.update(id, {}, 'supersede', 'tidy: merge', batch);
           counts.merged += rest.length;
         }
       }

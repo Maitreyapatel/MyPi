@@ -795,9 +795,10 @@ export class Items {
   }
   /**
    * A note was kept on another computer after it went from this one: if undo brings it back, it is kept.
-   * Returns your note that had replaced it here, which may have its words.
+   * Returns your note that had replaced it here, which may have its words; undefined: the journal has nothing
+   * of it.
    */
-  keepGone(uid: string, how: 'me' | 'here'): number | null {
+  keepGone(uid: string, how: 'me' | 'here'): number | null | undefined {
     const row = this.db
       .prepare(
         `SELECT item, undone, coalesce(after, before) AS copy FROM journal
@@ -807,13 +808,19 @@ export class Items {
       )
       .get(uid) as Row | undefined;
     const was = row ? (JSON.parse(String(row.copy)) as MemoryItem) : null;
-    if (!row || !was || was.author) return null;
+    if (!row || !was) return undefined;
+    if (was.author) return null;
     const kept = { ...was, share: 'private', privateTo: how === 'me' ? 'me' : null };
     // It may be here already by its kept copy, under another number.
     if (!this.db.prepare('SELECT 1 FROM items WHERE uid = ?').get(uid))
       this.log(newBatch('kept'), 'sync', Number(row.item), was, kept, 'kept');
     const next = row.undone || was.supersededBy === null ? undefined : this.get(was.supersededBy);
-    return next && !next.author ? next.id : null;
+    if (!next || next.author) return null;
+    // Unless its person shared that one by itself, with those words.
+    const said = this.said(next.id);
+    const apart =
+      said?.how === 'open' && (said.at ?? 0) > this.linkedAt([Number(row.item), next.id]);
+    return apart ? null : next.id;
   }
   /** Whether `note` replaces this one, by way of others or not. */
   replaces(note: number, from: number): boolean {
