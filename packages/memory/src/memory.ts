@@ -5,6 +5,7 @@ import {
   commandName,
   estimateTokens,
   isRunSession,
+  looksPersonal,
   OTHER_AGENTS,
   UserError,
   type OtherAgent,
@@ -20,7 +21,7 @@ import { callsToday, getMeta, openDb, setMeta, type Db, type Row } from './db.js
 import type { Embedder } from './embeddings.js';
 import { episodeCount } from './episodes.js';
 import { extractSession, type ExtractResult } from './extract.js';
-import { Items } from './items.js';
+import { Items, type Kept } from './items.js';
 import { keptWhenWritten, type Writer } from './kept.js';
 import { recall, type RecallOptions } from './recall.js';
 import type { Llm } from './llm.js';
@@ -80,6 +81,16 @@ export function classify(text: string, inProject: boolean): { kind: ItemKind; ty
     ? { kind: 'project', type: 'convention' }
     : { kind: 'profile', type: 'preference' };
 }
+/** The first person, or a word about the person: what makes a note one about them. */
+const aboutAPerson = (text: string) =>
+  /\b(i(?!\.e\b)|me|my|mine|myself)\b/i.test(text) || looksPersonal({ text });
+/**
+ * The type of a note that goes to a project, when nobody named one (0.35). There "always", "never",
+ * "please" and "prefer X over Y" say how the project works: a convention, which its team may have.
+ * Only what speaks of a person is a preference, and stays with them.
+ */
+const projectType = (text: string, guess: ItemType): ItemType =>
+  guess === 'preference' && !aboutAPerson(text) ? 'convention' : guess;
 export class Memory {
   readonly items: Items;
   readonly vectors: VectorIndex;
@@ -164,6 +175,8 @@ export class Memory {
       measured?: boolean;
       /** Where it applies (0.34): a note with paths is about the project, never about you. */
       paths?: readonly string[] | null;
+      /** Kept from the team from the start (0.35). */
+      kept?: Kept;
       /** A model wrote it: who, as far as it is known (`keptWhenWritten`). */
       byModel?: Writer;
     },
@@ -179,20 +192,19 @@ export class Memory {
     const kind =
       options.kind ??
       (placed || (options.type && options.type !== inferred.type) ? 'project' : inferred.kind);
-    const type = options.type ?? inferred.type;
+    const type =
+      options.type ?? (kind === 'project' ? projectType(text, inferred.type) : inferred.type);
     // Written by a tool or a run, whose session is its name.
     const source = options.source ?? '';
     const byModel =
-      options.byModel ??
-      (/^(tool|research)/.test(source)
-        ? isRunSession(source)
-          ? { session: source }
-          : {}
-        : undefined);
+      options.byModel || /^(tool|research)/.test(source)
+        ? { ...(isRunSession(source) ? { session: source } : {}), ...options.byModel }
+        : undefined;
     const kept =
-      byModel && kind === 'project'
+      options.kept ??
+      (byModel && kind === 'project'
         ? keptWhenWritten(this.db, this.items, text, { ...byModel, project: identity.id })
-        : null;
+        : null);
     return this.items.add(
       {
         kind,
@@ -218,6 +230,8 @@ export class Memory {
       limit?: number;
       /** The agent session that asked (0.27): the notes found are logged for it. */
       session?: string;
+      /** Only these notes (0.35): what a run for a teammate may recall. */
+      only?: ReadonlySet<number>;
     } = {},
   ) {
     const project = options.project ?? (options.cwd ? this.project(options.cwd).id : null);
@@ -229,6 +243,7 @@ export class Memory {
       embedder: this.embedder,
       vectors: this.vectors,
       loose: true,
+      ...(options.only ? { only: options.only } : {}),
       params: { ...retrievalParams(this.db), tau: 0.05, cosGate: 0.2 },
     });
     const found = scored.slice(0, options.limit ?? 10);

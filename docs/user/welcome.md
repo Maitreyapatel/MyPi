@@ -24,7 +24,8 @@ a track record: how often it was recalled, used and confirmed.
 
 MyPi works without an account. Signing in to MyPi Cloud adds your notes on every computer, a web
 dashboard and teams. Project notes and the results of runs can reach your teammates' agents. Notes
-about you and your session summaries never reach a team.
+about you and your session summaries never go to a team. Teammates can ask your MyPi once you turn it
+on, and you choose [what it may use](team.md#your-mypi-and-your-teammates).
 
 ## Where things are
 
@@ -55,7 +56,8 @@ about you and your session summaries never reach a team.
 | The progress of a run at work, once signed in          | MyPi Cloud shows it while the run works, then removes it          |
 
 Your conversations, your source code, your model logins and notes with a key or token never leave
-your computer. Notes about you and your summaries never reach a team. A run's report can quote
+your computer. Notes about you and your summaries never go to a team. Your MyPi can use one to answer a
+teammate only when you send that answer, or where you allowed it. A run's report can quote
 small pieces of code. [MyPi Cloud](cloud.md) lists exactly what is sent. With
 [remote use](remote.md) on, the dashboard reads the rest from your computer while you look, and
 keeps none of it.

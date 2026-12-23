@@ -34,7 +34,7 @@ export const EDIT_MATCHER: Record<OtherAgent, string> = {
   'claude-code': 'Edit|Write|MultiEdit|NotebookEdit',
   codex: 'apply_patch|Edit|Write',
 };
-/** Tools Claude Code may call without asking: reading memory, runs and evidence, and saving a note. */
+/** Tools Claude Code may call without asking: reading memory, runs, evidence and threads, and saving a note. */
 export const CLAUDE_ALLOWED = [
   'memory_search',
   'memory_brief',
@@ -45,6 +45,8 @@ export const CLAUDE_ALLOWED = [
   'research_inbox',
   // 0.33: the evidence card reads only.
   'evidence_show',
+  // 0.35: a thread with a teammate, as both read it. `team_ask` sends something, so it asks.
+  'team_thread',
 ].map((t) => `mcp__mypi__${t}`);
 /** Settings MyPi passes on to the agent's MCP server and hooks when they are set here. */
 const PASS_ENV = ['MYPI_CONTEXT', 'MYPI_CONFIG_DIR', 'MYPI_DATA_DIR', 'MYPI_COMMAND_NAME'];

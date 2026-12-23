@@ -630,6 +630,7 @@ export class Items {
           'kept',
           'shared',
           'team-wide',
+          'answer',
         ]
           .map((name) => `batch GLOB '${name}:*'`)
           .join(' OR ')}) AND op IN ('private', 'here', 'share', 'sync') ORDER BY id DESC`,

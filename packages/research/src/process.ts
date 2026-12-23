@@ -92,7 +92,7 @@ export function trackProcessGroups(
 }
 /**
  * Where a program that is named without a path is looked for: only in folders with a whole path. An entry
- * such as `./node_modules/.bin` would name a folder of the project the program runs in (0.34.2).
+ * such as `./node_modules/.bin` would name a folder of the project the program runs in (0.35).
  */
 export const wholePaths = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
   ...env,

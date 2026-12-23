@@ -41,6 +41,7 @@ test('every command in the registry has a handler', async () => {
     // `hook` and `mcp-server` are answered in main.ts, before the CLI loads.
     top: (await src('apps/mypi/src/index.ts')) + (await src('apps/mypi/src/main.ts')),
     pi: await src('apps/mypi/src/pi.ts'),
+    agent: await src('packages/team/src/agent-cli.ts'),
   };
   for (const spec of COMMANDS.filter((s) => !s.slash && s.words.length)) {
     const [first, , third] = spec.words;
@@ -54,8 +55,11 @@ test('every command in the registry has a handler', async () => {
             : `${sources.top}${sources.pi}`;
       expect(where.includes(`'${word}'`), `${words.join(' ')} has no handler`).toBe(true);
     }
-    if (third)
-      expect(sources.research.includes(`'${third}'`), `${spec.words.join(' ')}`).toBe(true);
+    if (third) {
+      // `research hosts add`, `team agent on` (0.35).
+      const where = first === 'team' ? sources.agent : sources.research;
+      expect(where.includes(`'${third}'`), `${spec.words.join(' ')}`).toBe(true);
+    }
   }
 });
 
@@ -97,6 +101,41 @@ test('every mypi command mentioned in README and docs/user exists, with real fla
     for (const flag of found.rest.filter((t) => t.startsWith('-')))
       if (!allowed.has(flag.split('=')[0]!))
         problems.push(`${file}: \`${command}\` has no flag ${flag}`);
+  }
+  expect(problems).toEqual([]);
+});
+
+/** The `mypi …` commands named in the strings of the team client, each as a person would type it. */
+async function named() {
+  const folder = 'packages/team/src';
+  const found: { file: string; command: string; quoted: boolean; value: boolean }[] = [];
+  for (const file of (await readdir(join(ROOT, folder))).filter((f) => f.endsWith('.ts'))) {
+    const text = (await src(`${folder}/${file}`))
+      // Comments are for whoever reads the code. In a string, `//` stands only after `https:`.
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1')
+      // The command's own name, as the person has it, and any other value.
+      .replace(/\$\{(?:\w+\.)?(?:command|COMMAND|commandName\(\))\}/g, 'mypi')
+      .replace(/\$\{[^{}]*\}/g, 'X')
+      .replaceAll('\\`', '`');
+    for (const m of text.matchAll(/(`?)\bmypi((?: [a-z][\w-]*)+)( X)?/g))
+      found.push({ file, command: m[2]!.trim(), quoted: m[1] === '`', value: !!m[3] });
+  }
+  return found;
+}
+test('every mypi command named in a message of the team client exists', async () => {
+  const problems: string[] = [];
+  const commands = await named();
+  // The names are really read: from a string, a template and a line that wraps them in backticks.
+  expect(commands.length).toBeGreaterThan(60);
+  for (const { file, command, quoted, value } of commands) {
+    const words = command.split(' ');
+    const known = findCommand(words);
+    // `mypi team ${sub}`: the word that is missing here is a value of the code.
+    if (!known && value && COMMANDS.some((s) => words.every((w, i) => s.words[i] === w))) continue;
+    // `mypi cloud sync` is no command either: `cloud` takes no word after it.
+    const extra = quoted && known && !known.spec.args && known.rest.length > 0;
+    if (!known || extra) problems.push(`${file}: \`mypi ${command}\``);
   }
   expect(problems).toEqual([]);
 });

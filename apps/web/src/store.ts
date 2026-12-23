@@ -63,7 +63,11 @@ export function useStore<T>(selector: (s: State) => T): T {
     () => selector(state),
   );
 }
+/** How often the rail was closed: what was asked for before that does not open it again. */
+let closings = 0;
+export const railClosings = () => closings;
 export function setRail(patch: Partial<State['rail']>) {
+  if (state.rail.open && patch.open === false) closings++;
   set({ rail: { ...state.rail, ...patch } });
   remember.set('rail', { ...state.rail, back: null });
 }
@@ -165,7 +169,8 @@ function touchesToday(event: DaemonEvent): boolean {
   if (type === 'sessions.ended') sessionWords.delete(String(event.session));
   return (
     /^research\.(done|kept|failed|state|removed|experiment|question)/.test(type) ||
-    /^team\.(changed|comment|handoff)$/.test(type) ||
+    // 0.35: a thread with a teammate too (a question for you, a draft that is ready, an answer).
+    /^team\.(changed|comment|handoff|thread)$/.test(type) ||
     type.startsWith('sessions.') ||
     type === 'mypi.summary' ||
     type === 'memory.changed' ||

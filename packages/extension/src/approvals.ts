@@ -16,6 +16,7 @@ const READS = new Set([
   'memory_search',
   'research_status',
   'evidence_show',
+  'team_thread',
 ]);
 const ARGS = 8 * 1024;
 const ENTRY = 'mypi.approvals';

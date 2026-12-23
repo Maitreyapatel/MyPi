@@ -10,9 +10,9 @@ import { useMap } from '../project/Projects.js';
 import { href } from '../routes.js';
 import { pageFrame, projectStates } from '../shell/local.js';
 import { onEvent, useStore } from '../store.js';
+import { inATeam } from '../sync.js';
 import { useCloud } from '../today/cloud.js';
 import { ago } from '../util.js';
-import { inATeam } from './Handbook.js';
 
 const DAY = 86_400_000;
 /** "Learned this week" lists this many; History has every change. */

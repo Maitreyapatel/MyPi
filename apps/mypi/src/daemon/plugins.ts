@@ -4,10 +4,10 @@ import { chatPlugin } from './chat.js';
 import { onRecordedChecks } from './evidence.js';
 import { evidenceRoutes } from './evidence-route.js';
 import { homePlugin } from './home.js';
-import { UserError } from '@mypi/shared';
+import { findSecret, UserError } from '@mypi/shared';
 import { int, optStr } from './body.js';
 import { forBrowser, webServer } from './http.js';
-import { registerDaemonPlugin } from './main.js';
+import { registerDaemonPlugin, type DaemonContext } from './main.js';
 import { memoryMapPlugin } from './memory-map.js';
 import { notifier } from './notify.js';
 import { researchPlugin } from './research.js';
@@ -16,7 +16,9 @@ import { sessionsPlugin } from './sessions.js';
 import { VERSION } from '../version.js';
 
 registerDaemonPlugin((d) => agentRoutes(d));
-registerDaemonPlugin((d) => void researchPlugin(d));
+/** What a teammate's request needs of research (0.35), of the service it is in. */
+const research = new WeakMap<DaemonContext, ReturnType<typeof researchPlugin>>();
+registerDaemonPlugin((d) => void research.set(d, researchPlugin(d)));
 registerDaemonPlugin((d) => evidenceRoutes(d));
 registerDaemonPlugin((d) => notifier(d));
 registerDaemonPlugin((d) => memoryMapPlugin(d));
@@ -24,7 +26,7 @@ registerDaemonPlugin((d) => void chatPlugin(d));
 registerDaemonPlugin((d) => void homePlugin(d));
 registerDaemonPlugin((d) => void sessionsPlugin(d));
 registerDaemonPlugin(async (d) => {
-  const { TeamApi, teamPlugin } = await import('@mypi/team');
+  const { pageOf, TeamApi, teamPlugin } = await import('@mypi/team');
   TeamApi.client = `mypi/${VERSION}`;
   const sync = await teamPlugin({
     memory: d.memory,
@@ -39,6 +41,25 @@ registerDaemonPlugin(async (d) => {
     // 0.33: a recorded check schedules a refresh of that work's evidence, after "always".
     onChecks: (listener) => void onRecordedChecks(listener),
   });
+  // 0.35: the first draft of the page of Your MyPi, by the learning model.
+  // A page that came from another computer with a secret in it counts as none, as for answers.
+  d.myPage = () => {
+    const page = pageOf(sync);
+    return page && !findSecret(page.text) ? page : null;
+  };
+  const { agentDraftRoute } = await import('./agent-draft.js');
+  agentDraftRoute(d, sync);
+  // 0.35: teammates' questions, answered or passed to the person with a draft.
+  const { answeringPlugin } = await import('./answering.js');
+  const { planDeps } = answeringPlugin(d, sync.threads!);
+  // Its requests for work, which only the person starts.
+  const { requestsPlugin } = await import('./requests.js');
+  const runs = research.get(d)!;
+  requestsPlugin(d, { threads: sync.threads!, plan: planDeps, ...runs });
+  // What a run, and a chat that writes for one, reads when its result goes to a team.
+  const { chatReads, runReads } = await import('./run-reads.js');
+  runReads(d, sync, runs.store);
+  d.runReads = chatReads(d, sync, runs.store);
   // Remote use rides on the team sign-in: the same server, the same account.
   const { remotePlugin } = await import('@mypi/remote');
   await remotePlugin({

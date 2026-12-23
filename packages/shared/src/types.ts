@@ -1,5 +1,14 @@
-import { ITEM_STATUSES, ITEM_TYPES, type SessionAgent } from '@mypi/protocol';
-import type { ResearchKind, TaskState } from './research-types.js';
+import {
+  ITEM_STATUSES,
+  ITEM_TYPES,
+  type AgentUse,
+  type SessionAgent,
+  type ThreadKind,
+  type ThreadSource,
+  type ThreadState,
+  type ThreadVia,
+} from '@mypi/protocol';
+import type { ResearchKind, RunPull, TaskState } from './research-types.js';
 import type { StateWord } from './words.js';
 
 export const ITEM_KINDS = ['profile', 'project'] as const;
@@ -62,6 +71,14 @@ export interface MemoryItem {
    * service leaves it out; null or left out: nothing to show.
    */
   use?: RuleUse | null;
+}
+/** A note as a save answers with it. */
+export interface SavedNote extends MemoryItem {
+  /**
+   * Its project is a team's, and the team will not get it: it looks personal (0.35, `staysYours`).
+   * Left out for any other note.
+   */
+  looksPersonal?: boolean;
 }
 /**
  * How a team rule was used (0.34): how many agents' sessions it reached, how often an agent cited
@@ -253,12 +270,34 @@ export interface MemoryStatus {
   };
   embeddings: 'on' | 'off' | 'missing';
   lastRecall: { at: number; refs: string[] } | null;
+  /** 0.35: models or sign-ins that were refused at their last use, until one works again. */
+  troubles?: ModelTrouble[];
+}
+/**
+ * A model MyPi could not use the last time it tried (0.35): its provider refused the sign-in, or the
+ * account may not use that model. Only the kind and the time are kept, never the provider's words.
+ */
+export interface ModelTrouble {
+  agent: SessionAgent;
+  /** `openai` for a sign-in, `codex/default` for one model. */
+  ref: string;
+  kind: 'login' | 'model';
+  at: number;
+  /** What is wrong, and the one thing to do. */
+  text: string;
+  fix: string;
 }
 export interface DaemonEvent {
   type: string;
   at: number;
   /** Durable research events carry a sequence number (replayable); others don't. */
   seq?: number;
+  /**
+   * 0.35: only for the page on this computer (a second look, STEP3 A3b). The server could tell from an
+   * event in a paired browser's feed that there was something, and every Pi process reads the shared
+   * stream: neither gets it.
+   */
+  here?: true;
   [key: string]: unknown;
 }
 
@@ -295,6 +334,8 @@ export interface KnowledgeFilter {
   show?: KnowledgeShow;
   from?: 'you' | 'team';
 }
+/** A tab of Your MyPi (0.35). The page about you has no name: it is the page itself. */
+export type MyPiTab = 'team' | 'projects' | 'did';
 /**
  * A page of the browser UI (the route table as data); the assistant can open one. `kit` shows the
  * app's own buttons, badges and charts (0.27); no menu leads to it. `handbook` (0.29) is the
@@ -332,6 +373,12 @@ export type PageTarget =
   // 0.32: the first-run page: an agent, a repository (`repo` chosen already), a measured goal.
   | { page: 'start'; repo?: string }
   | { page: 'team-run'; uid: string }
+  // 0.35 (STEP3 A8): the people of your teams, one of them, a thread with one, and Your MyPi: the
+  // page about you, or what it does in your teams, what it may use, and what it did.
+  | { page: 'people' }
+  | { page: 'person'; person: string }
+  | { page: 'thread'; thread: string }
+  | { page: 'your-mypi'; tab?: MyPiTab }
   | { page: 'help'; doc?: string; anchor?: string }
   // 0.18: a coding session on this computer, and the form that starts one.
   | { page: 'new-session' }
@@ -355,6 +402,11 @@ export interface ChatView {
   tokensOut: number;
   created: number;
   updated: number;
+  /**
+   * A chat that sets up a run in a team's project (0.35): the run is private, so the chat may read all
+   * your notes. Absent or false: it reads what the team has.
+   */
+  private?: boolean;
 }
 export interface ChartSeries {
   name: string;
@@ -491,7 +543,12 @@ export type TodayKind =
   | 'evidence-question'
   | 'evidence-partial'
   | 'evidence-ready'
-  | 'evidence-refused';
+  | 'evidence-refused'
+  // 0.35 (STEP3 A7): a teammate's question or request that waits for you, and an answer you got.
+  | 'ask'
+  | 'answer'
+  // 0.35: a rule of Your MyPi that opens more, made on another computer. Only at this computer.
+  | 'opened';
 /** A project as Today names it, and its scope on the computer that sent it, when known. */
 export interface TodayProject {
   name: string;
@@ -515,7 +572,7 @@ export interface TodayAction {
 }
 /**
  * One thing that needs the person. `id` is the same from every source: `<kind>:<uid>` for a team
- * record (held, conflict, comment, handoff), else an id of the computer's own (`question:<id>`,
+ * record (held, conflict, comment, handoff) and a thread (ask, answer), else an id of the computer's own (`question:<id>`,
  * `approval:<session>`, `failed:<task>`, `review:all`, `watch:<id>`).
  */
 export interface TodayItem {
@@ -540,6 +597,8 @@ export interface TodayItem {
    * The one question on evidence is answered only at the computer (`evidence/choose`).
    */
   atComputer?: string;
+  /** 0.35: only for the pages at this computer. A paired browser's Today comes without it. */
+  here?: boolean;
 }
 /** A run at work or a live session. The page says its state in the words of `words.ts`. */
 export interface TodayRunning {
@@ -584,4 +643,391 @@ export interface TodayFeed {
   start: GetStarted | null;
   /** MyPi Cloud: the person's computers that did not answer, by name. */
   offline?: string[];
+}
+
+/** Your MyPi for teammates (0.35, STEP3 A1), as the route `team/agent` gives it. */
+export interface MyPiView {
+  /** The page about you, or null when there is none. */
+  page: { text: string; at: number } | null;
+  /** Your page and rules reach your other computers. False: they stay on this one. */
+  synced: boolean;
+  /** When your page or any rule last changed, one taken back included; 0 with none. */
+  stamp: number;
+  /** Your last change did not reach your server: why, and what to do. The others go by older rules. */
+  unsent?: { text: string; fix: string } | null;
+  teams: MyPiTeamView[];
+  /** The projects of your private workspace. */
+  own: MyPiProjectView[];
+  /** Whether it can answer from this computer, while it is on in any team; null when it is off. */
+  ready?: MyPiReady | null;
+  /** MyPi starts when you log in here, so it can answer while nobody is at this computer. */
+  atLogin?: boolean;
+}
+/** A rule that opens more, made on another computer of yours: for Today on this computer only. */
+export interface MyPiOpenedView {
+  /** The rule's id, to dismiss it by. */
+  uid: string;
+  /** When it came to this computer. */
+  at: number;
+  /** `id`: the project's scope here, when this computer has it. */
+  project: { key: string; name: string; id: string | null };
+  /** The team's name, when it is known here. */
+  team: string | null;
+  /** Who gets more, by name; `people` for everyone in the project; null: anyone in the team. */
+  person: string | null;
+}
+/** One team's switch, the rules that hold there, and its other people. */
+export interface MyPiTeamView {
+  id: string;
+  name: string;
+  slug: string;
+  on: boolean;
+  answers: boolean;
+  code: boolean;
+  work: boolean;
+  /** Its projects here, its handbook included. */
+  projects: MyPiProjectView[];
+  /** "Who gets more". */
+  allow: MyPiAllowView[];
+  /** By name. As last known when the server cannot be asked. */
+  people: { id: string; name: string }[];
+}
+export interface MyPiProjectView {
+  /** Its key, as rules name it (`github.com/acme/web`). */
+  key: string;
+  name: string;
+  use: AgentUse;
+  /** You chose this. False: it is how a project starts. */
+  chosen: boolean;
+}
+export interface MyPiAllowView {
+  /** A person's id, or `people` for everyone in the project. */
+  person: string;
+  name: string;
+  project: string;
+  projectName: string;
+  /** Your private notes and the session summaries of the project. */
+  notes: boolean;
+  /** Notes about you. */
+  about: boolean;
+  /** It opens something as things are: not for a project set to never, or one that is gone. */
+  holds: boolean;
+  at: number;
+}
+/** What a "who gets more" rule opens, for the person to read before they say yes. */
+export interface MyPiOpens {
+  /** Your private notes of the project. */
+  notes: MyPiOpenNote[];
+  summaries: MyPiOpenSummary[];
+  /** Notes about you. */
+  about: MyPiOpenNote[];
+  /**
+   * Your private notes of the project that look personal, left out because the rule does not open
+   * notes about you. They open with those (`about`).
+   */
+  personal: number;
+  /**
+   * The notes you shared in the project, which the rule gives too, also to someone who is not in
+   * it. Only counted: its people have them. In your private workspace nothing is shared: 0.
+   */
+  shared: number;
+}
+export interface MyPiOpenNote {
+  id: number;
+  type: ItemType;
+  text: string;
+  created: number;
+}
+export interface MyPiOpenSummary {
+  id: number;
+  at: number | null;
+  goal: string | null;
+  summary: string;
+  decisions: string[];
+  openThreads: string[];
+  nextStep: string | null;
+}
+
+/** A person or a team, by id and name. */
+export interface Named {
+  id: string;
+  name: string;
+}
+/**
+ * A thread between you and a teammate (0.35, STEP3 A5, A8), as a list shows it. It holds what both of
+ * you may read. What only you may (a draft) is in `ThreadItem` and `ThreadPage`.
+ */
+export interface ThreadLine {
+  id: string;
+  kind: ThreadKind;
+  state: ThreadState;
+  title: string;
+  team: Named;
+  /** The project it is about: its key, and its name here (the key when it is not here). */
+  project: { key: string; name: string } | null;
+  /** You asked. False: you were asked. */
+  mine: boolean;
+  /** The teammate. */
+  with: Named;
+  created: number;
+  updated: number;
+  /** Where it is, in words (`threadWords`). */
+  words: string;
+  /** It waits for you to answer or decide. */
+  needsYou: boolean;
+  /** There is news for you since you looked. */
+  unread: boolean;
+  /** Something you wrote here has not reached the server yet. It goes by itself. */
+  sending: boolean;
+  /**
+   * Something you wrote that the server refused after you had left, with why. It is not tried again.
+   * `whole`: the thread itself never reached the server, so all there is to do is delete it.
+   */
+  notSent: { text: string; why: string; at: number; whole: boolean } | null;
+}
+export interface ThreadMessageView {
+  id: string;
+  /** You wrote it, or your MyPi did. */
+  mine: boolean;
+  /** "Ben", or "Ben's MyPi"; "You", or "Your MyPi". */
+  by: string;
+  via: ThreadVia;
+  text: string;
+  sources: ThreadSource[];
+  at: number;
+  /** It has not reached the server yet. */
+  sending: boolean;
+  /** You may take it back: it is yours, and not the first of the thread. */
+  canTakeBack: boolean;
+}
+/** A note a teammate shared, word for word, that may answer what you asked them. */
+export interface QuotedNote {
+  id: number;
+  text: string;
+  project: string;
+  at: number;
+}
+/** A whole thread, as either of the two may read it. This is what an agent's tool gets. */
+export interface ThreadView extends ThreadLine {
+  messages: ThreadMessageView[];
+  /**
+   * While nobody has taken your question up: up to 3 notes that person shared in projects you are both
+   * in, found by a search on this computer.
+   */
+  quotes: QuotedNote[];
+}
+/**
+ * A thread in your own list: `draft` says whether your MyPi writes one for you now, or has one ready.
+ * It is about you alone, and never reaches the teammate, the server or an agent. `ready` on a thread
+ * that is `answered` is a second look (STEP3 A3b, `hasLook`): your MyPi answered, and you may want to add
+ * something.
+ */
+export interface ThreadItem extends ThreadLine {
+  draft: 'writing' | 'ready' | null;
+}
+/** What a draft was made from, for you to see before you send it. */
+export interface DraftSource {
+  kind: 'note' | 'summary';
+  id: number;
+  text: string;
+  project: string | null;
+  at: number | null;
+  /** Your team does not have it. */
+  private: boolean;
+  /** The draft comes from it. The others were only read. */
+  cited: boolean;
+}
+/** A draft of your answer. It is on this computer only, until you send it. */
+export interface ThreadDraft {
+  text: string;
+  at: number;
+  used: DraftSource[];
+  /** Your page was read. */
+  page: boolean;
+  /** Files it read, by their paths in `project`. */
+  files: string[];
+  project: { key: string; name: string } | null;
+  /** Runs of 3 or more lines in the draft that are copied from a file it read. */
+  copied: { path: string; text: string }[];
+  /** Something it read is private, so "Keep this for the project" starts off. */
+  private: boolean;
+  /**
+   * What the teammate would read under the draft as it is: shared notes they may read already, and
+   * files its own words name. A private note is never named.
+   */
+  names: ThreadSource[];
+  /** The team's project the answer would be kept in, unless you name another. */
+  keepIn: { key: string; name: string } | null;
+}
+/** A whole thread as you read it: with your draft, when you were asked. */
+export interface ThreadPage extends ThreadView {
+  draft: { state: 'writing' } | ({ state: 'ready' } & ThreadDraft) | null;
+  /** Where your answer can be kept for others: the team's projects here. Empty when you asked. */
+  keep?: { key: string; name: string }[];
+  /** Your own name, for the mark beside your words. */
+  you?: string;
+}
+/** The parts of a plan that its person may change (0.35, STEP3 A9). Together they are what is started. */
+export interface PlanFields {
+  /** What should work when it is done, in one paragraph. */
+  goal: string;
+  /** The title of the pull request and of its commit. Empty: the first sentence of the goal (`workTitle`). */
+  title: string;
+  /** The command that fails today and passes when the work is done. */
+  check: string;
+  /** A small test that command runs, when the project has none for it: its file's name and its text. */
+  test: { name: string; text: string } | null;
+  /** Patterns of the files the work may change, from the top of the project. */
+  files: string[];
+  /** The project's own tests: a command every change must pass too. Null: none. */
+  tests: string | null;
+  /** What you ask of the work, for its agents only. Empty: nothing. */
+  condition: string;
+  /** The work may use the network. */
+  network: boolean;
+  /** Open the pull request when it passes. */
+  pr: boolean;
+}
+/** Where the words of a plan's part come from a private note: it would end in a commit and a report. */
+export interface PlanMark {
+  part: 'goal' | 'title' | 'check' | 'test' | 'files' | 'tests';
+  /** The note or summary, as you read it here. */
+  source: DraftSource;
+}
+/** What the one trial of the check said (`fails` is what it should say). */
+export interface PlanTrial {
+  /**
+   * `later`: it is tried when you press Start, since that needs your yes first: there is no sandbox here,
+   * or it needs the network you allowed.
+   */
+  state: 'fails' | 'passes' | 'cannot' | 'later';
+  text: string;
+  /** The last lines it printed. */
+  tail: string;
+}
+/** A plan for a teammate's request. It is on this computer only, and what you start is this one. */
+export interface PlanView extends PlanFields {
+  at: number;
+  /** Stands for all of it: `threads/start` takes only the plan you read. */
+  print: string;
+  project: { key: string; name: string };
+  /** The branch and the commit it was made from, and when that commit was made. */
+  base: { branch: string; commit: string; at: number } | null;
+  /** Why this way, and what you should decide: your MyPi's words, for you only. */
+  why: string;
+  unsure: string;
+  /** Null while it is being tried. */
+  trial: PlanTrial | null;
+  /** Why Start is off as the plan stands, or null. */
+  stops: string | null;
+  marks: PlanMark[];
+  /** The goal says a sentence of the request again. Then it cannot be started: others read the goal. */
+  repeatsRequest: boolean;
+  /** Files the check runs, which the work may not change. */
+  keeps: string[];
+  used: DraftSource[];
+  /** The files it read. */
+  read: string[];
+}
+/** The run of a request, as far as its thread's page needs it. */
+export interface RequestRun {
+  id: string;
+  name: string;
+  /** Where it is or how it ended, in one plain line. */
+  line: string;
+  ended: boolean;
+  /** Its check passed each time in the end: a pull request can be opened of it. */
+  passed: boolean;
+  pull: RunPull | null;
+}
+/** A teammate's request to you as `threads/plan` gives it: for you alone, on this computer. */
+export interface RequestView {
+  /**
+   * `writing`: the plan is being written. `none`: there is none, with `why`. `ready`: it waits for you.
+   * `starting`: you pressed Start. `started`: it has a run.
+   */
+  state: 'writing' | 'none' | 'ready' | 'starting' | 'started';
+  plan: PlanView | null;
+  why: string | null;
+  run: RequestRun | null;
+  /** Your own standards, from the page about you: the agents get them, and nobody else. */
+  standards: string[];
+  limits: { attempts: number; minutes: number; attemptMinutes: number };
+  /** Commands run in a sandbox here. False: they would run as you. */
+  sandbox: boolean;
+  /** Who would read the result besides the check, by name. Null: nobody here can. */
+  opinion: string | null;
+  /** The team's projects with a folder here: a plan can be made in each. */
+  projects: { key: string; name: string }[];
+}
+/** What `threads/start` answers: the run, or what the work could start from instead. */
+export type StartAnswer =
+  | { started: true; run: string }
+  | {
+      started: false;
+      /** The project's remote could not be asked: this is the last commit that is here. */
+      offer: { branch: string; commit: string; at: number; why: string };
+    };
+/** What a teammate's MyPi takes, for the People page. */
+export interface ThreadPerson extends Named {
+  you: boolean;
+  /** Their MyPi is on in this team. */
+  on: boolean;
+  answers: boolean;
+  work: boolean;
+}
+export interface ThreadPeople {
+  team: Named;
+  people: ThreadPerson[];
+}
+/** A project of a team, with its scope on this computer. */
+export interface TeamProjectView {
+  key: string;
+  name: string;
+  scope: string;
+}
+/** A place in a project's code that a teammate wrote about: a rule for it, or a note that names it. */
+export interface KnownArea {
+  path: string;
+  project: TeamProjectView;
+  /** A team rule applies there. False: a note names it. */
+  rule: boolean;
+  note: number;
+  text: string;
+}
+/** A teammate's page (0.35, STEP3 A8): what you may know of them from what your teams share. */
+export interface PersonView extends Named {
+  /** It is you: Your MyPi has a page of its own. */
+  you: boolean;
+  /** The teams you share, what their MyPi takes there, and the projects you are both in. */
+  teams: {
+    team: Named;
+    on: boolean;
+    answers: boolean;
+    work: boolean;
+    projects: TeamProjectView[];
+  }[];
+  /** Notes they shared in projects you both read, newest first; `more`: there are others. */
+  shared: { id: number; type: ItemType; text: string; at: number; project: TeamProjectView }[];
+  more: boolean;
+  /** By path. */
+  areas: KnownArea[];
+}
+/** One answer your MyPi sent by itself ("What it did"). */
+export interface AnswerDone {
+  thread: string;
+  message: string;
+  asker: Named;
+  team: Named;
+  question: string;
+  answer: string;
+  at: number;
+  /** What it was made from. Null on your other computers: only the one that answered knows. */
+  used: (DraftSource | { kind: 'page' })[] | null;
+}
+/** Whether your MyPi can answer from this computer now: a line for each thing it needs. */
+export interface MyPiReady {
+  /** Every line is fine. False: teammates' questions come to you, or wait. */
+  ok: boolean;
+  lines: { ok: boolean; text: string; fix?: string }[];
 }

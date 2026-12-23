@@ -1,5 +1,12 @@
 import type { ExtensionAPI, ExtensionCommandContext } from '@earendil-works/pi-coding-agent';
-import { ago, errorMessage, type MemoryItem, type MemoryStatus } from '@mypi/shared';
+import {
+  ago,
+  errorMessage,
+  staysYours,
+  type MemoryItem,
+  type MemoryStatus,
+  type SavedNote,
+} from '@mypi/shared';
 import type { Daemon } from './client.js';
 import type { RecallBlock } from './recall.js';
 
@@ -209,13 +216,13 @@ export function registerCommands(pi: ExtensionAPI, daemon: Daemon, state: Comman
     description: 'Save a note to MyPi memory',
     handler: guard(async (args, ctx) => {
       if (!args.trim()) return ctx.ui.notify('Usage: /remember <what to remember>', 'warning');
-      const item = await daemon.call<MemoryItem>('/memory/save', {
+      const item = await daemon.call<SavedNote>('/memory/save', {
         text: args.trim(),
         cwd: state.cwd(),
       });
       state.onSaved();
       ctx.ui.notify(
-        `Saved [m:${item.id}] as ${item.kind === 'profile' ? 'about you' : `about ${item.projectName ?? 'this project'}`} (${item.type}).`,
+        `Saved [m:${item.id}] as ${item.kind === 'profile' ? 'about you' : `about ${item.projectName ?? 'this project'}`} (${item.type}).${item.looksPersonal ? ` ${staysYours(item.id)}` : ''}`,
         'info',
       );
     }),

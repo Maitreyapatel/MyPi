@@ -117,6 +117,33 @@ export interface OpinionRound {
   /** The model that answered (`claude-code/default`, `openai/gpt-6.1-sol`), when one did. */
   model: string | null;
 }
+/**
+ * How a run in a team's project stands to that team (0.35). `team`: it reads only the notes the team
+ * has, and the team gets its result. `private`: it reads all your notes, and the team gets nothing.
+ * `before`: it began before that held for it, so it may have read more, and the team gets nothing.
+ */
+export type RunRecall = 'team' | 'private' | 'before';
+/** The pull request of a run (0.35, STEP3 A9), as far as this computer knows. */
+export interface RunPull {
+  /** Its address and number. Absent: MyPi opened none. */
+  url?: string;
+  number?: number;
+  at?: number;
+  /** For work a teammate asked for: its title, as its person read it in the plan. */
+  title?: string;
+  /** For work a teammate asked for: its person ticked that it opens once the work passes. */
+  auto?: boolean;
+  /** The asker's last words when they did. With newer ones, it is theirs to press again. */
+  asked?: string;
+  /** Why the last try opened none, or why MyPi did not try, and what to do. */
+  problem?: { text: string; fix: string | null; at: number };
+  /** The change brings no test, and the one that checked it is not in the project. */
+  noTest?: boolean;
+  /** The asker's thread was told of it, or is being told. */
+  told?: boolean;
+  /** The server did not take that: why the asker has not heard of it, and what to do. */
+  unheard?: { text: string; fix: string };
+}
 export interface TaskView {
   id: string;
   name: string;
@@ -164,6 +191,11 @@ export interface TaskView {
   reportPath: string | null;
   /** Kept off the team (no live card, no shared result). */
   private?: boolean;
+  /**
+   * For a run in a team's project (0.35), what it reads of your notes. Absent in any other project,
+   * and from a service before 0.35. Only `research/get`, `/snapshot`, `/list` and a start fill it.
+   */
+  recall?: RunRecall;
   /** The model chosen for this run (`claude-code/opus`); null: the research-model setting (0.23). */
   model?: string | null;
   /**
@@ -173,6 +205,14 @@ export interface TaskView {
   checker?: string | null;
   /** What the second opinion said of a Build run's changes, oldest first (0.31). */
   opinion?: OpinionRound[];
+  /** The thread with a teammate it was started for (0.35), by its id. Null or absent: for you. */
+  request?: string | null;
+  /** Who asked for it, by name (0.35); absent once the thread is gone. For this computer only. */
+  askedBy?: string;
+  /** The thread it was started for is gone (0.35): one of its two people deleted it. */
+  requestGone?: boolean;
+  /** Its pull request (0.35). Null or absent: nothing was tried. */
+  pull?: RunPull | null;
   /** Its project by the name its page has (0.29). Only `research/list` fills it. */
   projectName?: string;
   /**

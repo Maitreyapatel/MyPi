@@ -5,17 +5,24 @@ import { join, resolve } from 'node:path';
 import { sha256, UserError, type EvidenceFile } from '@mypi/shared';
 import { copyInside, readInside } from './inside.js';
 import { run } from './process.js';
+import { behindLink } from './sandbox.js';
 import { globMatcher } from './spec.js';
 
 /**
  * git runs no program that a repository names: no hook, no watcher of files, nothing in a repository inside
- * this one.
+ * this one. The person's own filters are another matter: see `foreignCopies`.
  */
 const NOTHING_RUNS = [
   'core.hooksPath=/dev/null',
   'core.fsmonitor=false',
   'submodule.recurse=false',
 ].flatMap((setting) => ['-c', setting]);
+/** The copies that hold someone else's commit, with what turns off the person's filters in each. */
+const foreignCopies = new Map<string, Awaited<ReturnType<typeof filtersOff>>>();
+/** From now on every git call in this copy runs none of the person's filters (0.35). */
+export async function holdForeign(repo: string, path: string) {
+  foreignCopies.set(path, await filtersOff(repo));
+}
 const env = () => ({
   ...process.env,
   GIT_TERMINAL_PROMPT: '0',
@@ -46,9 +53,10 @@ async function gitRaw(
   input?: string,
   most = 8 * 1024 * 1024,
 ): Promise<string> {
-  const result = await run('git', [...NOTHING_RUNS, ...args], {
+  const off = foreignCopies.get(cwd);
+  const result = await run('git', [...NOTHING_RUNS, ...(off?.args ?? []), ...args], {
     cwd,
-    env: { ...env(), ...extra },
+    env: { ...env(), ...off?.env, ...extra },
     timeout: 120_000,
     maxBytes: most,
     ...(input !== undefined ? { input } : {}),
@@ -70,12 +78,13 @@ export async function repoRoot(cwd: string): Promise<string> {
   }
 }
 export async function removeWorktree(repo: string, path: string) {
+  foreignCopies.delete(path);
   await git(repo, 'worktree', 'remove', '--force', path).catch(() => {});
 }
 /**
- * Where a copy holds someone else's commit (0.33, a repeat of a pull request's check): nothing is
- * copied in through a link it brings, and no filter driver runs on its checkout. (No git hook
- * runs for any copy: `git` turns them off.)
+ * Where a copy holds someone else's commit (0.33, a repeat of a pull request's check; 0.35, a teammate's
+ * request): no filter driver runs on its checkout or later, and no link of the person's folder is copied
+ * in. (No git hook runs for any copy: `git` turns them off.)
  */
 export interface Foreign {
   foreign?: boolean | undefined;
@@ -83,8 +92,8 @@ export interface Foreign {
 /**
  * What turns off every filter driver the person's git config names (`filter.NAME.*`), for the
  * checkout of someone else's commit (0.33). Its `.gitattributes` could pick git-lfs, whose smudge
- * fetches from an address the commit chooses. Each driver gets no smudge and no process, and is
- * not required: the file is checked out as it is stored.
+ * fetches from an address the commit chooses. Each driver gets no smudge, no clean and no process, and
+ * is not required: a file is checked out as it is stored, and stored as it is.
  */
 export async function filtersOff(
   repo: string,
@@ -99,6 +108,8 @@ export async function filtersOff(
     '-c',
     `filter.${name}.smudge=`,
     '-c',
+    `filter.${name}.clean=`,
+    '-c',
     `filter.${name}.process=`,
     '-c',
     `filter.${name}.required=false`,
@@ -110,11 +121,13 @@ export async function addDetachedWorktree(
   repo: string,
   path: string,
   commit: string,
-  o: Foreign = {},
+  /** `seed` false (0.35): the committed files only, with no installed packages and no links. */
+  o: Foreign & { seed?: boolean } = {},
 ) {
   await git(repo, 'worktree', 'prune').catch(() => {});
   // Someone else's commit: none of the person's filters runs on it (review 3, F4).
-  const off = o.foreign ? await filtersOff(repo) : { args: [], env: {} };
+  if (o.foreign) await holdForeign(repo, path);
+  const off = foreignCopies.get(path) ?? { args: [], env: {} };
   await gitWith(repo, off.env, [
     ...off.args,
     'worktree',
@@ -125,7 +138,7 @@ export async function addDetachedWorktree(
     path,
     commit,
   ]);
-  await seedWorktree(repo, path);
+  if (o.seed !== false) await seedWorktree(repo, path, o);
 }
 /**
  * `cp` flags that copy a tree as it is. GNU cp (Linux) shares file blocks where the filesystem
@@ -143,8 +156,11 @@ function takenOrLinked(path: string, name: string): boolean {
   }
   return false;
 }
-/** Copy what the checkout has but git ignores: installed packages (node_modules) and top-level links. */
-export async function seedWorktree(repo: string, path: string) {
+/**
+ * Copy what the checkout has but git ignores: installed packages (node_modules) and top-level links. A copy
+ * of someone else's commit gets no link: packages behind one are copied themselves.
+ */
+export async function seedWorktree(repo: string, path: string, o: Foreign = {}) {
   const ignored = await git(
     repo,
     'ls-files',
@@ -158,11 +174,13 @@ export async function seedWorktree(repo: string, path: string) {
     .split('\0')
     .filter(Boolean)
     .map((e) => e.replace(/\/$/, ''))) {
-    const link = !name.includes('/') && lstatSync(join(repo, name), { throwIfNoEntry: false });
-    if (!(/(^|\/)node_modules$/.test(name) || (link && link.isSymbolicLink()))) continue;
+    const link = !!lstatSync(join(repo, name), { throwIfNoEntry: false })?.isSymbolicLink();
+    const packages = /(^|\/)node_modules$/.test(name);
+    if (!packages && !(link && !name.includes('/') && !o.foreign)) continue;
     // What the commit has there wins. A link on the way would lead the copy to another place.
     if (takenOrLinked(path, name)) continue;
-    const from = join(repo, name);
+    const from = link && o.foreign ? behindLink(repo, name) : join(repo, name);
+    if (!from) continue;
     await copyInside(from, path, name, async (to) => {
       const copy = await run('cp', [...copyTreeArgs(), from, to], { timeout: 10 * 60_000 });
       if (copy.code !== 0)
@@ -248,6 +266,109 @@ export async function baseOf(cwd: string, head = 'HEAD'): Promise<string | null>
   }
   return null;
 }
+/** The commit work for a teammate starts from (0.35, STEP3 A9): a branch of the remote. */
+export interface RemoteBase {
+  /** The remote's default branch, or this repository's own when it has no remote. */
+  branch: string;
+  commit: string;
+  /** When that commit was made. */
+  at: number;
+  /**
+   * `fetched`: as the remote has it now. `last`: as this repository last got it from there. `own`: there
+   * is no remote, so it is the branch here.
+   */
+  from: 'fetched' | 'last' | 'own';
+}
+/**
+ * Nobody is asked for a password: a background service has no terminal, and a window that opens by itself
+ * would be worse than "could not be reached".
+ */
+export async function quietRemote(cwd: string): Promise<NodeJS.ProcessEnv> {
+  const own =
+    process.env.GIT_SSH_COMMAND ||
+    process.env.GIT_SSH ||
+    (await git(cwd, 'config', '--get', 'core.sshCommand').catch(() => ''));
+  return {
+    GIT_ASKPASS: 'false',
+    SSH_ASKPASS_REQUIRE: 'never',
+    GCM_INTERACTIVE: 'never',
+    ...(own ? {} : { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' }),
+  };
+}
+/** Every address `git push origin` would send to that a fetch does not read from, as git works them out. */
+export async function pushedElsewhere(repo: string): Promise<string[]> {
+  const of = async (...how: string[]) =>
+    (await git(repo, 'remote', 'get-url', '--all', ...how, 'origin').catch(() => ''))
+      .split('\n')
+      .filter(Boolean);
+  const read = await of();
+  return (await of('--push')).filter((url) => !read.includes(url));
+}
+const BRANCH = /^[\w][\w./+@-]{0,199}$/;
+/**
+ * The remote's default branch: what `origin` says now when it is asked, else what this repository last
+ * heard, else `main` or `master`.
+ */
+export async function remoteBase(
+  repo: string,
+  options: { fetch?: boolean } = {},
+): Promise<RemoteBase | null> {
+  const at = async (ref: string, branch: string, from: RemoteBase['from']) => {
+    const said = await git(repo, 'log', '-1', '--format=%H %ct', ref, '--').catch(() => '');
+    const [commit, seconds] = said.split(' ');
+    return commit && seconds ? { branch, commit, at: Number(seconds) * 1000, from } : null;
+  };
+  const known = (
+    await git(repo, 'symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD').catch(() => '')
+  ).replace(/^origin\//, '');
+  const guesses = [...new Set([known, 'main', 'master'])].filter((name) => BRANCH.test(name));
+  const remote = await git(repo, 'config', '--get', 'remote.origin.url').catch(() => '');
+  if (!remote) {
+    for (const name of guesses) {
+      const found = await at(`refs/heads/${name}`, name, 'own');
+      if (found) return found;
+    }
+    return null;
+  }
+  if (options.fetch) {
+    const env = await quietRemote(repo);
+    const heads = await gitWith(repo, env, ['ls-remote', '--symref', 'origin', 'HEAD']).catch(
+      () => '',
+    );
+    const said = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(heads)?.[1];
+    for (const name of said && BRANCH.test(said) ? [said] : heads ? guesses : []) {
+      const ref = `refs/remotes/origin/${name}`;
+      const went = await gitWith(repo, env, [
+        'fetch',
+        '--quiet',
+        '--no-tags',
+        '--no-recurse-submodules',
+        'origin',
+        `+refs/heads/${name}:${ref}`,
+      ]).then(
+        () => true,
+        () => false,
+      );
+      const found = went ? await at(ref, name, 'fetched') : null;
+      if (found) return found;
+    }
+  }
+  for (const name of guesses) {
+    const found = await at(`refs/remotes/origin/${name}`, name, 'last');
+    if (found) return found;
+  }
+  return null;
+}
+/**
+ * The committed files of a repository: at a commit, or as they are staged here. With their plain names,
+ * whatever is in them.
+ */
+export async function trackedFiles(cwd: string, commit?: string | null): Promise<string[]> {
+  const args = commit
+    ? ['ls-tree', '-r', '-z', '--name-only', '--full-tree', commit]
+    : ['ls-files', '-z'];
+  return listed(await gitRaw(cwd, {}, args, undefined, WHOLE));
+}
 /**
  * Everything but the spec's folder (0.32). The spec and its helper files under `.mypi/` are a
  * run's inputs, read-only in it: MyPi never stages or commits them, so merging a result branch
@@ -256,7 +377,7 @@ export async function baseOf(cwd: string, head = 'HEAD'): Promise<string | null>
 const NO_INPUTS = ['--', '.', ':(exclude).mypi'];
 /**
  * The same for a copy that commands ran in, without the repositories inside it (submodules). git would look
- * into one with git itself, by the settings it finds there, and a command may have written those (0.34.2).
+ * into one with git itself, by the settings it finds there, and a command may have written those (0.35).
  */
 async function ownFiles(cwd: string): Promise<string[]> {
   const entries = listed(await gitRaw(cwd, {}, ['ls-files', '-s', '-z'], undefined, WHOLE));

@@ -29,9 +29,12 @@ export async function liveChannel(sync: TeamSync, signal: AbortSignal) {
           if (event === 'live') sync.options.emit('team.live', data);
           // 0.33: a card of yours was posted, or marked partial after a push.
           if (event === 'evidence') sync.onEvidence?.(data);
+          // 0.35: a thread with a teammate changed. The event says which, and nothing of it.
+          if (event === 'thread') sync.onThread?.(data);
         },
         attempt.signal,
         () => {
+          sync.heardAt = Date.now();
           clearTimeout(quiet);
           quiet = setTimeout(giveUp, quietMs);
         },
@@ -39,6 +42,7 @@ export async function liveChannel(sync: TeamSync, signal: AbortSignal) {
     } catch {
       if (signal.aborted) return;
     } finally {
+      sync.heardAt = 0;
       clearTimeout(quiet);
       signal.removeEventListener('abort', stop);
     }

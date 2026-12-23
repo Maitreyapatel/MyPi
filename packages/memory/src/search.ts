@@ -97,7 +97,17 @@ export interface RetrieveOptions {
   loose?: boolean;
   /** Search every project, not just this one and notes about you. */
   everywhere?: boolean;
+  /**
+   * Search these notes and no others (0.35). It is part of both queries, before their limits, so a
+   * few notes are found among thousands. An empty set finds nothing.
+   */
+  only?: ReadonlySet<number>;
 }
+/** The end of a query that searches only these ids, and what it is given; nothing without a set. */
+const within = (id: string, only: ReadonlySet<number> | undefined) =>
+  only
+    ? { sql: ` AND ${id} IN (SELECT value FROM json_each(?))`, values: [JSON.stringify([...only])] }
+    : { sql: '', values: [] };
 async function queryVector(embedder: Embedder | undefined, text: string) {
   if (!embedder) return undefined;
   try {
@@ -180,8 +190,9 @@ export async function retrieveItems(db: Db, options: RetrieveOptions): Promise<S
   const terms = queryTerms(options.query);
   const candidates = new Map<number, Candidate>();
   const handbook = handbookFor(db, options.project);
-  const scope = `i.status IN ('active','pinned') AND i.held = 0 AND i.hidden = 0 AND (? OR i.kind = 'profile' OR i.project IS ? OR (? IS NOT NULL AND i.project = ?))`;
-  const where = [Number(!!options.everywhere), options.project, handbook, handbook];
+  const only = within('i.id', options.only);
+  const scope = `i.status IN ('active','pinned') AND i.held = 0 AND i.hidden = 0 AND (? OR i.kind = 'profile' OR i.project IS ? OR (? IS NOT NULL AND i.project = ?))${only.sql}`;
+  const where = [Number(!!options.everywhere), options.project, handbook, handbook, ...only.values];
   if (terms.length) {
     const rows = db
       .prepare(
@@ -329,6 +340,29 @@ export async function retrieveEpisode(
     if (score >= params.tauEpisode && !options.exclude?.has(-episode.id)) return episode;
   }
   return undefined;
+}
+/**
+ * The session summaries of a set that are about the query (0.35), best match first: at least as
+ * many of its words as recall asks of a session. Words only. No other summary is looked at.
+ */
+export function retrieveSummaries(
+  db: Db,
+  options: { query: string; only: ReadonlySet<number>; limit?: number },
+): Episode[] {
+  const terms = queryTerms(options.query);
+  if (!terms.length) return [];
+  const only = within('e.id', options.only);
+  return (
+    db
+      .prepare(
+        `SELECT e.* FROM episodes_fts f JOIN episodes e ON e.id = f.rowid
+         WHERE episodes_fts MATCH ?${only.sql} ORDER BY bm25(episodes_fts), e.id DESC LIMIT 40`,
+      )
+      .all(ftsQuery(terms), ...only.values) as Row[]
+  )
+    .map(toEpisode)
+    .filter((episode) => episodeMatches(episode, terms))
+    .slice(0, options.limit ?? 3);
 }
 /** Sessions fade: half the weight after two weeks, never below 0.4. */
 export const episodeRecency = (episode: Episode, now: number) =>

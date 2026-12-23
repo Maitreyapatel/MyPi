@@ -58,6 +58,16 @@ describe('/memory/settings', () => {
     expect(settings({ patch: { teamShareUse: true } }).teamShareUse).toBe(true);
   });
 
+  it('refuses a change of agent-answers-per-day from a request that names an agent (0.35)', () => {
+    for (const agent of ['claude-code', 'codex', 'pi', ''])
+      for (const patch of [{ 'agent-answers-per-day': 500 }, { agentAnswersPerDay: 500 }])
+        expect(() => settings({ patch, agent }), `${agent} ${JSON.stringify(patch)}`).toThrow(
+          'Only you choose how many answers your MyPi sends by itself.',
+        );
+    expect(settings({}).agentAnswersPerDay).toBeUndefined();
+    expect(settings({ patch: { 'agent-answers-per-day': 5 } }).agentAnswersPerDay).toBe(5);
+  });
+
   it('takes it from the person, and other settings from anyone, as before', () => {
     expect(settings({ patch: { 'evidence-post': 'always' } }).evidencePost).toBe('always');
     expect(settings({ patch: { extraction: false }, agent: 'claude-code' }).extraction).toBe(false);

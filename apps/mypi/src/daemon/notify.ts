@@ -106,8 +106,15 @@ export function messageFor(
       priority: event.state === 'failing' ? 'default' : 'high',
       ...opens('watch', event.watch),
     };
+  // 0.35: about a thread the detail is what was asked, which a phone gets only with ntfy-details.
   if (event.type.startsWith('team.') && event.message && settings.notifyTeam !== false)
-    return { title: 'MyPi · team', body: String(event.message), detail: '', priority: 'default' };
+    return {
+      title: 'MyPi · team',
+      body: String(event.message),
+      detail: String(event.detail ?? ''),
+      priority: 'default',
+      ...opens('threads', event.thread),
+    };
   if (event.type === 'research.done')
     return {
       title: `MyPi · ${name} ${runState({ state: String(event.state ?? 'done') }).label}`,
@@ -320,6 +327,12 @@ export function notifier(d: DaemonContext) {
         'team.comment',
         'team.digest',
         'team.handoff',
+        // 0.35: a question that waits for you, an answer you got, and one of yours that did not go.
+        'team.ask',
+        'team.answer',
+        'team.unsent',
+        // What came of a request's pull request that its person ticked in advance.
+        'team.work',
         'remote.run',
         'remote.paired',
         'sessions.alert',
@@ -329,9 +342,17 @@ export function notifier(d: DaemonContext) {
     )
       return;
     if (!messageFor(event, settings())) return;
-    // At most one alert per run (or session, or watch), kind, remote action and browser every 30
+    // At most one alert per run (or session, watch or thread), kind, remote action and browser every 30
     // seconds: one browser's actions never hide another's.
-    const key = [event.task, event.session, event.watch, event.type, event.op, event.browser]
+    const key = [
+      event.task,
+      event.session,
+      event.watch,
+      event.thread,
+      event.type,
+      event.op,
+      event.browser,
+    ]
       .map((part) => (part === undefined ? '' : String(part)))
       .join(':');
     // Typing into a session from a browser: once an hour per session and browser is enough.

@@ -444,3 +444,130 @@ export function movedWords(gain: number, direction?: string | null): string {
   const worse = better === 'lower' ? 'higher' : 'lower';
   return `${readableNumber(Math.abs(gain))} ${gain > 0 ? better : worse}`;
 }
+
+/** For whom a run is, when a teammate asked for the work (0.35); null for one of your own. */
+export const askedForBy = (run: {
+  request?: string | null;
+  askedBy?: string | null;
+  requestGone?: boolean;
+}): string | null =>
+  !run.request
+    ? null
+    : run.requestGone
+      ? 'The request was deleted.'
+      : `Asked for by ${run.askedBy ?? 'a teammate'}`;
+/** The most characters of a pull request's title, and of its commit's first line. */
+export const TITLE_MAX = 100;
+/** A title that is too long ends at a word, with no code left open. */
+export function cutTitle(text: string): string {
+  const end = (part: string) => part.replace(/[\s.,;:]+$/, '');
+  const line = end(text.replace(/\s+/g, ' ').trim());
+  if (line.length <= TITLE_MAX) return line;
+  let part = line.slice(0, TITLE_MAX - 1);
+  if (line[TITLE_MAX - 1] !== ' ' && part.includes(' '))
+    part = part.slice(0, part.lastIndexOf(' '));
+  if ((part.match(/`/g)?.length ?? 0) % 2) part = part.slice(0, part.lastIndexOf('`'));
+  return `${end(part.replace(/[\uD800-\uDBFF]$/, ''))}…`;
+}
+/** The first sentence of a text: "e.g." ends none, nor does the point in `sum.js`. */
+function sentenceOf(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  for (const { index } of line.matchAll(/[.!?](?=\s+(?:["“'(]?[\p{Lu}\p{N}]|`)|$)/gu)) {
+    const sentence = line.slice(0, index + 1);
+    if (!/(?:^|[\s(])(?:e\.g|i\.e|etc|vs|cf|ca)\.$/i.test(sentence)) return sentence;
+  }
+  return line;
+}
+/**
+ * The title of work a teammate asked for (0.35), from what works when it is done: its first sentence. The plan
+ * shows it as it will be, and its person may give another one.
+ */
+export const workTitle = (goal: string): string => cutTitle(sentenceOf(goal));
+/**
+ * The address of a pull request in what a MyPi wrote about work, fit to link to, or null: the one
+ * `https://HOST/OWNER/REPO/pull/N` there (and what other code hosts call it), with nothing hidden in it.
+ */
+export function pullRequestUrl(
+  text: string,
+): { url: string; number: number; place: string } | null {
+  const found = text.match(/https?:\/\/\S+/g) ?? [];
+  const match =
+    /^https:\/\/([\w.-]+(?::\d+)?(?:\/[\w.~-]+){2,6})\/(?:-\/)?(?:pull|pulls|pull-requests|merge_requests)\/([1-9]\d{0,9})$/.exec(
+      found.length === 1 ? found[0].replace(/[.,;:!?)\]]+$/, '') : '',
+    );
+  // A browser would read `..` as another place than the one that is shown.
+  return match && !/\/\.{1,2}\//.test(match[0])
+    ? { url: match[0], number: Number(match[2]), place: match[1]!.replace(/\/-$/, '') }
+    : null;
+}
+/**
+ * What a run in a team's project reads of your notes, and how to let it read more (0.35); null for a run
+ * no team has a part in. `how` is what to do: the terminal and the page say it in their own way.
+ */
+export function recallLine(
+  run: { recall?: 'team' | 'private' | 'before'; request?: string | null },
+  how: string,
+): string | null {
+  if (run.recall === 'team')
+    return run.request
+      ? 'It reads only the notes your team has.'
+      : `It reads only the notes your team has, since the team gets its result. ${how}`;
+  if (run.recall === 'private')
+    return 'It is private: it may read all your notes, and your team gets nothing of it.';
+  return run.recall === 'before'
+    ? 'It may have read notes you keep from the team, so the team gets nothing of it.'
+    : null;
+}
+/** A thread with a teammate, as far as its words need (0.35, a `ThreadLine`). */
+export interface ThreadLike {
+  kind: string;
+  state: string;
+  /** You asked. False: you were asked. */
+  mine: boolean;
+  /** The teammate's name. */
+  name: string;
+  /** When it last changed. */
+  updated: number;
+  /** It waits for you to answer or decide. */
+  needsYou?: boolean;
+}
+/** How long a teammate's computer may take before the thread says that it waits for it. */
+export const SILENT_MS = 60_000;
+/** Whether nobody has taken the question up: their computer is off, or cannot answer now. */
+export const waitsForComputer = (t: ThreadLike, now = Date.now()): boolean =>
+  t.mine && t.state === 'waiting' && now - t.updated >= SILENT_MS;
+/** Your MyPi answered this by itself, and a second look found that you may want to add something. */
+export const hasLook = (t: { state: string; sending: boolean; draft?: string | null }): boolean =>
+  t.state === 'answered' && !t.sending && t.draft === 'ready';
+/**
+ * Where a thread is, in a line. The words for a question that was passed on are always the same: they
+ * say neither why nor whether there is a draft.
+ */
+export function threadWords(t: ThreadLike, now = Date.now()): string {
+  const { mine, name } = t;
+  switch (t.state) {
+    case 'waiting':
+      if (!mine) return t.needsYou ? 'Waiting for you.' : 'Your MyPi is looking at it.';
+      return waitsForComputer(t, now)
+        ? `Waiting for ${name}'s computer.`
+        : `Asking ${name}'s MyPi.`;
+    case 'passed':
+      return mine ? `I've passed this to ${name}.` : 'Waiting for you.';
+    case 'answered':
+      return 'Answered.';
+    case 'working':
+      return mine ? `${name}'s MyPi is working on it.` : 'Your MyPi is working on it.';
+    case 'checked':
+      return mine ? `The work is done. ${name} looks at it now.` : 'The work passed its check.';
+    case 'proposed':
+      return mine ? `${name}'s MyPi opened a pull request for you.` : 'The pull request is open.';
+    case 'declined':
+      return mine ? `${name} said: not now.` : 'You said: not now.';
+    case 'failed':
+      return 'The work did not pass its check.';
+    case 'closed':
+      return 'Closed.';
+    default:
+      return t.state;
+  }
+}

@@ -16,14 +16,18 @@ import {
   CLOUD_URL,
   cloudUrl,
   errorMessage,
+  EVERYONE,
   EVIDENCE_AT_COMPUTER,
   EVIDENCE_POST_CONFIRM,
   EVIDENCE_SENT,
   evidenceAnswers,
   evidenceQuestion,
+  hasLook,
   quickstart,
+  truncate,
   type GetStarted,
   type MemoryItem,
+  type MyPiOpenedView,
   type ProgressResponse,
   type HomeRun,
   type HomeView,
@@ -34,6 +38,9 @@ import {
   type TodayItem,
   type TodayProject,
   type TodayRunning,
+  type RequestView,
+  type ThreadItem,
+  type ThreadPage,
 } from '@mypi/shared';
 import { codingAgents } from './agents.js';
 import type { DaemonContext } from './main.js';
@@ -510,6 +517,8 @@ async function todayNeeds(
   }
   needs.push(...watchItems(d, named, project));
   needs.push(...(await teamItems(d, project, named)));
+  needs.push(...(await threadItems(d, project)));
+  needs.push(...(await openedItems(d, project)));
   needs.push(...(await evidenceItems(d, project, tasks)));
   return needs.sort((a, b) => b.at - a.at);
 }
@@ -699,6 +708,181 @@ async function teamItems(
     );
   }
   return items;
+}
+/** What Today shows of an answer, or of a draft, at most. */
+const SHOWN = 600;
+/**
+ * Threads with teammates (0.35, STEP3 A7): a question or request that waits for the person, an answer
+ * they have not seen, and words of theirs the server refused. The id of each is the same from the
+ * server, so it shows once. A draft may be sent from here only when all of it can be read here, and
+ * nothing in it is private or copied from code: else Open shows what it used first.
+ */
+async function threadItems(
+  d: DaemonContext,
+  project: (id: string | null | undefined) => TodayProject | undefined,
+): Promise<TodayItem[]> {
+  const needs = await ask<{ threads: ThreadItem[] }>(d, '/threads/list', { needs: true });
+  const items: TodayItem[] = [];
+  for (const t of needs?.threads ?? []) {
+    const page = await ask<ThreadPage>(d, '/threads/get', { id: t.id });
+    if (!page) continue;
+    const href = `#/threads/${encodeURIComponent(t.id)}`;
+    const local = t.project
+      ? (d.memory.db
+          .prepare('SELECT project FROM team_projects WHERE remote = ? AND personal = 0')
+          .get(t.project.key) as Row | undefined)
+      : undefined;
+    const where = project(local ? String(local.project) : null) ?? t.project;
+    const about = where
+      ? { project: { name: where.name, ...('scope' in where && { scope: where.scope }) } }
+      : {};
+    const last = page.messages.findLast((m) => m.mine !== t.mine);
+    const add = (
+      item: Pick<TodayItem, 'kind' | 'title' | 'actions'> & { detail: string; id?: string },
+    ) => items.push({ id: `${item.kind}:${t.id}`, ...about, at: t.updated, href, ...item });
+    // After an answer that went by itself (STEP3 A3b): that there is more to say, and none of it. It is
+    // read on its own page before it is sent. The id is no thread's on the server, which has no such item.
+    if (hasLook(t))
+      add({
+        id: `look:${t.id}`,
+        kind: 'ask',
+        title: `Your MyPi answered ${t.with.name}. You may want to add something.`,
+        detail: `${t.with.name} asked: ${t.title}`,
+        actions: [
+          {
+            label: 'Drop',
+            route: 'threads/drop',
+            body: { id: t.id },
+            confirm: 'Drop this? The answer stays as it is.',
+            done: 'Dropped.',
+          },
+        ],
+      });
+    else if (t.notSent)
+      add({
+        kind: t.mine ? 'answer' : 'ask',
+        title: `Not sent to ${t.with.name}: ${t.title}`,
+        detail: t.notSent.why,
+        actions: [
+          t.notSent.whole
+            ? {
+                label: 'Remove',
+                route: 'threads/delete',
+                body: { id: t.id },
+                confirm: 'Remove what you wrote? The server never got it.',
+                done: 'Removed.',
+              }
+            : { label: 'Dismiss', route: 'threads/seen', body: { id: t.id }, done: 'Dismissed.' },
+        ],
+      });
+    else if (t.needsYou) {
+      const draft = page.draft?.state === 'ready' ? page.draft : null;
+      const plain = draft && !draft.private && !draft.copied.length && draft.text.length <= SHOWN;
+      add({
+        kind: 'ask',
+        title: `${t.with.name} ${t.kind === 'work' ? 'requests work' : 'asks'}: ${t.title}`,
+        // A plan is read and started on its own page, never from here.
+        detail:
+          t.kind === 'work'
+            ? t.draft === 'ready'
+              ? 'Your MyPi wrote a plan. Nothing starts before you have read it and said yes.'
+              : 'Open it to decide. Nothing starts before you say yes.'
+            : plain
+              ? `Only you see this draft: ${draft.text}`
+              : draft
+                ? 'Your MyPi wrote a draft. Open it to see what it used.'
+                : 'Open it to answer in your own words.',
+        actions: draft
+          ? [
+              ...(plain
+                ? [
+                    {
+                      label: 'Send',
+                      route: 'threads/send',
+                      body: { id: t.id },
+                      confirm: `Send this draft to ${t.with.name} as your answer?`,
+                      done: 'Sent.',
+                    },
+                  ]
+                : []),
+              {
+                label: 'Drop',
+                route: 'threads/drop',
+                body: { id: t.id },
+                confirm: 'Drop this draft? The question stays.',
+                done: 'Dropped.',
+              },
+            ]
+          : [],
+      });
+    } else if (t.state === 'checked' && !t.mine) {
+      // The work is done. What comes next is said on its page, where the result is.
+      const plan = await ask<RequestView>(d, '/threads/plan', { id: t.id });
+      add({
+        kind: 'ask',
+        title: `The work for ${t.with.name} passed its check: ${t.title}`,
+        detail:
+          plan?.run?.pull?.unheard?.text ??
+          plan?.run?.pull?.problem?.text ??
+          'Look at the result. Then open the pull request, or say “not now”.',
+        actions: [],
+      });
+    } else if (t.unread)
+      add({
+        kind: 'answer',
+        // "Ben's MyPi opened a pull request for you.", then what was asked for.
+        title:
+          t.state === 'proposed'
+            ? t.words
+            : `${t.with.name}${t.state === 'answered' ? ' answered' : ''}: ${t.title}`,
+        detail:
+          t.state === 'proposed'
+            ? t.title
+            : t.state === 'answered' && last
+              ? truncate(last.text.replace(/\s+/g, ' '), SHOWN)
+              : t.words,
+        actions: [
+          { label: 'Dismiss', route: 'threads/seen', body: { id: t.id }, done: 'Dismissed.' },
+        ],
+      });
+  }
+  return items;
+}
+/**
+ * A rule of Your MyPi that opens more and was made on another computer of the person (0.35): if that was
+ * not them, somebody has their sign-in. Said at this computer only (`here`), until they dismiss it.
+ */
+async function openedItems(
+  d: DaemonContext,
+  project: (id: string | null | undefined) => TodayProject | undefined,
+): Promise<TodayItem[]> {
+  const answer = await ask<{ opened: MyPiOpenedView[] }>(d, '/team/agent/opened');
+  return (answer?.opened ?? []).map((o): TodayItem => {
+    const { name } = o.project;
+    return {
+      id: `opened:${o.uid}`,
+      kind: 'opened',
+      here: true,
+      project: project(o.project.id) ?? { name },
+      title:
+        o.person === null
+          ? `Anyone in ${o.team ?? 'the team'} gets answers from ${name} now.`
+          : o.person === EVERYONE
+            ? `Everyone in ${name} gets more from it now.`
+            : `${o.person} gets more from ${name} now.`,
+      detail: 'It was set on another computer.',
+      at: o.at,
+      href: '#/you/agent/projects',
+      actions: [
+        {
+          label: 'Dismiss',
+          route: 'team/agent/opened',
+          body: { dismiss: o.uid },
+          done: 'Dismissed.',
+        },
+      ],
+    };
+  });
 }
 /** How a run is named in a command: by its name, or by its id when a newer run has that name. */
 const runRef = (id: string, tasks: TaskRecord[]) => {

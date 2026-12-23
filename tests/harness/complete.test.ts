@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { agentLlm, forgetDetected, parseFeatures } from '@mypi/harness';
+import { agentLlm, ALONE_BASE, forgetDetected, parseFeatures } from '@mypi/harness';
 import { fakeAgents } from '../helpers/fake-agents.js';
 import { tempDir } from '../helpers/tmp.js';
 
@@ -24,6 +24,7 @@ interface Call {
   system: string | null;
   harness: string | null;
   claudecode: string | null;
+  mentions: string | null;
   thread: Record<string, unknown> & { model?: string };
 }
 const calls = () =>
@@ -36,7 +37,8 @@ const CLAUDE = `(args) => {
   const i = args.indexOf('--system-prompt-file');
   fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ args, cwd: process.cwd(),
     system: i >= 0 ? fs.readFileSync(args[i + 1], 'utf8') : null,
-    harness: process.env.MYPI_HARNESS ?? null, claudecode: process.env.CLAUDECODE ?? null }) + '\\n');
+    harness: process.env.MYPI_HARNESS ?? null, claudecode: process.env.CLAUDECODE ?? null,
+    mentions: process.env.CLAUDE_CODE_DISABLE_FILE_MENTIONS ?? null }) + '\\n');
   const rl = require('readline').createInterface({ input: process.stdin });
   rl.on('line', (line) => {
     const m = JSON.parse(line);
@@ -110,7 +112,8 @@ describe('one-shot answers through another agent', () => {
     expect(call!.args).not.toContain('--mcp-config');
     expect(call!.system).toBe('You extract notes.');
     // MyPi's own hooks stay out; the outer Claude Code session's variables are not passed on.
-    expect(call).toMatchObject({ harness: '1', claudecode: null });
+    // An `@/path` in the text brings no file into the call (0.35).
+    expect(call).toMatchObject({ harness: '1', claudecode: null, mentions: '1' });
     expect(call!.cwd).not.toBe(process.cwd());
     expect(existsSync(call!.cwd)).toBe(false);
   }, 30_000);
@@ -136,6 +139,8 @@ describe('one-shot answers through another agent', () => {
       'web_search="disabled"',
       '-c',
       'mcp_servers={}',
+      '-c',
+      'skills.include_instructions=false',
     ]);
     expect(start!.harness).toBe('1');
     expect(thread!.thread).toMatchObject({
@@ -145,6 +150,17 @@ describe('one-shot answers through another agent', () => {
       developerInstructions: 'You extract notes.',
     });
     expect(thread!.thread.model).toBeUndefined();
+    expect(thread!.thread).not.toHaveProperty('baseInstructions');
+  }, 30_000);
+
+  it('Codex, for an answer nobody reads first: MyPi’s base instructions, not config.toml’s', async () => {
+    const bin = fakeAgents(dir.path, { codex: { run: CODEX } });
+    const llm = (await agentLlm('codex/default', env(bin), { alone: true }))!;
+    await llm.complete('You answer.', 'A question');
+    expect(calls()[1]!.thread).toMatchObject({
+      baseInstructions: ALONE_BASE,
+      developerInstructions: 'You answer.',
+    });
   }, 30_000);
 
   it('a failure says what the agent said; a Pi model or an agent that cannot run gives none', async () => {

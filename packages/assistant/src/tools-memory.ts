@@ -45,10 +45,10 @@ export const toolText = (value: string, details?: unknown) => ({
   content: [{ type: 'text' as const, text: truncate(value, 6000) }],
   details: details as undefined,
 });
-const line = (i: MemoryItem) =>
+export const noteLine = (i: MemoryItem) =>
   `[m:${i.id}] (${i.type}${i.status === 'pinned' ? ', pinned' : ''}${i.projectName ? `, ${agentLine(i.projectName)}` : i.kind === 'profile' ? ', you' : ''}) ${truncate(agentLine(i.text), 300)}`;
 let seq = 0;
-const batchFor = (env: TurnEnv) => `chat:${env.chat}:${env.turn}:${++seq}`;
+export const batchFor = (env: TurnEnv) => `chat:${env.chat}:${env.turn}:${++seq}`;
 
 type Op = {
   op: string;
@@ -179,7 +179,7 @@ export function memoryTool(deps: MemoryToolDeps, env: () => TurnEnv) {
       switch (p.op) {
         case 'search': {
           const found = await deps.search(p.query ?? '', scope);
-          return toolText(found.length ? found.map(line).join('\n') : 'No matching notes.');
+          return toolText(found.length ? found.map(noteLine).join('\n') : 'No matching notes.');
         }
         case 'map':
           return toolText(mapSummary(deps.db));
@@ -189,7 +189,7 @@ export function memoryTool(deps: MemoryToolDeps, env: () => TurnEnv) {
             const group = hub.groups.find((g) => g.topic?.id === p.topic);
             if (!group) throw new UserError(`No topic ${p.topic} in ${hub.name}.`);
             return toolText(
-              `${group.topic!.name}: ${group.topic!.summary}\n${group.notes.map(line).join('\n')}`,
+              `${group.topic!.name}: ${group.topic!.summary}\n${group.notes.map(noteLine).join('\n')}`,
             );
           }
           return toolText(
@@ -227,7 +227,7 @@ export function memoryTool(deps: MemoryToolDeps, env: () => TurnEnv) {
         }
         case 'get':
           if (!p.id) throw new UserError('Give the note id.');
-          return toolText(line(deps.items.require(p.id)));
+          return toolText(noteLine(deps.items.require(p.id)));
         case 'changes': {
           const since = Date.now() - (p.hours ?? 24 * 7) * 3_600_000;
           const batches = new Map<string, string[]>();

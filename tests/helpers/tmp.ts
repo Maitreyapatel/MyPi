@@ -23,6 +23,10 @@ export function git(cwd: string, ...args: string[]): string {
     timeout: 60_000,
     env: {
       ...process.env,
+      // `pnpm vitest` puts ./node_modules/.bin first: a test's made-up `git` there would start itself for ever.
+      PATH: process.env.PATH?.split(':')
+        .filter((folder) => folder.startsWith('/'))
+        .join(':'),
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_AUTHOR_NAME: 'Fixture',

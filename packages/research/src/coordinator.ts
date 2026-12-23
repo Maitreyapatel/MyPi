@@ -22,8 +22,10 @@ import {
   type ModelChoice,
 } from './agent.js';
 import type { Board } from './board.js';
-import { changedFiles, commitAll, git, moveRef, readRef, runFiles } from './git.js';
+import { ownDirections } from './directions.js';
+import { changedFiles, commitAll, git, holdForeign, moveRef, readRef, runFiles } from './git.js';
 import {
+  checkIn,
   copySupport,
   freshWorktree,
   resetLane,
@@ -46,6 +48,7 @@ import { Measurements, noiseFrom, type MeasureKind, type MeasureWhere } from './
 import { confirmAgain, finish } from './finish.js';
 import { endReason, unmeasured } from './ending.js';
 import { writeFailedReport } from './journal.js';
+import { requestFolder } from './request.js';
 import { lintSpec } from './review.js';
 import { runBaseline } from './baseline.js';
 import type { OpinionAnswer, OpinionInput, Spent } from './opinion.js';
@@ -62,7 +65,7 @@ import {
   readPace,
   softLimit,
 } from './pace.js';
-import { runIsolated, type Isolation, type SandboxConfig } from './sandbox.js';
+import type { Isolation, SandboxConfig } from './sandbox.js';
 import { counted, type Lane, type TaskRecord, type TaskStore } from './store.js';
 
 export interface CoordinatorDeps {
@@ -106,6 +109,8 @@ export interface CoordinatorDeps {
     spent: Spent,
     signal?: AbortSignal,
   ) => Promise<OpinionAnswer>;
+  /** What the person told this run's agents and nobody else (0.35, directions.ts). */
+  directions?: readonly string[];
   /** Hooks for the planning layer (ideas, lead, questions); absent means one free-choice lane. */
   plan?: Planner;
   /** Most agents this run may use, whatever the owner asks for. */
@@ -200,7 +205,8 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     network: spec.scope.network,
     cache: join(dir, 'cache'),
     protect: deps.protect,
-    linksOf: task.repo,
+    // A teammate's request (0.35) works on what they may have committed.
+    ...(task.request ? { foreign: true } : { linksOf: task.repo }),
   };
   let common: string | undefined;
   // Commands may run on another machine over ssh; agents and their edits stay here.
@@ -247,21 +253,22 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     board.closeOrphans(task.id);
     store.update(task.id, { agentsBusy: 0 });
 
-    // Prepare: a result branch at HEAD and a first lane.
+    // Prepare: a result branch at HEAD, or at the commit it was given (0.35), and a first lane.
     if (!task.branch || !task.bestCommit) {
       setState('preparing', { started: task.started ?? Date.now() });
       const branch = `mypi/research/${task.name}-${task.id.slice(0, 6)}`;
-      const head = await git(task.repo, 'rev-parse', 'HEAD');
+      const head = task.base ?? (await git(task.repo, 'rev-parse', 'HEAD'));
       // -f: a run restarted after an early failure begins again at the current commit.
       await git(task.repo, 'branch', '-f', branch, head).catch(() => {});
       const base = await readRef(task.repo, branch);
       store.update(task.id, { branch, baseCommit: base, bestCommit: base });
       task = store.get(task.id)!;
-      // A start, or a start again: the spec's helper files as they are now (0.32).
-      await takeInputs(task.repo, dir, spec.name);
+      // A start, or a start again: the spec's helper files as they are now (0.32). A run for a
+      // teammate's request (0.35) was given its own, and nothing of it is in the repository.
+      if (!task.request) await takeInputs(task.repo, dir, spec.name);
     }
     // A run from before 0.32, resumed, takes them now.
-    if (!existsSync(runInputs(dir))) await takeInputs(task.repo, dir, spec.name);
+    if (!task.request && !existsSync(runInputs(dir))) await takeInputs(task.repo, dir, spec.name);
     const branch = task.branch!;
     // The branch ref is the truth: adopt a commit that landed just before a crash.
     const ref = await readRef(task.repo, branch);
@@ -274,12 +281,13 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       const known = lanes.get(k);
       const best = store.get(task.id)!.bestCommit!;
       if (known && existsSync(known.path)) {
+        if (task.request) await holdForeign(task.repo, known.path);
         await resetLane(known.path, best, dir, spec.name);
         return known;
       }
       const lane = { k, path: join(deps.worktrees, task.id, `l${k}`) };
       await mkdir(join(deps.worktrees, task.id), { recursive: true, mode: 0o700 });
-      await freshWorktree(task.repo, lane.path, best);
+      await freshWorktree(task.repo, lane.path, best, { foreign: !!task.request });
       // Files kept with the spec (e.g. a metric script): the run's copy, never committed (0.32),
       // so merging the result branch brings none and never meets the person's own copy.
       await copySupport(runInputs(dir), lane.path, spec.name);
@@ -300,9 +308,12 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     // Before anything is spent: files the commands need, then setup in a real copy.
     const first = store.get(task.id)!.baseline === null && spec.kind !== 'explore';
     const notes = first
-      ? await staticChecks(task.repo, spec, { sandboxed: task.isolation === 'bwrap' }).catch(
-          () => [],
-        )
+      ? await staticChecks(task.repo, spec, {
+          sandboxed: task.isolation === 'bwrap',
+          commit: task.base,
+          inputs: runInputs(dir),
+          foreign: !!task.request,
+        }).catch(() => [])
       : [];
     if (first) {
       store.update(task.id, {
@@ -321,7 +332,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     if (
       first &&
       editable.length &&
-      (await unmatchedEditable(task.repo, spec)).length === editable.length
+      (await unmatchedEditable(task.repo, spec, task.base)).length === editable.length
     ) {
       const p = noEditable(spec);
       return fail(`${p.message} ${p.fix}`);
@@ -367,8 +378,11 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     if (!task.review.length && spec.kind !== 'explore') {
       const review = [
         ...notes,
-        ...lintSpec(spec),
-        ...((await deps.reviewSpec?.(spec).catch(() => [])) ?? []),
+        ...lintSpec(spec, {
+          ownTest: !!task.request && spec.metric.command.includes(requestFolder(spec.name)),
+        }),
+        // The check of a teammate's request (0.35) was read by its person, and tried: no model reads it again.
+        ...((task.request ? null : await deps.reviewSpec?.(spec).catch(() => [])) ?? []),
       ];
       if (review.length) {
         store.update(task.id, { review });
@@ -385,10 +399,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       const ro = globMatcher(spec.scope.readOnly);
       const files = await runFiles(lane.path);
       sb.readOnly = files.filter((f) => ro(f)).map((f) => join(lane.path, f));
-      const check = await runIsolated(sb, spec.check, {
-        timeout: spec.budget.metricTimeoutMs,
-        signal: hard,
-      });
+      const check = await checkIn(sb, spec, { dir, request: !!task.request, signal: hard });
       await writeFile(join(dir, 'check.log'), `${check.stdout}\n${check.stderr}`, { mode: 0o600 });
       if (check.code !== 0 && !hard.aborted) {
         const output = `${check.stdout}\n${check.stderr}`;
@@ -455,6 +466,18 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       memorySearch: deps.memorySearch,
       teamPlaybook: deps.teamPlaybook,
       teamRules: deps.teamRules,
+      // What you say on the run's page counts as well: the work is for someone else.
+      ...(deps.directions
+        ? {
+            own: ownDirections(() => [...deps.directions!, ...board.directions(task.id)], {
+              repo: task.repo,
+              commit: task.baseCommit!,
+              known: [spec.goal, spec.metric.command, spec.check, ...spec.scope.editable].join(
+                '\n',
+              ),
+            }),
+          }
+        : {}),
       findings: new Findings(board.db),
       canary: async () => {
         const lane = await ensureLane(99, false);

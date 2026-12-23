@@ -9,7 +9,7 @@
  */
 import { execFile } from 'node:child_process';
 import { projectIdentity, remoteOf } from '@mypi/memory';
-import { LIMITS, pathsProblem, truncate, UserError, withoutHidden } from '@mypi/shared';
+import { LIMITS, pathsProblem, staysYours, truncate, UserError, withoutHidden } from '@mypi/shared';
 import type { Cli } from './cli.js';
 
 const DAY = 86_400_000;
@@ -495,16 +495,29 @@ export async function reviewRepeats(cli: Cli, gh: GhApi = ghApi) {
     const keep = (id: number) => `keep it back with \`${cli.command} memory private ${id}\`.`;
     if (handbook !== undefined) {
       // The same as `mypi remember --team`, without paths.
-      const made = await cli.call<{ item: { id: number }; team: { name: string } }>(
-        '/team/handbook/add',
-        { text, cwd, ...(typeof handbook === 'string' ? { team: handbook } : {}) },
-      );
+      const made = await cli.call<{
+        item: { id: number };
+        team: { name: string };
+        looksPersonal?: boolean;
+      }>('/team/handbook/add', {
+        text,
+        cwd,
+        ...(typeof handbook === 'string' ? { team: handbook } : {}),
+      });
       cli.out(
-        `Saved #${made.item.id} to ${made.team.name}'s handbook, for every repository. It reaches ${made.team.name} in a few minutes; ${keep(made.item.id)}`,
+        `Saved #${made.item.id} to ${made.team.name}'s handbook, for every repository. ${
+          made.looksPersonal
+            ? staysYours(made.item.id, cli.command)
+            : `It reaches ${made.team.name} in a few minutes; ${keep(made.item.id)}`
+        }`,
       );
     } else {
       // The same as `mypi remember --project --paths …` in this repository.
-      const item = await cli.call<{ id: number; projectName?: string | null }>('/memory/save', {
+      const item = await cli.call<{
+        id: number;
+        projectName?: string | null;
+        looksPersonal?: boolean;
+      }>('/memory/save', {
         text,
         cwd,
         kind: 'project',
@@ -515,9 +528,11 @@ export async function reviewRepeats(cli: Cli, gh: GhApi = ghApi) {
       const name = item.projectName ?? here.name;
       cli.out(
         `Saved #${item.id} to ${name}${folder ? `, for ${folder}` : ''}. ${
-          team
-            ? `It reaches ${team} in a few minutes; ${keep(item.id)}`
-            : `Only you have it until you share ${name} with a team: \`${cli.command} team share\`.`
+          item.looksPersonal
+            ? staysYours(item.id, cli.command)
+            : team
+              ? `It reaches ${team} in a few minutes; ${keep(item.id)}`
+              : `Only you have it until you share ${name} with a team: \`${cli.command} team share\`.`
         }`,
       );
     }

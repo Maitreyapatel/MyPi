@@ -33,6 +33,7 @@ import {
   takeChange,
   type Known,
 } from './apply.js';
+import { applyAgent } from './agent.js';
 import type { TeamSync } from './sync.js';
 
 /** Your `me:` project here, once the server made it. */
@@ -232,6 +233,8 @@ export function applyMe(
     );
     return 0;
   }
+  // Your MyPi's page and rules (0.35): the newest wins, whatever waits to go.
+  if (r.kind === 'agent') return (applyAgent(sync, r), 0);
   if (r.kind !== 'note') return 0;
   const uid = unkeptUid(r.uid);
   const item = sync.itemOf(uid);

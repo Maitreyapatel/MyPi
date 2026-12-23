@@ -13,6 +13,10 @@ import { KnowledgePage } from './memories/Knowledge.js';
 import { MemoriesPage } from './memories/Memories.js';
 import { ProjectPage } from './project/Project.js';
 import { ProjectsPage } from './project/Projects.js';
+import { PeoplePage } from './people/People.js';
+import { PersonPage } from './people/Person.js';
+import { ThreadPage } from './people/Thread.js';
+import { YourMyPiPage } from './people/YourMyPi.js';
 import { TeamPage } from './team/Team.js';
 import { TeamRun } from './team/TeamRun.js';
 import { NewSession } from './sessions/NewSession.js';
@@ -39,6 +43,7 @@ import './research/research.css';
 import './start/start.css';
 import './watch/watch.css';
 import './team/team.css';
+import './people/people.css';
 import './chat/chat.css';
 import './sessions/sessions.css';
 import './evidence/evidence.css';
@@ -106,6 +111,14 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
       return <TeamPage />;
     case 'team-run':
       return <TeamRun key={route.uid} uid={route.uid} />;
+    case 'people':
+      return <PeoplePage />;
+    case 'person':
+      return <PersonPage key={route.person} id={route.person} />;
+    case 'thread':
+      return <ThreadPage key={route.thread} id={route.thread} />;
+    case 'your-mypi':
+      return <YourMyPiPage tab={route.tab} />;
     case 'settings':
       return <SettingsPage status={status} />;
     case 'new-session':

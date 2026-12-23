@@ -172,8 +172,12 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
    * Put a finished run's result where its project syncs (once per version of the result). Every
    * result is fitted to the size a server takes: what it tried goes first, then the report's end.
    */
-  const publish = async (snap: ResearchSnapshot, team: string) => {
+  const publish = async (
+    snap: ResearchSnapshot,
+    to: { id?: unknown; personal?: unknown; workspace?: unknown },
+  ) => {
     const task = snap.task;
+    const team = String(to.id);
     const uid = `${sync.me}:${task.id}`;
     const report = await call<{ text: string | null }>('/research/report', { task: task.id }).catch(
       () => null,
@@ -217,9 +221,21 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       ...(result.evidence ? { evidence: { ...result.evidence, made: 0 } } : {}),
     });
     if (shared.get(uid) === fingerprint) return;
-    sync.put('run', uid, team, saidTo(team, uid, fitRun({ ...result, finished: Date.now() })));
+    sync.put(
+      'run',
+      uid,
+      team,
+      saidTo(team, uid, fitRun({ ...result, finished: Date.now() })),
+      ...(to.personal ? [] : [`team:${String(to.workspace ?? '')}`]),
+    );
     shared.set(uid, fingerprint);
   };
+  /**
+   * Whether a run's result may go where its project syncs. To your private workspace: any but one you
+   * marked private. To a team (0.35): only of a run that read what the team has, and nothing more.
+   */
+  const mayGo = ({ task }: ResearchSnapshot, to: Row) =>
+    !task.private && (!!to.personal || task.recall === 'team');
   const sharing = () => (memory.settings() as { teamShareRuns?: boolean }).teamShareRuns !== false;
   /**
    * Finished runs of projects in your private workspace that the server has no result for yet
@@ -246,7 +262,7 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
             task: String(row.id),
           }).catch(() => null);
           if (!snap?.task || snap.task.private || !ENDED.has(snap.task.state)) continue;
-          await publish(snap, p.id);
+          await publish(snap, p);
           sent++;
         }
       }
@@ -270,7 +286,7 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     );
     const task = snap?.task;
     const team = task?.project ? sync.teamOf(task.project) : null;
-    if (!snap || !task || !team || task.private) return;
+    if (!snap || !task || !team || !mayGo(snap, team)) return;
     const uid = `${sync.me}:${task.id}`;
     const card = () => cardOf(snap);
     // `team-share-runs off` keeps research to this computer: no live card and no result.
@@ -288,14 +304,15 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     cards.delete(uid);
     await sync.api.request('DELETE', 'live', { project: team.id, uid }).catch(() => {});
     if (!share || !ENDED.has(task.state) || !RESULT_EVENTS.has(event.type)) return;
-    await publish(snap, String(team.id));
+    await publish(snap, team);
   });
 
   /** Send one run's live card now (after its steering changed). */
   const sendCard = async (task: string) => {
     const snap = await call<ResearchSnapshot>('/research/snapshot', { task }).catch(() => null);
     const team = snap?.task.project ? sync.teamOf(snap.task.project) : null;
-    if (!snap || !team || !ACTIVE.has(snap.task.state) || !sharing() || !sync.api) return;
+    if (!snap || !team || !mayGo(snap, team)) return;
+    if (!ACTIVE.has(snap.task.state) || !sharing() || !sync.api) return;
     const uid = `${sync.me}:${task}`;
     const shown = saidTo(String(team.id), uid, cardOf(snap));
     sent.set(uid, Date.now());

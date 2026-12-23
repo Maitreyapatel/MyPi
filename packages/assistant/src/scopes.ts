@@ -232,11 +232,16 @@ async function setupScope(
         chat: e.chat,
         turn: e.turn,
         kind: 'research.launch',
-        summary: `Start research “${name}”`,
+        summary: `Start research “${name}”${chat.private ? ', a private run' : ''}`,
         status: 'proposed',
         payload: {
           tool: 'research',
-          op: { op: 'launch', repo, name, text: p.text, files, overwrite: true },
+          op: {
+            op: 'launch',
+            ...{ repo, name, text: p.text, files, overwrite: true },
+            // This chat read all your notes, so what it wrote stays with you (0.35).
+            ...(chat.private ? { private: true } : {}),
+          },
           detail: [
             p.text,
             '',

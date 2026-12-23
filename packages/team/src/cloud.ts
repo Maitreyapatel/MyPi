@@ -25,8 +25,6 @@ import {
 import { meOn, meRow } from './me.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
-import { deletedSince, fromPrivate, sourceKind } from './guard.js';
-import { ranHere } from './tried.js';
 import { adopt, cantJoin, forget, hasPrivate, setOff, switchedOff } from './workspaces.js';
 
 type Body = Record<string, unknown>;
@@ -472,15 +470,32 @@ export async function mergeIntoProject(sync: TeamSync, from: string, into: strin
   }
 }
 /**
+ * The results of your runs in a project of your private workspace. Those runs read all your notes, so
+ * the results leave before the project goes to a team (0.35). The runs stay on the computers they ran on.
+ */
+export const runsToLeave = (sync: TeamSync, project: string): string[] =>
+  (
+    sync.db
+      .prepare(
+        "SELECT uid FROM team_records WHERE kind = 'run' AND team = ? AND deleted = 0 AND version > 0",
+      )
+      .all(project) as { uid: string }[]
+  ).map((row) => String(row.uid));
+/**
  * Before the records of a project of your private workspace reach a team (0.34.2): what no team may have
  * leaves it, whatever its state. Notes you keep, notes that look personal, the votes and comments on
- * them, and what your runs say with their words. When one cannot leave, nothing goes.
+ * them, and the results of its runs. When one cannot leave, nothing goes.
  */
 async function leaveFirst(sync: TeamSync, project: string) {
   const row = sync.db.prepare('SELECT project FROM team_projects WHERE id = ?').get(project) as
     | { project: string }
     | undefined;
   if (!row) return;
+  // The results of its runs (0.35): each read all your notes.
+  sync.db.prepare("DELETE FROM team_outbox WHERE kind = 'run' AND team = ?").run(project);
+  sync.db
+    .prepare("DELETE FROM team_records WHERE kind = 'run' AND team = ? AND version <= 0")
+    .run(project);
   const records = (kind: string) =>
     (
       sync.db
@@ -506,18 +521,9 @@ async function leaveFirst(sync: TeamSync, project: string) {
       );
     }
   };
-  // What a run saved here before 0.34.2 was not looked at. Its new words, if any, came from it.
-  const borrowed = fromPrivate(sync.db, row.project);
-  for (const { uid, data } of records('note')) {
+  for (const { uid } of records('note')) {
     const item = itemOf(uid);
-    if (!item) continue;
-    if (sync.mayGo(item).keep) sync.keepPersonal(item.id);
-    else if (
-      (data.source === 'research' || sourceKind(item.source) === 'research') &&
-      sync.items.said(item.id)?.how !== 'open' &&
-      borrowed(item.text)
-    )
-      sync.items.keep(item.id, sync.features.has('me') ? 'me' : 'here', { by: 'sync' });
+    if (item && sync.mayGo(item).keep) sync.keepPersonal(item.id);
   }
   const gone = new Set<string>();
   for (const { uid, data } of records('note')) {
@@ -535,18 +541,8 @@ async function leaveFirst(sync: TeamSync, project: string) {
     for (const { uid, data } of records(kind))
       if (gone.has(String(data.note ?? data.on ?? '').replace(/^note:/, '')))
         await send({ kind, uid, project, deleted: true });
-  for (const { uid, data } of records('run')) {
-    const run = uid.slice(uid.indexOf(':') + 1);
-    const task = sync.db.prepare('SELECT created FROM tasks WHERE id = ?').get(run) as
-      | { created: number }
-      | undefined;
-    const here = ranHere(sync.db, run) && !deletedSince(sync.db, Number(task?.created ?? 0));
-    const said = sync.runWords(uid, project, data, { held: [project], here });
-    if (JSON.stringify(said) === JSON.stringify(data)) continue;
-    // A field cannot be taken out of a record, so it is made anew.
+  for (const uid of runsToLeave(sync, project))
     await send({ kind: 'run', uid, project, deleted: true });
-    await send({ kind: 'run', uid, project, patch: said });
-  }
 }
 /** The newest change of a project this computer has seen, so the server can say it changed since. */
 const seenOf = (sync: TeamSync, project: string) =>

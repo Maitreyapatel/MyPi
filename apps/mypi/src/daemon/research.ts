@@ -22,9 +22,13 @@ import {
   removeWorktree,
   repoRoot,
   restartRun,
+  runInputs,
   TaskStore,
+  type RequestTest,
   type TaskRecord,
   setupPrompt,
+  writeDirections,
+  writeRequestTest,
 } from '@mypi/research';
 import { agentModel, detect } from '@mypi/harness';
 import {
@@ -38,9 +42,10 @@ import {
 } from '@mypi/shared';
 import { COMMAND } from '../version.js';
 import { controlRoutes, specName } from './research-control.js';
-import { readRoutes, view } from './research-read.js';
+import { readRoutes, view, viewWithRecall } from './research-read.js';
 import { bool, int, optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
+import { pullRoutes, PullRequests } from './pull-requests.js';
 import { watchPlugin, type WatchDeps } from './watches.js';
 
 const STALE_MS = Number(process.env.MYPI_STALE_MS ?? 180_000);
@@ -203,6 +208,7 @@ export function researchPlugin(
   const record = (task: TaskRecord, type: string, data: Record<string, unknown>) =>
     board.event(task.id, type, { name: task.name, ...data });
   readRoutes({ routes, db: memory.db, store, board, inbox, ideas, require, artifacts });
+  const told = (task: TaskRecord) => viewWithRecall(memory.db, task);
   const startTask = async (input: {
     repo: string;
     path: string;
@@ -218,6 +224,22 @@ export function researchPlugin(
     model?: unknown;
     /** Its second opinion (0.31), as sent: an agent, a model or `off`; undefined: the setting. */
     checker?: unknown;
+    /**
+     * For a teammate's request (0.35, requests.ts): its thread, the commit it starts from, the test its
+     * check runs, and what the person told the agents alone. The last two are kept with the run, never
+     * in the repository.
+     */
+    request?: {
+      thread: string;
+      base: string;
+      test: RequestTest | null;
+      directions: string[];
+      /**
+       * The title of its pull request. `auto`: its person ticked that it opens once the work passes, with the
+       * asker's last words then.
+       */
+      pull: { title: string; auto?: true; asked?: string };
+    };
   }) => {
     const spec = parseSpec(input.text, input.path);
     const model = await runModel({ model: input.model });
@@ -229,15 +251,15 @@ export function researchPlugin(
         `Add it with \`${COMMAND} research hosts add ${host} user@host\`.`,
       );
     const hash = sha256(input.text);
-    const previous = store
-      .list(200)
-      .find(
-        (t) =>
-          t.repo === input.repo &&
-          t.specPath === relative(input.repo, input.path) &&
-          t.specHash === hash &&
-          !['done', 'failed'].includes(t.state),
-      );
+    const previous = store.list(200).find(
+      (t) =>
+        t.repo === input.repo &&
+        t.specPath === relative(input.repo, input.path) &&
+        t.specHash === hash &&
+        !['done', 'failed'].includes(t.state) &&
+        // A private run is a new one: the one that is there read, and told, as the team's (0.35).
+        (!input.private || !!t.private),
+    );
     const failed = store
       .list(200)
       .find(
@@ -259,11 +281,18 @@ export function researchPlugin(
           previous.state === 'stopped' || previous.state === 'paused' ? 'running' : previous.state,
       });
       spawnCoordinator(store.get(previous.id)!);
-      return { task: view(store.get(previous.id)!), resumed: true };
+      return { task: told(store.get(previous.id)!), resumed: true };
     }
     const isolation = input.worktreeOnly || !bwrapAvailable() ? 'worktree' : 'bwrap';
+    const id = randomUUID();
+    const { request } = input;
+    if (request) {
+      const dir = join(artifacts, id);
+      await writeDirections(dir, request.directions);
+      if (request.test) await writeRequestTest(runInputs(dir), spec.name, request.test);
+    }
     const task = store.create({
-      id: randomUUID(),
+      id,
       name: spec.name,
       project: memory.project(input.repo).id,
       repo: input.repo,
@@ -279,12 +308,13 @@ export function researchPlugin(
       host,
       model: model ?? null,
       checker: checker === undefined ? settingChecker() : checker,
+      ...(request ? { request: request.thread, base: request.base, pull: request.pull } : {}),
+      private: input.private ?? false,
     });
-    if (input.private) store.update(task.id, { private: true });
     record(task, 'research.state', { state: 'created' });
     spawnCoordinator(task);
     return {
-      task: view(task),
+      task: told(task),
       resumed: false,
       sandboxed: isolation === 'bwrap',
       ...(resumable && !input.fresh ? { resumable } : {}),
@@ -454,6 +484,8 @@ export function researchPlugin(
   });
   routes.set('/research/start', async (b) => {
     const { repo, path, text } = await findSpec(str(b, 'cwd'), optStr(b, 'name'));
+    // `via` (0.35): an agent starts it, not the person.
+    if (typeof b.via === 'string' && !bool(b, 'private')) d.runReads?.start(repo, text);
     memory.workIn(repo);
     return startTask({
       repo,
@@ -499,9 +531,10 @@ export function researchPlugin(
       isolation: bwrapAvailable() ? 'bwrap' : 'worktree',
       direction: null,
       checker: checker === undefined ? settingChecker() : checker,
+      private: bool(b, 'private'),
     });
     spawnCoordinator(task);
-    return { task: view(task) };
+    return { task: told(task) };
   });
   routes.set('/research/stop', (b) => {
     const task = require(str(b, 'task'));
@@ -533,6 +566,13 @@ export function researchPlugin(
       throw new UserError(
         `"${task.name}" already finished.`,
         `Start a fresh run with \`${COMMAND} research run ${task.name} --fresh\`.`,
+      );
+    // 0.35: work for a teammate begins with its person's Start on its plan, each time anew.
+    if (task.request && task.state !== 'paused')
+      throw new UserError(
+        'A teammate asked for this work, so it starts from their request.',
+        `Read its plan and start it again: \`${COMMAND} team start ${task.request.slice(0, 11)}\`.`,
+        'CONFLICT',
       );
     // A run that failed before its first experiment starts again when its spec or the
     // repository changed (the fix): new copies, new baseline, the edited spec.
@@ -684,5 +724,15 @@ export function researchPlugin(
     autonomy,
     spawn: spawnCoordinator,
   });
-  return { store, board, inbox, spawnCoordinator, startTask, artifactsDir: resolve(artifacts) };
+  const pulls = new PullRequests({ d, store, board });
+  pullRoutes(d, pulls, store);
+  return {
+    store,
+    board,
+    inbox,
+    spawnCoordinator,
+    startTask,
+    artifactsDir: resolve(artifacts),
+    pulls,
+  };
 }

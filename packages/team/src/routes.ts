@@ -8,7 +8,9 @@ import {
   type TeamProjectInfo,
 } from '@mypi/shared';
 import { TeamError } from './api.js';
-import { cloudRoutes, mergeIntoProject, moveToTeam, upgradeNotice } from './cloud.js';
+import { agentRoutes } from './agent-routes.js';
+import { threadRoutes } from './thread-routes.js';
+import { cloudRoutes, mergeIntoProject, moveToTeam, runsToLeave, upgradeNotice } from './cloud.js';
 import {
   dismissHandoff,
   draftHandoff,
@@ -17,6 +19,7 @@ import {
   type HandoffDraft,
 } from './handoff.js';
 import { progressRoute } from './progress.js';
+import { looksPersonal } from './guard.js';
 import { TeamSync } from './sync.js';
 import { watchTopics } from './topics.js';
 import { teamResearch } from './runs.js';
@@ -84,6 +87,11 @@ export async function teamPlugin(host: TeamHost) {
   });
   // Stay up while notes wait to be shared, so closing Pi doesn't strand them.
   host.addAlive(() => sync.state === 'ok' && sync.pending().count > 0);
+  // Threads with teammates (0.35), and Your MyPi: your page, its switch for each team and your rules.
+  // They are there before the first sync, which brings the threads and tells the server the switch.
+  const threads = threadRoutes(host, sync);
+  sync.threads = threads;
+  agentRoutes(host, sync, () => threads.publish());
   // Evidence on pull requests (0.33): its routes, and the refresh after "always".
   const evidence = evidencePlugin(host, sync, host.evidence);
   const begin = () =>
@@ -180,7 +188,40 @@ export async function teamPlugin(host: TeamHost) {
         return { ...reply, ...(team ? { team } : {}), ...(told ? { notice: told } : {}) };
       });
   }
-  routes.set('/team/status', () => ({ ...sync.status(), onceKept: sync.onceKept() }));
+  /** A note of yours in a team's project that stays with you because it looks personal. */
+  const staysPersonal = (item: MemoryItem) => {
+    const team = item.kind === 'project' && !item.author ? sync.teamOf(item.project) : null;
+    if (!team || team.personal || item.share === 'shared') return false;
+    return item.share !== 'blocked' && looksPersonal(item, sync.names());
+  };
+  // A save says when the team will not get the note (0.35), also the save of a corrected one.
+  for (const path of ['/memory/save', '/memory/edit']) {
+    const inner = routes.get(path);
+    if (inner)
+      routes.set(path, async (b) => {
+        const saved = (await inner(b)) as MemoryItem;
+        return staysPersonal(saved) ? { ...saved, looksPersonal: true } : saved;
+      });
+  }
+  /** Your notes that stay with you though their project is a team's: how many, and the newest. */
+  const personal = () => {
+    const notes = sync
+      .allProjects()
+      .filter((p) => !p.personal)
+      .flatMap(({ project }) => memory.items.list({ project, kind: 'project', limit: 10_000 }))
+      .filter(staysPersonal)
+      .sort((a, b) => b.id - a.id);
+    return {
+      count: notes.length,
+      notes: notes.slice(0, 3).map(({ id, text }) => ({ id, text })),
+    };
+  };
+  // `personal` (0.35, optional): those notes, so nobody waits for a teammate to miss one.
+  routes.set('/team/status', () => ({
+    ...sync.status(),
+    personal: personal(),
+    onceKept: sync.onceKept(),
+  }));
   routes.set('/team/reload', async () => {
     await sync.reload();
     await sync.ready;
@@ -192,10 +233,13 @@ export async function teamPlugin(host: TeamHost) {
   });
   routes.set('/team/share/preview', (b) => {
     const { identity, groups } = preview(cwd(b));
+    const team = sync.teamOf(identity.id);
     return {
       project: { name: identity.name, remote: identity.remote },
-      team: sync.teamOf(identity.id),
+      team,
       groups,
+      // Results of runs in your private workspace (0.35): they stay with you.
+      runs: team?.personal ? runsToLeave(sync, String(team.id)).length : 0,
     };
   });
   /**
@@ -319,7 +363,7 @@ export async function teamPlugin(host: TeamHost) {
     if (!book)
       throw new UserError(
         `${workspace.name} has no handbook here yet.`,
-        'It arrives with the next sync: `mypi team sync`, then try again.',
+        'It comes with the next sync, in about 5 minutes. To ask for it now: `mypi daemon restart`.',
       );
     return { workspace, project: book.project };
   };
@@ -379,7 +423,7 @@ export async function teamPlugin(host: TeamHost) {
       'user',
     );
     host.emit('memory.changed', { op: 'add', id: item.id });
-    return { item, team: workspace };
+    return { item, team: workspace, ...(staysPersonal(item) ? { looksPersonal: true } : {}) };
   });
   /** Move a note to its team's handbook: the handbook's copy replaces it. */
   routes.set('/memory/team-wide', (b) => {

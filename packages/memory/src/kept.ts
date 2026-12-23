@@ -1,7 +1,14 @@
 // A note you kept from the team, and learning from a session. The model that learns reads your notes, the
 // kept ones too, so that it does not learn them twice. What it writes into a note your team has, or into
 // a new one, goes to the team. So code looks at the words here: a prompt could not hold this.
-import { commandName, getMeta, looksPersonal, type MemoryItem } from '@mypi/shared';
+import {
+  commandName,
+  getMeta,
+  isRunSession,
+  looksPersonal,
+  RUN_SESSION_PREFIX,
+  type MemoryItem,
+} from '@mypi/shared';
 import type { Db, Row } from './db.js';
 import { keptOf, type Items, type Kept } from './items.js';
 import { handbookFor } from './search.js';
@@ -131,6 +138,11 @@ export function readIn(items: Items, session: string): ReadonlySet<number> | nul
   const ids = refs.filter((ref) => ref.startsWith('m:')).map((ref) => Number(ref.slice(2)));
   return new Set([...new Set(ids)].flatMap((id) => [id, ...items.line(id)]));
 }
+const onlyTeam = (db: Db, session: string) =>
+  isRunSession(session) &&
+  !!db
+    .prepare("SELECT 1 FROM tasks WHERE id = ? AND private = 0 AND reads LIKE 'team:%'")
+    .get(session.slice(RUN_SESSION_PREFIX.length));
 /** Who wrote a note for its person, as far as it is known. */
 export interface Writer {
   /** What the person typed there. */
@@ -152,6 +164,8 @@ export function keptWhenWritten(
   text: string,
   { said = [], session, project = null, old }: Writer = {},
 ): Kept {
+  // A run that is given only what its team has (0.35) can repeat no other note.
+  if (session && onlyTeam(db, session)) return null;
   const notes = keptIn(items).filter((note) => note.id !== old?.id);
   if (!notes.length) return null;
   const mine = new Set(notes.map((note) => note.id));

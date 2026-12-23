@@ -1,4 +1,4 @@
-// Files under a folder that someone else may have written in (0.34.2). A copy of a project holds what its
+// Files under a folder that someone else may have written in (0.35). A copy of a project holds what its
 // people committed, and what commands made there a moment ago: any part of a path in it may be a link that
 // leads out. So MyPi writes, copies, deletes and reads there only through this file. Each folder on the way
 // is opened by itself and held, and a link is never followed, so nothing can be put in between.

@@ -5,6 +5,7 @@
 export * from './version.js';
 export * from './secrets.js';
 export * from './records.js';
+export * from './agent.js';
 export * from './merge.js';
 export * from './api.js';
 export * from './scenarios.js';
@@ -14,3 +15,4 @@ export * from './sessions.js';
 export * from './evidence.js';
 export * from './evidence-card.js';
 export * from './paths.js';
+export * from './threads.js';

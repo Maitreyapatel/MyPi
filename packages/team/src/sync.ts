@@ -11,13 +11,16 @@ import {
   type Row,
 } from '@mypi/memory';
 import {
+  CLOCK_AHEAD,
   compareVersions,
   type InfoResponse,
   errorMessage,
   forTeam,
   getMeta,
+  isAhead,
   keyKind,
   localProjectId,
+  serverText,
   setMeta,
   unkeptUid,
   type ItemType,
@@ -29,15 +32,18 @@ import {
   type TeamRecord,
   type TeamWorkspace,
 } from '@mypi/shared';
-import { TeamApi, TeamError } from './api.js';
+import { passesByItself, TeamApi, TeamError } from './api.js';
 import { loadToken, readLink, type TeamLink } from './credentials.js';
 import { applyRecord, noteIn, takeChange, type Known } from './apply.js';
 import { sweep } from './workspaces.js';
 import { forgetTopics, sendTopics, topicsFor } from './topics.js';
 import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
+import { applyAgent, buildAgentOp, clockOf, keepTeams, noteRefused, sweepAgent } from './agent.js';
+import type { Threads } from './threads.js';
 import {
   deletedSince,
+  fromFullRun,
   looksPersonal,
   runWords,
   shareCheck,
@@ -142,15 +148,29 @@ export class TeamSync {
   onSynced: (() => void) | undefined;
   /** Set by evidence.ts: the server says a card of this person changed (0.33, live `evidence`). */
   onEvidence: ((data: Record<string, unknown>) => void) | undefined;
+  /** Threads with teammates (0.35), once the background service has set them up. */
+  threads: Threads | undefined;
+  /** Set by threads.ts: a thread with a teammate changed (0.35, live `thread`). */
+  onThread: ((data: Record<string, unknown>) => void) | undefined;
+  /** Run after each sync that went through, before it ends. One that fails is logged. */
+  readonly synced: (() => Promise<void>)[] = [];
+  /** Run after each pull that brought records. */
+  readonly pulled: (() => void)[] = [];
   /**
    * Notes teammates took back, in the records being applied: their words go from the journal too.
    * @internal
    */
   readonly takenBack = new Set<number>();
-  /** Teams whose handbook this computer asked the server for (once per start). */
+  /** Teams whose handbook the server was asked for and answered about (once per start). */
   private handbooks = new Set<string>();
   /** The first sync after start (start itself never waits for the network). */
   ready: Promise<void> = Promise.resolve();
+  /** When anything last came through the live channel, also a ping (0: it is not open). */
+  heardAt = 0;
+  /** Whether the server can tell this computer something at once. */
+  get isLive() {
+    return !!this.api && Date.now() - this.heardAt < (this.options.quietMs ?? 60_000) + 5000;
+  }
   /** Run after the live channel comes back (the server may have restarted and lost what it held). */
   readonly reconnected: (() => void)[] = [];
   constructor(readonly options: SyncOptions) {}
@@ -259,8 +279,11 @@ export class TeamSync {
       for (const p of this.allProjects())
         if (p.personal && !/^(me|handbook):/.test(p.remote)) sweep(this, p.id);
       sweepMe(this);
+      sweepAgent(this);
       this.sweepPaths();
       queueSummaries(this);
+      // One that runs already has nothing of what was queued since it began.
+      if (this.pushing) await this.pushing;
       await this.push({ pulled: true });
       // This computer's topics for the notes the server now has (never fails the sync).
       await sendTopics(this);
@@ -271,6 +294,10 @@ export class TeamSync {
       );
     });
     this.onSynced?.();
+    for (const after of this.synced)
+      await after().catch((error: unknown) =>
+        this.options.log(`team: after the sync: ${errorMessage(error)}`),
+      );
   }
   /** Projects with any notes still waiting to go out (keeps the background service running). */
   pending() {
@@ -357,7 +384,9 @@ export class TeamSync {
       await this.push().catch((error: unknown) =>
         this.options.log(`team: push failed: ${errorMessage(error)}`),
       );
-    if (Date.now() - this.lastPull > 300_000) await this.sync().catch(() => {});
+    const since = Date.now() - this.lastPull;
+    // Below 0 the clock was set back: what waited for that, or was timed by the old one, goes now.
+    if (since > 300_000 || since < 0) await this.sync().catch(() => {});
   }
   pullSoon() {
     return this.guard(() => this.pull()).catch(() => {});
@@ -385,13 +414,20 @@ export class TeamSync {
       const missing = (me.teams ?? []).filter(
         (t) => !t.personal && !have.has(`handbook:${t.id}`) && !this.handbooks.has(t.id),
       );
+      const api = this.api!;
       for (const team of missing) {
-        this.handbooks.add(team.id);
-        await this.api!.post(`teams/${team.id}/handbook`, {}).catch(() => {});
+        // A no is an answer too. Without one the next sync asks again, also when this one was stopped
+        // on its way: a sign-in starts the sync anew.
+        const answered = await api.post(`teams/${team.id}/handbook`, {}).then(
+          () => true,
+          (error: unknown) => error instanceof TeamError && !passesByItself(error.status),
+        );
+        if (answered && this.api === api) this.handbooks.add(team.id);
       }
       if (missing.length) me = await this.api!.get<MeResponse>(mePath);
     }
     this.workspaces = me.teams ?? [];
+    keepTeams(this);
     // Who you are on the server, for recall to find hand-offs to you (0.26).
     if (getMeta<string>(this.db, 'team.me') !== me.user.id) setMeta(this.db, 'team.me', me.user.id);
     this.upsertUsers({ [me.user.id]: me.user.name });
@@ -775,6 +811,8 @@ export class TeamSync {
     uid: string,
     team: string,
     data: Passed<Record<string, unknown>>,
+    /** The team a run's result was made for (`readsTeam`, 0.35): it goes to no other. Never sent. */
+    madeFor?: string,
   ) {
     this.db
       .prepare(
@@ -788,7 +826,7 @@ export class TeamSync {
         team,
         this.me,
         this.me,
-        JSON.stringify({ ...data, local: true }),
+        JSON.stringify({ ...data, local: true, ...(madeFor !== undefined ? { madeFor } : {}) }),
         Date.now(),
         Date.now(),
       );
@@ -939,13 +977,22 @@ export class TeamSync {
       this.stray(uid, String(shadow.team));
     if (kind === 'note' && target?.remote === 'me:')
       return this.buildMeOp(row, base, moved ? undefined : shadow, ops);
+    // Your MyPi's page and rules (0.35): from their own table, never from the copy of the server's.
+    if (kind === 'agent') return buildAgentOp(this, base, shadow);
     const old =
       shadow && !moved ? (JSON.parse(String(shadow.data)) as Record<string, unknown>) : null;
     const live = shadow && !moved && !shadow.deleted && Number(shadow.version) > 0;
     if (kind !== 'note') {
       // Local comments, votes and runs: send the whole record (the server keeps the author).
       if (!shadow || shadow.deleted) return null;
-      const { local: _local, ...data } = old!;
+      const { local: _local, madeFor, ...data } = old!;
+      // A run that read all your notes (0.35), whose project is a team's by now: it does not go there.
+      const its = `team:${String(target?.workspace ?? '')}`;
+      if (kind === 'run' && !target?.personal && madeFor !== its) {
+        if (!live)
+          this.db.prepare("DELETE FROM team_records WHERE kind = 'run' AND uid = ?").run(uid);
+        return null;
+      }
       // A vote or a comment names a note: one the team does not have is not named there.
       const note = kind === 'vote' ? String(data.note) : /^note:(.+)$/.exec(String(data.on))?.[1];
       if (note && !target?.personal && !this.teamHad(note))
@@ -1115,7 +1162,14 @@ export class TeamSync {
         looksPersonal({ type: was.type as ItemType, text: String(was.text) }, names));
     const said = this.items.said(item.id);
     const open = passed(there) || (said?.how === 'open' && !said.undone && passed(said.shared));
-    return shareCheck({ ...item, share: open ? 'shared' : 'pending' }, 'team', names);
+    // One that a run learned which read more than this team has (0.35) stays too, until you share it.
+    const team = this.teamOf(item.project);
+    const workspace = team && !team.personal && team.workspace != null ? team.workspace : null;
+    // On another computer than the run's, only its record in your private workspace says that a run learned it.
+    const learned = !!team?.personal && this.known('note', item.uid!)?.data.source === 'research';
+    const readAll =
+      learned || fromFullRun(this.db, item, workspace === null ? null : String(workspace));
+    return shareCheck({ ...item, share: open ? 'shared' : 'pending' }, 'team', names, readAll);
   }
   /** MyPi keeps a note that looks personal: this one alone, since only its words were looked at. */
   keepPersonal(id: number) {
@@ -1245,12 +1299,35 @@ export class TeamSync {
               .run(Date.now() + 2000, opId(), op.kind, op.uid);
             continue;
           }
+          // The clock of this computer is ahead (0.35): it waits, and goes again with each sync.
+          if (!result.ok && result.code === CLOCK_AHEAD) {
+            this.db
+              .prepare(
+                'UPDATE team_outbox SET attempts = attempts + 1, due = ?, op = ?, error = ? WHERE kind = ? AND uid = ?',
+              )
+              .run(Date.now() + 300_000, opId(), CLOCK_AHEAD, op.kind, op.uid);
+            continue;
+          }
           this.db
             .prepare('DELETE FROM team_outbox WHERE kind = ? AND uid = ?')
             .run(op.kind, op.uid);
           if (result.record) this.saveRecord(result.record);
           if (op.kind === 'summary') {
             summaryPushed(this, op.uid, result.ok, result.error);
+            continue;
+          }
+          if (op.kind === 'agent') {
+            // The server answers with what it has: a newer one made elsewhere stays, there and here.
+            if (result.record) applyAgent(this, result.record);
+            else if (!result.ok)
+              this.options.log(`team: a rule of your MyPi not synced: ${result.error}`);
+            noteRefused(this, op.uid, result.ok ? null : serverText(result.error) || 'nothing');
+            // Changed here while this was on its way: that goes next. Not over one the server has from
+            // the future: it would answer the same each time.
+            const next = { ...op, team: op.project, op: opId(), base: null };
+            const stays = isAhead(result.record?.data.at, clockOf(this));
+            if (result.ok && !stays && this.buildOp(next))
+              this.queue(op.kind, op.uid, op.project, 0);
             continue;
           }
           const toMe = meRow(this)?.id === op.project;
@@ -1342,6 +1419,7 @@ export class TeamSync {
     this.pulling = (async () => {
       let restarted = false;
       let complete = false;
+      let brought = false;
       for (let page = 0; page < 50; page++) {
         const since = this.allProjects()
           .map(
@@ -1394,7 +1472,10 @@ export class TeamSync {
               .run(cursor, team);
         });
         if (notes) this.options.emit('memory.changed', { op: 'team', count: notes });
-        if (result.records.length) this.options.emit('team.changed', {});
+        if (result.records.length) {
+          brought = true;
+          this.options.emit('team.changed', {});
+        }
         if (!result.more) {
           complete = true;
           break;
@@ -1406,6 +1487,7 @@ export class TeamSync {
         this.resendAfterRestore();
         this.setApart();
       }
+      if (brought) for (const after of this.pulled) after();
     })().finally(() => (this.pulling = null));
     return this.pulling;
   }

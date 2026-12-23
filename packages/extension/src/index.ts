@@ -18,7 +18,7 @@ import {
   RULES_TYPE,
   type RecallBlock,
 } from './recall.js';
-import { registerEvidenceTool, registerMemoryTools } from './tools.js';
+import { registerEvidenceTool, registerMemoryTools, registerTeamTools } from './tools.js';
 import { registerRecallRenderer, statusText, type StatusState } from './ui.js';
 import { registerResearch } from './research.js';
 import { registerLive } from './live.js';
@@ -80,6 +80,7 @@ export default function mypi(pi: ExtensionAPI) {
     () => cwd,
     () => session,
   );
+  registerTeamTools(pi, daemon);
   registerCommands(pi, daemon, {
     session: () => session,
     cwd: () => cwd,

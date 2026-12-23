@@ -530,6 +530,20 @@ describe('the end check of a Build run', () => {
     // A flaky acceptance is not confirmed, whatever the checker said.
     expect(buildConfirmation(2, round('pass')).verdict).toBe('not confirmed');
   });
+  it('a checker nobody asked for that cannot answer is no verdict; one that disagrees is', () => {
+    const confirmed = {
+      verdict: 'confirmed',
+      line: 'The acceptance command passed 3 of 3 times: confirmed.',
+    };
+    expect(buildConfirmation(3, round('error', ['no model answers']), true)).toMatchObject(
+      confirmed,
+    );
+    expect(buildConfirmation(3, null, true)).toMatchObject(confirmed);
+    expect(buildConfirmation(3, round('fail', ['div is missing.']), true)).toMatchObject({
+      verdict: 'not confirmed',
+    });
+    expect(buildConfirmation(2, round('error'), true).verdict).toBe('not confirmed');
+  });
   it("the report's word on it, by the last round", () => {
     const said = (r: OpinionRound) => opinionSentence({ checker: 'codex/default', opinion: [r] });
     expect(said(round('pass'))).toBe('Second opinion (Codex): agrees.');

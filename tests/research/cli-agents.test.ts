@@ -90,6 +90,7 @@ const calls = (log: string) =>
               isError?: boolean;
               args?: string[];
               harness?: string;
+              mentions?: string;
               cwd?: string;
               thread?: Record<string, unknown>;
             },
@@ -192,6 +193,9 @@ describe.each([
     for (const s of starts) {
       expect(s.harness).toBe('1');
       expect(s.cwd).not.toContain(repo);
+      // No `@/path` in a prompt brings a file along (0.35), and Codex lists no skills.
+      if (agent === 'claude-code') expect(s.mentions).toBe('1');
+      else expect(s.args).toContain('skills.include_instructions=false');
     }
     if (agent === 'claude-code')
       expect(starts[0]!.args).toEqual(

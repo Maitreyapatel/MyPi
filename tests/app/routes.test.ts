@@ -56,6 +56,14 @@ test('every page has one address that leads back to it', () => {
     { page: 'watch', watch: 'a b/c' },
     { page: 'team' },
     { page: 'team-run', uid: 'u1:t1' },
+    { page: 'people' },
+    { page: 'person', person: 'u_ben' },
+    { page: 'person', person: 'a b/c' },
+    { page: 'thread', thread: 'th_0-Zz' },
+    { page: 'your-mypi' },
+    { page: 'your-mypi', tab: 'team' },
+    { page: 'your-mypi', tab: 'projects' },
+    { page: 'your-mypi', tab: 'did' },
     { page: 'settings' },
     { page: 'help', doc: 'memory', anchor: 'projects-and-topics' },
     { page: 'kit' },
@@ -287,6 +295,12 @@ test('deep addresses parse; unknown ones go home', () => {
   expect(movedTo('#/research/t1?first=1')).toBeNull();
   expect(movedTo('#/start?repo=%2Fa')).toBeNull();
   expect(href({ page: 'all', review: true })).toBe('#/memories/all/review');
+  // 0.35: the addresses Today's items and alerts use for a thread, and Your MyPi's.
+  expect(href({ page: 'thread', thread: 'th_1' })).toBe('#/threads/th_1');
+  expect(href({ page: 'your-mypi' })).toBe('#/you/agent');
+  expect(parse('#/threads')).toEqual({ page: 'people' });
+  expect(parse('#/you')).toEqual({ page: 'your-mypi' });
+  expect(parse('#/you/agent/rules')).toEqual({ page: 'your-mypi' });
 });
 
 test("each page belongs to one of the shell's places, or to the foot of its rail", () => {
@@ -324,10 +338,14 @@ test("each page belongs to one of the shell's places, or to the foot of its rail
   expect(currentOf({ page: 'watch', watch: 'w-1' })).toEqual({ place: 'work' });
   // A result the team shared is one of the team's runs in Work (0.29).
   expect(currentOf({ page: 'team-run', uid: 'u' })).toEqual({ place: 'work', work: 'runs' });
-  // Team, Settings and Help are at the foot, and their links say so themselves. The kit belongs
+  // People (0.35), Team, Settings and Help are at the foot, and their links say so themselves. The kit belongs
   // to no place: no menu leads to it.
   for (const page of [
     { page: 'projects' },
+    { page: 'people' },
+    { page: 'person', person: 'u_ben' },
+    { page: 'thread', thread: 'th_1' },
+    { page: 'your-mypi', tab: 'team' },
     { page: 'team' },
     { page: 'settings' },
     { page: 'help' },
@@ -348,6 +366,8 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
     session: 's 1',
     teamRun: 'u1:t1',
     watch: 'w 1',
+    person: 'u 1',
+    thread: 'th_1',
   };
   for (const entry of PAGES) {
     // Every `:name` is one of the ids, so nothing is left to fill in.
@@ -389,6 +409,10 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
     run: true,
     team: true,
     'team-run': true,
+    people: true,
+    person: true,
+    thread: true,
+    'your-mypi': true,
     settings: true,
     help: true,
     'new-session': true,

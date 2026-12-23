@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { cachedProjectIdentity } from '@mypi/memory';
+import { TaskStore } from '@mypi/research';
 import {
   cardStatus,
   localProjectId,
@@ -367,6 +368,37 @@ describe('always', () => {
     await choose('always');
     ann.fire({ type: 'research.done', task: 'test-speed' });
     expect(await until(() => posts().length === 1)).toBe(true);
+  });
+
+  it('the card of a run that read all her notes goes only when she posts it herself (0.35)', async () => {
+    const runs = new TaskStore(ann.memory.db);
+    const run = (isPrivate: boolean) => {
+      runs.remove('test-speed');
+      runs.create({
+        ...{ id: 'test-speed', name: 'speed', project, repo, specPath: '', specHash: '' },
+        ...{ spec: {}, kind: 'optimize', isolation: 'worktree', direction: null },
+        private: isPrivate,
+      });
+    };
+    await choose('always');
+    run(true);
+    ann.fire({ type: 'research.done', task: 'test-speed' });
+    checked();
+    await wait(QUIET * 3);
+    expect(posts()).toEqual([]);
+    // Nor does Today ask her to post it.
+    await choose('ask');
+    checked();
+    await wait(QUIET * 3);
+    expect((await pending()).waiting).toEqual([]);
+    // Hers to do, and one that read what the team has goes by itself.
+    await ann.route('/evidence/post', { cwd: repo });
+    expect(posts()).toHaveLength(1);
+    await choose('always');
+    run(false);
+    built = { evidence: { ...record(), branch: 'ann/other' }, now: code() };
+    ann.fire({ type: 'research.done', task: 'test-speed' });
+    expect(await until(() => posts().length === 2)).toBe(true);
   });
 
   it('sends nothing while this computer sends nothing (signed out)', async () => {

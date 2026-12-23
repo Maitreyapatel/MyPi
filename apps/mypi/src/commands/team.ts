@@ -3,10 +3,23 @@ import type { Contexts } from '../context.js';
 import { call } from '../daemon/client.js';
 import { confirm, emit, flag, openUrl, out, parseFlags } from '../output.js';
 import { COMMAND, VERSION } from '../version.js';
+import { endAutostart, offerAutostart } from './autostart.js';
 import { helpText, requireKnown } from './registry.js';
 
 TeamApi.client = `mypi/${VERSION}`;
-const BOOLEAN = ['no-browser', 'all', 'json', 'yes', 'owner', 'notes', 'not'];
+const BOOLEAN = [
+  'no-browser',
+  'all',
+  'json',
+  'yes',
+  'owner',
+  'notes',
+  'not',
+  'about-me',
+  'draft',
+  'autostart',
+  'no-autostart',
+];
 async function cliFor(contexts: Contexts, rest: string[]): Promise<Cli> {
   const flags = parseFlags(rest, BOOLEAN);
   const context = await contexts.require();
@@ -22,6 +35,18 @@ async function cliFor(contexts: Contexts, rest: string[]): Promise<Cli> {
     confirm,
     open: openUrl,
     flag: (key) => flag(flags, key),
+    // 0.35: teammates' questions reach a computer nobody is at only while MyPi runs there.
+    stayUp: async (on) => {
+      if (on)
+        return offerAutostart(
+          context,
+          flags,
+          'Start MyPi when you log in, so your MyPi can answer?',
+        );
+      const remote = await call<{ mode: string }>(context, '/remote/status').catch(() => null);
+      if (await endAutostart(context, !remote || remote.mode !== 'off'))
+        out('MyPi no longer starts when you log in.');
+    },
   };
 }
 /** `mypi team …` (the commands live in @mypi/team). */

@@ -7,6 +7,7 @@ import {
   type TeamProjectInfo,
   type TeamUser,
 } from '@mypi/shared';
+import { agentCli } from './agent-cli.js';
 import { TeamApi, TeamError } from './api.js';
 import { joinWithBrowser, loginWithCode, parseInvite, type SignedIn } from './auth.js';
 import { loginTarget, signInTo, syncScreen, type CloudStatus } from './cloud.js';
@@ -21,6 +22,7 @@ import {
   type TeamLink,
 } from './credentials.js';
 import { reviewRepeats } from './review-repeats.js';
+import { threadCli } from './thread-cli.js';
 
 /** What `mypi team …` needs from the mypi command line. */
 export interface Cli {
@@ -35,6 +37,8 @@ export interface Cli {
   confirm: (question: string, yes: boolean) => Promise<boolean>;
   open: (url: string) => void;
   flag: (key: string) => string | undefined;
+  /** Your MyPi went on, or off everywhere (0.35): whether MyPi starts when the person logs in. */
+  stayUp?: (on: boolean) => Promise<void>;
 }
 interface Me {
   teams?: { personal: boolean }[];
@@ -161,12 +165,16 @@ interface Preview {
   project: { name: string; remote: string };
   team: { id: string } | null;
   groups: Record<'shared' | 'private' | 'blocked', { id: number; text: string; why?: string }[]>;
+  /** Results of your runs that do not go with it (0.35). */
+  runs?: number;
 }
 interface SyncStatus {
   state: string;
   error: string | null;
   projects: { id: string; project: string; name: string; role: string }[];
   pending: { count: number; next: number | null };
+  /** 0.35: your notes that no team gets, because they look personal. */
+  personal?: { count: number; notes: { id: number; text: string }[] };
   /** From 0.34.2. */
   onceKept?: number[];
 }
@@ -326,12 +334,32 @@ export async function teamCli(sub: string, cli: Cli) {
           lines.push(
             `  ${p.name.padEnd(24)} ${p.role.padEnd(7)} ${p.members} ${p.members === 1 ? 'person' : 'people'}  ${p.remote}`,
           );
+        const kept = sync?.personal;
+        if (kept?.count)
+          lines.push(
+            '',
+            `${kept.count === 1 ? '1 note of yours in a team project looks' : `${kept.count} notes of yours in team projects look`} personal, so no teammate has ${kept.count === 1 ? 'it' : 'them'}:`,
+            ...kept.notes.map((n) => `  #${n.id} ${short(n.text)}`),
+            `Share one with \`${cli.command} memory share N\`.`,
+          );
         return lines;
       });
     }
     case 'review-repeats':
       // 0.34 (STEP2 R12): the person's own `gh` reads; nothing is kept unless they say yes.
       return reviewRepeats(cli);
+    case 'agent':
+      // 0.35 (STEP3 A1): your page and rules, which this computer keeps, signed in or not reached.
+      return agentCli(cli);
+    case 'ask':
+    case 'request':
+    case 'threads':
+    case 'thread':
+    case 'reply':
+    case 'start':
+    case 'decline':
+      // 0.35 (STEP3 A7): threads with teammates. The background service keeps and sends them.
+      return threadCli(sub, cli);
   }
   const { api } = await teamApi(cli);
   switch (sub) {
@@ -348,7 +376,11 @@ export async function teamCli(sub: string, cli: Cli) {
         cli.out(`  not shared (${n.why}): #${n.id} ${short(n.text)}`);
       if (kept.length + blocked.length > 10)
         cli.out(`  …and ${kept.length + blocked.length - 10} more`);
-      cli.out('Notes about you never leave this computer.');
+      if (preview.runs)
+        cli.out(
+          `${preview.runs === 1 ? 'One research result stays' : `${preview.runs} research results stay`} on your computers: those runs read all your notes.`,
+        );
+      cli.out('Notes about you never go to a team.');
       if (!(await cli.confirm('Share?', flags.values.has('yes'))))
         return cli.out('Nothing shared. Run it again with --yes to share without asking.');
       const result = await cli.call<{ project: TeamProjectInfo }>('/team/share', {
@@ -461,12 +493,12 @@ export async function teamCli(sub: string, cli: Cli) {
       const query = flags.positionals.join(' ');
       if (!query) throw new UserError(`Usage: ${cli.command} team experts "WORDS"`);
       const people = await cli.call<
-        { name: string; notes: number; runs: number; examples: string[] }[]
+        { name: string; notes: number; runs: number; examples: string[]; why?: string }[]
       >('/team/experts', { query });
       return cli.emit(flags, people, () =>
         people.length
           ? people.flatMap((p) => [
-              `${p.name}: ${p.notes} notes${p.runs ? `, ${p.runs} runs` : ''}`,
+              p.why ? `${p.name} ${p.why}` : p.name,
               ...p.examples.map((e) => `    ${short(e)}`),
             ])
           : [`Nobody's notes mention "${query}" yet.`],

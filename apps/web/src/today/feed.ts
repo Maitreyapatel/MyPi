@@ -30,10 +30,21 @@ export const KIND_LABEL: Record<TodayKind, string> = {
   'evidence-partial': 'Evidence partial',
   'evidence-ready': 'Evidence ready',
   'evidence-refused': 'Evidence refused',
+  // 0.35: threads with teammates.
+  ask: 'A teammate asks',
+  answer: 'Answer',
+  // 0.35: a rule that opens more came from another computer.
+  opened: 'Your MyPi',
 };
 /** What the page calls a kind: a kind a newer computer or server sends still gets a label. */
 export const kindLabel = (kind: string): string =>
   (KIND_LABEL as Record<string, string | undefined>)[kind] ?? 'To do';
+/**
+ * What the page calls an item. A second look at an answer (0.35, STEP3 A3b) is an `ask` by its kind, and
+ * nobody asks. A kind of its own would be in MyPi Cloud's list too, and the server has no such item.
+ */
+export const itemLabel = ({ id, kind }: Pick<TodayItem, 'id' | 'kind'>): string =>
+  id.startsWith('look:') ? 'After an answer' : kindLabel(kind);
 /** What the page calls each kind of run. */
 export const RUN_KIND: Record<ResearchKind, string> = {
   optimize: 'Improve',

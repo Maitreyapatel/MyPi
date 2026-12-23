@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { host } from './host.js';
+import { withCode } from './today/GetStarted.js';
 import { toast } from './ui/Toast.js';
 import { ago } from './util.js';
 
@@ -129,7 +130,7 @@ export function OtherAgents() {
                 {a.learning &&
                   ` Learning from its sessions: ${a.learned} of ${a.sessions} learned${a.backfill ? ', with the 30 days before' : ''}.`}
               </span>
-              {a.installed && a.why && <span className="small warn-text">{a.why}</span>}
+              {a.installed && a.why && <span className="small warn-text">{withCode(a.why)}</span>}
               {p && (
                 <span className="small">
                   {p.sessions

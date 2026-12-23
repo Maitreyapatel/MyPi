@@ -9,6 +9,7 @@ import {
   ago,
   findSetting,
   ipc,
+  OTHER_AGENTS,
   parseSettingArg,
   piAgentDir,
   runState,
@@ -17,13 +18,16 @@ import {
   validatePatch,
   type HomeView,
   type MemoryStatus,
+  type ModelTrouble,
+  type MyPiView,
   type SettingSpec,
   UserError,
 } from '@mypi/shared';
 import type { Contexts, ResolvedContext } from '../context.js';
 import { call, ensureDaemon } from '../daemon/client.js';
 import { missingPackages, piBinary, PI_VERSION } from '../launch.js';
-import { modelStatus, readSettings } from '../models.js';
+import { troubleOf } from '../model-health.js';
+import { contextDefaultModel, modelStatus, readSettings } from '../models.js';
 import { saveChoice } from '../first-run.js';
 import { emit, flag, out, parseFlags } from '../output.js';
 import { BUILD, COMMAND, VERSION } from '../version.js';
@@ -323,6 +327,18 @@ export function agentCheck(
     ],
   };
 }
+/** A refusal as doctor says it: what, when, and the one thing to do. */
+export const refusedWords = (t: ModelTrouble) =>
+  `${t.text.replace(/\.$/, '')} (${ago(t.at)}). ${t.fix}`;
+/** Pi with a model counts as ready only while that model was not refused at its last use (0.35). */
+export function notRefused(
+  pi: { ok: boolean; label: string; fix: string },
+  model: { provider: string; model: string } | null,
+  troubles: ModelTrouble[],
+): { ok: boolean; label: string; fix: string } {
+  const refused = pi.ok ? troubleOf(troubles, model) : undefined;
+  return refused ? { ...pi, ok: false, fix: refusedWords(refused) } : pi;
+}
 const newer = (a: string, b: string) => {
   const [x, y] = [a, b].map((v) => v.split('.').map(Number));
   for (let i = 0; i < 3; i++) if ((x![i] ?? 0) !== (y![i] ?? 0)) return (x![i] ?? 0) > (y![i] ?? 0);
@@ -412,6 +428,7 @@ export async function doctor(contexts: Contexts) {
     healthy = line('bad', 'Pi (bundled)', (error as Error).message);
   }
   const context = await contexts.current().catch(() => null);
+  let troubles: ModelTrouble[] = [];
   if (!context) {
     line(
       'optional',
@@ -419,6 +436,10 @@ export async function doctor(contexts: Contexts) {
       `Your first \`${COMMAND}\` creates it in ~/MyPi/Personal.`,
     );
   } else {
+    // Asked of the background service: it hears what came of each model call.
+    troubles = await call<MemoryStatus>(context, '/status')
+      .then((status) => status.troubles ?? [])
+      .catch(() => []);
     let writable = true;
     try {
       accessSync(context.vault, constants.W_OK);
@@ -462,6 +483,13 @@ export async function doctor(contexts: Contexts) {
             ? `\`${COMMAND} remote on\` lets you see memories and run research here from any browser you pair.`
             : (remote.error ?? `See \`${COMMAND} remote\`.`),
         );
+      // 0.35: while your MyPi is on for a team, whether it can answer teammates from here.
+      const mine = await ipc<MyPiView>(socket, '/team/agent', {}).catch(() => null);
+      for (const l of mine?.ready?.lines ?? [])
+        line(l.ok ? 'ok' : 'optional', `Your MyPi: ${l.text}`, l.fix);
+      // Off everywhere, and the server does not know it: what it holds is older.
+      if (mine?.unsent && !mine.ready)
+        line('optional', `Your MyPi: ${mine.unsent.text}`, mine.unsent.fix);
       const { onceKeptLine, upgradeNotice } = await import('@mypi/team');
       // Notes that MyPi before 0.34.2 let out: their person decides, so it is not a failure.
       const team = status?.server
@@ -483,17 +511,28 @@ export async function doctor(contexts: Contexts) {
     `Pi folder ${agentDir.replace(process.env.HOME ?? '', '~')} (shared with pi) · ${packages} package${packages === 1 ? '' : 's'}`,
     `Not installed yet: ${missing.join(', ')}. They install on the next \`${COMMAND}\` start, or run \`${COMMAND} install SOURCE\`.`,
   );
-  // Pi with a model, Claude Code or Codex (0.32): one that can run is enough.
+  // Pi with a model, Claude Code or Codex (0.32): one that can run is enough. One whose sign-in or
+  // default model was refused at its last use (0.35) cannot, though it is signed in.
   const agents = agentCheck(
-    await modelStatus(agentDir),
-    (await detectAll().catch(() => [])).map((a) => ({
-      label: a.label,
-      version: a.version,
-      ready: a.can.run,
-      why: a.why,
-    })),
+    notRefused(await modelStatus(agentDir), contextDefaultModel(readSettings(agentDir)), troubles),
+    (await detectAll().catch(() => [])).map((a) => {
+      const refused = troubleOf(troubles, { provider: a.agent, model: 'default' });
+      return {
+        label: a.label,
+        version: a.version,
+        ready: a.can.run && !refused,
+        why: a.why ?? (refused ? refusedWords(refused) : null),
+      };
+    }),
   );
   out(agents.lines.join('\n'));
+  // A model a setting names, that no line above is about.
+  const said = [
+    contextDefaultModel(readSettings(agentDir)),
+    ...OTHER_AGENTS.map((agent) => ({ provider: agent, model: 'default' })),
+  ].map((model) => troubleOf(troubles, model)?.ref);
+  for (const t of troubles)
+    if (!said.includes(t.ref)) line('optional', `${t.text} (${ago(t.at)})`, t.fix);
   healthy = agents.state === 'ok' && healthy;
   let search = true;
   try {

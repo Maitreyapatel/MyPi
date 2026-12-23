@@ -29,18 +29,24 @@ import {
   mostlyWithdrawn,
   movedWords,
   noteWords,
+  pullRequestUrl,
   readableNumber,
   readableNumbers,
+  askedForBy,
+  cutTitle,
+  recallLine,
   RESULT_WORDS,
   resultCounts,
   runState,
   sessionState,
   startToBest,
   STATE_WORDS,
+  TITLE_MAX,
   toneOf,
   WATCH_WORDS,
   watchState,
   waitsForProvider,
+  workTitle,
   type Tone,
 } from '../../packages/shared/src/words.js';
 import { ROOT } from '../helpers/cli.js';
@@ -773,4 +779,74 @@ test("the timeline, the run's headline and the report read a start beside its be
     'Measured during the run: ±0.00935 from 29 runs on 5 versions; the keep rule used ±0.00935.',
   );
   expect(report).toContain('| loop | 1.1968 | 1.1966 | 1.19–1.2 | 9 |');
+});
+
+test('what a run in a team’s project reads of your notes, and how it could read more (0.35)', () => {
+  const line = (recall?: 'team' | 'private' | 'before', request?: string) =>
+    recallLine({ ...(recall && { recall }), request: request ?? null }, 'Start it with --private.');
+  expect(line('team')).toBe(
+    'It reads only the notes your team has, since the team gets its result. Start it with --private.',
+  );
+  // Work for a teammate never reads more.
+  expect(line('team', 'th_1')).toBe('It reads only the notes your team has.');
+  expect(line('private')).toContain('your team gets nothing of it');
+  expect(line('before')).toContain('the team gets nothing of it');
+  // No team has a part in it: nothing is said.
+  expect(line()).toBeNull();
+});
+
+test('the address of a pull request in what a MyPi wrote about work: one, whole, and nothing else is a link (0.35)', () => {
+  const url = 'https://github.com/acme/api/pull/7';
+  const found = { url, number: 7, place: 'github.com/acme/api' };
+  for (const text of [url, `The pull request is open: ${url}`, `It is open (${url}).`])
+    expect(pullRequestUrl(text), text).toEqual(found);
+  expect(pullRequestUrl('https://git.acme.dev:8443/a/b/c/-/merge_requests/12')).toEqual({
+    url: 'https://git.acme.dev:8443/a/b/c/-/merge_requests/12',
+    number: 12,
+    place: 'git.acme.dev:8443/a/b/c',
+  });
+  for (const text of [
+    'http://github.com/acme/api/pull/7',
+    'javascript:alert(1)//github.com/acme/api/pull/7',
+    'https://ben:x@github.com/acme/api/pull/7',
+    'https://github.com/acme/api/pull/7?next=https://evil.example',
+    'https://github.com/acme/../evil/pull/7',
+    'https://github.com/acme/api/pull/7/files',
+    'https://github.com/acme/api/issues/7',
+    'https://github.com/pull/7',
+    `${url} and https://evil.example/a/b/pull/1`,
+    'https://github.com/acme/аpi/pull/7',
+    'no address',
+  ])
+    expect(pullRequestUrl(text), text).toBeNull();
+});
+
+test('a run for a teammate says so, and that its request is gone (0.35)', () => {
+  expect(askedForBy({})).toBeNull();
+  expect(askedForBy({ request: 'th_1', askedBy: 'Ann' })).toBe('Asked for by Ann');
+  expect(askedForBy({ request: 'th_1', requestGone: true })).toBe('The request was deleted.');
+});
+
+test('the title of work: what its goal says first, whole when it fits, else cut at a word (0.35)', () => {
+  // The first real one was cut in the middle of a word, in its second sentence.
+  const real =
+    'Add an exported function `average` to sum.js, next to `sum`. It takes an array of numbers and returns their arithmetic mean. For an empty array it returns 0.';
+  expect(workTitle(real)).toBe('Add an exported function `average` to sum.js, next to `sum`');
+  for (const [goal, title] of [
+    ['The route answers 409.  Nothing else changes.', 'The route answers 409'],
+    ['Retry e.g. The Upload and then stop. More.', 'Retry e.g. The Upload and then stop'],
+    ['`sum` takes a list. `average` is new.', '`sum` takes a list'],
+    ['Say v1.2 in app.js', 'Say v1.2 in app.js'],
+    ['Does it work? It should.', 'Does it work?'],
+    ['', ''],
+  ] as const)
+    expect(workTitle(goal), goal).toBe(title);
+  const long = `The orders route names its field ${'and the next one '.repeat(8)}as \`state\``;
+  const cut = workTitle(long);
+  expect(cut.length).toBeLessThanOrEqual(TITLE_MAX);
+  expect(long.startsWith(`${cut.slice(0, -1)} `)).toBe(true);
+  // No code is left open, and a word that is all there is, is cut where it must be.
+  const code = `${'a word '.repeat(12)}then \`one two three four\` and more`;
+  expect(cutTitle(code)).toBe(`${'a word '.repeat(12)}then…`);
+  expect(cutTitle('x'.repeat(300))).toBe(`${'x'.repeat(TITLE_MAX - 1)}…`);
 });

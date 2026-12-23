@@ -6,6 +6,7 @@ import { measure, type Measurement } from './metric.js';
 import { Measurements, type MeasureWhere } from './measurements.js';
 import { evidenceFor, incumbentRuns, nextStep, type Decision, type Evidence } from './policy.js';
 import { fmt } from './prompt.js';
+import { requestCommit } from './request-words.js';
 import { mean } from './rigor.js';
 import type { SandboxConfig } from './sandbox.js';
 import type { Lane } from './store.js';
@@ -164,7 +165,10 @@ export function integrate(
   return ctx.integrate(async () => {
     const cur = ctx.store.get(ctx.id)!;
     const parent = cur.bestCommit!;
-    const message = `exp ${n}: ${truncate(hypothesis, 72)} (${fmt(cur.best)} → ${fmt(m.mean)})`;
+    // The project's people read it: of a teammate's request (0.35) it says the work, and nothing of a run.
+    const asked = cur.request ? requestCommit(cur, hypothesis) : null;
+    const message =
+      asked ?? `exp ${n}: ${truncate(hypothesis, 72)} (${fmt(cur.best)} → ${fmt(m.mean)})`;
     let runs = m.runs;
     let value = m.mean!;
     let passed = m.passed;
@@ -180,7 +184,7 @@ export function integrate(
       const label = newer ? `#${newer.n}` : 'the newer best';
       const patch = await diff(lane.path, base);
       // Its own number was measured on the older best; the re-measure on top is in the report.
-      const onTop = `exp ${n}: ${truncate(hypothesis, 72)} (on top of ${label})`;
+      const onTop = asked ?? `exp ${n}: ${truncate(hypothesis, 72)} (on top of ${label})`;
       commit = await commitOnto(lane.path, parent, patch, onTop);
       if (!commit) return { ok: false, note: `did not apply on top of ${label}` };
       await resetLane(lane.path, commit, ctx.dir, ctx.spec.name);

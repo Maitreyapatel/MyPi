@@ -31,6 +31,10 @@ export interface CloudStatus {
   notice?: string | null;
   synced?: number | null;
 }
+/** Whether a person is in a team, from what `cloud/status` says. */
+export const inATeam = (
+  cloud: Pick<CloudStatus, 'workspaces'> & { projects: { personal: boolean }[] },
+) => !!cloud.workspaces?.some((w) => !w.personal) || cloud.projects.some((p) => !p.personal);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** One line for Today: where your notes go, and when they last went. */

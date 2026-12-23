@@ -631,6 +631,13 @@ describe('a Build run', () => {
       expect(failed.checks).toMatchObject([{ result: 'failed', why: null }]);
       // A second opinion whose call failed said nothing: that is a gap again.
       const round = { ...input.task.opinion!.at(-1)!, verdict: 'error' as const };
+      // A check that passes or fails: "expected 2, measured 1" would say nothing.
+      const { spec } = input.task;
+      const metric = { ...spec!.metric!, parse: { kind: 'exit-code' as const } };
+      const row = { change: 'halve x', expected: 2, measured: 1, result: 'kept' as const };
+      const task = { ...input.task, spec: { ...spec!, metric } };
+      const yesNo = buildRunEvidence({ ...input, task, tried: [row as never] });
+      expect(yesNo.tried).toEqual([{ ...row, expected: null, measured: null }]);
       const silent = buildRunEvidence({ ...input, task: { ...input.task, opinion: [round] } });
       expect(silent.opinion).toMatchObject({ verdict: 'error' });
       expect(silent.gaps).toContainEqual({ kind: 'no-opinion' });
@@ -818,6 +825,30 @@ describe('buildRunEvidence, from a stored run', () => {
     }
   });
 
+  it('a request’s own test is none of the project’s; its tests count when each change had to pass them', async () => {
+    const run = await stored();
+    try {
+      const name = 'request-1a2b3c';
+      const command = `node --test .mypi/research/${name}/state.test.js`;
+      const spec = run.task.spec!;
+      const gaps = (check: string | null, request: string | null = 'th_1') =>
+        run
+          .build({
+            name,
+            kind: 'build',
+            request,
+            spec: { ...spec, check, metric: { ...spec.metric, command } },
+          })
+          .gaps.flatMap((g) => (g.kind === 'check-not-run' ? [g.check] : []));
+      expect(gaps(null)).toEqual(['test', 'lint', 'coverage']);
+      expect(gaps('npm test')).toEqual(['lint', 'coverage']);
+      // A run of your own is as it was.
+      expect(gaps(null, null)).toEqual(['lint', 'coverage']);
+    } finally {
+      run.db.close();
+      await run.dir.cleanup();
+    }
+  });
   it('reads the changed files from git, and a changed test file closes that gap', async () => {
     const run = await stored();
     try {

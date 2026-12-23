@@ -24,8 +24,9 @@ export class Events {
   emit(type: string, data: Record<string, unknown> = {}) {
     const event: DaemonEvent = { type, at: Date.now(), ...data };
     const line = `${JSON.stringify(event)}\n`;
-    // Chats and sessions are for the browser only; every Pi process reads the shared stream.
-    if (!PRIVATE.some((prefix) => type.startsWith(prefix)))
+    // Chats and sessions are for the browser only, and so is what is only for the page on this
+    // computer; every Pi process reads the shared stream.
+    if (!event.here && !PRIVATE.some((prefix) => type.startsWith(prefix)))
       for (const res of this.subscribers) res.write(line);
     for (const listener of this.local) listener(event);
   }

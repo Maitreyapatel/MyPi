@@ -1,10 +1,10 @@
 // `mypi remote …`: use this computer's MyPi from the dashboard, from any browser you pair.
-import { join } from 'node:path';
-import { ago, UserError } from '@mypi/shared';
+import { ago, UserError, type MyPiView } from '@mypi/shared';
 import type { Contexts } from '../context.js';
 import { call } from '../daemon/client.js';
-import { confirm, confirmYes, emit, openUrl, out, parseFlags } from '../output.js';
+import { confirm, emit, openUrl, out, parseFlags } from '../output.js';
 import { COMMAND } from '../version.js';
+import { endAutostart, offerAutostart, startsAtLogin } from './autostart.js';
 import { helpText, requireKnown } from './registry.js';
 
 interface RemoteStatus {
@@ -84,26 +84,11 @@ export async function remoteCommand(contexts: Contexts, args: string[]) {
   const context = await contexts.require();
   const ask = <T>(path: string, body: Record<string, unknown> = {}, timeout?: number) =>
     call<T>(context, path, body, timeout);
-  const autostart = await import('@mypi/remote');
-  const startsAtLogin = () => {
-    const at = autostart.autostartStatus(context.id);
-    if (!at.installed) return null;
-    // macOS: whether launchd has the login item loaded now; Linux: whether the unit runs.
-    const now =
-      process.platform === 'darwin'
-        ? at.active
-          ? ' (loaded; it checks on the service every two minutes)'
-          : ' (not loaded now: it loads at your next login)'
-        : at.active
-          ? ' (running now)'
-          : '';
-    return `Starts at login: yes${now}.${at.linger === false ? ' Logging out stops it and its research runs; to keep it going: `loginctl enable-linger`.' : ''}`;
-  };
   if (sub === 'status') {
     const s = await ask<RemoteStatus>('/remote/status');
+    const at = await startsAtLogin(context);
     return emit(flags, s, () => {
       const lines = render(s);
-      const at = startsAtLogin();
       if (s.mode !== 'off')
         lines.push(at ?? `Starts at login: no (\`${COMMAND} remote on --autostart\`).`);
       return lines;
@@ -125,25 +110,11 @@ export async function remoteCommand(contexts: Contexts, args: string[]) {
     const s = await ask<RemoteStatus>('/remote/on', { view, sessions }, 30_000);
     out(render(s).join('\n'));
     // Reachable when you are away: start at login (asked once; never without a yes).
-    if (!autostart.hasAutostart(context.id) && !flags.values.has('no-autostart')) {
-      const { installedLauncher } = await import('../daemon/client.js');
-      const problem = autostart.autostartProblem(installedLauncher());
-      const yes =
-        !problem &&
-        (flags.values.has('autostart') ||
-          (await confirmYes('Start MyPi when you log in, so this computer stays reachable?')));
-      if (yes) {
-        const refused = autostart.installAutostart({
-          context: context.id,
-          launcher: installedLauncher()!,
-          env: autostart.serviceEnv(),
-          log: join(context.dirs.state, 'launchd.log'),
-        });
-        if (refused) out(`MyPi starts at your next login. macOS did not load it now: ${refused}`);
-        else out(startsAtLogin() ?? 'MyPi now starts when you log in.');
-      } else if (problem && flags.values.has('autostart'))
-        out(`Not set to start at login: ${problem}`);
-    }
+    await offerAutostart(
+      context,
+      flags,
+      'Start MyPi when you log in, so this computer stays reachable?',
+    );
     if (!s.browsers.length && s.state === 'online')
       out(
         `\nNext: pair a browser. On this computer: \`${COMMAND} remote pair\`. On a phone: open ${s.server}/app/pair and type the code it shows here with \`${COMMAND} remote pair CODE\`.`,
@@ -173,10 +144,17 @@ export async function remoteCommand(contexts: Contexts, args: string[]) {
   }
   if (sub === 'off') {
     await ask('/remote/off');
-    // No longer started at login (the running service stops once idle).
-    if (autostart.hasAutostart(context.id)) autostart.removeAutostart(context.id);
+    // No longer started at login (the running service stops once idle), unless Your MyPi answers
+    // teammates from here.
+    const { teams } = await ask<MyPiView>('/team/agent').catch(() => ({ teams: [] }));
+    const answers = teams.some((team) => team.on);
+    await endAutostart(context, answers);
     return out(
-      'Remote use is off for this memory. Paired browsers stay paired; `mypi remote on` turns it back on.',
+      `Remote use is off for this memory. Paired browsers stay paired; \`mypi remote on\` turns it back on.${
+        answers && (await startsAtLogin(context))
+          ? ' MyPi still starts at login, since your MyPi answers teammates.'
+          : ''
+      }`,
     );
   }
   if (sub === 'pair') {

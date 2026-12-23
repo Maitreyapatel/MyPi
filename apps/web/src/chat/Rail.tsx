@@ -4,7 +4,15 @@ import { api, errorText } from '../api.js';
 import { host } from '../host.js';
 import { directions, runVoices } from '../research/run.js';
 import { href } from '../routes.js';
-import { onEvent, openChat, refreshSnapshot, setRail, toggleRail, useStore } from '../store.js';
+import {
+  onEvent,
+  openChat,
+  railClosings,
+  refreshSnapshot,
+  setRail,
+  toggleRail,
+  useStore,
+} from '../store.js';
 import { withCode } from '../today/GetStarted.js';
 import { toast } from '../ui/Toast.js';
 import { ago } from '../util.js';
@@ -22,10 +30,15 @@ const GROUPS: [ChatScope, string][] = [
 ];
 /** In the list of conversations on a run's page: the run itself, in place of its lead's chat. */
 const THIS_RUN = 'this-run';
-/** Start a new Ask MyPi chat, optionally with a first message. */
+/**
+ * Start a new Ask MyPi chat, optionally with a first message. Closed before the server answered, the
+ * panel stays closed, and has the new chat when it is opened.
+ */
 export async function askNew(text?: string, page: PageContext = { page: 'home' }) {
+  const closed = railClosings();
   const { chat } = await api<{ chat: ChatView }>('chat/new', { scope: 'global' });
-  openChat(chat.id);
+  if (railClosings() === closed) openChat(chat.id);
+  else setRail({ chat: chat.id, back: null });
   if (text) await api('chat/send', { chat: chat.id, text, page });
   return chat;
 }

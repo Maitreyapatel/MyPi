@@ -8,6 +8,8 @@ import {
   createPlanner,
   Ideas,
   Inbox,
+  readDirections,
+  runAgent,
   runCoordinator,
   TaskStore,
   trackProcessGroups,
@@ -33,6 +35,7 @@ import {
 import { launcher } from './agents/config.js';
 import type { ResolvedContext } from './context.js';
 import { wakeDaemon } from './daemon/client.js';
+import { hearSession, noteModel, type HeardModel } from './model-health.js';
 import { contextDefaultModel, contextLlm, parseModelRef, readSettings } from './models.js';
 import { runMemory } from './research-memory.js';
 import { COMMAND, VERSION } from './version.js';
@@ -201,18 +204,24 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
    * Who runs a model's agents: Pi (the default), or Claude Code or Codex for `claude-code/…` and
    * `codex/…` (0.23). They get the same tools, prompts and limits; MyPi keeps every check.
    */
-  const runnerFor = (choice: ModelChoice) =>
-    isOtherAgent(choice.provider)
-      ? {
-          agent: (o: AgentOptions) =>
-            runCliAgent(choice.provider as 'claude-code' | 'codex', o, { launcher: launcher() }),
-        }
-      : {};
+  const heard: HeardModel = (used, error) => noteModel(db, used, error);
+  const runnerFor = ({ provider }: ModelChoice) => ({
+    agent: async (o: AgentOptions) => {
+      const result = isOtherAgent(provider)
+        ? await runCliAgent(provider, o, { launcher: launcher() })
+        : await runAgent(o);
+      // 0.35: a sign-in or a model that was refused is told where the person looks.
+      hearSession(heard, o.model, result);
+      return result;
+    },
+  });
+  const llmFor: typeof contextLlm = (agentDir, ref) => contextLlm(agentDir, ref, { heard });
   const leadModel = parseModelRef(settings.researchLeadModel) ?? model;
   const socket = context.dirs.socket;
   const controller = new AbortController();
-  process.on('SIGTERM', () => controller.abort());
-  process.on('SIGINT', () => controller.abort());
+  const stop = () => controller.abort();
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
   // A newer MyPi may upgrade the memory while this run works. Once this code cannot use it, stop
   // cleanly; the daemon's watchdog restarts the run on the newer release.
   const memoryOptions = {
@@ -255,6 +264,12 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
   const inbox = new Inbox(db);
   const ideas = new Ideas(db);
   try {
+    // 0.35: what its person told the agents of a teammate's request. Without it the work does not go on.
+    const directions = task.request
+      ? await readDirections(dir).catch(() => {
+          throw new Error('MyPi cannot read what you asked of this work any more, so it stopped.');
+        })
+      : null;
     await runCoordinator(taskId, {
       store,
       board,
@@ -293,10 +308,11 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
         }),
       }),
       memorySearch,
-      teamPlaybook,
+      // A teammate's request recalls the notes its project's team has (requests.ts), and no earlier run.
+      ...(directions ? { directions } : { teamPlaybook }),
       teamRules: memory.rules,
       reviewSpec: async (spec) => {
-        const llm = await contextLlm(context.dirs.agent, override ?? null);
+        const llm = await llmFor(context.dirs.agent, override ?? null);
         if (!llm) return [];
         const { value } = await completeJson(
           llm,
@@ -320,14 +336,18 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
         return value;
       },
       // The critic, on the checker when the run has one (0.31), and the second opinion.
-      ...reviewers(context.dirs.agent, { checker: task.checker ?? null, model: override ?? null }),
+      ...reviewers(
+        context.dirs.agent,
+        { checker: task.checker ?? null, model: override ?? null },
+        llmFor,
+      ),
       summarize: async (
         t: TaskRecord,
         experiments: ExperimentView[],
         signal: AbortSignal,
         findings: FindingView[],
       ) => {
-        const llm = await contextLlm(context.dirs.agent, override ?? null);
+        const llm = await llmFor(context.dirs.agent, override ?? null);
         if (!llm) return { lessons: [], next: [] };
         if (t.kind === 'explore') {
           const { value } = await completeJson(
@@ -392,6 +412,9 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
     );
   } finally {
     clearInterval(keeper);
+    clearInterval(schemaTimer);
+    process.off('SIGTERM', stop);
+    process.off('SIGINT', stop);
     await memory.settled();
     store.release(taskId, process.pid);
     db.close();

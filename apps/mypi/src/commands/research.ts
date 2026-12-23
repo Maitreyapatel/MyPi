@@ -1,24 +1,27 @@
 import { helpText, requireKnown, unknown } from './registry.js';
 import { existsSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import {
-  codeAt,
-  commitOf,
   currentBranch,
   describeEvent,
-  reportForPullRequest,
+  openPullRequest,
+  pullRequestBody,
+  pullRequestCard,
+  pullRequestTitle,
   repoRoot,
   scheduleText,
   setupPrompt,
   shortSha,
   SPEC_TEMPLATE,
   unitOf,
+  type Runs,
   writeInside,
 } from '@mypi/research';
 import {
   AGENT_LABEL,
   agentRefLabel,
+  askedForBy,
   isOtherAgent,
   ago,
   attemptResult,
@@ -29,26 +32,27 @@ import {
   providerWaitWords,
   readableNumber,
   readableNumbers,
-  renderCard,
+  recallLine,
   runState,
   startToBest,
   truncate,
   UserError,
   waitsForProvider,
   watchState,
-  type CardNow,
+  withoutHidden,
   type DaemonEvent,
   type ExperimentView,
   type QuestionView,
   type TaskView,
   type WatchView,
 } from '@mypi/shared';
-import type { Contexts, ResolvedContext } from '../context.js';
+import type { Contexts } from '../context.js';
 import type { EvidenceAnswer } from '../daemon/evidence-route.js';
 import { call, ensureDaemon } from '../daemon/client.js';
 import { launchPi } from '../launch.js';
 import { modelStatus } from '../models.js';
-import { emit, flag, out, parseFlags } from '../output.js';
+import { confirm, emit, flag, out, parseFlags } from '../output.js';
+import { terminal } from './evidence.js';
 import { researchWorker } from '../research-worker.js';
 import { COMMAND } from '../version.js';
 import { watchWorker } from '../watch-worker.js';
@@ -93,7 +97,8 @@ export function taskLine(t: TaskView, why = false) {
       : why && waitsForProvider(t)
         ? ` · ${providerWaitWords(t.resumeAt!)}`
         : '';
-  return `${t.name.padEnd(20)} ${state.label.padEnd(9)} ${progress}${metric}${agents}${questions} · ${ago(t.created)}${error}`;
+  const asked = why && askedForBy(t) ? ` · ${withoutHidden(askedForBy(t)!)}` : '';
+  return `${t.name.padEnd(20)} ${state.label.padEnd(9)} ${progress}${metric}${agents}${questions} · ${ago(t.created)}${asked}${error}`;
 }
 /** One mark per word of an attempt's result (or its state, while it has none). */
 const ICON: Record<string, string> = {
@@ -224,51 +229,19 @@ function checkerFlag(flags: ReturnType<typeof parseFlags>) {
     );
   return { checker: value };
 }
-/** A run's pull request title: its name, and its numbers when it measured a metric. */
-export function pullRequestTitle(
-  t: Pick<TaskView, 'name' | 'kind' | 'metricName' | 'baseline' | 'best'>,
-) {
-  const measured =
-    t.kind !== 'build' && t.metricName && t.baseline !== null && t.best !== null
-      ? ` (${t.metricName} ${startToBest(t.baseline, t.best)})`
-      : '';
-  return `research: ${t.name}${measured}`;
-}
-/** GitHub keeps at most 65 536 characters of a pull request's body. */
-const BODY_MAX = 65_000;
-/**
- * A run's pull request body (0.33): its evidence card, then its report folded away, without the
- * chart and the names of files that stay on this computer. A report too long to fit is cut.
- */
-export function pullRequestBody(card: string | null, report: string, name: string): string {
-  const text = reportForPullRequest(report);
-  if (!card) return text;
-  const fold = (inside: string) =>
-    `<details><summary>Full report</summary>\n\n${inside}\n\n</details>\n`;
-  const room = BODY_MAX - card.length - fold('').length - 1;
-  const more = `\n\nThe report goes on: \`${COMMAND} research report ${name}\` shows all of it.`;
-  const fits = text.length <= room ? text : `${text.slice(0, room - more.length - 1)}…${more}`;
-  return `${card}\n${fold(fits)}`;
-}
-/**
- * The run's evidence card for its pull request: judged against the branch as it is pushed, with
- * the team's notes only counted.
- */
-async function prCard(context: ResolvedContext, repo: string, t: TaskView) {
-  const { evidence } = await call<EvidenceAnswer>(
-    context,
-    '/evidence/get',
-    { cwd: repo, run: t.id },
-    60_000,
-  );
-  if (!evidence) return null;
-  const tip = t.branch ? await commitOf(repo, t.branch) : null;
-  const now: CardNow =
-    tip && evidence.base
-      ? { by: 'computer', ...(await codeAt(repo, tip, evidence.base)) }
-      : { by: 'record' };
-  return renderCard(evidence, { now, title: null, pr: null, notes: 'count' });
-}
+/** `git push` and `gh` at a terminal: what they print shows as it comes, and they may ask you something. */
+const atTerminal: Runs = (program, args, cwd) =>
+  new Promise((resolve) => {
+    const child = spawn(program, args, { cwd, stdio: ['inherit', 'pipe', 'pipe'] });
+    const said = { stdout: '', stderr: '' };
+    for (const stream of ['stdout', 'stderr'] as const)
+      child[stream].on('data', (chunk: Buffer) => {
+        said[stream] += chunk.toString();
+        process[stream].write(chunk);
+      });
+    child.once('error', (error) => resolve({ ...said, code: null, stderr: error.message }));
+    child.once('close', (code) => resolve({ ...said, code: code ?? 1 }));
+  });
 export async function researchCommand(contexts: Contexts, args: string[]) {
   const [sub = 'status', ...rest] = args;
   const flags = parseFlags(rest, RESEARCH_SWITCHES);
@@ -459,6 +432,8 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
         ...(t.checker && t.kind !== 'explore'
           ? [`Second opinion: ${agentRefLabel(t.checker)}.`]
           : []),
+        // What it reads of your notes, when its result goes to a team (0.35).
+        ...[recallLine(t, `To let it read all your notes, start it with --private.`) ?? []].flat(),
         `Watch: \`${COMMAND} research status ${t.name} --follow\` or \`${COMMAND} ui\` · steer: \`${COMMAND} research steer ${t.name} "…"\``,
         ...(result.resumable
           ? [
@@ -493,6 +468,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       if (!flags.values.has('follow') || flags.json)
         emit(flags, detail, () => [
           taskLine(detail.task),
+          ...(askedForBy(detail.task) ? [`  ${withoutHidden(askedForBy(detail.task)!)}`] : []),
           // Waiting for the provider (0.32): until when, and that it goes on by itself.
           ...(waitsForProvider(detail.task)
             ? [`  ${providerWaitLine(detail.task.resumeAt!)}`]
@@ -721,41 +697,57 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       });
       const t = detail.task;
       if (!t.kept || !t.branch) throw new UserError(`"${t.name}" has no kept changes to propose.`);
+      // 0.35: work for a teammate goes as its page sends it, and only by its person, at a terminal. A run
+      // that may have read all your notes is asked about, since its report goes along.
+      const readAll = t.recall === 'private' || t.recall === 'before';
+      if (t.request || readAll) {
+        if (!terminal())
+          throw new UserError(
+            t.request
+              ? 'Only you open the pull request of a teammate’s request, in a terminal.'
+              : 'This run may have read all your notes, so only you open its pull request, in a terminal.',
+            `Or press the button on its page: \`${COMMAND} ui\`.`,
+          );
+        if (readAll)
+          out('This run may have read all your notes. Its report goes along and may repeat them.');
+        if (t.pull?.noTest) out('The change brings no test of the project’s own.');
+        if (!(await confirm(`Push ${t.branch} and open a draft pull request?`, false)))
+          return out('Nothing was pushed.');
+      }
+      if (t.request) {
+        const made = await call<{ url: string; number: number }>(
+          context,
+          '/research/pr',
+          { task: t.id, ...(readAll ? { private: true } : {}) },
+          15 * 60_000,
+        );
+        return emit(flags, made, () => `The pull request is open: ${made.url}`);
+      }
       const report = await call<{ text: string | null }>(context, '/research/report', {
         task: t.id,
         team: true,
       });
       // 0.33: the run's evidence card first, as anyone who can read the pull request may see it.
-      const card = await prCard(context, detail.repo, t).catch((error: unknown) => {
-        out(`The pull request has no evidence card: ${errorMessage(error)}`);
-        return null;
-      });
-      try {
-        execFileSync('git', ['push', '-u', 'origin', t.branch], {
-          cwd: detail.repo,
-          stdio: 'inherit',
+      const card = await call<EvidenceAnswer>(
+        context,
+        '/evidence/get',
+        { cwd: detail.repo, run: t.id },
+        60_000,
+      )
+        .then(({ evidence }) => pullRequestCard(detail.repo, t.branch, evidence))
+        .catch((error: unknown) => {
+          out(`The pull request has no evidence card: ${errorMessage(error)}`);
+          return null;
         });
-        execFileSync(
-          'gh',
-          [
-            'pr',
-            'create',
-            '--draft',
-            '--head',
-            t.branch,
-            '--title',
-            pullRequestTitle(t),
-            '--body',
-            pullRequestBody(card, report.text ?? '', t.name),
-          ],
-          { cwd: detail.repo, stdio: 'inherit' },
-        );
-      } catch {
-        throw new UserError(
-          'Could not open the pull request.',
-          'Check that `gh` is installed and logged in, and the repo has an origin remote.',
-        );
-      }
+      await openPullRequest(
+        {
+          repo: detail.repo,
+          branch: t.branch,
+          title: pullRequestTitle(t),
+          body: pullRequestBody(card, report.text ?? '', t.name, COMMAND),
+        },
+        atTerminal,
+      );
       return;
     }
     case 'ask': {
@@ -764,11 +756,14 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       const { task } = await call<{ task: TaskView }>(context, '/research/ask', {
         cwd: process.cwd(),
         question,
+        private: flags.values.has('private'),
         ...checkerFlag(flags),
       });
       out(
         `Investigating in the background as "${task.name}". See \`${COMMAND} research report ${task.name}\` when it is done.`,
       );
+      const reads = recallLine(task, 'To let it read all your notes, ask with --private.');
+      if (reads) out(reads);
       if (flags.values.has('follow')) await follow(await ensureDaemon(context), task);
       return;
     }

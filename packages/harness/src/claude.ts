@@ -16,6 +16,8 @@ export interface ClaudeOptions {
   args: string[];
   cwd: string;
   env: NodeJS.ProcessEnv;
+  /** Variables of Claude Code's own to set: those in `env` are left out (`childEnv`). */
+  set?: Record<string, string>;
   onEvent?: (event: ClaudeEvent) => void;
   /** A permission prompt: allow (with the input to run) or deny (with why). */
   onPermission?: (request: {
@@ -47,6 +49,12 @@ export function claudeIsolated(options: { model: string | null; system: string; 
     ...(options.model ? ['--model', options.model] : []),
   ];
 }
+/**
+ * Claude Code reads the file behind an `@/path` in a message and adds its text, also with every tool
+ * off (0.35, seen in 2.1.355). In a run MyPi starts to itself a message may quote a teammate, a note
+ * or a transcript, so nothing in it may name a file to read.
+ */
+export const NO_FILE_MENTIONS = { CLAUDE_CODE_DISABLE_FILE_MENTIONS: '1' };
 export class ClaudeProcess {
   readonly child: ChildProcess;
   private next = 0;
@@ -66,7 +74,7 @@ export class ClaudeProcess {
       ],
       {
         cwd: options.cwd,
-        env: childEnv(options.env),
+        env: childEnv(options.env, options.set),
         stdio: ['pipe', 'pipe', 'pipe'],
         detached: true,
       },
@@ -206,6 +214,7 @@ export async function claudeComplete(options: {
           args: [...claudeIsolated({ model: options.model, system }), '--effort', 'low'],
           cwd: scratch.dir,
           env: { ...options.env, MYPI_HARNESS: '1' },
+          set: NO_FILE_MENTIONS,
           onEvent: (event) => {
             if (event.type !== 'result') return;
             result = event;

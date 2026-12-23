@@ -23,6 +23,7 @@ import { checkKind, plainCommand, repoChecks, sameCommand } from './checks.js';
 import { contentIds, filesBetween, isAncestor } from './git.js';
 import { detectGoals, TEST_GLOBS, type Detected } from './goals.js';
 import { confirmedResult } from './journal.js';
+import { supportFolder } from './lanes.js';
 import { mean } from './rigor.js';
 import { globMatcher } from './spec.js';
 import { counted, type TaskRecord, type TaskStore } from './store.js';
@@ -147,6 +148,20 @@ function runCheck(input: RunEvidenceInput): EvidenceCheck[] {
   ];
 }
 /**
+ * What ran on the result, for the gaps: the run's own check, whatever the end check then said. In a run for a
+ * teammate's request (0.35) that may be a small test it brought, which is not one of the project's. The
+ * project's own test command is the spec's check there, and no change was kept without it.
+ */
+function ranOnResult(input: RunEvidenceInput, checks: EvidenceCheck[]) {
+  const { task, detected } = input;
+  if (!task.request || !checks.length) return checks;
+  const tests = task.spec?.check;
+  return [
+    ...checks.filter((c) => !c.command.includes(`${supportFolder(task.name)}/`)),
+    ...(tests ? [{ command: tests, kind: checkKind(tests, detected) ?? 'other' }] : []),
+  ];
+}
+/**
  * What the check measured. Before and after are the means of the pairs measured side by side at
  * the end, when there are any: the best of the noisy runs during the run overstates the gain.
  */
@@ -176,6 +191,8 @@ export function buildRunEvidence(input: RunEvidenceInput): EvidenceV1 {
     ? { model: round.model, verdict: round.verdict, reasons: round.reasons, commit: round.commit }
     : null;
   const repeats = input.repeats ?? [];
+  // A check that passes or fails has no number that says anything: "expected 2, measured 1" (0.35).
+  const scored = task.spec?.metric?.parse?.kind !== 'exit-code';
   return fitEvidence({
     v: 1,
     source: 'run',
@@ -189,8 +206,8 @@ export function buildRunEvidence(input: RunEvidenceInput): EvidenceV1 {
     measure: measureOf(task),
     tried: input.tried.map((r) => ({
       change: r.change,
-      expected: r.expected,
-      measured: r.measured,
+      expected: scored ? r.expected : null,
+      measured: scored ? r.measured : null,
       result: r.result,
     })),
     attempts: input.experiments.filter(counted).length,
@@ -200,8 +217,7 @@ export function buildRunEvidence(input: RunEvidenceInput): EvidenceV1 {
     repeats,
     gaps: evidenceGaps({
       checks,
-      // The run measured its result with this command, whatever the end check then said.
-      ran: checks,
+      ran: ranOnResult(input, checks),
       repo: repoChecks(input.detected),
       opinion,
       repeats,

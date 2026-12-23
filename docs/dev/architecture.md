@@ -33,19 +33,19 @@
 
 ## Packages
 
-| Package              | Role                                                                                                                                                                                                                                                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `packages/shared`    | Paths (including the shared Pi folder), socket client, streaming JSONL reader, agents, redaction, DTO types, the settings table, `UserError`                                                                                                                                                                                   |
-| `packages/memory`    | SQLite schema, notes with journal/undo, session sources (Pi, Claude Code, Codex), indexer, hybrid retrieval, windowed learning, tidy, topics and summaries                                                                                                                                                                     |
-| `packages/mcp`       | `mypi hook` (recall on each prompt in other agents) and `mypi mcp-server` (a hand-written stdio MCP server and its tools)                                                                                                                                                                                                      |
-| `packages/harness`   | Claude Code and Codex for MyPi (0.23): detect, models, drivers, the tool bridge and relay, one-shot answers, research agents, chats ([ADR 0005](../adr/0005-other-agents-run-mypis-work.md))                                                                                                                                   |
-| `packages/research`  | Spec, git (CAS), sandbox, hosts, tools, Pi SDK agent, metric and rigor, coordinator, lanes, planner, lead, playbook, the setup prompt, the goal finder (`goals.ts`, `goal-scripts.ts`) and the sample (`sample.ts`)                                                                                                            |
-| `packages/assistant` | Browser chats run in the daemon: tools, chart sources, undoable actions, lead and setup chats                                                                                                                                                                                                                                  |
-| `packages/extension` | Loaded by Pi via `--extension`; talks only to the daemon socket                                                                                                                                                                                                                                                                |
-| `packages/team`      | Team client: sign-in, token storage, the sharing guard, sync (outbox, push, pull, apply), team research, views, `mypi team`                                                                                                                                                                                                    |
-| `packages/protocol`  | The contract with sync servers: wire types, limits, the field table, the secret scanner, version constants, the merge rules, the scenario table                                                                                                                                                                                |
-| `apps/mypi`          | CLI (one command table, and `mypi try` in `commands/try.ts`), Pi pass-through, launcher, daemon (routes, jobs, watchdog, notifier, home, web server)                                                                                                                                                                           |
-| `apps/web`           | React UI: shell (a rail on the left, a bar along the bottom of a phone), Ask rail, Today, the first-run page (`#/start`), Work (runs and sessions, mine or the team's, and this computer's watches), project pages, a run's page, a watch's page, Knowledge (with the team handbook), Team, Settings, Help (bundled user docs) |
+| Package              | Role                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/shared`    | Paths (including the shared Pi folder), socket client, streaming JSONL reader, agents, redaction, DTO types, the settings table, `UserError`                                                                                                                                                                                                                             |
+| `packages/memory`    | SQLite schema, notes with journal/undo, session sources (Pi, Claude Code, Codex), indexer, hybrid retrieval, windowed learning, tidy, topics and summaries                                                                                                                                                                                                               |
+| `packages/mcp`       | `mypi hook` (recall on each prompt in other agents) and `mypi mcp-server` (a hand-written stdio MCP server and its tools)                                                                                                                                                                                                                                                |
+| `packages/harness`   | Claude Code and Codex for MyPi (0.23): detect, models, drivers, the tool bridge and relay, one-shot answers, research agents, chats ([ADR 0005](../adr/0005-other-agents-run-mypis-work.md))                                                                                                                                                                             |
+| `packages/research`  | Spec, git (CAS), sandbox, hosts, tools, Pi SDK agent, metric and rigor, coordinator, lanes, planner, lead, playbook, the setup prompt, the goal finder (`goals.ts`, `goal-scripts.ts`) and the sample (`sample.ts`)                                                                                                                                                      |
+| `packages/assistant` | Browser chats run in the daemon: tools, chart sources, undoable actions, lead and setup chats                                                                                                                                                                                                                                                                            |
+| `packages/extension` | Loaded by Pi via `--extension`; talks only to the daemon socket                                                                                                                                                                                                                                                                                                          |
+| `packages/team`      | Team client: sign-in, token storage, the sharing guard, sync (outbox, push, pull, apply), team research, views, `mypi team`                                                                                                                                                                                                                                              |
+| `packages/protocol`  | The contract with sync servers: wire types, limits, the field table, the secret scanner, version constants, the merge rules, the scenario table                                                                                                                                                                                                                          |
+| `apps/mypi`          | CLI (one command table, and `mypi try` in `commands/try.ts`), Pi pass-through, launcher, daemon (routes, jobs, watchdog, notifier, home, web server)                                                                                                                                                                                                                     |
+| `apps/web`           | React UI: shell (a rail on the left, a bar along the bottom of a phone), Ask rail, Today, the first-run page (`#/start`), Work (runs and sessions, mine or the team's, and this computer's watches), project pages, a run's page, a watch's page, Knowledge (with the team handbook), People (a teammate, a thread, Your MyPi), Team, Settings, Help (bundled user docs) |
 
 There is no server in this repository. Sync servers (MyPi Cloud, the team edition) are separate
 products that follow `packages/protocol`. See [ADR 0001](../adr/0001-open-client-closed-platform.md).
@@ -64,6 +64,138 @@ remembers the choice (`cloud.off` in the memory's meta). `team share --team` mov
 project into a team (`moveToTeam`). The cloud address is one constant
 (`packages/shared/src/cloud.ts`); `MYPI_CLOUD_URL` overrides it, and tests set it to nothing.
 The first-run question lives in `apps/mypi/src/first-run.ts` and is asked only at a terminal.
+
+**Your MyPi** (0.35, `packages/team/src/agent.ts`, `agent-routes.ts`, `agent-cli.ts`). The page about
+a person and the rules for what their MyPi may use live in the table `agent_records`, the truth on
+that computer. `writeAgent` gives each change an `at` later than every one before it. They travel as
+whole records of kind `agent` through the person's `me:` project: the newest `at` wins in `mergeOp`
+on the server and in `applyAgent` here, deleted rules too, and `sweepAgent` settles both ways with
+each sync. Since the newest wins, a record dated more than a day ahead counts as none (`AGENT_AHEAD`,
+judged by this clock or the server's time on the records, whichever is later). One written here while
+this clock was ahead holds (`here`), waits in the outbox, and is dated anew once the clock is right;
+`unsentProblem` says so. A rule that opens more and came from another computer is on Today once
+(`openedElsewhere`), at this computer only: `TodayItem.here` keeps it from a paired browser. `useOf` and `rulesFor` read the rules, and take a value they do not know as "no".
+**`opens` says which private notes and summaries a "who gets more" rule opens. It is part of the
+privacy boundary:** its table of `share` and `privateTo` is held by `tests/team/agent-opens.test.ts`.
+`sharedBy` gives the shared notes that go with them. `printOf` stands for every rule here
+(`rulesPrint`): a server lets a computer answer only when it fits the person's records there, and it
+never does while there is a rule of a kind this MyPi does not know. The first draft of the page is
+`apps/mypi/src/daemon/agent-draft.ts`.
+
+**Answers to teammates** (0.35, STEP3 A2 to A4). Code picks what a model may read before it reads
+anything. The path is short, to be checked in one sitting:
+
+1. `packages/team/src/answer-sources.ts` lists the notes and summaries (`answerSources` for an answer
+   that goes by itself, `draftSources` for a draft). Both start empty and only add.
+2. `only` in `retrieveItems` and `retrieveSummaries` searches inside that list, within the queries. An
+   answer gets the nearest 12 with no floor: a colleague's words are seldom those of the note. The
+   newest shared ones fill the places left, since without the search model only shared words find one.
+   What a "who gets more" rule opened is private, so it needs a floor (`notesAbout`): near enough in
+   meaning, or two words of the question. It never fills a place.
+3. `packages/assistant/src/answer-request.ts` makes the whole request from the question, the names,
+   the project the thread is about (`mayName` says whether its name may be there), the page, those
+   notes and the thread's last 6 messages. The user text is JSON with `@`, `$` and
+   `<` escaped: Claude Code would add the file behind an `@/path`, and Codex the skill behind a `$name`.
+4. `composeAnswer` (`apps/mypi/src/daemon/answer.ts`) makes one call with no tools, then holds the
+   answer against a list of named checks. When one fails, the question goes to its person, and the
+   reason stays on that computer. So does half an answer (`"covered": "partly"`): sent, it would close
+   the question, and its person would never hear that the rest is open. The model says `why` first, which
+   is read by nobody. Each call is counted before it is made, three a day for each answer that may go.
+
+Codex adds `AGENTS.md` of its own folder to every call, so `answersAlone` (`packages/harness`) lets it
+answer only while that file and `AGENTS.override.md` are missing or empty. A draft
+(`answer-draft.ts`) runs through `readSession`: `note_search` in its own list, and `read`, `grep`,
+`find` and `ls` over a copy of the committed files (`packages/research/src/reading.ts`). It is never
+logged or stored there. `tests/team/answer-sources.test.ts` holds the lists against a table for every
+note that can exist. `evals/answers` has the test set, and the tool that records what the installed
+Claude Code and Codex send.
+
+**Threads with teammates** (0.35, STEP3 A5 to A7). The server's copy is the truth; `Threads`
+(`packages/team/src/threads.ts`) pulls it on the live event `thread`, after each sync and on reconnect.
+What a person or their MyPi writes is a row of `thread_outbox` first, with an id made here, and is
+sent until the server answers. A refusal that will not pass is told to its writer and removed.
+
+- `Answering` (`apps/mypi/src/daemon/answering.ts`) takes up the questions that wait: claim, read,
+  `composeAnswer`, then the answer, or the claim again and the thread moved to `passed`.
+- **Drafts have a lane of their own.** The thread is passed on before its draft is begun, and a slow
+  draft holds up no other question: else an asker could tell from the time that there is one. The
+  server sees the same calls for every question that is passed on.
+- **An answer that went by itself gets a second look,** for its person only (A3b,
+  `apps/mypi/src/daemon/second-look.ts`): one call with the question, that answer, and the notes near the
+  question that the answer could not have. What it finds is a draft (`kind = 'look'` in `thread_drafts`),
+  until anyone writes in the thread. **That there is one says that there is a private note,** so nothing
+  that the asker, the server or a log gets by itself may differ by it. Every answer is given one in the step
+  that queues it; it is taken in the lane of drafts once the server has the answer, calls nothing there, and
+  counts for no limit of answers. A browser the person paired reads it as any draft, when it asks: that
+  passes the server and is not kept there (ADR 0002). Its event (`here: true`) goes neither to that browser,
+  since the server could tell from its time, nor to the stream Pi reads.
+- **A draft is in one table and one route.** `drafts.ts` is all that reads `thread_drafts`; only
+  `threads/get` (and the state in `threads/list`) goes to it. Agents get `threads/read`, whose view
+  never looks there, and every other thread route refuses a call that names an agent.
+- An answer and its row in `agent_answers` are queued in one transaction, which reads the day's
+  limits again.
+
+**Requests for work** (0.35, STEP3 A9). `Requests` (`apps/mypi/src/daemon/requests.ts`) turns a request
+into a plan, and a plan into a run of the one engine there is.
+
+- `composePlan` (`work-plan.ts`) reads a copy of the last fetched default branch. The model has the same
+  tools as for a draft and `submit_plan`; nothing it says runs before MyPi has checked its form.
+- **A plan is a row of `thread_drafts`** (`kind = 'plan'`). Its print covers each field, the last message of
+  the asker and the person's standards. `threads/start` needs the print they read, and the server to take
+  the move to `working`, before a run exists. `start`, `decline` and changes of a plan are `never` for a
+  paired browser; agents have no way to them.
+- `workSpec` (`packages/research/src/request.ts`) writes the spec by code. It is read again and must be equal
+  field by field, so no text of a plan becomes a heading or a second command.
+- `tasks.request` and `tasks.base` hold the thread and the commit. Such a run takes no files of the
+  person's checkout, recalls only notes the team has, and shares no earlier try.
+- **The request's own test and the project's tests never meet.** A test command may collect every test there
+  is, dot folders too. So the spec's check runs `withoutOwnTest` (`lanes.ts`), at Start, before the first
+  attempt and in each one, and so do the agent's commands that do not name the test. The run's own copy puts
+  it back, or the next reset of the lane does.
+- **What is committed never leads out of a copy.** `inside.ts` is the one way MyPi writes, copies, deletes and
+  reads in a folder that others wrote in: each folder on the way is opened by itself, and no link is followed.
+  The sandbox follows links the person made in their folder (`linksOf`, `topLinks`): none that git tracks, and
+  none for a request (`foreign`).
+  `neverOpened` (`sandbox.ts`) has the places no link opens. Every git call goes through `git.ts`, which lets a
+  repository name no program; in a request's copy the person's filters are off too (`holdForeign`).
+- `refusedCall` (`refused.ts`) tells a runner that does not know an option from the project's own program,
+  where a new option may be the work.
+- **The condition and the standards are `directions.json` in the run's folder,** apart from the board. What
+  an agent writes is replaced when it says them again, and a change that copies them is rejected
+  (`directions.ts`).
+- The thread follows the run's state in the store, not its events, so it is right after a restart.
+- `chooseChecker` (`second-opinion.ts`) takes who reads the result besides the check: only one that can run and was
+  not refused at its last call, and never the model that does the work. The plan names it before Start.
+- **One function opens a pull request,** `openPullRequest` (`packages/research/src/pull-request.ts`): for
+  `mypi research pr` with the person's terminal, and for `research/pr` in the background service
+  (`pull-requests.ts`, class `never`). The service pushes the very commit the end check measured, as
+  `COMMIT:refs/heads/BRANCH`, so nothing git is set up to do can force it. A request's goes into its own
+  project by name (`--repo`, `--base`), and nothing is pushed when git would push to another address. `tasks.pull` keeps the address, or why there is
+  none.
+- `request-words.ts` makes what the project's people read: the title, the commit and the report under the card.
+  Nothing of a run is in them. No model reviews the check of a request or writes its lessons.
+- `threads/start` keeps the person's tick with the run, with the asker's last message. `Requests.propose`
+  opens by it once, and only what the check and the second opinion confirmed. The thread then gets one
+  message `via: 'mypi'` with the address, which moves it to `proposed`. When the server refuses it, `told`
+  is undone, `tasks.pull.unheard` says why, and it goes again later or once the switch is on, never at once.
+
+`tests/app/requests-hostile.test.ts` records every program that starts while hostile requests come in.
+`tests/app/pull-requests.test.ts` reads what the stand-in `git` and `gh` (`tests/helpers/fake-hub.ts`) got,
+and looks there for a word of each thing that stays with the person.
+
+**The pages of people** (0.35, STEP3 A8) are in `apps/web/src/people`. `model.ts` and `parts.tsx` take
+everything as props, so MyPi Cloud can draw the same from its own data. `typed.ts` keeps what a person
+typed until it was sent, in the tab's memory only: a draft may hold private notes, so no word of one
+is written to a browser's storage. `team/person` gives a teammate's page from what is here already.
+Ask MyPi's `ask_teammate` only proposes a question (`packages/assistant/src/tools-team.ts`): the
+person's click calls `threads/ask`. `apps/mypi/src/model-health.ts` remembers that a model's last call
+was refused for its sign-in or its name, by kind and time, for doctor, Settings and Your MyPi.
+`tests/helpers/people-pages.ts` has every state of these pages, which `tests/e2e/pages.test.ts` opens.
+
+`tests/helpers/fake-threads.ts` is the stand-in server's half, with the rules of the real one.
+`tests/app/answering.test.ts` compares all that the asker, the server and both logs hold after a pass,
+with and without a draft, and after an answer, with and without a second look.
+`tests/app/agent-tools.test.ts` holds the list of what an agent can do.
 
 **What a team may have of a note** (0.34.2). Two places decide, and nothing else does:
 
@@ -165,6 +297,16 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
     `/memory/used`, and the report's when the run ends.
   - `recordCitations` credits a run by stricter rules than a session: each note once for the
     whole run, and only a note one of its own searches found.
+  - **A run whose result a team gets reads only what that team has (0.35).** `tasks.reads` is set when
+    the run is made (`packages/research/src/reads.ts`): `team:ID`, or `all` for a private run and in
+    any project no team has. `run-reads.ts` in the background service holds it where notes are given
+    out: `/memory/search` and `/rules/lane` answer such a run from `runNotes` alone, and its record of
+    earlier tries is filtered by `triedFilter`. A chat with its lead, or one that sets such a run up,
+    gets the tools of `team-only.ts`. `chats.reads` keeps which team a chat reads for, and one that
+    read more before does not go on.
+  - A team gets nothing of a run with any other `reads`: no card, no result (`mayGo` in `runs.ts`, and
+    again in `buildOp`), and its lessons are kept (`fromFullRun`). `tests/app/run-reads.test.ts` puts a
+    word in each kind of note, has every agent repeat all it is told, and looks at what the server holds.
   - `runEvidence` reads those rows with `readRelied`, the reader a plain session uses. A shared
     note is named by its first line and its author; a private note is only counted.
 - **The evidence card (0.33).**

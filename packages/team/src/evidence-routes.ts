@@ -37,6 +37,7 @@ import {
   type RepeatInput,
   type RepeatSent,
 } from './evidence.js';
+import { readMore } from './guard.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
 
@@ -363,6 +364,14 @@ export function evidencePlugin(host: TeamHost, sync: TeamSync, options: Evidence
     const project = projectOf(e);
     const may = maySend(sync, project);
     if (may === 'no') return;
+    // The card holds the run's own words. One that may repeat your private notes (0.35) goes only when you
+    // post it yourself; after that it is kept up to date like any other.
+    const team = sync.teamOf(project);
+    const workspace = team?.workspace == null ? null : String(team.workspace);
+    if (e.source === 'run' && e.ref && readMore(db, e.ref, workspace)) {
+      const mine = project ? keptPost(memory, project, e.branch) : null;
+      if (mine?.run !== e.ref || !mine.sent) return;
+    }
     if (may === 'ask') {
       if (built.status === 'none') return;
       const hash = evidenceHash(e, built.now);

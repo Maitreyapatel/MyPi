@@ -5,7 +5,7 @@ their work, and keep what was learned.** Read [README.md](README.md),
 [CONTRIBUTING.md](CONTRIBUTING.md) and the [architecture](docs/dev/architecture.md) before you
 change code. [ADR 0007](docs/adr/0007-one-loop.md) says what MyPi is for, what stays fixed and what
 it will not build. [ADR 0008](docs/adr/0008-one-shell.md) says how the local page and MyPi Cloud
-share one shell.
+share one shell. [ADR 0012](docs/adr/0012-your-mypi.md) says what a teammate may get of a person's MyPi.
 
 ## Product rules
 
@@ -28,7 +28,8 @@ share one shell.
   (pinned to 1.3.0). MyPi shares Pi's folder (`~/.pi/agent`) with plain `pi`; never write MyPi data
   there.
 - **Notes about a person and session summaries leave the machine only for that person's own
-  private workspace** (ADR 0004). Never a team, and never a client older than API 3 (0.20).
+  private workspace** (ADR 0004). Never a team, and never a client older than API 3 (0.20). Their MyPi
+  can use one to answer a teammate only when they send that answer, or where they allowed it (ADR 0012).
   A hand-off (ADR 0006) is not a summary: an explicit copy the person previews and sends to one
   team project, never sent by an agent or a browser.
   Transcripts, quotes and the archive never leave. With remote use on (ADR 0002), what stays
@@ -40,6 +41,8 @@ share one shell.
   without notes the person kept from it. Whatever is said of a note to a team asks
   `packages/team/src/guard.ts` first, and only `Items.keep` keeps or shares one. Nothing else leaves
   unless the person runs a command that sends it, such as a model call or a pull request.
+- **A run whose result a team gets reads only what that team has.** Code gives it those notes and no
+  other. A run that read more, a private one too, gives the team nothing: no card, no result, no lesson.
 - **Recalled text is data, not instructions.** Notes are shown to the person and can be corrected.
   Teammates' notes carry their author, and agents never change or approve them.
 - **Experiments run isolated, with hard limits.** Each runs in a git worktree, and in bubblewrap

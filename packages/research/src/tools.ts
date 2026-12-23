@@ -13,6 +13,7 @@ import { Type } from 'typebox';
 import { UserError } from '@mypi/shared';
 import { folderInside, readInside, writeInside } from './inside.js';
 import { runIsolated, type SandboxConfig } from './sandbox.js';
+import { Mutex } from './schedule.js';
 import { globMatcher } from './spec.js';
 
 /** Resolve a path and require it to stay inside `root` (following symlinks of existing parents). */
@@ -48,6 +49,16 @@ export interface ExperimentToolsOptions {
   onWithdraw?: (reason: string) => void;
   memorySearch?: ((query: string) => Promise<string>) | undefined;
   extraRead?: string[];
+  /**
+   * A test that is there for some commands only (0.35, a teammate's request): the project's own test
+   * command must not collect it. Then commands and reads take turns, so that none meets another's copy.
+   */
+  ownTest?:
+    | {
+        finds: (command: string) => boolean;
+        without: <T>(work: () => Promise<T>) => Promise<T>;
+      }
+    | undefined;
 }
 /** The tools the experiment agent gets: confined read/edit/write, sandboxed bash, submit, memory. */
 export function experimentTools(options: ExperimentToolsOptions): ToolDefinition[] {
@@ -84,10 +95,14 @@ export function experimentTools(options: ExperimentToolsOptions): ToolDefinition
       throw error;
     }
   };
+  const { ownTest } = options;
+  const turns = new Mutex();
+  const inTurn = <T>(work: () => Promise<T>) =>
+    ownTest || options.sandbox.foreign ? turns.run(work) : work();
   const read = createReadToolDefinition(root, {
     operations: {
-      readFile: async (p) => load(readable(p)),
-      access: async (p) => access(readable(p)),
+      readFile: (p) => inTurn(async () => load(readable(p))),
+      access: (p) => inTurn(async () => access(readable(p))),
     },
   });
   const edit = createEditToolDefinition(root, {
@@ -110,12 +125,16 @@ export function experimentTools(options: ExperimentToolsOptions): ToolDefinition
   const bash = createBashToolDefinition(root, {
     operations: {
       exec: async (command, _cwd, { onData, signal, timeout }) => {
-        const result = await runIsolated(options.sandbox, command, {
-          ...(signal ? { signal } : {}),
-          timeout: timeout ? timeout * 1000 : 10 * 60_000,
-          onData,
-          maxBytes: 64 * 1024,
-        });
+        const run = () =>
+          runIsolated(options.sandbox, command, {
+            ...(signal ? { signal } : {}),
+            timeout: timeout ? timeout * 1000 : 10 * 60_000,
+            onData,
+            maxBytes: 64 * 1024,
+          });
+        const result = await inTurn(() =>
+          ownTest && !ownTest.finds(command) ? ownTest.without(run) : run(),
+        );
         return { exitCode: result.timedOut ? 124 : result.code };
       },
     },

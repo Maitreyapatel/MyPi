@@ -89,7 +89,7 @@ const MCP_CLIENT = `
 /** `claude -p` with stream-json, its tools from --mcp-config only (MyPi's relay). */
 export const CLAUDE_RESEARCHER = `(args) => {${MCP_CLIENT}
   const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
-  log({ args, harness: process.env.MYPI_HARNESS || null, cwd: process.cwd() });
+  log({ args, harness: process.env.MYPI_HARNESS || null, cwd: process.cwd(), mentions: process.env.CLAUDE_CODE_DISABLE_FILE_MENTIONS });
   const server = JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8')).mcpServers.mypi;
   const mcp = connect(server.command, server.args);
   const queue = []; let busy = false, closed = false, turns = 0;

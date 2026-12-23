@@ -36,6 +36,7 @@ import {
   type FakeRequest,
 } from '../helpers/fake-openai.js';
 import { codeHere, evidenceAnswer, runRecord, sessionRecord } from '../helpers/evidence-cards.js';
+import { ALLOW, ASKING, BEN, peopleStates } from '../helpers/people-pages.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 import { login, uiLink } from '../helpers/web.js';
 
@@ -565,6 +566,9 @@ async function seed(): Promise<PageIds> {
     teamRun: 'u1:t1',
     // The watch that got worse: its page has the most to show.
     watch: WATCH_WORSE,
+    // Nobody is in a team here: these two are answered as `ANSWERS` says (0.35).
+    person: BEN.id,
+    thread: 'th_example0000000001',
   };
 }
 /**
@@ -825,8 +829,8 @@ function shows(name: string): string | undefined {
     ),
     // Work: both projects' runs, sessions and watches in one list, under the run being set up.
     work: both(h1('Work'), says('Being set up'), workRows(7)),
-    'work-runs': both(h1('Work'), kindIs('runs'), workRows(2)),
-    'work-sessions': both(h1('Work'), kindIs('sessions'), workRows(2)),
+    'work-runs': both(h1('Research runs'), kindIs('runs'), workRows(2)),
+    'work-sessions': both(h1('Sessions'), kindIs('sessions'), workRows(2)),
     // Knowledge (0.30): the notes about you in a few lines, what was learned this week, and every
     // project with its notes, each leading to its Knowledge tab.
     knowledge: both(
@@ -1125,6 +1129,14 @@ function shows(name: string): string | undefined {
     session: both(h1(PI_SESSION), has('main .s-item.s-assistant')),
     team: h1('Team'),
     'team-run': says('That shared run is gone.'),
+    // 0.35: in no team, what the pages say; a teammate and a thread are answered from `ANSWERS`.
+    people: both(h1('People'), says('You are not in a team yet.')),
+    person: both(h1('Ben'), has('main form.ask-box textarea')),
+    thread: both(h1("You asked Ben's MyPi"), has('main .said .mark.mypi')),
+    'your-mypi': both(h1('Your MyPi'), says('You are not in a team yet.')),
+    'your-mypi-team': both(h1('Your MyPi'), says('You are not in a team yet.')),
+    'your-mypi-projects': both(h1('Your MyPi'), says('You are not in a team yet.')),
+    'your-mypi-did': both(h1('Your MyPi'), says('You are not in a team yet.')),
     settings: both(
       has('main section.settings h2'),
       // 0.34: sending how team rules are used is on, and says what it sends.
@@ -1215,6 +1227,84 @@ async function shown(name: string) {
   await chrome.evaluate(QUIET);
   await chrome.waitFor(SETTLED);
 }
+/** What the service cannot answer here, in no team, for a page of the list (0.35). */
+const ANSWERS: Record<string, Record<string, unknown>> = Object.fromEntries(
+  Object.entries({ person: 'person', thread: 'thread-answered' }).map(([page, state]) => [
+    page,
+    peopleStates().find((s) => s.name === state)!.answers,
+  ]),
+);
+/** Set a field's text as typing would, and press a button or a tick by its words. */
+const typeInto = (field: string, text: string) =>
+  chrome.evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(field)});
+    const kind = field.localName === 'select' ? HTMLSelectElement : HTMLTextAreaElement;
+    Object.getOwnPropertyDescriptor(kind.prototype, 'value').set.call(field, ${JSON.stringify(text)});
+    field.dispatchEvent(new Event(field.localName === 'select' ? 'change' : 'input', { bubbles: true }));
+  })()`);
+const pressIn = (words: string) =>
+  chrome.evaluate(
+    `[...document.querySelectorAll('main :is(button, label, summary)')].filter((b) => b.innerText.trim().startsWith(${JSON.stringify(words)})).at(-1).click()`,
+  );
+/** A page as tall as what it holds, so what sticks to the window's edge stands where it ends. */
+async function tall(size: (typeof SIZES)[number], see: () => Promise<void>) {
+  const height = await chrome.evaluate<number>('document.documentElement.scrollHeight');
+  await chrome.resize({ ...size, height: Math.max(height, size.height) });
+  await chrome.evaluate(PAINTED);
+  await see();
+  await chrome.resize(size);
+}
+/** One state of a page about people (0.35), in both schemes; returns what is wrong with it. */
+async function seePeople(name: string, size: (typeof SIZES)[number]) {
+  const state = peopleStates().find((s) => s.name === name)!;
+  const problems: string[] = [];
+  const where = `${state.name} at ${size.width}`;
+  const before = chrome.errors.length;
+  await chrome.answer(state.answers);
+  await open(state.hash);
+  await chrome.waitFor(says(state.says));
+  for (const words of state.first ?? []) await pressIn(words);
+  if (state.type) await typeInto(...state.type);
+  for (const words of state.press ?? []) await pressIn(words);
+  if (state.then) await chrome.waitFor(says(state.then));
+  await chrome.evaluate(QUIET);
+  await chrome.waitFor(SETTLED);
+  for (const scheme of SCHEMES) {
+    await chrome.setScheme(scheme);
+    await chrome.evaluate(PAINTED);
+    const seen = await chrome.evaluate<Measured>(MEASURED);
+    if (seen.scrollWidth > seen.clientWidth)
+      problems.push(`${where}, ${scheme}: scrolls sideways (${seen.scrollWidth})`);
+    if (SHOTS)
+      await tall(size, async () =>
+        writeFile(
+          join(SHOTS, `people-${state.name}-${scheme}-${size.width}.png`),
+          await chrome.screenshot(true),
+        ),
+      );
+  }
+  // Each control has a name, no word is cut off at its edge, and no page has more than four tabs.
+  problems.push(...(await chrome.evaluate<string[]>(NAMELESS)).map((p) => `${where}: ${p}`));
+  const errors = chrome.errors
+    .slice(before)
+    .filter((line) => !state.error || !line.includes(state.error))
+    // Leaving a page with something typed on it: Chrome asks only a person, and says so.
+    .filter((line) => !line.includes("'beforeunload'"));
+  if (errors.length) problems.push(`${where}: ${errors.join(' | ')}`);
+  return problems;
+}
+/** Controls of the page with no name for a screen reader, and words that do not fit their button. */
+const NAMELESS = `[...document.querySelectorAll('main .people :is(button, a[href], input, select, textarea)')]
+  // What is folded away has no words of its own to read yet.
+  .filter((el) => el.checkVisibility({ contentVisibilityAuto: true }))
+  .flatMap((el) => {
+    const label = el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.innerText?.trim() || el.closest('label')?.innerText.trim() ||
+      (el.id && document.querySelector('label[for="' + el.id + '"]')?.innerText) || '';
+    const found = [];
+    if (!label) found.push('a ' + el.localName + ' with no name');
+    if (el.matches('button, a.button, .tabs a') && el.scrollWidth > el.clientWidth + 1) found.push('cut off: ' + label);
+    return found;
+  })`;
 /** One page at one size, in both schemes; returns what is wrong with it. */
 async function visit(entry: PageEntry, size: (typeof SIZES)[number]) {
   const problems: string[] = [];
@@ -1364,10 +1454,156 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     const problems: string[] = [];
     for (const size of SIZES) {
       await chrome.resize(size);
-      for (const entry of PAGES) problems.push(...(await visit(entry, size)));
+      for (const entry of PAGES) {
+        await chrome.answer(ANSWERS[entry.name] ?? {});
+        problems.push(...(await visit(entry, size)));
+      }
+      await chrome.answer({});
     }
     expect(problems).toEqual([]);
   }, 180_000);
+
+  it('people, threads and Your MyPi in every state, at both widths, light and dark (0.35)', async () => {
+    const problems: string[] = [];
+    try {
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        for (const { name } of peopleStates()) problems.push(...(await seePeople(name, size)));
+      }
+      expect(problems).toEqual([]);
+    } finally {
+      await open('#/');
+      await chrome.answer({});
+    }
+  }, 400_000);
+
+  it('Ask MyPi shows the whole question for a teammate before the click; the click sends it and opens its page (0.35)', async () => {
+    try {
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        await chrome.answer(ASKING.answers());
+        await open('#/people');
+        // On a phone the panel opens over the page.
+        await chrome.waitFor(says('Nothing is open. Choose a person to ask.'));
+        if (size.mobile) await chrome.evaluate(`document.querySelector('.shell-ask').click()`);
+        const card = `document.querySelector('.rail .proposal')`;
+        await chrome.waitFor(`!!${card}`);
+        for (const scheme of SCHEMES) {
+          await chrome.setScheme(scheme);
+          await chrome.evaluate(PAINTED);
+          if (SHOTS)
+            await writeFile(
+              join(SHOTS, `people-ask-mypi-${scheme}-${size.width}.png`),
+              await chrome.screenshot(false),
+            );
+        }
+        // All of it is in sight, with who will read it.
+        expect(await chrome.evaluate<boolean>(`${card}.querySelector('details').open`)).toBe(true);
+        expect(await chrome.evaluate<string>(`${card}.querySelector('pre').innerText`)).toBe(
+          ASKING.question,
+        );
+        expect(await chrome.evaluate<string>(`${card}.innerText`)).toContain(
+          'They will read this, with your name',
+        );
+        chrome.asked.length = 0;
+        await chrome.evaluate(
+          `[...${card}.querySelectorAll('button')].find((b) => b.innerText === 'Ask').click()`,
+        );
+        await chrome.waitFor(`location.hash === '#/threads/th_example0000000001'`);
+        expect(chrome.asked.find((a) => a.route === 'chat/decide')?.body).toEqual({
+          chat: 'c_1',
+          action: 1,
+          apply: true,
+        });
+      }
+    } finally {
+      await open('#/');
+      await chrome.answer({});
+    }
+  }, 60_000);
+
+  it('who gets more: all that a rule opens is there to read before the yes, and only the yes opens it (0.35)', async () => {
+    const asked = () =>
+      chrome.asked.filter((a) => a.route === 'team/agent/allow').map((a) => a.body as object);
+    try {
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        await chrome.setScheme('light');
+        await chrome.answer(ALLOW.answers);
+        await open(ALLOW.hash);
+        await chrome.waitFor(says('Nobody gets more.'));
+        chrome.asked.length = 0;
+        await pressIn('Let someone get more');
+        await chrome.waitFor(has('main .add-more select'));
+        await typeInto('main .add-more label:nth-of-type(1) select', ALLOW.person);
+        await typeInto('main .add-more label:nth-of-type(2) select', ALLOW.project);
+        await pressIn('Show what this opens');
+        await chrome.waitFor(has('main .opens'));
+        const wanted = { person: ALLOW.person, project: ALLOW.project, notes: true, about: false };
+        // Only a look so far.
+        expect(asked()).toEqual([{ team: 't_acme', ...wanted, preview: true }]);
+        const list = await chrome.evaluate<{
+          text: string;
+          scrolls: boolean;
+          items: number;
+        }>(`(() => {
+          const box = document.querySelector('main .opens-list');
+          return { text: box.innerText, scrolls: box.scrollHeight > box.clientHeight, items: box.querySelectorAll('li').length };
+        })()`);
+        const { notes, summaries } = ALLOW.answers['team/agent/allow'].opens;
+        // Each of them whole, in a box that scrolls, and the page says that there is more below.
+        for (const note of notes) expect(list.text).toContain(note.text);
+        for (const s of summaries)
+          for (const text of [s.goal!, s.summary, ...s.decisions])
+            expect(list.text).toContain(text);
+        expect([list.scrolls, list.items]).toEqual([true, notes.length + summaries.length]);
+        expect(await texts('main .opens-count')).toEqual([
+          '7 private notes and 2 session summaries',
+        ]);
+        expect((await texts('main .opens-below'))[0]).toMatch(/^[3-8] more below/);
+        // The keyboard is at the question, not at the yes.
+        expect(await chrome.evaluate<string>('document.activeElement.id')).toBe('opens-head');
+        for (const line of [
+          'Also opened: the 14 notes you shared in api, which its people have already.',
+          'Later: what you add there is opened too, without asking you again.',
+          'Not opened: 2 private notes that look personal.',
+          'Not opened: notes about you.',
+        ])
+          expect(await chrome.evaluate<boolean>(says(line)), line).toBe(true);
+        for (const scheme of SCHEMES) {
+          await chrome.setScheme(scheme);
+          await chrome.evaluate(PAINTED);
+          const seen = await chrome.evaluate<Measured>(MEASURED);
+          expect(seen.scrollWidth, `the list at ${size.width}`).toBeLessThanOrEqual(
+            seen.clientWidth,
+          );
+          if (SHOTS)
+            await tall(size, async () =>
+              writeFile(
+                join(SHOTS, `people-your-mypi-opens-${scheme}-${size.width}.png`),
+                await chrome.screenshot(true),
+              ),
+            );
+        }
+        await chrome.evaluate(
+          `(() => { const box = document.querySelector('main .opens-list'); box.scrollTop = box.scrollHeight; })()`,
+        );
+        await chrome.waitFor(`!${has('main .opens-below')}`);
+        // Back changes nothing; the yes opens exactly what was shown.
+        await pressIn('Back');
+        await chrome.waitFor(has('main .add-more'));
+        expect(asked()).toHaveLength(1);
+        await pressIn('Show what this opens');
+        await chrome.waitFor(has('main .opens'));
+        await pressIn('Open all this to Ann');
+        await chrome.waitFor(`!${has('main .opens')}`);
+        expect(asked().slice(2)).toEqual([{ team: 't_acme', ...wanted }]);
+      }
+    } finally {
+      await open('#/');
+      await chrome.answer({});
+    }
+  }, 120_000);
 
   // Answered here, so the run reads done again in the checks after this one.
   it('Today: a question is answered from its card, asked first; it leaves at once and the count drops', async () => {
@@ -1418,7 +1654,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     const sheet = 'dialog.shell-sheet a';
     // Work's two lists, the projects (most recent first), then the foot of the rail.
     const links = await texts(sheet);
-    expect(links.slice(0, 2)).toEqual(['Runs', 'Sessions']);
+    expect(links.slice(0, 2)).toEqual(['Research runs', 'Sessions']);
     // The first project needs you: its watch got worse (0.31).
     expect(links.slice(2, -3).sort()).toEqual(['site', 'toy\n, needs you']);
     expect(links.slice(-3)).toEqual(['Team', 'Settings', 'Help']);
@@ -1635,6 +1871,38 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       }
   }, 90_000);
 
+  it('a new conversation leaves Ask MyPi closed when you closed it first, and is there when you open it', async () => {
+    await chrome.resize(SIZES[0]!);
+    await open(runAt());
+    await shown('run');
+    await chrome.waitFor(has('aside.rail'));
+    // The server's answer arrives in the very moment the panel is closed: what a slow one does by chance.
+    await chrome.evaluate(`(() => {
+      const real = window.fetch;
+      const closed = new Promise((go) => addEventListener('click', (e) =>
+        e.target.closest?.("aside.rail button[title='Close']") && go()));
+      window.fetch = async (...sent) => {
+        const answer = await real(...sent);
+        if (!String(sent[0]?.url ?? sent[0]).includes('chat/new')) return answer;
+        window.newChat = (await answer.clone().json()).chat.id;
+        await closed;
+        return answer;
+      };
+    })()`);
+    const click = (title: string) =>
+      chrome.evaluate(`document.querySelector("aside.rail button[title='${title}']").click()`);
+    await click('New conversation');
+    await chrome.waitFor('!!window.newChat');
+    await click('Close');
+    // It is the chosen one by now. The panel is as it was left.
+    await chrome.waitFor(
+      `Object.entries(localStorage).some(([key, kept]) => key.includes('rail') && JSON.parse(kept).chat === window.newChat)`,
+    );
+    expect(await chrome.evaluate<boolean>(has('aside.rail'))).toBe(false);
+    await press('Talk to this run');
+    await chrome.waitFor(has('aside.rail'));
+  }, 60_000);
+
   it('says a run state and an attempt result in the words people read', async () => {
     await chrome.resize(SIZES[0]!);
     await open(pageHash(entry('run-attempts'), ids));
@@ -1719,7 +1987,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
     expect(await chrome.evaluate<boolean>(has("main .work-filters [role='radiogroup']"))).toBe(
       false,
     );
-    // Work is the open place in the rail; with a kind, Runs or Sessions under it is.
+    // Work is the open place in the rail; with a kind, Research runs or Sessions under it is.
     const open_ = () => texts(".shell-places a[aria-current='page']");
     expect((await open_()).map((text) => text.split('\n')[0])).toEqual(['Work']);
 
@@ -1728,7 +1996,7 @@ describe.skipIf(!ready)('every page of the local app in a real browser', () => {
       SITE_RUN,
       'speed',
     ]);
-    expect(await open_()).toEqual(['Runs']);
+    expect(await open_()).toEqual(['Research runs']);
     await choose('Kind', 'explore');
     expect((await filtered('#/work?kind=explore', 1)).map((row) => row[1])).toEqual([
       'Investigate',

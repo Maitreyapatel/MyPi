@@ -555,8 +555,49 @@ describe('the helper scripts', () => {
   });
 });
 
-// These time real commands. On a machine that others use too, MyPi may rightly find one too noisy.
-describe('measuring the goals in a copy', { retry: 2 }, () => {
+describe('measuring the goals in a copy', () => {
+  /**
+   * What the timing script reads on its clock, goal by goal, the warm-up of a benchmark first. The times of
+   * this computer would say how busy it is, not what MyPi makes of a time: the same tests took 0.4 s
+   * here and over a second on a loaded one. Every command runs all the same, through the real script.
+   */
+  const STEADY = { 'bench-time': [0.7, 0.61, 0.6, 0.62], 'test-time': [1.21, 1.2, 1.22] };
+  const clock = () => join(dir.path, 'clock');
+  const path = process.env.PATH ?? '';
+  beforeAll(async () => {
+    await mkdir(clock(), { recursive: true });
+    await writeFile(
+      join(clock(), 'read.mjs'),
+      [
+        "import { readFileSync, writeFileSync } from 'node:fs';",
+        'const [goal, said] = process.argv.slice(2);',
+        // The real script printed its seconds, and nothing else.
+        'if (!/^\\d+\\.\\d{3}$/.test(said)) throw new Error(`the timing script said ${said}`);',
+        "const file = new URL('times.json', import.meta.url);",
+        "const times = JSON.parse(readFileSync(file, 'utf8'));",
+        'console.log(times[goal].shift().toFixed(3));',
+        'writeFileSync(file, JSON.stringify(times));',
+        '',
+      ].join('\n'),
+    );
+    await writeFile(
+      join(clock(), 'node'),
+      [
+        '#!/bin/bash',
+        `real='${process.execPath}'`,
+        'case "$1" in */time.mjs)',
+        '  said=$("$real" "$@") || exit $?',
+        `  exec "$real" '${join(clock(), 'read.mjs')}' "$(basename "$(dirname "$1")")" "$said";;`,
+        'esac',
+        // By its own name: what Node says of itself is in what people read.
+        'exec -a node "$real" "$@"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    vi.stubEnv('PATH', `${clock()}:${path}`);
+  });
+  afterAll(() => void vi.stubEnv('PATH', path));
   /** A tiny Node project whose test is `node --test` and whose bench prints a number. */
   const toy = (extra: Record<string, string> = {}) =>
     repoWith({
@@ -565,7 +606,6 @@ describe('measuring the goals in a copy', { retry: 2 }, () => {
         scripts: { test: 'node --test', bench: 'node bench.mjs' },
       }),
       'src/sum.js': 'export const sum = (a, b) => a + b;\n',
-      // Sleeps keep the timings steady on a busy machine.
       'test/sum.test.js': [
         "import { test } from 'node:test';",
         "import assert from 'node:assert/strict';",
@@ -590,13 +630,21 @@ describe('measuring the goals in a copy', { retry: 2 }, () => {
     cache: join(dir.path, 'cache'),
     protect: [],
   });
-  const find = (repo: string, onProgress?: (p: GoalProgress) => void) =>
-    findGoals({
+  const find = async (
+    repo: string,
+    onProgress?: (p: GoalProgress) => void,
+    times: Partial<typeof STEADY> = {},
+  ) => {
+    await writeFile(join(clock(), 'times.json'), JSON.stringify({ ...STEADY, ...times }));
+    return findGoals({
       repo,
       sandbox,
       worktrees: join(dir.path, 'worktrees'),
       ...(onProgress ? { onProgress } : {}),
     });
+  };
+  /** Tests that are mostly Node starting. */
+  const QUICK = { 'test-time': [0.41, 0.4, 0.42] };
 
   it('measures each goal three times and gives back ready specs, best first', async () => {
     const repo = await toy();
@@ -614,17 +662,20 @@ describe('measuring the goals in a copy', { retry: 2 }, () => {
     expect(report.goals.map((g) => g.name)).toEqual(['bench-time', 'test-time']);
     for (const goal of report.goals) {
       expect(goal).toMatchObject({ kind: 'optimize', unit: 's', direction: 'minimize' });
-      expect(goal.runs).toHaveLength(3);
-      expect(goal.value).toBeGreaterThan(0.5);
+      // The last three: a benchmark's first run only warms it up.
+      expect(goal.runs).toEqual(STEADY[goal.name as keyof typeof STEADY].slice(-3));
+      expect(goal.sd).toBeCloseTo(0.01);
+      // How long a run of it took by this computer's own clock: each sleeps for more than that.
       expect(goal.seconds).toBeGreaterThan(0.5);
-      expect(goal.sd).toBeLessThan(goal.value * 0.1);
-      expect(goal.why).toMatch(/about \d/);
       // The timeouts suit the measured time: two minutes is the least.
       expect(parseSpec(goal.text, `${goal.name}.md`).budget).toMatchObject({
         metricTimeoutMs: 2 * 60_000,
         experimentTimeoutMs: 10 * 60_000,
       });
     }
+    expect(report.goals.map((g) => g.value.toFixed(3))).toEqual(['0.610', '1.210']);
+    expect(report.goals[0]!.why).toMatch(/about 0\.61 s/);
+    expect(report.goals[1]!.why).toMatch(/about 1\.21 s/);
     expect(report.line).toMatch(/^Found 2 goals in \d+ s\.$/);
     // The copy is gone, and nothing was written to the repository.
     expect(readdirSync(join(dir.path, 'worktrees'))).toEqual([]);
@@ -932,7 +983,7 @@ describe('measuring the goals in a copy', { retry: 2 }, () => {
     };
     const repo = await layout(85);
     const progress: GoalProgress[] = [];
-    const report = await find(repo, (p) => progress.push(p));
+    const report = await find(repo, (p) => progress.push(p), QUICK);
     expect(report.problems).toEqual([]);
     expect(progress.map((p) => p.title)).toEqual([
       'Make the tests pass',
@@ -978,7 +1029,7 @@ describe('measuring the goals in a copy', { retry: 2 }, () => {
     );
     expect(await check(repo)).toBe(1);
     // Every line already run: coverage is left out, with why.
-    const full = await find(await layout(100));
+    const full = await find(await layout(100), undefined, QUICK);
     expect(full.goals.map((g) => g.name)).toEqual(['bench-ops']);
     expect(full.dropped).toContainEqual({
       title: 'Raise test coverage',
@@ -987,24 +1038,14 @@ describe('measuring the goals in a copy', { retry: 2 }, () => {
   }, 90_000);
 
   it('a metric too noisy to see a gain is dropped, with the reason', async () => {
-    // Each run sleeps longer or shorter than the one before: 0.3, 0.9, 0.2 and 1.0 seconds.
-    const repo = await toy({
-      'bench.mjs': [
-        "import { existsSync, readFileSync, writeFileSync } from 'node:fs';",
-        "const n = existsSync('.count') ? Number(readFileSync('.count', 'utf8')) : 0;",
-        "writeFileSync('.count', String(n + 1));",
-        'await new Promise((done) => setTimeout(done, [300, 900, 200, 1000][n % 4]));',
-        'console.log(1);',
-        '',
-      ].join('\n'),
-    });
-    const report = await find(repo);
+    // Each run takes longer or shorter than the one before.
+    const report = await find(await toy(), undefined, { 'bench-time': [0.3, 0.9, 0.2, 1] });
     expect(report.goals.map((g) => g.name)).toEqual(['test-time']);
     expect(report.dropped).toEqual([
       PASSING,
       {
         title: 'Make the benchmark faster',
-        reason: expect.stringMatching(/^It varies by \d+% between identical runs/),
+        reason: 'It varies by 62% between identical runs, too much to see a gain.',
       },
     ]);
   }, 60_000);
@@ -1056,7 +1097,7 @@ describe('measuring the goals in a copy', { retry: 2 }, () => {
   // 0.32: mime-types' tests took 0.4 s, mostly Node starting; every attempt was withdrawn.
   it('tests under a second are left out beside another goal, and kept, saying so, when alone', async () => {
     const quick = "import { test } from 'node:test';\ntest('one', () => {});\n";
-    const beside = await find(await toy({ 'test/sum.test.js': quick }));
+    const beside = await find(await toy({ 'test/sum.test.js': quick }), undefined, QUICK);
     expect(beside.goals.map((g) => g.name)).toEqual(['bench-time']);
     expect(beside.dropped).toEqual([
       PASSING,
@@ -1065,31 +1106,30 @@ describe('measuring the goals in a copy', { retry: 2 }, () => {
         reason: 'Its tests already take under a second: little time to win.',
       },
     ]);
-    const alone = await find(
-      await toy({
+    const onlyTests = () =>
+      toy({
         'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }),
         'test/sum.test.js': quick,
-      }),
-    );
-    // Alone, it is kept with that warning; on a busy machine a test this short can vary by more
-    // than a tenth, and then it is left out as too noisy, which is right too.
-    if (alone.goals.length) {
-      expect(alone.dropped).toEqual([PASSING]);
-      expect(alone.goals).toMatchObject([{ name: 'test-time', unit: 's' }]);
-      expect(alone.goals[0]!.value).toBeLessThan(1);
-      expect(alone.goals[0]!.why).toMatch(
-        /^Your tests already take under a second \(about [\d.]+ s\): little time to win, but it is the only goal found\.$/,
-      );
-    } else
-      expect(alone.dropped).toEqual([
-        PASSING,
-        {
-          title: 'Make the tests faster',
-          reason: expect.stringMatching(
-            /^It varies by \d+% between identical runs, too much to see a gain\.$/,
-          ) as string,
-        },
-      ]);
+      });
+    const alone = await find(await onlyTests(), undefined, QUICK);
+    expect(alone.dropped).toEqual([PASSING]);
+    expect(alone.goals).toMatchObject([
+      {
+        name: 'test-time',
+        unit: 's',
+        why: 'Your tests already take under a second (about 0.41 s): little time to win, but it is the only goal found.',
+      },
+    ]);
+    // Alone and too noisy, as a test this short is on a busy machine: left out, with that reason.
+    const noisy = await find(await onlyTests(), undefined, { 'test-time': [0.4, 0.6, 0.5] });
+    expect(noisy.goals).toEqual([]);
+    expect(noisy.dropped).toEqual([
+      PASSING,
+      {
+        title: 'Make the tests faster',
+        reason: 'It varies by 20% between identical runs, too much to see a gain.',
+      },
+    ]);
   }, 60_000);
 
   // 0.32: on jshttp/cookie, npm skipped rolldown's binding on a Node older than rolldown wants,

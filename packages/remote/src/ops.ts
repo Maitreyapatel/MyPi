@@ -84,6 +84,7 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'research/sample': 'run',
   'research/plan': (args) => (args.op === 'add' ? 'run' : 'change'),
   'research/hosts/list': 'read',
+  'research/pr': 'never', // pushes code and opens a pull request in the person's name
   'research/hosts/test': 'never',
   'research/hosts/add': 'never',
   'research/hosts/remove': 'never',
@@ -151,6 +152,8 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'team/comment': 'change',
   'team/direction': 'run',
   'team/experts': 'read',
+  // 0.35: a teammate's page, from what they shared where you both read.
+  'team/person': 'read',
   'team/digest': 'read',
   'team/handbook': 'read',
   'team/handbook/add': 'change',
@@ -159,6 +162,41 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'team/handoffs': 'read',
   'team/handoff/dismiss': 'change',
   'team/steer': 'run', // lets teammates' suggestions reach a run's agents
+  // 0.35: Your MyPi. A paired browser may read it, edit the page's text and ask for a first draft
+  // (a model call). Who gets what is chosen at this computer, as with evidence/choose. That goes
+  // for looking too: what a rule would open is a list of private notes.
+  'team/agent': 'read',
+  'team/agent/page': 'change',
+  'team/agent/draft': 'run',
+  'team/agent/switch': 'never',
+  'team/agent/use': 'never',
+  'team/agent/allow': 'never',
+  'team/agent/disallow': 'never',
+  'team/agent/opened': 'never', // that a rule came from another computer is said at this one only
+  // 0.35: threads with teammates. A paired browser is the person's own: it reads a draft as it reads
+  // their private notes, and may ask, answer and send. Nothing here runs an agent on this computer.
+  // A second look at an answer that went by itself (STEP3 A3b) is a draft too, but no event tells of
+  // one (feeds.ts): the server would see when it came.
+  'threads/list': 'read',
+  'threads/get': 'read',
+  'threads/people': 'read',
+  'threads/answers': 'read',
+  'threads/ask': 'change',
+  'threads/request': 'change',
+  'threads/reply': 'change',
+  'threads/send': 'change',
+  'threads/drop': 'change',
+  'threads/state': 'change',
+  'threads/takeback': 'change',
+  'threads/delete': 'change',
+  'threads/seen': 'change',
+  // A teammate's request (STEP3 A9): a paired browser reads its plan. Whether work starts on this
+  // computer, and how, is said only at this computer.
+  'threads/plan': 'read',
+  'threads/plan/make': 'never',
+  'threads/plan/save': 'never',
+  'threads/start': 'never',
+  'threads/decline': 'never',
   'cloud/status': 'read',
   'cloud/screen': 'read',
   'cloud/link': 'change',
@@ -173,10 +211,26 @@ export { STANDING_POLICIES };
 const HIDDEN = ['ntfyToken', 'ntfyTopic'];
 /** Arguments that name a folder on this computer. */
 const PATHS = ['cwd', 'repo', 'root', 'dir', 'path', 'file'];
-/** Routes whose text the browser edits and sends back: not masked (specs; notes are masked when saved). */
-const EDITABLE = new Set(['research/specs', 'research/get', 'research/parse-spec']);
+/**
+ * Routes whose text the browser edits and sends back: not masked (specs; notes are masked when
+ * saved). A page of Your MyPi (0.35) holds no secret when it is saved, and a mark in it would be.
+ */
+const EDITABLE = new Set([
+  'research/specs',
+  'research/get',
+  'research/parse-spec',
+  'team/agent',
+  'team/agent/page',
+  'team/agent/draft',
+]);
 /** Calls that may take minutes: a model's answer, or commands run in a copy of a repository. */
-const SLOW = new Set(['memory/curate', 'chat/send', 'research/check', 'research/goals']);
+const SLOW = new Set([
+  'memory/curate',
+  'chat/send',
+  'research/check',
+  'research/goals',
+  'team/agent/draft',
+]);
 /** How long a call may run here before it answers. */
 export const opTime = (op: string) => (SLOW.has(op) ? 600_000 : 60_000);
 /**
@@ -197,6 +251,10 @@ export const classOf = (op: string, args: Record<string, unknown>): OpClass | nu
   const rule = OPS[op];
   return rule === undefined ? null : typeof rule === 'function' ? rule(args) : rule;
 };
+/** How an op is written in this computer's log of what browsers did (`remote.log`). A name that would
+ * tell that a thread had a draft (0.35) is not in it: what was done in a thread reads the same. */
+export const loggedOp = (op: string): string =>
+  ['threads/send', 'threads/drop', 'threads/reply', 'threads/plan'].includes(op) ? 'threads' : op;
 /** What a browser may do in a mode: the ops it is offered (sent to the server for the dashboard). */
 export function offeredOps(mode: RemoteMode, sessions = false): string[] {
   if (mode === 'off') return [];
@@ -283,6 +341,11 @@ export function refusal(
   }
   return null;
 }
+/** Today without what is only for the pages at this computer (`TodayItem.here`, 0.35). */
+function withoutHere(value: unknown): unknown {
+  const feed = value as { needs?: { here?: boolean }[] } | null;
+  return Array.isArray(feed?.needs) ? { ...feed, needs: feed.needs.filter((n) => !n.here) } : value;
+}
 /** Mask what a reply carries: the alert topic and token never; secrets in any display text. */
 export function maskResult(op: string, value: unknown): unknown {
   if (op === 'memory/settings' && value && typeof value === 'object') {
@@ -293,7 +356,8 @@ export function maskResult(op: string, value: unknown): unknown {
   if (EDITABLE.has(op)) return value;
   // A coding session's text: the stronger mask (tool output can hold any file's contents). Today
   // carries what sessions wait for, so it gets the same.
-  if (op.startsWith('sessions/') || op === 'today') return maskLive(value);
+  if (op === 'today') return maskLive(withoutHere(value));
+  if (op.startsWith('sessions/')) return maskLive(value);
   return maskStrings(value);
 }
 /** Trim a reply that would not fit the relay (long diffs, transcripts), saying so. */

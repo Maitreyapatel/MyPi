@@ -1,4 +1,4 @@
-// 0.34.2: one way to write, copy, delete and read in a folder that others may have written in. Whatever is
+// 0.35: one way to write, copy, delete and read in a folder that others may have written in. Whatever is
 // put on the way, in a commit or by a command a moment ago, nothing outside the folder is touched.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';

@@ -201,7 +201,8 @@ export function TeamPage() {
         <h1>Team</h1>
         <p>
           Share what your coding agents learn about a project with your team. Notes about you never
-          reach a team. Once you sign in, they sync to your own other computers.
+          go to a team. Your MyPi can use one to answer a teammate only when you send that answer,
+          or where you allowed it. Once you sign in, they sync to your own other computers.
         </p>
         <ol className="steps">
           <li>A teammate sends you an invite link.</li>

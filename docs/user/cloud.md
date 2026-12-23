@@ -88,8 +88,9 @@ Only you see your private workspace. It is plain sync, without end-to-end encryp
 who run the server can read what is stored there, notes about you and summaries included. They
 cannot read your password or your sign-in tokens.
 
-Notes about you and session summaries never reach a team. The server refuses them anywhere but
-your private workspace, and MyPi from before 0.20 never receives them.
+Notes about you and session summaries never go to a team. Your MyPi can use one to answer a teammate
+only when you send that answer, or where you allowed it. The server refuses them anywhere but your
+private workspace, and MyPi from before 0.20 never receives them.
 
 A research report can quote small pieces of code. The progress of a running run is shown while it
 works and removed when it ends. To keep research results and progress local, run

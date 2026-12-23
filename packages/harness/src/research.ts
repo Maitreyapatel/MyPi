@@ -18,7 +18,13 @@ import {
 } from '@mypi/research';
 import { AGENTS, redact, truncate, UserError, type OtherAgent } from '@mypi/shared';
 import { ToolBridge, type BridgeTool } from './bridge.js';
-import { ClaudeProcess, claudeIsolated, claudeUsage, scratchFolder } from './claude.js';
+import {
+  ClaudeProcess,
+  claudeIsolated,
+  claudeUsage,
+  NO_FILE_MENTIONS,
+  scratchFolder,
+} from './claude.js';
 import { agentText, CodexServer, codexIsolated, codexUsage, codexWorkFolder } from './codex.js';
 import { detect } from './detect.js';
 import { PiTranscript } from './transcript.js';
@@ -157,6 +163,7 @@ export async function runCliAgent(
         ],
         cwd: scratch.dir,
         env: { ...env, MCP_TOOL_TIMEOUT: String(Math.max(60_000, options.timeoutMs)) },
+        set: NO_FILE_MENTIONS,
         onEvent: (event) => {
           lastEvent = Date.now();
           if (event.type === 'system' && event.subtype === 'init') {

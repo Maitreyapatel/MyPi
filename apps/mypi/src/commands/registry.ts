@@ -112,7 +112,7 @@ const TABLE = `
     --host NAME                 Run commands on a machine added with research hosts add
     --fresh                     Start over instead of resuming
     --worktree-only             Use git worktrees without the sandbox
-    --private                   Keep this run off your team (no live card, no shared result)
+    --private                   Your team gets nothing of this run, and it may read all your notes
     --follow                    Keep printing progress
 * research status|list [NAME]   All runs, or one run's agents and experiments
     --follow                    Keep printing progress
@@ -132,10 +132,11 @@ const TABLE = `
     --now                       Stop at once
   research log NAME             Timeline of the run
   research report NAME          The report (also written to disk)
-  research pr NAME              Open a draft pull request from the result branch (needs gh)
+  research pr NAME              Open a draft pull request from the result branch, with its evidence (needs gh). For a teammate's request it asks first
   research remove NAME          Delete the run's records (its branch and the record of what was tried stay)
     --yes                       Do not ask
   research ask "QUESTION"       A background investigation of the repo and the web with a cited report
+    --private                   As for run
     --checker AGENT             As for run, but an investigation makes no change for it to read
     --follow                    Keep printing progress
   research hosts|machines       Machines that can run experiment commands over ssh
@@ -212,6 +213,36 @@ const TABLE = `
     --repo OWNER/NAME           The repository to read (default: this folder's origin)
     --days N                    How far back to read (default 90)
     --handbook [TEAM]           Make the rules in your team's handbook instead, for every repository
+  team ask NAME "QUESTION"      Ask a teammate's MyPi. It waits a minute for the answer, then leaves it to Today
+    --project NAME              The project it is about (its name here, or its address)
+    --team NAME                 Which team, when they are in two of yours
+  team request NAME "WHAT"      Ask a teammate to get something done; they decide before anything starts
+    --project NAME              The project it is about (its name here, or its address)
+    --team NAME                 Which team, when they are in two of yours
+  team threads                  Your open threads with teammates, and those with news
+    --all                       Every thread
+  team thread ID                One thread, with the draft or the plan your MyPi wrote for you
+  team reply ID "TEXT"          Write in a thread: your answer, or more to your question
+    --draft                     Send the draft as it is, instead of a text
+  team start ID                 Start the work a teammate asked you for: it shows the plan, and asks first
+  team decline ID ["WHY"]       Say "not now" to a request for work, with why if you like
+  team agent                    Your MyPi: the page about you, whether it is on for a team, and who gets what
+  team agent on|off             Turn your MyPi on or off for a team
+    --team NAME                 Which team (default: your only one)
+    --autostart                 Also start MyPi at login without asking (Linux, macOS)
+    --no-autostart              Do not ask about starting at login
+  team agent edit               Write the page about you, in your editor ($EDITOR)
+    --file FILE                 Take the text from a file instead (- or a pipe: standard input)
+  team agent draft              Start the page from a draft, written from your notes and recent sessions
+  team agent use PROJECT people|team|ask|never  Who gets an answer from a project without you: its people, anyone in the team, nobody (ask), or not even a draft (never)
+  team agent allow NAME         Let one teammate get more: private notes and session summaries of a project. It shows them first
+    --project NAME              The project (its name or address)
+    --about-me                  Notes about you too
+    --team NAME                 Which team, for a project of your private workspace
+    --yes                       Do not ask, after showing them
+  team agent disallow NAME      Take that back
+    --project NAME              The project
+    --team NAME                 Which team, when the rule is in two
   team remove EMAIL             Remove someone from this repository's team project (owners)
     --notes                     Also delete the notes they shared
   team leave                    Leave this repository's team project (your notes stay here)

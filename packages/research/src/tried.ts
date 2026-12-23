@@ -13,6 +13,7 @@ import {
   type TriedRow,
 } from '@mypi/shared';
 import { overlap, words } from './ideas.js';
+import { triedFilter, type Reader } from './reads.js';
 import type { TaskRecord, TaskStore } from './store.js';
 
 // The record of what was tried in a project (ADR 0009): one row per measured attempt, written by
@@ -146,6 +147,22 @@ const toTriedRow = (r: Row): TriedRow => ({
  * before a merge reads the project it moved into, with every project merged into it.
  */
 export function triedRows(db: DatabaseSync, project: string, limit = 400): TriedRow[] {
+  return rowsOf(db, project, { sql: '1', values: [] }, limit);
+}
+/**
+ * What earlier runs tried, for the agents of this run: its project's record without its own attempts. A
+ * run whose result a team gets reads only the runs that team has (0.35, reads.ts).
+ */
+export function triedBefore(db: DatabaseSync, run: Reader): TriedRow[] {
+  if (!run.project) return [];
+  return rowsOf(db, run.project, triedFilter(db, run)).filter((r) => r.task !== run.id);
+}
+function rowsOf(
+  db: DatabaseSync,
+  project: string,
+  which: { sql: string; values: (string | null)[] },
+  limit = 400,
+): TriedRow[] {
   return (
     db
       .prepare(
@@ -158,9 +175,10 @@ export function triedRows(db: DatabaseSync, project: string, limit = 400): Tried
          same(id) AS (
            SELECT id FROM root UNION SELECT p.id FROM projects p JOIN same s ON p.merged_into = s.id
          )
-         SELECT * FROM tried WHERE project IN (SELECT id FROM same) ORDER BY at DESC, id DESC LIMIT ?`,
+         SELECT * FROM tried WHERE project IN (SELECT id FROM same) AND ${which.sql}
+         ORDER BY at DESC, id DESC LIMIT ?`,
       )
-      .all(project, limit) as Row[]
+      .all(project, ...which.values, limit) as Row[]
   ).map(toTriedRow);
 }
 const key = (text: string) =>
@@ -311,11 +329,10 @@ export function triedBlock(findings: TriedFinding[], budget: number, metric: str
 /** The block for one run's prompt: its project's findings, without the run's own attempts. */
 export function triedSection(
   db: DatabaseSync,
-  task: Pick<TaskRecord, 'id' | 'project' | 'metricName'>,
+  task: Reader & Pick<TaskRecord, 'metricName'>,
   budget: number,
 ): string {
-  if (!task.project) return '';
-  const rows = triedRows(db, task.project).filter((r) => r.task !== task.id);
+  const rows = triedBefore(db, task);
   return rows.length ? triedBlock(groupTried(rows), budget, task.metricName) : '';
 }
 /** One run's own record: the attempts this computer measured for it, newest first. */

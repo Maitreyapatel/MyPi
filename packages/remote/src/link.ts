@@ -28,7 +28,7 @@ import {
 import { readLink, TeamError, type TeamApi, type TeamSync } from '@mypi/team';
 import { Feeds } from './feeds.js';
 import { logActivity } from './log.js';
-import { classOf, fitResult, maskResult, offeredOps, opTime, refusal } from './ops.js';
+import { classOf, fitResult, loggedOp, maskResult, offeredOps, opTime, refusal } from './ops.js';
 import type { FeedProvider } from '@mypi/shared';
 import { addBrowser, readTrust, saveTrust, type Browser, type TrustFile } from './trust.js';
 
@@ -437,7 +437,7 @@ export class RemoteLink {
       logActivity(this.host.state, {
         at: Date.now(),
         browser: browser.label,
-        op,
+        op: loggedOp(op),
         ok: false,
         ...ref,
       });
@@ -465,7 +465,13 @@ export class RemoteLink {
     const reply = await Promise.race([this.host.run(`/${op}`, args), late]);
     clearTimeout(timer);
     const ok = reply.status === 200;
-    logActivity(this.host.state, { at: Date.now(), browser: browser.label, op, ok, ...ref });
+    logActivity(this.host.state, {
+      at: Date.now(),
+      browser: browser.label,
+      op: loggedOp(op),
+      ok,
+      ...ref,
+    });
     if (!ok) {
       const error = (reply.value as { error?: { message?: string; code?: string; fix?: string } })
         .error;

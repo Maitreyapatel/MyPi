@@ -14,6 +14,7 @@ import {
   Playbook,
   readPace,
   readTranscript,
+  recallOf,
   type TaskRecord,
   type TaskStore,
   triedRows,
@@ -21,6 +22,7 @@ import {
 } from '@mypi/research';
 import { getMeta, projectLabelMap, resolveProject } from '@mypi/memory';
 import {
+  ACTIVE_STATES,
   isOtherAgent,
   UserError,
   type ResearchSnapshot,
@@ -40,6 +42,7 @@ export const view = (task: TaskRecord): TaskView => {
     specHash: _h,
     worktree: _w,
     lanes: _l,
+    base: _base,
     baseCommit: _b,
     bestCommit: _c,
     bestRuns: _r,
@@ -48,6 +51,7 @@ export const view = (task: TaskRecord): TaskView => {
     heartbeat: _hb,
     pid: _pid,
     question: _qq,
+    reads: _reads,
     notebook: _n,
     leadState: _ls,
     budgetExtra: _be,
@@ -55,6 +59,13 @@ export const view = (task: TaskRecord): TaskView => {
     ...rest
   } = task;
   return rest;
+};
+/** With what it reads of your notes, when a team has a part in that (0.35). */
+export const viewWithRecall = (db: DatabaseSync, task: TaskRecord): TaskView => {
+  const recall = recallOf(db, task);
+  // One that ended before 0.35 and never went to the team: nothing is known of it, or said.
+  const old = recall === 'before' && task.reads === null && !ACTIVE_STATES.includes(task.state);
+  return { ...view(task), ...(recall && !old ? { recall } : {}) };
 };
 /** Who runs a model's agents: Claude Code or Codex for `claude-code/…` and `codex/…`, else Pi. */
 const agentOf = (model: string | null | undefined): SessionAgent => {
@@ -73,6 +84,16 @@ export function readRoutes(deps: {
   artifacts: string;
 }) {
   const { routes, db, store, board, inbox, ideas, require, artifacts } = deps;
+  // 0.35: who asked for a run, by the name the thread has. For this computer: a team's card has neither.
+  const asker = db.prepare('SELECT asker_name FROM threads WHERE id = ?');
+  const askedBy = (task: TaskRecord) => {
+    const row = task.request
+      ? (asker.get(task.request) as { asker_name?: string } | undefined)
+      : undefined;
+    // 0.35: either of the two may have deleted the thread. The run goes on, and can still be proposed.
+    if (task.request && !row) return { requestGone: true };
+    return row?.asker_name ? { askedBy: String(row.asker_name) } : {};
+  };
   // 0.29, for the Work list: each run with its project's name and the agent that does its work.
   routes.set('/research/list', () => {
     const labels = projectLabelMap(db);
@@ -86,7 +107,8 @@ export function readRoutes(deps: {
         const name = task.project ? labels.get(resolveProject(db, task.project)) : undefined;
         const model = (ran.get(task.id) as { model?: string } | undefined)?.model;
         return {
-          ...view(task),
+          ...viewWithRecall(db, task),
+          ...askedBy(task),
           ...(name ? { projectName: name } : {}),
           agent: agentOf(model ?? task.model ?? setting),
         };
@@ -96,7 +118,7 @@ export function readRoutes(deps: {
   routes.set('/research/get', (b) => {
     const task = require(str(b, 'task'));
     return {
-      task: view(task),
+      task: { ...viewWithRecall(db, task), ...askedBy(task) },
       experiments: store.experiments(task.id),
       spec: task.spec,
       repo: task.repo,
@@ -112,7 +134,7 @@ export function readRoutes(deps: {
     const experiments = store.experiments(task.id);
     const rows = (sql: string) => db.prepare(sql).all(task.id) as Record<string, unknown>[];
     return {
-      task: view(task),
+      task: { ...viewWithRecall(db, task), ...askedBy(task) },
       experiments,
       ...(metric?.items ? { items: itemTable(measured, task, experiments) } : {}),
       ...(metric?.notes ? { metricNotes: metricNotes(measured) } : {}),

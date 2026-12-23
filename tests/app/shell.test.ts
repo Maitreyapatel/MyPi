@@ -179,7 +179,7 @@ test('the places, and the foot with Team, Settings and Help, each open on its ow
   expect(model.brand).toEqual({ href: '#/' });
   expect(model.places).toEqual({
     today: { href: '#/', needs: 2 },
-    // Work is the one list; Runs and Sessions under it are that list with a filter.
+    // Work is the one list; Research runs and Sessions under it are that list with a filter.
     work: { href: '#/work', runs: '#/work?kind=runs', sessions: '#/work?kind=sessions' },
     knowledge: { href: '#/knowledge' },
   });
@@ -233,5 +233,28 @@ test('a frame adds the page around it: its brand, places, computers and account,
     docs: { label: 'Help', href: '/docs' },
     other: [{ label: 'Operator', href: '/app#/operator' }],
     account: { label: 'Account', href: '/app#/account' },
+  });
+});
+
+test('People is at the foot for a person in a team, and marked on each of its pages (0.35)', () => {
+  const people = (change: Partial<LocalParts>) => localModel(parts(change)).footer.people;
+  // In no team there is nobody to ask.
+  expect(people({})).toBeUndefined();
+  expect(people({ inTeam: true })).toEqual({ label: 'People', href: '#/people' });
+  const open = { label: 'People', href: '#/people', current: true };
+  for (const route of [
+    { page: 'people' },
+    { page: 'person', person: 'u_ben' },
+    { page: 'thread', thread: 'th_1' },
+    { page: 'your-mypi', tab: 'did' },
+  ] satisfies PageTarget[])
+    expect(people({ inTeam: true, route }), route.page).toEqual(open);
+  // An address opened before it is known whether you are in a team.
+  expect(people({ route: { page: 'people' } })).toEqual(open);
+  // Where the page around MyPi keeps people, they open there.
+  const frame = { people: '/app#/people' };
+  expect(people({ inTeam: true, frame, route: { page: 'people' } })).toEqual({
+    label: 'People',
+    href: '/app#/people',
   });
 });

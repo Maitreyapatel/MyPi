@@ -12,6 +12,7 @@ import type {
   WorkKind,
 } from '@mypi/shared';
 import {
+  askedForBy,
   runState,
   sessionState,
   STATE_WORDS,
@@ -45,6 +46,8 @@ export interface WorkRow {
   agent?: SessionAgent;
   /** A teammate's run: whose it is. */
   by?: string;
+  /** Work a teammate asked for (0.35): "Asked for by Ann". */
+  asked?: string;
   /** Its state, in the words of words.ts. */
   word: Word & { reason?: string | null };
   /** One line: how far a run got, what a session last did, or a watch's values. */
@@ -97,6 +100,7 @@ export function runRow(task: TaskView, now = Date.now()): WorkRow {
       project: { name, ...(task.project && { scope: task.project }), root: task.repo },
     }),
     ...(agent && { agent }),
+    ...(task.request && { asked: askedForBy(task)! }),
     word,
     progress: runProgress(task),
     // At work, or waiting for an answer: nothing in the list is newer than that.

@@ -50,12 +50,14 @@ export const looksPersonal = (item: Pick<MemoryItem, 'type' | 'text'>, names: st
  * One you keep goes to neither: it stays on this computer, or travels in your own `me:` project (me.ts),
  * where notes about you are too. `personal`: your private workspace, which only you see; everything else
  * goes but notes with secrets. `team`: notes with secrets and, the first time, notes that look personal
- * stay with you (`memory share N` overrides it).
+ * stay with you, and those of a run that read all your notes (`memory share N` overrides it).
  */
 export function shareCheck(
   item: MemoryItem,
   target: 'team' | 'personal' | boolean | null,
   names: string[] = [],
+  /** It was learned by a run that read all your notes (`fromFullRun`, 0.35), so it may repeat one. */
+  readAll = false,
 ): Decision {
   const where = target === true ? 'team' : target === false ? null : target;
   if (item.kind !== 'project' || !where) return { share: 'local' };
@@ -68,14 +70,27 @@ export function shareCheck(
     };
   const secret = findSecret(item.text);
   if (secret) return { share: 'blocked', why: `contains ${secret}` };
-  if (
-    where === 'team' &&
-    (item.share === 'local' || item.share === 'pending') &&
-    looksPersonal(item, names)
-  )
-    return { share: 'private', why: 'looks personal', keep: true };
+  if (where === 'team' && (item.share === 'local' || item.share === 'pending')) {
+    if (looksPersonal(item, names)) return { share: 'private', why: 'looks personal', keep: true };
+    if (readAll) return { share: 'private', why: 'its run read all your notes', keep: true };
+  }
   return { share: 'shared', text: forTeam(item.text) };
 }
+/**
+ * Whether a run read more than the team of `workspace` has (0.35): a private one, or one that began in
+ * your private workspace or in a project that did not sync. Null: it is not on this computer any more.
+ */
+export function readMore(db: Db, run: string, workspace: string | null): boolean | null {
+  const row = db.prepare('SELECT private, reads FROM tasks WHERE id = ?').get(run) as
+    | Row
+    | undefined;
+  return row ? !!row.private || row.reads !== `team:${workspace ?? ''}` : null;
+}
+/** Whether such a run learned this note, or one of which nothing is known. */
+export const fromFullRun = (db: Db, item: MemoryItem, workspace: string | null): boolean =>
+  !item.author &&
+  item.source.startsWith('research') &&
+  readMore(db, item.source.slice('research:'.length), workspace) !== false;
 /** Where a note came from, as teammates see it (research and web notes wait for an OK). */
 export const sourceKind = (source: string) =>
   source.startsWith('research')
@@ -176,15 +191,6 @@ export function privateNotes(db: Db, project: string | null): MemoryItem[] {
     (note) => note.kind === 'profile' || places.includes(home(note)),
   );
 }
-/** Whether a text that a model wrote in this project has words of a note no team may have a word of. */
-export function fromPrivate(db: Db, project: string | null): (text: string) => boolean {
-  const secret = keptWords(privateNotes(db, project), {
-    transcript: '',
-    read: null,
-    byItself: (id) => new Items(db).keptByItself(id),
-  });
-  return (text) => secret(text) !== null;
-}
 /** What was private once, by the last entry of the journal read for it: read once, then only what is new. */
 const before = new WeakMap<Db, { last: number; notes: Map<string, MemoryItem> }>();
 /**
@@ -251,6 +257,9 @@ const FIXED = new Set(['section', 'status', 'result', 'agent', 'model']);
  * places than its own, while its project moves), nor is what the run was asked to do: a person wrote that.
  * `here`: it ran on this computer. Of one that ran on another, nobody can tell here which notes its agents
  * read: its numbers go, and none of its words but its name and goal.
+ *
+ * A run that was given only what this team has (`tasks.reads`, 0.35) can repeat no other note: it is not looked
+ * at again, which would only cost it ordinary lines.
  */
 export function runWords(
   db: Db,
@@ -282,7 +291,11 @@ export function runWords(
       byItself: (id) => items.keptByItself(id),
     },
   );
-  const hers = (line: string) => !here || secret(line) !== null;
+  const place = db
+    .prepare('SELECT workspace FROM team_projects WHERE project = ? AND personal = 0')
+    .get(project) as Row | undefined;
+  const only = !!place && readMore(db, run, place.workspace as string | null) === false;
+  const hers = (line: string) => !here || (!only && secret(line) !== null);
   const has = (value: unknown): boolean => {
     if (typeof value === 'string') return value.split('\n').some(hers);
     if (Array.isArray(value)) return value.some(has);

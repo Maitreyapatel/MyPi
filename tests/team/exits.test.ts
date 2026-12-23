@@ -79,6 +79,17 @@ describe('what goes to a server', () => {
         'auth.ts: POST auth/token',
         'cli.ts: POST auth/revoke',
         'cli.ts: POST auth/revoke',
+        // Threads with teammates (0.35): what a person typed, or an answer that `composeAnswer` made from
+        // the notes the rules allow and held against its list of checks. States, claims and stamps say nothing
+        // of a note. `teams/ID/agent` says that your MyPi is on, and what may be asked of it.
+        'threads.ts: POST api',
+        'threads.ts: POST method',
+        'threads.ts: DELETE path',
+        'threads.ts: POST ${path}/seen',
+        'threads.ts: PUT teams/${body.team}/agent',
+        'threads.ts: POST threads/${id}/claim',
+        'threads.ts: POST threads/${id}/state',
+        'threads.ts: POST threads/${t.id}/state',
         // Which steps of the first tour are done.
         'progress.ts: POST progress',
       ].sort(),
@@ -89,7 +100,8 @@ describe('what goes to a server', () => {
       ({ name, text }) =>
         !name.startsWith('packages/team/') && /new TeamApi\(|sync\.api\b/.test(text),
     );
-    expect(others.map(({ name }) => name)).toEqual([]);
+    // `answering.ts` asks only whether the same person is still signed in; `threads.ts` sends for it.
+    expect(others.map(({ name }) => name)).toEqual(['apps/mypi/src/daemon/answering.ts']);
   });
   it('has passed the guard: no other file says that words did', () => {
     const says = sources.filter(({ text }) => /as Passed\b|as unknown as Passed\b/.test(text));

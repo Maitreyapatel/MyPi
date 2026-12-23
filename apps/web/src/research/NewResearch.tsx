@@ -124,11 +124,14 @@ export function TalkItThrough({
   repo,
   chat,
   kind,
+  private: isPrivate = false,
 }: {
   repo: string;
   chat: string | null;
   /** The kind the person chose, to tell the agent; null when they chose none. */
   kind: string | null;
+  /** The run is to be private (0.35): then the agent that sets it up may read all your notes too. */
+  private?: boolean;
 }) {
   const [goal, setGoal] = useState('');
   const [error, setError] = useState('');
@@ -148,7 +151,11 @@ export function TalkItThrough({
         e.preventDefault();
         if (!goal.trim()) return;
         setError('');
-        api<{ chat: { id: string } }>('chat/new', { scope: 'setup', repo })
+        api<{ chat: { id: string } }>('chat/new', {
+          scope: 'setup',
+          repo,
+          ...(isPrivate && { private: true }),
+        })
           .then(async ({ chat: created }) => {
             const text = kind ? `${goal}\n\nKind of run: ${kind}.` : goal;
             await api('chat/send', { chat: created.id, text });
@@ -170,6 +177,33 @@ export function TalkItThrough({
       </button>
       {error && <p className="notice error small">{withCode(error)}</p>}
     </form>
+  );
+}
+/**
+ * In a team's project (0.35): what a run here reads of your notes, and the one choice about it. A chat
+ * that sets a run up began with that choice, so there it only says which it is.
+ */
+function WhoGetsIt({
+  isPrivate,
+  set,
+}: {
+  isPrivate: boolean;
+  set: ((next: boolean) => void) | null;
+}) {
+  return (
+    <div className="who-gets-it">
+      {set && (
+        <label>
+          <input type="checkbox" checked={isPrivate} onChange={(e) => set(e.target.checked)} />{' '}
+          Private run
+        </label>
+      )}
+      <p className="muted small">
+        {isPrivate
+          ? 'It may read all your notes, and your team gets nothing of it.'
+          : `It reads only the notes your team has, and your team gets its result.${set ? ' A private run may read all your notes.' : ''}`}
+      </p>
+    </div>
   );
 }
 /** What the setup check found, under the form's last step. */
@@ -242,6 +276,9 @@ export function NewResearch({
   // One template for each kind (0.28); a computer before that has the first only.
   const [templates, setTemplates] = useState<Partial<Record<Kind, string>>>({});
   const [repo, setRepo] = useState<string | null>(null);
+  // Whether a team gets the result of a run here (0.35), and whether this one is to be private.
+  const [team, setTeam] = useState(false);
+  const [isPrivate, setPrivate] = useState(false);
   const [specs, setSpecs] = useState<SpecFile[]>([]);
   const [template, setTemplate] = useState('');
   const [path, setPath] = useState<Path>('chat');
@@ -314,8 +351,11 @@ export function NewResearch({
     );
     // A setup chat's page: show its repo and keep talking in the rail.
     if (chat)
-      api<{ chat: { ref: string | null } }>('chat/get', { chat }).then(
-        (d) => d.chat.ref && void useRepo(d.chat.ref),
+      api<{ chat: { ref: string | null; private?: boolean } }>('chat/get', { chat }).then(
+        (d) => {
+          setPrivate(d.chat.private === true);
+          if (d.chat.ref) void useRepo(d.chat.ref);
+        },
         (e: Error) => setRefused(e.message),
       );
     // The repository the address names (0.32).
@@ -344,8 +384,10 @@ export function NewResearch({
         specs: SpecFile[];
         template: string;
         templates?: Record<Kind, string>;
+        team?: boolean;
       }>('research/specs', { repo: root });
       setRepo(result.repo);
+      setTeam(result.team === true);
       setSpecs(result.specs);
       setTemplate(result.template);
       setTemplates(result.templates ?? {});
@@ -438,6 +480,7 @@ export function NewResearch({
         lead,
         overwrite,
         host,
+        ...(team && isPrivate && { private: true }),
         ...(doer ? { model: doer } : {}),
         // Only a choice other than the setting is sent: the computer applies the setting itself.
         ...(checker !== checkerChoice(settings?.researchCheckerModel)
@@ -526,6 +569,9 @@ export function NewResearch({
                 {withCode(NO_PI_DRAFT)} Or write the spec below yourself.
               </p>
             )}
+            {team && (
+              <WhoGetsIt isPrivate={isPrivate} set={chat && path === 'chat' ? null : setPrivate} />
+            )}
             {path === 'chat' && (
               <>
                 {!chat && (
@@ -539,6 +585,7 @@ export function NewResearch({
                   repo={repo}
                   chat={chat}
                   kind={asked ? kindOf(kind).label : null}
+                  private={team && isPrivate}
                 />
               </>
             )}

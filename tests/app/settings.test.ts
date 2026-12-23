@@ -46,6 +46,17 @@ test('settings are checked: names, kinds, ranges; null resets; misspellings get 
     default: true,
   });
   expect(validatePatch({ 'team-share-use': false })).toEqual({ teamShareUse: false });
+  // 0.35: how many answers a MyPi may send teammates by itself in a day.
+  expect(findSetting('agent-answers-per-day')).toMatchObject({
+    key: 'agentAnswersPerDay',
+    group: 'Team',
+    kind: 'int',
+    min: 0,
+    max: 500,
+    default: 40,
+  });
+  expect(validatePatch({ 'agent-answers-per-day': 0 })).toEqual({ agentAnswersPerDay: 0 });
+  expect(() => validatePatch({ 'agent-answers-per-day': 501 })).toThrow('0 to 500');
   const spec = findSetting('learning')!;
   expect(parseSettingArg(spec, 'off')).toBe(false);
   expect(parseSettingArg(spec, 'default')).toBe(null);

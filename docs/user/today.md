@@ -14,7 +14,7 @@ The box at the top starts something:
   measures the goals it finds there and starts a small run of the one you pick. See
   [Get started](get-started.md#3-pick-a-repository-and-a-goal).
 - **Improve a number**, **Build to a check** and **Investigate a question** open New run with that
-  kind of run. See [Runs](research.md#three-kinds-of-run).
+  kind of run. See [Research runs](research.md#three-kinds-of-run).
 - **Open a session** starts a coding session from the browser. See [sessions](sessions.md).
 - Or type what you want, such as "make the test suite faster", and press **Ask MyPi to draft it**.
   Ask MyPi opens beside the page and helps you write it up. See [assistant](assistant.md).
@@ -50,10 +50,16 @@ run's question, or a session waiting for an answer. The rest follow, newest firs
 | Teammate's note | A teammate's note that waits for an OK                     | **OK it** or **Wrong**                               |
 | Conflict        | A note changed in two places at once                       | **Keep yours**, **Use theirs** or **Keep both**      |
 | Comment         | A teammate's comment or suggestion on your note or run     | Apply it, use it as a direction, or dismiss it       |
+| A teammate asks | A teammate's question or request that waits for you        | **Send** or **Drop** its draft, or open the thread   |
+| Answer          | A teammate, or their MyPi, answered what you asked         | Open the thread, or dismiss it                       |
+| After an answer | Your MyPi answered a teammate, and you may add something   | Open the thread to read it, or **Drop** it           |
 | Post evidence?  | The one question on evidence for a project                 | **Always**, **Ask each time** or **Never**           |
 | Evidence        | A card turned partial, is ready to post, or was refused    | Run the command shown, **Post**, or open it          |
 
-Hand-off, Teammate's note, Conflict and Comment come only in a team. The evidence items come where
+Hand-off, Teammate's note, Conflict, Comment and the three about teammates' questions come only in a
+team. **Send** is there only when you can read the whole draft on Today and nothing in it is private.
+**After an answer** comes from the computer that answered, and nothing alerts you to it: see
+[After an answer that went by itself](team.md#after-an-answer-that-went-by-itself). The evidence items come where
 a project syncs to a MyPi server that posts cards: see [Evidence](evidence.md#in-the-app).
 
 In a team, a note found in two of its projects is also suggested for the team's handbook. Signed

@@ -1,6 +1,6 @@
 import { toast } from './ui/Toast.js';
 import { useCallback, useEffect, useState } from 'react';
-import type { MemoryStatus } from '@mypi/shared';
+import type { MemoryStatus, ModelTrouble } from '@mypi/shared';
 import { api, errorText } from './api.js';
 import type { EvidenceChoice, EvidenceChoices, EvidencePost } from './evidence/evidence.js';
 import { host } from './host.js';
@@ -12,6 +12,8 @@ import { checkerChoice, checkerOptions, checkerSetting } from './research/checke
 import { AgentUses, OtherAgents } from './OtherAgents.js';
 import { AtComputer } from './ui/AtComputer.js';
 import { ThemeChoice } from './ui/ThemeChoice.js';
+import { withCode } from './today/GetStarted.js';
+import { ago } from './util.js';
 
 interface Settings {
   extraction: boolean;
@@ -182,6 +184,19 @@ function CheckerSetting({
     </label>
   );
 }
+/** Models that were refused the last time MyPi used them (0.35), each with the one thing to do. */
+function Troubles({ troubles }: { troubles: ModelTrouble[] }) {
+  return (
+    <>
+      {troubles.map((t) => (
+        <p key={t.ref} className="notice warn small">
+          <strong>{t.text}</strong> {withCode(t.fix)}{' '}
+          <span className="muted">Last tried {ago(t.at)}. This goes away once it works again.</span>
+        </p>
+      ))}
+    </>
+  );
+}
 export function SettingsPage({ status }: { status: MemoryStatus | null }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   useEffect(() => {
@@ -211,6 +226,7 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
         notes with each prompt, their sessions here, and learning from them. The same as{' '}
         <code>mypi connect</code>.
       </p>
+      <Troubles troubles={status?.troubles ?? []} />
       <OtherAgents />
       <AgentUses settings={settings} save={(patch) => void save(patch)} />
       <h2>Cloud</h2>
@@ -240,7 +256,8 @@ export function SettingsPage({ status }: { status: MemoryStatus | null }) {
         <span>
           <strong>Sync notes about you and session summaries to your other computers</strong>
           <span className="muted small">
-            They never reach a team. Off: they stay on this computer.
+            They never go to a team. Your MyPi can use one to answer a teammate only when you send
+            that answer, or where you allowed it. Off: they stay on this computer.
           </span>
         </span>
       </label>

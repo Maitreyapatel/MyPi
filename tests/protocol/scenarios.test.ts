@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   LIMITS,
   mergeOp,
@@ -8,6 +10,7 @@ import {
   SCENARIOS,
   SYNC_FEATURES,
   versionProblem,
+  type MeResponse,
   type PushResult,
 } from '@mypi/protocol';
 import { runRecord } from '../helpers/evidence-cards.js';
@@ -29,16 +32,30 @@ describe('the sync rules, as examples every server must pass', () => {
   for (const scenario of SCENARIOS)
     it(scenario.name, async (context) => {
       if (scenario.personal && !server.personal) return context.skip();
+      if (scenario.own) {
+        // A person's own project exists on a server with private workspaces.
+        await server.close();
+        mkdirSync(join(dir.path, 'own'));
+        server = await startBackend(join(dir.path, 'own'), 'MyPi Cloud', {
+          privateWorkspaces: true,
+        });
+        if (!server.privateWorkspaces) return context.skip();
+      }
       const names = Object.keys(scenario.people);
       const owner = names.find((n) => scenario.people[n] === 'owner')!;
       const people = new Map<string, { token: string; id: string }>();
       people.set(owner, await server.person(owner, `${owner}@example.com`));
-      const project = (
-        await api<{ id: string }>(server.base, people.get(owner)!.token, 'POST', 'projects', {
-          name: 'api',
-          remote: `github.com/acme/${randomBytes(4).toString('hex')}`,
-        })
-      ).body.id;
+      const token = people.get(owner)!.token;
+      const project = scenario.own
+        ? (await api<MeResponse>(server.base, token, 'GET', 'me', undefined, 3)).body.projects.find(
+            (p) => p?.remote === 'me:',
+          )!.id
+        : (
+            await api<{ id: string }>(server.base, token, 'POST', 'projects', {
+              name: 'api',
+              remote: `github.com/acme/${randomBytes(4).toString('hex')}`,
+            })
+          ).body.id;
       if (scenario.personal) server.personal!(project);
       for (const name of names.filter((n) => n !== owner))
         people.set(

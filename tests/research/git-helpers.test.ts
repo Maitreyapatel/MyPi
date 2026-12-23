@@ -21,6 +21,7 @@ import {
   filesBetween,
   mergeBase,
   runFiles,
+  trackedFiles,
 } from '@mypi/research';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 
@@ -435,5 +436,7 @@ it('a list of files is whole, however long: what may only be read is chosen from
     cwd: repo,
     input: names.map((name) => `100644 ${blob}\t${name}\n`).join(''),
   });
+  const few = (await trackedFiles(repo)).filter((name) => !name.startsWith('a')).length;
+  expect(await trackedFiles(repo)).toHaveLength(10_000 + few);
   expect((await runFiles(repo)).filter((name) => name.startsWith('a'))).toHaveLength(10_000);
 });

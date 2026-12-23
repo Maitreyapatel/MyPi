@@ -22,6 +22,8 @@ export interface ShellComputer extends ShellLink {
 /** The foot of the rail, in this order. Each entry shows only when it is given. */
 export interface ShellFooter {
   computers?: ShellComputer[];
+  /** The people of your teams, and their MyPis (0.35). Left out for a person in no team. */
+  people?: ShellLink;
   team?: ShellLink;
   settings?: ShellLink;
   docs?: ShellLink;
@@ -86,6 +88,8 @@ export interface ShellFrame {
   footer?: Pick<ShellFooter, 'computers' | 'other' | 'account'>;
   /** Where the host keeps teams. The rail links there, and `#/team` points there too. */
   team?: string;
+  /** Where the host keeps the people of your teams (0.35). Left out, this computer's page has them. */
+  people?: string;
   /** Where the host keeps the guides. The rail's Help links there, and `#/help` points there. */
   docs?: string;
 }

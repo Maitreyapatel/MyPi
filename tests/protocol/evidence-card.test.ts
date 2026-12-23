@@ -589,6 +589,18 @@ describe('the word and its reasons', () => {
     expect(card).not.toContain('**Not checked**');
   });
 
+  it('names no numbers of a check that passes or fails', () => {
+    const tried = [
+      { change: 'reset the table', expected: null, measured: null, result: 'rejected' as const },
+      { change: 'cache the total', expected: null, measured: null, result: 'kept' as const },
+    ];
+    const card = visible(renderCard(run({ tried, attempts: 2 }), view(atCommit)));
+    expect(card).toContain(
+      '| Change | Result |\n|:--|:--|\n| reset the table | broke |\n| cache the total | kept |',
+    );
+    expect(card).not.toContain('Expected');
+  });
+
   // 0.33, the third security review: a name every object has is no agent MyPi knows.
   it.each(['constructor', '__proto__', 'toString', 'hasOwnProperty'])(
     'takes %j as written, for an agent and for a model',

@@ -80,6 +80,8 @@ export const EXPOSED_ROUTES = [
     'pause',
     'resume',
     'confirm',
+    // 0.35: open a run's pull request. Only at this computer (class `never`).
+    'pr',
     'report',
     'log',
     'diff',
@@ -166,6 +168,8 @@ export const EXPOSED_ROUTES = [
     'comment',
     'direction',
     'experts',
+    // 0.35: a teammate's page.
+    'person',
     'digest',
     'handbook',
     'handbook/add',
@@ -175,7 +179,40 @@ export const EXPOSED_ROUTES = [
     'handoffs',
     'handoff/dismiss',
     'steer',
+    // 0.35: Your MyPi: reading it, saving its page, a first draft of the page, and the choices
+    // of who gets what, which are for the person at this computer only (class `never`).
+    'agent',
+    'agent/page',
+    'agent/draft',
+    'agent/switch',
+    'agent/use',
+    'agent/allow',
+    'agent/disallow',
+    'agent/opened',
   ].map((r) => `team/${r}`),
+  // 0.35: threads with teammates, through your MyPis. What an agent's tool reads (`threads/read`) is
+  // for this computer's socket only.
+  ...[
+    'list',
+    'get',
+    'people',
+    'answers',
+    'ask',
+    'request',
+    'reply',
+    'send',
+    'drop',
+    'state',
+    'takeback',
+    'delete',
+    'seen',
+    // A teammate's request: its plan, and what only the person at this computer does with it.
+    'plan',
+    'plan/make',
+    'plan/save',
+    'start',
+    'decline',
+  ].map((r) => `threads/${r}`),
   ...['status', 'screen', 'link', 'me'].map((r) => `cloud/${r}`),
   'agents/status',
   'agents/connect',

@@ -186,8 +186,8 @@ most 10 minutes. A repeat that measured nothing sends nothing. `--json` prints t
 - After "ask each time", **Post evidence** posts it. After "always" there is nothing to press.
   After "never" it says posting is off.
 - **Show the card** opens the card as the pull request shows it.
-- **What next** offers `mypi research pr NAME` beside the merge line. It opens a pull request with
-  the run's card first, and needs `gh`.
+- **What next** has **Open the pull request** on a finished Build run, and offers `mypi research pr NAME`
+  on an Improve run. Both open a draft with the run's card first, and need `gh`.
 - A session's page has the same section, folded under its heading, when the session ran a check.
 - **Today** lists the question for a project, and a card that turned partial with the command
   that checks again. It also lists a card ready to post, and one the server refused.
@@ -232,4 +232,5 @@ teammates see the card on the run. A server from before 0.33 receives the result
 
 `mypi research pr` puts the run's card at the top of the pull request it opens, with its report
 folded away below. That card counts the notes it relied on, and quotes none of them. Like
-before, it is your own `git` and `gh` that push the branch and open the pull request.
+before, it is your own `git` and `gh` that push the branch and open the pull request. The button on a
+Build run's page does the same. MyPi never forces a push, never pushes to the main branch and never merges.

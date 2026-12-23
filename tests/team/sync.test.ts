@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Memory, projectHub, upsertProject } from '@mypi/memory';
+import { TaskStore } from '@mypi/research';
 import { localProjectId } from '@mypi/shared';
 import { resolveConflict, saveToken, TeamApi, TeamSync, teamView, writeLink } from '@mypi/team';
 import { tempDir } from '../helpers/tmp.js';
@@ -77,6 +78,11 @@ afterEach(async () => {
 
 describe('team sync', () => {
   it('a teammate OKs a held research note and the OK reaches everyone', async () => {
+    // The run that learned it read only what the team has (0.35).
+    new TaskStore(alice.memory.db).create({
+      ...{ id: 't1', name: 'ci', project, repo: '/work', specPath: '', specHash: '', spec: {} },
+      ...{ kind: 'optimize', isolation: 'worktree', direction: null },
+    });
     alice.memory.items.add(
       {
         kind: 'project',

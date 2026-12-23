@@ -12,9 +12,11 @@ import type {
   ExperimentView,
   Focus,
   ResearchKind,
+  RunPull,
   TaskState,
   TaskView,
 } from '@mypi/shared';
+import { readsOf } from './reads.js';
 import type { Spec } from './spec.js';
 import { recordTried } from './tried.js';
 
@@ -50,8 +52,12 @@ export interface TaskRecord extends TaskView {
   specPath: string;
   specHash: string;
   spec: Spec | null;
+  /** What it reads of your notes (0.35, reads.ts): `team:ID`, `all`, or null from before. */
+  reads: string | null;
   worktree: string | null;
   lanes: Lane[];
+  /** The commit it starts from (0.35) when that is not what is checked out. */
+  base: string | null;
   baseCommit: string | null;
   bestCommit: string | null;
   bestRuns: number[];
@@ -105,9 +111,12 @@ export function toTask(row: Row, reportPath: string | null = null): TaskRecord {
     maxHours: spec ? spec.budget.hours + (extra.hours ?? 0) : null,
     lead: Boolean(row.lead),
     private: Boolean(row.private),
+    reads: (row.reads as string | null) ?? null,
     model: (row.model as string | null) ?? null,
     checker: (row.checker as string | null) ?? null,
     opinion: json<OpinionRound[]>(row.opinion, []),
+    request: (row.request as string | null) ?? null,
+    pull: json<RunPull | null>(row.pull, null),
     focus: json<Focus | null>(row.focus, null),
     openQuestions: 0,
     calibration: json<CalibrationView | null>(row.calibration, null),
@@ -125,6 +134,7 @@ export function toTask(row: Row, reportPath: string | null = null): TaskRecord {
     spec,
     worktree: (row.worktree as string | null) ?? null,
     lanes: json<Lane[]>(row.lanes, []),
+    base: (row.base as string | null) ?? null,
     baseCommit: (row.base_commit as string | null) ?? null,
     bestCommit: (row.best_commit as string | null) ?? null,
     bestRuns: json<number[]>(row.best_runs, []),
@@ -213,6 +223,7 @@ const COLUMNS: Record<string, string> = {
   specHash: 'spec_hash',
   digestState: 'digest_state',
   confirmRequest: 'confirm_request',
+  pull: 'pull',
   host: 'host',
 };
 const encode = (value: unknown) =>
@@ -262,12 +273,19 @@ export class TaskStore {
     model?: string | null;
     /** Its second opinion (0.31): an agent or a model; null or absent: none. */
     checker?: string | null;
+    /** The thread it is started for, and the commit it starts from (0.35). */
+    request?: string | null;
+    base?: string | null;
+    /** The team gets nothing of it, and it reads everything. */
+    private?: boolean;
+    pull?: RunPull | null;
   }) {
     this.db
       .prepare(
         `INSERT INTO tasks(id, name, project, repo, spec_path, spec_hash, spec, mode, kind, state, isolation,
-           direction, autonomy, lanes_target, lead, host, created, model, checker)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           direction, autonomy, lanes_target, lead, host, created, model, checker, request, base,
+           private, reads, pull)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -288,8 +306,26 @@ export class TaskStore {
         Date.now(),
         input.model ?? null,
         input.checker ?? null,
+        input.request ?? null,
+        input.base ?? null,
+        Number(input.private ?? false),
+        readsOf(this.db, input.project, input.private ?? false),
+        input.pull ? JSON.stringify(input.pull) : null,
       );
     return this.get(input.id)!;
+  }
+  /** The newest run started for a thread (0.35). */
+  forRequest(thread: string): TaskRecord | undefined {
+    const row = this.db
+      .prepare('SELECT id FROM tasks WHERE request = ? ORDER BY created DESC, rowid DESC LIMIT 1')
+      .get(thread) as Row | undefined;
+    return row && this.get(String(row.id));
+  }
+  /** Merge into `pull` in one statement: the worker and the daemon both write it. Null takes a part out. */
+  patchPull(id: string, patch: { [K in keyof RunPull]?: RunPull[K] | null }) {
+    this.db
+      .prepare(`UPDATE tasks SET pull = json_patch(coalesce(pull, '{}'), ?) WHERE id = ?`)
+      .run(JSON.stringify(patch), id);
   }
   /** Merge into lead_state in one statement (the daemon and the worker both write it). */
   patchLeadState(id: string, patch: LeadState) {

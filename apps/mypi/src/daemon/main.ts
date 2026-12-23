@@ -17,6 +17,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, sep } from 'node:path';
 import type { Server } from 'node:http';
 import { holdLock } from './lock.js';
+import type { RunReads } from './run-reads.js';
 import {
   cleanText,
   consolidateWithModel,
@@ -57,6 +58,7 @@ import {
   validatePatch,
 } from '@mypi/shared';
 import type { ResolvedContext } from '../context.js';
+import { modelTroubles, noteModel, type HeardModel } from '../model-health.js';
 import { contextLlm } from '../models.js';
 import { quietPi } from '../pi.js';
 import { BUILD, COMMAND, VERSION } from '../version.js';
@@ -80,6 +82,8 @@ export interface DaemonContext {
   jobs: Jobs;
   routes: Map<string, Handler>;
   llm: () => Promise<Llm | null>;
+  /** Hears what came of each model call (0.35), so a refused sign-in or model is told. */
+  heardModel: HeardModel;
   log: (line: string) => void;
   busy: () => boolean;
   addBusy: (check: () => boolean) => void;
@@ -102,6 +106,10 @@ export interface DaemonContext {
   upgrades: Map<string, Upgrade>;
   /** Feed topics besides `events` (0.18: `session`), for the local page and paired browsers. */
   topics: Map<string, FeedProvider>;
+  /** The page about you (0.35), for your own Ask MyPi. Set once the team plugin runs. */
+  myPage?: () => { text: string; at: number } | null;
+  /** What a chat may read whose words end with a team (0.35, run-reads.ts). Set with the team plugin. */
+  runReads?: RunReads;
   /**
    * The session a tool call from Claude Code or Codex belongs to (0.27). Set by the agent routes,
    * which hear of sessions from the hooks; `hint` is the id the caller sent, if any.
@@ -225,6 +233,8 @@ export function memoryRoutes(d: DaemonContext) {
       source,
       // A run's note built from what it measured (0.30); only a run's notes can say so.
       ...(b.measured === true && source.startsWith('research:') ? { measured: true } : {}),
+      // Kept from the team from the start (0.35), on your own computers: run-reads.ts asks for it.
+      ...(b.kept === 'me' ? { kept: 'me' as const } : {}),
       batch,
     });
     events.emit('memory.changed', { op: 'add', id: item.id });
@@ -408,6 +418,13 @@ export function memoryRoutes(d: DaemonContext) {
           `Run \`${COMMAND} settings team-share-use\` yourself, in a terminal.`,
           'BAD_REQUEST',
         );
+      // 0.35: how many answers go to teammates without the person is theirs to choose as well.
+      if (asked && 'agentAnswersPerDay' in patch)
+        throw new UserError(
+          'Only you choose how many answers your MyPi sends by itself.',
+          `Run \`${COMMAND} settings agent-answers-per-day\` yourself, in a terminal.`,
+          'BAD_REQUEST',
+        );
       memory.updateSettings(patch as never);
     }
     return memory.settings();
@@ -551,11 +568,14 @@ export async function runDaemon(
     release: `MyPi ${VERSION}`,
   });
   const events = new Events();
+  const heardModel: HeardModel = (model, error) => noteModel(memory.db, model, error);
   let llmCache: { at: number; value: Llm | null } | undefined;
   const llm = async () => {
     if (llmCache && Date.now() - llmCache.at < 60_000) return llmCache.value;
     const override = (memory.settings() as { model?: string }).model ?? null;
-    const value = await contextLlm(context.dirs.agent, override).catch(() => null);
+    const value = await contextLlm(context.dirs.agent, override, { heard: heardModel }).catch(
+      () => null,
+    );
     llmCache = { at: Date.now(), value };
     return value;
   };
@@ -582,6 +602,7 @@ export async function runDaemon(
     jobs,
     routes,
     llm,
+    heardModel,
     log,
     busy: () => inflight.count > 0 || jobs.running || busyChecks.some((check) => check()),
     addBusy: (check) => void busyChecks.push(check),
@@ -678,10 +699,14 @@ export async function runDaemon(
   });
   routes.set('/status', async () => {
     const model = await llm();
-    return memory.status(context.name, {
-      model: model?.label ?? null,
-      embeddings: memory.embedder ? 'on' : 'missing',
-    });
+    return {
+      ...memory.status(context.name, {
+        model: model?.label ?? null,
+        embeddings: memory.embedder ? 'on' : 'missing',
+      }),
+      // 0.35: signed in and chosen is not the same as able to run.
+      troubles: modelTroubles(memory.db),
+    };
   });
   for (const plugin of plugins) await plugin(d);
   // Listen on a name of our own, then put it in place in one step. libuv removes only that own

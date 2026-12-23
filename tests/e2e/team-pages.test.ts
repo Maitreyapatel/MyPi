@@ -260,8 +260,8 @@ describe.skipIf(!ready)('the pages of a person in a team', () => {
     // The result's page leads back to the team's runs.
     await open(`#/team/run/${encodeURIComponent(result)}`, h1(RESULT));
     expect(await attrs('main a[href="#/work?who=team"]', 'href')).toEqual(['#/work?who=team']);
-    // A shared result is one of the runs: the rail marks Runs, under Work.
-    expect(await texts(".shell-places a[aria-current='page']")).toEqual(['Runs']);
+    // A shared result is one of the runs: the rail marks Research runs, under Work.
+    expect(await texts(".shell-places a[aria-current='page']")).toEqual(['Research runs']);
     expect(await look('result', `#/team/run/${encodeURIComponent(result)}`, h1(RESULT))).toEqual(
       [],
     );
@@ -288,8 +288,9 @@ describe.skipIf(!ready)('the pages of a person in a team', () => {
     await press('Find');
     await chrome.waitFor(`document.querySelectorAll('main ul.experts li').length >= 2`);
     const experts = await texts('main ul.experts li');
-    expect(experts.some((line) => line.startsWith('Bob: 1 run — run "flaky tests"'))).toBe(true);
-    expect(experts.some((line) => line.startsWith('You: 1 note'))).toBe(true);
+    // By name, each with why (0.35), and you last.
+    expect(experts[0]).toMatch(/^Bob shared 1 run about flaky deploys: run "flaky tests"/);
+    expect(experts.at(-1)).toMatch(/^You shared \d notes? about flaky deploys/);
     expect(await look('handbook', '#/memories/handbook', page)).toEqual([]);
   }, 90_000);
 

@@ -1,3 +1,4 @@
+import { agentUid, type AgentAllow, type AgentDraft, type AgentRecord } from './agent.js';
 import type { PushOp, PushResult } from './records.js';
 
 /** One push in a scenario, and what must come back. `$ann` in ids stands for that person's id. */
@@ -7,7 +8,10 @@ export interface ScenarioStep {
   ok: boolean;
   /** Part of the refusal text. */
   error?: string;
-  /** Fields the stored record must have afterwards (`conflict` is checked by field name only). */
+  /**
+   * Fields the stored record must have afterwards (`conflict` is checked by field name only). A
+   * deleted record has these and nothing else: none, unless the step names some.
+   */
   data?: Record<string, unknown>;
   deleted?: boolean;
   version?: number;
@@ -18,6 +22,8 @@ export interface Scenario {
   people: Record<string, 'owner' | 'member' | null>;
   /** Runs in a private workspace (servers with workspaces only). */
   personal?: boolean;
+  /** Runs in its one person's own `me:` project (servers that offer `me` only, 0.35). */
+  own?: boolean;
   steps: ScenarioStep[];
 }
 const note = (uid: string, patch: Record<string, unknown>, before?: Record<string, unknown>) => ({
@@ -110,6 +116,35 @@ const evidence2 = (n = 1) => ({
     had: i === 0,
   })),
   knows: [{ name: 'Ann', why: 'wrote 1 rule for src/components/' }],
+});
+
+/** One of Ann's MyPi's records (0.35), whole, under the id it must have. */
+const agent = (record: AgentRecord) => ({
+  kind: 'agent' as const,
+  uid: agentUid('$ann', record),
+  patch: { ...record },
+});
+/** The same rule taken back at `at`. */
+const takenBack = (record: AgentDraft, at: number) => ({
+  kind: 'agent' as const,
+  uid: agentUid('$ann', record),
+  deleted: true,
+  patch: { what: record.what, at },
+});
+const use = (who: 'people' | 'team' | 'ask' | 'never', at: number): AgentRecord => ({
+  what: 'project',
+  project: 'github.com/acme/web',
+  use: who,
+  at,
+});
+const more = (at: number): AgentAllow => ({
+  what: 'allow',
+  team: 't_acme',
+  person: 'u_ben',
+  project: 'github.com/acme/web',
+  notes: true,
+  about: false,
+  at,
 });
 
 /** The sync rules as examples. Every server (and the stand-in used in client tests) must pass them. */
@@ -427,6 +462,171 @@ export const SCENARIOS: Scenario[] = [
       },
     ],
   },
+  // 0.35 (`agent-page`): your MyPi's page and rules.
+  {
+    name: "your MyPi's page and rules are refused in a team's project (0.35)",
+    people: { ann: 'owner', ben: 'member' },
+    steps: [
+      {
+        as: 'ann',
+        op: agent({ what: 'page', text: 'I own the web app.', at: 100 }),
+        ok: false,
+        error: 'your own project only',
+      },
+      { as: 'ann', op: agent(use('never', 100)), ok: false, error: 'your own project only' },
+      {
+        as: 'ann',
+        op: takenBack(more(100), 100),
+        ok: false,
+        error: 'your own project only',
+      },
+    ],
+  },
+  {
+    name: "your MyPi's page and rules are refused in a project of your private workspace (0.35)",
+    people: { ann: 'owner' },
+    personal: true,
+    steps: [{ as: 'ann', op: agent(use('never', 100)), ok: false, error: 'your own project only' }],
+  },
+  {
+    name: 'the newest rule stays, whichever computer sends first (0.35)',
+    people: { ann: 'owner' },
+    own: true,
+    steps: [
+      { as: 'ann', op: agent(use('people', 200)), ok: true, version: 1, data: { use: 'people' } },
+      // An older one arrives late, and one of the same moment: neither changes anything, and each
+      // is answered with what the server has.
+      {
+        as: 'ann',
+        op: agent(use('never', 100)),
+        ok: true,
+        version: 1,
+        data: { use: 'people', at: 200 },
+      },
+      {
+        as: 'ann',
+        op: agent(use('never', 200)),
+        ok: true,
+        version: 1,
+        data: { use: 'people', at: 200 },
+      },
+      {
+        as: 'ann',
+        op: agent(use('never', 300)),
+        ok: true,
+        version: 2,
+        data: { use: 'never', at: 300 },
+      },
+    ],
+  },
+  {
+    name: 'a rule taken back counts by its time too, and keeps nothing else (0.35)',
+    people: { ann: 'owner' },
+    own: true,
+    steps: [
+      { as: 'ann', op: agent(more(200)), ok: true, data: { person: 'u_ben' } },
+      { as: 'ann', op: takenBack(more(0), 100), ok: true, deleted: false, data: { at: 200 } },
+      {
+        as: 'ann',
+        op: takenBack(more(0), 300),
+        ok: true,
+        deleted: true,
+        version: 2,
+        data: { what: 'allow', at: 300 },
+      },
+      // The same rule, made earlier on a computer that was off: it stays taken back.
+      {
+        as: 'ann',
+        op: agent(more(250)),
+        ok: true,
+        deleted: true,
+        version: 2,
+        data: { what: 'allow', at: 300 },
+      },
+      { as: 'ann', op: agent(more(400)), ok: true, deleted: false, version: 3 },
+      // One the server never had is kept as taken back, so its time reaches the other computers.
+      {
+        as: 'ann',
+        op: takenBack({ ...more(0), person: 'u_chen' }, 500),
+        ok: true,
+        deleted: true,
+        version: 1,
+        data: { what: 'allow', at: 500 },
+      },
+    ],
+  },
+  {
+    name: 'a record of your MyPi is whole, under the id it must have, with no secret (0.35)',
+    people: { ann: 'owner' },
+    own: true,
+    steps: [
+      {
+        as: 'ann',
+        op: agent({ what: 'page', text: 'I own the web app.\n\nNow\n- The new header', at: 1 }),
+        ok: true,
+        data: { text: 'I own the web app.\n\nNow\n- The new header' },
+      },
+      ...[
+        // Another person's id, another rule's id, and an id of no record.
+        { ...agent(use('team', 1)), uid: agent(use('team', 1)).uid.replace('$ann', 'u_ben') },
+        { ...agent(use('team', 1)), uid: agent(more(1)).uid },
+        { ...agent(use('team', 1)), uid: '$ann:project:acme' },
+        { ...takenBack(more(1), 9), uid: agent(use('team', 1)).uid },
+      ].map((op) => ({ as: 'ann', op, ok: false, error: 'does not fit' })),
+      ...[
+        { what: 'project', project: 'github.com/acme/web', at: 1 },
+        { what: 'project', project: 'github.com/acme/web', use: 'ask', team: 't_acme', at: 1 },
+        { what: 'persona', text: 'Hello.', at: 1 },
+        { use: 'ask' },
+      ].map((patch) => ({
+        as: 'ann',
+        op: { kind: 'agent' as const, uid: '$ann:page', patch },
+        ok: false,
+      })),
+      ...[
+        { ...use('team', 1), project: 'me:' },
+        { ...use('team', 1), project: 'acme' },
+        { ...use('team', 1), use: 'everyone' },
+        { ...use('team', 1), at: 0 },
+        { ...use('team', 1), at: 1.5 },
+        { ...more(1), person: 'ben@example.com' },
+        { ...more(1), notes: 'yes' },
+        { what: 'page', text: 'x'.repeat(4001), at: 9 },
+        { what: 'page', text: 'I own\u202e the web app.', at: 9 },
+      ].map((record) => ({
+        as: 'ann',
+        op: agent(record as AgentRecord),
+        ok: false,
+        error: 'is not valid',
+      })),
+      {
+        as: 'ann',
+        op: { ...agent(use('team', 1)), patch: { ...use('team', 1), colour: 'red' } },
+        ok: false,
+        error: 'no field "colour"',
+      },
+      {
+        as: 'ann',
+        op: agent({ what: 'page', text: 'The key is sk-ant-abcdefgh12345678.', at: 9 }),
+        ok: false,
+        error: 'seems to contain',
+      },
+      // Four thousand characters that each take two in JSON are more than a record holds.
+      {
+        as: 'ann',
+        op: agent({ what: 'page', text: '"'.repeat(4000), at: 9 }),
+        ok: false,
+        error: 'too large',
+      },
+      { as: 'ann', op: { ...takenBack(more(1), 9), patch: {} }, ok: false, error: 'taken back' },
+      {
+        as: 'ann',
+        op: { ...takenBack(more(1), 9), patch: { what: 'allow', at: 9, person: 'u_ben' } },
+        ok: false,
+        error: 'keeps nothing else',
+      },
+    ],
+  },
 ];
 
 /**
@@ -456,7 +656,10 @@ export async function runScenario(
       problems.push(`${where}: expected version ${step.version}, got ${record?.version}`);
     if (step.deleted !== undefined) {
       if (!!record?.deleted !== step.deleted) problems.push(`${where}: deleted flag differs`);
-      if (step.deleted && Object.keys(record?.data ?? {}).length)
+      if (
+        step.deleted &&
+        Object.keys(record?.data ?? {}).some((key) => !(key in (step.data ?? {})))
+      )
         problems.push(`${where}: a deleted record still carries data`);
     }
     for (const [key, value] of Object.entries(step.data ?? {})) {

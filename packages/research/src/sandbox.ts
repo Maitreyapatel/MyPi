@@ -7,11 +7,20 @@ import {
   readlinkSync,
   realpathSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
-import { agentHomes, mypiPaths, piAgentDir } from '@mypi/shared';
+import {
+  agentHomes,
+  isPrivateFolder,
+  mypiPaths,
+  piAgentDir,
+  sha256,
+  shortPrivateRoot,
+} from '@mypi/shared';
 import { runOnHost, type Host } from './hosts.js';
+import { topText } from './inside.js';
 import { run, wholePaths, type RunOptions, type RunResult } from './process.js';
 
 export type Isolation = 'bwrap' | 'worktree';
@@ -31,9 +40,9 @@ export interface SandboxConfig {
   gitCommonDir?: string | undefined;
   /**
    * The person's own folder of the project: what the top-level links lead to that they made themselves (a
-   * toolchain, a dataset) stays readable. A link that is committed opens nothing (0.34.2): any teammate can
+   * toolchain, a dataset) stays readable. A link that is committed opens nothing (0.35): any teammate can
    * write it. Nor does one that is only in the copy: a command could have made it a moment ago. Left out for
-   * someone else's commit, a pull request's (0.33).
+   * someone else's commit, a pull request's (0.33) or a request's (0.35).
    */
   linksOf?: string | undefined;
   /**
@@ -83,7 +92,7 @@ const SHARED = [sep, '/tmp', '/var/tmp'];
 /** Where some systems put a removable drive. */
 const DRIVE = /^\/run\/media\/[^/]+\/[^/]+/;
 /**
- * Whether a run never opens this folder or file, whatever a link or a spec says (0.34.2): a teammate may have
+ * Whether a run never opens this folder or file, whatever a link or a spec says (0.35): a teammate may have
  * committed either. That is the whole disk, the home or what holds it, the running system, and all that
  * holds or lies in what is protected. `path`: a real path.
  */
@@ -370,6 +379,12 @@ export function secretName(name: string): boolean {
   if (!SECRET_FILE.test(name)) return false;
   return /^\.env/i.test(name) || !CODE.test(name);
 }
+/** Whether a path in a repository looks like a secret: by the file's name, or a folder it is in. */
+export function secretPath(path: string): boolean {
+  const folders = path.split('/');
+  const name = folders.pop()!;
+  return secretName(name) || SECRET_DIRS.has(name) || folders.some((dir) => SECRET_DIRS.has(dir));
+}
 /** Not looked through for secrets: installed packages and history, often very large. */
 const SKIPPED = new Set([
   'node_modules',
@@ -440,6 +455,25 @@ export function secretsIn(
   if (scans.size >= 256) scans.clear();
   scans.set(root, scan);
   return scan;
+}
+/** Settings of git that sign in: a password in an address, a header, a helper with its own words. */
+const SIGNED_IN = /:\/\/[^\s/@]+@|extraheader|password|token/i;
+/**
+ * The repository's git settings without those that sign in, as a file of its own, or null when it has none
+ * of these. git needs the rest to read the repository.
+ */
+function plainSettings(common: string): string | null {
+  const text = topText(common, 'config');
+  if (!SIGNED_IN.test(text)) return null;
+  const plain = text
+    .split('\n')
+    .filter((line) => !SIGNED_IN.test(line))
+    .join('\n');
+  const dir = join(shortPrivateRoot(), 'git');
+  if (!isPrivateFolder(dir)) throw new Error(`${dir} is not private to you.`);
+  const file = join(dir, sha256(plain).slice(0, 32));
+  writeFileSync(file, plain, { mode: 0o600 });
+  return file;
 }
 /** Where running programs listen now, as Linux lists them, each socket by its real path. */
 function sockets(): string[] {
@@ -525,7 +559,7 @@ export function bwrapArgs(
   };
   for (const path of system) open(path);
   // /etc/resolv.conf often points into /run (systemd-resolved): without it no name resolves. The file
-  // alone: what is beside it are sockets of the running system, and its folder may be /run itself (0.34.2).
+  // alone: what is beside it are sockets of the running system, and its folder may be /run itself (0.35).
   const resolv = real('/etc/resolv.conf');
   if (config.network && !inside(resolv, '/etc')) args.push('--ro-bind-try', resolv, resolv);
   args.push('--ro-bind-try', '/sys', '/sys', '--proc', '/proc', '--dev', '/dev');
@@ -576,15 +610,20 @@ export function bwrapArgs(
   mkdirSync(config.cache, { recursive: true, mode: 0o700 });
   args.push('--bind', config.cache, join(home, '.cache'));
   args.push('--bind', worktree, worktree);
-  if (config.gitCommonDir && existsSync(config.gitCommonDir))
-    args.push('--ro-bind', real(config.gitCommonDir), real(config.gitCommonDir));
-  // A link among them could lead out of the copy: what it names is not opened by it (0.34.2).
+  if (config.gitCommonDir && existsSync(config.gitCommonDir)) {
+    const common = real(config.gitCommonDir);
+    args.push('--ro-bind', common, common);
+    // The address of a remote may hold a password.
+    const plain = config.foreign ? plainSettings(common) : null;
+    if (plain) args.push('--ro-bind', plain, join(common, 'config'));
+  }
+  // A link among them could lead out of the copy: what it names is not opened by it (0.35).
   for (const file of config.readOnly) {
     const at = real(file);
     if (existsSync(at) && inside(at, worktree)) args.push('--ro-bind', at, at);
   }
   // It names the repository, and git on this computer goes by it. A command that could write it would
-  // choose which programs git starts, outside of here (0.34.2).
+  // choose which programs git starts, outside of here (0.35).
   const link = join(worktree, '.git');
   if (existsSync(link) && real(link) === link) args.push('--ro-bind', link, link);
   const ro = (dir: string) => {

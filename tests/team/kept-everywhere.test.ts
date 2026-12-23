@@ -311,7 +311,7 @@ describe('a project of the private workspace goes to a team', () => {
   const runThere = (w: KeptWorld) =>
     w.teamRecords().find((r) => r.kind === 'run' && !r.deleted)?.data;
   holds(
-    'F2: a run of the private workspace does not take the words of a kept note along',
+    'F2: the result of a run in the private workspace stays, since the run read all her notes',
     async (w) => {
       const { desk } = await kept(w);
       ran(w, desk);
@@ -320,13 +320,12 @@ describe('a project of the private workspace goes to a team', () => {
       const ben = await w.computer('ben', w.b.token);
       await w.settle();
       hidden(w, ben, 'QUARTZ');
-      expect(runThere(w)).toMatchObject({ name: 'speed', best: 4 });
-      expect(JSON.stringify(runThere(w))).toContain('The export reads twice');
+      expect(runThere(w)).toBeUndefined();
     },
     PRIVATE,
   );
   holds(
-    'F2: of a run that another computer did, only the numbers go along',
+    'F2: so does that of a run that another computer did',
     async (w) => {
       // Kept on the desktop only, so the laptop cannot tell whose words these are.
       const { desk } = await kept(w, '/memory/here');
@@ -337,12 +336,7 @@ describe('a project of the private workspace goes to a team', () => {
       const ben = await w.computer('ben', w.b.token);
       await w.settle();
       hidden(w, ben, 'QUARTZ');
-      expect(runThere(w)).toMatchObject({
-        name: 'speed',
-        goal: 'Make the export faster',
-        best: 4,
-        findings: [],
-      });
+      expect(runThere(w)).toBeUndefined();
     },
     PRIVATE,
   );
@@ -358,9 +352,30 @@ describe('a project of the private workspace goes to a team', () => {
       await share(w, desk);
       const ben = await w.computer('ben', w.b.token);
       await w.settle();
-      hidden(w, ben, 'QUARTZ', 'skip');
-      expect(noteOf(ben, 'sort before')).toBeTruthy();
+      // All it learned stays (0.35): it read all her notes.
+      hidden(w, ben, 'QUARTZ', 'skip', 'sort before');
       for (const note of [lesson, better]) expect(state(desk, note.id)).toBe('me');
+    },
+    PRIVATE,
+  );
+  holds(
+    'a lesson of a run stays too when her other computer moves the project',
+    async (w) => {
+      const { desk } = await kept(w);
+      const lesson = w.add(desk, 'speed: sort before the export', { source: 'research:t1' });
+      const lap = await w.computer('lap');
+      await w.settle();
+      const there = noteOf(lap, 'sort before')!;
+      const groups = await lap.route<{ groups: Record<string, { id: number }[]> }>(
+        '/team/share/preview',
+        { cwd: w.repo, team: w.team.slug },
+      );
+      expect(groups.groups.private!.map((note) => note.id)).toContain(there.id);
+      await share(w, lap);
+      const ben = await w.computer('ben', w.b.token);
+      await w.settle();
+      hidden(w, ben, 'sort before');
+      expect([state(desk, lesson.id), state(lap, there.id)]).toEqual(['me', 'me']);
     },
     PRIVATE,
   );

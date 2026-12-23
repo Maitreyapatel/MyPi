@@ -38,9 +38,11 @@ import {
   estimateTokens,
   HOOK_BRIEF,
   ipc,
+  staysYours,
   UserError,
   type JournalEntry,
   type MemoryItem,
+  type SavedNote,
 } from '@mypi/shared';
 import type { Contexts, ResolvedContext } from '../context.js';
 import { call, ensureDaemon, stopDaemon } from '../daemon/client.js';
@@ -71,6 +73,8 @@ const textArg = (flags: Flags) => flags.positionals.join(' ').trim();
 /** " It applies to tests/**, src/db/*.ts." for a note with paths (0.34); nothing without. */
 const appliesTo = (item: MemoryItem) =>
   item.paths?.length ? ` It applies to ${item.paths.join(', ')}.` : '';
+/** " It looks personal, so…" for a save its team will not get (0.35); nothing for any other. */
+const stays = (item: SavedNote) => (item.looksPersonal ? ` ${staysYours(item.id, COMMAND)}` : '');
 export async function remember(contexts: Contexts, args: string[]) {
   // `--paths` may be given more than once, each a pattern or a list with commas (0.34).
   const given = takeRepeated(args, 'paths');
@@ -86,22 +90,26 @@ export async function remember(contexts: Contexts, args: string[]) {
   if (!text) throw new UserError(`Usage: ${COMMAND} remember "what to remember"`);
   if (flags.values.has('team')) {
     const team = flag(flags, 'team');
-    const result = await call<{ item: MemoryItem; team: { name: string } }>(
-      context,
-      '/team/handbook/add',
-      {
-        text,
-        cwd: process.cwd(),
-        ...(team ? { team } : {}),
-        ...(flag(flags, 'type') ? { type: flag(flags, 'type') } : {}),
-        ...(paths.length ? { paths } : {}),
-      },
-    );
+    const result = await call<{
+      item: MemoryItem;
+      team: { name: string };
+      looksPersonal?: boolean;
+    }>(context, '/team/handbook/add', {
+      text,
+      cwd: process.cwd(),
+      ...(team ? { team } : {}),
+      ...(flag(flags, 'type') ? { type: flag(flags, 'type') } : {}),
+      ...(paths.length ? { paths } : {}),
+    });
     return emit(
       flags,
       result.item,
       () =>
-        `Saved #${result.item.id} to ${result.team.name}'s handbook.${appliesTo(result.item)} It goes to the team in a few minutes; keep it back with \`${COMMAND} memory private ${result.item.id}\`.`,
+        `Saved #${result.item.id} to ${result.team.name}'s handbook.${appliesTo(result.item)} ${
+          result.looksPersonal
+            ? staysYours(result.item.id, COMMAND)
+            : `It goes to the team in a few minutes; keep it back with \`${COMMAND} memory private ${result.item.id}\`.`
+        }`,
     );
   }
   const kind = flags.values.has('global')
@@ -109,7 +117,7 @@ export async function remember(contexts: Contexts, args: string[]) {
     : flags.values.has('project')
       ? 'project'
       : undefined;
-  const item = await call<MemoryItem>(context, '/memory/save', {
+  const item = await call<SavedNote>(context, '/memory/save', {
     text,
     cwd: process.cwd(),
     ...(kind ? { kind } : {}),
@@ -120,7 +128,7 @@ export async function remember(contexts: Contexts, args: string[]) {
     flags,
     item,
     () =>
-      `Saved #${item.id} (${item.type}, about ${item.kind === 'profile' ? 'you' : (item.projectName ?? 'this project')}).${appliesTo(item)} Undo with \`${COMMAND} memory undo\`.`,
+      `Saved #${item.id} (${item.type}, about ${item.kind === 'profile' ? 'you' : (item.projectName ?? 'this project')}).${appliesTo(item)}${stays(item)} Undo with \`${COMMAND} memory undo\`.`,
   );
 }
 export async function recall(contexts: Contexts, args: string[]) {
@@ -453,8 +461,11 @@ export async function memoryCommand(contexts: Contexts, args: string[]) {
       const id = parseId(flags.positionals[0]);
       const text = flags.positionals.slice(1).join(' ').trim();
       if (!text) throw new UserError(`Usage: ${COMMAND} memory edit N "corrected text"`);
-      const item = await call<MemoryItem>(context, '/memory/edit', { id, text });
-      return emit(flags, item, () => `Replaced #${id} with #${item.id}: ${item.text}`);
+      const item = await call<SavedNote>(context, '/memory/edit', { id, text });
+      return emit(flags, item, () => [
+        `Replaced #${id} with #${item.id}: ${item.text}`,
+        ...(item.looksPersonal ? [staysYours(item.id, COMMAND)] : []),
+      ]);
     }
     case 'forget': {
       const id = parseId(flags.positionals[0]);

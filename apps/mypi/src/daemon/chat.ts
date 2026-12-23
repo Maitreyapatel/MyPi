@@ -5,15 +5,18 @@ import { bwrapAvailable, createSession } from '@mypi/research';
 import type { ChatScope } from '@mypi/shared';
 import { isOtherAgent, UserError } from '@mypi/shared';
 import { launcher } from '../agents/config.js';
-import { contextDefaultModel, parseModelRef, readSettings } from '../models.js';
+import { chatModel } from '../models.js';
 import { int, optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
 
 type ChatSettings = { chatModel?: string; researchModel?: string; chatDailyTurns?: number };
 const SCOPES: ChatScope[] = ['global', 'run', 'setup'];
-/** The only routes the assistant's tools may call (reads, steering, and proposals the owner applied). */
+/**
+ * The only routes the assistant's tools may call (reads, steering, and proposals the owner applied).
+ * Of threads (0.35): who can be asked, and asking, which only a click of the owner calls.
+ */
 const ALLOWED =
-  /^\/(home|research\/(specs|list|get|snapshot|report|note|note\/retire|plan|mode|agents|pause|resume|budget|stop|remove|start|launch)|team\/(runs|experts|digest)|sessions\/(list|summary))$/;
+  /^\/(home|research\/(specs|list|get|snapshot|report|note|note\/retire|plan|mode|agents|pause|resume|budget|stop|remove|start|launch)|team\/(runs|experts|digest)|threads\/(ask|people)|sessions\/(list|summary))$/;
 /** Chats with the assistant: routes for the browser, sessions kept in the daemon. */
 export function chatPlugin(d: DaemonContext) {
   const { memory, routes, events } = d;
@@ -40,10 +43,7 @@ export function chatPlugin(d: DaemonContext) {
     db: memory.db,
     dir: join(d.context.dirs.state, 'chats'),
     agentDir: d.context.dirs.agent,
-    model: () =>
-      parseModelRef(settings().chatModel) ??
-      parseModelRef(settings().researchModel) ??
-      contextDefaultModel(readSettings(d.context.dirs.agent)),
+    model: () => chatModel(d.context.dirs.agent, settings()),
     emit: (type, data) => events.emit(type, data),
     memory: {
       db: memory.db,
@@ -58,6 +58,10 @@ export function chatPlugin(d: DaemonContext) {
       changed: () => events.emit('memory.changed', { op: 'assistant' }),
     },
     call,
+    heard: d.heardModel,
+    page: () => d.myPage?.() ?? null,
+    reads: (chat) => d.runReads?.chat(chat) ?? null,
+    toTeam: (where) => d.runReads?.toTeam(where) ?? false,
     dailyTurns: () => settings().chatDailyTurns ?? 200,
     scope: (chat, env) => scopes(chat, env),
     // chat-model claude-code/… or codex/… (0.23): that agent answers, with MyPi's tools.
@@ -90,17 +94,18 @@ export function chatPlugin(d: DaemonContext) {
       scope === 'setup'
         ? ((await call('/research/specs', { repo: str(b, 'repo', 4096) })) as { repo: string }).repo
         : null;
-    return { chat: service.create(scope, ref, scope === 'setup' ? 'New run' : 'New chat') };
+    // Optional (0.35): it sets up a private run, so it may read all your notes.
+    const isPrivate = scope === 'setup' && b.private === true;
+    const title = scope === 'setup' ? 'New run' : 'New chat';
+    return { chat: service.create(scope, ref, title, isPrivate) };
   });
   /** The run's chat with its lead (one per run). */
   routes.set('/chat/lead', async (b) => {
     const { task } = (await call('/research/get', { task: str(b, 'task', 100) })) as {
       task: { id: string; name: string };
     };
-    return {
-      chat:
-        service.list('run', task.id)[0] ?? service.create('run', task.id, `Lead of ${task.name}`),
-    };
+    const goesOn = service.list('run', task.id).find((chat) => service.goesOn(chat));
+    return { chat: goesOn ?? service.create('run', task.id, `Lead of ${task.name}`) };
   });
   routes.set('/chat/get', (b) => service.detail(str(b, 'chat', 100)));
   routes.set('/chat/send', (b) =>

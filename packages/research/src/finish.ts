@@ -16,6 +16,7 @@ import { measure } from './metric.js';
 import { confirm, confirmationPairs, incomplete } from './rigor.js';
 import { Measurements } from './measurements.js';
 import { itemTable } from './per-item.js';
+import { lacksTest } from './pull-request.js';
 import { runTried, triedLessons, unsavedLessons } from './tried.js';
 import { askOpinion, buildConfirmation } from './opinion.js';
 import { endReason, nothingMeasured, unmeasured } from './ending.js';
@@ -74,7 +75,7 @@ async function confirmResult(id: string, deps: CoordinatorDeps, ctx: RunContext,
     }
     // The commit the three runs measured (0.33): evidence names the code a check saw.
     const confirmation: ConfirmationView = {
-      ...buildConfirmation(passed, round),
+      ...buildConfirmation(passed, round, !!task.request),
       commit: task.bestCommit,
       baseCommit: null,
     };
@@ -136,6 +137,17 @@ export async function runPairs(
   }
   return { ...confirm(pairs, spec.metric.direction, margin), ...measured };
 }
+/**
+ * What you told the run's agents, as its report shows it. Nothing of it for a teammate's request (0.35):
+ * its report goes into a pull request for them.
+ */
+const toldInReport = (deps: CoordinatorDeps, task: TaskRecord): string[] =>
+  task.request
+    ? []
+    : deps.board
+        .notes(task.id)
+        .filter((n) => n.author === 'owner')
+        .map((n) => n.text);
 /** Lessons, report and cleanup. Uses its own time budget, so it also runs after a stop. */
 export async function finish(
   id: string,
@@ -172,8 +184,9 @@ export async function finish(
   let task = store.get(id)!;
   const experiments = store.experiments(id);
   await deps.plan?.finish?.(ctx).catch(() => {});
+  // Of work for a teammate (0.35) nobody reads lessons of measuring or next ideas: no model is asked for them.
   const summary =
-    deps.summarize && experiments.some(counted)
+    deps.summarize && !task.request && experiments.some(counted)
       ? await deps
           .summarize(task, experiments, controller.signal, ctx.findings.list(id))
           .catch(() => ({ lessons: [] as string[], next: [] as string[], synthesis: '' }))
@@ -198,6 +211,9 @@ export async function finish(
     if (lessons.length) await deps.saveLessons(task, lessons, measured).catch(() => {});
   }
   task = store.get(id)!;
+  // Work for a teammate whose own test is not kept (0.35): its person reads whether the project got one.
+  if (task.request && (await lacksTest(task).catch(() => false)))
+    store.patchPull(id, { noTest: true });
   const diffStat =
     task.baseCommit && task.bestCommit && task.baseCommit !== task.bestCommit
       ? await git(task.repo, 'diff', '--stat', task.baseCommit, task.bestCommit).catch(() => '')
@@ -218,10 +234,7 @@ export async function finish(
             : [],
           lessons: summary.lessons,
           nextIdeas: summary.next,
-          notes: deps.board
-            .notes(id)
-            .filter((n) => n.author === 'owner')
-            .map((n) => n.text),
+          notes: toldInReport(deps, task),
         });
   for (const lane of lanes) await removeWorktree(task.repo, lane.path);
   await git(task.repo, 'worktree', 'prune').catch(() => {});
@@ -304,10 +317,7 @@ export async function confirmAgain(
       items: after.spec?.metric.items
         ? itemTable(new Measurements(deps.board.db).list(id), after, experiments)
         : [],
-      notes: deps.board
-        .notes(id)
-        .filter((n) => n.author === 'owner')
-        .map((n) => n.text),
+      notes: toldInReport(deps, after),
     });
   } finally {
     await removeWorktree(task.repo, lane.path).catch(() => {});

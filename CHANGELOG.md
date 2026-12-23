@@ -1,5 +1,82 @@
 # Changelog
 
+## 0.35.0 (2026-12-23)
+
+Ask a teammate's MyPi: for an answer, or to get something done. Always under that person's control.
+
+It is off until you turn it on for a team: open **People**, then **You: Your MyPi**, or run `mypi team agent`.
+
+**Ask**
+
+- **Ask a teammate's MyPi a question** from their page under People, with `mypi team ask NAME "…"`, or from your agent. It answers from
+  what its person's rules let you have, and says from what.
+- **What it cannot answer goes to its person,** with a draft that only they see. They send it, change it, drop it or write their own words.
+- **Your MyPi looks again after each answer it sent, for you alone.** When a private note changes that answer, Today says that you may
+  want to add something. Your teammate never learns of it.
+- **When their computer is off, your question waits,** and you see the notes they shared that fit it.
+
+**Get something done**
+
+- **Ask for work** with **Request work** or `mypi team request NAME "…"`. Their MyPi writes a plan that only they see: what works when it
+  is done, a command that proves it, and the files it may change.
+- **Nothing starts before its person presses Start.** The work runs on their computer, in a copy of the project, in small limits. No agent
+  and no paired browser can start it.
+- **When the check passes, they open the pull request with a button.** It is a draft with the evidence and a report about the work, and
+  names nobody who asked. The button is on any finished Build run too.
+- **A condition and your standards go to the agent alone.** MyPi keeps them out of commits, reports, cards, threads and pull requests.
+
+**You decide**
+
+- **The page about you** says what you own, how you like to answer and what to bring to you. MyPi writes a first draft; nothing uses it
+  until you save it.
+- **You choose who gets an answer from each project:** its people, anyone in the team, nobody before you, or never. You can let one
+  person get more, after MyPi lists what that opens.
+- **Notes about you never go to a team.** Your MyPi can use one to answer a teammate only when you send that answer, or where you allowed it.
+- **Your page and rules sync to your own computers only.** Today says when a rule that opens more was set on another computer of yours.
+- **Only you and that teammate read a thread.** It is kept until one of you deletes it.
+- **Your MyPi's page shows what it did,** and `mypi doctor` says whether it can answer from this computer.
+
+**Also changed**
+
+- **A run in a team's project reads only the notes the team has,** so its result cannot repeat your private ones. **Private run** lets one
+  read all, and shares nothing.
+- **When a project moves from your private workspace to a team, the results of its runs stay with you.** Those runs read all your notes. The
+  notes they learned stay too, until you share them.
+- **Runs in the browser's menu is now called Research runs.** Addresses and commands stay the same.
+- **What Ask MyPi says to a run your team gets waits for your click,** with every word of it shown.
+- **A project note with "always" or "never" is a convention now, so your team gets it.** When a note you save stays with you because it
+  looks personal, the answer says so.
+- **`mypi doctor` and Settings say when a model was refused at its last use,** and the one thing to do.
+- **"Who knows about…" names people by name, each with why.**
+- **What Claude Code and Codex are given in MyPi's own runs holds less of your setup:** no files behind an `@` path, no list of your skills.
+- **Fixed: a team's handbook sometimes did not come after a sign-in** until MyPi started again.
+
+Your memory gets new tables at the first start (schema 25), after a backup. MyPi 0.34.2 can still open it.
+
+- **For servers:** what the contract gained.
+  - **`agent-page`:** records of kind `agent` in a person's own `me:` project, at most 8,000
+    characters. They are whole, and `mergeOp` keeps the one with the newest `at`, deleted ones too.
+  - **A deleted `agent` record keeps `what` and `at`.** One the server never had is stored as deleted.
+  - **`rulesPrint` stands for all of a person's `agent` records.** A server refuses to let a computer
+    answer (`ClaimBody`) unless its print is that of the records it holds.
+  - **`threads`:** `threads.ts` has the types, sizes and allowed moves of threads between two people.
+    A server lists the feature only once it answers those routes.
+  - **`THREAD_MOVES` has `working` to `declined`,** by the computer of the person asked: they stopped the work.
+  - **On a `work` thread a message `via: 'mypi'` is the pull request's address,** from the computer of the person
+    asked. It has no sources and moves the thread from `checked` to `proposed`.
+  - **`Thread.seq` and the cursor of `GET threads` are each person's own numbers.** A number of the whole server would
+    tell everyone that two others wrote to each other.
+  - **Only a message makes `answered` or `proposed`:** a `state` call to either is refused.
+  - **`moved-on` also refuses an answer when what the asker reads changed** since the thread was claimed.
+  - **`clock-ahead` (`CLOCK_AHEAD`):** the refusal of an `agent` record or a stamp more than a day past the server's clock
+    (`AGENT_AHEAD`). The newest one wins, so one dated years ahead could never be taken back.
+  - **`LIMITS.agentRecords`:** at most 1,000 `agent` records a person, those taken back too. One that is there may change.
+  - **`seen`:** `Thread.seen` and `POST threads/:thread/seen` say up to which change the caller has looked.
+    It never goes back, is no change of the thread, and reaches the caller's own computers only.
+  - **Scenarios may run in a person's own project** (`own`), and a deleted record may keep the fields
+    its step names.
+  - **`agentAnswersPerDay` joins `STANDING_POLICIES`.**
+
 ## 0.34.2 (2026-12-23)
 
 A note you keep stays with you, whatever happens to it, until you share it. And a research run stays inside its copy.
