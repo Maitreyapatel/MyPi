@@ -116,6 +116,34 @@ describe('moving a project into a team', () => {
     expect(old.body.results[0]).toMatchObject({ ok: false, code: 'kept' });
   });
 
+  it('a note you keep from teams leaves the project before it goes to one', async (ctx) => {
+    if (!server.privateWorkspaces || !server.joinTeam) return ctx.skip();
+    const a = await server.person('Alice', 'a@example.com');
+    const alice = await person('alice', a.token);
+    add(alice, 'The API listens on port 8080');
+    const mine = add(alice, 'The API is sold in March');
+    await alice.route('/session/start', { cwd: repo });
+    await until(() => alice.sync.projects().length > 0, 'the repository to join');
+    // Only she sees her private workspace, so the note stays in its project there.
+    await alice.route('/memory/private', { id: mine.id });
+    await alice.sync.push();
+    const project = alice.sync.projects()[0]!.id;
+    expect(live(server.records(), project)).toHaveLength(2);
+
+    const { team: acme } = await team(a);
+    await alice.sync.sync();
+    await alice.route('/team/share', { cwd: repo, team: acme.slug });
+    expect(alice.sync.projects()[0]).toMatchObject({ id: project, personal: false });
+    expect(live(server.records(), project)).toEqual(['The API listens on port 8080']);
+    expect(JSON.stringify(server.records().filter((r) => r.project === project))).not.toContain(
+      'sold in March',
+    );
+    // She has it still, on all her computers.
+    await alice.sync.sync();
+    const me = alice.sync.allProjects().find((p) => p.remote === 'me:')!.id;
+    expect(live(server.records(), me)).toEqual(['The API is sold in March']);
+  });
+
   it('a project that changed since this computer looked is not moved', async (ctx) => {
     if (!server.privateWorkspaces || !server.joinTeam) return ctx.skip();
     const a = await server.person('Alice', 'a@example.com');

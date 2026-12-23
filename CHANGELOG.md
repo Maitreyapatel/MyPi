@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed: a note you keep from teams went along when its project moved from your private workspace to a
+  team.** It leaves the project first now, and stays on your computers.
 - **Fixed: a team's handbook sometimes did not come after a sign-in** until MyPi started again. It is asked
   for with each sync until the server answered.
 - **Your MyPi has a page about you and rules you set,** for the questions teammates will ask it. See

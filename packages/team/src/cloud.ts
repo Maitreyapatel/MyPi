@@ -476,14 +476,15 @@ async function keepPersonalFirst(sync: TeamSync, project: string) {
   if (!row || !sync.features.has('me')) return;
   const notes = sync.items
     .list({ project: String(row.project), kind: 'project', limit: 10_000 })
-    .filter((n) => !n.author && n.privateTo !== 'me');
+    .filter((n) => !n.author);
   for (const note of notes) {
     const decision = shareCheck(
       { ...note, share: note.share === 'private' ? 'private' : 'pending' },
       'team',
       sync.names(),
     );
-    if (!decision.keep) continue;
+    // One you kept already is in the project too, as long as only you see it.
+    if (!decision.keep && !(note.privateTo === 'me' && sync.record('note', note.uid!))) continue;
     sync.db.prepare("UPDATE items SET private_to = 'me' WHERE id = ?").run(note.id);
     await sync
       .send({ kind: 'note', uid: String(note.uid), project, deleted: true, patch: { kept: true } })
