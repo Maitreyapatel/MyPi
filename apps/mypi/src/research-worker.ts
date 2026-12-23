@@ -8,6 +8,7 @@ import {
   createPlanner,
   Ideas,
   Inbox,
+  readDirections,
   runAgent,
   runCoordinator,
   TaskStore,
@@ -218,8 +219,9 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
   const leadModel = parseModelRef(settings.researchLeadModel) ?? model;
   const socket = context.dirs.socket;
   const controller = new AbortController();
-  process.on('SIGTERM', () => controller.abort());
-  process.on('SIGINT', () => controller.abort());
+  const stop = () => controller.abort();
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
   // A newer MyPi may upgrade the memory while this run works. Once this code cannot use it, stop
   // cleanly; the daemon's watchdog restarts the run on the newer release.
   const memoryOptions = {
@@ -262,6 +264,12 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
   const inbox = new Inbox(db);
   const ideas = new Ideas(db);
   try {
+    // 0.35: what its person told the agents of a teammate's request. Without it the work does not go on.
+    const directions = task.request
+      ? await readDirections(dir).catch(() => {
+          throw new Error('MyPi cannot read what you asked of this work any more, so it stopped.');
+        })
+      : null;
     await runCoordinator(taskId, {
       store,
       board,
@@ -300,7 +308,8 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
         }),
       }),
       memorySearch,
-      teamPlaybook,
+      // A teammate's request recalls the notes its project's team has (requests.ts), and no earlier run.
+      ...(directions ? { directions } : { teamPlaybook }),
       teamRules: memory.rules,
       reviewSpec: async (spec) => {
         const llm = await llmFor(context.dirs.agent, override ?? null);
@@ -403,6 +412,9 @@ export async function researchWorker(context: ResolvedContext, taskId: string) {
     );
   } finally {
     clearInterval(keeper);
+    clearInterval(schemaTimer);
+    process.off('SIGTERM', stop);
+    process.off('SIGINT', stop);
     await memory.settled();
     store.release(taskId, process.pid);
     db.close();

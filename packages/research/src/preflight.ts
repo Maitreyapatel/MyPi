@@ -3,7 +3,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
 import type { ReviewItem } from '@mypi/shared';
-import { git, removeWorktree } from './git.js';
+import { git, removeWorktree, trackedFiles } from './git.js';
 import { copySupport, freshWorktree, runSetup, SetupFailure, tail } from './lanes.js';
 import { measure } from './metric.js';
 import { runIsolated, type SandboxConfig } from './sandbox.js';
@@ -232,7 +232,8 @@ export function commandFiles(command: string): string[] {
 export async function staticChecks(
   repo: string,
   spec: Spec,
-  options: { sandboxed: boolean } = { sandboxed: true },
+  /** `commit` (0.35): the run starts from that one, whatever is checked out. */
+  options: { sandboxed: boolean; commit?: string | null } = { sandboxed: true },
 ): Promise<ReviewItem[]> {
   const items: ReviewItem[] = [];
   const add = (severity: ReviewItem['severity'], text: string) =>
@@ -244,7 +245,7 @@ export async function staticChecks(
     (c): c is string => typeof c === 'string' && c.length > 0,
   );
   const home = homedir();
-  for (const glob of await unmatchedEditable(repo, spec))
+  for (const glob of await unmatchedEditable(repo, spec, options.commit))
     add(
       'high',
       `No committed file matches \`editable: ${glob}\`, so agents can only add new files there.`,
@@ -273,7 +274,11 @@ export async function staticChecks(
     }
     if (top === 'node_modules' || path.split('/').includes('node_modules')) continue;
     if (existsSync(join(repo, top)) && lstatSync(join(repo, top)).isSymbolicLink()) continue;
-    const tracked = await git(repo, 'ls-files', '--', path).catch(() => '');
+    const tracked = await (
+      options.commit
+        ? git(repo, 'ls-tree', '--name-only', options.commit, '--', path)
+        : git(repo, 'ls-files', '--', path)
+    ).catch(() => '');
     if (tracked) continue;
     if (!existsSync(full)) {
       if (!spec.setup) add('low', `\`${path}\` does not exist in the repository.`);
@@ -297,8 +302,14 @@ export async function staticChecks(
 }
 
 /** Editable patterns that match no committed file (a typo, or nothing agents could change). */
-export async function unmatchedEditable(repo: string, spec: Spec): Promise<string[]> {
-  const tracked = (await git(repo, 'ls-files').catch(() => '')).split('\n').filter(Boolean);
+export async function unmatchedEditable(
+  repo: string,
+  spec: Pick<Spec, 'scope'>,
+  commit?: string | null,
+): Promise<string[]> {
+  const tracked = commit
+    ? await trackedFiles(repo, commit).catch(() => [])
+    : (await git(repo, 'ls-files').catch(() => '')).split('\n').filter(Boolean);
   return spec.scope.editable.filter((glob) => !tracked.some(globMatcher([glob])));
 }
 export interface CopyCheck {

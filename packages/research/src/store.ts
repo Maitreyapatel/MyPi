@@ -52,6 +52,8 @@ export interface TaskRecord extends TaskView {
   spec: Spec | null;
   worktree: string | null;
   lanes: Lane[];
+  /** The commit it starts from (0.35) when that is not what is checked out. */
+  base: string | null;
   baseCommit: string | null;
   bestCommit: string | null;
   bestRuns: number[];
@@ -108,6 +110,7 @@ export function toTask(row: Row, reportPath: string | null = null): TaskRecord {
     model: (row.model as string | null) ?? null,
     checker: (row.checker as string | null) ?? null,
     opinion: json<OpinionRound[]>(row.opinion, []),
+    request: (row.request as string | null) ?? null,
     focus: json<Focus | null>(row.focus, null),
     openQuestions: 0,
     calibration: json<CalibrationView | null>(row.calibration, null),
@@ -125,6 +128,7 @@ export function toTask(row: Row, reportPath: string | null = null): TaskRecord {
     spec,
     worktree: (row.worktree as string | null) ?? null,
     lanes: json<Lane[]>(row.lanes, []),
+    base: (row.base as string | null) ?? null,
     baseCommit: (row.base_commit as string | null) ?? null,
     bestCommit: (row.best_commit as string | null) ?? null,
     bestRuns: json<number[]>(row.best_runs, []),
@@ -262,12 +266,15 @@ export class TaskStore {
     model?: string | null;
     /** Its second opinion (0.31): an agent or a model; null or absent: none. */
     checker?: string | null;
+    /** The thread it is started for, and the commit it starts from (0.35). */
+    request?: string | null;
+    base?: string | null;
   }) {
     this.db
       .prepare(
         `INSERT INTO tasks(id, name, project, repo, spec_path, spec_hash, spec, mode, kind, state, isolation,
-           direction, autonomy, lanes_target, lead, host, created, model, checker)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           direction, autonomy, lanes_target, lead, host, created, model, checker, request, base)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -288,8 +295,17 @@ export class TaskStore {
         Date.now(),
         input.model ?? null,
         input.checker ?? null,
+        input.request ?? null,
+        input.base ?? null,
       );
     return this.get(input.id)!;
+  }
+  /** The newest run started for a thread (0.35). */
+  forRequest(thread: string): TaskRecord | undefined {
+    const row = this.db
+      .prepare('SELECT id FROM tasks WHERE request = ? ORDER BY created DESC, rowid DESC LIMIT 1')
+      .get(thread) as Row | undefined;
+    return row && this.get(String(row.id));
   }
   /** Merge into lead_state in one statement (the daemon and the worker both write it). */
   patchLeadState(id: string, patch: LeadState) {

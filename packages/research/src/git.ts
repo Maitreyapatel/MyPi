@@ -246,6 +246,100 @@ export async function baseOf(cwd: string, head = 'HEAD'): Promise<string | null>
   }
   return null;
 }
+/** The commit work for a teammate starts from (0.35, STEP3 A9): a branch of the remote. */
+export interface RemoteBase {
+  /** The remote's default branch, or this repository's own when it has no remote. */
+  branch: string;
+  commit: string;
+  /** When that commit was made. */
+  at: number;
+  /**
+   * `fetched`: as the remote has it now. `last`: as this repository last got it from there. `own`: there
+   * is no remote, so it is the branch here.
+   */
+  from: 'fetched' | 'last' | 'own';
+}
+/**
+ * Nobody is asked for a password: a background service has no terminal, and a window that opens by itself
+ * would be worse than "could not be reached".
+ */
+async function quietRemote(cwd: string): Promise<NodeJS.ProcessEnv> {
+  const own =
+    process.env.GIT_SSH_COMMAND ||
+    process.env.GIT_SSH ||
+    (await git(cwd, 'config', '--get', 'core.sshCommand').catch(() => ''));
+  return {
+    GIT_ASKPASS: 'false',
+    SSH_ASKPASS_REQUIRE: 'never',
+    GCM_INTERACTIVE: 'never',
+    ...(own ? {} : { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' }),
+  };
+}
+const BRANCH = /^[\w][\w./+@-]{0,199}$/;
+/**
+ * The remote's default branch: what `origin` says now when it is asked, else what this repository last
+ * heard, else `main` or `master`.
+ */
+export async function remoteBase(
+  repo: string,
+  options: { fetch?: boolean } = {},
+): Promise<RemoteBase | null> {
+  const at = async (ref: string, branch: string, from: RemoteBase['from']) => {
+    const said = await git(repo, 'log', '-1', '--format=%H %ct', ref, '--').catch(() => '');
+    const [commit, seconds] = said.split(' ');
+    return commit && seconds ? { branch, commit, at: Number(seconds) * 1000, from } : null;
+  };
+  const known = (
+    await git(repo, 'symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD').catch(() => '')
+  ).replace(/^origin\//, '');
+  const guesses = [...new Set([known, 'main', 'master'])].filter((name) => BRANCH.test(name));
+  const remote = await git(repo, 'config', '--get', 'remote.origin.url').catch(() => '');
+  if (!remote) {
+    for (const name of guesses) {
+      const found = await at(`refs/heads/${name}`, name, 'own');
+      if (found) return found;
+    }
+    return null;
+  }
+  if (options.fetch) {
+    const env = await quietRemote(repo);
+    const heads = await gitWith(repo, env, ['ls-remote', '--symref', 'origin', 'HEAD']).catch(
+      () => '',
+    );
+    const said = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(heads)?.[1];
+    for (const name of said && BRANCH.test(said) ? [said] : heads ? guesses : []) {
+      const ref = `refs/remotes/origin/${name}`;
+      const went = await gitWith(repo, env, [
+        'fetch',
+        '--quiet',
+        '--no-tags',
+        '--no-recurse-submodules',
+        'origin',
+        `+refs/heads/${name}:${ref}`,
+      ]).then(
+        () => true,
+        () => false,
+      );
+      const found = went ? await at(ref, name, 'fetched') : null;
+      if (found) return found;
+    }
+  }
+  for (const name of guesses) {
+    const found = await at(`refs/remotes/origin/${name}`, name, 'last');
+    if (found) return found;
+  }
+  return null;
+}
+/**
+ * The committed files of a repository: at a commit, or as they are staged here. With their plain names,
+ * whatever is in them.
+ */
+export async function trackedFiles(cwd: string, commit?: string | null): Promise<string[]> {
+  const args = commit
+    ? ['ls-tree', '-r', '-z', '--name-only', '--full-tree', commit]
+    : ['ls-files', '-z'];
+  return (await gitRaw(cwd, {}, args)).split('\0').filter(Boolean);
+}
 /**
  * Everything but the spec's folder (0.32). The spec and its helper files under `.mypi/` are a
  * run's inputs, read-only in it: MyPi never stages or commits them, so merging a result branch

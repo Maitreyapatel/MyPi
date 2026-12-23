@@ -136,6 +136,17 @@ export async function runPairs(
   }
   return { ...confirm(pairs, spec.metric.direction, margin), ...measured };
 }
+/**
+ * What you told the run's agents, as its report shows it. Nothing of it for a teammate's request (0.35):
+ * its report goes into a pull request for them.
+ */
+const toldInReport = (deps: CoordinatorDeps, task: TaskRecord): string[] =>
+  task.request
+    ? []
+    : deps.board
+        .notes(task.id)
+        .filter((n) => n.author === 'owner')
+        .map((n) => n.text);
 /** Lessons, report and cleanup. Uses its own time budget, so it also runs after a stop. */
 export async function finish(
   id: string,
@@ -218,10 +229,7 @@ export async function finish(
             : [],
           lessons: summary.lessons,
           nextIdeas: summary.next,
-          notes: deps.board
-            .notes(id)
-            .filter((n) => n.author === 'owner')
-            .map((n) => n.text),
+          notes: toldInReport(deps, task),
         });
   for (const lane of lanes) await removeWorktree(task.repo, lane.path);
   await git(task.repo, 'worktree', 'prune').catch(() => {});
@@ -304,10 +312,7 @@ export async function confirmAgain(
       items: after.spec?.metric.items
         ? itemTable(new Measurements(deps.board.db).list(id), after, experiments)
         : [],
-      notes: deps.board
-        .notes(id)
-        .filter((n) => n.author === 'owner')
-        .map((n) => n.text),
+      notes: toldInReport(deps, after),
     });
   } finally {
     await removeWorktree(task.repo, lane.path).catch(() => {});

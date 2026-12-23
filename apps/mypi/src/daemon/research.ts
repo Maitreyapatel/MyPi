@@ -22,9 +22,13 @@ import {
   removeWorktree,
   repoRoot,
   restartRun,
+  runInputs,
   TaskStore,
+  type RequestTest,
   type TaskRecord,
   setupPrompt,
+  writeDirections,
+  writeRequestTest,
 } from '@mypi/research';
 import { agentModel, detect } from '@mypi/harness';
 import {
@@ -218,6 +222,12 @@ export function researchPlugin(
     model?: unknown;
     /** Its second opinion (0.31), as sent: an agent, a model or `off`; undefined: the setting. */
     checker?: unknown;
+    /**
+     * For a teammate's request (0.35, requests.ts): its thread, the commit it starts from, the test its
+     * check runs, and what the person told the agents alone. The last two are kept with the run, never
+     * in the repository.
+     */
+    request?: { thread: string; base: string; test: RequestTest | null; directions: string[] };
   }) => {
     const spec = parseSpec(input.text, input.path);
     const model = await runModel({ model: input.model });
@@ -262,8 +272,15 @@ export function researchPlugin(
       return { task: view(store.get(previous.id)!), resumed: true };
     }
     const isolation = input.worktreeOnly || !bwrapAvailable() ? 'worktree' : 'bwrap';
+    const id = randomUUID();
+    const { request } = input;
+    if (request) {
+      const dir = join(artifacts, id);
+      await writeDirections(dir, request.directions);
+      if (request.test) await writeRequestTest(runInputs(dir), spec.name, request.test);
+    }
     const task = store.create({
-      id: randomUUID(),
+      id,
       name: spec.name,
       project: memory.project(input.repo).id,
       repo: input.repo,
@@ -279,6 +296,7 @@ export function researchPlugin(
       host,
       model: model ?? null,
       checker: checker === undefined ? settingChecker() : checker,
+      ...(request ? { request: request.thread, base: request.base } : {}),
     });
     if (input.private) store.update(task.id, { private: true });
     record(task, 'research.state', { state: 'created' });
@@ -531,6 +549,13 @@ export function researchPlugin(
       throw new UserError(
         `"${task.name}" already finished.`,
         `Start a fresh run with \`${COMMAND} research run ${task.name} --fresh\`.`,
+      );
+    // 0.35: work for a teammate begins with its person's Start on its plan, each time anew.
+    if (task.request && task.state !== 'paused')
+      throw new UserError(
+        'A teammate asked for this work, so it starts from their request.',
+        `Read its plan and start it again: \`${COMMAND} team start ${task.request.slice(0, 11)}\`.`,
+        'CONFLICT',
       );
     // A run that failed before its first experiment starts again when its spec or the
     // repository changed (the fix): new copies, new baseline, the edited spec.

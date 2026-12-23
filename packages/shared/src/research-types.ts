@@ -173,6 +173,10 @@ export interface TaskView {
   checker?: string | null;
   /** What the second opinion said of a Build run's changes, oldest first (0.31). */
   opinion?: OpinionRound[];
+  /** The thread with a teammate it was started for (0.35), by its id. Null or absent: for you. */
+  request?: string | null;
+  /** Who asked for it, by name (0.35); absent once the thread is gone. For this computer only. */
+  askedBy?: string;
   /** Its project by the name its page has (0.29). Only `research/list` fills it. */
   projectName?: string;
   /**

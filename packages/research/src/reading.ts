@@ -90,8 +90,23 @@ async function words(root: string, path: string): Promise<string | null> {
   return clean.split('\n').length === lines.length ? clean : lines.map(redact).join('\n');
 }
 
-/** Copy the committed files of a repository's checked-out commit to `root`, to be read only. */
-export async function openReadingCopy(repo: string, root: string): Promise<ReadingCopy> {
+/**
+ * Leave the copy at `root` alone when old ones are removed (`removeStaleReadings`), until what this gives
+ * back is called.
+ */
+export function keepCopy(root: string): () => void {
+  inUse.add(root);
+  return () => void inUse.delete(root);
+}
+/**
+ * Copy the committed files of a repository to `root`, to be read only: of the commit that is checked out,
+ * or of the one that is named.
+ */
+export async function openReadingCopy(
+  repo: string,
+  root: string,
+  commit?: string,
+): Promise<ReadingCopy> {
   inUse.add(root);
   const close = async () => {
     await removeCopy(root);
@@ -100,7 +115,7 @@ export async function openReadingCopy(repo: string, root: string): Promise<Readi
   try {
     await mkdir(dirname(root), { recursive: true, mode: 0o700 });
     // `foreign`: no filter of the person's runs, so nothing is fetched or decrypted into the copy.
-    await addDetachedWorktree(repo, root, await git(repo, 'rev-parse', 'HEAD'), {
+    await addDetachedWorktree(repo, root, commit ?? (await git(repo, 'rev-parse', 'HEAD')), {
       foreign: true,
       seed: false,
     });

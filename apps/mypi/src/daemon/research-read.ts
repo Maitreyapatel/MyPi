@@ -39,6 +39,7 @@ export const view = (task: TaskRecord): TaskView => {
     specHash: _h,
     worktree: _w,
     lanes: _l,
+    base: _base,
     baseCommit: _b,
     bestCommit: _c,
     bestRuns: _r,
@@ -72,6 +73,14 @@ export function readRoutes(deps: {
   artifacts: string;
 }) {
   const { routes, db, store, board, inbox, ideas, require, artifacts } = deps;
+  // 0.35: who asked for a run, by the name the thread has. For this computer: a team's card has neither.
+  const asker = db.prepare('SELECT asker_name FROM threads WHERE id = ?');
+  const askedBy = (task: TaskRecord) => {
+    const row = task.request
+      ? (asker.get(task.request) as { asker_name?: string } | undefined)
+      : undefined;
+    return row?.asker_name ? { askedBy: String(row.asker_name) } : {};
+  };
   // 0.29, for the Work list: each run with its project's name and the agent that does its work.
   routes.set('/research/list', () => {
     const labels = projectLabelMap(db);
@@ -86,6 +95,7 @@ export function readRoutes(deps: {
         const model = (ran.get(task.id) as { model?: string } | undefined)?.model;
         return {
           ...view(task),
+          ...askedBy(task),
           ...(name ? { projectName: name } : {}),
           agent: agentOf(model ?? task.model ?? setting),
         };
@@ -95,7 +105,7 @@ export function readRoutes(deps: {
   routes.set('/research/get', (b) => {
     const task = require(str(b, 'task'));
     return {
-      task: view(task),
+      task: { ...view(task), ...askedBy(task) },
       experiments: store.experiments(task.id),
       spec: task.spec,
       repo: task.repo,
@@ -111,7 +121,7 @@ export function readRoutes(deps: {
     const experiments = store.experiments(task.id);
     const rows = (sql: string) => db.prepare(sql).all(task.id) as Record<string, unknown>[];
     return {
-      task: view(task),
+      task: { ...view(task), ...askedBy(task) },
       experiments,
       ...(metric?.items ? { items: itemTable(measured, task, experiments) } : {}),
       ...(metric?.notes ? { metricNotes: metricNotes(measured) } : {}),

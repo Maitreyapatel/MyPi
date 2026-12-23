@@ -21,12 +21,14 @@ import {
   type ProviderLimit,
 } from './agent.js';
 import type { Board } from './board.js';
+import type { OwnDirections } from './directions.js';
 import { changedFiles, checksums, diff, runFiles, sameChecksums } from './git.js';
 import { resetLane } from './lanes.js';
 import { appendResult } from './journal.js';
 import { runExploration, type Findings } from './explore.js';
 import type { Measurement, MeasureOptions, MetricRun } from './metric.js';
 import type { MeasureKind, MeasureWhere } from './measurements.js';
+import { requestFolder } from './request.js';
 import { runIsolated, type SandboxConfig } from './sandbox.js';
 import { globMatcher, type Spec } from './spec.js';
 import type { Lane, TaskStore } from './store.js';
@@ -114,6 +116,8 @@ export interface RunContext {
   secondOpinion?:
     | ((input: OpinionInput, spent: Spent, signal?: AbortSignal) => Promise<OpinionAnswer>)
     | undefined;
+  /** What the person told this run's agents and nobody else (0.35), for a teammate's request. */
+  own?: OwnDirections | undefined;
   /** The second opinion disagreed with a kept change that makes acceptance pass (0.31). */
   onOpinion?: (n: number, hypothesis: string, round: OpinionRound) => void;
 }
@@ -171,6 +175,23 @@ export interface Outcome {
   cannotRun?: CannotRun | null;
 }
 
+/** Said to the agents of a request whose check is a test of its own (0.35): that one is not kept. */
+const OWN_TEST =
+  'The test under .mypi/ only checks this run and is not kept. Add a test of the same to the project’s own tests, in a file you may edit.';
+/** Said in place of what an agent wrote, when that told something only the agents may know (0.35). */
+const UNSAID = 'A change for the goal.';
+/** What an agent handed in, as it goes into the commit, the report and the project's notes. */
+async function told(own: OwnDirections, s: Submission): Promise<Submission> {
+  const said = async (text: string) => (await own.forOthers(text)) ?? UNSAID;
+  const ideas = await Promise.all(s.nextIdeas.map((idea) => own.forOthers(idea)));
+  return {
+    ...s,
+    hypothesis: await said(s.hypothesis),
+    summary: await said(s.summary),
+    nextIdeas: ideas.filter((idea) => idea !== null),
+    cause: s.cause && (await own.forOthers(s.cause)),
+  };
+}
 /** One experiment in one lane: agent → verify → measure → integrate onto the best branch. */
 export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Promise<Outcome> {
   if (ctx.spec.kind === 'explore') return runExploration(ctx, lane, work);
@@ -257,11 +278,15 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
       prompt: experimentPrompt(store.get(ctx.id)!, spec, n, history, {
         lessons,
         rules,
-        directions: board.directions(ctx.id),
+        directions: [
+          ...(ctx.own?.lines() ?? board.directions(ctx.id)),
+          ...(spec.metric.command.includes(requestFolder(spec.name)) ? [OWN_TEST] : []),
+        ],
         idea,
         others: ctx.others(lane.k),
         answers: ctx.extraPrompt?.(agentId, idea) ?? '',
-        tried: triedSection(store.db, task, TRIED_SHARE.agent),
+        // For a teammate (0.35) only what the team has: a run of yours may be private.
+        tried: task.request ? '' : triedSection(store.db, task, TRIED_SHARE.agent),
         paused: new Ideas(store.db)
           .list(ctx.id)
           .filter((i) => i.status === 'paused')
@@ -305,7 +330,10 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
     outcome.softLimits = agent.softLimits;
     result.logPath = join(ctx.dir, `exp-${n}.log`);
     await writeFile(result.logPath, log.join('\n'), { mode: 0o600 });
-    const sub = submission as Submission | null;
+    const handedIn = submission as Submission | null;
+    const sub = handedIn && ctx.own ? await told(ctx.own, handedIn) : handedIn;
+    if (withdrawal !== null && ctx.own)
+      withdrawal = (await ctx.own.forOthers(withdrawal)) ?? 'it gave no reason that can be shown';
     Object.assign(result, {
       hypothesis: sub?.hypothesis ?? null,
       summary: sub?.summary ?? null,
@@ -352,6 +380,8 @@ export async function runExperiment(ctx: RunContext, lane: Lane, work: Work): Pr
     else if (!sameChecksums(sums, await checksums(lane.path, spec.scope.readOnly)))
       await discard('rejected', 'read-only files changed');
     else if (!changed.length) await discard('discarded', 'no changes');
+    else if (ctx.own?.copiedIn(await diff(lane.path, base)))
+      await discard('rejected', 'the change held text that is not for the project');
     else {
       board.activity(agentId, 'measuring', 'measuring');
       const {
