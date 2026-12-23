@@ -416,8 +416,11 @@ Then you choose:
 - **Not now** tells your teammate so, with a reason if you write one;
 - **Answer instead** sends your own words.
 
-Nothing starts without you: no agent can press Start, and no browser you paired with this computer. If the
-request, the plan or your standards changed since you read them, you are asked to read them again.
+No request starts, and none becomes a pull request, without you. MyPi refuses a browser you paired with this
+computer, any call that names an agent, and a command outside a terminal. It cannot stop a shell you let an
+agent use as you: such a shell can do what you can.
+
+If the request, the plan or your standards changed since you read them, you are asked to read them again.
 
 | Your teammate reads                    | What it means                                              |
 | -------------------------------------- | ---------------------------------------------------------- |
@@ -451,8 +454,8 @@ the thread for both of you.
 opens it by itself and tells you at once. It leaves the pull request to you when a second opinion disagrees
 or could not be had, when the change brings no test, or when your teammate wrote more meanwhile.
 
-Deleting the thread does not stop the work. The run's page then says "The request was deleted.", and you can
-still open the pull request. Nobody is told.
+Closing or deleting the thread does not stop the work: stop its run for that. When it was deleted, the run's
+page says so, and you can still open the pull request. Nobody is told.
 
 In a terminal:
 
