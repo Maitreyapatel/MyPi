@@ -225,6 +225,9 @@ describe('Ben’s rules decide who gets an answer (A1)', () => {
   });
 });
 
+/** The port, as a number of its own: a random id or a print has any four digits in it now and then. */
+const PORT = /(?<![0-9a-z])4310(?![0-9a-z])/i;
+
 describe('what Ann, the server and the logs can know', () => {
   /** Everything about one question but its ids and times, wherever someone else could read it. */
   const outside = async (id: string, from: { calls: number; annLog: number; benLog: number }) => {
@@ -332,8 +335,9 @@ describe('what Ann, the server and the logs can know', () => {
       ann.logged,
       ben.logged,
     ]);
-    for (const word of ['BRINDLEMOOR', 'draft', 'private', '4310'])
+    for (const word of ['BRINDLEMOOR', 'draft', 'private'])
       expect(everywhere.includes(word), word).toBe(false);
+    expect(everywhere).not.toMatch(PORT);
     expect(ann.memory.db.prepare('SELECT * FROM thread_drafts').all()).toEqual([]);
   });
 
@@ -931,7 +935,8 @@ describe('a question is answered once', () => {
     await until(() => llm.calls.length && !answering.busy);
     const sent = JSON.stringify(other!.mock.calls);
     ben.sync.api = mine;
-    expect(sent).not.toMatch(/4310|messages|state/);
+    expect(sent).not.toMatch(PORT);
+    expect(sent).not.toMatch(/messages|state/);
     expect(ben.memory.db.prepare('SELECT * FROM agent_answers').all()).toEqual([]);
   });
 
