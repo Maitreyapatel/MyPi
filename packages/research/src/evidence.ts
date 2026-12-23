@@ -191,6 +191,8 @@ export function buildRunEvidence(input: RunEvidenceInput): EvidenceV1 {
     ? { model: round.model, verdict: round.verdict, reasons: round.reasons, commit: round.commit }
     : null;
   const repeats = input.repeats ?? [];
+  // A check that passes or fails has no number that says anything: "expected 2, measured 1" (0.35).
+  const scored = task.spec?.metric?.parse?.kind !== 'exit-code';
   return fitEvidence({
     v: 1,
     source: 'run',
@@ -204,8 +206,8 @@ export function buildRunEvidence(input: RunEvidenceInput): EvidenceV1 {
     measure: measureOf(task),
     tried: input.tried.map((r) => ({
       change: r.change,
-      expected: r.expected,
-      measured: r.measured,
+      expected: scored ? r.expected : null,
+      measured: scored ? r.measured : null,
       result: r.result,
     })),
     attempts: input.experiments.filter(counted).length,

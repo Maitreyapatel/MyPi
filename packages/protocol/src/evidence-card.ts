@@ -680,7 +680,9 @@ function triedPart(f: Facts): string[] {
   const lines = [
     `<details${verdict.status === 'complete' ? ' open' : ''}><summary><b>Also tried:</b> ${plural(attempts, 'change')}, ${cardNumber(e.kept)} kept</summary>`,
   ];
-  if (e.tried.length)
+  // Of a check that passes or fails there are no numbers.
+  const numbers = e.tried.some((t) => t.expected !== null || t.measured !== null);
+  if (e.tried.length && numbers)
     lines.push(
       '',
       '| Change | Expected | Measured | Result |',
@@ -688,6 +690,13 @@ function triedPart(f: Facts): string[] {
       ...e.tried.map(
         (t) => `| ${f.text(t.change)} | ${value(t.expected)} | ${value(t.measured)} | ${word(t)} |`,
       ),
+    );
+  else if (e.tried.length)
+    lines.push(
+      '',
+      '| Change | Result |',
+      '|:--|:--|',
+      ...e.tried.map((t) => `| ${f.text(t.change)} | ${word(t)} |`),
     );
   if (attempts > e.tried.length)
     lines.push('', `${plural(attempts - e.tried.length, 'more attempt')} not listed.`);

@@ -631,6 +631,13 @@ describe('a Build run', () => {
       expect(failed.checks).toMatchObject([{ result: 'failed', why: null }]);
       // A second opinion whose call failed said nothing: that is a gap again.
       const round = { ...input.task.opinion!.at(-1)!, verdict: 'error' as const };
+      // A check that passes or fails: "expected 2, measured 1" would say nothing.
+      const { spec } = input.task;
+      const metric = { ...spec!.metric!, parse: { kind: 'exit-code' as const } };
+      const row = { change: 'halve x', expected: 2, measured: 1, result: 'kept' as const };
+      const task = { ...input.task, spec: { ...spec!, metric } };
+      const yesNo = buildRunEvidence({ ...input, task, tried: [row as never] });
+      expect(yesNo.tried).toEqual([{ ...row, expected: null, measured: null }]);
       const silent = buildRunEvidence({ ...input, task: { ...input.task, opinion: [round] } });
       expect(silent.opinion).toMatchObject({ verdict: 'error' });
       expect(silent.gaps).toContainEqual({ kind: 'no-opinion' });
