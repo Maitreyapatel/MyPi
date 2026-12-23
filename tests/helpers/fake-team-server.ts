@@ -302,6 +302,11 @@ export class FakeTeamServer {
       ]),
     );
   }
+  /**
+   * Play a server that goes away in the middle of a call: `before` it did anything, or `after`, so that
+   * what it did stands and the caller never hears of it.
+   */
+  cut: ((method: string, path: string) => 'before' | 'after' | null) | null = null;
   /** The client releases this server knows of (servers from 0.16 on). */
   client: { latest: string; minimum: string; download: string } | undefined = undefined;
   /** What a backup would hold now. */
@@ -985,7 +990,9 @@ export class FakeTeamServer {
     const url = new URL(req.url ?? '/', 'http://x');
     const method = req.method ?? 'GET';
     const path = url.pathname.replace(/^\/v1\//, '');
+    let gone = false;
     const answer = (status: number, value: unknown) => {
+      if (gone) return void req.socket.destroy();
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(value));
     };
@@ -995,6 +1002,9 @@ export class FakeTeamServer {
     // As servers do: a call carries at most 1 MiB.
     if (Buffer.byteLength(text) > 1024 * 1024) return fail(413, 'Request too large.');
     const body = (text ? JSON.parse(text) : {}) as Record<string, unknown>;
+    const cut = this.cut?.(method, path) ?? null;
+    if (cut === 'before') return void req.socket.destroy();
+    gone = cut === 'after';
     this.seen.push({ method, path, body });
     if (path === 'info')
       return answer(200, {
