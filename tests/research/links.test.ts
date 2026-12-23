@@ -25,7 +25,9 @@ import {
   run,
   runCoordinator,
   runIsolated,
+  staticChecks,
   TaskStore,
+  topLinks,
   tryCheck,
   workSpec,
   type SandboxConfig,
@@ -183,29 +185,62 @@ describe.skipIf(!bwrapAvailable())('a link that is committed', () => {
     expect(args).not.toContain(join(home, '.ssh/id_made_up'));
   });
 
-  it('in a run of one’s own, a dataset opens, and what is hidden in the home stays so', async () => {
+  it('opens nothing in a run of one’s own either; a link they made does, and what is hidden stays so', async () => {
     const set = join(home, 'datasets/set');
     put(join(set, 'rows.csv'), 'ROWS\n');
     put(join(set, '.env'), 'A MADE-UP KEY\n');
     commit((at) => {
-      symlinkSync(set, join(at, 'data'));
+      put(join(at, '.gitignore'), 'data\nh\ns\nvia\n');
+      symlinkSync(set, join(at, 'theirs'));
+      symlinkSync(join(home, 'work/other'), join(at, 'o'));
       symlinkSync('/', join(at, 'x'));
-      symlinkSync(home, join(at, 'h'));
-      symlinkSync(join(home, '.ssh'), join(at, 's'));
     });
-    const { said } = await runOf(
-      {
-        1: {
-          calls: [
-            bash(`cat data/rows.csv data/.env h/work/other/plan.txt s/id_made_up; ls x${home}`),
-          ],
-        },
-      },
-      'own',
-    );
+    // His own, which git ignores. One goes by way of a link that is committed.
+    symlinkSync(set, join(repo, 'data'));
+    symlinkSync(home, join(repo, 'h'));
+    symlinkSync(join(home, '.ssh'), join(repo, 's'));
+    symlinkSync('o/plan.txt', join(repo, 'via'));
+    // The set opens by his link, so its own path is looked at, and theirs to the other project is not there.
+    const look = `cat data/rows.csv data/.env; cat o/plan.txt via h/work/other/plan.txt s/id_made_up; ls x${home}`;
+    const { said, task } = await runOf({ 1: { calls: [bash(look)] } }, 'own');
     expect(said).toContain('ROWS');
     expect(said).not.toMatch(/ANOTHER|MADE-UP/);
+    // The run says what it may miss. Of a place that never opens, there is nothing to name.
+    const notes = task.review.map((item) => item.text).filter((text) => text.includes('link'));
+    expect(notes).toEqual(
+      ['o', 'theirs'].map(
+        (name) =>
+          `\`${name}\` is a link in the project, so the run does not open it. Name the folder under \`data:\`.`,
+      ),
+    );
   }, 60_000);
+
+  it('to a dataset: the folder opens when the spec names it, and then nothing is said', async () => {
+    const set = join(home, 'datasets/set');
+    put(join(set, 'rows.csv'), 'ROWS\n');
+    commit((at) => symlinkSync(set, join(at, 'data')));
+    const read = (more: Partial<SandboxConfig>) =>
+      runIsolated(sandbox({ linksOf: repo, ...more })(repo), 'cat data/rows.csv');
+    expect((await read({})).stdout).toBe('');
+    expect((await read({ data: [set] })).stdout).toBe('ROWS\n');
+    const spec = specOf();
+    const said = async (o?: Parameters<typeof staticChecks>[2]) =>
+      (await staticChecks(repo, spec, o)).map((item) => item.text);
+    const line = '`data` is a link in the project, so the run does not open it.';
+    expect(await said()).toEqual([`${line} Name the folder under \`data:\`.`]);
+    // Work for a teammate has no spec to name it in. Without a sandbox every folder can be read.
+    expect(await said({ sandboxed: true, foreign: true })).toEqual([line]);
+    expect(await said({ sandboxed: false })).toEqual([]);
+    spec.scope.data = [join(home, 'datasets')];
+    expect(await said()).toEqual([]);
+  });
+
+  it('is one also when git cannot say so', () => {
+    symlinkSync(join(home, 'work/other'), join(repo, 'mine'));
+    expect(topLinks(repo)).toEqual({ own: ['mine'], tracked: [] });
+    rmSync(join(repo, '.git'), { recursive: true });
+    expect(topLinks(repo)).toEqual({ own: [], tracked: ['mine'] });
+  });
 
   it('to a folder where a running program has a socket: it cannot be reached', async () => {
     const at = join(dir.path, 'share');

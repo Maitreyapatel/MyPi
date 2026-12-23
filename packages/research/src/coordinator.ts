@@ -312,6 +312,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
           sandboxed: task.isolation === 'bwrap',
           commit: task.base,
           inputs: runInputs(dir),
+          foreign: !!task.request,
         }).catch(() => [])
       : [];
     if (first) {

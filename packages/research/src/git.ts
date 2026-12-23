@@ -179,7 +179,7 @@ export async function seedWorktree(repo: string, path: string, o: Foreign = {}) 
     if (!packages && !(link && !name.includes('/') && !o.foreign)) continue;
     // What the commit has there wins. A link on the way would lead the copy to another place.
     if (takenOrLinked(path, name)) continue;
-    const from = link && o.foreign ? behindLink(join(repo, name)) : join(repo, name);
+    const from = link && o.foreign ? behindLink(repo, name) : join(repo, name);
     if (!from) continue;
     await copyInside(from, path, name, async (to) => {
       const copy = await run('cp', [...copyTreeArgs(), from, to], { timeout: 10 * 60_000 });

@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import {
@@ -12,7 +20,7 @@ import {
 } from '@mypi/shared';
 import { runOnHost, type Host } from './hosts.js';
 import { topText } from './inside.js';
-import { run, type RunOptions, type RunResult } from './process.js';
+import { run, wholePaths, type RunOptions, type RunResult } from './process.js';
 
 export type Isolation = 'bwrap' | 'worktree';
 export interface SandboxConfig {
@@ -30,9 +38,10 @@ export interface SandboxConfig {
   protect: string[];
   gitCommonDir?: string | undefined;
   /**
-   * The person's own folder of the project: what its top-level links lead to (a toolchain, a dataset) stays
-   * readable. The copy's own links open nothing (0.35): a command could have made one a moment ago. Left
-   * out for someone else's commit, a pull request's (0.33) or a request's (0.35).
+   * The person's own folder of the project: what the top-level links lead to that they made themselves (a
+   * toolchain, a dataset) stays readable. A link that is committed opens nothing (0.35): any teammate can
+   * write it. Nor does one that is only in the copy: a command could have made it a moment ago. Left out for
+   * someone else's commit, a pull request's (0.33) or a request's (0.35).
    */
   linksOf?: string | undefined;
   /**
@@ -96,10 +105,51 @@ export function neverOpened(
   if (protect.some((p) => inside(path, p))) return true;
   return [real(home), ...LIVE, ...protect].some((kept) => inside(kept, path));
 }
-/** What a link of the person's folder leads to, or null when a run never opens it or it is gone. */
-export function behindLink(link: string): string | null {
-  const target = real(link);
-  return existsSync(target) && !neverOpened(target) ? target : null;
+/**
+ * What a link at the top of a project, or of a folder in it, leads to outside of the project. Null: it stays
+ * in the project, where a committed link may be next on the way; a run never opens the place; or it is gone.
+ */
+export function behindLink(
+  repo: string,
+  name: string,
+  home = process.env.HOME ?? homedir(),
+  protect: string[] = protectedPaths(home),
+): string | null {
+  const project = real(repo);
+  const link = join(project, name);
+  const next = resolve(dirname(link), readlinkSync(link));
+  // As it is written, and as it is: another name of the project's folder may lead there too.
+  if ([next, real(dirname(next))].some((at) => inside(at, project))) return null;
+  const target = real(next);
+  const open = existsSync(target) && !inside(target, project);
+  return open && !neverOpened(target, home, protect) ? target : null;
+}
+/**
+ * The links at the top of a person's folder: those they made themselves, and those git tracks, which anyone
+ * who commits to the project can write. When git cannot say, all are taken for tracked.
+ */
+export function topLinks(repo: string): { own: string[]; tracked: string[] } {
+  const links = readdirSync(repo, { withFileTypes: true })
+    .filter((entry) => entry.isSymbolicLink())
+    .map((entry) => entry.name);
+  if (!links.length) return { own: [], tracked: [] };
+  try {
+    const known = execFileSync('git', ['--literal-pathspecs', 'ls-files', '-z', '--', ...links], {
+      cwd: repo,
+      env: wholePaths(process.env),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 20_000,
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    const tracked = new Set(known.split('\0'));
+    return {
+      own: links.filter((name) => !tracked.has(name)),
+      tracked: links.filter((name) => tracked.has(name)),
+    };
+  } catch {
+    return { own: [], tracked: links };
+  }
 }
 /**
  * Credentials hidden inside any folder bound into the sandbox: a linked toolchain, and since 0.32
@@ -528,15 +578,12 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
     for (const folder of live) args.push('--tmpfs', folder);
   };
   for (const dir of config.data) ro(real(dir));
-  // Top-level links of the person's folder (a toolchain or dataset link) stay readable.
-  if (config.linksOf) {
-    const own = real(config.linksOf);
-    for (const entry of readdirSync(own, { withFileTypes: true }))
-      if (entry.isSymbolicLink()) {
-        const target = real(join(own, entry.name));
-        if (!inside(target, own)) ro(target);
-      }
-  }
+  // Links the person made at the top of their folder (to a toolchain, a dataset) stay readable.
+  if (config.linksOf)
+    for (const name of topLinks(config.linksOf).own) {
+      const target = behindLink(config.linksOf, name, home, protect);
+      if (target) ro(target);
+    }
   for (const entry of (config.path ?? []).filter((p) => p.startsWith('/')).map(real))
     ro(/^\.?bin$/.test(basename(entry)) ? dirname(entry) : entry);
   args.push('--chdir', worktree);

@@ -150,7 +150,8 @@ into a plan, and a plan into a run of the one engine there is.
   it back, or the next reset of the lane does.
 - **What is committed never leads out of a copy.** `inside.ts` is the one way MyPi writes, copies, deletes and
   reads in a folder that others wrote in: each folder on the way is opened by itself, and no link is followed.
-  The sandbox follows links of the person's folder only (`linksOf`), and none for a request (`foreign`).
+  The sandbox follows links the person made in their folder (`linksOf`, `topLinks`): none that git tracks, and
+  none for a request (`foreign`).
   `neverOpened` (`sandbox.ts`) has the places no link opens. Every git call goes through `git.ts`, which lets a
   repository name no program; in a request's copy the person's filters are off too (`holdForeign`).
 - `refusedCall` (`refused.ts`) tells a runner that does not know an option from the project's own program,

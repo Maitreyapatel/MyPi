@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- **Fixed: a link in a project could open too much of your computer to a run.** The sandbox now follows only
-  the links of your own folder, and never to the whole disk, your home, or a running program's socket.
+- **Fixed: a link in a project could open too much of your computer to a run.** A link that is committed opens
+  nothing now, and one you made never opens the whole disk or your home.
+- **A run that needs what a committed link leads to** must have that folder under `data:` in its spec. MyPi names
+  the link when a run starts.
 - **Fixed: a command in a run could have git on your computer start a program.** The copy's `.git` cannot be
   changed from the sandbox now, and git looks into no repository inside a copy.
 - **MyPi writes, copies and deletes through no link,** in a run's copy or in your folder. When `.mypi` in your

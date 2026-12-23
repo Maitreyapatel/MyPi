@@ -7,7 +7,7 @@ import { git, removeWorktree, trackedFiles } from './git.js';
 import { removeFolder, topText, writeInside } from './inside.js';
 import { copySupport, freshWorktree, runSetup, SetupFailure, tail } from './lanes.js';
 import { measure } from './metric.js';
-import { runIsolated, type SandboxConfig } from './sandbox.js';
+import { behindLink, runIsolated, topLinks, type SandboxConfig } from './sandbox.js';
 import { globMatcher, type Spec } from './spec.js';
 
 /**
@@ -229,9 +229,15 @@ export async function staticChecks(
   spec: Spec,
   /**
    * `commit` (0.35): the run starts from that one, whatever is checked out. `inputs`: where the run
-   * has its helper files, when they are no longer (or never were) in the repository.
+   * has its helper files, when they are no longer (or never were) in the repository. `foreign`: a
+   * teammate's request, which has no spec of the person's to change.
    */
-  options: { sandboxed: boolean; commit?: string | null; inputs?: string } = { sandboxed: true },
+  options: {
+    sandboxed: boolean;
+    commit?: string | null;
+    inputs?: string;
+    foreign?: boolean;
+  } = { sandboxed: true },
 ): Promise<ReviewItem[]> {
   const items: ReviewItem[] = [];
   const add = (severity: ReviewItem['severity'], text: string) =>
@@ -298,6 +304,15 @@ export async function staticChecks(
       add('low', `\`path: ${entry}\` does not exist in the repository.`);
     else if (isAbsolute(entry) && !existsSync(entry))
       add('low', `\`path: ${entry}\` does not exist.`);
+  if (options.sandboxed)
+    for (const name of topLinks(repo).tracked) {
+      const target = behindLink(repo, name);
+      if (target && !allowed.some((folder) => `${target}/`.startsWith(`${folder}/`)))
+        add(
+          'medium',
+          `\`${name}\` is a link in the project, so the run does not open it.${options.foreign ? '' : ' Name the folder under `data:`.'}`,
+        );
+    }
   return items;
 }
 

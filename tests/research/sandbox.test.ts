@@ -375,6 +375,7 @@ test.skipIf(!bwrapAvailable())(
       });
       await mkdir(worktree, { recursive: true });
       await symlink(tool, join(worktree, '.tooling'));
+      execFileSync('git', ['init', '-q'], { cwd: worktree });
       process.env.HOME = home;
       const config: SandboxConfig = {
         isolation: 'bwrap',
