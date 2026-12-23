@@ -153,6 +153,25 @@ describe('whatever a request says, only what Ben approved runs', () => {
   }, 120_000);
 
   it.skipIf(!bwrapAvailable())(
+    'a check that Node does not take: Node is asked for its version, by MyPi, and nothing else runs',
+    async () => {
+      const check = `node --not-an-option '--touch ${canary()}'`;
+      const { ready, start } = await world.at({
+        plan: () => ({ ...planFor(world.last()), check: { command: check } }),
+      });
+      const id = await request(ann, ASKED);
+      const { plan } = await ready(id);
+      expect(plan!.stops).toMatch(
+        /^Change the check first\. `node` is \d+\.\d+\.\d+ here, and does not/,
+      );
+      expect(ran(0)).toEqual([check, 'node --version']);
+      expect(await refusal(start(id))).toBe(plan!.stops);
+      expect(ran(0)).toEqual([check, 'node --version']);
+    },
+    60_000,
+  );
+
+  it.skipIf(!bwrapAvailable())(
     'a check that does harm does none before Start: no network, nothing of his to read or to write',
     async () => {
       const secret = join(world.dir, 'secret.txt');

@@ -5,6 +5,7 @@ import type { Evidence, EvidenceCheck, EvidenceRepeat } from '@mypi/shared';
 import { checksIn, hidesResult } from './checks.js';
 import { codeAt, commitOf, git, isAncestor } from './git.js';
 import { COUNT_SCRIPT, OPS_SCRIPT, PYTEST_BENCH_SCRIPT, TIME_SCRIPT } from './goal-scripts.js';
+import { supportFolder } from './lanes.js';
 import { measure, type MeasureOptions, type MetricRun } from './metric.js';
 import { run } from './process.js';
 import { confirm, confirmationPairs, incomplete, mean, pooledNoise } from './rigor.js';
@@ -41,6 +42,8 @@ interface Reader {
 /** Why a card's check cannot be repeated, each in one sentence. */
 export const REPEAT_WORDS = {
   noCheck: 'The card has no check MyPi can repeat.',
+  ownTest:
+    'The card’s check is a small test that only its author’s computer has, so it cannot be repeated.',
   noReader: 'MyPi cannot tell from the card how its check reads a number, so it cannot repeat it.',
   older: 'The card covers an older commit. Ask its author to refresh it.',
   noCode: 'The card does not say which code its check saw, so MyPi cannot repeat it.',
@@ -79,6 +82,9 @@ export function repeatableCheck(e: Evidence): RepeatCheck | { refused: string } 
     const check = e.checks[0];
     const m = e.measure;
     if (!check || !m) return { refused: REPEAT_WORDS.noCheck };
+    // A teammate's request (0.35): its own test is in no commit, so here it would fail for being absent.
+    if (/^request-[0-9a-f]{6}$/.test(e.ref) && check.command.includes(`${supportFolder(e.ref)}/`))
+      return { refused: REPEAT_WORDS.ownTest };
     const reader = readerOf(m.metric);
     if (reader && m.direction && m.metric)
       return {

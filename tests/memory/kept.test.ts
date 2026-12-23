@@ -174,4 +174,17 @@ describe('words of a note kept from the team', () => {
     expect(from(two, 'user: go on\n(tool notes.read state january)')).toBe(kept.id);
     expect(from(two, 'user: it is state\nfrom January')).toBeNull();
   });
+
+  test('a common word that only begins like one of the note is not its word', () => {
+    const kept = remember(KEPT);
+    keep(kept.id);
+    const notes = [memory.items.require(kept.id)];
+    const from = (text: string) =>
+      fromKept(text, notes, { transcript: 'user: cancel an order by its status', before: '' })
+        ?.id ?? null;
+    // The goal of a real plan (0.35), which was marked for its "stay".
+    expect(from('An order is cancelled by its status. Refunds stay as they are.')).toBeNull();
+    expect(from('An order is cancelled by its state.')).toBe(kept.id);
+    expect(from('An order is cancelled by its status, which is renamed later.')).toBe(kept.id);
+  });
 });

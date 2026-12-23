@@ -25,6 +25,7 @@ import type { Board } from './board.js';
 import { ownDirections } from './directions.js';
 import { changedFiles, commitAll, git, moveRef, readRef, runFiles } from './git.js';
 import {
+  checkIn,
   copySupport,
   freshWorktree,
   resetLane,
@@ -64,7 +65,7 @@ import {
   readPace,
   softLimit,
 } from './pace.js';
-import { runIsolated, type Isolation, type SandboxConfig } from './sandbox.js';
+import type { Isolation, SandboxConfig } from './sandbox.js';
 import { counted, type Lane, type TaskRecord, type TaskStore } from './store.js';
 
 export interface CoordinatorDeps {
@@ -393,10 +394,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       const ro = globMatcher(spec.scope.readOnly);
       const files = await runFiles(lane.path);
       sb.readOnly = files.filter((f) => ro(f)).map((f) => join(lane.path, f));
-      const check = await runIsolated(sb, spec.check, {
-        timeout: spec.budget.metricTimeoutMs,
-        signal: hard,
-      });
+      const check = await checkIn(sb, spec, { dir, request: !!task.request, signal: hard });
       await writeFile(join(dir, 'check.log'), `${check.stdout}\n${check.stderr}`, { mode: 0o600 });
       if (check.code !== 0 && !hard.aborted) {
         const output = `${check.stdout}\n${check.stderr}`;
