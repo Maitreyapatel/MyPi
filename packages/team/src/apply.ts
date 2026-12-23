@@ -1,4 +1,4 @@
-import type { Row } from '@mypi/memory';
+import { keptOf, type Row } from '@mypi/memory';
 import {
   forTeam,
   pathsProblem,
@@ -57,9 +57,14 @@ export function applyRecord(s: TeamSync, r: TeamRecord, batch: string): number {
     | undefined;
   const mine = r.author === s.me;
   if (r.deleted) {
-    if (local && local.author) return (s.items.applyRemote(r.uid, null, batch), 1);
-    if (local)
-      s.db.prepare("UPDATE items SET share = 'private' WHERE id = ?").run(Number(local.id));
+    if (local && local.author) {
+      s.items.applyRemote(r.uid, null, batch);
+      s.takenBack.add(Number(local.id));
+      return 1;
+    }
+    // It is gone from there: it stays on this computer, unless you keep it to all of them.
+    const item = local && s.items.get(Number(local.id));
+    if (item && keptOf(item) === null) s.items.keep(item.id, 'here', { by: 'sync', line: false });
     return 0;
   }
   const team = s.db.prepare('SELECT project FROM team_projects WHERE id = ?').get(r.project) as

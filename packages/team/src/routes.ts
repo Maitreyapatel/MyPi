@@ -1,4 +1,4 @@
-import { getMeta, setMeta, type Memory } from '@mypi/memory';
+import { getMeta, newBatch, setMeta, type Kept, type Memory } from '@mypi/memory';
 import {
   pathsField,
   UserError,
@@ -242,7 +242,7 @@ export async function teamPlugin(host: TeamHost) {
     const sharing = new Set(groups.shared.map((n) => n.id));
     for (const note of notes)
       if (note.share === 'local' || (note.share === 'pending' && sharing.has(note.id))) {
-        memory.db.prepare("UPDATE items SET share = 'pending' WHERE id = ?").run(note.id);
+        memory.items.mark(note.id, 'pending');
         sync.queue('note', note.uid!, info!.id, 0);
       }
     await sync.push();
@@ -254,19 +254,29 @@ export async function teamPlugin(host: TeamHost) {
     host.emit('memory.changed', { op, id: item.id });
     return item;
   };
-  // Kept private: to your own computers where the server has your `me:` project, else this one.
-  routes.set('/memory/private', (b) =>
-    change('private', {
-      share: 'private',
-      ...(sync.features.has('me') ? { privateTo: 'me' as const } : {}),
-    })(b),
-  );
-  routes.set('/memory/here', change('here', { share: 'private', privateTo: null }));
-  routes.set('/memory/share', (b) => {
-    const item = memory.items.require(id(b));
+  /** A person's own act: only these keep a note from the team, or share one that is kept. */
+  const keep = (op: string, how: () => Kept) => (b: Record<string, unknown>) => {
+    const item = memory.items.keep(id(b), how());
+    host.emit('memory.changed', { op, id: item.id });
+    return item;
+  };
+  const notAboutYou = (item: MemoryItem) => {
     if (item.kind !== 'project')
       throw new UserError(`[m:${item.id}] is about you; notes about you are never shared.`);
-    return change('share', { share: 'shared', privateTo: null })(b);
+    return item;
+  };
+  // Kept private: to your own computers where the server has your `me:` project, else this one.
+  routes.set(
+    '/memory/private',
+    keep('private', () => (sync.features.has('me') ? 'me' : 'here')),
+  );
+  routes.set(
+    '/memory/here',
+    keep('here', () => 'here'),
+  );
+  routes.set('/memory/share', (b) => {
+    notAboutYou(memory.items.require(id(b)));
+    return keep('share', () => null)(b);
   });
   /**
    * The handbook of a team: the one named, else the team of this project, else your only one. A
@@ -358,13 +368,15 @@ export async function teamPlugin(host: TeamHost) {
   });
   /** Move a note to its team's handbook: the handbook's copy replaces it. */
   routes.set('/memory/team-wide', (b) => {
-    const item = memory.items.require(id(b));
+    const item = notAboutYou(memory.items.require(id(b)));
     const { workspace, project } = handbookOf({
       ...b,
       ...(item.project && !b.team
         ? { cwd: undefined, team: teamOfProject(item.project) ?? undefined }
         : {}),
     });
+    // One change, so that one undo takes all of it back.
+    const batch = newBatch('team-wide');
     const copy = memory.items.add(
       {
         kind: 'project',
@@ -377,6 +389,7 @@ export async function teamPlugin(host: TeamHost) {
         paths: item.paths ?? null,
       },
       'user',
+      batch,
     );
     if (!item.author)
       memory.items.update(
@@ -384,6 +397,7 @@ export async function teamPlugin(host: TeamHost) {
         { status: 'superseded', supersededBy: copy.id },
         'team-wide',
         'user',
+        batch,
       );
     host.emit('memory.changed', { op: 'team-wide', id: copy.id });
     return { item: copy, team: workspace };

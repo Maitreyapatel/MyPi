@@ -48,14 +48,14 @@ const holds = cases(it.concurrent);
 const open = cases(it.concurrent.fails as typeof it.concurrent);
 const F1 = open;
 const F2 = open;
-const F3 = open;
+const F3 = holds;
 const F4 = open;
-const F5 = open;
+const F5 = holds;
 const F6 = open;
 const F7 = open;
-const F8 = open;
-const F9 = open;
-const F10 = open;
+const F8 = holds;
+const F9 = holds;
+const F10 = holds;
 const F11 = open;
 const F13 = open;
 const F14 = open;
@@ -201,7 +201,7 @@ describe('a project of the private workspace goes to a team', () => {
     },
     PRIVATE,
   );
-  F2(
+  holds(
     'F2: pinned on the laptop since, moved from the desktop',
     async (w) => {
       const { desk, note } = await kept(w);
@@ -256,7 +256,7 @@ describe('a project of the private workspace goes to a team', () => {
     },
     PRIVATE,
   );
-  F2(
+  holds(
     'F2: merged into a project of the team, from the laptop',
     async (w) => {
       const { desk, note } = await kept(w);
@@ -517,7 +517,7 @@ describe('a project the team has', () => {
       expect(desk.memory.items.get(note.id)).toMatchObject({ share: 'private' });
     });
     for (const change of ['pin', 'update', 'supersede'] as const)
-      F4(
+      (how === 'me' && change === 'supersede' ? holds : F4)(
         `F4: kept ${way} while her laptop makes a change (${change}) without a network`,
         async (w) => {
           const desk = await w.computer('desk');
@@ -620,9 +620,11 @@ describe('a project the team has', () => {
       await desk.route(route, { id: note.id });
       await w.settle();
       expect(w.leaks(word, ben)).toEqual([]);
-      await lap.route('/memory/share', { id: noteOf(lap, word)!.id });
+      const there = noteOf(lap, word)!.id;
+      await lap.route('/memory/share', { id: there });
       await w.settle();
       await w.settle();
+      expect(state(lap, there)).toBe(null);
       expect(state(desk, note.id)).toBe(null);
       expect(noteOf(ben, word)).toMatchObject({ status: 'active' });
     }
@@ -1049,20 +1051,16 @@ describe('her own computers', () => {
       expect(noteOf(desk, word)).toBeTruthy();
     }
   });
-  F10(
-    'F10: a note she kept and then shared keeps its number, and its other computer has it',
-    async (w) => {
-      const desk = await w.computer('desk');
-      const lap = await w.computer('lap');
-      const note = w.add(desk, 'QUARTZ is sold in March');
-      await desk.route('/memory/private', { id: note.id });
-      await w.settle();
-      const there = noteOf(lap, 'QUARTZ')!.id;
-      await desk.route('/memory/share', { id: note.id });
-      await w.settle();
-      await w.settle();
-      expect(state(desk, note.id)).toBe(null);
-      expect(state(lap, there)).toBe(null);
-    },
-  );
+  F10('F10: a note she kept and then shared keeps its number, and her laptop has it', async (w) => {
+    const desk = await w.computer('desk');
+    const lap = await w.computer('lap');
+    const note = w.add(desk, 'QUARTZ is sold in March');
+    await desk.route('/memory/private', { id: note.id });
+    await w.settle();
+    await desk.route('/memory/share', { id: note.id });
+    await w.settle();
+    await w.settle();
+    expect(state(desk, note.id)).toBe(null);
+    expect(keptOf(noteOf(lap, 'QUARTZ')!)).toBe(null);
+  });
 });

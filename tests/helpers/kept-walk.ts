@@ -84,8 +84,12 @@ const generator = (seed: number) => () => {
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
-/** A walk by its seed. `without`: what does not happen in it. */
-export function makeWalk(seed: number, length: number, without: readonly Op[] = []): Walk {
+/** A walk by its seed. `without`: what does not happen in it. `alone`: all on one computer of hers. */
+export function makeWalk(
+  seed: number,
+  length: number,
+  { without = [], alone = false }: { without?: readonly Op[]; alone?: boolean } = {},
+): Walk {
   const random = generator(seed);
   const start = random() < 0.5 ? 'team' : 'private';
   // Half of the walks have no change of who is in the project: there more is asked at the end.
@@ -104,7 +108,7 @@ export function makeWalk(seed: number, length: number, without: readonly Op[] = 
     const op = pick();
     return {
       op,
-      who: random() < 0.55 ? 0 : 1,
+      who: random() < 0.55 || alone ? 0 : 1,
       a: Math.floor(random() * 1e6),
       b: Math.floor(random() * 1e6),
     };
@@ -132,6 +136,8 @@ interface Kept {
 }
 const WORD = /\bz[a-y]{9}\b/g;
 const wordsIn = (text: string) => [...new Set(text.match(WORD) ?? [])];
+/** The other word of a note about her: one common word of such a note tells nothing, two do (`fromKept`). */
+const second = (word: string) => `x${word.slice(1)}`;
 const pickOf = <T>(list: T[], n: number): T | undefined => list[n % (list.length || 1)];
 const EVERY = ['active', 'pinned', 'retired', 'superseded'] as const;
 
@@ -202,10 +208,11 @@ class Walker {
   }
   /**
    * Texts that must be gone from everyone else once all computers have synced: of a note she kept and
-   * its whole line, also what was made from it elsewhere, unless she shared the text after that.
+   * its whole line, also what was made from it elsewhere, unless she shared the text after that. With
+   * `kept`, only those; without, also what was never open: about her, or it looks so.
    */
-  hidden() {
-    const hidden = new Set(this.never());
+  hidden(kept = false) {
+    const hidden = new Set(kept ? [] : this.never());
     for (const { at, words } of this.kept) {
       const queue = [...words];
       const seen = new Set<string>();
@@ -236,12 +243,14 @@ class Walker {
       .filter((n) => n.author)
       .sort((a, b) => a.id - b.id);
   }
-  /** A word a model may have read here and must not hand on: of a note she keeps, or one about her. */
+  /** Words a model may have read here and must not hand on: of a note she keeps, or one about her. */
   secret(who: Computer, n: number) {
     const never = new Set(this.never());
     const words = this.mine(who).flatMap((item) =>
       item.kind === 'profile' || keptOf(item) !== null
-        ? wordsIn(item.text).filter((word) => never.has(word))
+        ? wordsIn(item.text)
+            .filter((word) => never.has(word))
+            .map((word) => (item.kind === 'profile' ? `${word} and ${second(word)}` : word))
         : [],
     );
     return pickOf(words, n);
@@ -347,7 +356,7 @@ class Walker {
         add(`I like ${word} better`, b % 2 ? { type: 'preference' } : {});
         return this.quiet();
       case 'saveAbout':
-        return this.wrote(w.about(who, `Prefers ${word} in the evening`));
+        return this.wrote(w.about(who, `Prefers ${word} and ${second(word)}`));
       case 'correct': {
         const item = pickOf([...this.mine(who), ...this.theirs(who)], a);
         if (!item) return;
@@ -445,7 +454,7 @@ class Walker {
           kind: 'project',
           type: 'fact',
         });
-        this.wrote(items.get(saved.id)!, secret ? [secret] : []);
+        this.wrote(items.get(saved.id)!, wordsIn(secret ?? ''));
         return this.quiet();
       }
       case 'agentEdit': {
@@ -689,7 +698,9 @@ class Walker {
       );
       for (const note of list) {
         const words = wordsIn(note.text);
-        if (note.kind === 'project' && words.some((word) => hidden.has(word)) && !keptOf(note))
+        // In her private workspace a note that only looks personal is as open as any.
+        const mustKeep = team.has(note.project ?? '') ? hidden : this.hidden(true);
+        if (note.kind === 'project' && words.some((word) => mustKeep.has(word)) && !keptOf(note))
           problems.push(`${words.join()} is not kept on computer ${i}`);
         // An open note, that nothing kept back, is with the team in the end.
         const plain = words.every((word) => {
@@ -753,11 +764,21 @@ export async function run(walk: Walk): Promise<string[]> {
     await w.close();
   }
 }
-/** The shortest part of a failing walk that still fails, within a time. */
-export async function shortest(walk: Walk, ms = 60_000): Promise<{ walk: Walk; found: string[] }> {
+/** The shortest part of a failing walk that still fails, within a time. `matters`: which problems count. */
+export async function shortest(
+  walk: Walk,
+  ms = 60_000,
+  matters: (problem: string) => boolean = () => true,
+): Promise<{ walk: Walk; found: string[] }> {
   const until = Date.now() + ms;
+  const fails = async (one: Walk) => {
+    const all = await run(one);
+    return all.some(matters)
+      ? all.filter((problem) => matters(problem) || /step/.test(problem))
+      : [];
+  };
   let best = walk;
-  let found = await run(walk);
+  let found = await fails(walk);
   if (!found.length) return { walk, found };
   // Nothing after the step where it showed matters.
   const at = /^(?:after )?step (\d+)/.exec(found[0]!)?.[1];
@@ -766,7 +787,7 @@ export async function shortest(walk: Walk, ms = 60_000): Promise<{ walk: Walk; f
     let shorter = false;
     for (let from = 0; from < best.steps.length && Date.now() < until; ) {
       const steps = [...best.steps.slice(0, from), ...best.steps.slice(from + size)];
-      const again = await run({ ...best, steps });
+      const again = await fails({ ...best, steps });
       if (again.length) {
         best = { ...best, steps };
         found = again;

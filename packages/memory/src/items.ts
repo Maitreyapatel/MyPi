@@ -37,6 +37,16 @@ export interface NewItem {
 export type Kept = 'me' | 'here' | null;
 export const keptOf = (item: Pick<MemoryItem, 'share' | 'privateTo'>): Kept =>
   item.privateTo === 'me' ? 'me' : item.share === 'private' ? 'here' : null;
+/** What sync says of a note that is not kept: on its way, with the team, held back for a secret. */
+export type OpenState = Exclude<ShareState, 'private'>;
+/** An act of its person that keeps a note or shares it, by its name in the journal. */
+const ACTS: readonly string[] = ['private', 'here', 'share'];
+const isAct = (op: string) => ACTS.includes(op);
+/** What was last said of a note: that it is kept, or open; by its person here, or by another computer. */
+export interface Said {
+  how: 'me' | 'here' | 'open';
+  by: 'user' | 'sync';
+}
 export type ItemPatch = Partial<
   Pick<
     MemoryItem,
@@ -48,8 +58,6 @@ export type ItemPatch = Partial<
     | 'type'
     | 'kind'
     | 'project'
-    | 'share'
-    | 'privateTo'
     | 'held'
     | 'paths'
   >
@@ -63,9 +71,7 @@ const columns: Record<string, string> = {
   type: 'type',
   kind: 'kind',
   project: 'project',
-  share: 'share',
   held: 'held',
-  privateTo: 'private_to',
   paths: 'paths',
 };
 /**
@@ -94,14 +100,14 @@ function readPaths(value: unknown): string[] | null {
 const remotePaths = (paths: readonly string[] | null) =>
   paths && paths.length && !pathsProblem(paths) ? JSON.stringify(paths) : null;
 /** What a person may change on a teammate's note (the rest is theirs). */
-const TEAMMATE_FIELDS = new Set(['status', 'supersededBy', 'held', 'share']);
+const TEAMMATE_FIELDS = new Set(['status', 'supersededBy', 'held']);
 /** A note as it arrives from a server: a teammate's, or your own from another computer. */
 export interface RemoteNote {
   /** Notes about you have no project (0.20; default 'project'). */
   kind?: ItemKind;
   project: string | null;
-  /** 'me': kept to your own computers (it came from your `me:` project). */
-  privateTo?: 'me' | null;
+  /** A note this computer has not seen yet is kept so. One that is here stays as it is (`keep`). */
+  kept?: Kept;
   text: string;
   type: ItemType;
   status: ItemStatus;
@@ -402,6 +408,109 @@ export class Items {
       return next;
     });
   }
+  /**
+   * **The one function that keeps a note from the team, or shares it.** `me`: to your own computers;
+   * `here`: on this one; null: shared. Nothing else writes `share` or `private_to` of a kept note, and
+   * `mark` passes over one.
+   *
+   * By its person, it is an act: journaled under its own name (`private`, `here`, `share`) with an undo.
+   * By `sync` it follows what that person said on another computer, or keeps a note that looks personal.
+   *
+   * Keeping holds for the note's whole line: the notes it replaced, and those that replace it. Sharing is
+   * for this note alone: earlier words that were kept stay so.
+   */
+  keep(
+    id: number,
+    how: Kept,
+    { by = 'user', line = true, batch }: { by?: Said['by']; line?: boolean; batch?: string } = {},
+  ): MemoryItem {
+    return transaction(this.db, () => {
+      const item = this.require(id);
+      if (item.author)
+        throw new UserError(
+          `[m:${id}] is ${item.authorName ?? 'a teammate'}'s note.`,
+          'Only its author keeps it from the team.',
+        );
+      const act = how === 'me' ? 'private' : how === 'here' ? 'here' : 'share';
+      const op = by === 'user' ? act : 'sync';
+      const name = by === 'user' ? act : how ? 'kept' : 'shared';
+      const into = batch ?? newBatch(name);
+      const others = how && line ? this.line(id).filter((n) => n !== id) : [];
+      for (const n of [id, ...others]) {
+        const before = this.require(n);
+        // Another computer's word is no news for a note of the line that its person shared by itself,
+        // or kept by itself on this computer.
+        const said = by === 'sync' && n !== id ? this.said(n) : null;
+        if (said && (said.by === 'user' || said.how === 'open')) continue;
+        const same = keptOf(before) === how && (how !== null || before.share === 'shared');
+        if (same && (n !== id || by === 'sync')) continue;
+        this.setKept(n, how ? 'private' : 'shared', how === 'me' ? 'me' : null);
+        if (n === id && by === 'user') this.touch(n);
+        const after = this.require(n);
+        this.log(into, op, n, before, after, by === 'user' ? 'user' : name);
+        if (op === 'sync') this.onChange?.(before, after);
+      }
+      return this.require(id);
+    });
+  }
+  private setKept(id: number, share: ShareState, privateTo: 'me' | null) {
+    this.db
+      .prepare('UPDATE items SET share = ?, private_to = ? WHERE id = ?')
+      .run(share, privateTo, id);
+  }
+  /** What sync says of a note of yours. It says nothing of one you keep. */
+  mark(id: number, state: OpenState) {
+    this.db
+      .prepare(
+        `UPDATE items SET share = ? WHERE id = ? AND author IS NULL AND share != 'private'
+           AND private_to IS NULL`,
+      )
+      .run(state, id);
+  }
+  /** The notes a note replaced and those that replace it, its own number first. Yours only. */
+  line(id: number): number[] {
+    const next = this.db.prepare('SELECT superseded_by AS id FROM items WHERE id = ?');
+    const last = this.db.prepare('SELECT id FROM items WHERE superseded_by = ?');
+    const mine = this.db.prepare('SELECT 1 FROM items WHERE id = ? AND author IS NULL');
+    const found = new Set<number>();
+    const queue = [id];
+    for (let n = queue.shift(); n !== undefined; n = queue.shift()) {
+      if (found.has(n) || !mine.get(n)) continue;
+      found.add(n);
+      for (const row of [...(next.all(n) as Row[]), ...(last.all(n) as Row[])])
+        if (row.id !== null) queue.push(Number(row.id));
+    }
+    return [...found];
+  }
+  /** What was said of a note being kept or shared, the newest first. */
+  private acts(id: number): Row[] {
+    // By the start of the batch, which has an index; the journal has none for the note.
+    return this.db
+      .prepare(
+        `SELECT id, op, batch, after, undone FROM journal WHERE item = ? AND (${[
+          ...ACTS,
+          'kept',
+          'shared',
+          'team-wide',
+        ]
+          .map((name) => `batch GLOB '${name}:*'`)
+          .join(' OR ')}) AND op IN ('private', 'here', 'share', 'sync') ORDER BY id DESC`,
+      )
+      .all(id) as Row[];
+  }
+  /** What was last said of a note, or null: nobody kept it or shared it by itself. */
+  said(id: number): Said | null {
+    const rows = this.acts(id);
+    for (const row of rows) {
+      if (row.undone) continue;
+      const by = row.op === 'sync' ? ('sync' as const) : ('user' as const);
+      if (row.op === 'share' || String(row.batch).startsWith('shared:')) return { how: 'open', by };
+      const after = row.after ? (JSON.parse(String(row.after)) as MemoryItem) : null;
+      return { how: (after ? keptOf(after) : null) ?? (row.op === 'here' ? 'here' : 'me'), by };
+    }
+    // All of it was undone: its person took it back.
+    return rows.length ? { how: 'open', by: 'user' } : null;
+  }
   /** Delete an item (a teammate's note is hidden for you). The journal keeps a copy for undo unless purge is set. */
   forget(id: number, cause: string, purge = false, batch = newBatch('forget')): void {
     transaction(this.db, () => {
@@ -442,7 +551,10 @@ export class Items {
   touch(id: number) {
     this.db.prepare('UPDATE items SET updated = ? WHERE id = ?').run(Date.now(), id);
   }
-  /** Apply a teammate's change from the team server (journaled as 'sync'; not undoable). */
+  /**
+   * Apply a change from the team server (journaled as 'sync'; not undoable). It never says whether a
+   * note that is here is kept: only `keep` does.
+   */
   applyRemote(uid: string, note: RemoteNote | null, batch: string): number | null {
     return transaction(this.db, () => {
       const row = this.db.prepare('SELECT id FROM items WHERE uid = ?').get(uid) as Row | undefined;
@@ -460,26 +572,21 @@ export class Items {
       const paths = note.paths === undefined ? undefined : remotePaths(note.paths);
       const kind = note.kind ?? 'project';
       const project = kind === 'profile' ? null : note.project;
-      const share = note.privateTo === 'me' ? 'private' : 'shared';
       let id = before?.id;
       if (before)
         this.db
           .prepare(
             `UPDATE items SET text = ?, type = ?, status = ?, superseded_by = ?, held = ?, updated = ?,
-               kind = ?, project = ?, private_to = ?, ${paths === undefined ? '' : 'paths = ?,'}
-               created = min(created, ?),
-               share = CASE WHEN author IS NULL AND ? = 'shared' THEN share ELSE ? END WHERE id = ?`,
+               kind = ?, project = ?, ${paths === undefined ? '' : 'paths = ?,'}
+               created = min(created, ?) WHERE id = ?`,
           )
           .run(
             ...fields,
             Date.now(),
             kind,
             project,
-            note.privateTo ?? null,
             ...(paths === undefined ? [] : [paths]),
             note.created,
-            share,
-            share,
             before.id,
           );
       else
@@ -496,8 +603,8 @@ export class Items {
               project,
               ...fields,
               note.author,
-              share,
-              note.privateTo ?? null,
+              note.kept ? 'private' : 'shared',
+              note.kept === 'me' ? 'me' : null,
               note.created,
               Date.now(),
               paths ?? null,
@@ -549,7 +656,19 @@ export class Items {
       undone: Boolean(row.undone),
     }));
   }
-  /** Undo a batch (default: the most recent one that isn't undone yet). Returns the batch id. */
+  /**
+   * A teammate took these notes back: their words go from the journal too, and undo cannot bring them
+   * back. One pass for all of them, since the journal has no index for a note.
+   */
+  forgetWords(ids: number[]) {
+    if (!ids.length) return;
+    this.db
+      .prepare(
+        `UPDATE journal SET before = NULL, after = NULL, undone = 1
+         WHERE item IN (SELECT value FROM json_each(?))`,
+      )
+      .run(JSON.stringify(ids));
+  }
   /**
    * Put notes into topics. Journaled as 'topic' entries (undone only by naming the batch) and
    * without touching `updated`, so recall ranking is unaffected.
@@ -578,6 +697,7 @@ export class Items {
     }
     return changes;
   }
+  /** Undo a batch (default: the most recent one that isn't undone yet). Returns the batch id. */
   undo(batch?: string): { batch: string; changes: number } {
     return transaction(this.db, () => {
       // A short id from `memory journal` is the end of a batch id.
@@ -617,25 +737,73 @@ export class Items {
             .run(before.topic ?? null, before.topicBy ?? null, entry.item);
         } else if (entry.op === 'add')
           this.db.prepare('DELETE FROM items WHERE id = ?').run(entry.item);
+        else if (isAct(entry.op)) this.undoAct(entry);
         else if (entry.before) this.restore(entry.before as MemoryItem);
         this.db.prepare('UPDATE journal SET undone = 1 WHERE id = ?').run(entry.id);
         if (entry.op !== 'topic')
           this.onChange?.(entry.after as MemoryItem | null, this.get(entry.item) ?? null);
       }
+      // Kept again: so are the words that came since, unless their person shared them by themselves.
+      for (const entry of entries) {
+        const now = entry.op === 'share' ? this.get(entry.item) : undefined;
+        if (now && keptOf(now)) this.keepLine(now.id, keptOf(now));
+      }
       return { batch: String(target), changes: entries.length };
     });
   }
-  private restore(item: MemoryItem) {
+  /**
+   * Undo "keep" or "share" of one note: it is as open or as kept as before, and nothing else of it
+   * changes. Words written since it was kept were never shared, so undoing the keep does not share them.
+   */
+  private undoAct(entry: JournalEntry) {
+    const now = this.get(entry.item);
+    const before = entry.before as MemoryItem | null;
+    if (!now || !before) return;
+    // What was said of it later stands.
+    if (this.acts(now.id).some((row) => Number(row.id) > entry.id && !row.undone)) return;
+    const after = entry.after as MemoryItem | null;
+    const kept = keptOf(before);
+    const next = now.supersededBy === after?.supersededBy ? null : now.supersededBy;
+    const words = next === null ? null : this.get(next);
+    if (!kept && ((words && keptOf(words)) || (after && now.text !== after.text)))
+      throw new UserError(
+        `[m:${words?.id ?? now.id}] has new words since you kept it, and they stay yours.`,
+        `To share them: \`${commandName()} memory share ${words?.id ?? now.id}\`.`,
+      );
+    this.setKept(now.id, kept ? 'private' : this.stateOf(before), before.privateTo ?? null);
+  }
+  /** Where an open note of an earlier time stands now: nowhere yet, when its project has left the team. */
+  private stateOf(item: MemoryItem): ShareState {
+    const syncs =
+      item.project &&
+      this.db.prepare('SELECT 1 FROM team_projects WHERE project = ?').get(item.project);
+    return syncs || item.kind === 'profile' ? (item.share ?? 'local') : 'local';
+  }
+  /** The notes of a kept note's line are kept as it is, but for those their person shared. */
+  private keepLine(id: number, how: Kept) {
+    if (how) this.keep(id, how, { by: 'sync' });
+  }
+  /**
+   * Put a note back as it was. Whether it is kept is not part of that: a note that is here stays as
+   * kept, or as open, as it is. One that was gone comes back as it was kept.
+   */
+  private restore(copy: MemoryItem) {
+    // It may have come back by itself since, under another number (it was changed on another computer).
+    const same = copy.uid
+      ? (this.db.prepare('SELECT id FROM items WHERE uid = ?').get(copy.uid) as Row | undefined)
+      : undefined;
+    const item = same ? { ...copy, id: Number(same.id) } : copy;
+    const here = this.get(item.id);
     this.db
       .prepare(
         `INSERT INTO items(id, kind, type, project, text, quote, source, status, superseded_by, confidence,
-           created, updated, last_used, use_count, injected, helpful, unhelpful, uid, author, share, held, hidden,
-           measured, cited, applied, votes, paths)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           created, updated, last_used, use_count, injected, helpful, unhelpful, uid, author, share, private_to,
+           held, hidden, measured, cited, applied, votes, paths)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, type = excluded.type, project = excluded.project,
            text = excluded.text, quote = excluded.quote, status = excluded.status,
            superseded_by = excluded.superseded_by, confidence = excluded.confidence, updated = excluded.updated,
-           share = excluded.share, held = excluded.held, hidden = excluded.hidden,
+           held = excluded.held, hidden = excluded.hidden,
            paths = CASE WHEN ? THEN excluded.paths ELSE items.paths END`,
       )
       .run(
@@ -658,7 +826,8 @@ export class Items {
         item.unhelpful,
         item.uid || null,
         item.author ?? null,
-        item.share ?? 'local',
+        item.author || keptOf(item) ? (item.share ?? 'local') : this.stateOf(item),
+        item.privateTo ?? null,
         Number(item.held ?? false),
         Number(item.hidden ?? false),
         Number(item.measured ?? false),
@@ -670,5 +839,14 @@ export class Items {
         // A copy from before 0.34 says nothing of paths: the note keeps the ones it has.
         Number(item.paths !== undefined),
       );
+    if (item.author) return;
+    // Words from a time when it was kept come back to a note that is shared now: nobody shared those.
+    if (here && keptOf(item) && !keptOf(here) && here.text !== item.text)
+      return this.keepLine(item.id, keptOf(item));
+    // It comes back into a line that is kept since: it has the earlier words of what is kept.
+    if (here || keptOf(item)) return;
+    const line = this.line(item.id).map((id) => keptOf(this.require(id)));
+    if (line.some((kept) => kept !== null))
+      this.keep(item.id, line.includes('me') ? 'me' : 'here', { by: 'sync', line: false });
   }
 }

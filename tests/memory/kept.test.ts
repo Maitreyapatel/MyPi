@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 const remember = (text: string) => memory.remember(text, { cwd: repo, type: 'fact' });
 const keep = (id: number, privateTo: 'me' | null = 'me') =>
-  memory.items.update(id, { share: 'private', privateTo }, 'private', 'user');
+  memory.items.keep(id, privateTo ?? 'here');
 /** One session is learned from, and the model answers with these changes. */
 async function learn(turns: [user: string, agent: string], ops: object[], session = 's1') {
   await writeSession(join(dir.path, 'sessions'), session, repo, [

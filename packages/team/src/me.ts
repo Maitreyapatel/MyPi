@@ -3,6 +3,7 @@
 // server never lets it move to a team, and older clients never receive it.
 import {
   applyRemoteEpisode,
+  keptOf,
   pendingEpisodes,
   resolveProject,
   setEpisodeShare,
@@ -139,8 +140,7 @@ export function sweepMe(sync: TeamSync) {
       .prepare("SELECT 1 FROM team_outbox WHERE kind = 'note' AND uid = ?")
       .get(uid);
     if (there || waiting) continue;
-    if (item.kind === 'profile')
-      sync.db.prepare("UPDATE items SET share = 'pending' WHERE id = ?").run(item.id);
+    if (item.kind === 'profile') sync.items.mark(item.id, 'pending');
     sync.queue('note', uid, String(me.id), 0);
     queued++;
   }
@@ -205,9 +205,12 @@ export function applyMe(sync: TeamSync, r: TeamRecord, batch: string): number {
   const uid = unkeptUid(r.uid);
   const local = sync.db.prepare('SELECT id FROM items WHERE uid = ?').get(uid) as Row | undefined;
   if (r.deleted) {
+    const item = local && sync.items.get(Number(local.id));
+    // A kept note you shared, here or on another computer, leaves this project too: it is not gone.
+    if (!item || (uid !== r.uid && keptOf(item) !== 'me')) return 0;
     // Forgotten on another computer: forgotten here too. (Turning sync off never deletes.)
-    if (local) sync.items.applyRemote(uid, null, batch);
-    return local ? 1 : 0;
+    sync.items.applyRemote(uid, null, batch);
+    return 1;
   }
   const scope = String(r.data.scope ?? '');
   const profile = !scope;
@@ -222,7 +225,7 @@ export function applyMe(sync: TeamSync, r: TeamRecord, batch: string): number {
   const note = {
     kind: profile ? ('profile' as const) : ('project' as const),
     project,
-    privateTo: profile ? null : ('me' as const),
+    kept: profile ? null : ('me' as const),
     text: String(r.data.text ?? ''),
     type: String(r.data.type ?? (profile ? 'preference' : 'fact')) as ItemType,
     status: String(r.data.status ?? 'active') as ItemStatus,
@@ -234,6 +237,8 @@ export function applyMe(sync: TeamSync, r: TeamRecord, batch: string): number {
   };
   const here = local ? sync.items.get(Number(local.id)) : undefined;
   if (here) {
+    // Kept on another computer: it is kept here too.
+    if (!profile && keptOf(here) !== 'me') sync.items.keep(here.id, 'me', { by: 'sync' });
     if (forTeam(here.text) === note.text) note.text = here.text;
     if (
       here.text === note.text &&
@@ -243,8 +248,7 @@ export function applyMe(sync: TeamSync, r: TeamRecord, batch: string): number {
       here.kind === note.kind &&
       samePaths(here, note)
     ) {
-      if (profile && here.share !== 'shared')
-        sync.db.prepare("UPDATE items SET share = 'shared' WHERE id = ?").run(here.id);
+      if (profile) sync.items.mark(here.id, 'shared');
       return 0;
     }
   }

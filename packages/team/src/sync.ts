@@ -1,5 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import { mergeProjects, newBatch, transaction, type Memory, type Row } from '@mypi/memory';
+import {
+  keptOf,
+  mergeProjects,
+  newBatch,
+  transaction,
+  type Memory,
+  type OpenState,
+  type Row,
+} from '@mypi/memory';
 import {
   compareVersions,
   type InfoResponse,
@@ -89,6 +97,11 @@ export class TeamSync {
   onSynced: (() => void) | undefined;
   /** Set by evidence.ts: the server says a card of this person changed (0.33, live `evidence`). */
   onEvidence: ((data: Record<string, unknown>) => void) | undefined;
+  /**
+   * Notes teammates took back, in the records being applied: their words go from the journal too.
+   * @internal
+   */
+  readonly takenBack = new Set<number>();
   /** Teams whose handbook this computer asked the server for (once per start). */
   private handbooks = new Set<string>();
   /** The first sync after start (start itself never waits for the network). */
@@ -342,13 +355,7 @@ export class TeamSync {
     const projects = [...chosen.values()];
     for (const extra of all.filter((p) => chosen.get(p.remote) !== p && p.personal)) {
       // Your notes from the private copy stay on your computers (kept from the team) before it goes.
-      if (this.features.has('me'))
-        this.db
-          .prepare(
-            `UPDATE items SET private_to = 'me', share = 'private' WHERE project = ? AND kind = 'project'
-             AND author IS NULL AND share IN ('shared','pending','local') AND private_to IS NULL`,
-          )
-          .run(localProjectId(extra.remote));
+      if (this.features.has('me')) this.keepAll(localProjectId(extra.remote));
       await this.api!.request('DELETE', `projects/${extra.id}`).catch(() => {});
     }
     transaction(this.db, () => {
@@ -445,14 +452,29 @@ export class TeamSync {
       .prepare('SELECT uid FROM items WHERE project = ? AND author IS NOT NULL')
       .all(String(row.project)) as Row[])
       this.items.applyRemote(String(r.uid), null, batch);
-    // Notes you keep to your own computers stay kept; the rest are local again.
-    this.db
-      .prepare("UPDATE items SET share = 'local' WHERE project = ? AND private_to IS NULL")
-      .run(String(row.project));
+    // Notes you keep stay kept; the rest are local again.
+    for (const note of this.openNotes(String(row.project))) this.items.mark(note, 'local');
     for (const table of ['team_records', 'team_outbox'])
       this.db.prepare(`DELETE FROM ${table} WHERE team = ?`).run(team);
     this.db.prepare('DELETE FROM team_projects WHERE id = ?').run(team);
     this.options.emit('memory.changed', { op: 'team' });
+  }
+  /** Your notes of a project that you do not keep from a team. */
+  private openNotes(project: string): number[] {
+    return (
+      this.db
+        .prepare("SELECT id FROM items WHERE project = ? AND kind = 'project' AND author IS NULL")
+        .all(project) as Row[]
+    )
+      .map((r) => this.items.require(Number(r.id)))
+      .filter((item) => keptOf(item) === null)
+      .map((item) => item.id);
+  }
+  /** Your notes of a private copy that goes: kept to your computers, since no team ever had them. */
+  private keepAll(project: string) {
+    const batch = newBatch('kept');
+    for (const note of this.openNotes(project))
+      this.items.keep(note, 'me', { by: 'sync', line: false, batch });
   }
   private upsertUsers(users: Record<string, string>) {
     const statement = this.db.prepare(
@@ -491,10 +513,8 @@ export class TeamSync {
     )
       return;
     const fresh = !before && !item.author;
-    if (fresh && after)
-      this.db
-        .prepare("UPDATE items SET share = 'pending' WHERE id = ? AND share = 'local'")
-        .run(after.id);
+    if (fresh && after && (after.share ?? 'local') === 'local')
+      this.items.mark(after.id, 'pending');
     this.queue(
       'note',
       String(item.uid),
@@ -624,6 +644,11 @@ export class TeamSync {
       ? ({ ...row, data: JSON.parse(String(row.data)) } as Row & { data: Record<string, unknown> })
       : undefined;
   }
+  /** What the server said of a note of yours, by its uid. */
+  private markUid(uid: string, state: OpenState) {
+    const row = this.db.prepare('SELECT id FROM items WHERE uid = ?').get(uid) as Row | undefined;
+    if (row) this.items.mark(Number(row.id), state);
+  }
   private live(kind: string, uid: string) {
     return !!this.db
       .prepare(
@@ -667,13 +692,9 @@ export class TeamSync {
     if (!item)
       return live && String(shadow!.author) === this.me ? { ...base, deleted: true } : null;
     const decision = shareCheck(item, target?.personal ? 'personal' : 'team', this.names());
-    if (!item.author && item.share !== decision.share)
-      this.db.prepare('UPDATE items SET share = ? WHERE id = ?').run(decision.share, item.id);
     // A note that looks personal goes to your own computers instead of the team.
-    if (decision.keep && !item.author && this.features.has('me')) {
-      this.db.prepare("UPDATE items SET private_to = 'me' WHERE id = ?").run(item.id);
-      queueMe(this, { ...item, privateTo: 'me' });
-    }
+    if (decision.keep && !item.author) this.keepPersonal(item.id);
+    else if (decision.share !== 'private') this.items.mark(item.id, decision.share);
     if (decision.share !== 'shared')
       return live && mine
         ? {
@@ -732,6 +753,10 @@ export class TeamSync {
     const unkeep = !live && !!shadow && old?.kept === true;
     return { ...base, patch, before, ...(unkeep ? { unkeep: true } : {}) };
   }
+  /** MyPi keeps a note that looks personal: this one alone, since only its words were looked at. */
+  keepPersonal(id: number) {
+    this.items.keep(id, this.features.has('me') ? 'me' : 'here', { by: 'sync', line: false });
+  }
   /**
    * Your notes whose paths the server has not got yet (0.34): set while it did not offer
    * `note-paths`, or before this computer knew it did. They go with the next push.
@@ -762,8 +787,7 @@ export class TeamSync {
       | undefined;
     const item = found ? this.items.get(Number(found.id)) : undefined;
     const data = meData(this, item);
-    if (data === 'blocked' && item?.kind === 'profile')
-      this.db.prepare("UPDATE items SET share = 'blocked' WHERE id = ?").run(item.id);
+    if (data === 'blocked' && item?.kind === 'profile') this.items.mark(item.id, 'blocked');
     if (!data || data === 'blocked') return live ? { ...base, deleted: true } : null;
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(data))
@@ -837,33 +861,19 @@ export class TeamSync {
           }
           const toMe = meRow(this)?.id === op.project;
           if (toMe && op.kind === 'note') {
-            if (!result.ok && /secret/.test(result.error ?? ''))
-              this.db
-                .prepare("UPDATE items SET share = 'blocked' WHERE uid = ? AND kind = 'profile'")
-                .run(op.uid);
-            else if (result.ok)
-              this.db
-                .prepare(
-                  "UPDATE items SET share = CASE WHEN ? THEN 'local' ELSE 'shared' END WHERE uid = ? AND kind = 'profile' AND author IS NULL",
-                )
-                .run(Number(!!op.deleted), op.uid);
+            // A kept note has another id there (`keptUid`): this is one about you.
+            if (!result.ok && /secret/.test(result.error ?? '')) this.markUid(op.uid, 'blocked');
+            else if (result.ok) this.markUid(op.uid, op.deleted ? 'local' : 'shared');
             if (!result.ok) this.options.log(`team: note ${op.uid} not synced: ${result.error}`);
             continue;
           }
           if (!result.ok) {
             this.options.log(`team: ${op.kind} ${op.uid} not shared: ${result.error}`);
             if (op.kind === 'note' && /secret/.test(result.error ?? ''))
-              this.db
-                .prepare("UPDATE items SET share = 'blocked' WHERE uid = ? AND author IS NULL")
-                .run(op.uid);
+              this.markUid(op.uid, 'blocked');
             continue;
           }
-          if (op.kind === 'note')
-            this.db
-              .prepare(
-                "UPDATE items SET share = CASE WHEN ? THEN 'private' ELSE 'shared' END WHERE uid = ? AND author IS NULL AND share IN ('pending','shared','local')",
-              )
-              .run(Number(!!op.deleted), op.uid);
+          if (op.kind === 'note' && !op.deleted) this.markUid(op.uid, 'shared');
           // A change made while this was on its way goes out in the next round.
           const again = this.buildOp({
             kind: op.kind,
@@ -918,7 +928,9 @@ export class TeamSync {
           for (const p of listed)
             if (p.mergedInto) this.followMerge(p, [...listed, ...this.allProjects()]);
           const batch = newBatch('team');
+          this.takenBack.clear();
           for (const record of result.records) notes += this.apply(record, batch);
+          this.items.forgetWords([...this.takenBack]);
           for (const [team, cursor] of Object.entries(result.cursors))
             this.db
               .prepare('UPDATE team_projects SET cursor = max(cursor, ?) WHERE id = ?')

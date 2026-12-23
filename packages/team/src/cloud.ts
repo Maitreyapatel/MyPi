@@ -485,7 +485,7 @@ async function keepPersonalFirst(sync: TeamSync, project: string) {
     );
     // One you kept already is in the project too, as long as only you see it.
     if (!decision.keep && !(note.privateTo === 'me' && sync.record('note', note.uid!))) continue;
-    sync.db.prepare("UPDATE items SET private_to = 'me' WHERE id = ?").run(note.id);
+    if (decision.keep) sync.keepPersonal(note.id);
     await sync
       .send({ kind: 'note', uid: String(note.uid), project, deleted: true, patch: { kept: true } })
       .catch(() => {});
