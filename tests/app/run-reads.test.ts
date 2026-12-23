@@ -3,7 +3,7 @@
 // repeats every such word it is told, wherever a run's agents can say something, and the test looks at
 // what the server holds. A private run reads everything, and the server gets nothing of it.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ChatService } from '@mypi/assistant';
@@ -67,7 +67,7 @@ beforeEach(async () => {
     },
     'user',
   );
-  ben.memory.items.update(here.id, { share: 'private' }, 'here', 'user');
+  ben.memory.items.keep(here.id, 'here');
   ben.memory.remember('The score is what I look at first. ABOUTMARK', {
     cwd: repo,
     kind: 'profile',
@@ -463,6 +463,20 @@ it('an agent of his cannot hand a run a copy of a note he keeps from the team', 
   expect(new Board(ben.memory.db).directions(shared.id)).toEqual([text, 'Look at the loop first.']);
 });
 
+it('nor start one with a spec that has a copy of it', async () => {
+  await world.at({}, { spawn: () => {} });
+  const dir = join(repo, '.mypi', 'research');
+  mkdirSync(dir, { recursive: true });
+  const spec = (goal: string) => SPECS.improve.replace(/^(# Goal\n)[^\n]*/m, `$1${goal}`);
+  const start = (name: string, more: Record<string, unknown>) =>
+    ben.route('/research/start', { cwd: repo, name, ...more });
+  writeFileSync(join(dir, 'copy.md'), spec('The score matters to one customer, so lower it.'));
+  await expect(start('copy', { via: 'codex' })).rejects.toThrow('That repeats a note the person');
+  await expect(start('copy', { via: 'pi' })).rejects.toThrow('That repeats a note the person');
+  // He may say it himself, and a private run may have it.
+  await start('copy', { private: true, via: 'pi' });
+});
+
 describe('a project of his own that goes to the team', () => {
   let own: string;
   beforeEach(async () => {
@@ -475,12 +489,7 @@ describe('a project of his own that goes to the team', () => {
     await ben.route('/session/start', { cwd: own });
     await until(() => solo());
     ben.memory.remember('The score was wrong for a year. KEPTMARK', { cwd: own, kind: 'project' });
-    ben.memory.items.update(
-      ben.memory.items.list({ query: 'wrong for a year' })[0]!.id,
-      { share: 'private', privateTo: 'me' } as never,
-      'private',
-      'user',
-    );
+    ben.memory.items.keep(ben.memory.items.list({ query: 'wrong for a year' })[0]!.id, 'me');
   });
   const solo = () => ben.sync.allProjects().find((p) => p.remote === 'github.com/acme/solo');
   const share = () => ben.route('/team/share', { cwd: own, team: 'acme' });
@@ -500,9 +509,11 @@ describe('a project of his own that goes to the team', () => {
       { cwd: own },
     );
     expect(preview.runs).toBe(1);
-    expect(preview.groups.private!.map((note) => note.why)).toContain(
-      'its run read all your notes',
-    );
+    // A lesson with words of a note he keeps was kept when it was written (0.34.2).
+    const why = ['its run read all your notes', 'kept to your computers'];
+    expect(
+      preview.groups.private!.filter((note) => why.includes(note.why!)).length,
+    ).toBeGreaterThan(1);
     await share();
     ben.memory.db.prepare('UPDATE team_outbox SET due = 0').run();
     await pushAll(ben.sync);

@@ -2,23 +2,11 @@
 
 ## Unreleased
 
-- **Fixed: a link in a project could open too much of your computer to a run.** A link that is committed opens
-  nothing now, and one you made never opens the whole disk or your home.
-- **A run that needs what a committed link leads to** must have that folder under `data:` in its spec. MyPi names
-  the link when a run starts.
-- **Fixed: a run could reach a running program by its socket,** such as Nix's service, in a folder the sandbox
-  shows. `nix develop` does not work in a run any more: enter that shell, `mypi daemon stop`, start MyPi there.
-- **Fixed: a command in a run could have git on your computer start a program.** The copy's `.git` cannot be
-  changed from the sandbox now, and git looks into no repository inside a copy.
-- **MyPi writes, copies and deletes through no link,** in a run's copy or in your folder. When `.mypi` in your
-  project is a link, MyPi says so and writes nothing there.
 - **Fixed: a run in a team's project could repeat your private notes in what the team gets.** Such a run now
   reads only the notes the team has; `--private` (or **Private run**) lets one read all, and shares nothing.
 - **When a project moves from your private workspace to a team, results of its runs stay with you.** Those
   runs read all your notes. The notes they learned stay too, until you share them.
 - **What Ask MyPi says to a run your team gets waits for your click,** with every word of it shown.
-- **Fixed: a note you keep from teams went along when its project moved from your private workspace to a
-  team.** It leaves the project first now, and stays on your computers.
 - **Fixed: a team's handbook sometimes did not come after a sign-in** until MyPi started again. It is asked
   for with each sync until the server answered.
 - **Your MyPi has a page about you and rules you set,** for the questions teammates will ask it. See
@@ -111,6 +99,64 @@ For servers:
 - **Scenarios may run in a person's own project** (`own`), and a deleted record may keep the fields
   its step names.
 - **`agentAnswersPerDay` joins `STANDING_POLICIES`.**
+
+## 0.34.2 (2026-12-23)
+
+A note you keep stays with you, whatever happens to it, until you share it. And a research run stays inside its copy.
+
+- **Upgrade all your computers:** an older MyPi on another one can still share a note you keep.
+
+That happens when it changed the note before it heard that you keep it. One on 0.34.2 takes the note back, but not a correction that the
+older one made of it. What you kept on an older one in your private workspace, a newer one cannot tell: upgrade it before you move that
+project to a team.
+
+**Notes you keep**
+
+- **Fixed: a note you keep could still reach your team** in some cases: when you undid something else, left a project and came back,
+  moved or merged a project, or changed the note on another computer.
+- **Only you share a kept note:** with `mypi memory share N`, its button, or by undoing the keep. The notes it replaced, and its new
+  words, stay kept with it, on all your computers.
+- **See which kept notes went out before:** `mypi team status` and `mypi doctor` name them, and `mypi memory private N` takes one back.
+  Your team's computers forget its words with their next sync, from their history too.
+- **An evidence card, a run's result and a comment say of a note only what your team has.** Any other note is counted, and no more.
+- **A note that Ask MyPi or an agent writes with words of one you keep stays yours too,** and the answer says so. So does one that says
+  a note about you again.
+- **A hand-off sends the summary you were shown,** or nothing.
+- **A project that goes from your private workspace to a team leaves behind what you keep.** Results of runs that another computer did
+  go with their numbers only. If something cannot leave first, nothing goes, and MyPi says so.
+- **A kept note is in your own project on the server only,** also when nobody but you sees the project it is about.
+
+**What a research run can open and start**
+
+- **Fixed: a link in a project could open too much of your computer to a run.** Now a run follows only a link you made yourself at the
+  top of your folder, and never one to the whole disk or your home.
+- **Fixed: a command in a run could have git on your computer start a program.** The copy's `.git` cannot be changed from the sandbox
+  now, and git looks into no repository inside a copy.
+- **What a run opens no more:** the folder behind a link that is committed, or that your setup command makes. Name that folder under
+  `data:` in the spec; MyPi tells you of a committed one when a run starts.
+- **Fixed: a run could reach a running program by its socket,** such as Nix's service. So `nix develop` does not work in a run: enter
+  that shell, run `mypi daemon stop`, then start MyPi there.
+- **MyPi writes, copies and deletes through no link,** in a run's copy or in your folder. When `.mypi` in your project is a link, MyPi
+  says so: put a plain folder in its place.
+
+**Undo and sync**
+
+- **Undo takes back one act of a note, and no more.** Undoing an older one leaves the words the note got since, and what replaced it.
+- **When the last change cannot be undone,** `mypi memory undo` says why, and names the change before it with the command that undoes it.
+- **A note that left the project on one computer stays out** when you only pinned it or called it wrong on another. New words still
+  bring it back.
+- **A note shared while its project did not sync goes to the team when the project does.** It never did before.
+- **`mypi memory forget N --purge` removes the note from the server too.** It stayed there before, and on your other computers.
+- **Fixed: after `mypi cloud me off`, changing a note about you took it from your other computers.** What is on the server stays there
+  now, and your changes go when you turn it on again.
+- **Fixed: after a server was restored from a copy, a note could go from all your computers.**
+- **Fixed: sync stopped for good when a repository whose project was merged got a new one.**
+- **The notes that Pi's agent searches for are logged for its session,** as they are for Claude Code and Codex.
+
+Your memory gets two indexes at the first start (schema 24), after a backup. MyPi 0.34.1 can still open it.
+
+For servers: nothing changes on the wire. A note shared again after it was kept carries `conflict: null`, which servers and older
+clients read as "no conflict".
 
 ## 0.34.1 (2026-12-22)
 

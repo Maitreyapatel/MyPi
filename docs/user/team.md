@@ -96,6 +96,11 @@ archive and code never leave this computer.
 
 Before a note goes, MyPi checks it every time:
 
+- **A note you keep stays yours.** `mypi memory private N` keeps it to your own computers, and
+  `--here` to this one. Only you share it again, with `mypi memory share N`. It holds for the notes
+  it replaced and for its new words, and when you undo, move, merge or leave something.
+- **A note you take back goes from your team's computers** with their next sync, from their history
+  too. `mypi team status` names notes that you once kept and a team has: older versions let some out.
 - **Notes about you never go to a team.** Notes that look personal the first time ("I prefer…",
   "the user likes…", your own name) stay on your own computers. `mypi memory share N` shares one
   anyway.

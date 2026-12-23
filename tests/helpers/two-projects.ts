@@ -84,12 +84,7 @@ export async function twoProjects(dir: string, server: Backend) {
         { kind: 'project', type: 'fact', project: row.project, text, source: 'user' },
         'user',
       );
-      return who.memory.items.update(
-        item.id,
-        { share: 'private', privateTo: 'me' } as never,
-        'private',
-        'user',
-      ).id;
+      return who.memory.items.keep(item.id, 'me').id;
     },
     async close() {
       for (const one of made.splice(0)) {

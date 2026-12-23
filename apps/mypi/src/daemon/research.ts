@@ -484,6 +484,8 @@ export function researchPlugin(
   });
   routes.set('/research/start', async (b) => {
     const { repo, path, text } = await findSpec(str(b, 'cwd'), optStr(b, 'name'));
+    // `via` (0.35): an agent starts it, not the person.
+    if (typeof b.via === 'string' && !bool(b, 'private')) d.runReads?.start(repo, text);
     memory.workIn(repo);
     return startTask({
       repo,

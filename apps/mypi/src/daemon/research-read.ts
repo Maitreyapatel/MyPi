@@ -30,6 +30,7 @@ import {
   type TaskView,
   type TriedFinding,
 } from '@mypi/shared';
+import { runWords } from '@mypi/team';
 import { optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
 
@@ -191,12 +192,18 @@ export function readRoutes(deps: {
       events: board.since(Number(b.since ?? 0), Math.min(1000, Number(b.limit ?? 500)), task),
     };
   });
+  // `team: true` (0.34.2): the report as others may read it, for a pull request. Without the lines that
+  // have words of a note the person keeps, or of one about them.
   routes.set('/research/report', (b) => {
     const task = require(str(b, 'task'));
     const path = join(artifacts, task.id, 'report.md');
+    const text = existsSync(path) ? readFileSync(path, 'utf8') : null;
+    const { name, goal, metricName: metric } = task;
+    const said = () =>
+      runWords(db, { project: task.project, run: task.id }, { name, goal, metric, report: text });
     return {
       path: existsSync(path) ? path : null,
-      text: existsSync(path) ? readFileSync(path, 'utf8') : null,
+      text: text && b.team === true ? String(said().report ?? '') : text,
       dir: join(artifacts, task.id),
     };
   });

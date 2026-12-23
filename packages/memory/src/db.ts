@@ -404,6 +404,14 @@ const NOTE_PATHS = [
        WHERE r.kind = 'note' AND r.uid = items.uid AND r.created > 0)`,
 ];
 /**
+ * 0.34.2: the journal and what a note replaced, by the note. Whether you keep a note is asked of them for each
+ * note that is sent, and a scan of a long journal each time held up everything else.
+ */
+const BY_NOTE = [
+  `CREATE INDEX journal_item ON journal(item)`,
+  `CREATE INDEX items_replaced ON items(superseded_by) WHERE superseded_by IS NOT NULL`,
+];
+/**
  * 0.35: your MyPi (STEP3 A1, A2, A3, A5, A9), the release's only step.
  *
  * - `agent_records`: your page and every rule you made for your MyPi, the truth on this computer.
@@ -478,6 +486,7 @@ const MIGRATIONS: string[][] = [
   WATCHES,
   EVIDENCE,
   NOTE_PATHS,
+  BY_NOTE,
   AGENT_PAGE,
 ];
 

@@ -4,6 +4,7 @@ import {
   agentHomes,
   commandName,
   estimateTokens,
+  isRunSession,
   looksPersonal,
   OTHER_AGENTS,
   UserError,
@@ -21,6 +22,7 @@ import type { Embedder } from './embeddings.js';
 import { episodeCount } from './episodes.js';
 import { extractSession, type ExtractResult } from './extract.js';
 import { Items, type Kept } from './items.js';
+import { keptWhenWritten, type Writer } from './kept.js';
 import { recall, type RecallOptions } from './recall.js';
 import type { Llm } from './llm.js';
 import {
@@ -175,6 +177,8 @@ export class Memory {
       paths?: readonly string[] | null;
       /** Kept from the team from the start (0.35). */
       kept?: Kept;
+      /** A model wrote it: who, as far as it is known (`keptWhenWritten`). */
+      byModel?: Writer;
     },
   ): MemoryItem {
     const identity = this.project(options.cwd);
@@ -190,6 +194,17 @@ export class Memory {
       (placed || (options.type && options.type !== inferred.type) ? 'project' : inferred.kind);
     const type =
       options.type ?? (kind === 'project' ? projectType(text, inferred.type) : inferred.type);
+    // Written by a tool or a run, whose session is its name.
+    const source = options.source ?? '';
+    const byModel =
+      options.byModel || /^(tool|research)/.test(source)
+        ? { ...(isRunSession(source) ? { session: source } : {}), ...options.byModel }
+        : undefined;
+    const kept =
+      options.kept ??
+      (byModel && kind === 'project'
+        ? keptWhenWritten(this.db, this.items, text, { ...byModel, project: identity.id })
+        : null);
     return this.items.add(
       {
         kind,
@@ -200,7 +215,7 @@ export class Memory {
         confidence: 0.9,
         ...(options.measured ? { measured: true } : {}),
         ...(placed ? { paths: options.paths } : {}),
-        ...(options.kept && kind === 'project' ? { kept: options.kept } : {}),
+        kept,
       },
       options.source ?? 'user',
       ...(options.batch ? [options.batch] : []),

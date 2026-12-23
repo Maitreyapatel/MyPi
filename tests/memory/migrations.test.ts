@@ -331,7 +331,7 @@ describe('a memory made by MyPi 0.32.1 (the release before 0.33)', () => {
     before.close();
     const db = openDb(copy, { backups, release: 'MyPi test' });
     expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(24);
+    expect(SCHEMA_VERSION).toBe(25);
     expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
     expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
     expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
@@ -433,7 +433,7 @@ describe('a memory made by MyPi 0.33.0 (the release before 0.34)', () => {
     before.close();
     const db = openDb(copy, { backups, release: 'MyPi test' });
     expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(24);
+    expect(SCHEMA_VERSION).toBe(25);
     expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
     expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
     expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
@@ -536,7 +536,7 @@ describe('a memory made by MyPi 0.34.0 (the release before 0.35)', () => {
     before.close();
     const db = openDb(copy, { backups, release: 'MyPi test' });
     expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(24);
+    expect(SCHEMA_VERSION).toBe(25);
     expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
     expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
     expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);

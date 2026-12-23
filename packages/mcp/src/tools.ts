@@ -213,19 +213,21 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
         const user =
           args.scope === 'user' &&
           (!type || ['preference', 'convention', 'command'].includes(type));
-        const item = await call<SavedNote & { batch: string }>(
+        const item = await call<SavedNote & { batch: string; note?: string }>(
           '/memory/save',
           {
             text: str(args.text, 'text', 600),
             cwd: ctx.cwd(),
             source: `tool:${agent}`,
+            agent,
+            session,
             kind: user ? 'profile' : 'project',
             ...(type ? { type } : {}),
           },
           { signal: ctx.signal },
         );
         batches.add(item.batch);
-        return `Saved as [m:${item.id}] (${item.kind}/${item.type}). Tell the person; they can undo it here (memory_undo with batch ${item.batch}) or in mypi ui.${stays(item)}`;
+        return `Saved as [m:${item.id}] (${item.kind}/${item.type}). Tell the person; they can undo it here (memory_undo with batch ${item.batch}) or in mypi ui.${stays(item)}${item.note ? ` ${item.note}` : ''}`;
       },
     },
     {
@@ -236,13 +238,13 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
       inputSchema: object({ id: { type: 'integer' }, text: { type: 'string' } }, ['id', 'text']),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       async run(args, ctx) {
-        const item = await call<SavedNote & { batch: string }>(
+        const item = await call<SavedNote & { batch: string; note?: string }>(
           '/memory/edit',
-          { id: id(args.id), text: str(args.text, 'text', 600) },
+          { id: id(args.id), text: str(args.text, 'text', 600), cwd: ctx.cwd(), agent, session },
           { signal: ctx.signal },
         );
         batches.add(item.batch);
-        return `Corrected: [m:${item.id}] replaces [m:${id(args.id)}] (undo: batch ${item.batch}).${stays(item)}`;
+        return `Corrected: [m:${item.id}] replaces [m:${id(args.id)}] (undo: batch ${item.batch}).${stays(item)}${item.note ? ` ${item.note}` : ''}`;
       },
     },
     {
@@ -460,6 +462,7 @@ function researchTools(agent: OtherAgent, call: Call): Tool[] {
             ...(typeof args.name === 'string' && args.name ? { name: args.name } : {}),
             ...(Number.isInteger(args.agents) ? { agents: args.agents } : {}),
             ...(typeof args.agent === 'string' && args.agent ? { model: args.agent } : {}),
+            via: agent,
           },
           { signal: ctx.signal, timeout: 30_000 },
         );

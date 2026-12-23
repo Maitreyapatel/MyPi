@@ -22,6 +22,7 @@ import {
   codeHere,
   COMMIT,
   LATER,
+  notesOf,
   rulesRecord,
   runRecord,
   SESSION_COMMIT,
@@ -137,6 +138,7 @@ beforeEach(async (ctx) => {
   const shared = await ann.route<{ project: { id: string } }>('/team/share', { cwd: repo });
   team = shared.project.id;
   project = ann.memory.project(repo).id;
+  for (const names of [record(), rulesRecord()]) await notesOf(names, ann.sync, team);
 });
 afterEach(async () => {
   if (!server.fake) return;

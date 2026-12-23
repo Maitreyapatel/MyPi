@@ -31,6 +31,8 @@ import {
   type EvidenceCheck,
   type EvidenceFile,
 } from '@mypi/shared';
+import { teamHas } from '@mypi/team';
+import { onServer } from '../helpers/on-server.js';
 import { fakeAgent, setup } from '../helpers/research.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 
@@ -75,6 +77,7 @@ async function optimizeRun(budget: string) {
         person: 'Ann',
         detect: async () => detected,
         now: () => NOW,
+        has: teamHas(run.db, project),
       },
       run.task.id,
     );
@@ -412,6 +415,7 @@ console.log(JSON.stringify({ score }));`,
       const shared = note('Tests share one database.\nReset it for each file.', 'shared', 'u-chen');
       const secret = note(`My own way: ${MARK}`, 'local', null);
       const other = note('Shown to another run.', 'shared', 'u-chen');
+      for (const id of [shared, other]) onServer(db, project!, id, { author: 'u-chen' });
       // A run from before 0.33 searched under no session: it has no rows, and nothing throws.
       const old = await run.evidence();
       expect(old.relied).toEqual({ shared: [], private: 0, shown: 0 });

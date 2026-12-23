@@ -725,6 +725,7 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       }
       const report = await call<{ text: string | null }>(context, '/research/report', {
         task: t.id,
+        team: true,
       });
       // 0.33: the run's evidence card first, as anyone who can read the pull request may see it.
       const card = await call<EvidenceAnswer>(

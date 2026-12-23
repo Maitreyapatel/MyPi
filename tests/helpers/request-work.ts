@@ -177,7 +177,9 @@ export async function workplace(
     routes.set(route, own.get(route)!);
   const workers = new Set<Promise<void>>();
   // Not the lead of the memory: no watchdog and no pump of its own runs on after a test.
-  const research = researchPlugin({ ...d, lead: () => {} } as DaemonContext, {
+  // What is set on `d` later (`runReads`) is there for research too, as in the service.
+  const same = Object.assign(Object.create(d) as DaemonContext, { lead: () => {} });
+  const research = researchPlugin(same, {
     spawnWatch: () => null,
     spawnRun:
       spawn ??

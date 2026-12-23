@@ -2,11 +2,11 @@ import { agentLine, ITEM_TYPES, truncate, type ItemType, type MemoryItem } from 
 import { countBudget, newBatch, transaction, type Db } from './db.js';
 import { addEpisode } from './episodes.js';
 import { Items, keptOf } from './items.js';
-import { fromKept } from './kept.js';
+import { fromKept, keptIn } from './kept.js';
 import { completeJson, type Llm, type LlmUsage } from './llm.js';
 import { prompt } from './prompt-files.js';
 import { projectName } from './projects.js';
-import { retrieveItems, type VectorIndex } from './search.js';
+import { handbookFor, retrieveItems, type VectorIndex } from './search.js';
 import { markExtracted, sessionWindow, type Delta } from './sessions.js';
 import { cosine, type Embedder } from './embeddings.js';
 
@@ -189,14 +189,8 @@ export async function applyExtraction(
   const counts = { added: 0, updated: 0, retired: 0, skipped: 0 };
   let planned = 0;
   const plan: (() => void)[] = [];
-  // What you kept from the team in this project, and what is about you. Nothing the team has is written with
-  // their words.
-  const kept = [
-    ...ctx.items
-      .list({ project: delta.project, limit: 100_000 })
-      .filter((item) => item.kind === 'project' && !item.author && keptOf(item) !== null),
-    ...ctx.items.list({ kind: 'profile', limit: 100_000 }),
-  ];
+  // What the model may have read beside the session, and no team may have a word of.
+  const kept = keptIn(ctx.items, [delta.project, handbookFor(ctx.db, delta.project)]);
   for (const op of output.ops) {
     if (op.op === 'noop') continue;
     if (!quoteGrounded(op.quote, delta.transcript) || (op.op !== 'add' && !allowed.has(op.id))) {

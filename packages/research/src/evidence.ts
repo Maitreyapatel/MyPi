@@ -236,6 +236,8 @@ export interface RunEvidenceDeps {
   person?: string | null;
   /** The notes the run relied on: read from its rows in the recall log unless given. */
   relied?: EvidenceV1['relied'];
+  /** What the run's team has of a note (`readRelied`). Without it, no note is named. */
+  has?: TeamWords;
   repeats?: EvidenceRepeat[];
   /** The branch the result is on now, when it is not the run's own: merged into the one checked out. */
   branch?: string | null;
@@ -320,7 +322,7 @@ export async function runEvidence(deps: RunEvidenceDeps, taskId: string): Promis
     detected,
     repo: projectKey(deps.db, task.project),
     who: { person: deps.person ?? null, ...whoWorked(deps.db, task) },
-    relied: deps.relied ?? readRelied(deps.db, runSessionId(task.id)),
+    relied: deps.relied ?? readRelied(deps.db, runSessionId(task.id), deps.has),
     ...(deps.repeats ? { repeats: deps.repeats } : {}),
     ...(deps.branch !== undefined ? { branch: deps.branch } : {}),
     client: deps.client,
@@ -344,7 +346,7 @@ export interface RecallRow {
 export interface ReliedNote {
   id: number;
   text: string;
-  /** It is shared with a team. Anything else is private to this computer. */
+  /** The team has it. Anything else is only counted. */
   shared: boolean;
   /** Its author's name, when it is known. */
   author: string | null;
@@ -391,11 +393,22 @@ const refsOf = (value: unknown): string[] => {
   }
 };
 /**
- * `relied` for one session id, read from memory: its `recalls` rows and the notes they name. A
- * note counts as shared when its sharing state says so; a teammate's note has its author's name,
- * and the person's own shared note has theirs.
+ * What the team that reads the evidence has of a note, by its number here: `teamHas` of @mypi/team,
+ * which this package does not know. Null for a note it does not have.
  */
-export function readRelied(db: DatabaseSync, session: string): EvidenceV1['relied'] {
+export type TeamWords = (
+  note: number,
+) => { text: string; author: string | null; at: number } | null;
+/**
+ * `relied` for one session id, read from memory: its `recalls` rows and the notes they name. A note is
+ * named only when the team `has` it, in the team's words and with its author's name (0.34.2). Any other
+ * is counted: one the person keeps, one about them, one on its way. Without `has`, all of them are.
+ */
+export function readRelied(
+  db: DatabaseSync,
+  session: string,
+  has: TeamWords = () => null,
+): EvidenceV1['relied'] {
   const recalls = (
     db
       .prepare('SELECT refs, cited, applied FROM recalls WHERE session = ? ORDER BY id')
@@ -403,33 +416,10 @@ export function readRelied(db: DatabaseSync, session: string): EvidenceV1['relie
   ).map((r) => ({ refs: refsOf(r.refs), cited: refsOf(r.cited), applied: refsOf(r.applied) }));
   const used = [...new Set(recalls.flatMap((r) => [...r.cited, ...r.applied]))];
   if (!used.length) return reliedOn(recalls, []);
-  const me = personName(db);
-  const read = db.prepare(
-    `SELECT i.id, i.text, i.share, i.author, i.created, u.name AS author_name
-     FROM items i LEFT JOIN team_users u ON u.id = i.author WHERE i.id = ?`,
-  );
   const notes = used.flatMap((ref): ReliedNote[] => {
-    const row = read.get(Number(ref.slice(2))) as
-      | {
-          id: number;
-          text: string;
-          share?: string | null;
-          author?: string | null;
-          created?: number | null;
-          author_name?: string | null;
-        }
-      | undefined;
-    return row
-      ? [
-          {
-            id: Number(row.id),
-            text: String(row.text),
-            shared: row.share === 'shared',
-            author: row.author ? (row.author_name ?? null) : me,
-            at: row.created ?? null,
-          },
-        ]
-      : [];
+    const id = Number(ref.slice(2));
+    const words = has(id);
+    return words ? [{ id, shared: true, ...words }] : [];
   });
   return reliedOn(recalls, notes);
 }

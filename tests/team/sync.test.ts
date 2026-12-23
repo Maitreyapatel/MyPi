@@ -218,8 +218,7 @@ describe('team sync', () => {
           who.memory.items.supersede(pick(mine)!.id, `fact ${step} corrected`, 'user correction');
         else if (op === 2)
           who.memory.items.update(pick(any)!.id, { status: 'retired' }, 'wrong', 'user');
-        else if (op === 3 && mine.length)
-          who.memory.items.update(pick(mine)!.id, { share: 'private' }, 'private', 'user');
+        else if (op === 3 && mine.length) who.memory.items.keep(pick(mine)!.id, 'here');
         else if (op === 4)
           who.memory.items.update(pick(any)!.id, { status: 'pinned' }, 'pin', 'user');
         else if (mine.length) who.memory.items.forget(pick(mine)!.id, 'user');

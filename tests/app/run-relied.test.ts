@@ -9,6 +9,8 @@ import { leadTools, runCoordinator, runEvidence } from '@mypi/research';
 import { evidenceProblem, setMeta, type EvidenceV1 } from '@mypi/shared';
 import { memoryRoutes, type DaemonContext } from '../../apps/mypi/src/daemon/main.js';
 import { runMemory, type RunCall } from '../../apps/mypi/src/research-memory.js';
+import { teamHas } from '@mypi/team';
+import { onServer } from '../helpers/on-server.js';
 import { fakeAgent, seen, setup } from '../helpers/research.js';
 
 const NOW = Date.UTC(2026, 11, 19, 12);
@@ -44,6 +46,7 @@ const evidence = (): Promise<EvidenceV1> =>
       person: 'Ann',
       detect: async () => null,
       now: () => NOW,
+      has: teamHas(memory.db, memory.project(run.repo).id),
     },
     run.task.id,
   );
@@ -70,6 +73,11 @@ beforeAll(async () => {
   id.unused = note('The score is printed by metric.js as JSON.', 'shared', 'u-chen');
   // Never found by this run: it shares no word with the goal or with a search.
   id.unseen = note('Zebra quartz xylophone.', 'shared', 'u-chen');
+  // The team has all of them but the private one.
+  const project = memory.project(run.repo).id;
+  onServer(memory.db, project, id.mine, { author: 'u-ann' });
+  for (const n of [id.team, id.unused, id.unseen])
+    onServer(memory.db, project, n, { author: 'u-chen' });
 
   // The background service's own handlers for the two routes a run calls, without a socket.
   const routes = new Map<string, (body: Record<string, unknown>) => unknown>();

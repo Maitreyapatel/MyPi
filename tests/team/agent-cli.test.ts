@@ -99,7 +99,7 @@ const fill = () => {
     },
     'user',
   );
-  ann.memory.items.update(note.id, { share: 'private', privateTo: 'me' }, 'private', 'user');
+  ann.memory.items.keep(note.id, 'me');
   addEpisode(ann.memory.db, {
     project,
     session: 'pi:s1',
@@ -253,13 +253,7 @@ describe('mypi team agent', () => {
         { kind: 'project', type: 'fact', project, text, source: 'user' },
         'user',
       );
-    const keep = (text: string) =>
-      ann.memory.items.update(
-        add(text).id,
-        { share: 'private', privateTo: 'me' },
-        'private',
-        'user',
-      );
+    const keep = (text: string) => ann.memory.items.keep(add(text).id, 'me');
     keep('My salary review is in March');
     const share = async (text: string) => {
       add(text);

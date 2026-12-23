@@ -778,6 +778,8 @@ export class FakeTeamServer {
         return fail(409, 'This project stays in your private workspace.');
       if (this.api < 3 && this.ensureMeIfAny(me))
         return fail(409, 'Update MyPi on this computer, then share again.');
+      if ([...this.projects.values()].some((p) => p.team === to.id && p.remote === project.remote))
+        return fail(409, 'That team already has a project for this repository.');
       // Changed since the client last looked: it pulls, checks what goes, and asks again.
       if (typeof body.seen === 'number') {
         const top = Math.max(

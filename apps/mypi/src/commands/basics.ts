@@ -490,11 +490,15 @@ export async function doctor(contexts: Contexts) {
       // Off everywhere, and the server does not know it: what it holds is older.
       if (mine?.unsent && !mine.ready)
         line('optional', `Your MyPi: ${mine.unsent.text}`, mine.unsent.fix);
+      const { onceKeptLine, upgradeNotice } = await import('@mypi/team');
+      // Notes that MyPi before 0.34.2 let out: their person decides, so it is not a failure.
+      const team = status?.server
+        ? await ipc<{ onceKept?: number[] }>(socket, '/team/status', {}).catch(() => null)
+        : null;
+      const once = onceKeptLine(team?.onceKept, COMMAND);
+      if (once) line('optional', once);
       // A newer MyPi is out: informational, nothing is broken.
-      if (status?.newer) {
-        const { upgradeNotice } = await import('@mypi/team');
-        line('optional', upgradeNotice(status.newer, COMMAND));
-      }
+      if (status?.newer) line('optional', upgradeNotice(status.newer, COMMAND));
     } catch (error) {
       healthy = line('bad', 'Background service', (error as Error).message);
     }

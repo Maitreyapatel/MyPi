@@ -59,7 +59,7 @@ project notes are sent (`adopt`, `sweep`), and `cantJoin` says why a project can
 known by a key (`keyKind` in `packages/protocol`): the git remote, the first commit, a folder id,
 or the home folder. Notes about you, notes kept from a team and session summaries go to the
 account's own `me:` project (`me.ts`), never to a team. The guard lets notes that look personal
-into the private workspace and keeps them from teams. `cloud off` deletes the server copy and
+into the private workspace and keeps them from teams; a note its person keeps goes to neither. `cloud off` deletes the server copy and
 remembers the choice (`cloud.off` in the memory's meta). `team share --team` moves a private
 project into a team (`moveToTeam`). The cloud address is one constant
 (`packages/shared/src/cloud.ts`); `MYPI_CLOUD_URL` overrides it, and tests set it to nothing.
@@ -196,6 +196,23 @@ was refused for its sign-in or its name, by kind and time, for doctor, Settings 
 `tests/app/answering.test.ts` compares all that the asker, the server and both logs hold after a pass,
 with and without a draft, and after an answer, with and without a second look.
 `tests/app/agent-tools.test.ts` holds the list of what an agent can do.
+
+**What a team may have of a note** (0.34.2). Two places decide, and nothing else does:
+
+- `Items.keep` (`packages/memory/src/items.ts`) is the one function that keeps a note or shares it.
+  It holds for the note's line: what it replaced and what replaces it. A person's act is journaled as
+  `private`, `here` or `share`; what follows from another computer as `sync`. `Items.said` reads the
+  last one. No undo, record, move or merge writes those columns.
+- `guard.ts` (`packages/team/src`) answers what a project's team has of a note (`teamHas`: only one
+  that stands on its server now, in the server's words) and passes the words that leave: notes, votes,
+  comments, suggestions, runs, cards, hand-offs. `TeamSync.put` and a card take only `Passed` words,
+  which no other file makes. `tests/team/exits.test.ts` lists every call to a server: a new one fails
+  there until it is written down.
+
+`apply.ts` and `me.ts` read what comes back. A note has one place on the server. A removal by its
+person says `kept: true`, a share by an act says `conflict: null`; anything else is an older change,
+and the note stays kept. What a restored server does not know is told again.
+`tests/team/kept-walk.test.ts` walks at random through all of it, with an oracle.
 
 ## Platforms
 

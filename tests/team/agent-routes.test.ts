@@ -49,7 +49,7 @@ const kept = (text: string, remote = WEB) => {
     { kind: 'project', type: 'fact', project: row.project, text, source: 'user' },
     'user',
   );
-  return ann.memory.items.update(item.id, { share: 'private', privateTo: 'me' }, 'private', 'user');
+  return ann.memory.items.keep(item.id, 'me');
 };
 
 beforeEach(async () => {

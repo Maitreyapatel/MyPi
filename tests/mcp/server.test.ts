@@ -225,3 +225,23 @@ test('evidence_show asks for this folder’s evidence, and gives the word, the r
   );
   await client.close();
 });
+test('a note that an agent writes says who wrote it, and passes on that it stays with its person', async () => {
+  const seen: [string, Record<string, unknown>][] = [];
+  const note =
+    'It has words of a note you keep, so it stays yours. To share it: `mypi memory share 7`.';
+  const call = (async (route: string, body: Record<string, unknown>) => {
+    seen.push([route, body]);
+    return { id: 7, kind: 'project', type: 'fact', batch: 'b1', note };
+  }) as unknown as Call;
+  const { client } = await connect(memoryTools('claude-code', call, 'claude:s1'));
+  const said = async (tool: string, args: Record<string, unknown>) =>
+    JSON.stringify((await client.callTool(tool, args)).content);
+  expect(await said('memory_save', { text: 'The export stops in March' })).toContain(note);
+  expect(await said('memory_correct', { id: 3, text: 'It stops in May' })).toContain(note);
+  const by = { agent: 'claude-code', session: 'claude:s1', cwd: '/start' };
+  expect(seen).toMatchObject([
+    ['/memory/save', { ...by, source: 'tool:claude-code' }],
+    ['/memory/edit', { ...by, id: 3 }],
+  ]);
+  await client.close();
+});

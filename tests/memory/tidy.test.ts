@@ -45,8 +45,7 @@ test('near-duplicates merge, unless one of them is a teammate’s note', () => {
 });
 
 // A note you kept from the team is never made into one with a note the team has: its words would go.
-const keep = (id: number, privateTo: 'me' | null) =>
-  memory.items.update(id, { share: 'private', privateTo }, 'private', 'user');
+const keep = (id: number, privateTo: 'me' | null) => memory.items.keep(id, privateTo ?? 'here');
 test('near-duplicates stay apart when one is kept from the team', () => {
   const open = note('Deploys run from the main branch.', [1, 0, 0]);
   const mine = note('Deploys run from main.', [0.99, 0.05, 0]);

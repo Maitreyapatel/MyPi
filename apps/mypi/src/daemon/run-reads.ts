@@ -134,6 +134,8 @@ export function runReads(d: Pick<DaemonContext, 'routes' | 'memory'>, sync: Team
 export interface RunReads {
   /** What a chat reads that writes for a run whose team gets the result; null: everything. */
   chat: (chat: Pick<ChatView, 'scope' | 'ref' | 'private'>) => TeamOnly | null;
+  /** An agent of yours starts a run with this spec: refused when it copies a note that the team does not have. */
+  start: (repo: string, spec: string) => void;
   /** Whether a team gets what is said to this run, or to a new one in this folder or project. */
   toTeam: (where: { run: string } | { repo: string }) => boolean;
 }
@@ -165,6 +167,10 @@ export function chatReads(d: Pick<DaemonContext, 'memory'>, sync: TeamSync, stor
       if (scope !== 'setup' || !ref || isPrivate) return null;
       const project = memory.project(ref).id;
       return teamOfRun(memory.db, project) ? only(project) : null;
+    },
+    start(repo, spec) {
+      const project = memory.project(repo).id;
+      if (teamOfRun(memory.db, project)) refuseCopy(sync, project, spec);
     },
     toTeam(where) {
       if ('run' in where) return teamGets(d, store.find(where.run));

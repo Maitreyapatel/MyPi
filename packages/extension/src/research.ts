@@ -241,7 +241,7 @@ export function registerResearch(
       }
       const result = await daemon.call<{ task: TaskView; resumed: boolean; sandboxed?: boolean }>(
         '/research/start',
-        { cwd: getCwd(), name: params.name },
+        { cwd: getCwd(), name: params.name, via: 'pi' },
       );
       void refresh();
       return text(

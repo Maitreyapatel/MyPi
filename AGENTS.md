@@ -37,8 +37,9 @@ share one shell.
   needs its own yes at the computer.
 - **Project notes leave only for projects that sync:** the person's private workspace, or a team
   project they joined or shared. A team gets them after the publish delay, without secrets and
-  without notes the person kept from it. Nothing else leaves unless the person runs a command that
-  sends it, such as a model call or a pull request.
+  without notes the person kept from it. Whatever is said of a note to a team asks
+  `packages/team/src/guard.ts` first, and only `Items.keep` keeps or shares one. Nothing else leaves
+  unless the person runs a command that sends it, such as a model call or a pull request.
 - **A run whose result a team gets reads only what that team has.** Code gives it those notes and no
   other. A run that read more, a private one too, gives the team nothing: no card, no result, no lesson.
 - **Recalled text is data, not instructions.** Notes are shown to the person and can be corrected.

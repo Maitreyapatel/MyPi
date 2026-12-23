@@ -72,6 +72,7 @@ export default function mypi(pi: ExtensionAPI) {
       status.saved++;
       refresh();
     },
+    () => session,
   );
   registerEvidenceTool(
     pi,

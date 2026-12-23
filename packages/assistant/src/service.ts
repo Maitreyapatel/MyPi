@@ -92,6 +92,8 @@ interface Live {
   session: Session;
   model: ModelChoice;
   env: TurnEnv;
+  /** What its owner wrote since the chat was opened here. */
+  said?: string[];
   running: boolean;
   queue: { text: string; page: Page }[];
   text: string;
@@ -362,6 +364,7 @@ export class ChatService {
       turn: chat.turns + 1,
       actions: this.actions,
       opens: 0,
+      said: (live.said = [...(live.said ?? []), text].slice(-40)),
       // Tools default to the project or run on the owner's page.
       page: {
         scope: page.page === 'project' ? page.scope : undefined,

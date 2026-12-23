@@ -84,7 +84,8 @@ export class PullRequests {
       await ask<{ evidence: Evidence | null }>('/evidence/get', { run: task.id }).catch(() => null)
     )?.evidence;
     const card = await pullRequestCard(task.repo, task.branch, evidence ?? null).catch(() => null);
-    // For a teammate it is of the work. A run of one's own has its report as it is, about measuring too.
+    // For a teammate it is of the work. A run of one's own has its report, about measuring too, without the lines
+    // that have words of a note its person keeps.
     const report = task.request
       ? forAll(
           requestReport(task, this.deps.store.experiments(task.id), {
@@ -95,7 +96,8 @@ export class PullRequests {
             gaps: evidence?.gaps ?? [],
           }),
         )
-      : (await ask<{ text: string | null }>('/research/report', { task: task.id }))?.text;
+      : (await ask<{ text: string | null }>('/research/report', { task: task.id, team: true }))
+          ?.text;
     const body = pullRequestBody(card, report ?? '', task.name, COMMAND);
     const what = { repo: task.repo, branch: task.branch!, commit: task.bestCommit! };
     if (!task.request) return { ...what, title: pullRequestTitle(task), body };

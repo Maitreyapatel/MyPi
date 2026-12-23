@@ -372,6 +372,8 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
     const secret = findSecret(text);
     if (secret) throw bad(`Not kept: it seems to contain ${secret}.`, 'Take it out first.');
     return async () => {
+      // One change, so that one undo takes all of it back.
+      const batch = newBatch('answer');
       const item = transaction(sync.db, () => {
         const made = memory.items.add(
           {
@@ -383,11 +385,9 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
             confidence: 0.9,
           },
           'user',
-          newBatch('answer'),
+          batch,
         );
-        sync.db
-          .prepare("UPDATE items SET share = 'shared', private_to = NULL WHERE id = ?")
-          .run(made.id);
+        memory.items.keep(made.id, null, { batch });
         sync.db
           .prepare("UPDATE team_outbox SET due = 0 WHERE kind = 'note' AND uid = ?")
           .run(made.uid!);
