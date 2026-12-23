@@ -376,6 +376,18 @@ describe('git on this computer', () => {
     expect((await run('git', ['--version'], { cwd: repo })).stdout).toContain('git version');
     expect(existsSync(mark)).toBe(false);
   });
+
+  it.skipIf(!bwrapAvailable())(
+    'settings with a password are not there for a request, and git works',
+    async () => {
+      const look = 'git config --get remote.origin.url; git log --oneline | wc -l; false';
+      expect((await trial(look)).tail).toContain(origin);
+      git(repo, 'config', 'remote.origin.url', 'https://ben:made-up-word@example.com/api.git');
+      const { tail } = await trial(look);
+      expect(tail).not.toContain('made-up-word');
+      expect(tail).toContain('1');
+    },
+  );
 });
 
 describe('packages of the person’s folder', () => {

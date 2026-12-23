@@ -297,7 +297,12 @@ export async function trial(
       said.state === 'cannot' && said.network && !plan.network
         ? ' Allow the network below, or choose another check.'
         : '';
-    return { state: said.state, text: `${said.text}${fix}`, tail: redact(said.tail) };
+    // Both hold what a command printed: a character that hides or moves text is not shown.
+    return {
+      state: said.state,
+      text: agentLine(`${said.text}${fix}`),
+      tail: cleanLines(redact(said.tail)),
+    };
   } finally {
     release();
     await rm(`${path}-agent`, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});

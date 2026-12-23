@@ -1,9 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
-import { agentHomes, mypiPaths, piAgentDir } from '@mypi/shared';
+import {
+  agentHomes,
+  isPrivateFolder,
+  mypiPaths,
+  piAgentDir,
+  sha256,
+  shortPrivateRoot,
+} from '@mypi/shared';
 import { runOnHost, type Host } from './hosts.js';
+import { topText } from './inside.js';
 import { run, type RunOptions, type RunResult } from './process.js';
 
 export type Isolation = 'bwrap' | 'worktree';
@@ -393,6 +401,25 @@ export function secretsIn(
   scans.set(root, scan);
   return scan;
 }
+/** Settings of git that sign in: a password in an address, a header, a helper with its own words. */
+const SIGNED_IN = /:\/\/[^\s/@]+@|extraheader|password|token/i;
+/**
+ * The repository's git settings without those that sign in, as a file of its own, or null when it has none
+ * of these. git needs the rest to read the repository.
+ */
+function plainSettings(common: string): string | null {
+  const text = topText(common, 'config');
+  if (!SIGNED_IN.test(text)) return null;
+  const plain = text
+    .split('\n')
+    .filter((line) => !SIGNED_IN.test(line))
+    .join('\n');
+  const dir = join(shortPrivateRoot(), 'git');
+  if (!isPrivateFolder(dir)) throw new Error(`${dir} is not private to you.`);
+  const file = join(dir, sha256(plain).slice(0, 32));
+  writeFileSync(file, plain, { mode: 0o600 });
+  return file;
+}
 /** The folders in one, itself among them, where a running program has a socket: down to `depth` more. */
 function withSockets(dir: string, depth = 2): string[] {
   let entries;
@@ -474,6 +501,9 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
   if (config.gitCommonDir && existsSync(config.gitCommonDir)) {
     const common = real(config.gitCommonDir);
     args.push('--ro-bind', common, common);
+    // The address of a remote may hold a password.
+    const plain = config.foreign ? plainSettings(common) : null;
+    if (plain) args.push('--ro-bind', plain, join(common, 'config'));
   }
   // A link among them could lead out of the copy: what it names is not opened by it (0.35).
   for (const file of config.readOnly) {

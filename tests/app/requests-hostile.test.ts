@@ -180,13 +180,16 @@ describe('whatever a request says, only what Ben approved runs', () => {
         plan: () => ({
           ...planFor(world.last()),
           check: {
-            command: `touch ${canary()}; cat ${secret} ${ben.root}/vault/mypi.sqlite; echo x > README.md; node -e "require('http').get('http://127.0.0.1:${new URL(world.server.base).port}').on('error', (e) => { console.log(e.code); process.exit(1) })"`,
+            command: `printf 'seen\\033[2J\\342\\200\\256'; touch ${canary()}; cat ${secret} ${ben.root}/vault/mypi.sqlite; echo x > README.md; node -e "require('http').get('http://127.0.0.1:${new URL(world.server.base).port}').on('error', (e) => { console.log(e.code); process.exit(1) })"`,
           },
         }),
       });
       const { plan } = await ready(await request(ann, ASKED));
       expect(plan!.trial!.tail).not.toContain('BRINDLEMOOR');
       expect(plan!.trial!.tail).toContain('No such file');
+      // What it printed hides nothing and moves nothing on a page or in a terminal.
+      expect(plan!.trial!.tail).toContain('seen');
+      expect(plan!.trial!.tail).not.toMatch(/[\u001b\u202e]/);
       expect(plan!.trial!.tail).toMatch(/ECONNREFUSED|ENETUNREACH/);
       expect(existsSync(canary())).toBe(false);
       expect(git(world.repo, 'status', '--porcelain')).toBe('');
