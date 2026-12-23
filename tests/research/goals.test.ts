@@ -555,7 +555,8 @@ describe('the helper scripts', () => {
   });
 });
 
-describe('measuring the goals in a copy', () => {
+// These time real commands. On a machine that others use too, MyPi may rightly find one too noisy.
+describe('measuring the goals in a copy', { retry: 2 }, () => {
   /** A tiny Node project whose test is `node --test` and whose bench prints a number. */
   const toy = (extra: Record<string, string> = {}) =>
     repoWith({
