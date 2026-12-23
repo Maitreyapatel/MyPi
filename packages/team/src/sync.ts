@@ -948,7 +948,7 @@ export class TeamSync {
       const { local: _local, ...data } = old!;
       // A vote or a comment names a note: one the team does not have is not named there.
       const note = kind === 'vote' ? String(data.note) : /^note:(.+)$/.exec(String(data.on))?.[1];
-      if (note && !target?.personal && !this.live('note', note))
+      if (note && !target?.personal && !this.teamHad(note))
         return this.waiting('note', note) ? undefined : null;
       const said =
         kind === 'run' && target && !target.personal
@@ -1063,6 +1063,16 @@ export class TeamSync {
     const kept = !!item && keptOf(item) !== null && this.features.has('keys');
     return { ...op, deleted: true, ...(kept ? { patch: { kept: true } } : {}) };
   }
+  /**
+   * The team has this note, or had it when its server went back to an older copy: then its author sends it
+   * again. Not one that you keep.
+   */
+  private teamHad(uid: string) {
+    if (this.live('note', uid)) return true;
+    const at = this.known('note', uid);
+    const item = this.itemOf(uid);
+    return !!at && !at.deleted && at.version < 0 && !(item && keptOf(item));
+  }
   /** What a run's record says to the team that gets it (guard.ts). */
   runWords(
     uid: string,
@@ -1109,7 +1119,8 @@ export class TeamSync {
   }
   /** MyPi keeps a note that looks personal: this one alone, since only its words were looked at. */
   keepPersonal(id: number) {
-    this.items.keep(id, this.features.has('me') ? 'me' : 'here', { by: 'sync', line: false });
+    const how = this.features.has('me') ? 'me' : 'here';
+    this.items.keep(id, how, { by: 'sync', line: false, personal: true });
   }
   /**
    * Your notes whose paths the server has not got yet (0.34): set while it did not offer

@@ -10,7 +10,7 @@ import {
   mergeProjects,
 } from '@mypi/memory';
 import { mergeOp, type PushOp } from '@mypi/protocol';
-import type { MemoryItem } from '@mypi/shared';
+import type { MemoryItem, UserError } from '@mypi/shared';
 import { onceKeptLine, toHerself } from '@mypi/team';
 import { fakeLlm } from '../helpers/fake-llm.js';
 import {
@@ -1123,6 +1123,24 @@ describe('what a model writes', () => {
     for (const word of ['QUARTZ', 'BASALT']) expect(w.leaks(word, ben)).toEqual([]);
     expect(state(desk, saved.id)).toBe('me');
   });
+  holds('F7: and Pi, whose searches are in the log too', async (w) => {
+    const desk = await w.computer('desk', w.a.token, withMemoryRoutes);
+    const ben = await w.computer('ben', w.b.token);
+    w.about(desk, 'BASALT prefers holidays by the lake');
+    const save = (session: string) =>
+      desk.route<{ id: number }>('/memory/save', {
+        text: 'The export stops until the BASALT holidays',
+        cwd: w.repo,
+        source: 'tool',
+        kind: 'project',
+        type: 'fact',
+        session,
+      });
+    await desk.route('/memory/search', { query: 'BASALT holidays', cwd: w.repo, session: 's1' });
+    expect(state(desk, (await save('s1')).id)).toBe('me');
+    await w.settle();
+    expect(w.leaks('BASALT', ben)).toEqual([]);
+  });
   holds("F7: words the person typed in that session are not a note's", async (w) => {
     const desk = await w.computer('desk', w.a.token, withMemoryRoutes);
     const mine = w.add(desk, 'QUARTZ the acme contract ends in March');
@@ -1787,24 +1805,65 @@ describe('notes that MyPi before 0.34.2 let out', () => {
 });
 
 describe('what is in the way of nothing else', () => {
-  holds('an undo that cannot be done is passed over, and named', async (w) => {
-    const [desk, lap] = [await w.computer('desk'), await w.computer('lap')];
-    const other = w.add(desk, 'The queue drains before a deploy');
-    const note = w.add(desk, 'The export runs at two');
+  holds(
+    'an undo that cannot be done names the change before it, and leaves that alone',
+    async (w) => {
+      const [desk, lap] = [await w.computer('desk'), await w.computer('lap')];
+      const other = w.add(desk, 'The queue drains before a deploy');
+      const note = w.add(desk, 'The export runs at two');
+      await w.settle();
+      desk.memory.items.pin(other.id, true, 'user');
+      await desk.route('/memory/private', { id: note.id });
+      await w.settle();
+      lap.memory.items.supersede(noteOf(lap, 'at two')!.id, 'The export runs at nine', 'user');
+      await w.settle();
+      const refused = (): UserError => {
+        try {
+          desk.memory.items.undo();
+        } catch (error) {
+          return error as UserError;
+        }
+        throw new Error('it was undone');
+      };
+      refused();
+      const why = refused();
+      expect(why.message).toMatch(/has new words since you kept it/);
+      expect(why.fix).toContain(
+        'The change before it is "pin" of "The queue drains before a deploy".',
+      );
+      expect(desk.memory.items.require(other.id).status).toBe('pinned');
+      // By its name it goes.
+      desk.memory.items.undo(/memory undo (\S+)`\.$/.exec(why.fix!)![1]!);
+      expect(desk.memory.items.require(other.id).status).toBe('active');
+      expect(state(desk, note.id)).toBe('me');
+    },
+  );
+  holds('a run says its result, also when a note that MyPi kept is gone', async (w) => {
+    const desk = await w.computer('desk');
+    const gone = w.add(desk, 'I like the QUARTZ import better');
     await w.settle();
-    desk.memory.items.pin(other.id, true, 'user');
-    await desk.route('/memory/private', { id: note.id });
+    expect(state(desk, gone.id)).toBe('me');
+    desk.memory.items.forget(gone.id, 'user');
+    const said = desk.sync.runWords(`${w.a.id}:run1`, w.project, {
+      name: 'import',
+      goal: 'Make the import faster',
+      report: 'It reads twice.\nThe QUARTZ part is slow.',
+    });
+    expect(said.report).toBe('It reads twice.');
+  });
+  holds('a comment waits for no note that a restored server lost', async (w) => {
+    const desk = await w.computer('desk');
+    const ben = await w.computer('ben', w.b.token);
+    w.fake.epoch = 'one';
+    const copy = w.fake.copy();
+    w.add(ben, 'GRANITE is sold in April');
     await w.settle();
-    lap.memory.items.supersede(noteOf(lap, 'at two')!.id, 'The export runs at nine', 'user');
+    desk.sync.comment(w.project, `note:${noteOf(desk, 'GRANITE')!.uid}`, 'Is it May now?');
+    w.fake.restore(copy);
+    await w.settle(desk);
     await w.settle();
-    const done = desk.memory.items.undo();
-    expect(done.batch).toMatch(/^pin:/);
-    expect(done.left).toEqual([expect.stringMatching(/has new words since you kept it/)]);
-    expect(desk.memory.items.require(other.id).status).toBe('active');
-    // By its name it says why, as before.
-    const keep = batchOf(desk, note.id, 'private');
-    expect(() => desk.memory.items.undo(keep)).toThrow(/has new words since you kept it/);
-    expect(state(desk, note.id)).toBe('me');
+    expect(JSON.stringify(w.teamRecords())).toContain('Is it May now?');
+    expect(noteOf(desk, 'GRANITE')).toBeTruthy();
   });
   holds('when the server does not say what is new, notes wait and a comment goes', async (w) => {
     const desk = await w.computer('desk');

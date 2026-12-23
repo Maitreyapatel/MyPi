@@ -257,10 +257,12 @@ export function runWords(
   data: Record<string, unknown>,
 ): Passed<Record<string, unknown>> {
   const theirs = notesAt(db, held ?? teamPlaces(db, project));
-  const known = [data.name, data.goal, data.metric, ...theirs.map((note) => note.text)]
-    .filter((text) => typeof text === 'string')
-    .join(' ')
-    .replace(/\s+/g, ' ');
+  const line = (texts: unknown[]) =>
+    texts
+      .filter((text) => typeof text === 'string')
+      .join(' ')
+      .replace(/\s+/g, ' ');
+  const asked = line([data.name, data.goal, data.metric]);
   // Its record may stand in another project than the one it ran in here: a merge was undone on this computer.
   const ran = db.prepare('SELECT project FROM tasks WHERE id = ?').get(run) as Row | undefined;
   const places = new Set([project, ran?.project ? String(ran.project) : project]);
@@ -268,7 +270,8 @@ export function runWords(
   const secret = keptWords(
     [...places].flatMap((place) => privateNotes(db, place)),
     {
-      transcript: `user: ${known}`,
+      transcript: `user: ${asked}`,
+      known: line(theirs.map((note) => note.text)),
       read: readIn(items, runSessionId(run)),
       byItself: (id) => items.keptByItself(id),
     },

@@ -273,11 +273,12 @@ describe('a note that a model writes for its person', () => {
     features([]);
     expect(written('Renaming the status field waits.')).toBe('here');
   });
-  test('goes by what the agent was given: a kept note it never had tells only when it is said again', () => {
+  test('goes by what the agent was given: a kept note it never had tells by two words', () => {
     const mine = keep(remember(KEPT).id);
     const other = remember('Refunds take a month.');
     expect(written('Renaming the export waits.', given(other.id))).toBeNull();
-    expect(written(`Note: ${KEPT}`, { session: 's1' })).toBe('me');
+    // It may have heard of it elsewhere: in a summary, or in the shell.
+    expect(written('Renaming the field of a customer waits.', { session: 's1' })).toBe('me');
     expect(written('Renaming the export waits.', given(mine.id))).toBe('me');
   });
   test('is kept for two words of a note about the person that it was given, or when it says one again', () => {
@@ -294,6 +295,22 @@ describe('a note that a model writes for its person', () => {
     remember('Invoices for acme go out on Mondays');
     expect(written('The acme import is slow', { project: project() })).toBeNull();
   });
+  test('says a note about the person again, though the open notes have each of its words', () => {
+    about('Earns less than the others in the team');
+    for (const text of ['The team earns points', 'Less code is better', 'Others wait for the lock'])
+      remember(text);
+    const text = 'Note: earns less than the others in the team';
+    expect(written(text, { project: project() })).toBe('me');
+    expect(written(text, { project: project(), said: [text] })).toBeNull();
+  });
+  test('has three words of a note about the person that it was given, though the open notes have them', () => {
+    const note = about('Is looking for another job since November');
+    for (const text of ['The job queue drains first', 'Looking up a user is slow', 'Another cache'])
+      remember(text);
+    const text = 'Hand over the api, Ann is looking for another job';
+    expect(written(text, { project: project() })).toBeNull();
+    expect(written(text, { project: project(), ...given(note.id) })).toBe('me');
+  });
   test('one that MyPi keeps by itself does not make the next one kept', () => {
     keep(remember('The export stops for acme').id);
     const save = (text: string) =>
@@ -305,6 +322,19 @@ describe('a note that a model writes for its person', () => {
     // From now on it is the person's own word.
     memory.items.keep(first.id, 'me');
     expect(memory.items.keptByItself(first.id)).toBe(false);
+  });
+  test('new words that the person gives a kept note are theirs, also when the earlier ones are gone', () => {
+    const { items } = memory;
+    const mine = keep(remember('The export stops for acme').id);
+    const next = items.supersede(mine.id, 'The export stops for good', 'user correction');
+    items.forget(mine.id, 'user');
+    expect([keptOf(items.require(next.id)), items.keptByItself(next.id)]).toEqual(['me', false]);
+    // One that looks personal, by MyPi's first look, and one that is gone.
+    const looks = remember('I like tabs better');
+    items.keep(looks.id, 'me', { by: 'sync', line: false, personal: true });
+    expect(items.keptByItself(looks.id)).toBe(true);
+    items.forget(looks.id, 'user');
+    expect(items.keptByItself(looks.id)).toBe(false);
   });
   test('ordinary notes stay open, however many notes about the person there are', () => {
     for (const text of [

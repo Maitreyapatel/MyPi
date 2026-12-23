@@ -43,6 +43,8 @@ export function registerMemoryTools(
         query: params.query,
         cwd: getCwd(),
         archive: params.include_transcripts ?? false,
+        // The notes found are logged for this session (0.34.2), as for the other agents.
+        session: getSession(),
       });
       const lines = result.items.map(noteLine);
       for (const hit of result.archive)

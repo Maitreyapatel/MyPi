@@ -190,12 +190,7 @@ export function memoryRoutes(d: DaemonContext) {
   /** An agent that writes a note (0.34.2): its session, which says what it was given, and what was typed there. */
   const writerOf = async (b: Record<string, unknown>): Promise<Writer> => {
     const session = sessionOf(b, optStr(b, 'session', 200));
-    if (!session) return {};
-    // The notes that Pi's agent looks up are not in the log: it may have had any.
-    return {
-      said: await typedIn(memory.db, session),
-      ...(isOtherAgent(b.agent) ? { session } : {}),
-    };
+    return session ? { said: await typedIn(memory.db, session), session } : {};
   };
   /** A note is saved or changed: by a person at once, by an agent once it is known what they typed. */
   const writes =
@@ -319,7 +314,7 @@ export function memoryRoutes(d: DaemonContext) {
     const next = memory.items.supersede(
       old,
       text,
-      'user correction',
+      writer ? 'user correction (agent)' : 'user correction',
       batch,
       undefined,
       undefined,

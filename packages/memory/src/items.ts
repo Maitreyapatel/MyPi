@@ -6,6 +6,7 @@ import {
   ITEM_TYPES,
   looksPersonal,
   pathsProblem,
+  truncate,
   UserError,
   redact,
   type ItemKind,
@@ -65,12 +66,10 @@ function asBefore({ before, after }: JournalEntry, now: MemoryItem | null | unde
 }
 /** Undo of a keep, refused: the note has words since that nobody shared. */
 class StaysKept extends UserError {}
-export interface Undone {
-  batch: string;
-  changes: number;
-  /** Newer changes that could not be undone, and why (0.34.2). */
-  left?: string[];
-}
+/** What a model does of its person's notes, in the journal: Pi's agent, the others, a run, Ask MyPi. */
+const BY_MODEL = /^(tool|research)\b|\((agent|assistant)\)$|^assistant$/;
+/** How the journal names a note that MyPi keeps since it looks personal. */
+const PERSONAL = 'looks personal';
 /** What was last said of a note: that it is kept, or open; by its person here, or by another computer. */
 export interface Said {
   how: 'me' | 'here' | 'open';
@@ -83,6 +82,8 @@ export interface Said {
   unshared?: boolean;
   /** Open only because its person took back that they kept it: nobody said that a team may have it. */
   undone?: boolean;
+  /** MyPi keeps it since it looks personal: this computer's first look. */
+  personal?: boolean;
 }
 export type ItemPatch = Partial<
   Pick<
@@ -471,8 +472,15 @@ export class Items {
     {
       by = 'user',
       line = true,
+      personal = false,
       batch,
-    }: { by?: Said['by']; line?: boolean | readonly number[]; batch?: string } = {},
+    }: {
+      by?: Said['by'];
+      line?: boolean | readonly number[];
+      /** MyPi keeps it since it looks personal. */
+      personal?: boolean;
+      batch?: string;
+    } = {},
   ): MemoryItem {
     return transaction(this.db, () => {
       const item = this.require(id);
@@ -502,7 +510,7 @@ export class Items {
         this.setKept(n, how ? 'private' : 'shared', how === 'me' ? 'me' : null);
         if (n === id && by === 'user') this.touch(n);
         const after = this.require(n);
-        this.log(into, op, n, before, after, by === 'user' ? 'user' : name);
+        this.log(into, op, n, before, after, by === 'user' ? 'user' : personal ? PERSONAL : name);
         if (op === 'sync') this.onChange?.(before, after, 'sync');
       }
       return this.require(id);
@@ -608,7 +616,7 @@ export class Items {
   private acts(id: number): Row[] {
     return this.db
       .prepare(
-        `SELECT id, op, batch, before, after, undone FROM journal WHERE item = ? AND (${[
+        `SELECT id, op, batch, cause, before, after, undone FROM journal WHERE item = ? AND (${[
           ...ACTS,
           'kept',
           'shared',
@@ -630,7 +638,8 @@ export class Items {
       if (row.op === 'share' || String(row.batch).startsWith('shared:'))
         return { how: 'open', by, at: Number(row.id), ...(after ? { shared: after } : {}) };
       const how = (after ? keptOf(after) : null) ?? (row.op === 'here' ? 'here' : 'me');
-      return { how, by, ...(unshared ? { unshared } : {}) };
+      const personal = row.cause === PERSONAL;
+      return { how, by, ...(unshared ? { unshared } : {}), ...(personal ? { personal } : {}) };
     }
     // All of it was undone: its person took it back. It is again what it was before the first of them.
     const first = rows.at(-1);
@@ -643,14 +652,22 @@ export class Items {
   }
   /**
    * MyPi keeps this note by itself: it looks personal, or a model wrote it with words of one you keep
-   * (`keptWhenWritten`). You said nothing of it, nor of a note of its line.
+   * (`keptWhenWritten`). You said nothing of it, nor of a note of its line. When nobody can tell any more (it is
+   * gone, it came from another computer), it counts as kept by you.
    */
   keptByItself(id: number): boolean {
+    const item = this.get(id);
+    if (!item || !keptOf(item)) return false;
     const said = this.said(id);
-    if (said) return said.by === 'sync' && looksPersonal(this.require(id));
+    if (said) return said.by === 'sync' && !!said.personal;
     if (this.line(id).some((n) => this.said(n)?.by === 'user')) return false;
-    const first = this.db.prepare('SELECT op FROM journal WHERE item = ? ORDER BY id LIMIT 1');
-    return (first.get(id) as Row | undefined)?.op === 'add';
+    const first = this.db
+      .prepare('SELECT op, cause, after FROM journal WHERE item = ? ORDER BY id LIMIT 1')
+      .get(id) as Row | undefined;
+    if (first?.op !== 'add') return false;
+    const born = first.after ? keptOf(JSON.parse(String(first.after)) as MemoryItem) : null;
+    // MyPi before 0.34.2 wrote nothing down when it kept one that looks personal.
+    return born ? BY_MODEL.test(String(first.cause)) : looksPersonal(item);
   }
   /** A team has this note of yours: not only your private workspace, where any note is shared. */
   withTeam({ project, share }: MemoryItem): boolean {
@@ -937,30 +954,31 @@ export class Items {
     }
     return changes;
   }
-  /**
-   * Undo a batch (default: the most recent one that isn't undone yet). Returns the batch id. By default it
-   * passes over one that cannot be undone any more, and says which (`left`): it would be in the way for good.
-   */
-  undo(batch?: string): Undone {
+  /** Undo a batch (default: the most recent one that isn't undone yet). Returns the batch id. */
+  undo(batch?: string): { batch: string; changes: number } {
     if (batch) return this.undoBatch(batch);
     const latest = this.db.prepare(
       `SELECT batch FROM journal WHERE undone = 0 AND op NOT IN ('feedback','topic','sync')
-         AND batch NOT IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 1`,
+         AND batch != ? ORDER BY id DESC LIMIT 1`,
     );
-    const passed = new Map<string, StaysKept>();
-    for (;;) {
-      const row = latest.get(JSON.stringify([...passed.keys()])) as Row | undefined;
-      if (!row) throw [...passed.values()][0] ?? new UserError('Nothing to undo.');
-      try {
-        const done = this.undoBatch(String(row.batch));
-        return passed.size ? { ...done, left: [...passed.values()].map((e) => e.message) } : done;
-      } catch (error) {
-        if (!(error instanceof StaysKept)) throw error;
-        passed.set(String(row.batch), error);
-      }
+    const last = latest.get('') as Row | undefined;
+    if (!last) throw new UserError('Nothing to undo.');
+    try {
+      return this.undoBatch(String(last.batch));
+    } catch (error) {
+      if (!(error instanceof StaysKept)) throw error;
+      // It would be in the way for good. What is older goes only by its name: its person may not mean it.
+      const older = latest.get(String(last.batch)) as Row | undefined;
+      const entry = older && this.journal(1, String(older.batch))[0];
+      const words = ((entry?.before ?? entry?.after) as Partial<MemoryItem> | null)?.text;
+      if (!entry) throw error;
+      throw new UserError(
+        error.message,
+        `${error.fix} The change before it is "${entry.op}"${words ? ` of "${truncate(words, 60)}"` : ''}. To undo that one: \`${commandName()} memory undo ${entry.batch.slice(-8)}\`.`,
+      );
     }
   }
-  private undoBatch(batch: string): Undone {
+  private undoBatch(batch: string): { batch: string; changes: number } {
     return transaction(this.db, () => {
       // A short id from `memory journal` is the end of a batch id.
       const full = (

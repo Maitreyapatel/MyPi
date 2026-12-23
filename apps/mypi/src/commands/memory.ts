@@ -516,16 +516,13 @@ export async function memoryCommand(contexts: Contexts, args: string[]) {
     }
     case 'undo': {
       const id = flag(flags, 'batch') ?? flags.positionals[0];
-      const result = await call<{ batch: string; changes: number; left?: string[] }>(
-        context,
-        '/memory/undo',
-        { ...(id ? { batch: id } : {}) },
-      );
-      return emit(flags, result, () =>
-        [
-          ...(result.left ?? []).map((why) => `Not undone: ${why}`),
-          `Undid ${result.changes} change${result.changes === 1 ? '' : 's'} (${result.batch}).`,
-        ].join('\n'),
+      const result = await call<{ batch: string; changes: number }>(context, '/memory/undo', {
+        ...(id ? { batch: id } : {}),
+      });
+      return emit(
+        flags,
+        result,
+        () => `Undid ${result.changes} change${result.changes === 1 ? '' : 's'} (${result.batch}).`,
       );
     }
     case 'restore': {

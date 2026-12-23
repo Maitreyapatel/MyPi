@@ -57,6 +57,8 @@ const once = (ask: () => boolean) => {
 export interface Judged {
   /** The session: what the person typed, and what was said beside that. */
   transcript: string;
+  /** Words that are no news where the text goes: what the open notes there say. Nobody typed them. */
+  known?: string;
   /** The text of the note that is changed: its words are no news. */
   before?: string;
   /**
@@ -82,36 +84,40 @@ export const fromKept = (
 ): MemoryItem | null => keptWords(kept, judged)(text);
 /**
  * The same question for many texts (`fromKept`). An agent that writes in a project has most of its words from
- * there: "deploy" in a note about you says nothing. So a note it was not given (`read`) is taken only when the
- * text says it again, and one that MyPi keeps by itself is judged as a note about you is.
+ * there: "deploy" in a note about you says nothing. So by one word tells only a note that you keep and that it
+ * was given (`read`), or may have been. By two tell the other ones you keep (it may have heard of them
+ * elsewhere: in a summary, or in the shell), and those about you that it was given. The rest tell when the text
+ * says them again. One that MyPi keeps by itself is judged as a note about you is.
  */
 export function keptWords(
   kept: readonly MemoryItem[],
-  { transcript, before, read, byItself }: Judged,
+  { transcript, known = '', before, read, byItself }: Judged,
 ): (text: string) => MemoryItem | null {
   if (!kept.length) return () => null;
   const old = tellingWords(before ?? '');
-  const said = [...tellingWords(transcript), ...old];
+  const said = [...new Set([...tellingWords(`${transcript}\n${known}`), ...old])];
   const typed = [...tellingWords(typedBy(transcript)), ...old];
   const notes = kept.map((note) => ({
     note,
     theirs: tellingWords(note.text),
     given: read === undefined || !!read?.has(note.id),
-    /** One word of it tells: you keep it, and the writer had it, or nobody knows. */
-    tells: once(
-      () => keptOf(note) !== null && (!read || read.has(note.id)) && !byItself?.(note.id),
-    ),
+    /** You keep it, by a word of yours. */
+    yours: once(() => keptOf(note) !== null && !byItself?.(note.id)),
   }));
   return (text) => {
     const words = tellingWords(text);
-    const takes = ({ theirs, given, tells }: (typeof notes)[number]) => {
+    const takes = ({ note, theirs, given, yours }: (typeof notes)[number]) => {
       const its = words.filter((word) => near(word, theirs));
       if (!its.length) return false;
       const unsaid = its.filter((word) => !same(word, said)).length;
       const untyped = its.filter((word) => !same(word, typed)).length;
       const mostly = its.length > 2 && its.length >= words.length * 0.6;
       if ((untyped > 1 && mostly) || (given && unsaid > 1)) return true;
-      return (unsaid > 0 || untyped > 1 || (before === undefined && mostly)) && tells();
+      // Three words of a note that it was given are no chance, though the open notes have each of them.
+      if (untyped > 2 && read?.has(note.id)) return true;
+      if (unsaid > 1 && yours()) return true;
+      const one = unsaid > 0 || untyped > 1 || (before === undefined && mostly);
+      return one && (given || !read) && yours();
     };
     return notes.find(takes)?.note ?? null;
   };
@@ -153,11 +159,10 @@ export function keptWhenWritten(
   const open = items
     .list({ limit: 100_000 })
     .filter((note) => places.includes(note.project) && !mine.has(note.id));
-  const transcript = [...said, ...(project ? open.map((note) => note.text) : [])]
-    .map((words) => `user: ${words.replace(/\s+/g, ' ')}`)
-    .join('\n');
+  const transcript = said.map((words) => `user: ${words.replace(/\s+/g, ' ')}`).join('\n');
   const taken = fromKept(text, notes, {
     transcript,
+    known: project ? open.map((note) => note.text).join(' ') : '',
     read: session ? readIn(items, session) : null,
     byItself: (id) => items.keptByItself(id),
     ...(old ? { before: old.text } : {}),

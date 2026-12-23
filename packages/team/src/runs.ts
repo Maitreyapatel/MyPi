@@ -4,6 +4,7 @@ import {
   cardStatus,
   cardSummary,
   cardText,
+  errorMessage,
   evidenceProblem,
   evidenceV1,
   findSecret,
@@ -255,7 +256,14 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       backfilling = false;
     }
   };
-  host.on(async (event: DaemonEvent) => {
+  /** Nobody waits for these: an error in one must not end the background service. */
+  const on = (act: (event: DaemonEvent) => Promise<void>) =>
+    host.on((event) => {
+      act(event).catch((error: unknown) =>
+        host.log(`team: ${event.type} was not told: ${errorMessage(error)}`),
+      );
+    });
+  on(async (event) => {
     if (!sync.api || !event.type.startsWith('research.') || typeof event.task !== 'string') return;
     const snap = await call<ResearchSnapshot>('/research/snapshot', { task: event.task }).catch(
       () => null,
@@ -304,7 +312,7 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
     host.emit('team.changed', {});
     return { steer: on };
   });
-  host.on(async (event: DaemonEvent) => {
+  on(async (event) => {
     // A teammate suggested a direction for one of your runs, and you let them steer it.
     if (event.type === 'team.comment' && event.direction === true) {
       const on = String(event.on ?? '');
