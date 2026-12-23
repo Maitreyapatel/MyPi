@@ -40,8 +40,10 @@ export function planLines(
   const id = shortId(t.id);
   const out: string[] = [];
   if (run) out.push('', run.line, `  See it: \`${command} research status ${run.name}\`.`);
-  if (run?.pull?.url) out.push(`  The pull request: ${run.pull.url}`);
-  else if (run?.passed) {
+  if (run?.pull?.url) {
+    out.push(`  The pull request: ${run.pull.url}`);
+    if (run.pull.unheard) out.push(`  ${run.pull.unheard.text} ${run.pull.unheard.fix}`);
+  } else if (run?.passed) {
     if (run.pull?.problem)
       out.push(`  ${[run.pull.problem.text, run.pull.problem.fix].filter(Boolean).join(' ')}`);
     if (run.pull?.noTest) out.push('  The change brings no test of the project’s own.');

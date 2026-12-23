@@ -145,6 +145,8 @@ export class Threads {
   private inFlight: number | null = null;
   /** The threads the last pull listed, also those that were here already as they are. */
   private brought = new Set<string>();
+  /** Set by requests.ts: the server did not take the message with a pull request's address. */
+  onUnheard: ((thread: string, refusal: TeamError) => void) | undefined;
   /** Threads someone waits on right now, in a terminal or an agent: they get no alert of the answer. */
   readonly waitedOn = new Map<string, number>();
   readonly pull = oneAtATime(() => this.pullOnce());
@@ -689,8 +691,10 @@ export class Threads {
       if (body.team) this.markPublished(body.team, this.agentBody(body.team));
       return;
     }
-    if (op === 'message' && body.message!.via === 'mypi' && this.get(thread)?.kind !== 'work') {
-      this.forgetAnswer(body.message!.id);
+    if (op === 'message' && body.message!.via === 'mypi') {
+      // Of a request: where its pull request is. That goes again once what was in the way is over.
+      if (this.get(thread)?.kind === 'work') this.onUnheard?.(thread, refusal);
+      else this.forgetAnswer(body.message!.id);
       return;
     }
     if (op !== 'start' && op !== 'message') return;

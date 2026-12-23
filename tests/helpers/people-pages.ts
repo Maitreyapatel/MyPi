@@ -1277,6 +1277,24 @@ export const peopleStates = (): PeopleState[] => [
     ),
   },
   {
+    // The pull request is open, and the server did not take its address.
+    name: 'request-checked-unheard',
+    hash: T,
+    says: 'Ann has not heard of it yet',
+    answers: wanted(
+      view({
+        run: run('The check passed 3 of 3 times. A second opinion agrees.', true, true, {
+          ...{ url: PULL, number: 482, at: ago(MINUTE) },
+          unheard: {
+            text: 'Ann has not heard of it yet: your MyPi is off in Acme.',
+            fix: 'Turn it on again, and MyPi tells them.',
+          },
+        }),
+      }),
+      { state: 'checked', needsYou: false, words: 'The work passed its check.' },
+    ),
+  },
+  {
     name: 'request-proposed',
     hash: T,
     says: 'github.com/acme/api #482',

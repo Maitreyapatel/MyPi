@@ -86,8 +86,11 @@ const heardIn =
     noteModel(sync.db, model, error);
 /** How long MyPi waits, when it stops, for what goes on here to end. */
 const STOP_MS = 10_000;
-/** What came of one attempt: done with it, left for now, or to be begun again (after a sync). */
-type Tried = 'done' | 'left' | 'again' | 'sync' | 'refused';
+/**
+ * What came of one attempt: done with it, left for now, or to be begun again (after a sync). `moved`: the
+ * answer came, and what its asker reads had changed, or this computer's time was over.
+ */
+type Tried = 'done' | 'left' | 'again' | 'moved' | 'sync' | 'refused';
 
 export class Answering {
   private readonly stopping = new AbortController();
@@ -194,6 +197,7 @@ export class Answering {
   /** One question, from the claim to the answer or to its person. */
   private async one(id: string) {
     let alone = true;
+    let moved = false;
     for (let again = 0; ; again++) {
       const tried = await this.attempt(id, alone);
       if (this.stopped || tried === 'done' || tried === 'left') return;
@@ -203,6 +207,12 @@ export class Answering {
       }
       // The server did not take the answer though the rules fit: a note it quotes has changed since.
       if (tried === 'refused') alone = again === 0;
+      // Claimed again, once: the new claim says what the asker reads now.
+      if (tried === 'moved') {
+        if (moved) return;
+        moved = true;
+        continue;
+      }
       if (tried === 'again') continue;
       this.syncing = true;
       await this.sync.sync().catch(() => {});
@@ -233,6 +243,7 @@ export class Answering {
       if (row !== null) {
         const went = await threads.send(row, SEND_MS);
         if (!(went instanceof TeamError)) return 'done';
+        if (went.code === THREAD_CODES.movedOn) return 'moved';
         return went.status === 400 ? 'refused' : this.refusal(went);
       }
     }
@@ -279,17 +290,21 @@ export class Answering {
     what: 'draft' | 'plan' | null,
   ): Promise<Tried> {
     const { threads } = this.deps;
-    const want = (now: ThreadDetail) =>
-      what === 'plan' ? wantPlan(this.sync, now) : wantDraft(this.sync, now, reads);
+    const want = (now: ThreadDetail, theirs = reads) =>
+      what === 'plan' ? wantPlan(this.sync, now) : wantDraft(this.sync, now, theirs);
     // The asker wrote on meanwhile, and nobody has read that yet.
     if (threads.get(t.id)?.seq !== t.seq) return 'again';
     if (what) want(t);
     else forgetDraft(this.sync, t.id);
     try {
-      await threads.claim(t.id);
+      const claim = await threads.claim(t.id);
+      // What the asker reads may have changed since the first claim: the draft goes by what it is now.
+      const others = claim.reads.join() !== reads.join();
+      if (what === 'draft' && others) want(t, claim.reads);
       await threads.pass(t.id);
       const now = threads.get(t.id);
-      if (what && now?.state === 'passed' && lastAsked(now)?.id !== lastAsked(t)?.id) want(now);
+      if (what && now?.state === 'passed' && lastAsked(now)?.id !== lastAsked(t)?.id)
+        want(now, claim.reads);
       return 'done';
     } catch (error) {
       // Without an answer from the server the thread may have moved all the same.

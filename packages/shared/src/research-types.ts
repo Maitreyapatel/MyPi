@@ -137,8 +137,10 @@ export interface RunPull {
   problem?: { text: string; fix: string | null; at: number };
   /** The change brings no test, and the one that checked it is not in the project. */
   noTest?: boolean;
-  /** The asker's thread was told of it. */
+  /** The asker's thread was told of it, or is being told. */
   told?: boolean;
+  /** The server did not take that: why the asker has not heard of it, and what to do. */
+  unheard?: { text: string; fix: string };
 }
 export interface TaskView {
   id: string;

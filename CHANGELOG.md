@@ -45,6 +45,7 @@
   disagrees, or a change with no test, leaves it to you.
 - **A plan opens as text, with its command and test in full.** Change turns it into fields.
 - **Each way a pull request can fail is one sentence with what to do.** Then try again: the work stays checked.
+- **When your teammate could not be told of a pull request, the request says why,** and MyPi tells them later.
 - **Deleting a request does not stop its work.** The run's page says that the request is gone.
 - **Runs in the browser's menu is now called Research runs.** Addresses and commands stay the same.
 - **Threads with teammates show on Today and in alerts,** and are kept until either of you deletes them.

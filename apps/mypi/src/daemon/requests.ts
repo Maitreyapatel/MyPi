@@ -24,6 +24,7 @@ import {
   OTHER_AGENTS,
   serverText,
   sha256,
+  THREAD_CODES,
   truncate,
   UserError,
   type PlanView,
@@ -37,6 +38,7 @@ import {
 import {
   changePlan,
   forgetDraft,
+  knownTeams,
   lastAsked,
   MAY_START,
   oneAtATime,
@@ -153,13 +155,46 @@ export function leavesToPerson(task: TaskRecord, t: ThreadDetail): string | null
   return null;
 }
 
+/** Why the asker has not heard of a pull request, for the person who opened it, and what to do. */
+export function unheardWhy(
+  t: ThreadDetail,
+  team: string,
+  refusal: Pick<TeamError, 'status' | 'code' | 'message'>,
+) {
+  const name = serverText(t.askerName) || 'Your teammate';
+  const why = (text: string, fix: string) => ({
+    text: `${name} has not heard of it yet: ${text}`,
+    fix,
+  });
+  if (refusal.code === THREAD_CODES.off)
+    return why(`your MyPi is off in ${team}.`, 'Turn it on again, and MyPi tells them.');
+  if (refusal.code === THREAD_CODES.movedOn)
+    return {
+      text: `${name} has not heard of it: the thread is closed, or went on meanwhile.`,
+      fix: 'Tell them yourself.',
+    };
+  if (refusal.status === 400)
+    return why(
+      'your server knows no project of this team at that address.',
+      'Look at the project under Team. MyPi tries again by itself.',
+    );
+  return why(`your server said: ${refusal.message}`, 'MyPi tries again by itself.');
+}
+/** How long the next try waits after the server refused an address, and at most after many. */
+const AGAIN_MS = 5 * 60_000;
+const AGAIN_AT_MOST_MS = 3_600_000;
+
 export class Requests {
+  /** Runs whose address the server refused: when it goes again, and after how many tries. */
+  private readonly later = new Map<string, { at: number; tries: number; off: boolean }>();
   /** Requests being started by this very process. */
   private readonly at = new Set<string>();
   /** Requests whose Start was broken off, until it is known whether the server heard of it. */
   private readonly brokenOff = new Set<string>();
   readonly follow = oneAtATime(() => this.followAll());
-  constructor(private readonly deps: RequestDeps) {}
+  constructor(private readonly deps: RequestDeps) {
+    deps.threads.onUnheard = (thread, refusal) => this.unheard(thread, refusal);
+  }
   private get sync(): TeamSync {
     return this.deps.threads.sync;
   }
@@ -592,13 +627,10 @@ export class Requests {
    * the other threads do not wait for it: `busy` holds this one.
    */
   private propose(t: ThreadDetail, run: TaskRecord) {
-    const { pulls, store, threads } = this.deps;
+    const { pulls, threads } = this.deps;
     const pull = run.pull;
     if (!pull || !passed(run) || pulls.busy(run.id)) return;
-    if (pull.url) {
-      if (!pull.told) threads.propose(t, pull.url, () => store.patchPull(run.id, { told: true }));
-      return;
-    }
+    if (pull.url) return this.address(t, run, pull.url);
     if (!pull.auto || pull.problem) return;
     const name = serverText(t.askerName) || 'your teammate';
     const tell = (message: string, detail: string) =>
@@ -624,6 +656,38 @@ export class Requests {
         threads.tellHere(t.id);
         void this.follow().catch(() => {});
       });
+  }
+  /** The server did not take the address: the asker was not told, and the page says why. */
+  private unheard(thread: string, refusal: TeamError) {
+    const { store, threads } = this.deps;
+    const [t, run] = [threads.get(thread), store.forRequest(thread)];
+    if (!t || !run?.pull?.url) return;
+    const tries = (this.later.get(run.id)?.tries ?? 0) + 1;
+    const wait = Math.min(AGAIN_AT_MOST_MS, AGAIN_MS * 2 ** Math.min(tries - 1, 10));
+    const off = refusal.code === THREAD_CODES.off;
+    this.later.set(run.id, { at: Date.now() + wait, tries, off });
+    store.patchPull(run.id, { told: null, unheard: unheardWhy(t, this.teamName(t), refusal) });
+  }
+  private teamName = (t: ThreadDetail) =>
+    knownTeams(this.sync).find((team) => team.id === t.team)?.name ?? 'your team';
+  /** A rule or a switch changed: what waited for your MyPi to be on again goes now. */
+  switched() {
+    for (const [run, { off }] of this.later) if (off) this.later.delete(run);
+    void this.follow().catch(() => {});
+  }
+  /** Tell the thread where its pull request is, once, when the server can take it. */
+  private address(t: ThreadDetail, run: TaskRecord, url: string) {
+    const { store, threads } = this.deps;
+    if (run.pull!.told || (this.later.get(run.id)?.at ?? 0) > Date.now()) return;
+    // The server takes a word of your MyPi only while it is on, so it is not asked while it is off.
+    if (!rulesFor(this.sync, t.team).on) {
+      const off = { status: 409, code: THREAD_CODES.off, message: '' };
+      const unheard = unheardWhy(t, this.teamName(t), off);
+      if (run.pull!.unheard?.text === unheard.text) return;
+      store.patchPull(run.id, { unheard });
+      return threads.tellHere(t.id);
+    }
+    threads.propose(t, url, () => store.patchPull(run.id, { told: true, unheard: null }));
   }
   private next(t: ThreadDetail, run: TaskRecord | undefined, broken: boolean): ThreadState | null {
     const ended = !run || !active(run);
@@ -683,6 +747,7 @@ export function requestsPlugin(
     requests.begin();
     d.events.on((event) => {
       if (event.type.startsWith('research.')) again();
+      else if (event.type === 'team.changed') requests.switched();
     });
     threads.on(again);
     threads.sync.synced.push(() => Promise.resolve(again()));

@@ -819,6 +819,7 @@ async function threadItems(
         kind: 'ask',
         title: `The work for ${t.with.name} passed its check: ${t.title}`,
         detail:
+          plan?.run?.pull?.unheard?.text ??
           plan?.run?.pull?.problem?.text ??
           'Look at the result. Then open the pull request, or say “not now”.',
         actions: [],

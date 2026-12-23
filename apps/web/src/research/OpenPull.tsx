@@ -39,9 +39,16 @@ export function OpenPull({
   const { pull } = run;
   if (pull?.url)
     return (
-      <p>
-        The pull request is open: <PullLink url={pull.url} />
-      </p>
+      <>
+        <p>
+          The pull request is open: <PullLink url={pull.url} />
+        </p>
+        {asked && pull.unheard && (
+          <p className="notice warn small" role="status">
+            {pull.unheard.text} {pull.unheard.fix}
+          </p>
+        )}
+      </>
     );
   const readAll = run.recall === 'private' || run.recall === 'before';
   const problem = pull?.problem && [pull.problem.text, pull.problem.fix].filter(Boolean).join(' ');

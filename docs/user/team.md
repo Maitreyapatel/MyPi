@@ -450,7 +450,8 @@ you need `gh` on this computer, signed in, and the right to push.
   stays on your computer.
 
 Your teammate reads "Ben's MyPi opened a pull request for you", on Today and in an alert. Its address is in
-the thread for both of you.
+the thread for both of you. When your MyPi is off by then, they do not hear of it: the request says so, and
+MyPi tells them once it is on again.
 
 **Open the pull request when it passes** in the plan is your yes in advance, for this one request. MyPi then
 opens it by itself and tells you at once. It leaves the pull request to you when a second opinion disagrees

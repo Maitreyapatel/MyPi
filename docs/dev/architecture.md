@@ -165,7 +165,8 @@ into a plan, and a plan into a run of the one engine there is.
   none.
 - `threads/start` keeps the person's tick with the run, with the asker's last message. `Requests.propose`
   opens by it once, and only what the check and the second opinion confirmed. The thread then gets one
-  message `via: 'mypi'` with the address, which moves it to `proposed`.
+  message `via: 'mypi'` with the address, which moves it to `proposed`. When the server refuses it, `told`
+  is undone, `tasks.pull.unheard` says why, and it goes again later or once the switch is on, never at once.
 
 `tests/app/requests-hostile.test.ts` records every program that starts while hostile requests come in.
 `tests/app/pull-requests.test.ts` reads what the stand-in `git` and `gh` (`tests/helpers/fake-hub.ts`) got,

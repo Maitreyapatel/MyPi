@@ -854,6 +854,65 @@ describe('a question is answered once', () => {
     ]);
   });
 
+  it('by what its asker reads now: a project left while it was written closes it', async () => {
+    const id = [...server.fake.projects.values()].find((p) => p.remote === API)!;
+    /** The model thinks, and meanwhile Chen leaves the project, or is in it again. */
+    const flips = (times: number) => {
+      const llm = model();
+      const { complete } = llm;
+      return Object.assign(llm, {
+        async complete(system: string, user: string) {
+          if (times-- > 0) {
+            const was = id.members.get(chen.id);
+            if (was) id.members.delete(chen.id);
+            else id.members.set(chen.id, { role: 'member', joined: 0 });
+          }
+          return complete.call(llm, system, user);
+        },
+      });
+    };
+    const claims = (thread: string) =>
+      server.fake.threads.asked.filter((c) => c.thread === thread).map((c) => c.answer);
+    const first = flips(1);
+    const one = at(ben, { llm: async () => first });
+    const asked = await ask(chen);
+    const t = await comes(chen, asked, 'passed');
+    // Refused, claimed again, and by the rule for its people it is Ben's to answer now.
+    expect([t.messages.length, claims(asked)]).toEqual([1, ['held', 'held', 'held']]);
+    await one.answering.stop();
+    // Each time something else: it is claimed again once, and then left for a while.
+    await use('team');
+    id.members.set(chen.id, { role: 'member', joined: 0 });
+    const always = flips(100);
+    const two = at(ben, { llm: async () => always });
+    const again = await ask(chen, `${QUESTION} (again)`);
+    await until(() => claims(again).length >= 2);
+    await until(() => !two.answering.busy);
+    await sleep(100);
+    expect(claims(again)).toEqual(['held', 'held']);
+    expect((await read(chen, again)).state).toBe('waiting');
+  });
+
+  it('and a draft names under itself what its asker may read by then', async () => {
+    const place = [...server.fake.projects.values()].find((p) => p.remote === API)!;
+    const names = async (leaves: boolean) => {
+      const llm = fakeLlm([
+        () => {
+          // It cannot answer. Meanwhile Chen leaves the project, so its notes are not hers to read.
+          if (leaves) place.members.delete(chen.id);
+          return JSON.stringify({ covered: false, answer: '', cites: [] });
+        },
+      ]);
+      const { answering } = at(ben, { llm: async () => llm });
+      const id = await ask(chen, `${QUESTION} (${leaves})`);
+      await comes(chen, id, 'passed');
+      const draft = await drafted(id);
+      await answering.stop();
+      return draft.names.map((source) => source.kind);
+    };
+    expect([await names(false), await names(true)]).toEqual([['note'], []]);
+  });
+
   it('and never through a sign-in that came meanwhile: somebody else’s, or on another server', async () => {
     const mine = ben.sync.api!;
     let other: ReturnType<typeof vi.spyOn> | undefined;
