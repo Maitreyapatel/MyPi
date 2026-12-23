@@ -1,8 +1,8 @@
 // research/launch (0.32): the spec and every helper file a call brings are checked for a clash
 // before anything is written. One with other content is replaced only when the call says so.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { existsSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Memory } from '@mypi/memory';
 import type { TaskRecord } from '@mypi/research';
@@ -122,4 +122,28 @@ it('with no clash it writes as before: new files, and files that already say the
     }),
   ).rejects.toThrow('needs a "# Scope" section');
   expect(existsSync(at('.mypi/research/broken'))).toBe(false);
+});
+
+it('a link in the project, on the way to the spec or a helper file, is not written through', async () => {
+  const outside = join(dir.path, 'outside');
+  for (const [place, make] of [
+    ['.mypi', () => symlinkSync(outside, at('.mypi'))],
+    [
+      '.mypi/research/speed',
+      async () => {
+        await mkdir(at('.mypi/research'), { recursive: true });
+        symlinkSync(outside, at('.mypi/research/speed'));
+      },
+    ],
+  ] as const) {
+    await mkdir(join(outside, 'research'), { recursive: true });
+    await make();
+    await expect(launch({ files: helper('x\n'), overwrite: true }), place).rejects.toMatchObject({
+      message: `\`${place}\` in this project is a link, so MyPi writes nothing there.`,
+    });
+    expect(readdirSync(outside)).toEqual(['research']);
+    expect(readdirSync(join(outside, 'research'))).toEqual([]);
+    await rm(at('.mypi'), { recursive: true });
+  }
+  expect(started).toEqual([]);
 });

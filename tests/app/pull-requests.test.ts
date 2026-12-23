@@ -81,7 +81,9 @@ const press = (task: Pick<TaskRecord, 'id'>, more: Record<string, unknown> = {})
 const runOf = async (task: Pick<TaskRecord, 'id'>) =>
   (await ben.route<{ task: TaskView }>('/research/get', { task: task.id })).task;
 /** What would open or change something out there. */
-const wentOut = () => hub.changes().map(({ program, args }) => `${program} ${args[0]}`);
+/** What a program was asked to do, without what git was told for that call alone. */
+const asked = (args: string[]) => (args[0] === '-c' ? args.slice(2) : args);
+const wentOut = () => hub.changes().map(({ program, args }) => `${program} ${asked(args)[0]}`);
 const URL7 = 'https://github.com/acme/api/pull/7';
 
 describe('from checked work to a pull request', () => {
@@ -99,7 +101,7 @@ describe('from checked work to a pull request', () => {
     expect([run!.passed, run!.pull!.url]).toEqual([true, undefined]);
     expect(await press(task)).toEqual({ url: URL7, number: 7 });
     expect(
-      hub.calls().map(({ program, args }) => `${program} ${args.slice(0, 2).join(' ')}`),
+      hub.calls().map(({ program, args }) => `${program} ${asked(args).slice(0, 2).join(' ')}`),
     ).toEqual(['gh auth status', 'git push --no-follow-tags', 'gh pr create']);
     // What was checked is on the project's remote, on the run's own branch; the main one did not move.
     expect(git(origin, 'rev-parse', task.branch!)).toBe(task.bestCommit);

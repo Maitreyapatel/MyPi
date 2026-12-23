@@ -24,6 +24,7 @@ import {
 import { loggedOp, offeredOps, OPS, refusal as refusedRemotely } from '@mypi/remote';
 import { EXPOSED_ROUTES } from '../../apps/mypi/src/daemon/http.js';
 import { runEvidence, TaskStore } from '@mypi/research';
+import { sha256, type RequestView } from '@mypi/shared';
 import { git } from '../helpers/tmp.js';
 import { API, list, page, until, type Computer } from '../helpers/two-projects.js';
 
@@ -125,6 +126,28 @@ describe('from a request to checked work', () => {
       ),
     ).not.toMatch(/askedBy|"request"|Ann\b/);
   }, 90_000);
+
+  it('nobody knows the folder of its test before: each plan has another', async () => {
+    const { ready, plan } = await world.at({}, { spawn: () => {} });
+    const folder = (view: RequestView) =>
+      /\.mypi\/research\/(request-[0-9a-f]{10})\/state\.test\.js$/.exec(view.plan!.check)?.[1];
+    const id = await request(ann, ASKED);
+    const first = folder(await ready(id));
+    expect(first).toBeTruthy();
+    // It says nothing of the thread, whose id the asker chose.
+    expect(first).not.toContain(sha256(id).slice(0, 6));
+    await ben.route('/threads/plan/make', { id });
+    await until(async () => {
+      const view = await plan(id);
+      return view.state === 'ready' && folder(view) !== first;
+    });
+    const second = folder(await ready(id));
+    expect(second).toBeTruthy();
+    // It stays with the plan, also when he changes that.
+    const now = (await plan(id)).plan!;
+    await ben.route('/threads/plan/save', { id, print: now.print, goal: 'Name it state.' });
+    expect(folder(await plan(id))).toBe(second);
+  }, 60_000);
 
   it('starts from the remote’s newest code, whatever is checked out or not pushed here', async () => {
     writeFileSync(join(repo, 'src/orders.js'), "exports.field = () => 'MOONDRIFT';\n");
@@ -735,13 +758,13 @@ describe('when there is no plan', () => {
     );
     const id = await request(ann, ASKED);
     expect(await why(id)).toContain('wrote its drafts for today');
-    const { check, ...given } = planFor(id);
+    const { goal, files } = planFor(id);
     const saved = await ben.route<Awaited<ReturnType<typeof plan>>>('/threads/plan/save', {
       id,
       project: API,
-      ...given,
-      check: check.test!.command,
-      test: { name: 'state.test.js', text: check.test!.text },
+      goal,
+      files,
+      check: `node -e "if (require('./src/orders.js').field() !== 'state') process.exit(1)"`,
     });
     expect(saved).toMatchObject({ state: 'ready', plan: { stops: null, marks: [], why: '' } });
     ben.memory.db.exec("DELETE FROM budget WHERE purpose LIKE 'draft%'");

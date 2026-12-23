@@ -1,21 +1,28 @@
 import { lstatSync } from 'node:fs';
-import {
-  copyFile,
-  lstat,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readlink,
-  rm,
-  stat,
-  utimes,
-} from 'node:fs/promises';
+import { copyFile, lstat, mkdtemp, readlink, realpath, rm, stat, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { sha256, UserError, type EvidenceFile } from '@mypi/shared';
+import { copyInside, readInside } from './inside.js';
 import { run } from './process.js';
+import { behindLink } from './sandbox.js';
 import { globMatcher } from './spec.js';
 
+/**
+ * git runs no program that a repository names: no hook, no watcher of files, nothing in a repository inside
+ * this one. The person's own filters are another matter: see `foreignCopies`.
+ */
+const NOTHING_RUNS = [
+  'core.hooksPath=/dev/null',
+  'core.fsmonitor=false',
+  'submodule.recurse=false',
+].flatMap((setting) => ['-c', setting]);
+/** The copies that hold someone else's commit, with what turns off the person's filters in each. */
+const foreignCopies = new Map<string, Awaited<ReturnType<typeof filtersOff>>>();
+/** From now on every git call in this copy runs none of the person's filters (0.35). */
+export async function holdForeign(repo: string, path: string) {
+  foreignCopies.set(path, await filtersOff(repo));
+}
 const env = () => ({
   ...process.env,
   GIT_TERMINAL_PROMPT: '0',
@@ -36,18 +43,22 @@ export async function gitWith(
 ): Promise<string> {
   return (await gitRaw(cwd, extra, args, input)).trim();
 }
+/** For a list of files that decides what is guarded: of a very long one, not only the end is kept. */
+const WHOLE = 512 * 1024 * 1024;
 /** As gitWith, with the output as git wrote it: a list ended by NUL keeps every byte of a name. */
 async function gitRaw(
   cwd: string,
   extra: NodeJS.ProcessEnv,
   args: string[],
   input?: string,
+  most = 8 * 1024 * 1024,
 ): Promise<string> {
-  const result = await run('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
+  const off = foreignCopies.get(cwd);
+  const result = await run('git', [...NOTHING_RUNS, ...(off?.args ?? []), ...args], {
     cwd,
-    env: { ...env(), ...extra },
+    env: { ...env(), ...off?.env, ...extra },
     timeout: 120_000,
-    maxBytes: 8 * 1024 * 1024,
+    maxBytes: most,
     ...(input !== undefined ? { input } : {}),
   });
   if (result.code !== 0)
@@ -67,12 +78,13 @@ export async function repoRoot(cwd: string): Promise<string> {
   }
 }
 export async function removeWorktree(repo: string, path: string) {
+  foreignCopies.delete(path);
   await git(repo, 'worktree', 'remove', '--force', path).catch(() => {});
 }
 /**
- * Where a copy holds someone else's commit (0.33, a repeat of a pull request's check): nothing is
- * copied in through a link it brings, and no filter driver runs on its checkout. (No git hook
- * runs for any copy: `git` turns them off.)
+ * Where a copy holds someone else's commit (0.33, a repeat of a pull request's check; 0.35, a teammate's
+ * request): no filter driver runs on its checkout or later, and no link of the person's folder is copied
+ * in. (No git hook runs for any copy: `git` turns them off.)
  */
 export interface Foreign {
   foreign?: boolean | undefined;
@@ -80,8 +92,8 @@ export interface Foreign {
 /**
  * What turns off every filter driver the person's git config names (`filter.NAME.*`), for the
  * checkout of someone else's commit (0.33). Its `.gitattributes` could pick git-lfs, whose smudge
- * fetches from an address the commit chooses. Each driver gets no smudge and no process, and is
- * not required: the file is checked out as it is stored.
+ * fetches from an address the commit chooses. Each driver gets no smudge, no clean and no process, and
+ * is not required: a file is checked out as it is stored, and stored as it is.
  */
 export async function filtersOff(
   repo: string,
@@ -95,6 +107,8 @@ export async function filtersOff(
   const args = [...names].flatMap((name) => [
     '-c',
     `filter.${name}.smudge=`,
+    '-c',
+    `filter.${name}.clean=`,
     '-c',
     `filter.${name}.process=`,
     '-c',
@@ -112,7 +126,8 @@ export async function addDetachedWorktree(
 ) {
   await git(repo, 'worktree', 'prune').catch(() => {});
   // Someone else's commit: none of the person's filters runs on it (review 3, F4).
-  const off = o.foreign ? await filtersOff(repo) : { args: [], env: {} };
+  if (o.foreign) await holdForeign(repo, path);
+  const off = foreignCopies.get(path) ?? { args: [], env: {} };
   await gitWith(repo, off.env, [
     ...off.args,
     'worktree',
@@ -131,7 +146,7 @@ export async function addDetachedWorktree(
  */
 export const copyTreeArgs = (platform: NodeJS.Platform = process.platform) =>
   platform === 'darwin' ? ['-a'] : ['-a', '--reflink=auto'];
-/** Whether `name` in `path` is there already, or has a link on its way (a foreign commit's). */
+/** Whether `name` in `path` is there already, or has a link on its way: the commit brought it. */
 function takenOrLinked(path: string, name: string): boolean {
   const parts = name.split('/');
   for (let i = 1; i <= parts.length; i++) {
@@ -141,7 +156,10 @@ function takenOrLinked(path: string, name: string): boolean {
   }
   return false;
 }
-/** Copy what the checkout has but git ignores: installed packages (node_modules) and top-level links. */
+/**
+ * Copy what the checkout has but git ignores: installed packages (node_modules) and top-level links. A copy
+ * of someone else's commit gets no link: packages behind one are copied themselves.
+ */
 export async function seedWorktree(repo: string, path: string, o: Foreign = {}) {
   const ignored = await git(
     repo,
@@ -156,16 +174,18 @@ export async function seedWorktree(repo: string, path: string, o: Foreign = {}) 
     .split('\0')
     .filter(Boolean)
     .map((e) => e.replace(/\/$/, ''))) {
-    const link = !name.includes('/') && lstatSync(join(repo, name), { throwIfNoEntry: false });
-    if (!(/(^|\/)node_modules$/.test(name) || (link && link.isSymbolicLink()))) continue;
-    // A foreign commit's own file or link there wins: copying through it could write anywhere.
-    if (o.foreign && takenOrLinked(path, name)) continue;
-    await mkdir(dirname(join(path, name)), { recursive: true });
-    const copy = await run('cp', [...copyTreeArgs(), join(repo, name), join(path, name)], {
-      timeout: 10 * 60_000,
+    const link = !!lstatSync(join(repo, name), { throwIfNoEntry: false })?.isSymbolicLink();
+    const packages = /(^|\/)node_modules$/.test(name);
+    if (!packages && !(link && !name.includes('/') && !o.foreign)) continue;
+    // What the commit has there wins. A link on the way would lead the copy to another place.
+    if (takenOrLinked(path, name)) continue;
+    const from = link && o.foreign ? behindLink(repo, name) : join(repo, name);
+    if (!from) continue;
+    await copyInside(from, path, name, async (to) => {
+      const copy = await run('cp', [...copyTreeArgs(), from, to], { timeout: 10 * 60_000 });
+      if (copy.code !== 0)
+        throw new UserError(`Could not copy ${name} into the run's copy: ${copy.stderr.trim()}`);
     });
-    if (copy.code !== 0)
-      throw new UserError(`Could not copy ${name} into the run's copy: ${copy.stderr.trim()}`);
   }
 }
 export const readRef = (cwd: string, branch: string) =>
@@ -347,7 +367,7 @@ export async function trackedFiles(cwd: string, commit?: string | null): Promise
   const args = commit
     ? ['ls-tree', '-r', '-z', '--name-only', '--full-tree', commit]
     : ['ls-files', '-z'];
-  return (await gitRaw(cwd, {}, args)).split('\0').filter(Boolean);
+  return listed(await gitRaw(cwd, {}, args, undefined, WHOLE));
 }
 /**
  * Everything but the spec's folder (0.32). The spec and its helper files under `.mypi/` are a
@@ -355,12 +375,26 @@ export async function trackedFiles(cwd: string, commit?: string | null): Promise
  * brings none, and never meets the person's own untracked copy.
  */
 const NO_INPUTS = ['--', '.', ':(exclude).mypi'];
+/**
+ * The same for a copy that commands ran in, without the repositories inside it (submodules). git would look
+ * into one with git itself, by the settings it finds there, and a command may have written those (0.35).
+ */
+async function ownFiles(cwd: string): Promise<string[]> {
+  const entries = listed(await gitRaw(cwd, {}, ['ls-files', '-s', '-z'], undefined, WHOLE));
+  return [
+    ...NO_INPUTS,
+    ...entries
+      .filter((entry) => entry.startsWith('160000 '))
+      .map((entry) => `:(exclude,literal)${entry.slice(entry.indexOf('\t') + 1)}`),
+  ];
+}
 /** Files changed (tracked or new) relative to `base`, as repo-relative paths; `.mypi/` aside. */
 export async function changedFiles(cwd: string, base: string): Promise<string[]> {
-  const tracked = (await git(cwd, 'diff', '--name-only', base, ...NO_INPUTS)).split('\n');
-  const untracked = (
-    await git(cwd, 'ls-files', '--others', '--exclude-standard', ...NO_INPUTS)
-  ).split('\n');
+  const own = await ownFiles(cwd);
+  const tracked = (await git(cwd, 'diff', '--name-only', base, ...own)).split('\n');
+  const untracked = (await git(cwd, 'ls-files', '--others', '--exclude-standard', ...own)).split(
+    '\n',
+  );
   return [...new Set([...tracked, ...untracked].filter(Boolean))];
 }
 /** Reading only: git takes no lock it can do without. */
@@ -543,37 +577,48 @@ export async function codeAt(
 }
 /** The change since `base`, `.mypi/` aside. */
 export async function diff(cwd: string, base: string): Promise<string> {
-  await git(cwd, 'add', '-A', '-N', ...NO_INPUTS);
-  return git(cwd, 'diff', '--binary', base, ...NO_INPUTS);
+  await git(cwd, 'add', '-A', '-N', ...(await ownFiles(cwd)));
+  // Asked again: a repository that was made there is one of these now.
+  const own = await ownFiles(cwd);
+  return git(cwd, 'diff', '--binary', '--no-ext-diff', '--no-textconv', base, ...own);
 }
 /** Commit everything but `.mypi/`. */
 export async function commitAll(cwd: string, message: string): Promise<string> {
-  await git(cwd, 'add', '-A', ...NO_INPUTS);
+  await git(cwd, 'add', '-A', ...(await ownFiles(cwd)));
   await git(cwd, 'commit', '-q', '--allow-empty', '-m', message);
   return head(cwd);
 }
 /** Tracked files, and the run's inputs under `.mypi/`, which are never committed (0.32). */
 export async function runFiles(cwd: string): Promise<string[]> {
-  const tracked = (await git(cwd, 'ls-files')).split('\n');
+  const tracked = (await gitRaw(cwd, {}, ['ls-files'], undefined, WHOLE)).split('\n');
   const inputs = (await git(cwd, 'ls-files', '--others', '--', '.mypi')).split('\n');
   return [...new Set([...tracked, ...inputs].filter(Boolean))];
 }
 export async function resetTo(cwd: string, commit: string) {
   await git(cwd, 'reset', '-q', '--hard', commit);
-  await git(cwd, 'clean', '-qfd');
+  // Twice: a repository that a command made there goes too.
+  await git(cwd, 'clean', '-qffd');
+}
+/** What a file is now: its content, or where a link leads and what is there inside the copy. */
+async function sumOf(cwd: string, file: string): Promise<string> {
+  const link = await readlink(join(cwd, file)).catch(() => null);
+  if (link === null) {
+    const text = await readInside(cwd, file, Infinity).catch(() => null);
+    return text ? sha256(text) : 'missing';
+  }
+  const root = await realpath(cwd);
+  const real = await realpath(join(cwd, file)).catch(() => '');
+  const text = real.startsWith(`${root}/`)
+    ? await readInside(root, real.slice(root.length + 1), Infinity).catch(() => null)
+    : null;
+  return sha256(`${link}\0${text ? sha256(text) : 'missing'}`);
 }
 /** Hash files matching the read-only globs, to detect tampering with the evaluation. */
 export async function checksums(cwd: string, globs: string[]): Promise<Map<string, string>> {
   const match = globMatcher(globs);
   const files = (await runFiles(cwd)).filter((f) => match(f));
   const sums = new Map<string, string>();
-  for (const file of files) {
-    try {
-      sums.set(file, sha256(await readFile(join(cwd, file))));
-    } catch {
-      sums.set(file, 'missing');
-    }
-  }
+  for (const file of files) sums.set(file, await sumOf(cwd, file));
   return sums;
 }
 export const sameChecksums = (a: Map<string, string>, b: Map<string, string>) =>

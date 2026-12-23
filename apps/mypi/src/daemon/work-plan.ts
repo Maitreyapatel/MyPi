@@ -2,6 +2,7 @@
 // or not. A session that only reads writes it; then the check is tried once, in a sandbox with no network,
 // on the code the work would start from. Nothing else of the request, or of what a model made of it, runs
 // before the person pressed Start.
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -32,7 +33,6 @@ import {
   findSecret,
   forTeam,
   redact,
-  sha256,
   truncate,
   UserError,
   workTitle,
@@ -65,8 +65,12 @@ export interface PlanDeps extends ReadSessionDeps {
 export const isSandboxed = (deps: Pick<PlanDeps, 'sandboxed'>) =>
   deps.sandboxed ?? bwrapAvailable();
 
-/** The run of a request: it names nobody and nothing, since the project's people read it. */
-export const requestName = (thread: string) => `request-${sha256(thread).slice(0, 6)}`;
+/**
+ * A name for the run of a request: it names nobody and nothing, since the project's people read it. It is
+ * made here for each plan and kept with it. From the thread's id, which the asker chooses, they would know
+ * the folder of its test before, and could commit something for it.
+ */
+export const newRequestName = () => `request-${randomBytes(5).toString('hex')}`;
 
 /** Why there is no plan, for its person. */
 const NO_PLAN: Record<NoDraft | 'no-folder' | 'no-code' | 'no-goal' | 'never', string> = {
@@ -272,6 +276,8 @@ const sandboxOf =
     cache: `${copy}-agent`,
     protect: deps.protect,
     gitCommonDir: common,
+    // What the project's people committed: no link of it leads out, and no folder of the home is whole.
+    foreign: true,
   });
 /** One trial of a plan's check, at a commit. `yes`: the person pressed Start on this very plan. */
 export async function trial(
@@ -310,7 +316,12 @@ export async function trial(
       said.state === 'cannot' && said.network && !plan.network
         ? ' Allow the network below, or choose another check.'
         : '';
-    return { state: said.state, text: `${said.text}${fix}`, tail: redact(said.tail) };
+    // Both hold what a command printed: a character that hides or moves text is not shown.
+    return {
+      state: said.state,
+      text: agentLine(`${said.text}${fix}`),
+      tail: cleanLines(redact(said.tail)),
+    };
   } finally {
     release();
     await rm(`${path}-agent`, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
@@ -395,7 +406,7 @@ export async function composePlan(
   const model = chatModel(deps.agentDir, sync.options.memory.settings() as ModelSettings);
   if (!model) return none('no-model');
   if (!input.take()) return none('day-limit');
-  const name = requestName(thread.id);
+  const name = newRequestName();
   const base = await remoteBase(repo.root);
   const tests = (await detectGoals(repo.root).catch(() => null))?.test ?? null;
   const { page: _page, ...asked } = question;

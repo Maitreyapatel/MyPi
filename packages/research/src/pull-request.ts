@@ -232,7 +232,10 @@ export async function openPullRequest(p: Proposal, runs?: Runs): Promise<PullReq
     if (ready.code === null) throw NO_GH();
     if (ready.code !== 0) throw signedOut(host);
   }
-  const pushed = await go('git', pushArgs(await plainPush(repo), p), repo);
+  // In the background nobody sees what the project's own `pre-push` hook does, or answers it. Its people
+  // may have committed that hook, and the pull request runs the project's checks. A terminal runs it.
+  const noHook = quiet ? ['-c', 'core.hooksPath=/dev/null'] : [];
+  const pushed = await go('git', [...noHook, ...pushArgs(await plainPush(repo), p)], repo);
   if (pushed.code !== 0) throw pushProblem(`${pushed.stderr}\n${pushed.stdout}`, branch);
   const { into } = p;
   const created = await go(

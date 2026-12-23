@@ -403,6 +403,10 @@ Before you press Start, MyPi runs that one command and nothing else: in a sandbo
 project's main branch, without the network. So you read whether it fails for the right reason. When Node
 does not know an option in it, MyPi asks Node for its version, and tells you.
 
+What your teammates commit cannot lead out of that copy. A link in it opens nothing on your computer, your
+git filters do not run on it, and git settings with a password are not in it. So with Git LFS, the copy holds
+the small pointer files and not the large ones.
+
 The plan opens as text to read, with the command and the test it runs in full. **Change** turns it into
 fields; then **Save**. **Add a condition** is for the agent alone, such as "keep the old name until March".
 It goes with your standards from [your page](#the-page-about-you). MyPi keeps both out of commits, the
@@ -448,6 +452,8 @@ you need `gh` on this computer, signed in, and the right to push.
   that did the work. The plan says which, or "No second opinion here". One that disagrees leaves the result
   unconfirmed. With none, the card names that under "Not checked".
 - **What it never does:** merge, force a push, or push to the main branch.
+- **The project's own checks** run on the pull request. Its `pre-push` hook does not run here, since nobody
+  would see it: it runs when you use `mypi research pr` for a run of your own, in a terminal.
 - **When it cannot,** it says why in a sentence: no `gh`, signed out, no right to push, a branch with other
   commits. The work stays checked, and **Try again** tries again.
 - **When the change brings no test,** the page says so. The test your MyPi wrote only checked this work and

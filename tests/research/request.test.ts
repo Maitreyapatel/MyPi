@@ -140,6 +140,14 @@ experiment timeout: 10m   metric timeout: 5m
       expect(spec({ check }).spec.metric.command).toBe(check);
   });
 
+  it('the random name of MyPi’s own folder is no secret, whatever the test is called', () => {
+    for (const name of ['request-9f3a71c04e', 'request-0b7e55d2a8', 'request-c41d9e6f03']) {
+      const check = `npx vitest run .mypi/research/${name}/retryFailedUploads.test.ts`;
+      expect(refused({ name, check })).toContain(`command: ${check}`);
+      const key = check.replace('retryFailed', 'Zk3vQ9xW2mR7pL5tY8uB4nC6sD1f');
+      expect(refused({ name, check: key })).toContain('a long random string');
+    }
+  });
   it('files are patterns inside the project, and never MyPi’s or git’s own', () => {
     for (const [files, why] of [
       [[], 'Say which files'],
@@ -150,6 +158,9 @@ experiment timeout: 10m   metric timeout: 5m
       [['src/a b.js'], 'a list of files cannot hold'],
       [['src/#x'], 'a list of files cannot hold'],
       [['.git/hooks/**'], "not the project's own code"],
+      // As a Mac takes them.
+      [['.GIT/hooks/**'], "not the project's own code"],
+      [['.MyPi/x'], "not the project's own code"],
       [['.mypi/research/**'], "not the project's own code"],
       [['.mypi'], "not the project's own code"],
       [Array.from({ length: 9 }, (_, i) => `src/${i}.js`), '1 to 8 patterns'],

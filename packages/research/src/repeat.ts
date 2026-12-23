@@ -5,6 +5,7 @@ import type { Evidence, EvidenceCheck, EvidenceRepeat } from '@mypi/shared';
 import { checksIn, hidesResult } from './checks.js';
 import { codeAt, commitOf, git, isAncestor } from './git.js';
 import { COUNT_SCRIPT, OPS_SCRIPT, PYTEST_BENCH_SCRIPT, TIME_SCRIPT } from './goal-scripts.js';
+import { writeInside } from './inside.js';
 import { supportFolder } from './lanes.js';
 import { measure, type MeasureOptions, type MetricRun } from './metric.js';
 import { run } from './process.js';
@@ -83,7 +84,10 @@ export function repeatableCheck(e: Evidence): RepeatCheck | { refused: string } 
     const m = e.measure;
     if (!check || !m) return { refused: REPEAT_WORDS.noCheck };
     // A teammate's request (0.35): its own test is in no commit, so here it would fail for being absent.
-    if (/^request-[0-9a-f]{6}$/.test(e.ref) && check.command.includes(`${supportFolder(e.ref)}/`))
+    if (
+      /^request-[0-9a-f]{6,20}$/.test(e.ref) &&
+      check.command.includes(`${supportFolder(e.ref)}/`)
+    )
       return { refused: REPEAT_WORDS.ownTest };
     const reader = readerOf(m.metric);
     if (reader && m.direction && m.metric)
@@ -270,9 +274,11 @@ async function placeHelper(copy: WatchCopy, reader: Reader, id: string): Promise
   const folder = `.mypi-repeat-${id}`;
   // Not recursive: it fails if the pull request holds anything of that name.
   await mkdir(join(copy.path, folder));
-  const file = join(copy.path, folder, reader.script);
-  await writeFile(file, reader.content, { flag: 'wx', mode: 0o444 });
-  copy.sandbox.readOnly.push(file);
+  await writeInside(copy.path, join(folder, reader.script), reader.content, {
+    whose: 'copy',
+    mode: 0o444,
+  });
+  copy.sandbox.readOnly.push(join(copy.path, folder, reader.script));
   return `${folder}/${reader.script}`;
 }
 
@@ -343,7 +349,6 @@ export async function measureRepeat(o: RepeatOptions): Promise<RepeatResult> {
         ...o.sandbox(copy),
         cache,
         network: false,
-        links: false,
         foreign: true,
       }),
       logDir: join(o.dir, 'logs'),

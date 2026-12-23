@@ -5,15 +5,15 @@
 // agent wrote, or reaches the network.
 import { randomBytes } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
-import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { dirname, join, posix } from 'node:path';
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import { hasHidden, pathMatcher, redact, sha256, truncate, UserError } from '@mypi/shared';
 import { addDetachedWorktree, git, gitWith, removeWorktree } from './git.js';
+import { readInside, removeFolder } from './inside.js';
 import { processStartTime, run } from './process.js';
 import { secretPath, secretsIn } from './sandbox.js';
-import { confine } from './tools.js';
 
 /** A file longer than this is not read. */
 const FILE_BYTES = 2 * 1024 * 1024;
@@ -47,7 +47,7 @@ async function removeCopy(path: string) {
   const link = await readFile(join(path, '.git'), 'utf8').catch(() => '');
   const from = /^gitdir: (.+)\/worktrees\/[^/]+\s*$/.exec(link)?.[1];
   if (from && existsSync(from)) await removeWorktree(from, path);
-  await rm(path, { recursive: true, force: true, maxRetries: 3 });
+  await removeFolder(path);
   if (from && existsSync(from)) await git(from, 'worktree', 'prune').catch(() => {});
 }
 /**
@@ -79,10 +79,8 @@ async function readable(root: string): Promise<string[]> {
 }
 /** Its words with secrets marked out, as many lines as before. Null: no text, too long, or a key. */
 async function words(root: string, path: string): Promise<string | null> {
-  const file = confine(root, path);
-  if ((await stat(file)).size > FILE_BYTES) return null;
-  const raw = await readFile(file);
-  if (raw.includes(0)) return null;
+  const raw = await readInside(root, path, FILE_BYTES);
+  if (!raw || raw.includes(0)) return null;
   const text = raw.toString('utf8').replace(/\r\n?/g, '\n');
   if (PRIVATE_KEY.test(text)) return null;
   const clean = redact(text);

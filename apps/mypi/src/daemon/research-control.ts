@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { readdir, readFile } from 'node:fs/promises';
+import { basename, join, relative, resolve } from 'node:path';
 import {
   addHost,
   Board,
@@ -19,6 +19,7 @@ import {
   TaskStore,
   teamOfRun,
   type TaskRecord,
+  writeInside,
 } from '@mypi/research';
 import { UserError, type Autonomy, type TaskView } from '@mypi/shared';
 import { bool, int, optStr, str } from './body.js';
@@ -378,14 +379,11 @@ export function controlRoutes({
         );
     }
     for (const file of files) {
-      const target = join(repo, String(file.path));
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, String(file.content));
+      await writeInside(repo, String(file.path), String(file.content), { whose: 'yours' });
     }
     let text: string;
     if (given !== undefined) {
-      await mkdir(join(repo, '.mypi', 'research'), { recursive: true });
-      await writeFile(path, given);
+      await writeInside(repo, relative(repo, path), given, { whose: 'yours' });
       text = given;
     } else text = readFileSync(path, 'utf8');
     return startTask({

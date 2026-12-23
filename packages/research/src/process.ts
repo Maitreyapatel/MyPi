@@ -90,6 +90,17 @@ export function trackProcessGroups(
   groupFile = file;
   saveGroups();
 }
+/**
+ * Where a program that is named without a path is looked for: only in folders with a whole path. An entry
+ * such as `./node_modules/.bin` would name a folder of the project the program runs in (0.35).
+ */
+export const wholePaths = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
+  ...env,
+  PATH: (env.PATH ?? '')
+    .split(':')
+    .filter((entry) => entry.startsWith('/'))
+    .join(':'),
+});
 /** Run a process in its own group; timeouts and aborts kill the whole group. Never throws on exit code. */
 export function run(command: string, args: string[], options: RunOptions = {}): Promise<RunResult> {
   const started = Date.now();
@@ -100,9 +111,10 @@ export function run(command: string, args: string[], options: RunOptions = {}): 
       resolve({ code: 137, stdout: '', stderr: '', timedOut: false, durationMs: 0 });
       return;
     }
+    const env = options.env ?? process.env;
     const child = spawn(command, args, {
       cwd: options.cwd,
-      env: options.env ?? process.env,
+      env: command.includes('/') ? env : wholePaths(env),
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: true,
     });

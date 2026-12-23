@@ -17,7 +17,6 @@ import { agentRoutes } from '../../apps/mypi/src/daemon/agents.js';
 import { Events, jsonServer } from '../../apps/mypi/src/daemon/server.js';
 import type { ResolvedContext } from '../../apps/mypi/src/context.js';
 import { researchWorker } from '../../apps/mypi/src/research-worker.js';
-import { requestName } from '../../apps/mypi/src/daemon/work-plan.js';
 import { standInBackend } from './backend.js';
 import {
   configureAgent,
@@ -112,6 +111,7 @@ export async function workplace(
       if (tools.includes('submit_plan')) {
         const looks = script.look?.() ?? [];
         if (looks.length) return { toolCalls: looks };
+        toldFolder = (JSON.parse(said('user')) as { folder: string }).folder;
         const given = script.plan(request);
         if (!given) return { text: 'I have no plan.' };
         const { check, why = '', unsure = '', ...plan } = given;
@@ -256,20 +256,26 @@ export async function workplace(
 }
 /** What Ann asks for, and the plan a model writes for it: with a test of its own, since there is none. */
 export const ASKED = 'Please call the field `state` in place of `status` in the orders route.';
-export const CHECK = (id: string) => `node .mypi/research/${requestName(id)}/state.test.js`;
-export const planFor = (id: string): GivenPlan => ({
-  goal: 'The orders route names its field `state` in place of `status`.',
-  check: {
-    test: {
-      path: 'state.test.js',
-      text: "const { field } = require('../../../src/orders.js');\nif (field() !== 'state') throw new Error(field());\n",
-      command: CHECK(id),
+/** The folder the model was told for the test of its newest plan, and the one of each request. */
+let toldFolder = '';
+const folders = new Map<string, string>();
+export const CHECK = (id: string) => `node ${folders.get(id)}/state.test.js`;
+export const planFor = (id: string): GivenPlan => {
+  folders.set(id, toldFolder);
+  return {
+    goal: 'The orders route names its field `state` in place of `status`.',
+    check: {
+      test: {
+        path: 'state.test.js',
+        text: "const { field } = require('../../../src/orders.js');\nif (field() !== 'state') throw new Error(field());\n",
+        command: CHECK(id),
+      },
     },
-  },
-  files: ['src/**', 'test/**'],
-  why: 'The field is set in one place.',
-  unsure: '',
-});
+    files: ['src/**', 'test/**'],
+    why: 'The field is set in one place.',
+    unsure: '',
+  };
+};
 export const DONE = write('src/orders.js', "exports.field = () => 'state';\n");
 /** Ann, and Ben with his folder of the project, his MyPi on. `at` puts his computer to work. */
 export async function annAndBen(name: string, files?: Record<string, string>) {

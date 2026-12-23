@@ -258,8 +258,8 @@ describe('the check a repeat measures comes from the card alone', () => {
         refused: REPEAT_WORDS.noReader,
       });
     // A request's own test is on its author's computer alone: a repeat could only say that it failed.
-    const own = 'node --test .mypi/research/request-1a2b3c/state.test.js';
-    const asked = { ...runCard(own, 'passes', 'maximize')(), ref: 'request-1a2b3c' };
+    const own = 'node --test .mypi/research/request-1a2b3c4d5e/state.test.js';
+    const asked = { ...runCard(own, 'passes', 'maximize')(), ref: 'request-1a2b3c4d5e' };
     asked.measure = { ...asked.measure!, pairs: 0, verdict: 'confirmed' };
     expect(repeatableCheck(asked)).toEqual({ refused: REPEAT_WORDS.ownTest });
     asked.checks = [{ ...asked.checks[0]!, command: 'npm test' }];

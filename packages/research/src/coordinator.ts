@@ -23,7 +23,7 @@ import {
 } from './agent.js';
 import type { Board } from './board.js';
 import { ownDirections } from './directions.js';
-import { changedFiles, commitAll, git, moveRef, readRef, runFiles } from './git.js';
+import { changedFiles, commitAll, git, holdForeign, moveRef, readRef, runFiles } from './git.js';
 import {
   checkIn,
   copySupport,
@@ -205,6 +205,8 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     network: spec.scope.network,
     cache: join(dir, 'cache'),
     protect: deps.protect,
+    // A teammate's request (0.35) works on what they may have committed.
+    ...(task.request ? { foreign: true } : { linksOf: task.repo }),
   };
   let common: string | undefined;
   // Commands may run on another machine over ssh; agents and their edits stay here.
@@ -279,12 +281,13 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       const known = lanes.get(k);
       const best = store.get(task.id)!.bestCommit!;
       if (known && existsSync(known.path)) {
+        if (task.request) await holdForeign(task.repo, known.path);
         await resetLane(known.path, best, dir, spec.name);
         return known;
       }
       const lane = { k, path: join(deps.worktrees, task.id, `l${k}`) };
       await mkdir(join(deps.worktrees, task.id), { recursive: true, mode: 0o700 });
-      await freshWorktree(task.repo, lane.path, best);
+      await freshWorktree(task.repo, lane.path, best, { foreign: !!task.request });
       // Files kept with the spec (e.g. a metric script): the run's copy, never committed (0.32),
       // so merging the result branch brings none and never meets the person's own copy.
       await copySupport(runInputs(dir), lane.path, spec.name);
@@ -309,6 +312,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
           sandboxed: task.isolation === 'bwrap',
           commit: task.base,
           inputs: runInputs(dir),
+          foreign: !!task.request,
         }).catch(() => [])
       : [];
     if (first) {

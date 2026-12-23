@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { sha256, UserError, type WatchState, type WatchView } from '@mypi/shared';
 import { git, readRef, removeWorktree } from './git.js';
+import { removeFolder } from './inside.js';
 import { copySupport, freshWorktree, runSetup, SetupFailure } from './lanes.js';
 import { Measurements } from './measurements.js';
 import { measure, type MeasureOptions, type MetricRun } from './metric.js';
@@ -524,7 +525,7 @@ export async function openCopy(o: CopyOptions): Promise<WatchCopy> {
   if (spec.kind === 'explore')
     throw new UserError('The spec has no metric or acceptance command now: nothing to measure.');
   const sandbox = o.sandbox(o.path, spec);
-  if (o.foreign) Object.assign(sandbox, { links: false, foreign: true });
+  if (o.foreign) Object.assign(sandbox, { linksOf: undefined, foreign: true });
   const readOnly = globMatcher(spec.scope.readOnly);
   sandbox.readOnly = (await git(o.path, 'ls-files'))
     .split('\n')
@@ -564,7 +565,7 @@ async function specAt(o: CopyOptions): Promise<{ spec: Spec; text: string }> {
 /** Remove a copy (git's record of it, then the folder). */
 export async function closeCopy(repo: string, path: string) {
   await removeWorktree(repo, path);
-  await rm(path, { recursive: true, force: true }).catch(() => {});
+  await removeFolder(path);
 }
 /** One measurement in a copy: the runs, or a sentence that says why there are none. */
 interface CopyRuns {

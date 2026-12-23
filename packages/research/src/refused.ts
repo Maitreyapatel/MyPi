@@ -1,8 +1,9 @@
 // Did a program refuse the way it was called (0.35)? Then what it ran says nothing about the work: an old
 // Node with `--test`, a runner with an option of another one. A request may ask for a new option of the
 // project's own program, though, and there "unknown option" is the right reason to fail today.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { topText } from './inside.js';
 
 export interface Refused {
   /** The program's name, as the command has it. */
@@ -27,7 +28,7 @@ const BEFORE = /^(?:npx|pnpx|bunx|env|time|exec|dlx|\w+=\S*)$/;
 type Package = { name?: unknown; bin?: unknown; scripts?: Record<string, unknown> };
 function packageOf(copy: string): Package {
   try {
-    return JSON.parse(readFileSync(join(copy, 'package.json'), 'utf8')) as Package;
+    return JSON.parse(topText(copy, 'package.json')) as Package;
   } catch {
     return {};
   }

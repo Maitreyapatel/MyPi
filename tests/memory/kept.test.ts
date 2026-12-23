@@ -188,3 +188,57 @@ describe('words of a note kept from the team', () => {
     expect(from('An order is cancelled by its status, which is renamed later.')).toBe(kept.id);
   });
 });
+
+// The model that learns reads notes about you beside those of the project, too (found by the review of 0.35).
+describe('words of a note about you', () => {
+  const ABOUT = 'Is interviewing at a competitor and wants the migration finished before leaving.';
+  const about = () => memory.remember(ABOUT, { cwd: repo, kind: 'profile', type: 'convention' });
+  const says = (text: string, quote: string) => ({
+    op: 'add',
+    kind: 'project',
+    type: 'convention',
+    text,
+    quote,
+  });
+
+  test('never become a note of the project, whole or in part', async () => {
+    about();
+    const shared = remember('The migration runs every night.');
+    const done = await learn(
+      ['Please group the badges by status. The migration comes later.', 'Done.'],
+      [
+        says(ABOUT, 'group the badges by status'),
+        says(
+          'The migration must finish before the interviewing ends.',
+          'group the badges by status',
+        ),
+        {
+          op: 'update',
+          id: shared.id,
+          text: 'The migration runs every night, and is finished before anyone starts leaving.',
+          quote: 'The migration comes later',
+        },
+      ],
+    );
+    expect(done).toMatchObject({ added: 0, updated: 0, skipped: 3 });
+    expect(memory.items.list({ kind: 'project', limit: 10 }).map((n) => n.text)).toEqual([
+      'The migration runs every night.',
+    ]);
+  });
+
+  test('what you type yourself is learned for the project, though a note about you says it as well', async () => {
+    memory.remember('Prefers pnpm, and tests that run before each commit.', {
+      cwd: repo,
+      kind: 'profile',
+      type: 'preference',
+    });
+    const done = await learn(
+      ['Here we use pnpm, and the tests run before each commit.', 'Understood.'],
+      [
+        says('Use pnpm. The tests run before each commit.', 'we use pnpm'),
+        says('Deploys go out from main.', 'Here we use pnpm'),
+      ],
+    );
+    expect(done).toMatchObject({ added: 2, skipped: 0 });
+  });
+});
