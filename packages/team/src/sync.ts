@@ -1165,7 +1165,10 @@ export class TeamSync {
     // One that a run learned which read more than this team has (0.35) stays too, until you share it.
     const team = this.teamOf(item.project);
     const workspace = team && !team.personal && team.workspace != null ? team.workspace : null;
-    const readAll = fromFullRun(this.db, item, workspace === null ? null : String(workspace));
+    // On another computer than the run's, only its record in your private workspace says that a run learned it.
+    const learned = !!team?.personal && this.known('note', item.uid!)?.data.source === 'research';
+    const readAll =
+      learned || fromFullRun(this.db, item, workspace === null ? null : String(workspace));
     return shareCheck({ ...item, share: open ? 'shared' : 'pending' }, 'team', names, readAll);
   }
   /** MyPi keeps a note that looks personal: this one alone, since only its words were looked at. */

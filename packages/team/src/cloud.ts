@@ -25,7 +25,6 @@ import {
 import { meOn, meRow } from './me.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
-import { fromPrivate, sourceKind } from './guard.js';
 import { adopt, cantJoin, forget, hasPrivate, setOff, switchedOff } from './workspaces.js';
 
 type Body = Record<string, unknown>;
@@ -522,18 +521,9 @@ async function leaveFirst(sync: TeamSync, project: string) {
       );
     }
   };
-  // What a run saved here before 0.34.2 was not looked at. Its new words, if any, came from it.
-  const borrowed = fromPrivate(sync.db, row.project);
-  for (const { uid, data } of records('note')) {
+  for (const { uid } of records('note')) {
     const item = itemOf(uid);
-    if (!item) continue;
-    if (sync.mayGo(item).keep) sync.keepPersonal(item.id);
-    else if (
-      (data.source === 'research' || sourceKind(item.source) === 'research') &&
-      sync.items.said(item.id)?.how !== 'open' &&
-      borrowed(item.text)
-    )
-      sync.items.keep(item.id, sync.features.has('me') ? 'me' : 'here', { by: 'sync' });
+    if (item && sync.mayGo(item).keep) sync.keepPersonal(item.id);
   }
   const gone = new Set<string>();
   for (const { uid, data } of records('note')) {

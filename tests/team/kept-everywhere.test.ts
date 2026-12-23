@@ -359,6 +359,27 @@ describe('a project of the private workspace goes to a team', () => {
     PRIVATE,
   );
   holds(
+    'a lesson of a run stays too when her other computer moves the project',
+    async (w) => {
+      const { desk } = await kept(w);
+      const lesson = w.add(desk, 'speed: sort before the export', { source: 'research:t1' });
+      const lap = await w.computer('lap');
+      await w.settle();
+      const there = noteOf(lap, 'sort before')!;
+      const groups = await lap.route<{ groups: Record<string, { id: number }[]> }>(
+        '/team/share/preview',
+        { cwd: w.repo, team: w.team.slug },
+      );
+      expect(groups.groups.private!.map((note) => note.id)).toContain(there.id);
+      await share(w, lap);
+      const ben = await w.computer('ben', w.b.token);
+      await w.settle();
+      hidden(w, ben, 'sort before');
+      expect([state(desk, lesson.id), state(lap, there.id)]).toEqual(['me', 'me']);
+    },
+    PRIVATE,
+  );
+  holds(
     'a kept note is on her other computer once its folder is known there',
     async (w) => {
       const [desk, lap] = [await w.computer('desk'), await w.computer('lap')];
