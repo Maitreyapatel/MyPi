@@ -23,7 +23,7 @@ import {
 } from '../helpers/request-work.js';
 import { loggedOp, offeredOps, OPS, refusal as refusedRemotely } from '@mypi/remote';
 import { EXPOSED_ROUTES } from '../../apps/mypi/src/daemon/http.js';
-import { runEvidence, TaskStore } from '@mypi/research';
+import { bwrapAvailable, runEvidence, TaskStore } from '@mypi/research';
 import { sha256, type RequestView } from '@mypi/shared';
 import { git } from '../helpers/tmp.js';
 import { API, list, page, until, type Computer } from '../helpers/two-projects.js';
@@ -802,7 +802,12 @@ it('his words in place of work answer it, and the plan goes', async () => {
   expect(await refusal(ben.route('/threads/start', { id }))).toContain('does not wait for you');
 });
 
-it('Ann, the server and the logs see the same, whether there is a plan, none, or one that failed', async () => {
+// A Mac has no sandbox, so nothing is tried there before his yes: her side stays the same with both.
+const SEEN =
+  'Ann, the server and the logs see the same, whether there is a plan, none, or one that failed';
+it.skipIf(!bwrapAvailable())(`${SEEN}, in a sandbox`, () => sameOutside(true), 60_000);
+it(`${SEEN}, without a sandbox`, () => sameOutside(false), 60_000);
+async function sameOutside(sandboxed: boolean) {
   /** Everything about one request but its ids and times, wherever someone else could read it. */
   const outside = async (id: string, from: { calls: number; logs: number[] }) => {
     const plain = (value: unknown) =>
@@ -830,7 +835,7 @@ it('Ann, the server and the logs see the same, whether there is a plan, none, or
     });
   };
   let given: () => ReturnType<typeof planFor> | null = () => planFor(world.last());
-  const { plan } = await world.at({ plan: () => given() }, { spawn: () => {} });
+  const { plan } = await world.at({ plan: () => given() }, { spawn: () => {}, sandboxed });
   const seen: Record<string, unknown> = {};
   const one = async (name: string, state: 'ready' | 'none') => {
     const from = {
@@ -849,8 +854,14 @@ it('Ann, the server and the logs see the same, whether there is a plan, none, or
   };
   await one('a plan', 'ready');
   given = () => ({ ...planFor(world.last()), check: { command: 'npm test' } });
-  expect((await one('a check that passes already', 'ready')).plan!.stops).toBe(
-    'Change the check first. It passes already, so it cannot say when the work is done.',
+  expect((await one('a check that passes already', 'ready')).plan!).toMatchObject(
+    sandboxed
+      ? {
+          trial: { state: 'passes' },
+          stops:
+            'Change the check first. It passes already, so it cannot say when the work is done.',
+        }
+      : { trial: { state: 'later', text: 'It is tried when you press Start.' }, stops: null },
   );
   given = () => ({ ...planFor(world.last()), goal: '' });
   expect((await one('no work in it', 'none')).why).toBe(
@@ -868,4 +879,22 @@ it('Ann, the server and the logs see the same, whether there is a plan, none, or
   for (const [name, what] of others) expect(what, name).toEqual(first![1]);
   expect(others).toHaveLength(4);
   expect(first![1]).toMatchObject({ server: { state: 'passed' }, logs: [[], []] });
+}
+
+it('without a sandbox, a check that passes already is found at Start, and nothing starts', async () => {
+  const { ready, plan, start } = await world.at(
+    { plan: () => ({ ...planFor(world.last()), check: { command: 'npm test' } }) },
+    { spawn: () => {}, sandboxed: false },
+  );
+  const id = await request(ann, ASKED);
+  await ready(id);
+  expect((await plan(id)).plan).toMatchObject({ trial: { state: 'later' }, stops: null });
+  expect(await refusal(start(id, { unsandboxed: true }))).toBe(
+    'Nothing started. It passes already, so it cannot say when the work is done.',
+  );
+  expect(runs()).toBe(0);
+  expect((await plan(id)).plan).toMatchObject({
+    trial: { state: 'passes' },
+    stops: 'Change the check first. It passes already, so it cannot say when the work is done.',
+  });
 }, 60_000);
