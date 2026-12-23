@@ -238,7 +238,7 @@ export async function teamPlugin(host: TeamHost) {
               ...(team ? { team } : {}),
             })
             .catch(refused);
-    sync.addProject(info!);
+    await sync.join(info!);
     const sharing = new Set(groups.shared.map((n) => n.id));
     for (const note of notes)
       if (note.share === 'local' || (note.share === 'pending' && sharing.has(note.id))) {

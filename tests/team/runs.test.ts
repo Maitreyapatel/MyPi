@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import type { ResearchSnapshot } from '@mypi/shared';
+import type { Evidence, ResearchSnapshot } from '@mypi/shared';
 import { teamView, weeklyDigest } from '@mypi/team';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 import { triedSection, TRIED_SHARE } from '@mypi/research';
@@ -471,8 +471,24 @@ describe('team research', () => {
     expect(shared()[0]?.data).toMatchObject({ best: 35, tried: [{ n: 2 }, { n: 1 }] });
   });
 
+  /** The team has the notes this evidence names: a record quotes no other (0.34.2). */
+  const teamHas = async (evidence: Evidence) => {
+    const notes = [
+      ...evidence.relied.shared.map((note, i) => ({ uid: `n_relied${i}`, text: note.text })),
+      ...(evidence.v === 2 ? evidence.rules.map(({ uid, first }) => ({ uid, text: first })) : []),
+    ];
+    for (const { uid, text } of notes)
+      await bob.sync.send({
+        kind: 'note',
+        uid,
+        project: bob.sync.projects()[0]!.id,
+        patch: { text, type: 'convention', status: 'active', source: 'manual' },
+      });
+    await alice.sync.pull();
+  };
   it("a result carries the run's evidence where the server offers it; a teammate sees its card", async () => {
     // 0.33: the record as `/evidence/get` builds it for the run. Its time is no change.
+    await teamHas(runRecord());
     let made = 1;
     const evidence = () => ({ ...runRecord(), made: made++ });
     alice.routes.set('/evidence/get', (b) => {
@@ -549,6 +565,7 @@ describe('team research', () => {
     const fake = (server as Backend & { fake?: { noEvidence2: boolean } }).fake;
     if (!fake) return ctx.skip();
     const shared = () => server.records().filter((r) => r.kind === 'run');
+    await teamHas(rulesRecord());
     alice.routes.set('/evidence/get', () => ({ evidence: rulesRecord() }));
     fake.noEvidence2 = true;
     alice.sync.forgetInfo();

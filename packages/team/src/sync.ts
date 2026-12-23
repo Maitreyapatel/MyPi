@@ -4,19 +4,23 @@ import {
   mergeProjects,
   newBatch,
   transaction,
+  type Kept,
   type Memory,
   type OpenState,
+  type RemoteNote,
   type Row,
 } from '@mypi/memory';
 import {
   compareVersions,
   type InfoResponse,
   errorMessage,
+  forTeam,
   getMeta,
   keyKind,
   localProjectId,
   setMeta,
   unkeptUid,
+  type ItemType,
   type MemoryItem,
   type MeResponse,
   type PushOp,
@@ -27,13 +31,28 @@ import {
 } from '@mypi/shared';
 import { TeamApi, TeamError } from './api.js';
 import { loadToken, readLink, type TeamLink } from './credentials.js';
-import { applyRecord } from './apply.js';
+import { applyRecord, noteIn, takeChange, type Known } from './apply.js';
 import { sweep } from './workspaces.js';
 import { forgetTopics, sendTopics, topicsFor } from './topics.js';
 import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
-import { shareCheck, sourceKind } from './guard.js';
+import { looksPersonal, runWords, shareCheck, sourceKind } from './guard.js';
 
+/**
+ * Notes of yours that went (0.34.2), in case a record of one comes again: from a project you were not in,
+ * or from a server that was restored.
+ */
+const FORGOTTEN = 'team.forgotten';
+/** You forgot it on this computer, while it was `kept` or `open`; or you did on another one (`heard`). */
+type Forgotten = 'kept' | 'open' | 'heard';
+/** Notes you kept here again, which no record says (0.34.2). */
+const UNTOLD = 'team.untold';
+/** Records of your notes in a project they are not in any more, to take away there (0.34.2). */
+const STRAYS = 'team.strays';
+interface Stray {
+  uid: string;
+  team: string;
+}
 /** Suggestions this computer already left on teammates' notes (0.24), so none repeats. */
 const SUGGESTED = 'team.suggested';
 import {
@@ -41,9 +60,11 @@ import {
   inMe,
   meData,
   meRow,
+  meUid,
   projectFor,
   queueMe,
   queueSummaries,
+  sameIn,
   summaryPushed,
   sweepMe,
 } from './me.js';
@@ -65,6 +86,13 @@ export type SyncState = 'off' | 'ok' | 'offline' | 'signed-out' | 'update-requir
 export const UPDATE_REQUIRED_TEXT = 'This server needs a newer MyPi: run `mypi upgrade`.';
 const opId = () => randomBytes(12).toString('base64url');
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** A note that teammates may still hold, and that a restored server does not know: no word of it. */
+const TAKEN_BACK = {
+  text: 'Its author took this note back.',
+  type: 'fact',
+  status: 'retired',
+  source: 'manual',
+};
 /**
  * What a new note of yours carries. Its `paths` (0.34) go too, but only to a server that offers
  * `note-paths`, and only when it has some.
@@ -216,7 +244,7 @@ export class TeamSync {
       sweepMe(this);
       this.sweepPaths();
       queueSummaries(this);
-      await this.push();
+      await this.push({ pulled: true });
       // This computer's topics for the notes the server now has (never fails the sync).
       await sendTopics(this);
       // How often team rules reached and helped agents, and the team's sums (0.34): at most once
@@ -362,8 +390,7 @@ export class TeamSync {
       // Merged on another computer (0.25): not removed here, but followed below.
       const keep = new Set([...projects, ...merged].map((p) => p.id));
       for (const p of this.allProjects()) if (!keep.has(p.id)) this.removeProject(p.id);
-      for (const p of projects) this.addProject(p);
-      for (const p of merged) this.followMerge(p, projects);
+      this.addProjects(projects, merged, projects);
     });
     Object.assign(me, { projects });
     // Teammates' names, also for those who have not shared anything yet (projects of one skip this).
@@ -374,11 +401,34 @@ export class TeamSync {
       this.upsertUsers(Object.fromEntries(info.members.map((m) => [m.id, m.name])));
     }
   }
-  addProject(p: TeamProjectInfo) {
+  /**
+   * Those that were merged on the server (0.25) are followed first, never added back: a new project may
+   * have the repository of one that went into another.
+   */
+  private addProjects(
+    projects: TeamProjectInfo[],
+    merged: TeamProjectInfo[],
+    listed: { id: string; remote: string }[],
+  ) {
+    for (const p of merged) {
+      const into = projects.find((one) => one.id === p.mergedInto);
+      if (into) this.addProject(into);
+      this.followMerge(p, listed);
+    }
+    for (const p of projects) this.addProject(p);
+  }
+  /** False: this repository has another project here, which `refresh` has to look at first. */
+  addProject(p: TeamProjectInfo): boolean {
     const before = this.db.prepare('SELECT project FROM team_projects WHERE id = ?').get(p.id) as
       | Row
       | undefined;
     const project = localProjectId(p.remote);
+    // Another project of the server has this repository here. `refresh` says which one it is: a team's
+    // before your private one, and none that is gone.
+    const other = this.db
+      .prepare('SELECT id FROM team_projects WHERE project = ? AND id != ?')
+      .get(project, p.id) as Row | undefined;
+    if (other) return false;
     // Projects this computer has not seen get a row (no folder yet), so notes have a home here.
     if (keyKind(p.remote) !== 'me') projectFor(this, p.remote, p.name);
     this.db
@@ -406,6 +456,11 @@ export class TeamSync {
         this.options.log(`team: could not move ${old} to ${project}: ${errorMessage(error)}`);
       }
     }
+    return true;
+  }
+  /** A project that the server just made, or let you in. */
+  async join(p: TeamProjectInfo) {
+    if (!this.addProject(p)) await this.refresh();
   }
   /**
    * A project merged into another on the server (0.25): the sync state moves to the project it
@@ -448,10 +503,11 @@ export class TeamSync {
     if (!row) return;
     forgetTopics(this, team);
     const batch = newBatch('team-leave');
-    for (const r of this.db
-      .prepare('SELECT uid FROM items WHERE project = ? AND author IS NOT NULL')
-      .all(String(row.project)) as Row[])
-      this.items.applyRemote(String(r.uid), null, batch);
+    const theirs = this.db
+      .prepare('SELECT id, uid FROM items WHERE project = ? AND author IS NOT NULL')
+      .all(String(row.project)) as Row[];
+    for (const r of theirs) this.items.applyRemote(String(r.uid), null, batch);
+    this.items.forgetWords(theirs.map((r) => Number(r.id)));
     // Notes you keep stay kept; the rest are local again.
     for (const note of this.openNotes(String(row.project))) this.items.mark(note, 'local');
     for (const table of ['team_records', 'team_outbox'])
@@ -459,6 +515,65 @@ export class TeamSync {
     this.db.prepare('DELETE FROM team_projects WHERE id = ?').run(team);
     this.options.emit('memory.changed', { op: 'team' });
   }
+  /** A record of this note has to go from this project; the note is in another one. @internal */
+  stray(uid: string, team: string) {
+    const all = getMeta<Stray[]>(this.db, STRAYS) ?? [];
+    if (all.some((one) => one.uid === uid && one.team === team)) return;
+    setMeta(this.db, STRAYS, [...all, { uid, team }].slice(-2000));
+  }
+  /** This is where the note stands. @internal */
+  place(uid: string, at: Known) {
+    this.db
+      .prepare(
+        `UPDATE team_records SET team = ?, version = ?, deleted = ?, data = ?
+         WHERE kind = 'note' AND uid = ?`,
+      )
+      .run(at.team, at.version, Number(at.deleted), JSON.stringify(at.data), uid);
+  }
+  /** The ops for `STRAYS`, in projects you are still in. */
+  private strayOps(): PushOp[] {
+    const all = getMeta<Stray[]>(this.db, STRAYS) ?? [];
+    if (!all.length) return [];
+    const here = new Map(this.allProjects().map((p) => [p.id, p]));
+    return all
+      .filter(({ team }) => here.has(team))
+      .slice(0, 100)
+      .map(({ uid, team }) => {
+        const item = this.itemOf(uid);
+        const workspace = here.get(team)!.workspace;
+        const base = {
+          opId: opId(),
+          kind: 'note' as const,
+          uid,
+          project: team,
+          ...(workspace && this.features.has('keys') ? { workspace } : {}),
+        };
+        return item ? (this.removal(base, item.id) as PushOp) : { ...base, deleted: true };
+      });
+  }
+  /** Null: it is here again. @internal */
+  remember(uid: string, how: Forgotten | null) {
+    const { [uid]: was, ...all } = getMeta<Record<string, Forgotten>>(this.db, FORGOTTEN) ?? {};
+    if (!was && !how) return;
+    const next = Object.entries({ ...all, ...(how ? { [uid]: how } : {}) }).slice(-2000);
+    setMeta(this.db, FORGOTTEN, Object.fromEntries(next));
+  }
+  /** @internal */
+  forgotten = (uid: string) => getMeta<Record<string, Forgotten>>(this.db, FORGOTTEN)?.[uid];
+  /** A note of yours that comes from another computer. @internal */
+  create(uid: string, note: RemoteNote, batch: string) {
+    this.items.applyRemote(uid, note, batch);
+    this.remember(uid, null);
+    return 1;
+  }
+  /** @internal */
+  tell(uid: string, untold: boolean) {
+    const all = getMeta<string[]>(this.db, UNTOLD) ?? [];
+    if (untold !== all.includes(uid))
+      setMeta(this.db, UNTOLD, untold ? [...all, uid].slice(-2000) : all.filter((u) => u !== uid));
+  }
+  /** You kept it here, and no other computer can have heard of that. @internal */
+  untold = (uid: string) => !!getMeta<string[]>(this.db, UNTOLD)?.includes(uid);
   /** Your notes of a project that you do not keep from a team. */
   private openNotes(project: string): number[] {
     return (
@@ -491,14 +606,37 @@ export class TeamSync {
       return;
     }
     // Your own computers: notes about you, notes kept from a team (and their removal there).
-    // A new note goes at once; an edit waits a moment, so a burst of edits goes as one change.
-    if (inMe(this, item) || (before && inMe(this, before))) queueMe(this, item, before ? 2000 : 0);
+    // One that is new there goes at once; an edit waits a moment, so a burst of edits goes as one change.
+    const there = !!before && inMe(before);
+    if (inMe(item) || there) queueMe(this, item, there ? 2000 : 0);
+    if (!after) this.remember(item.uid, keptOf(item) ? 'kept' : 'open');
+    else if (!before) this.remember(item.uid, null);
     if (item.kind !== 'project') return;
+    const at = this.known('note', item.uid);
+    // You kept it again while the server says already that it is kept: that tells the others nothing new.
+    if (before && after && !keptOf(before) !== !keptOf(after))
+      this.tell(item.uid, !!keptOf(after) && !!at?.deleted);
     if (!this.teamOf(item.project)) {
+      const stands = at && !at.deleted && at.version > 0 && at.author === this.me;
+      // It came here from a project of a server (you moved it, or took a merge back): it leaves there.
+      if (stands && (!after || keptOf(after))) this.queue('note', item.uid, at.team, 0);
+      if (stands && !after && keptOf(item)) this.rebase('note', item.uid, { kept: true });
       if (after && !before && item.project) this.onUnjoined?.(item.project);
       return;
     }
     this.queueTeam(item, before, after);
+    // A shared note that this one replaces names it only while it is open.
+    if (before && after && !keptOf(before) !== !keptOf(after))
+      for (const { id } of this.db
+        .prepare(
+          "SELECT id FROM items WHERE superseded_by = ? AND author IS NULL AND share = 'shared'",
+        )
+        .all(item.id) as Row[]) {
+        const earlier = this.items.require(Number(id));
+        this.queueTeam(earlier, earlier, earlier);
+      }
+    // Its last word stands: what another computer makes of a note you kept, and then forgot, is kept.
+    if (!after && keptOf(item)) this.rebase('note', item.uid, { kept: true });
   }
   private queueTeam(item: MemoryItem, before: MemoryItem | null, after: MemoryItem | null) {
     const team = this.teamOf(item.project);
@@ -529,7 +667,8 @@ export class TeamSync {
     this.db
       .prepare(
         `INSERT INTO team_outbox(kind, uid, team, op, base, due) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(kind, uid) DO UPDATE SET due = max(team_outbox.due, excluded.due)`,
+         ON CONFLICT(kind, uid) DO UPDATE SET due = max(team_outbox.due, excluded.due),
+           base = CASE WHEN team = excluded.team THEN base END, team = excluded.team`,
       )
       .run(
         kind,
@@ -649,6 +788,59 @@ export class TeamSync {
     const row = this.db.prepare('SELECT id FROM items WHERE uid = ?').get(uid) as Row | undefined;
     if (row) this.items.mark(Number(row.id), state);
   }
+  /** @internal */
+  itemOf(uid: string): MemoryItem | undefined {
+    const row = this.db.prepare('SELECT id FROM items WHERE uid = ?').get(uid) as Row | undefined;
+    return row && this.items.get(Number(row.id));
+  }
+  /** What this computer knows of a record. */
+  known(kind: string, uid: string): Known | undefined {
+    const row = this.record(kind, uid);
+    return (
+      row && {
+        version: Number(row.version),
+        deleted: !!row.deleted,
+        data: row.data,
+        updated: Number(row.updated),
+        team: String(row.team),
+        author: String(row.author),
+        seq: Number(row.seq),
+      }
+    );
+  }
+  /** A change of yours that waits to go, with the record it was made on. */
+  waiting(kind: string, uid: string): { base: Record<string, unknown> | null } | null {
+    const row = this.db
+      .prepare('SELECT base FROM team_outbox WHERE kind = ? AND uid = ?')
+      .get(kind, uid) as Row | undefined;
+    return row
+      ? { base: row.base ? (JSON.parse(String(row.base)) as Record<string, unknown>) : null }
+      : null;
+  }
+  /** @internal */
+  drop(kind: string, uid: string) {
+    this.db.prepare('DELETE FROM team_outbox WHERE kind = ? AND uid = ?').run(kind, uid);
+  }
+  /** What waits is a change of this record now: what came with it is part of the note already. */
+  rebase(kind: string, uid: string, data: Record<string, unknown>) {
+    this.db
+      .prepare('UPDATE team_outbox SET base = ? WHERE kind = ? AND uid = ?')
+      .run(JSON.stringify(data), kind, uid);
+  }
+  /**
+   * A note was kept on another computer, and its record in `me:` may come next: what this computer
+   * changed of it, by `base`, is told from what the other one changed.
+   */
+  expectKept(item: MemoryItem, base: Record<string, unknown> | null) {
+    if (!base) return;
+    queueMe(this, item, 0);
+    this.rebase('note', meUid(item), base);
+  }
+  /** A note that replaces one you keep is new words of it, unless you shared it by itself. */
+  keepNext(next: MemoryItem, how: Kept) {
+    if (!how || next.author || keptOf(next) || this.items.said(next.id)?.how === 'open') return;
+    this.items.keep(next.id, how, { by: 'sync' });
+  }
   private live(kind: string, uid: string) {
     return !!this.db
       .prepare(
@@ -656,16 +848,25 @@ export class TeamSync {
       )
       .get(kind, uid);
   }
-  /** The op to send for one queued record; null: nothing to send; undefined: wait a moment. */
-  private buildOp(row: Row): PushOp | null | undefined {
+  /** The op to send for one queued record (or two); null: nothing to send; undefined: wait a moment. */
+  private buildOp(row: Row, ops: readonly PushOp[] = []): PushOp | PushOp[] | null | undefined {
     const kind = String(row.kind) as PushOp['kind'];
     const uid = String(row.uid);
     const shadow = this.db
       .prepare('SELECT * FROM team_records WHERE kind = ? AND uid = ?')
       .get(kind, uid) as Row | undefined;
-    const target = this.db
-      .prepare('SELECT remote, personal, workspace FROM team_projects WHERE id = ?')
-      .get(String(row.team)) as Row | undefined;
+    const place = () =>
+      this.db
+        .prepare('SELECT remote, personal, workspace FROM team_projects WHERE id = ?')
+        .get(String(row.team)) as Row | undefined;
+    let target = place();
+    if (!target && kind === 'note') {
+      // That project was merged or is gone: the note goes to the one it is in now, if that syncs.
+      const home = this.teamOf(this.itemOf(uid)?.project ?? null);
+      if (!home) return null;
+      row = { ...row, team: home.id!, base: null };
+      target = place();
+    }
     // The workspace this op was built for: if the project moved since, the server refuses it and
     // this computer checks it again under the new rules.
     const base = {
@@ -677,42 +878,79 @@ export class TeamSync {
         ? { workspace: String(target.workspace) }
         : {}),
     };
-    if (kind === 'note' && target?.remote === 'me:') return this.buildMeOp(row, base, shadow);
-    const old = shadow ? (JSON.parse(String(shadow.data)) as Record<string, unknown>) : null;
-    const live = shadow && !shadow.deleted && Number(shadow.version) > 0;
+    // The note was in another project of a server: it leaves there, and here it is new.
+    const moved = kind === 'note' && !!shadow && shadow.team !== row.team;
+    if (moved && !shadow.deleted && Number(shadow.version) > 0 && shadow.author === this.me)
+      this.stray(uid, String(shadow.team));
+    if (kind === 'note' && target?.remote === 'me:')
+      return this.buildMeOp(row, base, moved ? undefined : shadow, ops);
+    const old =
+      shadow && !moved ? (JSON.parse(String(shadow.data)) as Record<string, unknown>) : null;
+    const live = shadow && !moved && !shadow.deleted && Number(shadow.version) > 0;
     if (kind !== 'note') {
       // Local comments, votes and runs: send the whole record (the server keeps the author).
-      if (!shadow) return live ? { ...base, deleted: true } : null;
+      if (!shadow || shadow.deleted) return null;
       const { local: _local, ...data } = old!;
-      return shadow.deleted ? (live ? { ...base, deleted: true } : null) : { ...base, patch: data };
+      const said =
+        kind === 'run' && target && !target.personal
+          ? this.runWords(uid, String(row.team), data)
+          : data;
+      return { ...base, patch: said };
     }
     const found = this.db.prepare('SELECT id FROM items WHERE uid = ?').get(uid) as Row | undefined;
     const item = found ? this.items.get(Number(found.id)) : undefined;
     const mine = !item?.author || item.author === this.me;
+    // The server came back from a copy made before this note, and it was taken back since. Teammates may
+    // hold it still, and nothing there tells them: a record without its words does. It goes in the same
+    // push, so that no computer ever takes it for the note.
+    if (
+      (!item || (!item.author && keptOf(item))) &&
+      shadow &&
+      !moved &&
+      Number(shadow.version) < 0
+    ) {
+      if (!target || target.personal) return null;
+      return [
+        { ...base, patch: { ...TAKEN_BACK, learned: Number(shadow.created) } },
+        {
+          ...base,
+          opId: opId(),
+          deleted: true,
+          ...(this.features.has('keys') ? { patch: { kept: true } } : {}),
+        },
+      ];
+    }
     if (!item)
-      return live && String(shadow!.author) === this.me ? { ...base, deleted: true } : null;
-    const decision = shareCheck(item, target?.personal ? 'personal' : 'team', this.names());
+      return live && String(shadow!.author) === this.me
+        ? { ...base, deleted: true, ...(this.forgotKept(row) ? { patch: { kept: true } } : {}) }
+        : null;
+    // Kept on another computer, and not shared by an act of yours since: then it is kept here too.
+    const taken = !item.author && !keptOf(item) && !!shadow?.deleted && old?.kept === true;
+    const opened = () => this.items.said(item.id)?.how === 'open';
+    if (taken && !opened()) {
+      this.items.keep(item.id, this.live('note', meUid(item)) ? 'me' : 'here', { by: 'sync' });
+      return null;
+    }
+    // "Shared" may be what your private workspace said of it: a team looks at it for the first time. So it
+    // does at new words that look personal, of a note that did not (undo brought them back, say).
+    const passed =
+      live &&
+      (old!.text === forTeam(item.text) ||
+        looksPersonal(old as { type: ItemType; text: string }, this.names()));
+    const seen = passed || !!target?.personal || !!item.author;
+    const first = item.share === 'shared' && !seen && !opened();
+    const decision = shareCheck(
+      first ? { ...item, share: 'pending' } : item,
+      target?.personal ? 'personal' : 'team',
+      this.names(),
+    );
     // A note that looks personal goes to your own computers instead of the team.
     if (decision.keep && !item.author) this.keepPersonal(item.id);
     else if (decision.share !== 'private') this.items.mark(item.id, decision.share);
-    if (decision.share !== 'shared')
-      return live && mine
-        ? {
-            ...base,
-            deleted: true,
-            // Kept to your computers: older MyPi on your other computers can't bring it back.
-            ...(this.features.has('me') && (decision.keep || item.privateTo === 'me')
-              ? { patch: { kept: true } }
-              : {}),
-          }
-        : null;
-    const superseding = item.supersededBy
-      ? ((
-          this.db.prepare('SELECT uid FROM items WHERE id = ?').get(item.supersededBy) as
-            | Row
-            | undefined
-        )?.uid ?? null)
-      : null;
+    if (decision.share !== 'shared') return live && mine ? this.removal(base, item.id) : null;
+    // One you keep replaces it: that there is such a note is yours too.
+    const next = item.supersededBy ? this.items.get(item.supersededBy) : undefined;
+    const superseding = next && (next.author || !keptOf(next)) ? (next.uid ?? null) : null;
     // A correction travels with the note it replaces: send the new note first.
     if (superseding && !this.live('note', String(superseding))) {
       const waiting = this.db
@@ -745,13 +983,51 @@ export class TeamSync {
     // Where a note came from never changes; a note that arrived from your other computer has no
     // local source to compare.
     if (live) delete patch.source;
-    if (!Object.keys(patch).length) return null;
     const from = row.base ? (JSON.parse(String(row.base)) as Record<string, unknown>) : old;
     const before =
       live && from ? Object.fromEntries(Object.keys(patch).map((k) => [k, from[k] ?? null])) : null;
-    // Sharing again a note you had kept to your own computers.
-    const unkeep = !live && !!shadow && old?.kept === true;
-    return { ...base, patch, before, ...(unkeep ? { unkeep: true } : {}) };
+    // Sharing again a note you had kept, by an act of yours: the record says so to your other computers
+    // (`sharedByAct`). MyPi before 0.34.2 reads the same field as "no conflict".
+    if (taken) return { ...base, patch: { ...patch, conflict: null }, before, unkeep: true };
+    // Shared by itself, out of a line that is kept: the others are told apart by the same word.
+    if (!item.author && !(live && 'conflict' in old!) && opened() && this.fromLine(item))
+      return { ...base, patch: { ...patch, conflict: null }, before: live ? (before ?? {}) : null };
+    if (!Object.keys(patch).length) return null;
+    return { ...base, patch, before };
+  }
+  /** Another note of its line is one you keep. */
+  private fromLine(item: MemoryItem) {
+    return this.items.line(item.id).some((id) => keptOf(this.items.require(id)));
+  }
+  /**
+   * The op that takes a note of yours off the server. When you keep it, the record says so: then a
+   * change that another computer of yours made without knowing does not bring it back.
+   * @internal
+   */
+  removal<T extends Omit<PushOp, 'patch' | 'opId'>>(op: T, id: number): T & Partial<PushOp> {
+    const item = this.items.get(id);
+    const kept = !!item && keptOf(item) !== null && this.features.has('keys');
+    return { ...op, deleted: true, ...(kept ? { patch: { kept: true } } : {}) };
+  }
+  /** What a run's record says to the team that gets it (guard.ts). */
+  runWords(uid: string, team: string, data: Record<string, unknown>) {
+    const row = this.db.prepare('SELECT * FROM team_projects WHERE id = ?').get(team) as
+      | Row
+      | undefined;
+    const book = this.handbookProjects().find((p) => p.workspace === row?.workspace);
+    return runWords(
+      this.db,
+      {
+        project: row ? String(row.project) : null,
+        held: [team, ...(book ? [book.id] : [])],
+        run: uid.slice(uid.indexOf(':') + 1),
+      },
+      data,
+    );
+  }
+  private forgotKept(row: Row) {
+    const base = row.base ? (JSON.parse(String(row.base)) as Record<string, unknown>) : null;
+    return base?.kept === true && this.features.has('keys');
   }
   /** MyPi keeps a note that looks personal: this one alone, since only its words were looked at. */
   keepPersonal(id: number) {
@@ -778,7 +1054,12 @@ export class TeamSync {
     return rows.length;
   }
   /** The op for a note in your `me:` project (a note about you, or one kept from a team). */
-  private buildMeOp(row: Row, base: Omit<PushOp, 'patch'>, shadow: Row | undefined) {
+  private buildMeOp(
+    row: Row,
+    base: Omit<PushOp, 'patch'>,
+    shadow: Row | undefined,
+    ops: readonly PushOp[],
+  ) {
     const uid = String(row.uid);
     const old = shadow ? (JSON.parse(String(shadow.data)) as Record<string, unknown>) : null;
     const live = !!shadow && !shadow.deleted && Number(shadow.version) > 0;
@@ -788,6 +1069,9 @@ export class TeamSync {
     const item = found ? this.items.get(Number(found.id)) : undefined;
     const data = meData(this, item);
     if (data === 'blocked' && item?.kind === 'profile') this.items.mark(item.id, 'blocked');
+    // Shared again: its kept copy goes with it, not before, or your other computers would lose it.
+    if (live && item && item.uid !== uid && !keptOf(item) && this.waiting('note', item.uid!))
+      if (!ops.some((op) => op.uid === item.uid)) return undefined;
     if (!data || data === 'blocked') return live ? { ...base, deleted: true } : null;
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(data))
@@ -804,9 +1088,15 @@ export class TeamSync {
    * Send queued changes that are due. A server reads at most 1 MiB a call, so one push stops near
    * that; what does not fit goes with the next tick.
    */
-  async push() {
+  async push({ pulled = false } = {}) {
     if (this.pushing) return this.pushing;
     this.pushing = (async () => {
+      // Look first: a note that waits here may be kept on another computer since.
+      if (!pulled && this.notesDue())
+        await this.pull().catch((error: unknown) => {
+          this.later(error);
+          throw error;
+        });
       const ops: PushOp[] = [];
       let bytes = 0;
       const due = () =>
@@ -815,32 +1105,33 @@ export class TeamSync {
           .all(Date.now()) as Row[];
       for (const row of [...due(), ...due()]) {
         if (ops.some((o) => o.kind === row.kind && o.uid === row.uid)) continue;
-        const op = this.buildOp(row);
+        const op = this.buildOp(row, ops);
         const key = [row.kind as string, row.uid as string] as const;
         if (op) {
           bytes += Buffer.byteLength(JSON.stringify(op));
           if (ops.length && bytes > PUSH_BYTES) break;
-          ops.push(op);
+          ops.push(...[op].flat());
         } else if (op === null)
           this.db.prepare('DELETE FROM team_outbox WHERE kind = ? AND uid = ?').run(...key);
       }
+      const strays = this.strayOps();
+      ops.unshift(...strays);
       if (!ops.length) return;
       let results: PushResult[];
       try {
         results = (await this.api!.post<{ results: PushResult[] }>('push', { ops })).results;
       } catch (error) {
-        for (const op of ops)
-          this.db
-            .prepare(
-              'UPDATE team_outbox SET attempts = attempts + 1, due = ? + min(3600000, 2000 * (1 << min(attempts, 10))), error = ? WHERE kind = ? AND uid = ?',
-            )
-            .run(Date.now(), errorMessage(error), op.kind, op.uid);
+        this.later(error, ops);
         throw error;
       }
       let moved = false;
       transaction(this.db, () => {
         for (const [i, result] of results.entries()) {
           const op = ops[i]!;
+          if (strays.includes(op)) {
+            if (result.ok || result.code !== 'moved') this.left(op.uid, op.project);
+            continue;
+          }
           // The project moved to another workspace since: check it again after a refresh.
           if (!result.ok && result.code === 'moved') {
             moved = true;
@@ -865,6 +1156,7 @@ export class TeamSync {
             if (!result.ok && /secret/.test(result.error ?? '')) this.markUid(op.uid, 'blocked');
             else if (result.ok) this.markUid(op.uid, op.deleted ? 'local' : 'shared');
             if (!result.ok) this.options.log(`team: note ${op.uid} not synced: ${result.error}`);
+            else if (result.record) this.merged(op, result.record);
             continue;
           }
           if (!result.ok) {
@@ -874,6 +1166,7 @@ export class TeamSync {
             continue;
           }
           if (op.kind === 'note' && !op.deleted) this.markUid(op.uid, 'shared');
+          if (op.kind === 'note' && op.deleted) this.tell(op.uid, false);
           // A change made while this was on its way goes out in the next round.
           const again = this.buildOp({
             kind: op.kind,
@@ -886,9 +1179,50 @@ export class TeamSync {
         }
       });
       this.options.emit('team.changed', {});
+      // Kept on another computer in this very moment: hear of it, and keep it here too.
+      if (results.some((result) => !result.ok && result.code === 'kept')) await this.pull();
       if (moved) setTimeout(() => void this.sync().catch(() => {}), 500).unref?.();
     })().finally(() => (this.pushing = null));
     return this.pushing;
+  }
+  /** The record of a stray is gone. */
+  private left(uid: string, team: string) {
+    const all = getMeta<Stray[]>(this.db, STRAYS) ?? [];
+    setMeta(
+      this.db,
+      STRAYS,
+      all.filter((one) => one.uid !== uid || one.team !== team),
+    );
+  }
+  private notesDue() {
+    return !!this.db
+      .prepare("SELECT 1 FROM team_outbox WHERE kind = 'note' AND due <= ?")
+      .get(Date.now());
+  }
+  /** The server did not answer: what is due waits a little longer each time. */
+  private later(error: unknown, ops?: PushOp[]) {
+    const set = `UPDATE team_outbox SET attempts = attempts + 1,
+      due = ? + min(3600000, 2000 * (1 << min(attempts, 10))), error = ?`;
+    const now = Date.now();
+    if (!ops) this.db.prepare(`${set} WHERE due <= ?`).run(now, errorMessage(error), now);
+    for (const op of ops ?? [])
+      this.db
+        .prepare(`${set} WHERE kind = ? AND uid = ?`)
+        .run(now, errorMessage(error), op.kind, op.uid);
+  }
+  /**
+   * A note of `me:` as the server has it after a push: a change of another computer may be in it. It is
+   * taken over here, unless the note changed again while the push was on its way: then that goes next.
+   */
+  private merged(op: PushOp, r: TeamRecord) {
+    const item = this.itemOf(unkeptUid(op.uid));
+    const data = r.deleted ? null : meData(this, item);
+    if (!item || !data || data === 'blocked') return;
+    if (sameIn(this, item, r.data)) return;
+    const sent = Object.entries(op.patch ?? {});
+    if (sent.some(([key, value]) => key in data && !same(data[key], value)))
+      return queueMe(this, item);
+    takeChange(this, item, noteIn(this, r, item.project, null), data, newBatch('team'));
   }
 
   // Incoming: records newer than each project's cursor, applied in order.
@@ -923,19 +1257,24 @@ export class TeamSync {
         transaction(this.db, () => {
           this.upsertUsers(result.users);
           const listed = result.projects.filter((p): p is TeamProjectInfo => !!p);
-          for (const p of listed) if (!p.mergedInto) this.addProject(p);
-          // Merged on the server (0.25): follow it, never add it back.
-          for (const p of listed)
-            if (p.mergedInto) this.followMerge(p, [...listed, ...this.allProjects()]);
+          for (const team of result.removed) this.removeProject(team);
+          this.addProjects(
+            listed.filter((p) => !p.mergedInto),
+            listed.filter((p) => p.mergedInto),
+            [...listed, ...this.allProjects()],
+          );
           const batch = newBatch('team');
           this.takenBack.clear();
-          for (const record of result.records) notes += this.apply(record, batch);
+          // A kept note that is shared leaves `me:` in the push that brings it back to its project: that
+          // is read first, so that the note is never gone in between.
+          const last = (r: TeamRecord) => Number(r.deleted && r.uid !== unkeptUid(r.uid));
+          for (const record of [...result.records].sort((a, b) => last(a) - last(b)))
+            notes += this.apply(record, batch);
           this.items.forgetWords([...this.takenBack]);
           for (const [team, cursor] of Object.entries(result.cursors))
             this.db
               .prepare('UPDATE team_projects SET cursor = max(cursor, ?) WHERE id = ?')
               .run(cursor, team);
-          for (const team of result.removed) this.removeProject(team);
         });
         if (notes) this.options.emit('memory.changed', { op: 'team', count: notes });
         if (result.records.length) this.options.emit('team.changed', {});
@@ -945,14 +1284,18 @@ export class TeamSync {
         }
       }
       this.lastPull = Date.now();
-      if (complete) this.resendAfterRestore();
+      if (complete) {
+        this.resendAfterRestore();
+        this.setApart();
+      }
     })().finally(() => (this.pulling = null));
     return this.pulling;
   }
   /**
    * Whether the server's data epoch changed since the last pull: the server was restored from a
    * copy. Then everything is pulled again (cursors back to 0), and what this computer knew of the
-   * server's records counts for nothing until the server sends it again (versions back to 0).
+   * server's records counts for nothing until the server sends it again (versions below 0, so that an
+   * older record is still told from a newer one).
    */
   private newEpoch(epoch: string | undefined): boolean {
     if (!epoch || !this.link) return false;
@@ -963,7 +1306,7 @@ export class TeamSync {
       setMeta(this.db, `team.epoch:${server}`, epoch);
       if (!seen) return;
       this.db.exec('UPDATE team_projects SET cursor = 0');
-      this.db.exec('UPDATE team_records SET version = 0');
+      this.db.exec('UPDATE team_records SET version = -version WHERE version > 0');
       setMeta(this.db, `team.resend:${server}`, true);
       forgetTopics(this);
       forgetUse(this);
@@ -993,9 +1336,32 @@ export class TeamSync {
         this.queue('note', String(row.uid), String(team.id), 0);
         count++;
       }
+      // Notes of yours that were taken back, or forgotten, after they went to a team.
+      for (const row of this.db
+        .prepare(
+          `SELECT r.uid, r.team FROM team_records r
+           JOIN team_projects p ON p.id = r.team AND p.personal = 0
+           LEFT JOIN items i ON i.uid = r.uid
+           WHERE r.kind = 'note' AND r.author = ? AND r.version < 0
+             AND (i.id IS NULL OR i.private_to = 'me' OR i.share = 'private')`,
+        )
+        .all(this.me) as Row[]) {
+        this.queue('note', String(row.uid), String(row.team), 0);
+        count++;
+      }
+      // What stands in `me:`: only what differs goes.
+      for (const row of this.db
+        .prepare(
+          `SELECT id FROM items WHERE author IS NULL AND ((kind = 'project' AND private_to = 'me')
+             OR (kind = 'profile' AND share = 'shared'))`,
+        )
+        .all() as Row[]) {
+        queueMe(this, this.items.require(Number(row.id)), 0);
+        count++;
+      }
       const mine = this.db
         .prepare(
-          "SELECT kind, uid, team FROM team_records WHERE kind != 'note' AND author = ? AND deleted = 0 AND version = 0",
+          "SELECT kind, uid, team FROM team_records WHERE kind != 'note' AND author = ? AND deleted = 0 AND version <= 0",
         )
         .all(this.me) as Row[];
       for (const row of mine) {
@@ -1006,6 +1372,57 @@ export class TeamSync {
     });
     this.options.log(`team: checking ${count} of your records against the restored server`);
   }
+  /**
+   * After a full pull: a note you keep stands in no project but your own `me:`. One that does (it stood
+   * in your private workspace before 0.34.2, the server was restored, another computer brought it back)
+   * leaves, and has its record in `me:` instead.
+   */
+  private setApart() {
+    this.joinLines();
+    const standing = this.db.prepare(
+      `SELECT i.id, i.uid, r.team, json_extract(r.data, '$.supersededBy') AS next FROM items i
+       JOIN team_records r ON r.kind = 'note' AND r.uid = i.uid AND r.deleted = 0 AND r.version > 0
+       JOIN team_projects p ON p.id = r.team AND p.remote != 'me:'
+       WHERE i.author IS NULL AND r.author = ? AND i.kind = 'project'
+         AND (i.private_to = 'me' OR i.share = 'private')`,
+    );
+    // Corrected on another computer, which did not know that it is kept: its new words are kept too.
+    for (const row of standing.all(this.me) as Row[]) {
+      const next = row.next ? this.itemOf(String(row.next)) : undefined;
+      if (next) this.keepNext(next, keptOf(this.items.require(Number(row.id))));
+    }
+    for (const row of standing.all(this.me) as Row[])
+      this.queue('note', String(row.uid), String(row.team), 0);
+    // A note you shared, whose kept copy came back with an older server.
+    const copies = this.db
+      .prepare(
+        `SELECT i.id FROM items i JOIN team_records r ON r.kind = 'note' AND r.uid = i.uid || '.me'
+           AND r.deleted = 0 AND r.version > 0
+         WHERE i.author IS NULL AND i.kind = 'project' AND i.private_to IS NULL AND i.share != 'private'`,
+      )
+      .all() as Row[];
+    for (const { id } of copies)
+      if (this.items.said(Number(id))?.how === 'open')
+        queueMe(this, this.items.require(Number(id)), 0);
+    sweepMe(this);
+  }
+  /** A note that was replaced, whose new words came after it: they are one line now. */
+  private joinLines() {
+    const cut = this.db
+      .prepare(
+        `SELECT i.id, r.uid, json_extract(r.data, '$.supersededBy') AS next FROM items i
+         JOIN team_records r ON r.kind = 'note' AND r.deleted = 0 AND r.uid IN (i.uid, i.uid || '.me')
+         WHERE i.author IS NULL AND i.status = 'superseded' AND i.superseded_by IS NULL
+           AND json_extract(r.data, '$.supersededBy') IS NOT NULL`,
+      )
+      .all() as Row[];
+    for (const row of cut) {
+      const item = this.items.require(Number(row.id));
+      const next = this.itemOf(unkeptUid(String(row.next)));
+      if (!next) continue;
+      this.items.join(item.id, next.id);
+    }
+  }
   /** @internal */
   saveRecord(r: TeamRecord) {
     this.db
@@ -1014,7 +1431,9 @@ export class TeamSync {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(kind, uid) DO UPDATE SET author = excluded.author, updated_by = excluded.updated_by,
            version = excluded.version, deleted = excluded.deleted, data = excluded.data, seq = excluded.seq,
-           updated = excluded.updated, team = excluded.team WHERE excluded.version >= team_records.version`,
+           updated = excluded.updated, team = excluded.team
+           WHERE (excluded.team = team_records.team AND excluded.version >= team_records.version)
+             OR (excluded.team != team_records.team AND (excluded.deleted = 0 OR team_records.deleted = 1))`,
       )
       .run(
         r.kind,
@@ -1033,8 +1452,9 @@ export class TeamSync {
   /** Apply one record from the server; returns 1 when a note changed here. */
   private apply(r: TeamRecord, batch: string): number {
     if (meRow(this)?.id === r.project) {
+      const known = this.known(r.kind, r.uid);
       this.saveRecord(r);
-      return applyMe(this, r, batch);
+      return applyMe(this, r, known, batch);
     }
     return applyRecord(this, r, batch);
   }

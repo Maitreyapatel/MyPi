@@ -16,13 +16,12 @@ import {
   keyKind,
   localProjectId,
   unkeptUid,
-  type ItemStatus,
   type ItemType,
   type MemoryItem,
   type TeamRecord,
 } from '@mypi/shared';
 import { sourceKind } from './guard.js';
-import { learnedAt, remotePaths, samePaths } from './apply.js';
+import { isNews, isOld, keepHere, noteIn, openHere, takeChange, type Known } from './apply.js';
 import type { TeamSync } from './sync.js';
 
 /** Your `me:` project here, once the server made it. */
@@ -72,13 +71,14 @@ export function projectFor(sync: TeamSync, key: string, name: string | null): st
   return resolveProject(sync.db, id);
 }
 /** Whether a note of yours belongs in your `me:` project. */
-export function inMe(sync: TeamSync, item: MemoryItem) {
+export function inMe(item: MemoryItem) {
   if (item.author) return false;
-  if (item.kind === 'profile') return item.share !== 'blocked' || !findSecret(item.text);
-  if (item.kind !== 'project' || item.privateTo !== 'me') return false;
-  // A kept note of a project only you see already travels with that project.
-  const team = sync.teamOf(item.project);
-  return !team?.personal;
+  const kept = keptOf(item);
+  // "This computer only" holds for a note about you too.
+  if (item.kind === 'profile')
+    return kept !== 'here' && (item.share !== 'blocked' || !findSecret(item.text));
+  // Also when only you see its project: that may go to a team, and this one does not.
+  return kept === 'me';
 }
 /** Queue a note for your `me:` project (or its removal from there). */
 export function queueMe(sync: TeamSync, item: MemoryItem, delay = 2000) {
@@ -94,20 +94,16 @@ export function meData(
   sync: TeamSync,
   item: MemoryItem | undefined,
 ): Record<string, unknown> | 'blocked' | null {
-  if (!item || !meOn(sync) || !inMe(sync, item)) return null;
+  if (!item || !meOn(sync) || !inMe(item)) return null;
   if (findSecret(item.text)) return 'blocked';
-  const superseding = item.supersededBy
-    ? (sync.db.prepare('SELECT kind, uid FROM items WHERE id = ?').get(item.supersededBy) as
-        | Row
-        | undefined)
-    : undefined;
+  // One that you do not keep goes by its own id, so the other computers do not take it for kept.
+  const next = item.supersededBy ? sync.items.get(item.supersededBy) : undefined;
+  const nextUid = !next || keptOf(next) === 'here' ? null : inMe(next) ? meUid(next) : next.uid;
   return {
     text: forTeam(item.text),
     type: item.type,
     status: item.status,
-    supersededBy: superseding?.uid
-      ? meUid({ kind: superseding.kind as MemoryItem['kind'], uid: String(superseding.uid) })
-      : null,
+    supersededBy: nextUid ?? null,
     source: sourceKind(item.source),
     learned: item.created,
     scope: item.kind === 'profile' ? '' : keyOf(sync, item.project),
@@ -116,20 +112,32 @@ export function meData(
     ...(sync.features.has('note-paths') ? { paths: item.paths?.length ? item.paths : null } : {}),
   };
 }
-/** Queue what has not reached your `me:` project yet: notes about you, kept notes. */
+/** Whether a note says the same as its record in `me:`: its words, state and place, not its folder's name. */
+export function sameIn(sync: TeamSync, item: MemoryItem, data: Record<string, unknown>): boolean {
+  const now = meData(sync, item);
+  if (!now || now === 'blocked') return true;
+  return ['text', 'type', 'status', 'supersededBy', 'paths'].every(
+    (key) => JSON.stringify(now[key] ?? null) === JSON.stringify(data[key] ?? null),
+  );
+}
+/**
+ * Queue what has not reached your `me:` project yet: notes about you, and every note you keep to your
+ * computers, replaced and retired ones too, since they stand nowhere else.
+ */
 export function sweepMe(sync: TeamSync) {
   const me = meRow(sync);
   if (!me || !meOn(sync)) return 0;
   const rows = sync.db
     .prepare(
-      `SELECT id FROM items WHERE author IS NULL AND uid IS NOT NULL AND status IN ('active','pinned')
-       AND ((kind = 'profile' AND share IN ('local','pending')) OR (kind = 'project' AND private_to = 'me'))`,
+      `SELECT id FROM items WHERE author IS NULL AND uid IS NOT NULL
+       AND ((kind = 'profile' AND share != 'private' AND status IN ('active','pinned'))
+         OR (kind = 'project' AND private_to = 'me'))`,
     )
     .all() as Row[];
   let queued = 0;
   for (const row of rows) {
     const item = sync.items.get(Number(row.id));
-    if (!item || !inMe(sync, item)) continue;
+    if (!item || !inMe(item)) continue;
     const uid = meUid(item);
     const there = sync.db
       .prepare(
@@ -174,7 +182,12 @@ export function queueSummaries(sync: TeamSync, limit = 100) {
   return queued;
 }
 /** A record of your `me:` project arrived (from your other computer); returns 1 when a note changed. */
-export function applyMe(sync: TeamSync, r: TeamRecord, batch: string): number {
+export function applyMe(
+  sync: TeamSync,
+  r: TeamRecord,
+  known: Known | undefined,
+  batch: string,
+): number {
   if (r.kind === 'summary') {
     if (r.deleted) return (applyRemoteEpisode(sync.db, null, r.uid), 0);
     const scope = String(r.data.scope ?? '');
@@ -198,62 +211,119 @@ export function applyMe(sync: TeamSync, r: TeamRecord, batch: string): number {
     return 0;
   }
   if (r.kind !== 'note') return 0;
-  const waiting = sync.db
-    .prepare("SELECT 1 FROM team_outbox WHERE kind = 'note' AND uid = ?")
-    .get(r.uid);
-  if (waiting) return 0; // your newer change here wins
   const uid = unkeptUid(r.uid);
-  const local = sync.db.prepare('SELECT id FROM items WHERE uid = ?').get(uid) as Row | undefined;
+  const item = sync.itemOf(uid);
+  return uid === r.uid
+    ? applyAbout(sync, r, known, item, batch)
+    : applyKept(sync, r, known, item, batch);
+}
+/** A note about you. */
+function applyAbout(
+  sync: TeamSync,
+  r: TeamRecord,
+  known: Known | undefined,
+  item: MemoryItem | undefined,
+  batch: string,
+): number {
+  if (sync.waiting('note', r.uid)) return 0; // your newer change here wins
+  // Kept on this computer only: it has nothing to do with the one there.
+  if (item && keptOf(item) === 'here') return 0;
   if (r.deleted) {
-    const item = local && sync.items.get(Number(local.id));
-    // A kept note you shared, here or on another computer, leaves this project too: it is not gone.
-    if (!item || (uid !== r.uid && keptOf(item) !== 'me')) return 0;
     // Forgotten on another computer: forgotten here too. (Turning sync off never deletes.)
+    if (!item || !isNews(r, known)) return 0;
+    sync.items.applyRemote(r.uid, null, batch);
+    return 1;
+  }
+  if (isOld(r, known) && (item || forgottenHere(sync, r, known)))
+    return (item || sync.queue('note', r.uid, r.project, 0), 0);
+  const note = noteIn(sync, r, null, null);
+  note.type = String(r.data.type ?? 'preference') as ItemType;
+  if (item) {
+    sync.items.mark(item.id, 'shared');
+    if (forTeam(item.text) === note.text) note.text = item.text;
+    if (
+      item.text === note.text &&
+      item.type === note.type &&
+      item.status === note.status &&
+      item.supersededBy === note.supersededBy
+    )
+      return 0;
+  }
+  return sync.create(r.uid, note, batch);
+}
+/** Forgotten on this computer before the server came back from a copy: it goes from there again. */
+function forgottenHere(sync: TeamSync, r: TeamRecord, known: Known | undefined) {
+  const how = sync.forgotten(unkeptUid(r.uid));
+  return !!known?.deleted && isOld(r, known) && !!how && how !== 'heard';
+}
+/** Records of one push come within this time: a note that was shared leaves here as it arrives there. */
+const ONE_ACT = 60_000;
+/** A note you keep to your computers. */
+function applyKept(
+  sync: TeamSync,
+  r: TeamRecord,
+  known: Known | undefined,
+  item: MemoryItem | undefined,
+  batch: string,
+): number {
+  const uid = unkeptUid(r.uid);
+  const kept = item ? keptOf(item) : null;
+  const waiting = sync.waiting('note', r.uid);
+  if (r.deleted) {
+    // One you shared, here or on another computer, leaves this project too: it is not gone.
+    if (!item || kept !== 'me' || waiting || !isNews(r, known)) return 0;
+    // Shared there before anyone could hear that it is kept here again: it stays, and goes back.
+    if (sync.untold(uid)) return (queueMe(sync, item, 0), 0);
+    const there = sync.known('note', uid);
+    const live = there && !there.deleted && there.version > 0 && there.author === sync.me;
+    // MyPi before 0.34.2 does not mark what its person shares: both changes come at once from it.
+    if (live && Math.abs(there.updated - r.updated) < ONE_ACT)
+      return openHere(
+        sync,
+        item,
+        noteIn(sync, { ...there, created: item.created }, item.project, null),
+        batch,
+      );
+    // Forgotten on another computer: forgotten here too, and wherever it still stands.
+    if (live) sync.queue('note', uid, there.team, 0);
+    else if (!there) sync.remember(uid, 'heard');
     sync.items.applyRemote(uid, null, batch);
     return 1;
   }
   const scope = String(r.data.scope ?? '');
-  const profile = !scope;
-  const project = profile ? null : projectFor(sync, scope, (r.data.scopeName as string) ?? null);
-  const superseding = r.data.supersededBy
-    ? ((
-        sync.db
-          .prepare('SELECT id FROM items WHERE uid = ?')
-          .get(unkeptUid(String(r.data.supersededBy))) as Row | undefined
-      )?.id ?? null)
-    : null;
-  const note = {
-    kind: profile ? ('profile' as const) : ('project' as const),
-    project,
-    kept: profile ? null : ('me' as const),
-    text: String(r.data.text ?? ''),
-    type: String(r.data.type ?? (profile ? 'preference' : 'fact')) as ItemType,
-    status: String(r.data.status ?? 'active') as ItemStatus,
-    supersededBy: superseding == null ? null : Number(superseding),
-    held: false,
-    author: null,
-    created: learnedAt(r),
-    ...remotePaths(r.data),
-  };
-  const here = local ? sync.items.get(Number(local.id)) : undefined;
-  if (here) {
-    // Kept on another computer: it is kept here too.
-    if (!profile && keptOf(here) !== 'me') sync.items.keep(here.id, 'me', { by: 'sync' });
-    if (forTeam(here.text) === note.text) note.text = here.text;
-    if (
-      here.text === note.text &&
-      here.type === note.type &&
-      here.status === note.status &&
-      here.supersededBy === note.supersededBy &&
-      here.kind === note.kind &&
-      samePaths(here, note)
-    ) {
-      if (profile) sync.items.mark(here.id, 'shared');
-      return 0;
-    }
+  if (!item) {
+    if (waiting) return 0;
+    if (forgottenHere(sync, r, known)) return (sync.queue('note', r.uid, r.project, 0), 0);
+    // A folder that has no key there: nobody can say here which it is.
+    if (!scope) return 0;
+    const project = projectFor(sync, scope, (r.data.scopeName as string) ?? null);
+    return sync.create(uid, { ...noteIn(sync, r, project, null), kept: 'me' }, batch);
   }
-  sync.items.applyRemote(uid, note, batch);
-  return 1;
+  if (isOld(r, known)) return 0;
+  const said = kept === 'me' ? null : sync.items.said(item.id);
+  // "This computer only" was said here: the note of the others is not this one any more.
+  if (kept === 'here' && said?.by === 'user') return 0;
+  // Shared here, and its removal there is on its way. If another computer shared it, and it is kept there
+  // again since, then it is kept.
+  if (!kept && ((waiting && said?.by === 'user') || !isNews(r, known))) return 0;
+  if (kept !== 'me') keepHere(sync, item, 'me');
+  // The project stays the one here: the folder may be known by another key on this computer.
+  const note = noteIn(sync, r, item.project, null);
+  const own = sync.waiting('note', uid)?.base;
+  const there = sync.known('note', uid);
+  const base = waiting
+    ? waiting.base
+    : kept === 'me'
+      ? known && !known.deleted
+        ? known.data
+        : null
+      : (own ?? (there && !there.deleted ? there.data : null));
+  const changed = takeChange(sync, item, note, base, batch);
+  // The change that waits is one of this note as it is there now.
+  if (waiting) sync.rebase('note', r.uid, r.data);
+  else if (!sameIn(sync, sync.items.require(item.id), r.data))
+    queueMe(sync, sync.items.require(item.id), 0);
+  return changed;
 }
 /** After a push: what the server said about your summaries. */
 export function summaryPushed(sync: TeamSync, uid: string, ok: boolean, error?: string) {

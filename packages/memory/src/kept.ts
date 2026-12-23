@@ -2,9 +2,22 @@
 // kept ones too, so that it does not learn them twice. What it writes into a note your team has, or into
 // a new one, goes to the team. So code looks at the words here: a prompt could not hold this.
 import type { MemoryItem } from '@mypi/shared';
-import { keptOf } from './items.js';
+import { keptOf, type Items } from './items.js';
 import { tellingWords } from './terms.js';
 
+/**
+ * Your notes whose words are not for a team: those you keep in these projects (every project without a
+ * list), and those about you.
+ */
+export const keptIn = (items: Items, projects?: readonly (string | null | undefined)[]) =>
+  items
+    .list({ limit: 100_000 })
+    .filter(
+      (item) =>
+        !item.author &&
+        (item.kind === 'profile' ||
+          (keptOf(item) !== null && (!projects || projects.includes(item.project)))),
+    );
 /** Of a transcript (`sessionWindow`), only what the person typed: no reply, command, tool or error. */
 const typedBy = (transcript: string) =>
   transcript
@@ -37,24 +50,43 @@ const same = (word: string, words: readonly string[]) =>
  * A note about you is read beside the others too, and no team may have it. Its words are often common ones
  * ("prefers short answers"), so two that nobody said tell, or most of its words when you did not type them.
  */
-export function fromKept(
+export const fromKept = (
   text: string,
   kept: readonly MemoryItem[],
-  { transcript, before }: { transcript: string; before?: string },
-): MemoryItem | null {
-  if (!kept.length) return null;
-  const words = tellingWords(text);
+  said: { transcript: string; before?: string },
+): MemoryItem | null => keptWords(kept, said)(text);
+/**
+ * The same question for many texts (`fromKept`). `read`: the notes a model is known to have read. One word
+ * of another does not tell: the model may have it from anywhere, so it is judged as a note about you is.
+ */
+export function keptWords(
+  kept: readonly MemoryItem[],
+  {
+    transcript,
+    before,
+    read,
+  }: { transcript: string; before?: string; read?: ReadonlySet<number> | null },
+): (text: string) => MemoryItem | null {
+  if (!kept.length) return () => null;
   const old = tellingWords(before ?? '');
   const said = [...tellingWords(transcript), ...old];
   const typed = [...tellingWords(typedBy(transcript)), ...old];
-  const takes = (note: MemoryItem) => {
-    const theirs = tellingWords(note.text);
-    const its = words.filter((word) => near(word, theirs));
-    const unsaid = its.filter((word) => !same(word, said)).length;
-    const untyped = its.filter((word) => !same(word, typed)).length;
-    const mostly = its.length > 2 && its.length >= words.length * 0.6;
-    if (keptOf(note) !== null) return unsaid > 0 || untyped > 1 || (before === undefined && mostly);
-    return note.kind === 'profile' && (unsaid > 1 || (untyped > 1 && mostly));
+  const notes = kept.map((note) => ({
+    note,
+    theirs: tellingWords(note.text),
+    tells: keptOf(note) !== null && (!read || read.has(note.id)),
+  }));
+  return (text) => {
+    const words = tellingWords(text);
+    const takes = ({ note, theirs, tells }: (typeof notes)[number]) => {
+      const its = words.filter((word) => near(word, theirs));
+      const unsaid = its.filter((word) => !same(word, said)).length;
+      const untyped = its.filter((word) => !same(word, typed)).length;
+      const mostly = its.length > 2 && its.length >= words.length * 0.6;
+      if (tells) return unsaid > 0 || untyped > 1 || (before === undefined && mostly);
+      const hers = keptOf(note) !== null || note.kind === 'profile';
+      return hers && (unsaid > 1 || (untyped > 1 && mostly));
+    };
+    return notes.find(takes)?.note ?? null;
   };
-  return kept.find(takes) ?? null;
 }

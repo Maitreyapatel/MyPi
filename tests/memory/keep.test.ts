@@ -161,6 +161,14 @@ describe('undo', () => {
     memory.items.undo(batches('forget')[0]);
     expect(kept(old)).toEqual(['here']);
   });
+  test('of an older change of a note that was kept and then forgotten brings it back kept', () => {
+    const id = add('Port 8080');
+    memory.items.pin(id, true, 'user');
+    memory.items.keep(id, 'me');
+    memory.items.forget(id, 'user');
+    memory.items.undo(batches('pin')[0]);
+    expect(memory.items.get(id)).toMatchObject({ status: 'active', privateTo: 'me' });
+  });
   test('cannot bring back the words of a note its author took back', () => {
     const theirs = add('Staging is on 8081');
     memory.db.prepare("UPDATE items SET author = 'u_ben' WHERE id = ?").run(theirs);

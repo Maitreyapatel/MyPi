@@ -122,17 +122,39 @@ interface Text {
   born: number;
   /** Its note was open where it was written, and it is not about her. */
   open: boolean;
-  /** When she shared it by an act of hers, after keeping it or not. */
+  /** The steps in which she shared it by an act of hers, after keeping it or not. */
   shared: number[];
+  /** The ids of the notes that had it: when such a note is forgotten, so is the text. */
+  notes: Set<string>;
   /** What it was made from, and what was made from it. */
   near: Set<string>;
+  /** The same, with what was cut or undone since: MyPi may have kept those together before. */
+  ever: Set<string>;
   /** Forgotten, undone or rewritten in place: it need not be anywhere. */
   gone: boolean;
+  /** Those of them that are forgotten. */
+  lost: Set<string>;
+  wasLost: boolean;
+  /** Forgotten on this computer, and not brought back there: that may win over the other one. */
+  lostOn: Set<Computer>;
+  /** Two notes had it by themselves (one made team-wide, and one forgotten or restored). */
+  twin: boolean;
+  /** Written by MyPi over other words: when two computers do so at once, one is left in the history. */
+  inPlace: boolean;
 }
 interface Kept {
   at: number;
+  /** The shares that computer had heard of. One it had not is as good as a share after the keep. */
+  knew: Set<number>;
   /** The words of the note's line on the computer where she kept it. */
   words: Set<string>;
+  /** By undoing a share of one note: others of the line that she shared by themselves stay shared. */
+  again: boolean;
+  /** Something of the line was open until then. */
+  news: boolean;
+  /** Where she kept it, and whether the other computer heard of that. Never, when the project went before. */
+  who: Computer;
+  told: boolean | 'never';
 }
 const WORD = /\bz[a-y]{9}\b/g;
 const wordsIn = (text: string) => [...new Set(text.match(WORD) ?? [])];
@@ -141,13 +163,16 @@ const second = (word: string) => `x${word.slice(1)}`;
 const pickOf = <T>(list: T[], n: number): T | undefined => list[n % (list.length || 1)];
 const EVERY = ['active', 'pinned', 'retired', 'superseded'] as const;
 
-class Walker {
+export class Walker {
   readonly texts = new Map<string, Text>();
   readonly kept: Kept[] = [];
+  /** The steps in which she shared something, by who has heard of them: each computer, and the server. */
+  readonly heard = new Map<Computer | 'server', Set<number>>();
   at = 0;
   copy: { data: ReturnType<KeptWorld['fake']['copy']>; projects: string } | null = null;
   /** Something happened after which not every open note has to be with the team. */
   rough = false;
+  restored = false;
   constructor(
     readonly w: KeptWorld,
     readonly seed: number,
@@ -160,28 +185,101 @@ class Walker {
     const hash = createHash('sha256').update(`${this.seed} ${this.at} ${tag}`).digest();
     return `z${[...hash.subarray(0, 9)].map((n) => String.fromCharCode(97 + (n % 25))).join('')}`;
   }
+  hears(who: Computer | 'server') {
+    let set = this.heard.get(who);
+    if (!set) this.heard.set(who, (set = new Set()));
+    return set;
+  }
+  /** A computer and the server spoke with each other; with a pull alone, only the computer hears. */
+  met(who: Computer, told: boolean) {
+    const [here, there] = [this.hears(who), this.hears('server')];
+    if (told) for (const step of here) there.add(step);
+    for (const kept of this.kept) if (kept.who !== who && this.tells(kept)) kept.told ||= true;
+    for (const step of there) here.add(step);
+  }
+  /** The server has something that says to the other computer that this note is kept. */
+  tells({ words }: Kept) {
+    const uids = new Set([...words].flatMap((word) => [...(this.texts.get(word)?.notes ?? [])]));
+    return this.w.server
+      .records()
+      .some((r) =>
+        r.deleted
+          ? r.data.kept === true && uids.has(r.uid)
+          : /\.me$/.test(r.uid) && uids.has(r.uid.slice(0, -3)),
+      );
+  }
+  /** Projects that are gone since the last step take with them what nobody heard. */
+  gone(before: readonly string[]) {
+    const now = new Set(this.w.fake.projects.keys());
+    if (before.every((id) => now.has(id))) return;
+    for (const kept of this.kept) if (!kept.told && !this.tells(kept)) kept.told = 'never';
+  }
   /** A note of hers now has this text. */
-  wrote(item: MemoryItem, from: string[] = []) {
+  wrote(item: MemoryItem, from: string[] = [], inPlace = false) {
     const now = wordsIn(item.text);
     for (const word of now) {
-      if (this.texts.has(word)) continue;
-      const about = item.kind === 'profile' || looksPersonal(item, ['Ann']);
+      if (this.texts.has(word)) {
+        if (word === now.at(-1)) this.texts.get(word)!.notes.add(String(item.uid));
+        continue;
+      }
+      // New words in a note that she shared, though it looks personal, are as open as it is.
+      const opened = from.some((word) => {
+        const text = this.texts.get(word);
+        return text?.shared.length || (inPlace && text?.open);
+      });
+      const about = item.kind === 'profile' || (looksPersonal(item, ['Ann']) && !opened);
       this.texts.set(word, {
         word,
         born: this.at,
         open: !about && keptOf(item) === null,
         shared: [],
+        notes: new Set([String(item.uid)]),
         near: new Set(),
+        ever: new Set(),
         gone: false,
+        lost: new Set(),
+        wasLost: [...this.texts.values()].some((text) => text.lost.has(String(item.uid))),
+        lostOn: new Set(),
+        twin: false,
+        inPlace,
       });
-      for (const other of [...from, ...now]) this.link(word, other);
+      for (const other of from) this.link(word, other);
     }
   }
-  link(a: string, b: string) {
+  link(a: string, b: string, made = true) {
     const [one, two] = [this.texts.get(a), this.texts.get(b)];
     if (!one || !two || a === b) return;
-    one.near.add(b);
-    two.near.add(a);
+    if (made) one.near.add(b);
+    if (made) two.near.add(a);
+    one.ever.add(b);
+    two.ever.add(a);
+  }
+  /** A note stands on its own again: what replaced it is another note. */
+  cut(item: Pick<MemoryItem, 'text'>, next: readonly string[]) {
+    for (const a of wordsIn(item.text))
+      for (const b of next) {
+        this.texts.get(a)?.near.delete(b);
+        this.texts.get(b)?.near.delete(a);
+      }
+  }
+  /** What stood in a line with this note once, and is known here by itself: it is another note now. */
+  apart(who: Computer, item: MemoryItem) {
+    const all = new Set(this.mine(who, { statuses: EVERY }).map((n) => String(n.uid)));
+    const line = new Set(who.memory.items.line(item.id).map((id) => who.memory.items.get(id)!.uid));
+    const apart = (word: string) => {
+      const owners = [...(this.texts.get(word)?.notes ?? [])];
+      return owners.some((uid) => all.has(uid)) && !owners.some((uid) => line.has(uid));
+    };
+    for (const text of this.texts.values())
+      if (text.notes.has(String(item.uid)))
+        for (const other of [...text.near])
+          if (apart(other)) {
+            text.near.delete(other);
+            this.texts.get(other)?.near.delete(text.word);
+          }
+  }
+  nearOf(item: MemoryItem) {
+    return wordsIn(item.text).flatMap((word) => [word, ...(this.texts.get(word)?.near ?? [])]);
   }
   /** The words of a note and of those it replaced or that replaced it, on this computer. */
   line(who: Computer, item: MemoryItem): Set<string> {
@@ -212,16 +310,26 @@ class Walker {
    * `kept`, only those; without, also what was never open: about her, or it looks so.
    */
   hidden(kept = false) {
-    const hidden = new Set(kept ? [] : this.never());
-    for (const { at, words } of this.kept) {
+    return new Set([...(kept ? [] : this.never()), ...this.reached(true)]);
+  }
+  /**
+   * The texts of every line she kept a note of. `now`: but for what she shared after that, or took out of
+   * the line.
+   */
+  reached(now: boolean) {
+    const hidden = new Set<string>();
+    for (const { at, knew, words, again, news, told } of this.kept) {
       const queue = [...words];
       const seen = new Set<string>();
       while (queue.length) {
         const text = this.texts.get(queue.pop()!);
-        if (!text || seen.has(text.word) || text.shared.some((when) => when > at)) continue;
+        if (!text || seen.has(text.word)) continue;
+        if (now && text.shared.some((when) => when > at || !knew.has(when))) continue;
+        if (now && again && text.shared.length && !words.has(text.word)) continue;
+        if (now && (text.twin || !news)) continue;
         seen.add(text.word);
         hidden.add(text.word);
-        queue.push(...text.near);
+        if (told !== 'never') queue.push(...(now ? text.near : text.ever));
       }
     }
     return hidden;
@@ -246,9 +354,15 @@ class Walker {
   /** Words a model may have read here and must not hand on: of a note she keeps, or one about her. */
   secret(who: Computer, n: number) {
     const never = new Set(this.never());
-    const words = this.mine(who).flatMap((item) =>
+    const team = who.sync.teamOf(this.project(who));
+    // What a model reads for this project: its notes, the handbook of its team, and those about her.
+    const read = [this.project(who), `handbook:${String(team?.workspace)}`, null];
+    const mine = this.mine(who).filter((item) => read.includes(item.project));
+    const words = mine.flatMap((item) =>
       item.kind === 'profile' || keptOf(item) !== null
         ? wordsIn(item.text)
+            // One common word of a note about her tells nothing: only where both are.
+            .filter((word) => item.kind !== 'profile' || item.text.includes(second(word)))
             .filter((word) => never.has(word))
             .map((word) => (item.kind === 'profile' ? `${word} and ${second(word)}` : word))
         : [],
@@ -259,7 +373,9 @@ class Walker {
   async change<T>(who: Computer, run: () => T | Promise<T>): Promise<T | undefined> {
     const present = () =>
       new Set(this.mine(who, { statuses: EVERY }).flatMap((n) => wordsIn(n.text)));
+    const ids = () => this.mine(who, { statuses: EVERY }).map((n) => String(n.uid));
     const before = present();
+    const had = ids();
     try {
       return await run();
     } catch (error) {
@@ -268,22 +384,54 @@ class Walker {
     } finally {
       const after = present();
       for (const word of before) if (!after.has(word)) this.mark(word, true);
-      for (const word of after) this.mark(word, false);
+      for (const word of after) if (!before.has(word)) this.mark(word, false);
+      // A note that went takes all its texts with it, also one it was given on the other computer.
+      const has = new Set(ids());
+      const went = had.filter((uid) => !has.has(uid));
+      for (const text of this.texts.values()) {
+        if (after.has(text.word)) text.lostOn.delete(who);
+        for (const uid of has) if (!had.includes(uid)) text.lost.delete(uid);
+        const lost = went.filter((uid) => text.notes.has(uid));
+        if (!lost.length) continue;
+        for (const uid of lost) text.lost.add(uid);
+        text.wasLost = true;
+        text.lostOn.add(who);
+        if (!after.has(text.word) || text.lost.size === text.notes.size) this.forgot(text);
+        else text.twin = true;
+      }
     }
+  }
+  /** What stood on both sides of it is one line still. If the other computer brings it back, it is alone. */
+  forgot(text: Text) {
+    text.gone = true;
+    const near = [...text.near];
+    for (const word of near) this.texts.get(word)?.near.delete(text.word);
+    text.near.clear();
+    for (const word of near) this.link(near[0]!, word);
+  }
+  /** Something in its line looks personal: MyPi may keep all of it. */
+  nearPersonal(word: string) {
+    const seen = new Set<string>();
+    for (const queue = [word]; queue.length; ) {
+      const text = this.texts.get(queue.pop()!);
+      if (!text || seen.has(text.word)) continue;
+      if (!text.open && !text.shared.length) return true;
+      seen.add(text.word);
+      queue.push(...text.ever);
+    }
+    return false;
   }
   mark(word: string, gone: boolean) {
     const text = this.texts.get(word);
     if (text) text.gone = gone;
   }
-  async online(who: Computer, run: () => Promise<unknown>) {
+  async online(who: Computer, run: () => Promise<unknown>, told = true) {
     this.w.due(who);
     try {
       await run();
+      this.met(who, told);
     } catch (error) {
-      // A project she was put out of, or that was made anew, before this computer heard of it: the
-      // next sync puts that right.
-      const known = /UNIQUE constraint failed: team_projects.project/.test(String(error));
-      if (!known && !(error instanceof TeamError) && !(error instanceof UserError)) throw error;
+      if (!(error instanceof TeamError) && !(error instanceof UserError)) throw error;
     }
   }
   /** Until nothing more is asked of the server (a project may be joining on its own). */
@@ -297,29 +445,106 @@ class Walker {
   }
   async keep(who: Computer, item: MemoryItem | undefined, route: string) {
     if (!item) return;
+    // Corrected on both computers at once, or shared by itself: here they are not of one line any more.
+    for (const n of this.mine(who, { about: false, statuses: EVERY })) this.apart(who, n);
     const words = this.line(who, item);
-    const news = keptOf(item) === null && item.kind === 'project';
+    // One of the line that was not kept yet: the act is for all of it.
+    const open = this.mine(who, { about: false, statuses: EVERY }).some(
+      (n) => keptOf(n) === null && wordsIn(n.text).some((word) => words.has(word)),
+    );
+    const own = this.mine(who, { about: false, statuses: EVERY });
+    const seen = new Set(own.filter((n) => !keptOf(n)).flatMap((n) => wordsIn(n.text)));
     const done = await this.change(who, () => who.route<MemoryItem>(route, { id: item.id }));
-    if (done && news) this.kept.push({ at: this.at, words });
+    if (!done || item.kind !== 'project') return;
+    this.keeps(who, words, { news: open, seen });
   }
-  shares(item: MemoryItem) {
-    for (const word of wordsIn(item.text)) this.texts.get(word)?.shared.push(this.at);
+  /** `seen`: the texts that were open on that computer before. */
+  keeps(
+    who: Computer,
+    words: Set<string>,
+    {
+      again = false,
+      news = true,
+      seen,
+    }: { again?: boolean; news?: boolean; seen?: Set<string> } = {},
+  ) {
+    // Made team-wide, or restored: a note with the same words that is not of this line is not kept with it.
+    for (const n of this.mine(who, { about: false, statuses: EVERY }))
+      if (!keptOf(n))
+        for (const w of wordsIn(n.text)) if (words.has(w)) this.texts.get(w)!.twin = true;
+    const knew = new Set(this.hears(who));
+    // She shared it on the other computer, and that has not come here yet.
+    for (const text of this.texts.values())
+      if (seen && !seen.has(text.word)) for (const step of text.shared) knew.delete(step);
+    this.kept.push({ at: this.at, knew, words, again, news, who, told: false });
+  }
+  shares(who: Computer, item: Pick<MemoryItem, 'text' | 'uid'>) {
+    this.hears(who).add(this.at);
+    const open = new Set(
+      this.mine(who, { about: false, statuses: EVERY })
+        .filter((n) => !keptOf(n))
+        .flatMap((n) => wordsIn(n.text)),
+    );
+    for (const word of wordsIn(item.text)) {
+      const text = this.texts.get(word);
+      text?.shared.push(this.at);
+    }
+    // By itself, with all it said before: what is kept of its line, or only the other computer has, is
+    // another note's now.
+    const its = [...this.texts.values()].filter(
+      (text) => text.notes.has(String(item.uid)) || wordsIn(item.text).includes(text.word),
+    );
+    for (const text of its)
+      for (const other of [...text.near]) {
+        if (open.has(other) || its.some((one) => one.word === other)) continue;
+        text.near.delete(other);
+        this.texts.get(other)?.near.delete(text.word);
+      }
   }
   /** Undo one batch: undoing a keep shares again, and undoing a share keeps again. */
   async undo(who: Computer, batch: string | undefined) {
     if (!batch) return;
     const entries: JournalEntry[] = who.memory.items.journal(1000, batch).filter((e) => !e.undone);
     const kept = (item: JournalEntry['before']) => keptOf((item ?? {}) as MemoryItem);
+    const nearOf = (item: MemoryItem) => this.nearOf(item);
+    const gones = entries
+      .filter((e) => e.op === 'add' && e.after)
+      .map((e) => [e.item, nearOf(e.after as MemoryItem)] as const);
+    const nextOf = (id: number) => who.memory.items.get(id)?.supersededBy ?? null;
+    const replaced = new Map(
+      entries.map((e) => {
+        const next = who.memory.items.get(nextOf(e.item) ?? 0);
+        return [e.item, next ? nearOf(next) : []];
+      }),
+    );
     const done = await this.change(who, () => who.memory.items.undo(batch));
     if (!done) return;
     for (const entry of entries) {
       const now = who.memory.items.get(entry.item);
+      const took = ['private', 'here'].includes(entry.op) && kept(entry.before) === null;
+      // Forgotten meanwhile: if it comes back, it is open.
+      if (!now && took && entry.before) this.shares(who, entry.before as MemoryItem);
+      if (!now && entry.op === 'share' && kept(entry.before) !== null)
+        this.keeps(who, new Set(wordsIn(String(entry.before!.text))), { news: false });
       if (!now) continue;
+      // As it was before it was replaced: a note by itself.
+      if (nextOf(now.id) === null) this.cut(now, replaced.get(now.id) ?? []);
+      // A correction undone: what replaced it goes, and with it what tied the two.
+      const next = entry.op === 'supersede' ? entry.after?.supersededBy : null;
+      const gone = gones.find(([id]) => id === next)?.[1];
+      if (gone) this.cut(now, gone);
       this.wrote(now);
-      if (['private', 'here'].includes(entry.op) && kept(entry.before) === null) {
-        if (keptOf(now) === null) this.shares(now);
+      if (took) {
+        if (keptOf(now) === null) this.shares(who, now);
       } else if (entry.op === 'share' && kept(entry.before) !== null)
-        this.kept.push({ at: this.at, words: this.line(who, now) });
+        this.keeps(who, new Set(wordsIn(now.text)), { again: true });
+      // Earlier words, back in a note that is open: she took them back herself.
+      else if (
+        entry.op === 'update' &&
+        keptOf(now) === null &&
+        entry.before?.text !== entry.after?.text
+      )
+        this.shares(who, now);
     }
   }
   async learn(who: Computer, op: ExtractOp, ids: number[]) {
@@ -348,6 +573,8 @@ class Walker {
     const projectNotes = (statuses?: readonly string[]) =>
       this.mine(who, { about: false, ...(statuses ? { statuses } : {}) });
     const quote = 'look at the export again';
+    const both = (item: MemoryItem) =>
+      item.kind === 'profile' ? `${word} and ${second(word)}` : word;
     switch (op) {
       case 'save':
         add(`The export of ${word} runs at night`);
@@ -360,8 +587,13 @@ class Walker {
       case 'correct': {
         const item = pickOf([...this.mine(who), ...this.theirs(who)], a);
         if (!item) return;
+        this.apart(who, item);
         await this.change(who, () => {
-          const next = items.supersede(item.id, `Now ${word} runs instead`, 'user correction');
+          const next = items.supersede(
+            item.id,
+            `Now ${both(item)} runs instead`,
+            'user correction',
+          );
           this.wrote(next, item.author ? [] : wordsIn(item.text));
         });
         return;
@@ -382,28 +614,44 @@ class Walker {
       }
       case 'restore': {
         const item = pickOf(this.mine(who, { statuses: ['retired', 'superseded'] }), a);
-        if (item)
-          await this.change(who, () =>
-            items.update(item.id, { status: 'active', supersededBy: null }, 'restore', 'user'),
-          );
+        const next = item?.supersededBy ? items.get(item.supersededBy) : undefined;
+        if (!item) return;
+        await this.change(who, () =>
+          items.update(item.id, { status: 'active', supersededBy: null }, 'restore', 'user'),
+        );
+        if (next) this.cut(item, this.nearOf(next));
+        // Made team-wide, and here again: the same words in two notes, for her to keep or share each.
+        if (next?.text === item.text)
+          for (const w of wordsIn(item.text)) this.texts.get(w)!.twin = true;
         return;
       }
       case 'forget': {
         const item = pickOf(this.mine(who, { statuses: EVERY }), a);
-        if (item) await this.change(who, () => items.forget(item.id, 'user', b % 5 === 0));
+        if (!item) return;
+        const rest = items.line(item.id).filter((id) => id !== item.id);
+        // Its removal says that it was kept: a computer where she had shared it keeps it, with its line.
+        if (item.kind === 'project' && keptOf(item))
+          this.keeps(who, this.line(who, item), { news: false });
+        await this.change(who, () => items.forget(item.id, 'user', b % 5 === 0));
+        // What stood on both sides of it is one line still.
+        if (item.supersededBy && rest.length && items.line(rest[0]!).length !== rest.length)
+          throw new Error('forgetting a note broke its line');
         return;
       }
       case 'replace': {
         const [one, two] = [pickOf(projectNotes(), a), pickOf(projectNotes(), b)];
-        if (one && two && one.id !== two.id)
-          await this.change(who, () =>
-            items.update(
-              one.id,
-              { status: 'superseded', supersededBy: two.id },
-              'supersede',
-              'user:review',
-            ),
-          );
+        if (!one || !two || one.id === two.id) return;
+        await this.change(who, () =>
+          items.update(
+            one.id,
+            { status: 'superseded', supersededBy: two.id },
+            'supersede',
+            'user:review',
+          ),
+        );
+        // Neither has words of the other: together only while one is said to replace the other.
+        for (const word of wordsIn(one.text))
+          for (const to of wordsIn(two.text)) this.link(word, to, false);
         return;
       }
       case 'keep':
@@ -418,15 +666,17 @@ class Walker {
         const done = await this.change(who, () =>
           who.route<MemoryItem>('/memory/share', { id: item.id }),
         );
-        if (done) this.shares(item);
+        if (done) this.shares(who, item);
         return;
       }
       case 'teamWide': {
         const item = pickOf(projectNotes(), a);
         if (!item) return;
         const done = await this.change(who, () => who.route('/memory/team-wide', { id: item.id }));
-        if (done) this.shares(item);
-        return;
+        if (!done) return;
+        const next = items.get(items.get(item.id)?.supersededBy ?? 0);
+        if (next) this.wrote(next);
+        return this.shares(who, item);
       }
       case 'undo':
       case 'undoLast': {
@@ -493,20 +743,21 @@ class Walker {
         const item = pickOf([...this.mine(who), ...this.theirs(who)], a);
         if (!item) return;
         const secret = b % 2 ? this.secret(who, b) : undefined;
+        if (!item.author && op === 'learnReplace') this.apart(who, item);
         await this.change(who, () =>
           this.learn(
             who,
             {
               op: op === 'learnUpdate' ? 'update' : 'supersede',
               id: item.id,
-              text: `Again ${secret ?? 'the export'} and ${word}`,
+              text: `Again ${secret ?? 'the export'} and ${both(item)}`,
               quote,
             },
             [item.id],
           ),
         );
         const made = this.mine(who).find((n) => n.text.includes(word));
-        if (made) this.wrote(made, wordsIn(item.text));
+        if (made) this.wrote(made, wordsIn(item.text), op === 'learnUpdate');
         return;
       }
       case 'learnRetire': {
@@ -535,7 +786,7 @@ class Walker {
         await this.change(who, () =>
           consolidateWithModel(who.memory.db, items, llm, { maxCalls: 1 + (b % 3) }),
         );
-        for (const [{ id }, from] of made) this.wrote(items.get(id)!, from);
+        for (const [{ id }, from] of made) this.wrote(items.get(id)!, from, true);
         return;
       }
       case 'sync':
@@ -543,7 +794,7 @@ class Walker {
       case 'push':
         return this.online(who, () => who.sync.push());
       case 'pull':
-        return this.online(who, () => who.sync.pull());
+        return this.online(who, () => who.sync.pull(), false);
       case 'outage': {
         let nth = 0;
         w.fake.cut = () => (nth++ === a % 8 ? (b % 2 ? 'before' : 'after') : null);
@@ -564,13 +815,15 @@ class Walker {
       case 'restoreServer':
         // A copy of the notes is of use only while the projects are the same.
         if (this.copy?.projects !== this.projects()) return;
-        this.rough = true;
+        this.rough = this.restored = true;
         w.fake.restore(this.copy.data);
         this.copy = null;
         return;
       case 'shareProject':
+        this.twice(who);
         return this.online(who, () => who.route('/team/share', { cwd: w.repo }));
       case 'moveProject': {
+        this.twice(who);
         // The server may go away in the middle of it.
         let nth = 0;
         if (b % 3 === 0)
@@ -601,7 +854,11 @@ class Walker {
         await this.online(who, () => who.route('/cloud/on', { cwd: w.repo }));
         return;
       case 'leave':
+        // What a restored server does not know, and its author cannot tell it, Ben keeps.
+        if (this.restored) return;
         this.rough = true;
+        // Out of the project she forgets what the team had: a server from before that cannot be told.
+        this.copy = null;
         for (const p of w.fake.projects.values())
           if (p.team === w.team.id && p.members.has(w.b.id)) p.members.delete(w.a.id);
         return;
@@ -640,6 +897,15 @@ class Walker {
       }
     }
   }
+  /**
+   * This computer has not heard yet that the project is in her private workspace. It makes one of the
+   * team's, and the private one goes: her notes from there are kept, since no team ever had them.
+   */
+  twice(who: Computer) {
+    const known = new Set(who.sync.allProjects().map((p) => p.id));
+    for (const p of this.w.fake.projects.values())
+      if (p.personal && p.remote !== 'me:' && !p.mergedInto && !known.has(p.id)) this.rough = true;
+  }
   projects() {
     return [...this.w.fake.projects.values()]
       .map((p) => `${p.id} ${p.team} ${p.mergedInto ?? ''}`)
@@ -655,11 +921,17 @@ class Walker {
   leaks(words: Iterable<string>, withBen: boolean): string[] {
     const team = JSON.stringify(this.w.teamRecords());
     const his = withBen ? tables(this.ben).filter((t) => t.name !== 'projects') : [];
+    const live = new Set(this.w.teamRecords().map((r) => r.uid));
     const out: string[] = [];
     for (const word of words) {
       if (team.includes(word)) out.push(`${word} is in the team's records`);
+      // Earlier words of a note that he has, which was never taken back: they are in its history.
+      const text = this.texts.get(word);
+      const was =
+        (text?.open || text?.shared.length) && [...text.notes].some((uid) => live.has(uid));
       for (const table of his)
-        if (table.text.includes(word)) out.push(`${word} is in Ben's ${table.name}`);
+        if (table.text.includes(word) && !(was && table.name === 'journal'))
+          out.push(`${word} is in Ben's ${table.name}`);
     }
     return out;
   }
@@ -667,29 +939,36 @@ class Walker {
   async end(): Promise<string[]> {
     const { w, ann, ben } = this;
     this.comeBack();
-    const all = [...ann, ben];
+    const everyone = [...ann, ben];
     const waits = (who: Computer) =>
       Number(
         (who.memory.db.prepare('SELECT count(*) AS n FROM team_outbox').get() as { n: number }).n,
       );
     let round = 0;
     for (; round < 12; round++) {
-      for (const who of all) {
+      for (const who of everyone) {
         w.due(who);
         await who.sync.sync();
       }
       await this.quiet();
-      if (round > 2 && !all.some(waits)) break;
+      if (round > 1 && !everyone.some(waits)) break;
     }
     const problems = this.leaks(this.hidden(), true);
     if (round === 12)
-      problems.push(`changes never stop going to and fro: ${all.map(waits).join(', ')} wait`);
+      problems.push(`changes never stop going to and fro: ${everyone.map(waits).join(', ')} wait`);
     const notes = ann.map((who) => this.mine(who, { statuses: EVERY }));
     const present = new Set(notes.flat().flatMap((n) => wordsIn(n.text)));
-    for (const text of this.texts.values())
-      if (!text.gone && !present.has(text.word))
+    const history = ann.flatMap((who) => tables(who).map((table) => table.text)).join('\n');
+    const all = [...this.texts.values()];
+    const rewritten = new Set(all.flatMap((text) => (text.inPlace ? [...text.notes] : [])));
+    const past = (text: Text) =>
+      [...text.notes].some((uid) => rewritten.has(uid)) && history.includes(text.word);
+    for (const text of all)
+      if (!text.gone && !text.lostOn.size && !present.has(text.word) && !past(text))
         problems.push(`${text.word} of step ${text.born} is on none of her computers`);
     const hidden = this.hidden();
+    // Where she kept a note on one computer and shared it on the other at once, either may have won.
+    const kept = this.reached(false);
     notes.forEach((list, i) => {
       const team = new Set(
         ann[i]!.sync.projects()
@@ -699,16 +978,19 @@ class Walker {
       for (const note of list) {
         const words = wordsIn(note.text);
         // In her private workspace a note that only looks personal is as open as any.
-        const mustKeep = team.has(note.project ?? '') ? hidden : this.hidden(true);
+        // One from before the project was the team's is looked at when she shares the project.
+        const looked = team.has(note.project ?? '') && note.share !== 'local';
+        const mustKeep = looked ? hidden : note.share === 'local' ? new Set() : this.hidden(true);
         if (note.kind === 'project' && words.some((word) => mustKeep.has(word)) && !keptOf(note))
           problems.push(`${words.join()} is not kept on computer ${i}`);
         // An open note, that nothing kept back, is with the team in the end.
         const plain = words.every((word) => {
           const text = this.texts.get(word);
-          return text?.open && !hidden.has(word);
+          const may = text?.open && !text.gone && !hidden.has(word) && !kept.has(word);
+          return may && !text.twin && !text.wasLost && !this.nearPersonal(word);
         });
         if (this.rough || !plain || !words.length || !team.has(note.project ?? '')) continue;
-        if (!['active', 'pinned'].includes(note.status)) continue;
+        if (!['active', 'pinned'].includes(note.status) || looksPersonal(note, ['Ann'])) continue;
         if (note.share === 'local' && note.created < Date.now() - 60_000) continue;
         const his = ben.memory.items
           .list({ status: [...EVERY], limit: 10_000 })
@@ -719,8 +1001,14 @@ class Walker {
     return problems;
   }
 }
-/** Walk it, and say what went wrong; nothing when all held. */
-export async function run(walk: Walk): Promise<string[]> {
+/**
+ * Walk it, and say what went wrong; nothing when all held. `look`: at the world, as it was left, and
+ * after each step too with its number.
+ */
+export async function run(
+  walk: Walk,
+  look?: (w: KeptWorld, walker?: Walker, at?: number) => void,
+): Promise<string[]> {
   const w = await keptWorld({ start: walk.start });
   try {
     // Only the steps make a computer sync: no timer, and no word from the server in between.
@@ -750,17 +1038,21 @@ export async function run(walk: Walk): Promise<string[]> {
     const walker = new Walker(w, walk.seed, [desk, lap], ben);
     for (const [at, step] of walk.steps.entries()) {
       walker.at = at;
+      const projects = [...w.fake.projects.keys()];
       try {
         await walker.step(step);
+        walker.gone(projects);
       } catch (error) {
         return [`step ${at} (${step.op}) threw: ${(error as Error).stack?.slice(0, 600)}`];
       }
+      look?.(w, walker, at);
       const found = walker.leaks(walker.never(), /ben|settle/i.test(step.op));
       if (found.length) return [`after step ${at} (${step.op}):`, ...found];
     }
     walker.at = walk.steps.length;
     return await walker.end();
   } finally {
+    look?.(w);
     await w.close();
   }
 }

@@ -107,7 +107,7 @@ export async function adopt(sync: TeamSync, identity: Joinable, team?: string) {
     remote: known.key,
     ...(team ? { team } : {}),
   });
-  sync.addProject(info);
+  await sync.join(info);
   setOff(sync, identity.id, false);
   setOff(sync, known.id, false);
   sweep(sync, info.id);

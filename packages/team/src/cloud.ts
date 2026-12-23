@@ -1,11 +1,14 @@
 // Signing in to a server (MyPi Cloud, or one your organisation runs) and choosing which
 // repositories sync to your private workspace there.
-import type { Memory } from '@mypi/memory';
+import { keptOf, type Memory } from '@mypi/memory';
 import {
   cloudUrl,
+  errorMessage,
   UserError,
   versionProblem,
   type InfoResponse,
+  type MemoryItem,
+  type PushOp,
   type TeamProjectInfo,
   type TeamWorkspace,
 } from '@mypi/shared';
@@ -417,14 +420,14 @@ export async function cloudCli(sub: string, cli: Cli) {
   });
 }
 /**
- * What `team share --team` does to a project that is already in your private workspace. Notes
- * that look personal leave it first (kept to your own computers), and the server moves it only
+ * What `team share --team` does to a project that is already in your private workspace. What no
+ * team may have leaves it first (`leaveFirst`), and the server moves it only
  * when nothing changed since: another computer's note gets the same check before it goes.
  */
 export async function moveToTeam(sync: TeamSync, project: string, team: string) {
   for (let attempt = 0; ; attempt++) {
     await sync.pull().catch(() => {});
-    await keepPersonalFirst(sync, project);
+    await leaveFirst(sync, project);
     try {
       const info = await sync.api!.post<TeamProjectInfo>(`projects/${project}/move`, {
         team,
@@ -441,7 +444,7 @@ export async function moveToTeam(sync: TeamSync, project: string, team: string) 
 /**
  * Merge a project of your private workspace into another of your projects (0.25), for example
  * two copies of one folder after it moved. The server moves every note; this computer and your
- * others then merge their copies. Into a team's project, notes that look personal leave first.
+ * others then merge their copies. Into a team's project, what no team may have leaves first.
  */
 export async function mergeIntoProject(sync: TeamSync, from: string, into: string) {
   if (!sync.features.has('merge'))
@@ -454,7 +457,7 @@ export async function mergeIntoProject(sync: TeamSync, from: string, into: strin
     | undefined;
   for (let attempt = 0; ; attempt++) {
     await sync.pull().catch(() => {});
-    if (target && !target.personal) await keepPersonalFirst(sync, from);
+    if (target && !target.personal) await leaveFirst(sync, from);
     try {
       const info = await sync.api!.post<TeamProjectInfo>(`projects/${from}/merge`, {
         into,
@@ -468,27 +471,69 @@ export async function mergeIntoProject(sync: TeamSync, from: string, into: strin
     }
   }
 }
-/** Before a project's notes reach a team: notes that look personal stay on your own computers. */
-async function keepPersonalFirst(sync: TeamSync, project: string) {
-  const row = sync.db.prepare('SELECT * FROM team_projects WHERE id = ?').get(project) as
-    | Record<string, unknown>
+/**
+ * Before the records of a project of your private workspace reach a team (0.34.2): what no team may have
+ * leaves it, whatever its state. Notes you keep, notes that look personal, the votes and comments on
+ * them, and what your runs say with their words. When one cannot leave, nothing goes.
+ */
+async function leaveFirst(sync: TeamSync, project: string) {
+  const row = sync.db.prepare('SELECT project FROM team_projects WHERE id = ?').get(project) as
+    | { project: string }
     | undefined;
-  if (!row || !sync.features.has('me')) return;
-  const notes = sync.items
-    .list({ project: String(row.project), kind: 'project', limit: 10_000 })
-    .filter((n) => !n.author);
-  for (const note of notes) {
-    const decision = shareCheck(
-      { ...note, share: note.share === 'private' ? 'private' : 'pending' },
-      'team',
-      sync.names(),
-    );
-    // One you kept already is in the project too, as long as only you see it.
-    if (!decision.keep && !(note.privateTo === 'me' && sync.record('note', note.uid!))) continue;
-    if (decision.keep) sync.keepPersonal(note.id);
-    await sync
-      .send({ kind: 'note', uid: String(note.uid), project, deleted: true, patch: { kept: true } })
-      .catch(() => {});
+  if (!row) return;
+  const records = (kind: string) =>
+    (
+      sync.db
+        .prepare(
+          `SELECT uid, data FROM team_records WHERE kind = ? AND team = ? AND author = ?
+             AND deleted = 0 AND version > 0`,
+        )
+        .all(kind, project, sync.me) as { uid: string; data: string }[]
+    ).map(({ uid, data }) => ({ uid, data: JSON.parse(data) as Record<string, unknown> }));
+  const itemOf = (uid: string) => {
+    const found = sync.db.prepare('SELECT id FROM items WHERE uid = ?').get(uid) as
+      | { id: number }
+      | undefined;
+    return found && sync.items.get(found.id);
+  };
+  const check = (item: MemoryItem) =>
+    shareCheck(keptOf(item) ? item : { ...item, share: 'pending' }, 'team', sync.names());
+  const send = async (op: Omit<PushOp, 'opId'>) => {
+    try {
+      await sync.send(op);
+    } catch (error) {
+      throw new UserError(
+        `Nothing went to the team: something you keep could not leave the project first (${errorMessage(error)}).`,
+        'Check your connection, then try again.',
+      );
+    }
+  };
+  for (const { uid } of records('note')) {
+    const item = itemOf(uid);
+    if (item && check(item).keep) sync.keepPersonal(item.id);
+  }
+  const gone = new Set<string>();
+  for (const { uid, data } of records('note')) {
+    const item = itemOf(uid);
+    // One that is no longer here was forgotten, and its removal is still on its way. One that was changed
+    // here stands there with its old words: those are looked at too.
+    const may = item && check(item).share === 'shared';
+    if (may && check({ ...item, text: String(data.text) }).share === 'shared') continue;
+    const op = { kind: 'note' as const, uid, project };
+    await send(item ? sync.removal(op, item.id) : { ...op, deleted: true });
+    if (may) sync.queue('note', uid, project, 0);
+    else gone.add(uid);
+  }
+  for (const kind of ['vote', 'comment'] as const)
+    for (const { uid, data } of records(kind))
+      if (gone.has(String(data.note ?? data.on ?? '').replace(/^note:/, '')))
+        await send({ kind, uid, project, deleted: true });
+  for (const { uid, data } of records('run')) {
+    const said = sync.runWords(uid, project, data);
+    if (JSON.stringify(said) === JSON.stringify(data)) continue;
+    // A field cannot be taken out of a record, so it is made anew.
+    await send({ kind: 'run', uid, project, deleted: true });
+    await send({ kind: 'run', uid, project, patch: said });
   }
 }
 /** The newest change of a project this computer has seen, so the server can say it changed since. */

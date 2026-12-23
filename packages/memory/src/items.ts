@@ -1,6 +1,7 @@
 import { reviewFlag } from './review.js';
 import {
   commandName,
+  forTeam,
   ITEM_KINDS,
   ITEM_TYPES,
   pathsProblem,
@@ -46,6 +47,10 @@ const isAct = (op: string) => ACTS.includes(op);
 export interface Said {
   how: 'me' | 'here' | 'open';
   by: 'user' | 'sync';
+  /** Where the journal has it. */
+  at?: number;
+  /** Its person shared it once, and took that back. */
+  unshared?: boolean;
 }
 export type ItemPatch = Partial<
   Pick<
@@ -422,7 +427,11 @@ export class Items {
   keep(
     id: number,
     how: Kept,
-    { by = 'user', line = true, batch }: { by?: Said['by']; line?: boolean; batch?: string } = {},
+    {
+      by = 'user',
+      line = true,
+      batch,
+    }: { by?: Said['by']; line?: boolean | readonly number[]; batch?: string } = {},
   ): MemoryItem {
     return transaction(this.db, () => {
       const item = this.require(id);
@@ -435,13 +444,20 @@ export class Items {
       const op = by === 'user' ? act : 'sync';
       const name = by === 'user' ? act : how ? 'kept' : 'shared';
       const into = batch ?? newBatch(name);
-      const others = how && line ? this.line(id).filter((n) => n !== id) : [];
+      const others = (how && line ? (line === true ? this.line(id) : line) : []).filter(
+        (n) => n !== id,
+      );
+      const first = Number(
+        (this.db.prepare('SELECT min(id) AS id FROM journal WHERE item = ?').get(id) as Row).id ??
+          0,
+      );
       for (const n of [id, ...others]) {
         const before = this.require(n);
-        // Another computer's word is no news for a note of the line that its person shared by itself,
-        // or kept by itself on this computer.
+        // Another computer's word is no news for a note of the line that its person shared by itself while
+        // this one was there, or kept by itself on this computer.
         const said = by === 'sync' && n !== id ? this.said(n) : null;
-        if (said && (said.by === 'user' || said.how === 'open')) continue;
+        if (said?.how === 'open' && (said.at ?? 0) > first) continue;
+        if (said?.how !== 'open' && said?.by === 'user') continue;
         const same = keptOf(before) === how && (how !== null || before.share === 'shared');
         if (same && (n !== id || by === 'sync')) continue;
         this.setKept(n, how ? 'private' : 'shared', how === 'me' ? 'me' : null);
@@ -467,15 +483,18 @@ export class Items {
       )
       .run(state, id);
   }
-  /** The notes a note replaced and those that replace it, its own number first. Yours only. */
-  line(id: number): number[] {
+  /**
+   * The notes a note replaced and those that replace it, its own number first. Yours only. `without`: not
+   * by way of that one.
+   */
+  line(id: number, without?: number): number[] {
     const next = this.db.prepare('SELECT superseded_by AS id FROM items WHERE id = ?');
     const last = this.db.prepare('SELECT id FROM items WHERE superseded_by = ?');
     const mine = this.db.prepare('SELECT 1 FROM items WHERE id = ? AND author IS NULL');
     const found = new Set<number>();
     const queue = [id];
     for (let n = queue.shift(); n !== undefined; n = queue.shift()) {
-      if (found.has(n) || !mine.get(n)) continue;
+      if (n === without || found.has(n) || !mine.get(n)) continue;
       found.add(n);
       for (const row of [...(next.all(n) as Row[]), ...(last.all(n) as Row[])])
         if (row.id !== null) queue.push(Number(row.id));
@@ -487,7 +506,7 @@ export class Items {
     // By the start of the batch, which has an index; the journal has none for the note.
     return this.db
       .prepare(
-        `SELECT id, op, batch, after, undone FROM journal WHERE item = ? AND (${[
+        `SELECT id, op, batch, before, after, undone FROM journal WHERE item = ? AND (${[
           ...ACTS,
           'kept',
           'shared',
@@ -501,15 +520,41 @@ export class Items {
   /** What was last said of a note, or null: nobody kept it or shared it by itself. */
   said(id: number): Said | null {
     const rows = this.acts(id);
+    const unshared = rows.some((row) => row.op === 'share' && row.undone);
     for (const row of rows) {
       if (row.undone) continue;
       const by = row.op === 'sync' ? ('sync' as const) : ('user' as const);
-      if (row.op === 'share' || String(row.batch).startsWith('shared:')) return { how: 'open', by };
+      if (row.op === 'share' || String(row.batch).startsWith('shared:'))
+        return { how: 'open', by, at: Number(row.id) };
       const after = row.after ? (JSON.parse(String(row.after)) as MemoryItem) : null;
-      return { how: (after ? keptOf(after) : null) ?? (row.op === 'here' ? 'here' : 'me'), by };
+      const how = (after ? keptOf(after) : null) ?? (row.op === 'here' ? 'here' : 'me');
+      return { how, by, ...(unshared ? { unshared } : {}) };
     }
-    // All of it was undone: its person took it back.
-    return rows.length ? { how: 'open', by: 'user' } : null;
+    // All of it was undone: its person took it back. It is again what it was before the first of them.
+    const first = rows.at(-1);
+    const before = first?.before ? (JSON.parse(String(first.before)) as MemoryItem) : null;
+    const was = before ? keptOf(before) : null;
+    if (!first) return null;
+    return was ? { how: was, by: 'sync' } : { how: 'open', by: 'user', at: Number(rows[0]!.id) };
+  }
+  /** Whether a note had these words before, on this computer (as a team reads them). */
+  hadText(id: number, text: string): boolean {
+    const rows = this.db
+      .prepare(
+        `SELECT json_extract(before, '$.text') AS a, json_extract(after, '$.text') AS b FROM journal
+         WHERE item = ?`,
+      )
+      .all(id) as { a: string | null; b: string | null }[];
+    return rows.some((row) => [row.a, row.b].some((had) => had !== null && forTeam(had) === text));
+  }
+  /** Whether the words of a note were changed on this computer, in place. */
+  rewritten(id: number): boolean {
+    return !!this.db
+      .prepare(
+        `SELECT 1 FROM journal WHERE item = ? AND op != 'sync' AND before IS NOT NULL
+           AND json_extract(before, '$.text') != json_extract(after, '$.text')`,
+      )
+      .get(id);
   }
   /** Delete an item (a teammate's note is hidden for you). The journal keeps a copy for undo unless purge is set. */
   forget(id: number, cause: string, purge = false, batch = newBatch('forget')): void {
@@ -519,11 +564,11 @@ export class Items {
         this.db.prepare('UPDATE items SET hidden = 1 WHERE id = ?').run(id);
         return this.log(batch, 'hide', id, before, this.require(id), cause);
       }
-      this.db.prepare('DELETE FROM items WHERE id = ?').run(id);
-      this.db.prepare("DELETE FROM vectors WHERE owner = 'item' AND id = ?").run(id);
+      this.remove(id);
+      // Sync hears which note went, also when no copy of it stays here (0.34.2).
+      this.log(batch, 'forget', id, before, null, cause);
       if (purge)
         this.db.prepare('UPDATE journal SET before = NULL, after = NULL WHERE item = ?').run(id);
-      this.log(batch, 'forget', id, purge ? null : before, null, cause);
     });
   }
   feedback(id: number, helpful: boolean, cause = 'user'): MemoryItem {
@@ -561,8 +606,7 @@ export class Items {
       const before = row ? this.require(Number(row.id)) : null;
       if (!note) {
         if (before) {
-          this.db.prepare('DELETE FROM items WHERE id = ?').run(before.id);
-          this.db.prepare("DELETE FROM vectors WHERE owner = 'item' AND id = ?").run(before.id);
+          this.remove(before.id);
           this.log(batch, 'sync', before.id, before, null, 'team');
         }
         return null;
@@ -613,6 +657,22 @@ export class Items {
       this.log(batch, 'sync', id!, before, this.require(id!), 'team');
       return id!;
     });
+  }
+  /** A note goes. What it replaced is replaced by what came after it, so that they stay one line. */
+  private remove(id: number) {
+    this.db
+      .prepare(
+        `UPDATE items SET superseded_by = (SELECT superseded_by FROM items WHERE id = ?1)
+         WHERE superseded_by = ?1 AND EXISTS (SELECT 1 FROM items i
+           JOIN items next ON next.id = i.superseded_by WHERE i.id = ?1)`,
+      )
+      .run(id);
+    this.db.prepare('DELETE FROM items WHERE id = ?').run(id);
+    this.db.prepare("DELETE FROM vectors WHERE owner = 'item' AND id = ?").run(id);
+  }
+  /** One of your notes was replaced by another on another computer (`applyRemote` came first). */
+  join(id: number, next: number) {
+    this.db.prepare('UPDATE items SET superseded_by = ? WHERE id = ?').run(next, id);
   }
   private log(
     batch: string,
@@ -725,6 +785,7 @@ export class Items {
       );
       if (!entries.length) throw new UserError(`Nothing to undo in ${target}.`);
       for (const entry of entries) {
+        const was = this.get(entry.item);
         if (entry.op === 'merge' || entry.op === 'rename') {
           undoProjectChange(this.db, entry.op, entry.before as Record<string, unknown>);
           this.db.prepare('UPDATE journal SET undone = 1 WHERE id = ?').run(entry.id);
@@ -735,13 +796,11 @@ export class Items {
           this.db
             .prepare('UPDATE items SET topic = ?, topic_by = ? WHERE id = ?')
             .run(before.topic ?? null, before.topicBy ?? null, entry.item);
-        } else if (entry.op === 'add')
-          this.db.prepare('DELETE FROM items WHERE id = ?').run(entry.item);
+        } else if (entry.op === 'add') this.remove(entry.item);
         else if (isAct(entry.op)) this.undoAct(entry);
         else if (entry.before) this.restore(entry.before as MemoryItem);
         this.db.prepare('UPDATE journal SET undone = 1 WHERE id = ?').run(entry.id);
-        if (entry.op !== 'topic')
-          this.onChange?.(entry.after as MemoryItem | null, this.get(entry.item) ?? null);
+        if (entry.op !== 'topic') this.onChange?.(was ?? null, this.get(entry.item) ?? null);
       }
       // Kept again: so are the words that came since, unless their person shared them by themselves.
       for (const entry of entries) {
@@ -843,10 +902,13 @@ export class Items {
     // Words from a time when it was kept come back to a note that is shared now: nobody shared those.
     if (here && keptOf(item) && !keptOf(here) && here.text !== item.text)
       return this.keepLine(item.id, keptOf(item));
-    // It comes back into a line that is kept since: it has the earlier words of what is kept.
     if (here || keptOf(item)) return;
+    // This copy is from before it was kept, and it was forgotten since. Or it comes back into a line that
+    // is kept since: it has the earlier words of what is kept.
+    const said = this.said(item.id)?.how;
     const line = this.line(item.id).map((id) => keptOf(this.require(id)));
-    if (line.some((kept) => kept !== null))
-      this.keep(item.id, line.includes('me') ? 'me' : 'here', { by: 'sync', line: false });
+    const how = said === 'me' || said === 'here' ? said : line.includes('me') ? 'me' : 'here';
+    if (how === said || line.some((kept) => kept !== null))
+      this.keep(item.id, how, { by: 'sync', line: false });
   }
 }
