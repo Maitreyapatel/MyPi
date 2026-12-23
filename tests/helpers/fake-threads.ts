@@ -49,6 +49,8 @@ type Kept = Omit<Thread, 'askerName' | 'ownerName' | 'seen'> & {
   looked: Map<string, number>;
   /** Its owner had another thread by this id, so they never see this one. */
   hidden: boolean;
+  /** The ids of messages that were taken back, with whose they were. */
+  taken: Map<string, string>;
 };
 type Claim = { token: string; stamp: number; rules: string; until: number };
 class Refused extends Error {
@@ -73,7 +75,8 @@ export class FakeThreads {
   threads = new Map<string, Kept>();
   agents = new Map<string, TeamAgentBody>();
   claims = new Map<Kept, Claim>();
-  gone = new Map<string, { user: string; id: string; seq: number }>();
+  /** `started`: when that person began it; null when they were asked. */
+  gone = new Map<string, { user: string; id: string; seq: number; started: number | null }>();
   /** Every claim asked for, with what came of it: what the server can know of who is answering. */
   asked: { thread: string; token: string; answer: string }[] = [];
   /** Threads in one answer to `GET threads`. */
@@ -84,9 +87,20 @@ export class FakeThreads {
   copy() {
     return structuredClone({ threads: [...this.threads.values()] });
   }
-  /** Put it back, as the real server does: the newest switches and deletions stay, no claim does. */
+  /**
+   * Put it back, as the real server does: the newest switches and deletions stay, no claim does, and
+   * what was taken back since the copy stays away.
+   */
   restore(copy: ReturnType<FakeThreads['copy']>) {
     this.claims.clear();
+    for (const t of copy.threads) {
+      const since = this.threads.get(`${t.asker} ${t.id}`)?.taken ?? new Map<string, string>();
+      if (!since.size) continue;
+      t.taken = new Map([...t.taken, ...since]);
+      t.messages = t.messages.filter((m) => !since.has(m.id));
+      if (t.state === 'answered' && [...since.values()].includes(t.owner) && !this.isAnswered(t))
+        t.state = 'passed';
+    }
     this.threads = new Map(
       copy.threads
         .filter((t) => !this.gone.has(`${t.asker} ${t.id}`))
@@ -143,7 +157,7 @@ export class FakeThreads {
     );
   }
   detail(t: Kept, me: string): ThreadDetail {
-    const { looked, hidden: _hidden, messages, project, ...head } = t;
+    const { looked, hidden: _hidden, taken: _taken, messages, project, ...head } = t;
     const name = (user: string) => this.host.people().get(user)?.name ?? 'Former member';
     return {
       ...head,
@@ -167,6 +181,11 @@ export class FakeThreads {
     const claim = this.claims.get(t);
     return claim && claim.until > Date.now() ? claim : null;
   }
+  /** Whether the asked person's words, or their MyPi's, stand after the asker's last message. */
+  private isAnswered(t: Kept) {
+    const asked = Math.max(...t.messages.filter((m) => m.author === t.asker).map((m) => m.at));
+    return t.messages.some((m) => m.author === t.owner && m.at > asked);
+  }
   private add(t: Kept, message: Omit<ThreadMessage, 'at'>) {
     t.messages.push({ ...message, at: Math.max(Date.now(), (t.messages.at(-1)?.at ?? 0) + 1) });
   }
@@ -174,7 +193,10 @@ export class FakeThreads {
     this.threads.delete(`${t.asker} ${t.id}`);
     this.claims.delete(t);
     const seq = this.host.next();
-    for (const user of this.people(t)) this.gone.set(`${user} ${t.id}`, { user, id: t.id, seq });
+    for (const user of this.people(t)) {
+      const started = user === t.asker ? t.created : null;
+      this.gone.set(`${user} ${t.id}`, { user, id: t.id, seq, started });
+    }
     this.tell(t);
   }
   /** Someone left a team: their threads there go for both. */
@@ -344,10 +366,13 @@ export class FakeThreads {
       fail(409, `${them.name}'s MyPi does not take on work in this team.`, THREAD_CODES.off);
     if (project && this.projectIn(team.id, project, me) && !this.projectIn(team.id, project, to))
       fail(400, `${them.name} is not in that project. Choose another, or leave it out.`);
-    const recent = [...this.threads.values()].filter(
-      (t) => t.asker === me && t.created > Date.now() - 3_600_000,
-    );
-    if (recent.length >= THREAD_LIMITS.perHour)
+    // Those deleted since count too.
+    const begun = [
+      ...[...this.threads.values()].filter((t) => t.asker === me).map((t) => t.created),
+      ...[...this.gone.values()].filter((g) => g.user === me).map((g) => g.started ?? 0),
+    ];
+    const since = (ms: number) => begun.filter((when) => when > Date.now() - ms).length;
+    if (since(3_600_000) >= THREAD_LIMITS.perHour || since(86_400_000) >= THREAD_LIMITS.perDay)
       fail(429, 'You started many threads in a short time. Wait a while, then try again.');
     const at = Date.now();
     const thread: Kept = {
@@ -365,6 +390,7 @@ export class FakeThreads {
       messages: [],
       looked: new Map(),
       hidden: this.knows(id, to),
+      taken: new Map(),
     };
     this.threads.set(`${me} ${id}`, thread);
     this.add(thread, { id: firstMessageId(id), author: me, via: 'person', text, sources: [] });
@@ -442,6 +468,11 @@ export class FakeThreads {
           fail(409, 'Another message in this thread has this id.');
         return this.detail(t, me);
       }
+      // Taken back since, and sent again by a computer that never heard that it had arrived: it is told
+      // what the first send was, and nothing comes back.
+      const taken = t.taken.get(message.id);
+      if (taken === me) return this.detail(t, me);
+      if (taken) fail(409, 'Another message in this thread has this id.');
       if (t.state === 'closed') movedOn('This thread is closed. Start a new one.');
       if (message.via === 'mypi') this.mayAnswerAlone(t, me, token, message);
       const them = this.agentOf(t.team, t.owner)!;
@@ -481,12 +512,9 @@ export class FakeThreads {
       if (messageId === firstMessageId(t.id))
         fail(409, 'The thread begins with this message. Delete the thread instead.');
       t.messages.splice(t.messages.indexOf(message), 1);
+      t.taken.set(message.id, message.author);
       if (!asked) this.claims.delete(t);
-      const lastAsked = Math.max(
-        ...t.messages.filter((m) => m.author === t.asker).map((m) => m.at),
-      );
-      const answered = t.messages.some((m) => m.author === t.owner && m.at > lastAsked);
-      const back = asked && !answered && mayMove(t.kind, t.state, 'passed', 'owner');
+      const back = asked && !this.isAnswered(t) && mayMove(t.kind, t.state, 'passed', 'owner');
       this.changed(t, back ? 'passed' : undefined);
     }
     return this.detail(t, me);
