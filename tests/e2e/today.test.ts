@@ -508,8 +508,6 @@ describe('with a team (the stand-in server)', () => {
     const scope = alice.memory.project(repo).id;
     const add = (text: string, source: string, project = scope) =>
       alice.memory.items.add({ kind: 'project', type: 'lesson', project, text, source }, 'x');
-    // Alice's research learned something: Bob's copy waits for an OK.
-    const learned = add('Caching the lockfile hash cut CI time', 'research:t1');
     const note = add('Use yarn for installs', 'user');
     // The same convention in both of the team's projects.
     const web = alice.sync.projects().find((p) => p.name === 'web')!.project;
@@ -533,11 +531,11 @@ describe('with a team (the stand-in server)', () => {
         isolation: 'worktree',
         direction: 'minimize',
       });
-    alice.sync.put('run', `${a.id}:t2`, shared.id, {
-      name: 'flaky tests',
-      goal: 'Fewer flaky tests',
-      state: 'done',
-    });
+    // Alice's research learned something: Bob's copy waits for an OK.
+    const learned = add('Caching the lockfile hash cut CI time', 'research:t1');
+    const its = `team:${String(alice.sync.teamOf(scope)!.workspace ?? '')}`;
+    const result = { name: 'flaky tests', goal: 'Fewer flaky tests', state: 'done' };
+    alice.sync.put('run', `${a.id}:t2`, shared.id, result, its);
     await flush();
     // Bob comments on Alice's note and on both runs; both correct the note at once (a conflict).
     const copy = bob.memory.items.list({ project: scope }).find((n) => n.uid === note.uid)!;

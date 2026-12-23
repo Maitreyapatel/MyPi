@@ -17,6 +17,7 @@ import {
   SPEC_TEMPLATE,
   SPEC_TEMPLATES,
   TaskStore,
+  teamOfRun,
   type TaskRecord,
 } from '@mypi/research';
 import { UserError, type Autonomy, type TaskView } from '@mypi/shared';
@@ -43,6 +44,7 @@ interface Control {
     host?: string | undefined;
     model?: unknown;
     checker?: unknown;
+    private?: boolean;
   }) => Promise<{ task: TaskView; resumed: boolean; sandboxed?: boolean }>;
   autonomy: (body: Record<string, unknown>) => Autonomy | undefined;
   spawn: (task: TaskRecord) => void;
@@ -307,6 +309,8 @@ export function controlRoutes({
       specs: await specsIn(repo),
       template: SPEC_TEMPLATE,
       templates: SPEC_TEMPLATES,
+      // Whether a team gets the result of a run here (0.35), unless the run is private.
+      team: teamOfRun(memory.db, memory.project(repo).id) !== null,
     };
   });
   routes.set('/research/parse-spec', (b) => {
@@ -397,6 +401,8 @@ export function controlRoutes({
       model: b.model ?? b.agent,
       // Its second opinion (0.31): an agent, a model or off; absent, the setting.
       checker: b.checker,
+      // It may read all your notes, and no team gets anything of it (0.35).
+      private: bool(b, 'private'),
     });
   });
 }

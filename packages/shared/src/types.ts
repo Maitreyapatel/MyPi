@@ -402,6 +402,11 @@ export interface ChatView {
   tokensOut: number;
   created: number;
   updated: number;
+  /**
+   * A chat that sets up a run in a team's project (0.35): the run is private, so the chat may read all
+   * your notes. Absent or false: it reads what the team has.
+   */
+  private?: boolean;
 }
 export interface ChartSeries {
   name: string;

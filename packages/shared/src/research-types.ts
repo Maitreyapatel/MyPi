@@ -117,6 +117,12 @@ export interface OpinionRound {
   /** The model that answered (`claude-code/default`, `openai/gpt-6.1-sol`), when one did. */
   model: string | null;
 }
+/**
+ * How a run in a team's project stands to that team (0.35). `team`: it reads only the notes the team
+ * has, and the team gets its result. `private`: it reads all your notes, and the team gets nothing.
+ * `before`: it began before that held for it, so it may have read more, and the team gets nothing.
+ */
+export type RunRecall = 'team' | 'private' | 'before';
 export interface TaskView {
   id: string;
   name: string;
@@ -164,6 +170,11 @@ export interface TaskView {
   reportPath: string | null;
   /** Kept off the team (no live card, no shared result). */
   private?: boolean;
+  /**
+   * For a run in a team's project (0.35), what it reads of your notes. Absent in any other project,
+   * and from a service before 0.35. Only `research/get`, `/snapshot`, `/list` and a start fill it.
+   */
+  recall?: RunRecall;
   /** The model chosen for this run (`claude-code/opus`); null: the research-model setting (0.23). */
   model?: string | null;
   /**

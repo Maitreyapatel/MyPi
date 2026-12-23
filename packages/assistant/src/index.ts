@@ -2,6 +2,7 @@ export * from './actions.js';
 export * from './answer-request.js';
 export * from './service.js';
 export * from './sources.js';
+export * from './team-only.js';
 export * from './tools-memory.js';
 export * from './tools-research.js';
 export * from './tools-sessions.js';

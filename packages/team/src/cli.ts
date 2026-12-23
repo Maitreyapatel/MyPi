@@ -165,6 +165,8 @@ interface Preview {
   project: { name: string; remote: string };
   team: { id: string } | null;
   groups: Record<'shared' | 'private' | 'blocked', { id: number; text: string; why?: string }[]>;
+  /** Results of your runs that do not go with it (0.35). */
+  runs?: number;
 }
 interface SyncStatus {
   state: string;
@@ -362,6 +364,10 @@ export async function teamCli(sub: string, cli: Cli) {
         cli.out(`  not shared (${n.why}): #${n.id} ${short(n.text)}`);
       if (kept.length + blocked.length > 10)
         cli.out(`  …and ${kept.length + blocked.length - 10} more`);
+      if (preview.runs)
+        cli.out(
+          `${preview.runs === 1 ? 'One research result stays' : `${preview.runs} research results stay`} on your computers: those runs read all your notes.`,
+        );
       cli.out('Notes about you never leave this computer.');
       if (!(await cli.confirm('Share?', flags.values.has('yes'))))
         return cli.out('Nothing shared. Run it again with --yes to share without asking.');

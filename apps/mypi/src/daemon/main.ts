@@ -17,6 +17,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, sep } from 'node:path';
 import type { Server } from 'node:http';
 import { holdLock } from './lock.js';
+import type { RunReads } from './run-reads.js';
 import {
   LocalEmbedder,
   Memory,
@@ -101,6 +102,8 @@ export interface DaemonContext {
   topics: Map<string, FeedProvider>;
   /** The page about you (0.35), for your own Ask MyPi. Set once the team plugin runs. */
   myPage?: () => { text: string; at: number } | null;
+  /** What a chat may read whose words end with a team (0.35, run-reads.ts). Set with the team plugin. */
+  runReads?: RunReads;
   /**
    * The session a tool call from Claude Code or Codex belongs to (0.27). Set by the agent routes,
    * which hear of sessions from the hooks; `hint` is the id the caller sent, if any.
@@ -203,6 +206,8 @@ export function memoryRoutes(d: DaemonContext) {
       source,
       // A run's note built from what it measured (0.30); only a run's notes can say so.
       ...(b.measured === true && source.startsWith('research:') ? { measured: true } : {}),
+      // Kept from the team from the start (0.35), on your own computers: run-reads.ts asks for it.
+      ...(b.kept === 'me' ? { kept: 'me' as const } : {}),
       batch,
     });
     events.emit('memory.changed', { op: 'add', id: item.id });

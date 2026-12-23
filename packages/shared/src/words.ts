@@ -450,6 +450,24 @@ export const askedForBy = (run: {
   request?: string | null;
   askedBy?: string | null;
 }): string | null => (run.request ? `Asked for by ${run.askedBy ?? 'a teammate'}` : null);
+/**
+ * What a run in a team's project reads of your notes, and how to let it read more (0.35); null for a run
+ * no team has a part in. `how` is what to do: the terminal and the page say it in their own way.
+ */
+export function recallLine(
+  run: { recall?: 'team' | 'private' | 'before'; request?: string | null },
+  how: string,
+): string | null {
+  if (run.recall === 'team')
+    return run.request
+      ? 'It reads only the notes your team has.'
+      : `It reads only the notes your team has, since the team gets its result. ${how}`;
+  if (run.recall === 'private')
+    return 'It is private: it may read all your notes, and your team gets nothing of it.';
+  return run.recall === 'before'
+    ? 'It may have read notes you keep from the team, so the team gets nothing of it.'
+    : null;
+}
 /** A thread with a teammate, as far as its words need (0.35, a `ThreadLine`). */
 export interface ThreadLike {
   kind: string;

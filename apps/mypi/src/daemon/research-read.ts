@@ -14,6 +14,7 @@ import {
   Playbook,
   readPace,
   readTranscript,
+  recallOf,
   type TaskRecord,
   type TaskStore,
   triedRows,
@@ -21,6 +22,7 @@ import {
 } from '@mypi/research';
 import { getMeta, projectLabelMap, resolveProject } from '@mypi/memory';
 import {
+  ACTIVE_STATES,
   isOtherAgent,
   UserError,
   type ResearchSnapshot,
@@ -48,6 +50,7 @@ export const view = (task: TaskRecord): TaskView => {
     heartbeat: _hb,
     pid: _pid,
     question: _qq,
+    reads: _reads,
     notebook: _n,
     leadState: _ls,
     budgetExtra: _be,
@@ -55,6 +58,13 @@ export const view = (task: TaskRecord): TaskView => {
     ...rest
   } = task;
   return rest;
+};
+/** With what it reads of your notes, when a team has a part in that (0.35). */
+export const viewWithRecall = (db: DatabaseSync, task: TaskRecord): TaskView => {
+  const recall = recallOf(db, task);
+  // One that ended before 0.35 and never went to the team: nothing is known of it, or said.
+  const old = recall === 'before' && task.reads === null && !ACTIVE_STATES.includes(task.state);
+  return { ...view(task), ...(recall && !old ? { recall } : {}) };
 };
 /** Who runs a model's agents: Claude Code or Codex for `claude-code/…` and `codex/…`, else Pi. */
 const agentOf = (model: string | null | undefined): SessionAgent => {
@@ -94,7 +104,7 @@ export function readRoutes(deps: {
         const name = task.project ? labels.get(resolveProject(db, task.project)) : undefined;
         const model = (ran.get(task.id) as { model?: string } | undefined)?.model;
         return {
-          ...view(task),
+          ...viewWithRecall(db, task),
           ...askedBy(task),
           ...(name ? { projectName: name } : {}),
           agent: agentOf(model ?? task.model ?? setting),
@@ -105,7 +115,7 @@ export function readRoutes(deps: {
   routes.set('/research/get', (b) => {
     const task = require(str(b, 'task'));
     return {
-      task: { ...view(task), ...askedBy(task) },
+      task: { ...viewWithRecall(db, task), ...askedBy(task) },
       experiments: store.experiments(task.id),
       spec: task.spec,
       repo: task.repo,
@@ -121,7 +131,7 @@ export function readRoutes(deps: {
     const experiments = store.experiments(task.id);
     const rows = (sql: string) => db.prepare(sql).all(task.id) as Record<string, unknown>[];
     return {
-      task: { ...view(task), ...askedBy(task) },
+      task: { ...viewWithRecall(db, task), ...askedBy(task) },
       experiments,
       ...(metric?.items ? { items: itemTable(measured, task, experiments) } : {}),
       ...(metric?.notes ? { metricNotes: metricNotes(measured) } : {}),

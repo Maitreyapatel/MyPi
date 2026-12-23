@@ -60,6 +60,10 @@ says "I", "my" or your name. "Always" and "never" alone are how the project work
 shared. When a note you save stays with you for this reason, the answer says so, with
 `mypi memory share N` to share it. `mypi team status` says how many there are.
 
+Runs of a project in your private workspace read all your notes. So when that project goes to a team,
+the results of those runs leave your workspace and stay on the computers they ran on. Notes they
+learned stay with you too, until you share one with `mypi memory share N`.
+
 Then invite people: `mypi team invite` prints a single-use link (`--owner` for another owner).
 
 Clones and worktrees of the same repository are the same project for everyone. A folder without
@@ -522,8 +526,17 @@ off). Comments on your work, questions that wait for you and answers you get arr
 
 Runs in a team project share a live card while they work and a summary when they finish. A new run
 starts with what teammates' runs in the same project found, failures first, so agents skip known
-dead ends. `mypi team runs` lists results. Keep one run to yourself with
-`mypi research run NAME --private`, or turn summaries off with `mypi settings team-share-runs off`.
+dead ends. `mypi team runs` lists results. `mypi settings team-share-runs off` turns summaries off.
+
+**What such a run reads.** Your team gets its goal, attempts, findings and report, so it reads only what
+your team has: the project's shared notes, the handbook, and earlier runs the team can see. It never
+reads a note you keep, a note about you, a note still in its ten minutes, or a session summary. The run's
+page and `mypi research run` say so. The same holds for the chat with its lead, and for the chat that
+sets the run up.
+
+**A private run** may read all your notes, and your team gets nothing of it. Tick **Private run** on the
+new-run form, or use `mypi research run NAME --private`. What it learned is saved as notes you keep. It
+stays private: to give the team a result, start the run again without it.
 
 **Let teammates steer a run.** In **Work → Team**, tick **Let teammates suggest directions** under
 your own run. Teammates then see **as a direction** next to the comment box under it. Such a suggestion reaches the run's agents at once, marked as a teammate's

@@ -30,6 +30,7 @@ import {
   providerWaitWords,
   readableNumber,
   readableNumbers,
+  recallLine,
   renderCard,
   runState,
   startToBest,
@@ -463,6 +464,8 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
         ...(t.checker && t.kind !== 'explore'
           ? [`Second opinion: ${agentRefLabel(t.checker)}.`]
           : []),
+        // What it reads of your notes, when its result goes to a team (0.35).
+        ...[recallLine(t, `To let it read all your notes, start it with --private.`) ?? []].flat(),
         `Watch: \`${COMMAND} research status ${t.name} --follow\` or \`${COMMAND} ui\` · steer: \`${COMMAND} research steer ${t.name} "…"\``,
         ...(result.resumable
           ? [
@@ -768,11 +771,14 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       const { task } = await call<{ task: TaskView }>(context, '/research/ask', {
         cwd: process.cwd(),
         question,
+        private: flags.values.has('private'),
         ...checkerFlag(flags),
       });
       out(
         `Investigating in the background as "${task.name}". See \`${COMMAND} research report ${task.name}\` when it is done.`,
       );
+      const reads = recallLine(task, 'To let it read all your notes, ask with --private.');
+      if (reads) out(reads);
       if (flags.values.has('follow')) await follow(await ensureDaemon(context), task);
       return;
     }

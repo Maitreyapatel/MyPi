@@ -25,7 +25,7 @@ import { forgetTopics, sendTopics, topicsFor } from './topics.js';
 import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
 import { applyAgent, buildAgentOp, keepTeams, sweepAgent } from './agent.js';
-import { shareCheck, sourceKind } from './guard.js';
+import { fromFullRun, shareCheck, sourceKind } from './guard.js';
 import type { Threads } from './threads.js';
 
 /** Suggestions this computer already left on teammates' notes (0.24), so none repeats. */
@@ -595,6 +595,8 @@ export class TeamSync {
     uid: string,
     team: string,
     data: Record<string, unknown>,
+    /** The team a run's result was made for (`readsTeam`, 0.35): it goes to no other. Never sent. */
+    madeFor?: string,
   ) {
     this.db
       .prepare(
@@ -608,7 +610,7 @@ export class TeamSync {
         team,
         this.me,
         this.me,
-        JSON.stringify({ ...data, local: true }),
+        JSON.stringify({ ...data, local: true, ...(madeFor !== undefined ? { madeFor } : {}) }),
         Date.now(),
         Date.now(),
       );
@@ -688,7 +690,14 @@ export class TeamSync {
     if (kind !== 'note') {
       // Local comments, votes and runs: send the whole record (the server keeps the author).
       if (!shadow) return live ? { ...base, deleted: true } : null;
-      const { local: _local, ...data } = old!;
+      const { local: _local, madeFor, ...data } = old!;
+      // A run that read all your notes (0.35), whose project is a team's by now: it does not go there.
+      const its = `team:${String(target?.workspace ?? '')}`;
+      if (kind === 'run' && !target?.personal && madeFor !== its) {
+        if (!live)
+          this.db.prepare("DELETE FROM team_records WHERE kind = 'run' AND uid = ?").run(uid);
+        return null;
+      }
       return shadow.deleted ? (live ? { ...base, deleted: true } : null) : { ...base, patch: data };
     }
     const found = this.db.prepare('SELECT id FROM items WHERE uid = ?').get(uid) as Row | undefined;
@@ -696,7 +705,13 @@ export class TeamSync {
     const mine = !item?.author || item.author === this.me;
     if (!item)
       return live && String(shadow!.author) === this.me ? { ...base, deleted: true } : null;
-    const decision = shareCheck(item, target?.personal ? 'personal' : 'team', this.names());
+    const workspace = target?.workspace == null ? null : String(target.workspace);
+    const decision = shareCheck(
+      item,
+      target?.personal ? 'personal' : 'team',
+      this.names(),
+      !target?.personal && fromFullRun(this.db, item, workspace),
+    );
     if (!item.author && item.share !== decision.share)
       this.db.prepare('UPDATE items SET share = ? WHERE id = ?').run(decision.share, item.id);
     // A note that looks personal goes to your own computers instead of the team.

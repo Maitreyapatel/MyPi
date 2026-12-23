@@ -9,10 +9,10 @@ import {
 import { TeamError } from './api.js';
 import { agentRoutes } from './agent-routes.js';
 import { threadRoutes } from './thread-routes.js';
-import { cloudRoutes, mergeIntoProject, moveToTeam, upgradeNotice } from './cloud.js';
+import { cloudRoutes, mergeIntoProject, moveToTeam, runsToLeave, upgradeNotice } from './cloud.js';
 import { dismissHandoff, draftHandoff, handoffs, sendHandoff } from './handoff.js';
 import { progressRoute } from './progress.js';
-import { looksPersonal, shareCheck } from './guard.js';
+import { fromFullRun, looksPersonal, shareCheck } from './guard.js';
 import { TeamSync } from './sync.js';
 import { watchTopics } from './topics.js';
 import { teamResearch } from './runs.js';
@@ -131,11 +131,20 @@ export async function teamPlugin(host: TeamHost) {
       private: [],
       blocked: [],
     };
+    const now = sync.teamOf(identity.id);
+    const checked = (note: MemoryItem) => (note.share === 'private' ? 'private' : 'pending');
+    const workspace = now && !now.personal && now.workspace != null ? String(now.workspace) : null;
     for (const note of notes) {
       const d = shareCheck(
-        { ...note, share: note.share === 'local' ? 'pending' : (note.share ?? 'pending') },
+        // In your private workspace a note is shared with nobody but you: it is looked at anew.
+        {
+          ...note,
+          share:
+            note.share === 'local' || now?.personal ? checked(note) : (note.share ?? 'pending'),
+        },
         true,
         sync.names(),
+        fromFullRun(memory.db, note, workspace),
       );
       const group = d.share === 'shared' ? 'shared' : d.share === 'blocked' ? 'blocked' : 'private';
       groups[group].push({ id: note.id, text: note.text, ...(d.why ? { why: d.why } : {}) });
@@ -226,10 +235,13 @@ export async function teamPlugin(host: TeamHost) {
   });
   routes.set('/team/share/preview', (b) => {
     const { identity, groups } = preview(cwd(b));
+    const team = sync.teamOf(identity.id);
     return {
       project: { name: identity.name, remote: identity.remote },
-      team: sync.teamOf(identity.id),
+      team,
       groups,
+      // Results of runs in your private workspace (0.35): they stay with you.
+      runs: team?.personal ? runsToLeave(sync, String(team.id)).length : 0,
     };
   });
   /**

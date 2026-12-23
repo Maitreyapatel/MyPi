@@ -16,7 +16,21 @@ const TOOL: Record<string, string> = {
   ask_teammate: 'wrote a question for a teammate',
 };
 /** Proposals that are read before the click: their text shows at once, and the button says what it does. */
-const READ_FIRST: Record<string, string> = { 'research.launch': 'Start', 'team.ask': 'Ask' };
+const READ_FIRST: Record<string, string> = {
+  'research.launch': 'Start',
+  'team.ask': 'Ask',
+  // Their team gets what a run says (0.35), so its words are read first.
+  'research.steer': 'Send',
+  'research.idea': 'Add',
+  'research.setup': 'Set up',
+};
+/** What stands over the text of a proposal. */
+const DETAIL: Record<string, string> = {
+  'team.ask': 'They will read this, with your name',
+  'research.steer': 'Your team may read this in the run’s result',
+  'research.idea': 'Your team may read this in the run’s result',
+  'research.setup': 'The goal, which your team may read in the run’s result',
+};
 export function Shown({ spec }: { spec: ShowSpec }) {
   return (
     <div className="shown">
@@ -51,10 +65,13 @@ function ActionRow({
             onClick={() =>
               void run('chat/decide', { action: a.id, apply: true }).then((r) => {
                 // A started run opens right away; its chat continues there with the lead.
-                const done = r as { task?: string | null; thread?: string | null } | undefined;
+                const done = r as
+                  | { task?: string | null; thread?: string | null; chat?: string | null }
+                  | undefined;
                 if (done?.task) location.hash = `#/research/${done.task}`;
                 // A question that went: its page has the answer when it comes.
                 if (done?.thread) location.hash = href({ page: 'thread', thread: done.thread });
+                if (done?.chat) location.hash = href({ page: 'setup', chat: done.chat });
               })
             }
           >
@@ -66,9 +83,7 @@ function ActionRow({
         </div>
         {a.detail && (
           <details open={a.kind in READ_FIRST}>
-            <summary className="small">
-              {a.kind === 'team.ask' ? 'They will read this, with your name' : 'Details'}
-            </summary>
+            <summary className="small">{DETAIL[a.kind] ?? 'Details'}</summary>
             <pre className="small">{a.detail}</pre>
           </details>
         )}

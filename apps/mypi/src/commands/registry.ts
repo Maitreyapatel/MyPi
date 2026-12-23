@@ -112,7 +112,7 @@ const TABLE = `
     --host NAME                 Run commands on a machine added with research hosts add
     --fresh                     Start over instead of resuming
     --worktree-only             Use git worktrees without the sandbox
-    --private                   Keep this run off your team (no live card, no shared result)
+    --private                   Your team gets nothing of this run, and it may read all your notes
     --follow                    Keep printing progress
 * research status|list [NAME]   All runs, or one run's agents and experiments
     --follow                    Keep printing progress
@@ -136,6 +136,7 @@ const TABLE = `
   research remove NAME          Delete the run's records (its branch and the record of what was tried stay)
     --yes                       Do not ask
   research ask "QUESTION"       A background investigation of the repo and the web with a cited report
+    --private                   As for run
     --checker AGENT             As for run, but an investigation makes no change for it to read
     --follow                    Keep printing progress
   research hosts|machines       Machines that can run experiment commands over ssh

@@ -15,8 +15,8 @@ import {
   groupTried,
   LEARNED_BUDGET,
   TRIED_SHARE,
+  triedBefore,
   triedResult,
-  triedRows,
 } from './tried.js';
 
 /** The optional lead agent plugs in here (see lead.ts). */
@@ -227,7 +227,7 @@ export function createPlanner(options: PlannerOptions): Planner {
     const task = store.get(run.id);
     const findings =
       fromSpec.length && task?.project && task.kind !== 'explore'
-        ? groupTried(triedRows(store.db, task.project).filter((r) => r.task !== run.id))
+        ? groupTried(triedBefore(store.db, task))
         : [];
     for (const idea of fromSpec) {
       const why = findings.length ? deadEndFor(idea, findings) : null;

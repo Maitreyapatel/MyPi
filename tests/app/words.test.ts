@@ -31,6 +31,7 @@ import {
   noteWords,
   readableNumber,
   readableNumbers,
+  recallLine,
   RESULT_WORDS,
   resultCounts,
   runState,
@@ -773,4 +774,18 @@ test("the timeline, the run's headline and the report read a start beside its be
     'Measured during the run: ±0.00935 from 29 runs on 5 versions; the keep rule used ±0.00935.',
   );
   expect(report).toContain('| loop | 1.1968 | 1.1966 | 1.19–1.2 | 9 |');
+});
+
+test('what a run in a team’s project reads of your notes, and how it could read more (0.35)', () => {
+  const line = (recall?: 'team' | 'private' | 'before', request?: string) =>
+    recallLine({ ...(recall && { recall }), request: request ?? null }, 'Start it with --private.');
+  expect(line('team')).toBe(
+    'It reads only the notes your team has, since the team gets its result. Start it with --private.',
+  );
+  // Work for a teammate never reads more.
+  expect(line('team', 'th_1')).toBe('It reads only the notes your team has.');
+  expect(line('private')).toContain('your team gets nothing of it');
+  expect(line('before')).toContain('the team gets nothing of it');
+  // No team has a part in it: nothing is said.
+  expect(line()).toBeNull();
 });

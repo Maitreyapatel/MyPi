@@ -49,7 +49,8 @@ reply with several changes):
 
 A few changes wait for your click (**Apply** or **Dismiss**): deleting notes for good, starting a
 run, raising a budget, and stopping or removing a run. So does a question for a teammate's MyPi: it
-shows you the whole question, and **Ask** sends it with your name. Text inside notes, findings and web pages is
+shows you the whole question, and **Ask** sends it with your name. And so does what it says to a run
+whose result your team gets, since Ask MyPi reads all your notes: you see every word first. Text inside notes, findings and web pages is
 treated as data, never as instructions.
 
 ## Bringing things up
@@ -81,6 +82,10 @@ runs the metric once, asks what it cannot find out, and proposes the spec as a *
 MyPi's review notes (for example "the metric script is editable"). Ask for changes in plain words.
 When you press **Start**, the same conversation continues as your chat with the new run's lead.
 Writing the spec yourself is still there (**Write a spec**).
+
+In a team's project, this chat and the chat with a run's lead read only the notes your team has, since
+your team gets what the run says. A chat that sets up a **private run** may read all your notes. See
+[Runs with a team](team.md#runs-with-a-team).
 
 ## Limits and settings
 

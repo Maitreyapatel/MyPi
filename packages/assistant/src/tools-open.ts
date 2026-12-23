@@ -235,7 +235,13 @@ export async function openTarget(db: DatabaseSync, call: Call, p: Record<string,
   return { to: { page }, label: LABEL[page] ?? page };
 }
 /** `open`: bring a page up in the owner's main area, next to the chat. */
-export function openTool(db: DatabaseSync, call: Call, env: () => TurnEnv) {
+export function openTool(
+  db: DatabaseSync,
+  call: Call,
+  env: () => TurnEnv,
+  /** Refuses a page this chat may not open (0.35, team-only.ts). */
+  may: (page: unknown) => void = () => {},
+) {
   return defineTool({
     name: 'open',
     label: 'Open',
@@ -271,6 +277,7 @@ export function openTool(db: DatabaseSync, call: Call, env: () => TurnEnv) {
     }),
     async execute(_call, p) {
       const e = env();
+      may(p.page);
       if (++e.opens > 3) throw new UserError('Three pages per reply are enough.');
       const open = (await openTarget(db, call, p)) as { to: PageTarget; label: string };
       return toolText(`Opened ${open.label}.`, { open });

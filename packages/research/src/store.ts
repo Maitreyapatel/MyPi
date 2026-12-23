@@ -15,6 +15,7 @@ import type {
   TaskState,
   TaskView,
 } from '@mypi/shared';
+import { readsOf } from './reads.js';
 import type { Spec } from './spec.js';
 import { recordTried } from './tried.js';
 
@@ -50,6 +51,8 @@ export interface TaskRecord extends TaskView {
   specPath: string;
   specHash: string;
   spec: Spec | null;
+  /** What it reads of your notes (0.35, reads.ts): `team:ID`, `all`, or null from before. */
+  reads: string | null;
   worktree: string | null;
   lanes: Lane[];
   /** The commit it starts from (0.35) when that is not what is checked out. */
@@ -107,6 +110,7 @@ export function toTask(row: Row, reportPath: string | null = null): TaskRecord {
     maxHours: spec ? spec.budget.hours + (extra.hours ?? 0) : null,
     lead: Boolean(row.lead),
     private: Boolean(row.private),
+    reads: (row.reads as string | null) ?? null,
     model: (row.model as string | null) ?? null,
     checker: (row.checker as string | null) ?? null,
     opinion: json<OpinionRound[]>(row.opinion, []),
@@ -269,12 +273,15 @@ export class TaskStore {
     /** The thread it is started for, and the commit it starts from (0.35). */
     request?: string | null;
     base?: string | null;
+    /** The team gets nothing of it, and it reads everything. */
+    private?: boolean;
   }) {
     this.db
       .prepare(
         `INSERT INTO tasks(id, name, project, repo, spec_path, spec_hash, spec, mode, kind, state, isolation,
-           direction, autonomy, lanes_target, lead, host, created, model, checker, request, base)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           direction, autonomy, lanes_target, lead, host, created, model, checker, request, base,
+           private, reads)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -297,6 +304,8 @@ export class TaskStore {
         input.checker ?? null,
         input.request ?? null,
         input.base ?? null,
+        Number(input.private ?? false),
+        readsOf(this.db, input.project, input.private ?? false),
       );
     return this.get(input.id)!;
   }

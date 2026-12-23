@@ -476,7 +476,8 @@ function researchTools(agent: OtherAgent, call: Call): Tool[] {
       async run(args, ctx) {
         await call(
           '/research/note',
-          { task: task(args), text: str(args.text, 'text', 2000) },
+          // Who says it (0.35): a team may get what a run says, so MyPi looks for copies of kept notes.
+          { agent, task: task(args), text: str(args.text, 'text', 2000) },
           { signal: ctx.signal },
         );
         return 'Sent; running agents see it after their current step.';

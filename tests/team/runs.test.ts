@@ -32,6 +32,8 @@ function snapshot(state: string, extra: Partial<ResearchSnapshot['task']> = {}):
       goal: 'Make the test suite faster',
       state,
       project,
+      // It read only what the team has (0.35), as a run in a team's project does.
+      recall: 'team',
       metricName: 'seconds',
       direction: 'minimize',
       baseline: 90,
@@ -673,7 +675,7 @@ describe('team research', () => {
     // Bob's next run there starts from it: its agents read the dead end first.
     const block = triedSection(
       bob.memory.db,
-      { id: 'next', project: here, metricName: 'seconds' },
+      { id: 'next', project: here, reads: null, metricName: 'seconds' },
       TRIED_SHARE.agent,
     );
     expect(block).toContain('Dead ends');
@@ -751,14 +753,21 @@ describe('team research', () => {
     // and again, with every note behind it.
     const team = alice.sync.teamOf(alice.memory.project(repo).id)!;
     for (let i = 0; i < 30; i++)
-      alice.sync.put('run', `${alice.id}:big-${i}`, String(team.id), {
-        name: `run ${i}`,
-        report: `${i} ${'A line of the report. '.repeat(1400)}`.slice(0, 29_000),
-        playbook: Array.from({ length: 40 }, () => ({
-          section: 'failed',
-          text: 'A long entry. '.repeat(21),
-        })),
-      });
+      alice.sync.put(
+        'run',
+        `${alice.id}:big-${i}`,
+        String(team.id),
+        {
+          name: `run ${i}`,
+          report: `${i} ${'A line of the report. '.repeat(1400)}`.slice(0, 29_000),
+          playbook: Array.from({ length: 40 }, () => ({
+            section: 'failed',
+            text: 'A long entry. '.repeat(21),
+          })),
+          // Made for this team (0.35): it goes to no other.
+        },
+        `team:${String(team.workspace ?? '')}`,
+      );
     const sizes = alice.memory.db
       .prepare("SELECT sum(length(data)) AS n FROM team_records WHERE uid LIKE '%:big-%'")
       .get() as { n: number };

@@ -20,7 +20,7 @@ import { callsToday, getMeta, openDb, setMeta, type Db, type Row } from './db.js
 import type { Embedder } from './embeddings.js';
 import { episodeCount } from './episodes.js';
 import { extractSession, type ExtractResult } from './extract.js';
-import { Items } from './items.js';
+import { Items, type Kept } from './items.js';
 import { recall, type RecallOptions } from './recall.js';
 import type { Llm } from './llm.js';
 import {
@@ -173,6 +173,8 @@ export class Memory {
       measured?: boolean;
       /** Where it applies (0.34): a note with paths is about the project, never about you. */
       paths?: readonly string[] | null;
+      /** Kept from the team from the start (0.35). */
+      kept?: Kept;
     },
   ): MemoryItem {
     const identity = this.project(options.cwd);
@@ -198,6 +200,7 @@ export class Memory {
         confidence: 0.9,
         ...(options.measured ? { measured: true } : {}),
         ...(placed ? { paths: options.paths } : {}),
+        ...(options.kept && kind === 'project' ? { kept: options.kept } : {}),
       },
       options.source ?? 'user',
       ...(options.batch ? [options.batch] : []),

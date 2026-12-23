@@ -20,7 +20,7 @@ import {
   type LinkQuestion,
   type SyncScreen,
 } from './everywhere.js';
-import { shareCheck } from './guard.js';
+import { fromFullRun, shareCheck } from './guard.js';
 import { meOn, meRow } from './me.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
@@ -468,12 +468,35 @@ export async function mergeIntoProject(sync: TeamSync, from: string, into: strin
     }
   }
 }
-/** Before a project's notes reach a team: notes that look personal stay on your own computers. */
+/**
+ * The results of your runs in a project of your private workspace. Those runs read all your notes, so
+ * the results leave before the project goes to a team (0.35). The runs stay on the computers they ran on.
+ */
+export const runsToLeave = (sync: TeamSync, project: string): string[] =>
+  (
+    sync.db
+      .prepare(
+        "SELECT uid FROM team_records WHERE kind = 'run' AND team = ? AND deleted = 0 AND version > 0",
+      )
+      .all(project) as { uid: string }[]
+  ).map((row) => String(row.uid));
+/**
+ * Before a project reaches a team: the results of its runs leave it, and notes that look personal stay
+ * on your own computers.
+ */
 async function keepPersonalFirst(sync: TeamSync, project: string) {
   const row = sync.db.prepare('SELECT * FROM team_projects WHERE id = ?').get(project) as
     | Record<string, unknown>
     | undefined;
-  if (!row || !sync.features.has('me')) return;
+  if (!row) return;
+  // Not caught: a result that cannot leave stops the move.
+  sync.db.prepare("DELETE FROM team_outbox WHERE kind = 'run' AND team = ?").run(project);
+  sync.db
+    .prepare("DELETE FROM team_records WHERE kind = 'run' AND team = ? AND version = 0")
+    .run(project);
+  for (const uid of runsToLeave(sync, project))
+    await sync.send({ kind: 'run', uid, project, deleted: true });
+  if (!sync.features.has('me')) return;
   const notes = sync.items
     .list({ project: String(row.project), kind: 'project', limit: 10_000 })
     .filter((n) => !n.author);
@@ -482,6 +505,7 @@ async function keepPersonalFirst(sync: TeamSync, project: string) {
       { ...note, share: note.share === 'private' ? 'private' : 'pending' },
       'team',
       sync.names(),
+      fromFullRun(sync.db, note, null),
     );
     // One you kept already is in the project too, as long as only you see it.
     if (!decision.keep && !(note.privateTo === 'me' && sync.record('note', note.uid!))) continue;

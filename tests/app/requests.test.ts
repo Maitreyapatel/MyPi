@@ -563,9 +563,11 @@ describe('what stays with Ben', () => {
     for (const text of [...prompts, ...seen])
       for (const word of ['NOTEMARK', 'PAGEMARK', 'CONDITIONMARK'])
         expect(text).not.toContain(word);
-    // A run he starts for himself recalls as before.
+    // A private run of his own recalls all of them (run-reads.test.ts).
     store.update(task.id, { state: 'done' });
-    ben.memory.db.prepare('UPDATE tasks SET request = NULL WHERE id = ?').run(task.id);
+    ben.memory.db
+      .prepare("UPDATE tasks SET request = NULL, private = 1, reads = 'all' WHERE id = ?")
+      .run(task.id);
     const { items } = await ben.route<{ items: { text: string }[] }>('/memory/search', {
       query: 'orders route',
       cwd: repo,

@@ -20,13 +20,10 @@ import {
 import {
   ACTIVE_STATES,
   agentLine,
-  findSecret,
   OTHER_AGENTS,
-  runSessionId,
   sha256,
   truncate,
   UserError,
-  type MemoryItem,
   type PlanView,
   type RequestRun,
   type RequestView,
@@ -40,7 +37,6 @@ import {
   forgetDraft,
   lastAsked,
   MAY_START,
-  noteWords,
   oneAtATime,
   pageOf,
   passesByItself,
@@ -48,7 +44,6 @@ import {
   planStarted,
   planStarts,
   rulesFor,
-  runNotes,
   TeamError,
   teamProject,
   usedSource,
@@ -534,55 +529,6 @@ export class Requests {
   }
 }
 
-/** What a run for a teammate may recall, in place of all that a run of yours may (STEP3 A9). */
-export function sharedRecall(
-  d: Pick<DaemonContext, 'routes' | 'memory'>,
-  sync: TeamSync,
-  store: Pick<TaskStore, 'get'>,
-) {
-  const { routes, memory } = d;
-  /** The run of a session, when it is one for a teammate. */
-  const requested = (session: unknown) => {
-    const prefix = runSessionId('');
-    const run =
-      typeof session === 'string' && session.startsWith(prefix)
-        ? store.get(session.slice(prefix.length))
-        : undefined;
-    return run?.request ? run : null;
-  };
-  const search = routes.get('/memory/search')!;
-  routes.set('/memory/search', async (b) => {
-    const run = requested(b.session);
-    if (!run) return search(b);
-    const only = runNotes(sync, run.project);
-    const { items } = await memory.search(String(b.query ?? ''), {
-      ...(run.project ? { project: run.project } : {}),
-      only,
-      limit: 8,
-      session: String(b.session),
-    });
-    // Your own note in the words the team has: the copy here may say more.
-    const shown = items.flatMap((item): MemoryItem[] => {
-      const words = item.author ? item : noteWords(sync, { id: item.id, onServer: true });
-      return words && !findSecret(words.text) ? [{ ...item, text: words.text }] : [];
-    });
-    return { items: shown, archive: [] };
-  });
-  const rules = routes.get('/rules/lane');
-  if (rules)
-    routes.set('/rules/lane', async (b) => {
-      const run = requested(b.session);
-      const said = (await rules(b)) as { text: string | null; rules: string[] };
-      if (!run || !said.text) return said;
-      const only = runNotes(sync, run.project);
-      const lines = said.text.split('\n').filter((line) => {
-        const id = /^- \[m:(\d+)\]/.exec(line)?.[1];
-        return id !== undefined && only.has(Number(id));
-      });
-      return { ...said, text: lines.join('\n') || null };
-    });
-}
-
 export function requestRoutes(d: DaemonContext, requests: Requests, threads: Threads) {
   const { routes } = d;
   const { sync } = threads;
@@ -622,9 +568,8 @@ export function requestsPlugin(
   deps: Omit<RequestDeps, 'store'> & { store: TaskStore },
 ): Requests {
   const requests = new Requests(deps);
-  const { threads, store } = deps;
+  const { threads } = deps;
   requestRoutes(d, requests, threads);
-  sharedRecall(d, threads.sync, store);
   const again = () => void requests.follow().catch(() => {});
   d.lead(() => {
     requests.begin();

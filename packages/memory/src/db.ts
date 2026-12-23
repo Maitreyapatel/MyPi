@@ -424,6 +424,9 @@ const NOTE_PATHS = [
  *   anything private. The day's limits count `agent_answers` by `at`.
  * - `tasks.request`: the thread a run was started for; `tasks.base`: the commit it starts from when
  *   that is not what is checked out. Null on every other run, as before.
+ * - `tasks.reads` and `chats.reads`: what a run, or a chat that writes for one, reads of your notes
+ *   (`reads.ts` in research). 'team:ID': only what that team has, since it gets the result. 'all':
+ *   everything. Null: it is from before 0.35, or a chat that writes for no team.
  */
 const AGENT_PAGE = [
   `CREATE TABLE agent_records(uid TEXT PRIMARY KEY, what TEXT NOT NULL, data TEXT NOT NULL,
@@ -444,6 +447,8 @@ const AGENT_PAGE = [
   `CREATE INDEX agent_answers_at ON agent_answers(at)`,
   `ALTER TABLE tasks ADD COLUMN request TEXT`,
   `ALTER TABLE tasks ADD COLUMN base TEXT`,
+  `ALTER TABLE tasks ADD COLUMN reads TEXT`,
+  `ALTER TABLE chats ADD COLUMN reads TEXT`,
 ];
 const MIGRATIONS: string[][] = [
   SCHEMA,

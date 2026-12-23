@@ -61,6 +61,13 @@ function snapshotText(s: ResearchSnapshot) {
 }
 /** Changes that need the owner's click instead of happening directly. */
 const PROPOSED = new Set(['start', 'budget', 'stop', 'remove']);
+/** Changes that put this chat's own words into a run. */
+const SAYS = new Set(['steer', 'idea']);
+/**
+ * Whether a team gets what is said to a run, or to a new one in a folder or project (0.35). Ask MyPi reads
+ * all your notes, so what it writes there waits for your click, with every word of it to read.
+ */
+export type GoesToTeam = (where: { run: string } | { repo: string }) => boolean;
 type Op = Record<string, unknown> & { op: string; run?: string };
 /** Carry out one research change through the daemon; returns its summary and inverse. */
 export async function applyResearch(
@@ -173,11 +180,14 @@ export async function applyResearch(
   }
   throw new UserError(`Unknown research change ${p.op}.`);
 }
+const TO_TEAM = (id: number) =>
+  `Proposed as action ${id}, for the owner to read and click: their team gets what this run says. Say so.`;
 /** One `research` tool: read runs and steer them. */
 export function researchTool(
   call: Call,
   env: () => TurnEnv,
   setup?: (where: string, goal: string) => Promise<{ chat: string; name: string }>,
+  toTeam: GoesToTeam = () => false,
 ) {
   return defineTool({
     name: 'research',
@@ -246,7 +256,23 @@ export function researchTool(
       if (p.op === 'setup') {
         if (!setup) throw new UserError('Start a new run from Ask MyPi.');
         if (!p.text?.trim()) throw new UserError('Give the goal in a sentence.');
-        const { chat, name } = await setup(p.repo ?? p.project ?? '', p.text);
+        const where = p.repo ?? p.project ?? '';
+        if (toTeam({ repo: where })) {
+          const a = e.actions.record({
+            chat: e.chat,
+            turn: e.turn,
+            kind: 'research.setup',
+            summary: `Set up a run in ${where}: “${truncate(p.text, 160)}”`,
+            status: 'proposed',
+            payload: {
+              tool: 'research',
+              op: { op: 'setup', repo: where, text: p.text },
+              detail: p.text,
+            },
+          });
+          return toolText(TO_TEAM(a.id));
+        }
+        const { chat, name } = await setup(where, p.text);
         const open = { to: { page: 'setup', chat }, label: `New run in ${name}`, chat };
         return toolText(`Opened a setup chat for ${name}; the owner continues there.`, { open });
       }
@@ -324,6 +350,18 @@ export function researchTool(
         }
       }
       const op = { ...p, run: task } as Op;
+      if (SAYS.has(p.op) && toTeam({ run: task })) {
+        const said = [p.op === 'idea' ? p.title : '', p.text].filter(Boolean).join('\n');
+        const a = e.actions.record({
+          chat: e.chat,
+          turn: e.turn,
+          kind: `research.${p.op}`,
+          summary: `${p.op === 'steer' ? 'Tell the agents of' : 'Add an idea to'} ${found!.name}: “${truncate(said.replace(/\s+/g, ' '), 160)}”`,
+          status: 'proposed',
+          payload: { tool: 'research', op, detail: said },
+        });
+        return toolText(TO_TEAM(a.id));
+      }
       if (PROPOSED.has(p.op)) {
         const summary =
           p.op === 'start'
@@ -357,7 +395,12 @@ export function researchTool(
   });
 }
 /** `show`: draw a chart or table for the owner. Named sources are filled from MyPi's data. */
-export function showTool(db: DatabaseSync, env: () => TurnEnv) {
+export function showTool(
+  db: DatabaseSync,
+  env: () => TurnEnv,
+  /** Refuses what this chat may not read (0.35, team-only.ts). */
+  may: (source: string, runs: (string | undefined)[]) => void = () => {},
+) {
   return defineTool({
     name: 'show',
     label: 'Show',
@@ -384,6 +427,7 @@ export function showTool(db: DatabaseSync, env: () => TurnEnv) {
     }),
     async execute(_call, p) {
       const page = env().page;
+      may(p.source, p.runs?.length ? p.runs : [p.run ?? page.run]);
       const spec =
         p.source === 'table'
           ? {

@@ -42,7 +42,7 @@ import {
 } from '@mypi/shared';
 import { COMMAND } from '../version.js';
 import { controlRoutes, specName } from './research-control.js';
-import { readRoutes, view } from './research-read.js';
+import { readRoutes, view, viewWithRecall } from './research-read.js';
 import { bool, int, optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
 import { watchPlugin, type WatchDeps } from './watches.js';
@@ -207,6 +207,7 @@ export function researchPlugin(
   const record = (task: TaskRecord, type: string, data: Record<string, unknown>) =>
     board.event(task.id, type, { name: task.name, ...data });
   readRoutes({ routes, db: memory.db, store, board, inbox, ideas, require, artifacts });
+  const told = (task: TaskRecord) => viewWithRecall(memory.db, task);
   const startTask = async (input: {
     repo: string;
     path: string;
@@ -239,15 +240,15 @@ export function researchPlugin(
         `Add it with \`${COMMAND} research hosts add ${host} user@host\`.`,
       );
     const hash = sha256(input.text);
-    const previous = store
-      .list(200)
-      .find(
-        (t) =>
-          t.repo === input.repo &&
-          t.specPath === relative(input.repo, input.path) &&
-          t.specHash === hash &&
-          !['done', 'failed'].includes(t.state),
-      );
+    const previous = store.list(200).find(
+      (t) =>
+        t.repo === input.repo &&
+        t.specPath === relative(input.repo, input.path) &&
+        t.specHash === hash &&
+        !['done', 'failed'].includes(t.state) &&
+        // A private run is a new one: the one that is there read, and told, as the team's (0.35).
+        (!input.private || !!t.private),
+    );
     const failed = store
       .list(200)
       .find(
@@ -269,7 +270,7 @@ export function researchPlugin(
           previous.state === 'stopped' || previous.state === 'paused' ? 'running' : previous.state,
       });
       spawnCoordinator(store.get(previous.id)!);
-      return { task: view(store.get(previous.id)!), resumed: true };
+      return { task: told(store.get(previous.id)!), resumed: true };
     }
     const isolation = input.worktreeOnly || !bwrapAvailable() ? 'worktree' : 'bwrap';
     const id = randomUUID();
@@ -297,12 +298,12 @@ export function researchPlugin(
       model: model ?? null,
       checker: checker === undefined ? settingChecker() : checker,
       ...(request ? { request: request.thread, base: request.base } : {}),
+      private: input.private ?? false,
     });
-    if (input.private) store.update(task.id, { private: true });
     record(task, 'research.state', { state: 'created' });
     spawnCoordinator(task);
     return {
-      task: view(task),
+      task: told(task),
       resumed: false,
       sandboxed: isolation === 'bwrap',
       ...(resumable && !input.fresh ? { resumable } : {}),
@@ -515,9 +516,10 @@ export function researchPlugin(
       isolation: bwrapAvailable() ? 'bwrap' : 'worktree',
       direction: null,
       checker: checker === undefined ? settingChecker() : checker,
+      private: bool(b, 'private'),
     });
     spawnCoordinator(task);
-    return { task: view(task) };
+    return { task: told(task) };
   });
   routes.set('/research/stop', (b) => {
     const task = require(str(b, 'task'));

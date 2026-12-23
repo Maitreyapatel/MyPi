@@ -54,7 +54,12 @@ registerDaemonPlugin(async (d) => {
   const { planDeps } = answeringPlugin(d, sync.threads!);
   // Its requests for work, which only the person starts.
   const { requestsPlugin } = await import('./requests.js');
-  requestsPlugin(d, { threads: sync.threads!, plan: planDeps, ...research.get(d)! });
+  const runs = research.get(d)!;
+  requestsPlugin(d, { threads: sync.threads!, plan: planDeps, ...runs });
+  // What a run, and a chat that writes for one, reads when its result goes to a team.
+  const { chatReads, runReads } = await import('./run-reads.js');
+  runReads(d, sync, runs.store);
+  d.runReads = chatReads(d, sync, runs.store);
   // Remote use rides on the team sign-in: the same server, the same account.
   const { remotePlugin } = await import('@mypi/remote');
   await remotePlugin({

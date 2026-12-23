@@ -60,6 +60,8 @@ export function chatPlugin(d: DaemonContext) {
     call,
     heard: d.heardModel,
     page: () => d.myPage?.() ?? null,
+    reads: (chat) => d.runReads?.chat(chat) ?? null,
+    toTeam: (where) => d.runReads?.toTeam(where) ?? false,
     dailyTurns: () => settings().chatDailyTurns ?? 200,
     scope: (chat, env) => scopes(chat, env),
     // chat-model claude-code/… or codex/… (0.23): that agent answers, with MyPi's tools.
@@ -92,17 +94,18 @@ export function chatPlugin(d: DaemonContext) {
       scope === 'setup'
         ? ((await call('/research/specs', { repo: str(b, 'repo', 4096) })) as { repo: string }).repo
         : null;
-    return { chat: service.create(scope, ref, scope === 'setup' ? 'New run' : 'New chat') };
+    // Optional (0.35): it sets up a private run, so it may read all your notes.
+    const isPrivate = scope === 'setup' && b.private === true;
+    const title = scope === 'setup' ? 'New run' : 'New chat';
+    return { chat: service.create(scope, ref, title, isPrivate) };
   });
   /** The run's chat with its lead (one per run). */
   routes.set('/chat/lead', async (b) => {
     const { task } = (await call('/research/get', { task: str(b, 'task', 100) })) as {
       task: { id: string; name: string };
     };
-    return {
-      chat:
-        service.list('run', task.id)[0] ?? service.create('run', task.id, `Lead of ${task.name}`),
-    };
+    const goesOn = service.list('run', task.id).find((chat) => service.goesOn(chat));
+    return { chat: goesOn ?? service.create('run', task.id, `Lead of ${task.name}`) };
   });
   routes.set('/chat/get', (b) => service.detail(str(b, 'chat', 100)));
   routes.set('/chat/send', (b) =>

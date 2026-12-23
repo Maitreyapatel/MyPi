@@ -70,6 +70,7 @@ function RunLonger({ task, again = false }: { task: TaskView; again?: boolean })
         agents: task.agentsTarget,
         ...(task.model ? { model: task.model } : {}),
         ...(task.checker ? { checker: task.checker } : {}),
+        ...(task.private ? { private: true } : {}),
       });
       void refreshTasks();
       location.hash = href({ page: 'run', run: next.id });

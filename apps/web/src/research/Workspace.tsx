@@ -6,7 +6,14 @@ import { href } from '../routes.js';
 import { refreshSnapshot, setRail, useSnapshot, useStore } from '../store.js';
 import { RUN_KIND } from '../today/feed.js';
 import { ago } from '../util.js';
-import { askedForBy, agentCouldNotRun, runState, waitsForProvider, WordBadge } from '../words.js';
+import {
+  askedForBy,
+  agentCouldNotRun,
+  recallLine,
+  runState,
+  waitsForProvider,
+  WordBadge,
+} from '../words.js';
 import { AgentsTab } from './Agents.js';
 import { AttemptsTab } from './Attempts.js';
 import { QuestionCard } from './QuestionCard.js';
@@ -167,6 +174,7 @@ export function Workspace(props: {
   const project = listed?.projectName ?? task.repo.split('/').filter(Boolean).pop();
   // A browser that may only watch has nothing to say to a run.
   const voices = runVoices((route) => host().can(route));
+  const recall = recallLine(task, 'To let it read all your notes, start a private run.');
   return (
     <section className="workspace">
       <header className="ws-head">
@@ -199,6 +207,8 @@ export function Workspace(props: {
             {task.model ? `· agents: ${modelName(task.model)} ` : ''}· branch{' '}
             <code>{task.branch ?? '—'}</code> · started {ago(task.started ?? task.created)}
           </p>
+          {/* In a team's project (0.35): what it reads of your notes, and who gets its result. */}
+          {recall && <p className="muted small recall">{recall}</p>}
           {/* Paused by its provider's limit (0.32): it reads running, and says until when. */}
           {waitsForProvider(task) && (
             <p className="notice small waiting">{runState(task).reason}</p>

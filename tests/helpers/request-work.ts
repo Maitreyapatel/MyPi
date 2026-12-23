@@ -10,6 +10,7 @@ import type { RequestView, StartAnswer, ThreadView } from '@mypi/shared';
 import { Answering, type AnsweringDeps } from '../../apps/mypi/src/daemon/answering.js';
 import { memoryRoutes, type DaemonContext } from '../../apps/mypi/src/daemon/main.js';
 import { Requests, requestsPlugin } from '../../apps/mypi/src/daemon/requests.js';
+import { chatReads, runReads } from '../../apps/mypi/src/daemon/run-reads.js';
 import { researchPlugin } from '../../apps/mypi/src/daemon/research.js';
 import { agentRoutes } from '../../apps/mypi/src/daemon/agents.js';
 import { Events, jsonServer } from '../../apps/mypi/src/daemon/server.js';
@@ -46,6 +47,8 @@ export interface Script {
   /** Hears what the agent's tools answered it, and what it waits for before it does anything. */
   heard?: (text: string) => void;
   hold?: () => Promise<void>;
+  /** What any other agent does, by the tools it has: a run's lead, one that investigates, a chat. */
+  agent?: (tools: string[], request: FakeRequest) => Reply | null;
   /** Any other call: a review of the spec, an opinion, the lessons. */
   other?: (system: string, user: string) => string;
 }
@@ -124,6 +127,8 @@ export async function workplace(
         done.set(at, (done.get(at) ?? 0) + 1);
         return next ? { toolCalls: [next] } : { text: 'Done.' };
       }
+      const did = tools.length ? script.agent?.(tools, request) : null;
+      if (did) return did;
       return { text: script.other?.(said('system') || said('developer'), said('user')) ?? '{}' };
     }));
   const dir = join(who.root, 'service');
@@ -194,6 +199,8 @@ export async function workplace(
     checker,
     ...research,
   });
+  runReads(d, who.sync, research.store);
+  d.runReads = chatReads(d, who.sync, research.store);
   answering.start();
   // The worker writes its events for the service to tell. Here they are told at once, not each second.
   const store = new TaskStore(memory.db);
@@ -201,6 +208,7 @@ export async function workplace(
   stops.push(() => clearInterval(pump));
   const plan = (id: string) => who.route<RequestView>('/threads/plan', { id });
   return {
+    d,
     context,
     dir,
     model,

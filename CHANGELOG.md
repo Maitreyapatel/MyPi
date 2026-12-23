@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Fixed: a run in a team's project could repeat your private notes in what the team gets.** Such a run now
+  reads only the notes the team has; `--private` (or **Private run**) lets one read all, and shares nothing.
+- **When a project moves from your private workspace to a team, results of its runs stay with you.** Those
+  runs read all your notes. The notes they learned stay too, until you share them.
+- **What Ask MyPi says to a run your team gets waits for your click,** with every word of it shown.
 - **Fixed: a note you keep from teams went along when its project moved from your private workspace to a
   team.** It leaves the project first now, and stays on your computers.
 - **Fixed: a team's handbook sometimes did not come after a sign-in** until MyPi started again. It is asked

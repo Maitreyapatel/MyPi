@@ -248,6 +248,16 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
     `/memory/used`, and the report's when the run ends.
   - `recordCitations` credits a run by stricter rules than a session: each note once for the
     whole run, and only a note one of its own searches found.
+  - **A run whose result a team gets reads only what that team has (0.35).** `tasks.reads` is set when
+    the run is made (`packages/research/src/reads.ts`): `team:ID`, or `all` for a private run and in
+    any project no team has. `run-reads.ts` in the background service holds it where notes are given
+    out: `/memory/search` and `/rules/lane` answer such a run from `runNotes` alone, and its record of
+    earlier tries is filtered by `triedFilter`. A chat with its lead, or one that sets such a run up,
+    gets the tools of `team-only.ts`. `chats.reads` keeps which team a chat reads for, and one that
+    read more before does not go on.
+  - A team gets nothing of a run with any other `reads`: no card, no result (`mayGo` in `runs.ts`, and
+    again in `buildOp`), and its lessons are kept (`fromFullRun`). `tests/app/run-reads.test.ts` puts a
+    word in each kind of note, has every agent repeat all it is told, and looks at what the server holds.
   - `runEvidence` reads those rows with `readRelied`, the reader a plain session uses. A shared
     note is named by its first line and its author; a private note is only counted.
 - **The evidence card (0.33).**
