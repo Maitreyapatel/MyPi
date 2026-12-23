@@ -5,6 +5,8 @@
 - **Fixed: a note you kept from the team stays yours when its words change.** Before, a correction of a private
   note was saved as a new one, and that one was shared with the team. It also happened when MyPi
   learned something newer about it from a session.
+- **What MyPi learns from a session never carries words of a private note into one your team has.** A new note
+  that only says a private one again is not saved.
 - **Fixed: a team's handbook sometimes did not come after a sign-in** until MyPi started again. It is asked
   for with each sync until the server answered.
 - `mypi memory tidy` no longer reads your private notes beside shared ones, and never makes one note of the two.
