@@ -7,12 +7,11 @@ import { host } from '../host.js';
 import { href } from '../routes.js';
 import { withCode } from '../today/GetStarted.js';
 import { toast } from '../ui/Toast.js';
-import { lengthWords, LIMIT, takesWords, whose } from './model.js';
-import { Mark, QuotedNote, ThreadRows } from './parts.js';
+import { takesWords, whose } from './model.js';
+import { AskForm, Mark, QuotedNote, ThreadRows, type AskWhat } from './parts.js';
 import { threadHref, useTeamNews } from './People.js';
 import { sentTyped, useTyped } from './typed.js';
 
-type Team = PersonView['teams'][number];
 /** Open a page and put the keyboard at its heading: what had it is gone. */
 let headingNext = false;
 export function goToPerson(person: string) {
@@ -20,57 +19,31 @@ export function goToPerson(person: string) {
   location.hash = href({ page: 'person', person });
 }
 export const askKey = (person: string) => `ask:${person}`;
-/** A project chosen for a question that is not in the list: its address is typed. */
-const OTHER = 'other';
 /** The threads shown at first. */
 const LATEST = 8;
 
-/**
- * Ask their MyPi, or request work. What is typed stays until it was sent, also on another page. A
- * question they cannot be asked says so in the box's place.
- */
+/** Ask their MyPi, or request work. What is typed stays until it was sent, also on another page. */
 function AskBox({ person }: { person: PersonView }) {
   const { id, name } = person;
   const [typed, setTyped] = useTyped(askKey(id));
   const text = typed?.text ?? '';
-  const open = person.teams.filter((t) => t.on);
-  const [team, setTeam] = useState<string>();
-  const [project, setProject] = useState('');
-  const [address, setAddress] = useState('');
-  const [busy, setBusy] = useState<'ask' | 'request' | null>(null);
+  const [busy, setBusy] = useState<AskWhat['kind'] | null>(null);
   const [error, setError] = useState('');
-  const chosen: Team | undefined = open.find((t) => t.team.id === team) ?? open[0];
   if (!host().can('threads/ask'))
     return <p className="notice small">This browser can read here. It cannot ask.</p>;
-  if (!chosen)
-    return (
-      <div className="ask-off">
-        <p className="notice">
-          {name}'s MyPi is not answering yet. {name} turns it on under <strong>Your MyPi</strong>.
-        </p>
-        {/* Turned off while you were typing: your words stay in sight. */}
-        {text && (
-          <textarea
-            rows={3}
-            value={text}
-            aria-label="What you wrote"
-            onChange={(e) => setTyped(e.target.value ? { text: e.target.value } : null)}
-          />
-        )}
-      </div>
-    );
-  const long = text.length > LIMIT.message;
-  const send = async (what: 'ask' | 'request') => {
-    setBusy(what);
+  const send = async ({ kind, team, project }: AskWhat) => {
+    setBusy(kind);
     setError('');
-    const about = project === OTHER ? address.trim() : project;
     try {
-      const { id: thread, sent } = await api<{ id: string; sent: boolean }>(`threads/${what}`, {
-        person: id,
-        team: chosen.team.id,
-        [what === 'ask' ? 'question' : 'text']: text,
-        ...(about ? { project: about } : {}),
-      });
+      const { id: thread, sent } = await api<{ id: string; sent: boolean }>(
+        kind === 'ask' ? 'threads/ask' : 'threads/request',
+        {
+          person: id,
+          team,
+          [kind === 'ask' ? 'question' : 'text']: text,
+          ...(project ? { project } : {}),
+        },
+      );
       sentTyped(askKey(id), text);
       if (!sent) toast('It goes when your server answers.');
       location.hash = threadHref(thread);
@@ -79,86 +52,22 @@ function AskBox({ person }: { person: PersonView }) {
       setBusy(null);
     }
   };
-  const projects = chosen.projects;
   return (
-    <form
-      className={text ? 'ask-box typed' : 'ask-box'}
-      aria-label={`Ask ${name}`}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (text.trim() && !long) void send('ask');
-      }}
-    >
-      <textarea
-        rows={2}
-        value={text}
-        placeholder={`Ask ${whose(name)} MyPi…`}
-        aria-label={`Ask ${whose(name)} MyPi, or say what you need done`}
-        aria-describedby="ask-hint"
-        onChange={(e) => setTyped(e.target.value ? { text: e.target.value } : null)}
-      />
-      {error && (
-        <p className="notice error small" role="alert">
-          {withCode(error)}
-        </p>
-      )}
-      <div className="ask-row">
-        {open.length > 1 && (
-          <select
-            aria-label="Team"
-            value={chosen.team.id}
-            onChange={(e) => {
-              setTeam(e.target.value);
-              setProject('');
-            }}
-          >
-            {open.map((t) => (
-              <option key={t.team.id} value={t.team.id}>
-                {t.team.name}
-              </option>
-            ))}
-          </select>
-        )}
-        <select aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)}>
-          <option value="">Project (optional)</option>
-          {projects.map((p) => (
-            <option key={p.key} value={p.key}>
-              {p.name}
-            </option>
-          ))}
-          <option value={OTHER}>Another project…</option>
-        </select>
-        {project === OTHER && (
-          <input
-            autoFocus
-            type="text"
-            value={address}
-            placeholder="github.com/acme/api"
-            aria-label="The project's address"
-            onChange={(e) => setAddress(e.target.value)}
-          />
-        )}
-        <span className="ask-buttons">
-          {chosen.work && host().can('threads/request') && (
-            <button
-              type="button"
-              disabled={!!busy || !text.trim() || long}
-              onClick={() => void send('request')}
-            >
-              {busy === 'request' ? 'Sending…' : 'Request work'}
-            </button>
-          )}
-          <button className="primary" disabled={!!busy || !text.trim() || long}>
-            {busy === 'ask' ? 'Sending…' : 'Ask'}
-          </button>
-        </span>
-      </div>
-      <p id="ask-hint" className={`small ask-hint ${long ? 'warn-text' : 'muted'}`}>
-        {long
-          ? `${lengthWords(text.length, LIMIT.message)}.`
-          : `${name} sees every question.${chosen.work ? ` When you request work, ${name} decides before anything starts.` : ''}`}
-      </p>
-    </form>
+    <AskForm
+      name={name}
+      teams={person.teams
+        .filter((t) => t.on)
+        .map((t) => ({
+          ...t.team,
+          projects: t.projects,
+          work: t.work && host().can('threads/request'),
+        }))}
+      text={text}
+      onText={(next) => setTyped(next ? { text: next } : null)}
+      onSend={(what) => void send(what)}
+      busy={busy}
+      error={error && withCode(error)}
+    />
   );
 }
 export function PersonPage({ id }: { id: string }) {

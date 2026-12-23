@@ -132,6 +132,7 @@ test('a short note from a long answer: whole sentences that fit', () => {
   expect(noteFrom('x'.repeat(700))).toHaveLength(600);
   expect(lengthWords(1204, 4000)).toBe('1,204 of 4,000 characters');
   expect(lengthWords(4120, 4000)).toBe('120 characters too many');
+  expect(lengthWords(4001, 4000)).toBe('1 character too many');
 });
 
 test('what a rule opens, counted, and what it gives', () => {

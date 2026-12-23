@@ -486,6 +486,128 @@
   align-items: center;
 }
 
+/* A plan for a request: its parts one under the other, each with its name, then what it may use */
+.plan {
+  gap: 1.15rem;
+}
+.plan-why {
+  max-width: 44rem;
+}
+.plan-part {
+  display: grid;
+  gap: 0.3rem;
+  align-content: start;
+  min-width: 0;
+}
+.plan-part > label {
+  color: var(--ink);
+  font-weight: 600;
+}
+.plan textarea {
+  width: 100%;
+  field-sizing: content;
+}
+.plan textarea.mono {
+  font: 0.86rem / 1.55 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.plan-part textarea {
+  max-height: 24rem;
+}
+.plan-two {
+  display: grid;
+  gap: 1.15rem 1.5rem;
+}
+@container page (min-width: 40rem) {
+  .plan-two {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.plan-trial {
+  display: grid;
+  gap: 0.3rem;
+}
+.plan-trial.fine > p {
+  color: var(--good);
+}
+.plan-trial.wrong > p {
+  color: var(--warn);
+}
+.plan-trial pre {
+  max-height: 14rem;
+  margin: 0.4rem 0 0;
+  overflow: auto;
+}
+.plan-test[open] {
+  display: grid;
+  gap: 0.4rem;
+}
+.plan-test textarea {
+  max-height: 24rem;
+  margin-top: 0.4rem;
+}
+.plan-again > summary {
+  color: var(--ink);
+  font-weight: 600;
+}
+.plan-again > .plan {
+  margin-top: 0.7rem;
+}
+.plan-standards {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+}
+.plan-ticks {
+  display: grid;
+  gap: 0.5rem;
+}
+.plan .tick strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.plan-limits {
+  display: grid;
+  gap: 0.35rem 1.5rem;
+  margin: 0;
+}
+.plan-limits div {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 0.6rem;
+}
+.plan-limits dt {
+  color: var(--ink-dim);
+}
+.plan-limits dd {
+  margin: 0;
+  color: var(--ink);
+}
+.plan-offer {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+}
+.draft-send .notice {
+  display: grid;
+  gap: 0.5rem;
+}
+.plan-there {
+  display: grid;
+  gap: 0.4rem;
+}
+.plan-project {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  color: var(--ink);
+}
+.request-run {
+  gap: 0.6rem;
+}
+.request-run p {
+  color: var(--ink);
+}
+
 /* Your MyPi */
 .my-page,
 .my-teams,

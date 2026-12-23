@@ -12,8 +12,8 @@ import { CopyLine } from '../ui/Copy.js';
 import { toast } from '../ui/Toast.js';
 import { ago } from '../util.js';
 import { andList } from '../sync.js';
-import { lengthWords, LIMIT } from './model.js';
-import { Mark, Sure, UsedNote, UsedRow, Words } from './parts.js';
+import { lengthWords, LIMIT, TAKES } from './model.js';
+import { Mark, Sure, SwitchText, UsedNote, UsedRow, Words } from './parts.js';
 import { threadHref } from './People.js';
 import { ProjectsPart } from './Rules.js';
 import { getTyped, useTyped } from './typed.js';
@@ -193,23 +193,12 @@ function AboutYou({ view, reload }: { view: MyPiView; reload: () => void }) {
   );
 }
 
-const TICKS: readonly { key: 'answers' | 'code' | 'work'; label: string; means: string }[] = [
-  {
-    key: 'answers',
-    label: 'Answer questions',
-    means: 'From the notes your rules allow. Anything else comes to you.',
-  },
-  {
-    key: 'code',
-    label: 'Look in my code',
-    means: 'Only for a draft that you read first.',
-  },
-  {
-    key: 'work',
-    label: 'Take on work',
-    means: 'Requests come to you. Nothing starts before you say yes.',
-  },
-];
+/** What each tick means, under its name. */
+const MEANS = {
+  answers: 'From the notes your rules allow. Anything else comes to you.',
+  code: 'Only for a draft that you read first.',
+  work: 'Requests come to you. Nothing starts before you say yes.',
+};
 /** One team: the switch and its three ticks; as text where only the computer may change them. */
 function TeamSwitch({
   team,
@@ -219,25 +208,7 @@ function TeamSwitch({
   change: (body: Partial<MyPiTeamView> & { id: string }) => void;
 }) {
   const can = host().can('team/agent/switch');
-  if (!can)
-    return (
-      <div className="card team-switch">
-        <p>
-          <strong>
-            {team.name}: {team.on ? 'on' : 'off'}
-          </strong>
-        </p>
-        {team.on && (
-          <ul className="switch-text small">
-            {TICKS.map((t) => (
-              <li key={t.key}>
-                {t.label}: {team[t.key] ? 'yes' : 'no'}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    );
+  if (!can) return <SwitchText team={team} />;
   return (
     <fieldset className="team-switch">
       <legend className="sr-only">{team.name}</legend>
@@ -258,16 +229,16 @@ function TeamSwitch({
       </label>
       {team.on && (
         <div className="team-ticks">
-          {TICKS.map((t) => (
-            <label key={t.key} className="setting">
+          {TAKES.map(([key, label]) => (
+            <label key={key} className="setting">
               <input
                 type="checkbox"
-                checked={team[t.key]}
-                onChange={(e) => change({ id: team.id, [t.key]: e.target.checked })}
+                checked={team[key]}
+                onChange={(e) => change({ id: team.id, [key]: e.target.checked })}
               />
               <span>
-                <strong>{t.label}</strong>
-                <span className="muted small">{t.means}</span>
+                <strong>{label}</strong>
+                <span className="muted small">{MEANS[key]}</span>
               </span>
             </label>
           ))}

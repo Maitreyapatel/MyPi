@@ -259,10 +259,14 @@ describe.skipIf(!ready)('Ben gets the question with a draft', () => {
     await ann.chrome.waitFor(says("I've passed this to Ben Ode."));
     const work = (await list(ben)).find((t) => t.kind === 'work')!;
     await go(ben, `#/threads/${work.id}`);
-    await ben.chrome.waitFor(says('Nothing starts unless you say so.'));
+    // No plan came of it here (tests/e2e/work-request.test.ts has one). He may say no all the same.
+    await ben.chrome.waitFor(says('No plan yet'));
     await press(ben, 'Not now');
-    await press(ben, 'Not now', 'main .sure');
-    await ann.chrome.waitFor(says('not now'));
+    await ben.chrome.waitFor(has('main .not-now textarea'));
+    await type(ben, 'main .not-now textarea', 'After the release, please.');
+    await press(ben, 'Say not now');
+    await ann.chrome.waitFor(says('Ben Ode said: not now.'));
+    await ann.chrome.waitFor(says('After the release, please.'));
   }, 60_000);
 
   it('Delete asks first; then it is gone for both, and the keyboard is at the person’s name', async () => {
@@ -287,6 +291,10 @@ describe.skipIf(!ready)('Ben gets the question with a draft', () => {
     await ben.chrome.waitFor(says('No such thread. It may be gone.'));
     // What he had typed there and never sent is still his to copy.
     expect(await value(ben, 'main .own-words textarea')).toBe('Not sent yet.');
+    // Then he may clear it, and nothing holds the tab open any more.
+    await press(ben, 'Clear it');
+    await press(ben, 'Clear', 'main .sure');
+    await ben.chrome.waitFor(`!${has('main .own-words')}`);
   }, 60_000);
 });
 

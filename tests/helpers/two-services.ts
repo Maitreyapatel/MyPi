@@ -5,7 +5,13 @@ import { join } from 'node:path';
 import { contextDirs, ipc, mypiPaths, pickContext } from '@mypi/shared';
 import { standInBackend } from './backend.js';
 import { mypi, piDir, ROOT, testEnv, type Env } from './cli.js';
-import { configureAgent, fakeOpenAI, messageText, type FakeRequest } from './fake-openai.js';
+import {
+  configureAgent,
+  fakeOpenAI,
+  messageText,
+  type FakeRequest,
+  type Reply,
+} from './fake-openai.js';
 import { git, gitRepo, tempDir } from './tmp.js';
 
 /** A route of someone's background service, asked directly. */
@@ -16,14 +22,40 @@ export const service = <T>(env: Env, route: string, body: object = {}) => {
 };
 /** What the model says when it is not asked for an answer or a draft: a test's own replies. */
 type Other = (request: FakeRequest) => string | null;
+type Calls = NonNullable<Reply['toolCalls']>;
+/** Ben takes on work: his project has these files and a remote to fetch from. */
+export interface TakesWork {
+  files: Record<string, string>;
+  /** What the plan of a request is, and what the agent of attempt N does, one call after the other. */
+  plan: (request: FakeRequest) => Record<string, unknown>;
+  work: (n: number) => Calls;
+}
 
-/** `draft`: what each draft says. */
-export async function twoServices(name: string, draft: string, other: Other = () => null) {
+/** `draft`: what each draft says. Without `work`, no request gets a plan. */
+export async function twoServices(
+  name: string,
+  draft: string,
+  other: Other = () => null,
+  work?: TakesWork,
+) {
   const dir = await tempDir(name);
   const server = await standInBackend('MyPi Cloud', { privateWorkspaces: true });
   const model = await fakeOpenAI((request) => {
     const text = other(request);
     if (text !== null) return { text };
+    const tools = (request.tools ?? []).map((tool) => tool.function.name);
+    if (tools.includes('submit_plan'))
+      return work
+        ? { toolCalls: [{ name: 'submit_plan', arguments: work.plan(request) }] }
+        : { text: 'I have no plan.' };
+    if (tools.includes('submit_experiment')) {
+      const prompt = messageText(request.messages.find((m) => m.role === 'user')?.content);
+      const made = request.messages.filter((m) => m.role === 'tool').length;
+      const next = work?.work(Number(/Experiment (\d+) of/.exec(prompt)?.[1] ?? 1))[made];
+      return next ? { toolCalls: [next] } : { text: 'Done.' };
+    }
+    // The run's own calls: a review of its spec, its lessons.
+    if (!messageText(request.messages.at(-1)?.content).startsWith('{')) return { text: '{}' };
     // A draft's session has tools: it hands in one answer. An answer that goes by itself has none.
     if (request.tools?.length)
       return {
@@ -53,8 +85,17 @@ export async function twoServices(name: string, draft: string, other: Other = ()
     else acme = server.fake.addTeam(id, 'Acme').id;
     const env = testEnv(join(dir.path, key), browser);
     await configureAgent(piDir(env), model.url);
-    const root = await gitRepo(join(dir.path, `${key}-${repo}`), { 'README.md': `# ${repo}\n` });
-    git(root, 'remote', 'add', 'origin', `git@github.com:acme/${repo}.git`);
+    const files = { 'README.md': `# ${repo}\n`, ...(key === 'ben' ? work?.files : {}) };
+    const root = await gitRepo(join(dir.path, `${key}-${repo}`), files);
+    const address = `git@github.com:acme/${repo}.git`;
+    git(root, 'remote', 'add', 'origin', address);
+    if (key === 'ben' && work) {
+      // It is fetched from a folder beside it: nothing here reaches a network.
+      const origin = join(dir.path, 'origin');
+      git(dir.path, 'clone', '-q', '--bare', root, origin);
+      git(root, 'config', `url.${origin}.insteadOf`, address);
+      git(root, 'fetch', '-q', 'origin', '+refs/heads/*:refs/remotes/origin/*');
+    }
     people[key] = { id, env, repo: root };
   }
   const { ann, ben } = people;

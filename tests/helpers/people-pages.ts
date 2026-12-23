@@ -12,6 +12,9 @@ import type {
   MyPiTeamView,
   MyPiView,
   PersonView,
+  PlanView,
+  RequestView,
+  StartAnswer,
   ThreadDraft,
   ThreadItem,
   ThreadMessageView,
@@ -215,6 +218,102 @@ const thread = (page: ThreadPage) => ({
   'threads/get': page,
   'threads/seen': { ok: true },
 });
+
+// ─── A request for work, and its plan ───────────────────────────────────────────────────────────
+
+const WANTED =
+  'Add a “retry” button to the failed uploads.\n\nIt can be plain. The web page only needs POST /uploads/:id/retry.';
+const TEST = `import test from 'node:test';
+import assert from 'node:assert/strict';
+import { route } from '../../../src/uploads/routes.js';
+
+test('a failed upload can be tried again', async () => {
+  const answer = await route('POST', '/uploads/42/retry');
+  assert.equal(answer.status, 202);
+  assert.equal(answer.body.state, 'waiting');
+});
+`;
+const plan = (patch: Partial<PlanView> = {}): PlanView => ({
+  goal: 'A failed upload can be sent again with `POST /uploads/:id/retry`. It goes back into the queue as if it were new, and the answer says that it waits. An upload that did not fail is refused with 409, and nothing else changes.',
+  check: 'node --test .mypi/research/request-4f1c9a/retry.test.js',
+  test: { name: 'retry.test.js', text: TEST },
+  files: ['src/uploads/**', 'test/uploads.test.js'],
+  tests: 'npm test',
+  condition: '',
+  network: false,
+  pr: false,
+  at: ago(4 * MINUTE),
+  print: 'a1b2c3',
+  project: API,
+  base: { branch: 'main', commit: '5e1c0a7d9b', at: ago(3 * HOUR) },
+  why: 'The queue has a function that puts an upload back, and no route calls it. The new route only has to check the state and call it.',
+  unsure: '',
+  trial: {
+    state: 'fails',
+    text: 'It fails today, as it should.',
+    tail: '✖ a failed upload can be tried again\n  AssertionError: 404 !== 202',
+  },
+  stops: null,
+  marks: [],
+  repeatsRequest: false,
+  keeps: [],
+  used: [used(1, RETRY)],
+  read: ['src/uploads/routes.js', 'src/uploads/queue.js', 'test/uploads.test.js'],
+  ...patch,
+});
+const view = (patch: Partial<RequestView> = {}, of: Partial<PlanView> = {}): RequestView => ({
+  state: 'ready',
+  plan: plan(of),
+  why: null,
+  run: null,
+  standards: ['Every change to an order has a test', 'No new package for one function'],
+  limits: { attempts: 3, minutes: 30, attemptMinutes: 10 },
+  sandbox: true,
+  projects: [API],
+  ...patch,
+});
+/** The thread of Ann's request as Ben reads it, with what his computer has of it. */
+const wanted = (
+  request: RequestView,
+  patch: Partial<ThreadPage> = {},
+  more: Record<string, unknown> = {},
+) => ({
+  ...thread(
+    forBen({
+      kind: 'work',
+      title: 'Add a “retry” button to the failed uploads.',
+      messages: [said('Ann', WANTED, ago(6 * MINUTE))],
+      ...patch,
+    }),
+  ),
+  'threads/plan': request,
+  ...more,
+});
+const PASSES: Partial<PlanView> = {
+  check: 'npm test',
+  test: null,
+  trial: {
+    state: 'passes',
+    text: 'It passes already, so it cannot say when the work is done.',
+    tail: '✔ 42 tests passed',
+  },
+  stops: 'Change the check first. It passes already, so it cannot say when the work is done.',
+};
+const run = (line: string, ended: boolean) => ({
+  id: 'run-1',
+  name: 'request-4f1c9a',
+  line,
+  ended,
+});
+const OFFER: StartAnswer = {
+  started: false,
+  offer: {
+    branch: 'main',
+    commit: '5e1c0a7d9b',
+    at: Date.UTC(2026, 11, 3),
+    why: 'The project’s remote could not be reached.',
+  },
+};
 
 // ─── Your MyPi ──────────────────────────────────────────────────────────────────────────────────
 
@@ -966,21 +1065,243 @@ export const peopleStates = (): PeopleState[] => [
     answers: thread(forBen({ project: API })),
   },
   {
-    name: 'thread-work-for-you',
+    name: 'request-plan-writing',
     hash: T,
-    says: 'Nothing starts unless you say so.',
+    says: 'Your MyPi is writing a plan.',
+    answers: wanted(view({ state: 'writing', plan: null })),
+  },
+  {
+    name: 'request-plan',
+    hash: T,
+    says: 'It fails today, as it should.',
+    answers: wanted(view()),
+  },
+  {
+    name: 'request-plan-asks',
+    hash: T,
+    says: 'Decide first:',
+    answers: wanted(
+      view(
+        {},
+        {
+          goal: 'A failed upload can be sent again until the storage moves in March. The web page only needs POST /uploads/:id/retry.',
+          unsure: 'The storage moves in March. Is it worth a route now, or after the move?',
+          repeatsRequest: true,
+          marks: [
+            {
+              part: 'goal',
+              source: used(6, 'The storage moves to another company in March.', { private: true }),
+            },
+          ],
+          used: [
+            used(1, RETRY),
+            used(6, 'The storage moves to another company in March.', { private: true }),
+          ],
+          check: 'node --test test/uploads.test.js',
+          test: null,
+          keeps: ['test/uploads.test.js'],
+          files: ['src/uploads/**'],
+          condition: 'Do not touch the queue itself: only call what is there.',
+          pr: true,
+        },
+      ),
+    ),
+  },
+  {
+    name: 'request-plan-check-passes',
+    hash: T,
+    says: 'It passes already',
+    answers: wanted(view({}, PASSES)),
+  },
+  {
+    name: 'request-plan-no-sandbox',
+    hash: T,
+    says: 'This computer cannot isolate the work.',
+    answers: wanted(
+      view(
+        { sandbox: false },
+        { trial: { state: 'later', text: 'It is tried when you press Start.', tail: '' } },
+      ),
+    ),
+  },
+  {
+    name: 'request-plan-changed',
+    hash: T,
+    says: 'It fails today, as it should.',
+    type: [
+      '.plan .plan-part textarea',
+      'A failed upload can be sent again with `POST /uploads/:id/retry`, by its own person only.',
+    ],
+    then: 'Save your changes first.',
+    answers: wanted(view()),
+  },
+  {
+    name: 'request-plan-offer',
+    hash: T,
+    says: 'It fails today, as it should.',
+    press: ['Start'],
+    then: 'Start from that one',
+    answers: wanted(view(), {}, { 'threads/start': OFFER }),
+  },
+  {
+    name: 'request-plan-refused',
+    hash: T,
+    says: 'It fails today, as it should.',
+    press: ['Start'],
+    then: 'The plan changed since you read it',
+    error: '/api/threads/start',
+    answers: wanted(
+      view(),
+      {},
+      {
+        'threads/start': refuse(
+          'The plan changed since you read it, so nothing started.',
+          'Read it again, then start it.',
+        ),
+      },
+    ),
+  },
+  {
+    name: 'request-starting',
+    hash: T,
+    says: 'Starting: MyPi fetches the project',
+    answers: wanted(view({ state: 'starting' })),
+  },
+  {
+    name: 'request-not-now',
+    hash: T,
+    says: 'It fails today, as it should.',
+    press: ['Not now'],
+    then: 'Say not now',
+    answers: wanted(view()),
+  },
+  {
+    name: 'request-no-plan',
+    hash: T,
+    says: 'No plan yet',
+    answers: wanted(
+      view({
+        state: 'none',
+        plan: null,
+        why: 'No folder of the project it is about is on this computer. Choose a project below, or answer yourself.',
+        projects: [API, WEB],
+      }),
+    ),
+  },
+  {
+    name: 'request-own-plan',
+    hash: T,
+    says: 'No plan yet',
+    press: ['Write one yourself'],
+    then: 'Save the plan first.',
+    answers: wanted(
+      view({
+        state: 'none',
+        plan: null,
+        why: 'No model can run here, so there is no plan. Write one yourself, or answer.',
+      }),
+    ),
+  },
+  {
+    name: 'request-working',
+    hash: T,
+    says: 'The work goes on',
+    answers: wanted(
+      view({
+        state: 'started',
+        run: run('The work goes on: 1 of 3 attempts are done.', false),
+      }),
+      { state: 'working', needsYou: false, words: 'Your MyPi is working on it.' },
+    ),
+  },
+  {
+    name: 'request-checked',
+    hash: T,
+    says: 'The check passed 3 of 3 times.',
+    answers: wanted(
+      view({ run: run('The check passed 3 of 3 times. A second opinion agrees.', true) }),
+      { state: 'checked', needsYou: false, words: 'The work passed its check.' },
+    ),
+  },
+  {
+    name: 'request-again',
+    hash: T,
+    says: 'None of 3 attempts passed the check.',
+    press: ['The plan, to start it again'],
+    then: 'Start again',
+    answers: wanted(view({ run: run('None of 3 attempts passed the check.', true) }), {
+      state: 'failed',
+      needsYou: false,
+      words: 'The work did not pass its check.',
+    }),
+  },
+  {
+    name: 'request-failed',
+    hash: T,
+    says: 'None of 3 attempts passed the check.',
+    answers: wanted(view({ run: run('None of 3 attempts passed the check.', true) }), {
+      state: 'failed',
+      needsYou: false,
+      words: 'The work did not pass its check.',
+    }),
+  },
+  {
+    name: 'request-declined',
+    hash: T,
+    says: 'After the release, please.',
+    answers: wanted(view(), {
+      state: 'declined',
+      needsYou: false,
+      words: 'You said: not now.',
+      messages: [
+        said('Ann', WANTED, ago(2 * HOUR)),
+        said('You', 'After the release, please.', ago(HOUR), { canTakeBack: true }),
+      ],
+    }),
+  },
+  {
+    name: 'request-asker-working',
+    hash: T,
+    says: 'MyPi is working on it',
     answers: thread(
-      forBen({
+      asked({
         kind: 'work',
+        state: 'working',
+        project: API,
+        words: "Ben's MyPi is working on it.",
+        messages: [said('You', WANTED, ago(HOUR))],
+      }),
+    ),
+  },
+  {
+    name: 'request-asker-failed',
+    hash: T,
+    says: 'did not pass its check',
+    answers: thread(
+      asked({
+        kind: 'work',
+        state: 'failed',
+        project: API,
+        words: 'The work did not pass its check.',
         messages: [
-          said(
-            'Ann',
-            'Add a “retry” button to the failed uploads.\n\nIt can be plain. The web page only needs POST /uploads/:id/retry.',
-            ago(6 * MINUTE),
-          ),
+          said('You', WANTED, ago(3 * HOUR)),
+          said('Ben', 'I will look at it myself tomorrow.', ago(HOUR)),
         ],
       }),
     ),
+  },
+  {
+    name: 'thread-gone',
+    hash: T,
+    says: 'No such thread.',
+    error: '/api/threads/get',
+    answers: {
+      ...IN_ACME,
+      'threads/get': refuse(
+        'No such thread. It may be gone.',
+        'See yours with `mypi team threads --all`.',
+      ),
+    },
   },
   {
     name: 'thread-your-mypi-answered',

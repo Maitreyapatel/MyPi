@@ -10,7 +10,7 @@ import { onEvent } from '../store.js';
 import { withCode } from '../today/GetStarted.js';
 import { toast } from '../ui/Toast.js';
 import { ago } from '../util.js';
-import { waitsForComputer, WordBadge } from '../words.js';
+import { WordBadge } from '../words.js';
 import {
   byUse,
   lengthWords,
@@ -20,10 +20,21 @@ import {
   stillCopied,
   threadHead,
   threadWord,
-  whose,
 } from './model.js';
-import { Mark, Message, QuotedNote, Sources, Sure, UsedNote, UsedRow } from './parts.js';
+import {
+  LeftWords,
+  Message,
+  OwnWordsForm,
+  Problem,
+  QuotedNote,
+  Sources,
+  Sure,
+  UsedNote,
+  UsedRow,
+  Where,
+} from './parts.js';
 import { askKey, goToPerson } from './Person.js';
+import { planKey, RequestPart, useRequest } from './Request.js';
 import { getTyped, sentTyped, setTyped, useTyped } from './typed.js';
 
 /** How long one read waits for a change, in seconds, while an answer is on its way. */
@@ -89,12 +100,7 @@ function useThread(id: string) {
 }
 
 /** Text that did not go: why, in the page's words, where the person is looking. */
-const Refused = ({ error }: { error: string }) =>
-  error ? (
-    <p className="notice error small" role="alert">
-      {withCode(error)}
-    </p>
-  ) : null;
+const Refused = ({ error }: { error: string }) => <Problem>{error && withCode(error)}</Problem>;
 
 /** "Keep this for the project": whether, where, and the short note when the answer is a long one. */
 function useKeep(options: {
@@ -375,7 +381,6 @@ function OwnWords({ page, act, beside }: { page: Page; act: Act; beside: boolean
   const [error, setError] = useState('');
   if (!host().can('threads/reply'))
     return <p className="muted small">This browser can read here. It cannot send.</p>;
-  const long = text.length > LIMIT.message;
   const label = beside
     ? page.needsYou
       ? 'Or answer in your own words'
@@ -383,7 +388,6 @@ function OwnWords({ page, act, beside }: { page: Page; act: Act; beside: boolean
     : page.needsYou
       ? 'Your answer'
       : `Write to ${who.name}`;
-  const stops = long ? `${lengthWords(text.length, LIMIT.message)}.` : keep.stops;
   const send = async () => {
     setBusy(true);
     setError('');
@@ -401,81 +405,21 @@ function OwnWords({ page, act, beside }: { page: Page; act: Act; beside: boolean
     }
   };
   return (
-    <form
-      className="own-words"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (text.trim() && !stops) void send();
-      }}
+    <OwnWordsForm
+      label={label}
+      placeholder={
+        mine ? 'More about it, or another question' : `Only what you write here goes to ${who.name}`
+      }
+      text={text}
+      onText={(next) => setText(next ? { text: next } : null)}
+      onSend={() => void send()}
+      busy={busy}
+      error={error && withCode(error)}
+      stops={keep.stops}
+      main={!beside}
     >
-      <label htmlFor="own-words">{label}</label>
-      <textarea
-        id="own-words"
-        rows={3}
-        value={text}
-        placeholder={
-          mine
-            ? 'More about it, or another question'
-            : `Only what you write here goes to ${who.name}`
-        }
-        onChange={(e) => setText(e.target.value ? { text: e.target.value } : null)}
-      />
-      <Refused error={error} />
-      {text.trim() && <Keep keep={keep} />}
-      <div className="own-row">
-        <button
-          className={beside ? undefined : 'primary'}
-          disabled={busy || !text.trim() || !!stops}
-        >
-          {busy ? 'Sending…' : 'Send'}
-        </button>
-        {stops && <span className="small warn-text">{stops}</span>}
-      </div>
-    </form>
-  );
-}
-/** Where the question is, after the messages. */
-function Where({ page: t }: { page: Page }) {
-  const { name } = t.with;
-  if (t.notSent || t.sending) return null;
-  if (!t.mine)
-    return t.state === 'waiting' && !t.needsYou ? (
-      <li className="said where">
-        <Mark name={name} mypi />
-        <div className="said-card" role="status">
-          <p className="said-text">Your MyPi is looking at it.</p>
-        </div>
-      </li>
-    ) : null;
-  if (t.state === 'passed')
-    return (
-      <li className="said where">
-        <Mark name={name} mypi />
-        <div className="said-card" role="status">
-          <p className="said-by">
-            <strong>{whose(name)} MyPi</strong>
-          </p>
-          <p className="said-text">I&apos;ve passed this to {name}.</p>
-          <p className="small muted">The answer comes here, and to Today.</p>
-        </div>
-      </li>
-    );
-  if (t.state !== 'waiting') return null;
-  const silent = waitsForComputer({ ...t, name });
-  return (
-    <li className="said where">
-      <Mark name={name} mypi />
-      <div className="said-card" role="status">
-        <p className="said-text">
-          {silent ? `Waiting for ${whose(name)} computer.` : `Asking ${whose(name)} MyPi…`}
-        </p>
-        {silent && (
-          <p className="small muted">
-            It may be off. Your question waits there, and the answer comes here and to Today.
-          </p>
-        )}
-      </div>
-    </li>
+      <Keep keep={keep} />
+    </OwnWordsForm>
   );
 }
 export function ThreadPage({ id }: { id: string }) {
@@ -488,6 +432,9 @@ export function ThreadPage({ id }: { id: string }) {
   const [moved, setMoved] = useState(false);
   const [own] = useTyped(ownKey(id));
   const [problem, setProblem] = useState('');
+  /** A request that came to you has a plan (Request.tsx). A computer before that has none. */
+  const asked = !!page && page.kind === 'work' && !page.mine && host().can('threads/plan');
+  const request = useRequest(id, asked);
   const act: Act = async (route, body) => {
     setActing(true);
     setProblem('');
@@ -529,10 +476,12 @@ export function ThreadPage({ id }: { id: string }) {
         </p>
         <p className="notice warn">{withCode(error)}</p>
         {own && (
-          <label className="own-words">
-            What you wrote here, and did not send:
-            <textarea rows={4} readOnly value={own.text} />
-          </label>
+          <LeftWords
+            text={own.text}
+            onClear={() => {
+              for (const key of [draftKey, noteKey, ownKey, ownNoteKey]) setTyped(key(id), null);
+            }}
+          />
         )}
       </section>
     ) : (
@@ -543,7 +492,7 @@ export function ThreadPage({ id }: { id: string }) {
   const nameOf = (mine: boolean) => (mine ? t.you || 'You' : who.name);
   // Not while an answer of yours is on its way: that settles it.
   const draft = !t.sending && t.draft?.state === 'ready' ? t.draft : null;
-  const writing = t.needsYou && t.draft?.state === 'writing';
+  const writing = t.needsYou && !asked && t.draft?.state === 'writing';
   const forget = async () => {
     try {
       await api('threads/delete', { id });
@@ -552,7 +501,7 @@ export function ThreadPage({ id }: { id: string }) {
     }
     // One that never reached the server: what you wrote goes back to the box it came from.
     if (notSent?.whole) addTo(askKey(who.id), notSent.text);
-    for (const key of [draftKey, noteKey, ownKey, ownNoteKey]) setTyped(key(id), null);
+    for (const key of [draftKey, noteKey, ownKey, ownNoteKey, planKey]) setTyped(key(id), null);
     if (!notSent?.whole) toast('Deleted, for both of you.');
     goToPerson(who.id);
   };
@@ -600,7 +549,7 @@ export function ThreadPage({ id }: { id: string }) {
             }
           />
         ))}
-        <Where page={t} />
+        <Where line={t} />
       </ol>
       {t.quotes.length > 0 && (
         <section className="thread-quotes" aria-labelledby="thread-quotes">
@@ -638,7 +587,10 @@ export function ThreadPage({ id }: { id: string }) {
           )}
         </section>
       )}
-      {t.kind === 'work' && t.needsYou && (
+      {asked && !t.sending && !notSent && (
+        <RequestPart thread={{ id, name: who.name }} at={t.state} request={request} onDone={load} />
+      )}
+      {t.kind === 'work' && t.needsYou && !asked && (
         <div className="work-ask">
           <p>Nothing starts unless you say so.</p>
           {host().can('threads/state') && (
@@ -668,7 +620,7 @@ export function ThreadPage({ id }: { id: string }) {
               The draft you changed is gone. Your text is below.
             </p>
           )}
-          <OwnWords page={t} act={act} beside={!!draft} />
+          <OwnWords page={t} act={act} beside={!!draft || request.view?.state === 'ready'} />
         </>
       )}
       <Refused error={problem} />

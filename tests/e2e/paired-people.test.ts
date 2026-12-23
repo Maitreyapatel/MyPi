@@ -119,6 +119,26 @@ describe.skipIf(!ready)('a paired browser', () => {
     await look('today-second-look');
   }, 60_000);
 
+  it('reads the plan of a request, and has no way to start, change or decline it', async () => {
+    for (const mode of ['full', 'view'] as const) {
+      await open('request-plan-asks', mode);
+      expect(await texts('main .plan button')).toEqual(['Copy']);
+      expect(await texts('main .plan .copy-line code')).toEqual(['mypi team start th_example0']);
+      expect(
+        await chrome.evaluate(
+          `[...document.querySelectorAll('main .plan textarea')].every((f) => f.readOnly) &&
+           [...document.querySelectorAll('main .plan input')].every((f) => f.disabled)`,
+        ),
+      ).toBe(true);
+      await look(`request-plan-${mode}`);
+      await open('request-no-plan', mode);
+      expect(await texts('main .plan-none :is(button, select)')).toEqual(
+        mode === 'full' ? ['Answer instead'] : [],
+      );
+    }
+    for (const { route } of paired.asked) expect(route).not.toMatch(/start|decline|plan\//);
+  }, 60_000);
+
   it('that may only look, reads the draft and has no button to send, drop or delete', async () => {
     await open('draft', 'view');
     expect(await chrome.evaluate('document.querySelector("main .draft textarea").readOnly')).toBe(

@@ -34,6 +34,13 @@ export function takesWords({ on, answers, work }: Takes, you = false): string {
   return `${mypi} passes questions on`;
 }
 
+/** What a MyPi may do in a team, as its three ticks name it. */
+export const TAKES: readonly (readonly ['answers' | 'code' | 'work', string])[] = [
+  ['answers', 'Answer questions'],
+  ['code', 'Look in my code'],
+  ['work', 'Take on work'],
+];
+
 /** Where a thread is, in a word or two, with its colour. */
 export function threadWord(t: ThreadLine, now = Date.now()): Word {
   if (t.notSent) return { label: 'not sent', tone: 'bad' };
@@ -133,7 +140,7 @@ export function noteFrom(text: string, max: number = LIMIT.note): string {
 export function lengthWords(length: number, max: number): string {
   const n = (value: number) => value.toLocaleString('en-US');
   return length > max
-    ? `${n(length - max)} characters too many`
+    ? `${n(length - max)} character${length - max === 1 ? '' : 's'} too many`
     : `${n(length)} of ${n(max)} characters`;
 }
 
