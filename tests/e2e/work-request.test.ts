@@ -393,4 +393,39 @@ describe.skipIf(!ready)('Ann requests work from Ben', () => {
     await ben.chrome.waitFor(says('your team gets nothing of it'));
     await looks(ben, 'new-run-private');
   }, 120_000);
+
+  it('a Build run of his own ends with the same button; a private one asks for a yes first', async () => {
+    const text = `# Goal
+The orders module names its field state.
+
+# Acceptance
+command: node -e "process.exit(require('./src/orders.js').field() === 'state' ? 0 : 1)"
+
+# Scope
+editable: src/**
+
+# Budget
+experiments: 1
+`;
+    const button = `[...document.querySelectorAll('main .open-pull button')].find((b) => b.innerText === 'Open the pull request')`;
+    for (const [name, isPrivate] of [
+      ['name-it', false],
+      ['name-it-quietly', true],
+    ] as const) {
+      const { task } = await service<{ task: TaskView }>(two.ben, '/research/launch', {
+        ...{ repo: two.repos.ben, name, text, private: isPrivate },
+      });
+      await until('its end', async () => {
+        const { tasks } = await service<{ tasks: TaskView[] }>(two.ben, '/research/list');
+        return tasks.find((t) => t.id === task.id)?.state === 'done';
+      });
+      await go(ben, `#/research/${task.id}`);
+      await ben.chrome.waitFor(`!!${button}`, 60_000);
+      expect(await ben.chrome.evaluate(`${button}.disabled`)).toBe(isPrivate);
+      await looks(ben, isPrivate ? 'run-private' : 'run-own-build');
+      if (!isPrivate) continue;
+      await press(ben, 'Its report may go.');
+      await ben.chrome.waitFor(`${button}.disabled === false`);
+    }
+  }, 120_000);
 });

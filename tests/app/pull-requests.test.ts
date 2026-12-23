@@ -444,6 +444,56 @@ describe('what goes out', () => {
   }, 90_000);
 });
 
+describe('a Build run of his own', () => {
+  const SPEC = `# Goal
+The orders route names its field \`state\`.
+
+# Acceptance
+command: node -e "process.exit(require('./src/orders.js').field() === 'state' ? 0 : 1)"
+
+# Scope
+editable: src/**, test/**
+
+# Budget
+experiments: 1
+`;
+  const own = async (more: Record<string, unknown> = {}) => {
+    const work = await world.at(WORK);
+    const { task } = await ben.route<{ task: TaskView }>('/research/launch', {
+      ...{ repo, name: 'state', text: SPEC, ...more },
+    });
+    const ended = await until(() => {
+      const now = work.store.get(task.id)!;
+      return ['done', 'failed'].includes(now.state) && now.pid === null && now;
+    }, 60_000);
+    expect([ended.error, ended.state, ended.kept]).toEqual([null, 'done', 1]);
+    return ended;
+  };
+
+  it('is proposed by the same button, as `mypi research pr` does it, and says nothing of a teammate', async () => {
+    const task = await own();
+    expect(await press(task)).toEqual({ url: URL7, number: 7 });
+    const [pull] = hub.pulls();
+    expect(pull!.title).toBe('research: state');
+    expect(pull!.body).toMatch(/^<!-- mypi-evidence v1 -->\n### MyPi evidence: /);
+    expect(pull!.body).not.toContain('teammate');
+    expect(git(origin, 'rev-parse', task.branch!)).toBe(task.bestCommit);
+    expect(await runOf(task)).toMatchObject({ recall: 'team', pull: { url: URL7 } });
+    // It is no request: no thread hears of it.
+    expect(ben.threads.all()).toEqual([]);
+  }, 60_000);
+
+  it('a private one read all his notes, so its report goes only with a yes of its own', async () => {
+    const task = await own({ private: true });
+    expect((await runOf(task)).recall).toBe('private');
+    expect(await refusal(press(task))).toBe(
+      'This run may have read all your notes, and its report goes into the pull request.',
+    );
+    expect(hub.calls()).toEqual([]);
+    expect(await press(task, { private: true })).toMatchObject({ number: 7 });
+  }, 60_000);
+});
+
 describe('a request that is gone while its run works', () => {
   it('the run goes on, says so, and its pull request is still his to open; nobody else is told', async () => {
     let gone: Promise<unknown> | null = null;
