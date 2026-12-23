@@ -6,13 +6,7 @@
 // It begins once the server has the answer, and calls nothing there. What it finds, and that it was
 // taken at all, stays on this computer (`drafts.ts`). Nothing here logs a word of it.
 import { lookRequest } from '@mypi/assistant';
-import {
-  parseJsonLoose,
-  retrievalParams,
-  retrieveItems,
-  retrieveSummaries,
-  type Row,
-} from '@mypi/memory';
+import { parseJsonLoose, retrieveSummaries, type Row } from '@mypi/memory';
 import {
   cleanLines,
   redact,
@@ -29,6 +23,7 @@ import {
   ANSWER_NOTES,
   ANSWER_SUMMARIES,
   askedIn,
+  notesAbout,
   summaryNote,
   type AnswerDeps,
   type UsedSource,
@@ -50,15 +45,13 @@ function hadIn(sync: TeamSync, answer: string): Set<string> {
 }
 /**
  * The person's notes and summaries about the question that the answer could not have: private, or not
- * given to this asker. With a floor, unlike an answer's own search: near enough in meaning, or two words
- * of the question. Best first.
+ * given to this asker. Only those that are about it (`notesAbout`). Best first.
  */
 async function lacked(
   sync: TeamSync,
   { thread, reads, answer }: { thread: ThreadDetail; reads: readonly string[]; answer: string },
   question: string,
 ) {
-  const { db, embedder, vectors } = sync.options.memory;
   const all = draftSources(sync, thread);
   const had = hadIn(sync, answer);
   const could = answerSources(sync, { team: thread.team, asker: thread.asker, reads });
@@ -67,22 +60,14 @@ async function lacked(
   const notes = new Map(
     all.notes.filter(({ id }) => !had.has(`note ${id}`)).map((note) => [note.id, note]),
   );
-  const summaries = retrieveSummaries(db, {
+  const summaries = retrieveSummaries(sync.db, {
     query: question,
     only: new Set(all.summaries.map((s) => s.id).filter((id) => !had.has(`summary ${id}`))),
     limit: ANSWER_SUMMARIES,
   });
-  const found = await retrieveItems(db, {
-    project: null,
-    everywhere: true,
-    query: question,
-    only: new Set(notes.keys()),
-    embedder,
-    vectors,
-    params: { ...retrievalParams(db), tau: 0 },
-  });
-  const near = found.flatMap(({ item }) => {
-    const note = notes.get(item.id);
+  const found = await notesAbout(sync, question, new Set(notes.keys()));
+  const near = found.flatMap((id) => {
+    const note = notes.get(id);
     const words = note && noteWords(sync, { id: note.id, onServer: !note.private });
     return words ? [{ kind: 'note' as const, id: note.id, private: note.private, words }] : [];
   });

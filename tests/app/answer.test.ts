@@ -159,6 +159,44 @@ describe('an answer that goes by itself', () => {
     expect(answer.kept.used).toHaveLength(12);
   });
 
+  it('reads a private note a rule opened only for a question it is about, never to fill a place', async () => {
+    ben.allow('api', { notes: true, about: true });
+    ben.shared('Amounts are whole cents.');
+    ben.shared('Staging uses port 4310.');
+    ben.note('The staging port moves to 4400 in May', { place: 'api' });
+    ben.note('Prices go up in spring', { place: 'api' });
+    ben.note('Works from home on Fridays');
+    const texts = async (question: string) => {
+      const { answer, calls } = await ask(question);
+      if (!('send' in answer)) throw new Error(answer.pass);
+      return {
+        opened: answer.kept.opened,
+        texts: request(calls[0]!.user).sources.map((s) => s.text),
+      };
+    };
+    // One word of a note is not enough. It would be more than was asked for, and count for the ten a day.
+    expect(await texts('Are prices in euros?')).toEqual({
+      opened: false,
+      texts: ['Staging uses port 4310.', 'Amounts are whole cents.'],
+    });
+    const about = await texts(QUESTION);
+    expect(about.opened).toBe(true);
+    expect(about.texts).toHaveLength(3);
+    expect(about.texts).toContain('The staging port moves to 4400 in May');
+    expect(about.texts.at(-1)).toBe('Amounts are whole cents.');
+    // It keeps its place by how near it is, however many shared notes there are to fill the rest.
+    for (let i = 0; i < 30; i++) ben.shared(`Rule ${i} of the proxy`);
+    expect((await texts(QUESTION)).texts.slice(0, 2)).toEqual(
+      expect.arrayContaining(['The staging port moves to 4400 in May', 'Staging uses port 4310.']),
+    );
+    // Nor are a hundred of his, each with one word of the question, in the way of what she may read.
+    for (let i = 0; i < 100; i++) ben.note(`Port ${i}`, { place: 'api' });
+    const crowded = await texts('Is the port open?');
+    expect(crowded.opened).toBe(false);
+    expect(crowded.texts).toHaveLength(12);
+    expect(crowded.texts).toContain('Staging uses port 4310.');
+  });
+
   it('says why before it decides, and nobody ever reads that', async () => {
     ben.shared('Staging uses port 4310.');
     const { answer, calls } = await ask(QUESTION, [json({ why: 'source 1 says QUILL' })]);

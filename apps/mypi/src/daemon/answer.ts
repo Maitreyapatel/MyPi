@@ -160,7 +160,29 @@ type Given =
   | { kind: 'note'; id: number; why: SourceWhy; words: NoteWords }
   | { kind: 'summary'; id: number; why: 'opened'; words: RequestNote }
   | { kind: 'page' };
-/** The notes and summaries of the set that are about the question, best first. */
+/**
+ * The notes of a set that are about a question: near enough in meaning, or with two of its words. It is the
+ * floor for what is private: only that is read for a question. Best first.
+ */
+export async function notesAbout(
+  sync: TeamSync,
+  question: string,
+  only: ReadonlySet<number>,
+): Promise<number[]> {
+  if (!only.size) return [];
+  const { db, embedder, vectors } = sync.options.memory;
+  const found = await retrieveItems(db, {
+    project: null,
+    everywhere: true,
+    query: question,
+    only,
+    embedder,
+    vectors,
+    params: { ...retrievalParams(db), tau: 0 },
+  });
+  return found.map(({ item }) => item.id);
+}
+/** The notes and summaries of the set for this question, best first. */
 async function pick(sync: TeamSync, sources: AnswerSources, question: string): Promise<Given[]> {
   const { db, embedder, vectors } = sync.options.memory;
   const summaries = retrieveSummaries(db, {
@@ -169,6 +191,11 @@ async function pick(sync: TeamSync, sources: AnswerSources, question: string): P
     limit: ANSWER_SUMMARIES,
   });
   const listed = new Map(sources.notes.map((note) => [note.id, note]));
+  // What only a "who gets more" rule opens is private: the model reads it for a question it is about, and
+  // never because there is a place left. This comes first, so the others are not searched among it.
+  const opened = sources.notes.filter((note) => note.why === 'opened').map((note) => note.id);
+  const about = new Set(await notesAbout(sync, question, new Set(opened)));
+  for (const id of opened) if (!about.has(id)) listed.delete(id);
   const found = await retrieveItems(db, {
     project: null,
     everywhere: true,
@@ -176,16 +203,18 @@ async function pick(sync: TeamSync, sources: AnswerSources, question: string): P
     only: new Set(listed.keys()),
     embedder,
     vectors,
-    // No floor: a teammate asks in words of their own, and the note that answers may share none with
-    // them. What the asker may have was decided before, so the nearest 12 go, and the model says
-    // whether they cover it.
+    // No floor for what teammates have: they ask in words of their own, and the note that answers may
+    // share none with them. So the nearest go, and the model says whether they cover it.
     all: true,
     params: { ...retrievalParams(db), tau: 0 },
   });
   // Without the search model (a new computer), only shared words find a note, and "prices" does not
-  // find "amounts". So the places left go to the newest notes of the set: a small set goes whole.
+  // find "amounts". So the places left go to the newest shared notes: a small set goes whole.
   const near = found.map(({ item }) => item.id);
-  const rest = [...listed.keys()].filter((id) => !near.includes(id)).sort((a, b) => b - a);
+  const rest = [...listed.values()]
+    .filter((note) => note.why !== 'opened' && !near.includes(note.id))
+    .map((note) => note.id)
+    .sort((a, b) => b - a);
   const notes: Given[] = [];
   for (const id of [...near, ...rest]) {
     if (notes.length === ANSWER_NOTES - summaries.length) break;

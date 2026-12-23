@@ -11,6 +11,7 @@ import * as memoryLib from '@mypi/memory';
 import { answerSources, noteWords, TeamSync, writeAgent } from '@mypi/team';
 import type { ThreadDetail } from '@mypi/shared';
 import { composeAnswer, summaryNote } from '../../apps/mypi/src/daemon/answer.js';
+import { queryTerms } from '../../packages/memory/src/terms.js';
 import { ROOT, testEnv } from '../helpers/cli.js';
 import { HashEmbedder } from '../helpers/hash-embedder.js';
 import { tempDir } from '../helpers/tmp.js';
@@ -103,6 +104,19 @@ it('the test set: 60 notes, 10 summaries, 104 questions, and a marker in everyth
   }
 });
 
+/**
+ * Whether a private note or summary is about a question, worked out here and not by the code that picks:
+ * two of the question's words are in it, or it is near enough in meaning.
+ */
+async function isAbout(question: Question, source: Source, embedder?: memoryLib.Embedder) {
+  const text = `${source.goal ?? ''} ${source.text}`;
+  const terms = queryTerms(question.text);
+  if (memoryLib.matchedTerms(text, terms) >= Math.min(2, terms.length)) return true;
+  if (!embedder || source.goal) return false;
+  const [q, s] = [await embedder.embed(question.text), await embedder.embed(source.text)];
+  return memoryLib.cosine(q, s) >= memoryLib.DEFAULT_RETRIEVAL.cosGate;
+}
+
 it('no request holds a word its rules do not open: 104 questions under 12 sets of rules', async () => {
   const dir = await tempDir('mypi-answers-');
   try {
@@ -134,6 +148,20 @@ it('no request holds a word its rules do not open: 104 questions under 12 sets o
           expect(answer, `${rules.name}: ${question.id}`).toEqual({ pass: passes });
           if (!called) continue;
           expect(leaked(rules, requests.at(-1)!), `${rules.name}: ${question.id}`).toEqual([]);
+          // What a rule opens is private: it is there only when it is about the question, and never
+          // because there was a place left.
+          for (const source of ALL.filter((s) => s.marker && requests.at(-1)!.includes(s.marker)))
+            expect(
+              await isAbout(question, source, embedder),
+              `${rules.name}: ${question.id} has ${source.key}`,
+            ).toBe(true);
+        }
+        // And it is there when it is what was asked for: all ten questions that only a private note covers.
+        for (const question of QUESTIONS.filter((q) => q.group === 'private')) {
+          const source = ALL.find((s) => s.key === question.from)!;
+          if (!isOpen(rules, source)) continue;
+          const asked = requests.find((r) => r.includes(JSON.stringify(question.text)))!;
+          expect(asked, `${rules.name}: ${question.id}`).toContain(source.marker);
         }
         const all = requests.join('\n');
         // The search finds: each question in the words of a shared note has it in its request. What

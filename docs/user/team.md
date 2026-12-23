@@ -393,7 +393,7 @@ a draft you read first; and **Take on work**, which always asks you.
 session summaries of one project, and notes about you if you tick that. Choose the person and the
 project, then press **Show what this opens**. MyPi lists every note and summary in full, and opens
 nothing before you say yes. They get the notes you shared in the project too, also when they are not
-in it.
+in it. A private note you opened is read only for a question it is about.
 
 - A private note that looks personal ("my review is in March") opens only with **Notes about me**. MyPi
   says how many it left out. Session summaries are not checked for that, so read them in the list.

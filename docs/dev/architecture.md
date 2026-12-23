@@ -85,7 +85,9 @@ anything. The path is short, to be checked in one sitting:
    that goes by itself, `draftSources` for a draft). Both start empty and only add.
 2. `only` in `retrieveItems` and `retrieveSummaries` searches inside that list, within the queries. An
    answer gets the nearest 12 with no floor: a colleague's words are seldom those of the note. The
-   newest of the list fill the places left, since without the search model only shared words find one.
+   newest shared ones fill the places left, since without the search model only shared words find one.
+   What a "who gets more" rule opened is private, so it needs a floor (`notesAbout`): near enough in
+   meaning, or two words of the question. It never fills a place.
 3. `packages/assistant/src/answer-request.ts` makes the whole request from the question, the names,
    the project the thread is about (`mayName` says whether its name may be there), the page, those
    notes and the thread's last 6 messages. The user text is JSON with `@`, `$` and

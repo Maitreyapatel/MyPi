@@ -34,6 +34,8 @@
   threads with them. Ask from a person's page, or request work.
 - **A thread shows whose words each message is,** a person's or their MyPi's, and what an answer comes
   from. A draft is marked as yours alone, with what it used, and what you type is never lost.
+- **A private note you opened to someone is read only for a question it is about.** Any other answer to them
+  is made from what you shared alone.
 - **Your MyPi has a page:** the page about you, a switch for each team, who gets an answer from each
   project, and what it did. Letting one person get more lists all that it opens before your yes.
 - **Ask MyPi knows the page about you, and can write a question for a teammate.** Only your click sends it.
