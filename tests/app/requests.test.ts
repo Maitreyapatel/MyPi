@@ -818,9 +818,13 @@ it('Ann, the server and the logs see the same, whether there is a plan, none, or
   given = () => null;
   await one('a model that hands in nothing', 'none');
   await ben.route('/team/agent/use', { project: 'api', use: 'never' });
+  // The server has the changed rule first: else his computer asks for the thread twice.
   await ben.sync.sync();
+  expect((await one('a project set to never', 'none')).why).toContain(
+    'You set the project to “Never”',
+  );
   const [first, ...others] = Object.entries(seen);
   for (const [name, what] of others) expect(what, name).toEqual(first![1]);
-  expect(others).toHaveLength(3);
+  expect(others).toHaveLength(4);
   expect(first![1]).toMatchObject({ server: { state: 'passed' }, logs: [[], []] });
 }, 60_000);

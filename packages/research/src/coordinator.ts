@@ -47,6 +47,7 @@ import { Measurements, noiseFrom, type MeasureKind, type MeasureWhere } from './
 import { confirmAgain, finish } from './finish.js';
 import { endReason, unmeasured } from './ending.js';
 import { writeFailedReport } from './journal.js';
+import { requestFolder } from './request.js';
 import { lintSpec } from './review.js';
 import { runBaseline } from './baseline.js';
 import type { OpinionAnswer, OpinionInput, Spent } from './opinion.js';
@@ -306,6 +307,7 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
       ? await staticChecks(task.repo, spec, {
           sandboxed: task.isolation === 'bwrap',
           commit: task.base,
+          inputs: runInputs(dir),
         }).catch(() => [])
       : [];
     if (first) {
@@ -371,7 +373,9 @@ export async function runCoordinator(taskId: string, deps: CoordinatorDeps): Pro
     if (!task.review.length && spec.kind !== 'explore') {
       const review = [
         ...notes,
-        ...lintSpec(spec),
+        ...lintSpec(spec, {
+          ownTest: !!task.request && spec.metric.command.includes(requestFolder(spec.name)),
+        }),
         ...((await deps.reviewSpec?.(spec).catch(() => [])) ?? []),
       ];
       if (review.length) {

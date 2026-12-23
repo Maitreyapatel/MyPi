@@ -66,10 +66,12 @@ export const isSandboxed = (deps: Pick<PlanDeps, 'sandboxed'>) =>
 export const requestName = (thread: string) => `request-${sha256(thread).slice(0, 6)}`;
 
 /** Why there is no plan, for its person. */
-const NO_PLAN: Record<NoDraft | 'no-folder' | 'no-code' | 'no-goal', string> = {
+const NO_PLAN: Record<NoDraft | 'no-folder' | 'no-code' | 'no-goal' | 'never', string> = {
   off: 'Your MyPi does not take on work in this team.',
   'no-folder':
     'No folder of the project it is about is on this computer. Choose a project below, or answer yourself.',
+  never:
+    'You set the project to “Never”, so your MyPi wrote no plan. Change that on your page, or answer yourself.',
   'no-code': 'Your MyPi may not look in your code in this team, so it wrote no plan.',
   'no-model': 'No model can run here, so there is no plan. Write one yourself, or answer.',
   'day-limit': 'Your MyPi wrote its drafts for today, so there is no plan. You can write one.',
@@ -345,7 +347,14 @@ export async function composePlan(
   const repo = chosen
     ? { key: input.project!, root: chosen }
     : await draftRepo(sync, thread, question.question, sources);
-  if (!repo) return none('no-folder');
+  if (!repo) {
+    // The one it names, or, with none to choose here, one that is set to never.
+    const never = rules.projects.filter((p) => p.use === 'never').map((p) => p.key);
+    const said = thread.project
+      ? never.includes(thread.project)
+      : never.length > 0 && !projectsHere(sync, thread.team).length;
+    return none(said ? 'never' : 'no-folder');
+  }
   const model = chatModel(deps.agentDir, sync.options.memory.settings() as ModelSettings);
   if (!model) return none('no-model');
   if (!input.take()) return none('day-limit');

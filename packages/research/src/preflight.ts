@@ -232,8 +232,11 @@ export function commandFiles(command: string): string[] {
 export async function staticChecks(
   repo: string,
   spec: Spec,
-  /** `commit` (0.35): the run starts from that one, whatever is checked out. */
-  options: { sandboxed: boolean; commit?: string | null } = { sandboxed: true },
+  /**
+   * `commit` (0.35): the run starts from that one, whatever is checked out. `inputs`: where the run
+   * has its helper files, when they are no longer (or never were) in the repository.
+   */
+  options: { sandboxed: boolean; commit?: string | null; inputs?: string } = { sandboxed: true },
 ): Promise<ReviewItem[]> {
   const items: ReviewItem[] = [];
   const add = (severity: ReviewItem['severity'], text: string) =>
@@ -269,7 +272,9 @@ export async function staticChecks(
     const path = normalize(rel);
     const top = path.split('/')[0]!;
     if (path.startsWith(`.mypi/research/${spec.name}/`)) {
-      if (!existsSync(full)) add('medium', `\`${path}\` does not exist.`);
+      const kept = options.inputs && join(options.inputs, path);
+      if (!existsSync(full) && !(kept && existsSync(kept)))
+        add('medium', `\`${path}\` does not exist.`);
       continue;
     }
     if (top === 'node_modules' || path.split('/').includes('node_modules')) continue;

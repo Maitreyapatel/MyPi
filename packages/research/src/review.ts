@@ -4,8 +4,9 @@ import { globMatcher, type Spec } from './spec.js';
 /**
  * Cheap checks on a spec before agents start: can they change what is measured, can a speedup
  * break correctness, will noise look like wins? A model critic can add to this (see the worker).
+ * `ownTest` (0.35): the measure is a request's own test, which no agent can change.
  */
-export function lintSpec(spec: Spec): ReviewItem[] {
+export function lintSpec(spec: Spec, { ownTest = false } = {}): ReviewItem[] {
   const items: ReviewItem[] = [];
   const add = (severity: ReviewItem['severity'], text: string) =>
     items.push({ severity, text, source: 'lint' });
@@ -21,7 +22,7 @@ export function lintSpec(spec: Spec): ReviewItem[] {
         'high',
         `Agents may edit ${file}, which the metric command runs. Mark it read-only so the measurement cannot be changed.`,
       );
-  if (spec.scope.readOnly.filter((g) => g !== '.mypi/**').length === 0)
+  if (!ownTest && spec.scope.readOnly.filter((g) => g !== '.mypi/**').length === 0)
     add(
       'medium',
       'Nothing is read-only. List the evaluation code and data under read-only so agents cannot change them.',
