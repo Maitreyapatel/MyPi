@@ -181,8 +181,13 @@ export function cleanText(text: string, max = 600): string {
 
 /** Memory items with a journal: every change can be undone. */
 export class Items {
-  /** Called after every change a person or MyPi makes (not for teammates' changes or usage counts). */
-  onChange?: ((before: MemoryItem | null, after: MemoryItem | null) => void) | undefined;
+  /**
+   * Called after every change a person or MyPi makes (not for teammates' changes or usage counts). `sync`:
+   * a note is kept or open because another computer said so.
+   */
+  onChange?:
+    | ((before: MemoryItem | null, after: MemoryItem | null, by?: 'sync') => void)
+    | undefined;
   /** Called instead of changing a teammate's note automatically. */
   onSuggest?: ((item: MemoryItem, patch: ItemPatch, cause: string) => void) | undefined;
   constructor(readonly db: Db) {}
@@ -389,6 +394,8 @@ export class Items {
     quote?: string | null,
     source?: string,
     paths?: readonly string[] | null,
+    /** Its words are of a note you keep, by a model that wrote it (`keptWhenWritten`). */
+    kept: Kept = null,
   ) {
     return transaction(this.db, () => {
       const old = this.require(id);
@@ -408,11 +415,13 @@ export class Items {
           confidence: Math.max(old.confidence, 0.8),
           paths: paths === undefined ? (old.paths ?? null) : paths,
           // A note kept from the team stays so in its new words: only its person shares it.
-          kept: keptOf(old),
+          kept: keptOf(old) ?? kept,
         },
         cause,
         batch,
       );
+      // A teammate's note is not replaced for the whole team by one that nobody there gets.
+      if (old.author && kept) return next;
       this.update(id, { status: 'superseded', supersededBy: next.id }, 'supersede', cause, batch);
       return next;
     });
@@ -451,16 +460,13 @@ export class Items {
       const others = (how && line ? (line === true ? this.line(id) : line) : []).filter(
         (n) => n !== id,
       );
-      const first = Number(
-        (this.db.prepare('SELECT min(id) AS id FROM journal WHERE item = ?').get(id) as Row).id ??
-          0,
-      );
+      const linked = by === 'sync' && others.length ? this.linkedAt([id, ...others]) : 0;
       for (const n of [id, ...others]) {
         const before = this.require(n);
-        // Another computer's word is no news for a note of the line that its person shared by itself while
-        // this one was there, or kept by itself on this computer.
+        // Another computer's word is no news for a note of the line that its person shared by itself, as it
+        // stands in this line, or kept by itself on this computer.
         const said = by === 'sync' && n !== id ? this.said(n) : null;
-        if (said?.how === 'open' && (said.at ?? 0) > first) continue;
+        if (said?.how === 'open' && (said.at ?? 0) > linked) continue;
         if (said?.how !== 'open' && said?.by === 'user') continue;
         const same = keptOf(before) === how && (how !== null || before.share === 'shared');
         // Kept already, but not by this person's word: now it is.
@@ -469,7 +475,7 @@ export class Items {
         if (n === id && by === 'user') this.touch(n);
         const after = this.require(n);
         this.log(into, op, n, before, after, by === 'user' ? 'user' : name);
-        if (op === 'sync') this.onChange?.(before, after);
+        if (op === 'sync') this.onChange?.(before, after, 'sync');
       }
       return this.require(id);
     });
@@ -505,6 +511,29 @@ export class Items {
         if (row.id !== null) queue.push(Number(row.id));
     }
     return [...found];
+  }
+  /** Where the journal has the last change of which of these notes replaces which. */
+  private linkedAt(ids: readonly number[]): number {
+    const row = this.db
+      .prepare(
+        `SELECT max(id) AS id FROM journal WHERE item IN (SELECT value FROM json_each(?))
+           AND after IS NOT NULL
+           AND json_extract(after, '$.supersededBy') IS NOT json_extract(before, '$.supersededBy')`,
+      )
+      .get(JSON.stringify(ids)) as Row;
+    return Number(row.id ?? 0);
+  }
+  /** Its person shared this note by itself, as it stands in its line now: the others are kept, or may be. */
+  sharedApart(id: number): boolean {
+    const said = this.said(id);
+    return said?.how === 'open' && (said.at ?? 0) > this.linkedAt(this.line(id));
+  }
+  /** Another note of its line is one you keep. */
+  fromLine = (id: number) => this.line(id).some((n) => keptOf(this.require(n)));
+  /** Its person shared it by itself on another computer, where it was open here already. */
+  heardShared(id: number) {
+    const item = this.require(id);
+    if (!keptOf(item)) this.log(newBatch('shared'), 'sync', id, item, item, 'shared');
   }
   /** What was said of a note being kept or shared, the newest first. */
   private acts(id: number): Row[] {
@@ -669,7 +698,7 @@ export class Items {
   private remove(id: number) {
     this.db
       .prepare(
-        `UPDATE items SET superseded_by = (SELECT superseded_by FROM items WHERE id = ?1)
+        `UPDATE items SET superseded_by = (SELECT nullif(superseded_by, items.id) FROM items i WHERE i.id = ?1)
          WHERE superseded_by = ?1 AND EXISTS (SELECT 1 FROM items i
            JOIN items next ON next.id = i.superseded_by WHERE i.id = ?1)`,
       )
@@ -677,8 +706,32 @@ export class Items {
     this.db.prepare('DELETE FROM items WHERE id = ?').run(id);
     this.db.prepare("DELETE FROM vectors WHERE owner = 'item' AND id = ?").run(id);
   }
+  /** How a note was kept when it was last here, if it was here again under another number since. */
+  private lastWas(item: MemoryItem): Kept {
+    const row = this.db
+      .prepare(
+        `SELECT item, coalesce(after, before) AS copy FROM journal
+         WHERE json_extract(coalesce(after, before), '$.uid') = ? ORDER BY id DESC LIMIT 1`,
+      )
+      .get(item.uid ?? '') as Row | undefined;
+    if (!row?.copy || Number(row.item) === item.id) return null;
+    return keptOf(JSON.parse(String(row.copy)) as MemoryItem);
+  }
+  /** Whether `note` replaces this one, by way of others or not. */
+  replaces(note: number, from: number): boolean {
+    const next = this.db.prepare('SELECT superseded_by AS id FROM items WHERE id = ?');
+    const seen = new Set<number>();
+    for (let id: number | null = from; id !== null && !seen.has(id); ) {
+      if (id === note) return true;
+      seen.add(id);
+      const row = next.get(id) as Row | undefined;
+      id = row?.id == null ? null : Number(row.id);
+    }
+    return false;
+  }
   /** One of your notes was replaced by another on another computer (`applyRemote` came first). */
   join(id: number, next: number) {
+    if (id === next) return;
     this.db.prepare('UPDATE items SET superseded_by = ? WHERE id = ?').run(next, id);
   }
   private log(
@@ -912,7 +965,7 @@ export class Items {
     if (here || keptOf(item)) return;
     // This copy is from before it was kept, and it was forgotten since. Or it comes back into a line that
     // is kept since: it has the earlier words of what is kept.
-    const said = this.said(item.id)?.how;
+    const said = this.lastWas(item) ?? this.said(item.id)?.how;
     const line = this.line(item.id).map((id) => keptOf(this.require(id)));
     const how = said === 'me' || said === 'here' ? said : line.includes('me') ? 'me' : 'here';
     if (how === said || line.some((kept) => kept !== null))

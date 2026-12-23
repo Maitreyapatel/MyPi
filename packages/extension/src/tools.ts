@@ -25,6 +25,7 @@ export function registerMemoryTools(
   daemon: Daemon,
   getCwd: () => string,
   onSaved: () => void,
+  getSession: () => string,
 ) {
   pi.registerTool({
     name: 'memory_search',
@@ -75,16 +76,17 @@ export function registerMemoryTools(
       ),
     }),
     async execute(_id, params) {
-      const item = await daemon.call<MemoryItem>('/memory/save', {
+      const item = await daemon.call<MemoryItem & { note?: string }>('/memory/save', {
         text: params.text,
         cwd: getCwd(),
         source: 'tool',
+        session: getSession(),
         ...(params.type ? { type: params.type } : {}),
         ...(params.scope ? { kind: params.scope === 'user' ? 'profile' : 'project' } : {}),
       });
       onSaved();
       return text(
-        `Saved as [m:${item.id}] (${item.kind}/${item.type}). The user can undo with /memory undo.`,
+        `Saved as [m:${item.id}] (${item.kind}/${item.type}). The user can undo with /memory undo.${item.note ? ` ${item.note}` : ''}`,
       );
     },
   });

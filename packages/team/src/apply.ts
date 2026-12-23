@@ -169,13 +169,11 @@ export function openHere(s: TeamSync, item: MemoryItem, note: RemoteNote, batch:
 }
 /**
  * Keep a note that was kept on another computer, with its line: new words of a kept note are kept. What
- * replaced it stands by itself only if its record says that its person shared it, by an act.
+ * replaced it stands by itself only if its person shared it by an act, as it stands in this line.
  */
 export function keepHere(s: TeamSync, item: MemoryItem, how: 'me' | 'here') {
   const next = item.supersededBy ? s.items.get(item.supersededBy) : undefined;
-  const there = next?.uid ? s.known('note', next.uid) : undefined;
-  const shared = there && !there.deleted && there.data.conflict === null;
-  const apart = new Set(shared ? s.items.line(next!.id, item.id) : []);
+  const apart = new Set(next && s.items.sharedApart(next.id) ? s.items.line(next.id, item.id) : []);
   const line = s.items.line(item.id).filter((id) => !apart.has(id));
   s.items.keep(item.id, how, { by: 'sync', line });
 }
@@ -271,6 +269,12 @@ function applyTheirs(
     .run(id, r.uid);
   return 1;
 }
+/** Its record says since now that its person shared it by itself, out of a line (`TeamSync.buildOp`). */
+function heard(s: TeamSync, r: TeamRecord, known: Known | undefined) {
+  if (r.data.conflict !== null || (known && !known.deleted && known.data.conflict === null)) return;
+  const item = s.itemOf(r.uid);
+  if (item) s.items.heardShared(item.id);
+}
 /** Your own note, from this computer or another. Whether it is kept is not for a record to undo. */
 function applyOwn(
   s: TeamSync,
@@ -293,16 +297,17 @@ function applyOwn(
   if (!item) {
     if (s.waiting('note', r.uid)) return 0;
     // Forgotten here before the server came back from a copy: forgotten there again. So is one that you
-    // kept, and then forgot while you were not in the project.
+    // forgot while you were not in the project.
     const how = s.forgotten(r.uid);
     const wasKept = known?.data.kept === true;
     const unknown = !known || known.team !== r.project;
-    const unheard = how === 'kept' ? !wasKept : how === 'heard';
-    const again = unheard && (unknown || how === 'kept');
+    // A server that came back from a copy has forgotten what it was told.
+    const unheard = how === 'kept' && (!wasKept || known!.version < 0);
+    const again = unheard || (unknown && !!how);
     const old = known?.deleted && isOld(r, known) && (wasKept || (!!how && how !== 'heard'));
-    if (!again && !old) return s.create(r.uid, note, batch);
+    if (!again && !old) return (s.create(r.uid, note, batch), heard(s, r, known), 1);
     s.queue('note', r.uid, r.project, 0);
-    if (again || wasKept) s.rebase('note', r.uid, { kept: true });
+    if (wasKept || (again && how !== 'open')) s.rebase('note', r.uid, { kept: true });
     return 0;
   }
   if (isOld(r, known)) return 0;
@@ -344,6 +349,7 @@ function applyOwn(
   }
   s.items.mark(item.id, 'shared');
   const changed = takeChange(s, item, note, known && !known.deleted ? known.data : null, batch);
+  heard(s, r, known);
   // What was changed here while the project did not sync goes now.
   const now = s.items.require(item.id);
   if (forTeam(now.text) !== note.text || now.status !== note.status)

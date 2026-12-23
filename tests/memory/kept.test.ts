@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fromKept, Memory } from '@mypi/memory';
+import { consolidateWithModel, fromKept, keptWhenWritten, Memory } from '@mypi/memory';
 import { fakeLlm } from '../helpers/fake-llm.js';
 import { assistantMsg, gitRepo, tempDir, userMsg, writeSession } from '../helpers/tmp.js';
 
@@ -241,4 +241,53 @@ describe('words of a note about you', () => {
     );
     expect(done).toMatchObject({ added: 2, skipped: 0 });
   });
+});
+
+describe('a note that a model writes for its person', () => {
+  const written = (text: string, more: Parameters<typeof keptWhenWritten>[3] = {}) =>
+    keptWhenWritten(memory.db, memory.items, text, more);
+  test('is kept when it has a word of a kept note that nobody said', () => {
+    keep(remember(KEPT).id);
+    expect(written('Renaming the status field waits.')).toBe('here');
+    expect(written('Refunds take a month.')).toBeNull();
+    expect(written('Renaming waits.', { said: ['Is the renaming still planned?'] })).toBeNull();
+  });
+  test('goes to the other computers too, where the server has a place for it', () => {
+    keep(remember(KEPT).id);
+    memory.db
+      .prepare("INSERT INTO meta(key, value) VALUES ('team.features', ?)")
+      .run(JSON.stringify(['me']));
+    expect(written('Renaming the status field waits.')).toBe('me');
+  });
+  test('is not kept for one common word of a note about the person, or that looks personal', () => {
+    memory.remember('Prefers short answers in Dutch', { cwd: repo, kind: 'profile' });
+    memory.remember('I leave the company in April', { cwd: repo, kind: 'project' });
+    expect(written('The export answers in seconds.')).toBeNull();
+    expect(written('Short answers go out in Dutch.')).toBe('here');
+    expect(written('The company moves its export in April.')).toBe('here');
+  });
+});
+test('the tidy keeps a note that looks personal so, and apart from the open ones', async () => {
+  const [open, mine, more] = [
+    'The export runs at two',
+    'I leave the company in April',
+    'I like tabs',
+  ].map((text) => remember(text).id);
+  const groups: string[] = [];
+  const llm = fakeLlm([
+    (_system, user) => {
+      groups.push(user);
+      const ids = [mine!, more!];
+      return JSON.stringify({
+        actions: user.includes('April')
+          ? [{ action: 'merge', ids, text: 'The company loses tabs in April' }]
+          : [],
+      });
+    },
+    () => JSON.stringify({ actions: [] }),
+  ]);
+  await consolidateWithModel(memory.db, memory.items, llm);
+  expect(groups.some((g) => g.includes('April') && g.includes('export'))).toBe(false);
+  expect(memory.items.require(mine!).text).toBe('I leave the company in April');
+  expect(memory.items.require(open!).status).toBe('active');
 });

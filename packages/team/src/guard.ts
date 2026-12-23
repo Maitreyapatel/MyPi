@@ -4,6 +4,7 @@ import {
   keptIn,
   keptOf,
   keptWords,
+  resolveProject,
   teamRuleProjects,
   toItem,
   type Db,
@@ -162,8 +163,10 @@ export function privateNotes(db: Db, project: string | null): MemoryItem[] {
          AND (kind = 'profile' OR private_to = 'me' OR share = 'private')`,
     )
     .all() as Row[];
+  // An entry of the journal names the project as it was: it may be merged since.
+  const home = (note: MemoryItem) => (note.project ? resolveProject(db, note.project) : null);
   return [...now.map(toItem), ...earlier(db)].filter(
-    (note) => note.kind === 'profile' || places.includes(note.project ?? null),
+    (note) => note.kind === 'profile' || places.includes(home(note)),
   );
 }
 /** What was private once, by the last entry of the journal read for it: read once, then only what is new. */
@@ -227,6 +230,9 @@ export const cardWords = <T extends Evidence>(db: Db, project: string | null, ev
   pass(evidenceWords(evidence, notesAt(db, teamPlaces(db, project))));
 /** The same for a server from before 0.34, which reads the first shape only. */
 export const cardV1 = (evidence: Passed<Evidence>) => pass<Evidence>(evidenceV1(evidence));
+/** A note was deleted for good since then: nobody can tell its words here any more, in a run that has them. */
+export const deletedSince = (db: Db, at: number) =>
+  !!db.prepare("SELECT 1 FROM journal WHERE op = 'forget' AND before IS NULL AND at >= ?").get(at);
 /** What a run says in free words. The rest is numbers, names of things and words of a fixed list. */
 const SAID = new Set(['name', 'goal', 'focus', 'report', 'findings', 'playbook', 'kept', 'tried']);
 const FIXED = new Set(['section', 'status', 'result', 'agent', 'model']);

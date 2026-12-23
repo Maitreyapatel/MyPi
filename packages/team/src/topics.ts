@@ -7,10 +7,9 @@ import {
   type DaemonEvent,
   type TopicsResult,
 } from '@mypi/shared';
+import { fromKept, keptOf, toItem, type Row } from '@mypi/memory';
 import { meOn } from './me.js';
 import type { TeamSync } from './sync.js';
-
-type Row = Record<string, unknown>;
 
 /**
  * Each computer's topics on the server (0.22): the name this computer groups each synced note
@@ -30,7 +29,7 @@ interface Wanted {
 function wanted(sync: TeamSync, team: string): Map<string, Wanted> {
   const rows = sync.db
     .prepare(
-      `SELECT r.uid AS uid, t.name AS name, t.position AS position
+      `SELECT r.uid AS uid, t.id AS topic, t.name AS name, t.position AS position
        FROM team_records r
        JOIN items i ON i.uid = r.uid OR i.uid || '.me' = r.uid
        LEFT JOIN topics t ON t.id = i.topic AND t.archived IS NULL AND t.merged_into IS NULL
@@ -38,8 +37,12 @@ function wanted(sync: TeamSync, team: string): Map<string, Wanted> {
     )
     .all(team) as Row[];
   const out = new Map<string, Wanted>();
+  const stays = namesHere(sync);
   for (const r of rows) {
-    const name = typeof r.name === 'string' ? r.name.slice(0, LIMITS.topicName) : null;
+    const name =
+      typeof r.name === 'string' && !stays(Number(r.topic), r.name)
+        ? r.name.slice(0, LIMITS.topicName)
+        : null;
     // A name that looks like a secret stays on this computer; the note just shows unsorted.
     out.set(String(r.uid), {
       name: name && !findSecret(name) ? name : null,
@@ -47,6 +50,24 @@ function wanted(sync: TeamSync, team: string): Map<string, Wanted> {
     });
   }
   return out;
+}
+/**
+ * Whether a topic's name has words of a note that is kept on this computer (0.34.2): a model made the name
+ * from all its notes. Then it stays here too, and the topic shows as unsorted elsewhere.
+ */
+function namesHere(sync: TeamSync) {
+  const known = new Map<number, boolean>();
+  const notes = sync.db.prepare('SELECT * FROM items WHERE topic = ? AND author IS NULL');
+  return (topic: number, name: string) => {
+    if (!known.has(topic)) {
+      const all = (notes.all(topic) as Row[]).map(toItem);
+      const here = all.filter((note) => keptOf(note) === 'here');
+      const others = all.filter((note) => keptOf(note) !== 'here').map((note) => note.text);
+      const transcript = `user: ${others.join(' ').replace(/\s+/g, ' ')}`;
+      known.set(topic, fromKept(name, here, { transcript }) !== null);
+    }
+    return known.get(topic)!;
+  };
 }
 /** Send one project's topic changes. Returns how many assignments changed. */
 async function sendProject(sync: TeamSync, team: string): Promise<number> {

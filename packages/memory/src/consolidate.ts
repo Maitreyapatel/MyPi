@@ -1,6 +1,7 @@
-import { agentLine, truncate, type MemoryItem } from '@mypi/shared';
+import { agentLine, looksPersonal, truncate, type MemoryItem } from '@mypi/shared';
 import { countBudget, newBatch, transaction, type Db } from './db.js';
 import { Items, keptOf } from './items.js';
+import { personalStill } from './kept.js';
 import { completeJson, type Llm } from './llm.js';
 import { prompt } from './prompt-files.js';
 import { cosine } from './embeddings.js';
@@ -107,7 +108,9 @@ export async function consolidateWithModel(
   const groups = new Map<string, MemoryItem[]>();
   for (const item of items.list({ limit: 100_000, status: ['active'] })) {
     // What you keep from the team is never read beside what it has: words of one could end in the other.
-    const key = `${item.project ?? 'profile'} ${keptOf(item) ?? 'open'}`;
+    // Nor is what looks personal, which a team's first look may keep.
+    const how = keptOf(item) ?? (item.project && personalStill(items, item) ? 'personal' : 'open');
+    const key = `${item.project ?? 'profile'} ${how}`;
     groups.set(key, [...(groups.get(key) ?? []), item]);
   }
   const counts = { calls: 0, kept: 0, rewritten: 0, merged: 0, retired: 0 };
@@ -129,8 +132,15 @@ export async function consolidateWithModel(
     );
     counts.calls += calls;
     countBudget(db, 'tidy', usage);
+    // New words of a note that looks personal look so too, or a team would take them for open ones.
+    const looks = (id: number, text: string) => {
+      const item = items.get(id);
+      return !item?.project || !looksPersonal(item) || looksPersonal({ ...item, text });
+    };
     transaction(db, () => {
       for (const action of value) {
+        if (action.action === 'rewrite' && !looks(action.id, action.text)) continue;
+        if (action.action === 'merge' && action.ids.some((id) => !looks(id, action.text))) continue;
         if (action.action === 'keep') counts.kept++;
         else if (action.action === 'rewrite' && ids.has(action.id)) {
           items.update(action.id, { text: action.text }, 'edit', 'tidy: rewrite', batch);

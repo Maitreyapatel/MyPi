@@ -25,6 +25,7 @@ import {
 import { meOn, meRow } from './me.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
+import { deletedSince } from './guard.js';
 import { ranHere } from './tried.js';
 import { adopt, cantJoin, forget, hasPrivate, setOff, switchedOff } from './workspaces.js';
 
@@ -526,7 +527,11 @@ async function leaveFirst(sync: TeamSync, project: string) {
       if (gone.has(String(data.note ?? data.on ?? '').replace(/^note:/, '')))
         await send({ kind, uid, project, deleted: true });
   for (const { uid, data } of records('run')) {
-    const here = ranHere(sync.db, uid.slice(uid.indexOf(':') + 1));
+    const run = uid.slice(uid.indexOf(':') + 1);
+    const task = sync.db.prepare('SELECT created FROM tasks WHERE id = ?').get(run) as
+      | { created: number }
+      | undefined;
+    const here = ranHere(sync.db, run) && !deletedSince(sync.db, Number(task?.created ?? 0));
     const said = sync.runWords(uid, project, data, { held: [project], here });
     if (JSON.stringify(said) === JSON.stringify(data)) continue;
     // A field cannot be taken out of a record, so it is made anew.

@@ -1,6 +1,15 @@
 import { defineTool } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
-import { mergeProjects, moveNote, projectHub, renameProject, type Items } from '@mypi/memory';
+import {
+  keptNote,
+  keptOf,
+  keptWhenWritten,
+  mergeProjects,
+  moveNote,
+  projectHub,
+  renameProject,
+  type Items,
+} from '@mypi/memory';
 import {
   agentLine,
   ago,
@@ -23,6 +32,8 @@ export interface TurnEnv {
   opens: number;
   /** The page the owner is looking at, e.g. a project scope or a run. */
   page: { scope?: string | undefined; run?: string | undefined };
+  /** What its owner wrote in this chat, as far as the service still has it (0.34.2). */
+  said?: readonly string[];
 }
 export interface MemoryToolDeps {
   db: DatabaseSync;
@@ -56,8 +67,14 @@ export function applyMemory(
   deps: MemoryToolDeps,
   p: Op,
   batch: string,
+  said: readonly string[] = [],
 ): { summary: string; undo: Undo } {
   const { items } = deps;
+  // This model may have read any note: words of one its person keeps make the new one theirs too.
+  const kept = (text: string, old?: MemoryItem) =>
+    keptWhenWritten(deps.db, items, text, { said, ...(old ? { old } : {}) });
+  const ending = (item: MemoryItem, how: unknown) =>
+    how && keptOf(item) ? `. ${keptNote(item.id)}` : '';
   const id = () => {
     if (!p.id) throw new UserError('Give the note id.');
     return items.require(p.id);
@@ -69,6 +86,7 @@ export function applyMemory(
     const type = (ITEM_TYPES as readonly string[]).includes(p.type ?? '')
       ? (p.type as ItemType)
       : 'fact';
+    const how = scope ? kept(p.text) : null;
     const item = items.add(
       {
         kind: scope ? 'project' : 'profile',
@@ -77,16 +95,27 @@ export function applyMemory(
         text: p.text,
         source: 'user',
         confidence: 0.9,
+        kept: how,
       },
       'assistant',
       batch,
     );
-    summary = `Saved [m:${item.id}]: ${truncate(item.text, 120)}`;
+    summary = `Saved [m:${item.id}]: ${truncate(item.text, 120)}${ending(item, how)}`;
   } else if (p.op === 'edit') {
     const old = id();
     if (!p.text?.trim()) throw new UserError('Give the corrected text.');
-    const next = items.supersede(old.id, p.text, 'user correction (assistant)', batch);
-    summary = `Corrected [m:${old.id}] → [m:${next.id}]: ${truncate(next.text, 120)}`;
+    const how = old.kind === 'project' && !keptOf(old) ? kept(p.text, old) : null;
+    const next = items.supersede(
+      old.id,
+      p.text,
+      'user correction (assistant)',
+      batch,
+      undefined,
+      undefined,
+      undefined,
+      how,
+    );
+    summary = `Corrected [m:${old.id}] → [m:${next.id}]: ${truncate(next.text, 120)}${ending(next, how)}`;
   } else if (p.op === 'pin' || p.op === 'unpin') {
     const item = items.pin(id().id, p.op === 'pin', 'assistant', batch);
     summary = `${p.op === 'pin' ? 'Pinned' : 'Unpinned'} [m:${item.id}]`;
@@ -226,7 +255,7 @@ export function memoryTool(deps: MemoryToolDeps, env: () => TurnEnv) {
         });
         return toolText(`Proposed as action ${a.id}; it needs the owner's click.`);
       }
-      const done = applyMemory(deps, op, batchFor(e));
+      const done = applyMemory(deps, op, batchFor(e), e.said);
       e.actions.record({
         chat: e.chat,
         turn: e.turn,

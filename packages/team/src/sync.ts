@@ -37,6 +37,7 @@ import { forgetTopics, sendTopics, topicsFor } from './topics.js';
 import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
 import {
+  deletedSince,
   looksPersonal,
   runWords,
   shareCheck,
@@ -186,7 +187,7 @@ export class TeamSync {
     this.api = new TeamApi(this.link.server, token);
     topicsFor(this, this.link.server, token);
     useFor(this, this.link.server, token);
-    this.items.onChange = (before, after) => this.changed(before, after);
+    this.items.onChange = (before, after, by) => this.changed(before, after, by === 'sync');
     this.items.onSuggest = (item, patch) => this.suggest(item, patch);
     this.abort = new AbortController();
     this.timer = setInterval(() => void this.tick(), 2000);
@@ -612,7 +613,8 @@ export class TeamSync {
   }
 
   // Outgoing: every change to a note in a team project is queued, then sent after a short delay.
-  private changed(before: MemoryItem | null, after: MemoryItem | null) {
+  /** `heard`: it follows what another computer said. */
+  private changed(before: MemoryItem | null, after: MemoryItem | null, heard = false) {
     const item = after ?? before;
     if (!item?.uid || item.author) {
       if (item?.uid && item.author) this.queueTeam(item, before, after);
@@ -626,9 +628,9 @@ export class TeamSync {
     else if (!before) this.remember(item.uid, null);
     if (item.kind !== 'project') return;
     const at = this.known('note', item.uid);
-    // You kept it again while the server says already that it is kept: that tells the others nothing new.
+    // You kept it here: until a record says so, no other computer can know.
     if (before && after && !keptOf(before) !== !keptOf(after))
-      this.tell(item.uid, !!keptOf(after) && !!at?.deleted);
+      this.tell(item.uid, !!keptOf(after) && !heard);
     if (!this.teamOf(item.project)) {
       const stands = at && !at.deleted && at.version > 0 && at.author === this.me;
       // It came here from a project of a server (you moved it, or took a merge back): it leaves there.
@@ -906,7 +908,9 @@ export class TeamSync {
         return this.waiting('note', note) ? undefined : null;
       const said =
         kind === 'run' && target && !target.personal
-          ? this.runWords(uid, String(row.team), data)
+          ? this.runWords(uid, String(row.team), data, {
+              here: !deletedSince(this.db, Number(shadow.updated)),
+            })
           : data;
       return { ...base, patch: said };
     }
@@ -954,8 +958,10 @@ export class TeamSync {
     // One you keep replaces it: that there is such a note is yours too.
     const next = item.supersededBy ? this.items.get(item.supersededBy) : undefined;
     const superseding = next && (next.author || !keptOf(next)) ? (next.uid ?? null) : null;
-    // A correction travels with the note it replaces: send the new note first.
-    if (superseding && !this.live('note', String(superseding))) {
+    // A correction travels with the note it replaces: send the new note first. Not where each is said to
+    // replace the other (on two computers at once): neither would ever go.
+    const each = !!next && this.items.replaces(item.id, next.id);
+    if (superseding && !each && !this.live('note', String(superseding))) {
       const waiting = this.db
         .prepare("UPDATE team_outbox SET due = min(due, ?) WHERE kind = 'note' AND uid = ?")
         .run(Date.now(), String(superseding));
@@ -993,14 +999,15 @@ export class TeamSync {
     // (`sharedByAct`). MyPi before 0.34.2 reads the same field as "no conflict".
     if (taken) return { ...base, patch: { ...patch, conflict: null }, before, unkeep: true };
     // Shared by itself, out of a line that is kept: the others are told apart by the same word.
-    if (!item.author && !(live && 'conflict' in old!) && opened() && this.fromLine(item))
+    if (
+      !item.author &&
+      !(live && 'conflict' in old!) &&
+      this.items.fromLine(item.id) &&
+      this.items.sharedApart(item.id)
+    )
       return { ...base, patch: { ...patch, conflict: null }, before: live ? (before ?? {}) : null };
     if (!Object.keys(patch).length) return null;
     return { ...base, patch, before };
-  }
-  /** Another note of its line is one you keep. */
-  private fromLine(item: MemoryItem) {
-    return this.items.line(item.id).some((id) => keptOf(this.items.require(id)));
   }
   /**
    * The op that takes a note of yours off the server. When you keep it, the record says so: then a
@@ -1152,6 +1159,7 @@ export class TeamSync {
         throw error;
       }
       let moved = false;
+      const was = ops.map((op) => this.known(op.kind, op.uid)?.seq);
       transaction(this.db, () => {
         for (const [i, result] of results.entries()) {
           const op = ops[i]!;
@@ -1184,6 +1192,8 @@ export class TeamSync {
             else if (result.ok) this.markUid(op.uid, op.deleted ? 'local' : 'shared');
             if (!result.ok) this.options.log(`team: note ${op.uid} not synced: ${result.error}`);
             else if (result.record) this.merged(op, result.record);
+            // Its record in `me:` tells the others that it is kept.
+            if (result.ok && !op.deleted) this.tell(unkeptUid(op.uid), false);
             continue;
           }
           if (!result.ok) {
@@ -1193,7 +1203,10 @@ export class TeamSync {
             continue;
           }
           if (op.kind === 'note' && !op.deleted) this.markUid(op.uid, 'shared');
-          if (op.kind === 'note' && op.deleted) this.tell(op.uid, false);
+          // Its removal does, when there was something to remove: a record that was deleted before says
+          // nothing new.
+          if (op.kind === 'note' && op.deleted && result.record?.seq !== was[i])
+            this.tell(op.uid, false);
           // A change made while this was on its way goes out in the next round.
           const again = this.buildOp({
             kind: op.kind,
@@ -1293,9 +1306,15 @@ export class TeamSync {
           const batch = newBatch('team');
           this.takenBack.clear();
           // A kept note that is shared leaves `me:` in the push that brings it back to its project: that
-          // is read first, so that the note is never gone in between.
-          const last = (r: TeamRecord) => Number(r.deleted && r.uid !== unkeptUid(r.uid));
-          for (const record of [...result.records].sort((a, b) => last(a) - last(b)))
+          // is read first, so that the note is never gone in between. Before all comes that a note was
+          // shared by itself: the one it replaced may be kept in the same push.
+          const order = (r: TeamRecord) =>
+            r.deleted && r.uid !== unkeptUid(r.uid)
+              ? 2
+              : r.kind === 'note' && r.data.conflict === null && this.live('note', r.uid)
+                ? 0
+                : 1;
+          for (const record of [...result.records].sort((a, b) => order(a) - order(b)))
             notes += this.apply(record, batch);
           this.items.forgetWords([...this.takenBack]);
           for (const [team, cursor] of Object.entries(result.cursors))
@@ -1451,8 +1470,13 @@ export class TeamSync {
       this.items.join(item.id, next.id);
     }
   }
-  /** @internal */
+  /**
+   * An answer may be an old one: of a push that went through, whose answer did not come, and since then
+   * the project was merged, or the note moved.
+   * @internal
+   */
   saveRecord(r: TeamRecord) {
+    if (!this.db.prepare('SELECT 1 FROM team_projects WHERE id = ?').get(r.project)) return;
     this.db
       .prepare(
         `INSERT INTO team_records(kind, uid, team, author, updated_by, version, deleted, data, seq, created, updated)
@@ -1461,7 +1485,8 @@ export class TeamSync {
            version = excluded.version, deleted = excluded.deleted, data = excluded.data, seq = excluded.seq,
            updated = excluded.updated, team = excluded.team
            WHERE (excluded.team = team_records.team AND excluded.version >= team_records.version)
-             OR (excluded.team != team_records.team AND (excluded.deleted = 0 OR team_records.deleted = 1))`,
+             OR (excluded.team != team_records.team AND (excluded.deleted = 0 OR team_records.deleted = 1)
+               AND (excluded.seq > team_records.seq OR team_records.version < 0))`,
       )
       .run(
         r.kind,

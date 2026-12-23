@@ -218,7 +218,8 @@ export class Walker {
     for (const kept of this.kept) if (!kept.told && !this.tells(kept)) kept.told = 'never';
   }
   /** A note of hers now has this text. */
-  wrote(item: MemoryItem, from: string[] = [], inPlace = false) {
+  /** `apart`: they are together only while one is said to replace the other. */
+  wrote(item: MemoryItem, from: string[] = [], inPlace = false, apart = false) {
     const now = wordsIn(item.text);
     for (const word of now) {
       if (this.texts.has(word)) {
@@ -246,7 +247,7 @@ export class Walker {
         twin: false,
         inPlace,
       });
-      for (const other of from) this.link(word, other);
+      for (const other of from) this.link(word, other, !apart);
     }
   }
   link(a: string, b: string, made = true) {
@@ -280,6 +281,10 @@ export class Walker {
             text.near.delete(other);
             this.texts.get(other)?.near.delete(text.word);
           }
+  }
+  /** The words that are of this note, and not put into it from another one by a model. */
+  own(item: MemoryItem) {
+    return wordsIn(item.text).filter((word) => this.texts.get(word)?.notes.has(String(item.uid)));
   }
   nearOf(item: MemoryItem) {
     return wordsIn(item.text).flatMap((word) => [word, ...(this.texts.get(word)?.near ?? [])]);
@@ -331,10 +336,12 @@ export class Walker {
         if (!text || seen.has(text.word)) continue;
         if (now && text.shared.some((when) => when > at || !knew.has(when))) continue;
         if (now && again && text.shared.length && !words.has(text.word)) continue;
-        if (now && (text.twin || !news)) continue;
+        if (now && (text.twin || !news || told === 'never')) continue;
+        // She forgot it on the other computer meanwhile, which then has no way to hear that it is kept.
+        if (now && !told && text.wasLost) continue;
         seen.add(text.word);
         hidden.add(text.word);
-        if (told !== 'never') queue.push(...(now ? text.near : text.ever));
+        queue.push(...(now ? text.near : text.ever));
       }
     }
     return hidden;
@@ -481,7 +488,14 @@ export class Walker {
     // She shared it on the other computer, and that has not come here yet.
     for (const text of this.texts.values())
       if (seen && !seen.has(text.word)) for (const step of text.shared) knew.delete(step);
-    this.kept.push({ at: this.at, knew, words, again, news, who, told: false });
+    // On this computer only, while its project is with no server: nothing can say it to the other one.
+    const project = this.project(who);
+    const alone =
+      !who.sync.teamOf(project) &&
+      !this.mine(who, { statuses: EVERY }).some(
+        (n) => keptOf(n) === 'me' && wordsIn(n.text).some((word) => words.has(word)),
+      );
+    this.kept.push({ at: this.at, knew, words, again, news, who, told: alone ? 'never' : false });
   }
   shares(who: Computer, item: Pick<MemoryItem, 'text' | 'uid'>) {
     this.hears(who).add(this.at);
@@ -493,8 +507,9 @@ export class Walker {
     for (const word of wordsIn(item.text)) {
       const text = this.texts.get(word);
       text?.shared.push(this.at);
-      // Made team-wide: she shares one of the two notes that have it, and may keep the other.
-      if (text && text.notes.size > 1) text.twin = true;
+      // Made team-wide, or put into this one by a model: she shares one of the notes that have it, and may
+      // keep the other.
+      if (text && (text.notes.size > 1 || !text.notes.has(String(item.uid)))) text.twin = true;
     }
     // By itself, with all it said before: what is kept of its line, or only the other computer has, is
     // another note's now.
@@ -524,8 +539,14 @@ export class Walker {
         return [e.item, next ? nearOf(next) : []];
       }),
     );
+    // One that she kept, and that goes with this: as when she forgets it.
+    const going = entries.flatMap((e) => {
+      const item = e.op === 'add' ? who.memory.items.get(e.item) : undefined;
+      return item && item.kind === 'project' && keptOf(item) ? [this.line(who, item)] : [];
+    });
     const done = await this.change(who, () => who.memory.items.undo(batch));
     if (!done) return;
+    for (const words of going) this.keeps(who, words, { news: false });
     for (const entry of entries) {
       const now = who.memory.items.get(entry.item);
       const took = ['private', 'here'].includes(entry.op) && kept(entry.before) === null;
@@ -547,7 +568,7 @@ export class Walker {
         this.keeps(who, new Set(wordsIn(now.text)), { again: true });
       // Earlier words, back in a note that is open: she took them back herself.
       else if (
-        entry.op === 'update' &&
+        ['update', 'edit'].includes(entry.op) &&
         keptOf(now) === null &&
         entry.before?.text !== entry.after?.text
       )
@@ -601,7 +622,7 @@ export class Walker {
             `Now ${both(item)} runs instead`,
             'user correction',
           );
-          this.wrote(next, item.author ? [] : wordsIn(item.text));
+          this.wrote(next, item.author ? [] : this.own(item));
         });
         return;
       }
@@ -725,7 +746,9 @@ export class Walker {
             text: `Until ${secret ?? 'the morning'} it is ${word}`,
             agent: 'claude-code',
           });
-          this.wrote(items.get(next.id)!, wordsIn(item.text));
+          // With words of a kept note it is hers alone, and the open one it corrects is not.
+          const now = items.get(next.id)!;
+          this.wrote(now, this.own(item), false, keptOf(now) !== null && keptOf(item) === null);
         });
         return;
       }
@@ -765,7 +788,7 @@ export class Walker {
           ),
         );
         const made = this.mine(who).find((n) => n.text.includes(word));
-        if (made) this.wrote(made, wordsIn(item.text), op === 'learnUpdate');
+        if (made) this.wrote(made, this.own(item), op === 'learnUpdate');
         return;
       }
       case 'learnRetire': {
@@ -786,7 +809,7 @@ export class Walker {
             const two = [pickOf(own, a), pickOf(own, b)].filter((id) => id !== undefined);
             if (new Set(two).size < 2) return JSON.stringify({ actions: [] });
             const words = two.flatMap((id) => wordsIn(items.get(id)!.text)).slice(0, 6);
-            made.push([items.get(two[0]!)!, two.flatMap((id) => wordsIn(items.get(id)!.text))]);
+            made.push([items.get(two[0]!)!, two.flatMap((id) => this.own(items.get(id)!))]);
             const text = `Both ${words.join(' and ')} are ${this.word(`tidy ${made.length}`)}`;
             return JSON.stringify({ actions: [{ action: 'merge', ids: two, text }] });
           },
@@ -794,7 +817,11 @@ export class Walker {
         await this.change(who, () =>
           consolidateWithModel(who.memory.db, items, llm, { maxCalls: 1 + (b % 3) }),
         );
-        for (const [{ id }, from] of made) this.wrote(items.get(id)!, from, true);
+        // Of notes that are kept already, the new words are hers; what each of them said before is as it was.
+        for (const [{ id }, from] of made) {
+          const now = items.get(id)!;
+          this.wrote(now, from, true, keptOf(now) !== null);
+        }
         return;
       }
       case 'card': {
@@ -826,9 +853,9 @@ export class Walker {
         who.memory.db
           .prepare(
             `INSERT INTO tasks(id, name, project, repo, spec_path, spec_hash, spec, mode, state, isolation, created)
-             VALUES (?, 'export', ?, ?, 'x.md', 'h', '{}', 'loop', 'done', 'worktree', 1)`,
+             VALUES (?, 'export', ?, ?, 'x.md', 'h', '{}', 'loop', 'done', 'worktree', ?)`,
           )
-          .run(`run${this.at}`, this.project(who), w.repo);
+          .run(`run${this.at}`, this.project(who), w.repo, Date.now());
         const words = team.personal
           ? toHerself(data)
           : who.sync.runWords(uid, String(team.id), data);
