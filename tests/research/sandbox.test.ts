@@ -451,10 +451,14 @@ test.skipIf(resolv.startsWith('/etc/'))('names resolve when the network is on', 
       cache: join(dir.path, 'cache'),
       protect: [],
     };
-    expect(bwrapArgs(config, join(dir.path, 'home'))).toContain(dirname(resolv));
-    expect(bwrapArgs({ ...config, network: false }, join(dir.path, 'home'))).not.toContain(
-      dirname(resolv),
-    );
+    const args = bwrapArgs(config, join(dir.path, 'home'));
+    expect(args).toContain(resolv);
+    expect(args).not.toContain(dirname(resolv));
+    expect(bwrapArgs({ ...config, network: false }, join(dir.path, 'home'))).not.toContain(resolv);
+    if (bwrapAvailable()) {
+      const read = await runIsolated(config, 'grep -c nameserver /etc/resolv.conf');
+      expect(Number(read.stdout)).toBeGreaterThan(0);
+    }
   } finally {
     await dir.cleanup();
   }

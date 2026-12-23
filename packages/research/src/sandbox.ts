@@ -447,10 +447,10 @@ export function bwrapArgs(config: SandboxConfig, home = process.env.HOME ?? home
     '--new-session',
   ];
   for (const path of systemDirs()) args.push('--ro-bind', path, path);
-  // /etc/resolv.conf often points into /run (systemd-resolved): without it no name resolves.
+  // /etc/resolv.conf often points into /run (systemd-resolved): without it no name resolves. The file
+  // alone: what is beside it are sockets of the running system, and its folder may be /run itself (0.35).
   const resolv = real('/etc/resolv.conf');
-  if (config.network && !inside(resolv, '/etc'))
-    args.push('--ro-bind-try', dirname(resolv), dirname(resolv));
+  if (config.network && !inside(resolv, '/etc')) args.push('--ro-bind-try', resolv, resolv);
   args.push('--ro-bind-try', '/sys', '/sys', '--proc', '/proc', '--dev', '/dev');
   for (const name of existsSync('/dev')
     ? readdirSync('/dev').filter((n) => n.startsWith('nvidia'))
