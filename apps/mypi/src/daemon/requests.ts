@@ -20,7 +20,9 @@ import {
 import {
   ACTIVE_STATES,
   agentLine,
+  errorMessage,
   OTHER_AGENTS,
+  serverText,
   sha256,
   truncate,
   UserError,
@@ -57,6 +59,7 @@ import { contextDefaultModel, readSettings } from '../models.js';
 import { COMMAND } from '../version.js';
 import { standardsOf } from './agent-draft.js';
 import type { DaemonContext } from './main.js';
+import { passed, type PullRequests } from './pull-requests.js';
 import {
   folderOf,
   isSandboxed,
@@ -79,7 +82,7 @@ const CHANGED = 'The plan changed since you read it, so nothing started.';
 export interface RequestDeps {
   threads: Threads;
   plan: PlanDeps;
-  store: Pick<TaskStore, 'forRequest'>;
+  store: Pick<TaskStore, 'forRequest' | 'patchPull'>;
   /** Start a run (`researchPlugin`). */
   startTask: (input: {
     repo: string;
@@ -91,15 +94,21 @@ export interface RequestDeps {
     agents: number;
     lead: boolean;
     checker: string;
-    request: { thread: string; base: string; test: RequestTest | null; directions: string[] };
+    request: {
+      thread: string;
+      base: string;
+      test: RequestTest | null;
+      directions: string[];
+      pull: { auto: true; asked: string } | null;
+    };
   }) => Promise<{ task: TaskView }>;
+  pulls: PullRequests;
+  /** Tell the person at once (`team.work`): an alert, on this computer only. */
+  tell: (event: { thread: string; message: string; detail: string }) => void;
   /** Who gives the second opinion on a run, or `off`. Tests say it. */
   checker?: () => Promise<string>;
 }
 const active = (task: TaskRecord) => ACTIVE_STATES.includes(task.state) || task.state === 'paused';
-/** The check passed each time it was run on the result: what a Build run's end check counts. */
-const passed = (task: TaskRecord) =>
-  task.state === 'done' && task.kept > 0 && task.confirmation?.effect === 3;
 /** What a run that ended makes of its thread. One the person stopped is "Not now". */
 export const outcomeOf = (task: TaskRecord): ThreadState =>
   task.state === 'stopped' ? 'declined' : passed(task) ? 'checked' : 'failed';
@@ -130,6 +139,20 @@ export function runLine(task: TaskRecord): string {
     : `None of ${task.experiments} attempts passed the check.`;
 }
 
+/**
+ * Why MyPi leaves the pull request to its person though they ticked it in advance, or null: it opens by
+ * itself only what the check and the second opinion agree on, for the request as they read it.
+ */
+export function leavesToPerson(task: TaskRecord, t: ThreadDetail): string | null {
+  const said = task.opinion?.at(-1);
+  if (said?.verdict === 'fail') return 'A second opinion says that it misses the goal.';
+  if (task.confirmation?.verdict !== 'confirmed') return 'The second opinion could not read it.';
+  if (task.pull?.noTest) return 'The change brings no test of the project’s own.';
+  if (lastAsked(t)?.id !== task.pull?.asked)
+    return `${serverText(t.askerName) || 'Your teammate'} wrote more since you started it.`;
+  return null;
+}
+
 export class Requests {
   /** Requests being started by this very process. */
   private readonly at = new Set<string>();
@@ -156,8 +179,24 @@ export class Requests {
       ]),
     ).slice(0, 32);
   }
+  /** The asker's own sentence is in a text: eight of their words in a row. */
+  private saysAgain = (t: ThreadDetail, text: string) =>
+    t.messages.some((m) => m.author === t.asker && repeats(text, m.text, 8));
+  /**
+   * Why a plan cannot go out as it is: each part of it ends in a commit, the report or the pull request,
+   * and those hold neither the asker's name nor their words (STEP3 A9).
+   */
+  private askerIn(t: ThreadDetail, plan: KeptPlan): string | null {
+    const name = serverText(t.askerName) || 'your teammate';
+    const again = [plan.goal, plan.check, plan.test?.text ?? '', plan.tests ?? '', ...plan.files];
+    if (again.some((text) => this.saysAgain(t, text)))
+      return `Say it in your own words first. The plan has a sentence of ${name}’s request in it, and others will read it.`;
+    return plan.names
+      ? `Take ${name}’s name out of the plan first. The project’s people will read it.`
+      : null;
+  }
   private planView(t: ThreadDetail, plan: KeptPlan, at: number): PlanView {
-    const { marks, used, project, name: _name, ...rest } = plan;
+    const { marks, used, project, name: _name, names: _names, ...rest } = plan;
     const source = (one: { kind: 'note' | 'summary'; id: number; private: boolean }) =>
       usedSource(this.sync, { ...one, cited: true });
     const sandbox = isSandboxed(this.deps.plan);
@@ -168,6 +207,7 @@ export class Requests {
       project: teamProject(this.sync, t.team, project) ?? { key: project, name: project },
       stops:
         planProblem(plan) ??
+        this.askerIn(t, plan) ??
         (!plan.trial
           ? 'The check was not tried yet.'
           : plan.trial.state === 'passes' || plan.trial.state === 'cannot'
@@ -179,7 +219,7 @@ export class Requests {
         const found = source({ kind, id, private: true });
         return found ? [{ part, source: found }] : [];
       }),
-      repeatsRequest: t.messages.some((m) => m.author === t.asker && repeats(plan.goal, m.text, 8)),
+      repeatsRequest: this.saysAgain(t, plan.goal),
       used: used.flatMap((one) => source(one) ?? []),
     };
   }
@@ -188,7 +228,14 @@ export class Requests {
     const row = planOf(this.sync, t);
     const task = store.forRequest(t.id);
     const run: RequestRun | null = task
-      ? { id: task.id, name: task.name, line: runLine(task), ended: !active(task) }
+      ? {
+          id: task.id,
+          name: task.name,
+          line: runLine(task),
+          ended: !active(task),
+          passed: passed(task),
+          pull: task.pull ?? null,
+        }
       : null;
     const on = rulesFor(this.sync, t.team);
     const waits = MAY_START.includes(t.state);
@@ -232,6 +279,12 @@ export class Requests {
   private open(t: ThreadDetail): ThreadDetail {
     if (this.at.has(t.id)) throw bad('This work is being started already.', undefined, 'CONFLICT');
     const run = this.deps.store.forRequest(t.id);
+    if (this.deps.pulls.busy(run?.id))
+      throw bad(
+        'Its pull request is being opened now.',
+        'Look at it again in a moment.',
+        'CONFLICT',
+      );
     if (t.state === 'working' || (run && active(run)))
       throw bad(
         'This work goes on already.',
@@ -409,6 +462,8 @@ export class Requests {
               ...still.condition.split('\n').map(agentLine).filter(Boolean),
               ...this.standards(),
             ],
+            // Their yes to the pull request in advance, for this one request (T22).
+            pull: still.pr ? { auto: true, asked: lastAsked(now)?.id ?? '' } : null,
           },
         })
         .catch(async (error: unknown) => {
@@ -471,8 +526,15 @@ export class Requests {
   /** "Not now", with why, when they say it. */
   async decline(t: ThreadDetail, why?: string): Promise<boolean> {
     const { threads } = this.deps;
+    const last = this.deps.store.forRequest(t.id);
+    if (this.deps.pulls.busy(last?.id))
+      throw bad(
+        'Its pull request is being opened now.',
+        'Look at it again in a moment.',
+        'CONFLICT',
+      );
     if (this.at.has(t.id) || t.state === 'working') {
-      const run = this.deps.store.forRequest(t.id);
+      const run = last;
       throw bad(
         'This work goes on already.',
         run ? `Stop it with \`${COMMAND} research stop ${run.name}\`.` : undefined,
@@ -501,7 +563,9 @@ export class Requests {
     const { threads, store } = this.deps;
     if (!this.sync.me) return;
     const waiting = new Set(
-      threads.mine().flatMap((row) => (row.op === 'state' ? [row.thread] : [])),
+      threads
+        .mine()
+        .flatMap((row) => (row.op === 'state' || row.op === 'message' ? [row.thread] : [])),
     );
     for (const t of threads.all()) {
       if (t.kind !== 'work' || t.owner !== this.sync.me || waiting.has(t.id) || this.at.has(t.id))
@@ -513,12 +577,53 @@ export class Requests {
       if (!now) continue;
       const to = this.next(now, run, broken);
       if (to) await threads.move(now, to).catch(() => {});
+      else if (run && t.state === 'checked') this.propose(t, run);
       if (broken) {
         this.brokenOff.delete(t.id);
         planStarted(this.sync, t.id);
         threads.tellHere(t.id);
       }
     }
+  }
+  /**
+   * Work that passed its check, on a thread that says so. When its pull request is open the thread hears
+   * where, once. When its person ticked in advance that it opens by itself, it is opened now, once: they
+   * are told what came of it, and after a try that failed it is theirs to press. A push may take minutes, so
+   * the other threads do not wait for it: `busy` holds this one.
+   */
+  private propose(t: ThreadDetail, run: TaskRecord) {
+    const { pulls, store, threads } = this.deps;
+    const pull = run.pull;
+    if (!pull || !passed(run) || pulls.busy(run.id)) return;
+    if (pull.url) {
+      if (!pull.told) threads.propose(t, pull.url, () => store.patchPull(run.id, { told: true }));
+      return;
+    }
+    if (!pull.auto || pull.problem) return;
+    const name = serverText(t.askerName) || 'your teammate';
+    const tell = (message: string, detail: string) =>
+      this.deps.tell({ thread: t.id, message, detail });
+    const why = leavesToPerson(run, t);
+    if (why) {
+      const text = `MyPi opened no pull request by itself. ${why}`;
+      pulls.failed(run, { text, fix: 'Look at the result, then open it yourself.' });
+      threads.tellHere(t.id);
+      return tell(`The work for ${name} passed its check. Look at it before it goes out.`, why);
+    }
+    void pulls
+      .open(run, { auto: true })
+      .then(
+        ({ url }) => tell(`MyPi opened the pull request for ${name}'s request, as you said.`, url),
+        (error: unknown) =>
+          tell(
+            `The work for ${name} passed its check, and its pull request could not be opened.`,
+            errorMessage(error),
+          ),
+      )
+      .finally(() => {
+        threads.tellHere(t.id);
+        void this.follow().catch(() => {});
+      });
   }
   private next(t: ThreadDetail, run: TaskRecord | undefined, broken: boolean): ThreadState | null {
     const ended = !run || !active(run);
@@ -565,9 +670,12 @@ export function requestRoutes(d: DaemonContext, requests: Requests, threads: Thr
 /** On the background service: the routes at once, and the threads follow once this one leads. */
 export function requestsPlugin(
   d: DaemonContext,
-  deps: Omit<RequestDeps, 'store'> & { store: TaskStore },
+  deps: Omit<RequestDeps, 'store' | 'tell'> & { store: TaskStore },
 ): Requests {
-  const requests = new Requests(deps);
+  const requests = new Requests({
+    ...deps,
+    tell: (event) => d.events.emit('team.work', { ...event }),
+  });
   const { threads } = deps;
   requestRoutes(d, requests, threads);
   const again = () => void requests.follow().catch(() => {});

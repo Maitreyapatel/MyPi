@@ -45,6 +45,7 @@ import { controlRoutes, specName } from './research-control.js';
 import { readRoutes, view, viewWithRecall } from './research-read.js';
 import { bool, int, optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
+import { pullRoutes, PullRequests } from './pull-requests.js';
 import { watchPlugin, type WatchDeps } from './watches.js';
 
 const STALE_MS = Number(process.env.MYPI_STALE_MS ?? 180_000);
@@ -228,7 +229,14 @@ export function researchPlugin(
      * check runs, and what the person told the agents alone. The last two are kept with the run, never
      * in the repository.
      */
-    request?: { thread: string; base: string; test: RequestTest | null; directions: string[] };
+    request?: {
+      thread: string;
+      base: string;
+      test: RequestTest | null;
+      directions: string[];
+      /** Its person ticked that the pull request opens once it passes; the asker's last words then. */
+      pull: { auto: true; asked: string } | null;
+    };
   }) => {
     const spec = parseSpec(input.text, input.path);
     const model = await runModel({ model: input.model });
@@ -297,7 +305,7 @@ export function researchPlugin(
       host,
       model: model ?? null,
       checker: checker === undefined ? settingChecker() : checker,
-      ...(request ? { request: request.thread, base: request.base } : {}),
+      ...(request ? { request: request.thread, base: request.base, pull: request.pull } : {}),
       private: input.private ?? false,
     });
     record(task, 'research.state', { state: 'created' });
@@ -709,5 +717,15 @@ export function researchPlugin(
     autonomy,
     spawn: spawnCoordinator,
   });
-  return { store, board, inbox, spawnCoordinator, startTask, artifactsDir: resolve(artifacts) };
+  const pulls = new PullRequests({ d, store, board });
+  pullRoutes(d, pulls, store);
+  return {
+    store,
+    board,
+    inbox,
+    spawnCoordinator,
+    startTask,
+    artifactsDir: resolve(artifacts),
+    pulls,
+  };
 }

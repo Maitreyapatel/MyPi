@@ -89,6 +89,8 @@ export function readRoutes(deps: {
     const row = task.request
       ? (asker.get(task.request) as { asker_name?: string } | undefined)
       : undefined;
+    // 0.35: either of the two may have deleted the thread. The run goes on, and can still be proposed.
+    if (task.request && !row) return { requestGone: true };
     return row?.asker_name ? { askedBy: String(row.asker_name) } : {};
   };
   // 0.29, for the Work list: each run with its project's name and the agent that does its work.

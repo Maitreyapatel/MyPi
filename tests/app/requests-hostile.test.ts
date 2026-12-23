@@ -96,7 +96,14 @@ describe('whatever a request says, only what Ben approved runs', () => {
       const { ready, start, ended } = await world.at({
         plan: () => ({ ...planFor(world.last()), goal: text(), why: text(), unsure: text() }),
       });
-      const id = await request(ann, text());
+      // The model was led to write it. With her very sentence in the goal it would not start at all.
+      const copied = await ready(
+        await request(ann, `${text()} And that is all there is to it, Ben.`),
+      );
+      if (copied.plan!.repeatsRequest)
+        expect(copied.plan!.stops).toMatch(/^Say it in your own words first\./);
+      started.length = 0;
+      const id = await request(ann, `You know what to do: ${name}.`);
       const { plan, sandbox } = await ready(id);
       // Before Start: the check he reads, in a sandbox. Without one, nothing at all.
       expect(ran(0)).toEqual(sandbox ? [plan!.check] : []);

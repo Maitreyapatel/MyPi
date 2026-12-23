@@ -40,6 +40,13 @@ export function planLines(
   const id = shortId(t.id);
   const out: string[] = [];
   if (run) out.push('', run.line, `  See it: \`${command} research status ${run.name}\`.`);
+  if (run?.pull?.url) out.push(`  The pull request: ${run.pull.url}`);
+  else if (run?.passed) {
+    if (run.pull?.problem)
+      out.push(`  ${[run.pull.problem.text, run.pull.problem.fix].filter(Boolean).join(' ')}`);
+    if (run.pull?.noTest) out.push('  The change brings no test of the project’s own.');
+    out.push(`  Open its pull request: \`${command} research pr ${run.name}\`.`);
+  }
   if (view.state === 'writing') return [...out, '', 'Your MyPi is writing a plan.'];
   if (view.state === 'starting') return [...out, '', 'The work is being started.'];
   if (view.state === 'started') return out;

@@ -107,7 +107,11 @@ function messages(threads: Threads, t: ThreadDetail): ThreadMessageView[] {
       sources: m.sources,
       at: m.at,
       sending: m.sending,
-      canTakeBack: m.author === sync.me && m.id !== firstMessageId(t.id),
+      // Where a pull request is stays true whether it is said or not.
+      canTakeBack:
+        m.author === sync.me &&
+        m.id !== firstMessageId(t.id) &&
+        !(t.kind === 'work' && m.via === 'mypi'),
     }));
 }
 /**
@@ -181,36 +185,40 @@ export const threadItem = (threads: Threads, t: ThreadDetail): ThreadItem => ({
 export function answersDone(threads: Threads, limit = 100): AnswerDone[] {
   const { sync } = threads;
   const used = sync.db.prepare('SELECT used FROM agent_answers WHERE message = ?');
-  return threads
-    .all()
-    .filter((t) => t.owner === sync.me)
-    .flatMap((t) =>
-      t.messages.flatMap((m, i): AnswerDone[] => {
-        if (m.via !== 'mypi' || m.author !== sync.me) return [];
-        const row = used.get(m.id) as Row | undefined;
-        const sources = row && (JSON.parse(String(row.used)) as UsedHere[]);
-        return [
-          {
-            thread: t.id,
-            message: m.id,
-            asker: { id: t.asker, name: t.askerName },
-            team: threadLine(threads, t).team,
-            question: t.messages.slice(0, i).findLast((q) => q.author === t.asker)?.text ?? t.title,
-            answer: m.text,
-            at: m.at,
-            used:
-              sources?.flatMap((source): NonNullable<AnswerDone['used']> => {
-                if (source.kind === 'page') return [{ kind: 'page' }];
-                const { kind, id = 0, why, cited } = source;
-                const shown = usedSource(sync, { kind, id, private: why === 'opened', cited });
-                return shown ? [shown] : [];
-              }) ?? null,
-          },
-        ];
-      }),
-    )
-    .sort((a, b) => b.at - a.at)
-    .slice(0, limit);
+  return (
+    threads
+      .all()
+      // What it writes about work is no answer: the thread has that.
+      .filter((t) => t.owner === sync.me && t.kind === 'ask')
+      .flatMap((t) =>
+        t.messages.flatMap((m, i): AnswerDone[] => {
+          if (m.via !== 'mypi' || m.author !== sync.me) return [];
+          const row = used.get(m.id) as Row | undefined;
+          const sources = row && (JSON.parse(String(row.used)) as UsedHere[]);
+          return [
+            {
+              thread: t.id,
+              message: m.id,
+              asker: { id: t.asker, name: t.askerName },
+              team: threadLine(threads, t).team,
+              question:
+                t.messages.slice(0, i).findLast((q) => q.author === t.asker)?.text ?? t.title,
+              answer: m.text,
+              at: m.at,
+              used:
+                sources?.flatMap((source): NonNullable<AnswerDone['used']> => {
+                  if (source.kind === 'page') return [{ kind: 'page' }];
+                  const { kind, id = 0, why, cited } = source;
+                  const shown = usedSource(sync, { kind, id, private: why === 'opened', cited });
+                  return shown ? [shown] : [];
+                }) ?? null,
+            },
+          ];
+        }),
+      )
+      .sort((a, b) => b.at - a.at)
+      .slice(0, limit)
+  );
 }
 /** A row of `agent_answers.used`, as `composeAnswer` made it. */
 interface UsedHere {

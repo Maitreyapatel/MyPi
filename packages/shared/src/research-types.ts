@@ -123,6 +123,23 @@ export interface OpinionRound {
  * `before`: it began before that held for it, so it may have read more, and the team gets nothing.
  */
 export type RunRecall = 'team' | 'private' | 'before';
+/** The pull request of a run (0.35, STEP3 A9), as far as this computer knows. */
+export interface RunPull {
+  /** Its address and number. Absent: MyPi opened none. */
+  url?: string;
+  number?: number;
+  at?: number;
+  /** For work a teammate asked for: its person ticked that it opens once the work passes. */
+  auto?: boolean;
+  /** The asker's last words when they did. With newer ones, it is theirs to press again. */
+  asked?: string;
+  /** Why the last try opened none, or why MyPi did not try, and what to do. */
+  problem?: { text: string; fix: string | null; at: number };
+  /** The change brings no test, and the one that checked it is not in the project. */
+  noTest?: boolean;
+  /** The asker's thread was told of it. */
+  told?: boolean;
+}
 export interface TaskView {
   id: string;
   name: string;
@@ -188,6 +205,10 @@ export interface TaskView {
   request?: string | null;
   /** Who asked for it, by name (0.35); absent once the thread is gone. For this computer only. */
   askedBy?: string;
+  /** The thread it was started for is gone (0.35): one of its two people deleted it. */
+  requestGone?: boolean;
+  /** Its pull request (0.35). Null or absent: nothing was tried. */
+  pull?: RunPull | null;
   /** Its project by the name its page has (0.29). Only `research/list` fills it. */
   projectName?: string;
   /**

@@ -31,17 +31,25 @@ const state = read(${JSON.stringify(state)}, {});
 const note = () => fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ program: '${program}', args }) + '\\n');
 const say = (code, text) => { process.stderr.write(text + '\\n'); process.exit(code); };
 `;
-  const program = (name: string, body: string) => {
-    writeFileSync(join(bin, name), `${head(name)}${body}`);
+  const program = (name: string, body: string, as = name) => {
+    writeFileSync(join(bin, name), `${head(as)}${body}`);
     chmodSync(join(bin, name), 0o755);
   };
+  // Only a push goes through the stand-in: the hundred other calls of a run stay fast.
   program(
-    'git',
-    `if (args.includes('push')) { note(); if (state.push) say(state.push.code, state.push.says); }
+    'git-push',
+    `note();
+if (state.push) say(state.push.code, state.push.says);
 const { status } = require('node:child_process').spawnSync(${JSON.stringify(real)}, args, { stdio: 'inherit' });
 process.exit(status ?? 1);
 `,
+    'git',
   );
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh\nfor a in "$@"; do [ "$a" = push ] && exec '${join(bin, 'git-push')}' "$@"; done\nexec '${real}' "$@"\n`,
+  );
+  chmodSync(join(bin, 'git'), 0o755);
   program(
     'gh',
     `note();

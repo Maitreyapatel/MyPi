@@ -8,7 +8,7 @@ import {
   type ThreadState,
   type ThreadVia,
 } from '@mypi/protocol';
-import type { ResearchKind, TaskState } from './research-types.js';
+import type { ResearchKind, RunPull, TaskState } from './research-types.js';
 import type { StateWord } from './words.js';
 
 export const ITEM_KINDS = ['profile', 'project'] as const;
@@ -900,7 +900,7 @@ export interface PlanView extends PlanFields {
   /** Why Start is off as the plan stands, or null. */
   stops: string | null;
   marks: PlanMark[];
-  /** The goal says a sentence of the request again, and the project's people will read the goal. */
+  /** The goal says a sentence of the request again. Then it cannot be started: others read the goal. */
   repeatsRequest: boolean;
   /** Files the check runs, which the work may not change. */
   keeps: string[];
@@ -915,6 +915,9 @@ export interface RequestRun {
   /** Where it is or how it ended, in one plain line. */
   line: string;
   ended: boolean;
+  /** Its check passed each time in the end: a pull request can be opened of it. */
+  passed: boolean;
+  pull: RunPull | null;
 }
 /** A teammate's request to you as `threads/plan` gives it: for you alone, on this computer. */
 export interface RequestView {

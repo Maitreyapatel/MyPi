@@ -226,6 +226,24 @@ export async function marksOf(
   return marks;
 }
 
+/**
+ * Whether a plan names who asked for it, in a part that goes into the project: a word of their name, as it
+ * is written, that the project does not have.
+ */
+async function namesAsker(
+  thread: ThreadDetail,
+  plan: Pick<KeptPlan, 'goal' | 'check' | 'test' | 'files' | 'tests' | 'base'>,
+  project: { root: string; tracked: readonly string[] },
+): Promise<boolean> {
+  const words = (text: string) => text.match(/[\p{L}\p{N}_]{3,}/gu) ?? [];
+  const parts = [plan.goal, plan.check, plan.test?.text ?? '', plan.tests ?? '', ...plan.files];
+  const said = new Set(parts.flatMap(words));
+  const named = words(thread.askerName).filter((word) => said.has(word));
+  if (!named.length) return false;
+  const known = await inProject(named.join(' '), { ...project, commit: plan.base?.commit });
+  return named.some((word) => !known.includes(word));
+}
+
 /** Where a request's commands run: isolated when this computer can, else as the person. */
 const sandboxOf =
   (deps: PlanDeps, root: string, network: boolean, common: string) =>
@@ -293,7 +311,11 @@ export async function settlePlan(
 ): Promise<KeptPlan> {
   const tracked = await trackedFiles(root, plan.base?.commit).catch(() => []);
   const next = { ...plan, keeps: filesOfCheck(plan.check, plan.files, tracked) };
-  return { ...next, marks: await marksOf(sync, thread, next, { root, tracked }) };
+  return {
+    ...next,
+    marks: await marksOf(sync, thread, next, { root, tracked }),
+    names: await namesAsker(thread, next, { root, tracked }),
+  };
 }
 
 const SUBMIT = {

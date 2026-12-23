@@ -449,7 +449,30 @@ export function movedWords(gain: number, direction?: string | null): string {
 export const askedForBy = (run: {
   request?: string | null;
   askedBy?: string | null;
-}): string | null => (run.request ? `Asked for by ${run.askedBy ?? 'a teammate'}` : null);
+  requestGone?: boolean;
+}): string | null =>
+  !run.request
+    ? null
+    : run.requestGone
+      ? 'The request was deleted.'
+      : `Asked for by ${run.askedBy ?? 'a teammate'}`;
+/**
+ * The address of a pull request in what a MyPi wrote about work, fit to link to, or null: the one
+ * `https://HOST/OWNER/REPO/pull/N` there (and what other code hosts call it), with nothing hidden in it.
+ */
+export function pullRequestUrl(
+  text: string,
+): { url: string; number: number; place: string } | null {
+  const found = text.match(/https?:\/\/\S+/g) ?? [];
+  const match =
+    /^https:\/\/([\w.-]+(?::\d+)?(?:\/[\w.~-]+){2,6})\/(?:-\/)?(?:pull|pulls|pull-requests|merge_requests)\/([1-9]\d{0,9})$/.exec(
+      found.length === 1 ? found[0].replace(/[.,;:!?)\]]+$/, '') : '',
+    );
+  // A browser would read `..` as another place than the one that is shown.
+  return match && !/\/\.{1,2}\//.test(match[0])
+    ? { url: match[0], number: Number(match[2]), place: match[1]!.replace(/\/-$/, '') }
+    : null;
+}
 /**
  * What a run in a team's project reads of your notes, and how to let it read more (0.35); null for a run
  * no team has a part in. `how` is what to do: the terminal and the page say it in their own way.
@@ -510,7 +533,7 @@ export function threadWords(t: ThreadLike, now = Date.now()): string {
     case 'checked':
       return mine ? `The work is done. ${name} looks at it now.` : 'The work passed its check.';
     case 'proposed':
-      return 'A pull request is open.';
+      return mine ? `${name}'s MyPi opened a pull request for you.` : 'The pull request is open.';
     case 'declined':
       return mine ? `${name} said: not now.` : 'You said: not now.';
     case 'failed':

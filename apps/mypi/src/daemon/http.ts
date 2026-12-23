@@ -80,6 +80,8 @@ export const EXPOSED_ROUTES = [
     'pause',
     'resume',
     'confirm',
+    // 0.35: open a run's pull request. Only at this computer (class `never`).
+    'pr',
     'report',
     'log',
     'diff',

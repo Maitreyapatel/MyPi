@@ -132,7 +132,7 @@ const TABLE = `
     --now                       Stop at once
   research log NAME             Timeline of the run
   research report NAME          The report (also written to disk)
-  research pr NAME              Open a draft pull request from the result branch (needs gh)
+  research pr NAME              Open a draft pull request from the result branch, with its evidence (needs gh). For a teammate's request it asks first
   research remove NAME          Delete the run's records (its branch and the record of what was tried stay)
     --yes                       Do not ask
   research ask "QUESTION"       A background investigation of the repo and the web with a cited report

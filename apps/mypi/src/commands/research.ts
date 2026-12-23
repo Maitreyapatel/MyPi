@@ -51,7 +51,8 @@ import type { EvidenceAnswer } from '../daemon/evidence-route.js';
 import { call, ensureDaemon } from '../daemon/client.js';
 import { launchPi } from '../launch.js';
 import { modelStatus } from '../models.js';
-import { emit, flag, out, parseFlags } from '../output.js';
+import { confirm, emit, flag, out, parseFlags } from '../output.js';
+import { terminal } from './evidence.js';
 import { researchWorker } from '../research-worker.js';
 import { COMMAND } from '../version.js';
 import { watchWorker } from '../watch-worker.js';
@@ -697,6 +698,32 @@ export async function researchCommand(contexts: Contexts, args: string[]) {
       });
       const t = detail.task;
       if (!t.kept || !t.branch) throw new UserError(`"${t.name}" has no kept changes to propose.`);
+      // 0.35: work for a teammate goes as its page sends it, and only by its person, at a terminal. A run
+      // that may have read all your notes is asked about, since its report goes along.
+      const readAll = t.recall === 'private' || t.recall === 'before';
+      if (t.request || readAll) {
+        if (!terminal())
+          throw new UserError(
+            t.request
+              ? 'Only you open the pull request of a teammate’s request, in a terminal.'
+              : 'This run may have read all your notes, so only you open its pull request, in a terminal.',
+            `Or press the button on its page: \`${COMMAND} ui\`.`,
+          );
+        if (readAll)
+          out('This run may have read all your notes. Its report goes along and may repeat them.');
+        if (t.pull?.noTest) out('The change brings no test of the project’s own.');
+        if (!(await confirm(`Push ${t.branch} and open a draft pull request?`, false)))
+          return out('Nothing was pushed.');
+      }
+      if (t.request) {
+        const made = await call<{ url: string; number: number }>(
+          context,
+          '/research/pr',
+          { task: t.id, ...(readAll ? { private: true } : {}) },
+          15 * 60_000,
+        );
+        return emit(flags, made, () => `The pull request is open: ${made.url}`);
+      }
       const report = await call<{ text: string | null }>(context, '/research/report', {
         task: t.id,
       });

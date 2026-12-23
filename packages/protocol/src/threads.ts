@@ -50,7 +50,8 @@ export type ThreadKind = (typeof THREAD_KINDS)[number];
 /**
  * Where a thread is. `waiting`: for the owner's computer. `passed`: to its person. `answered`.
  * Only for work: `working` (a run is at it), `checked` (its check passed), `proposed` (a pull
- * request is open), `declined` ("Not now"), `failed`. `closed` is the end.
+ * request is open; the message with its address moves it there, the one thing a MyPi writes about
+ * work), `declined` ("Not now"), `failed`. `closed` is the end.
  */
 export const THREAD_STATES = [
   'waiting',

@@ -85,6 +85,8 @@ function cli(request: RequestView, answers: boolean[], started: object[] = []) {
 }
 
 describe('the plan in the terminal', () => {
+  const lines = (patch: Partial<RequestView>, of: Partial<PlanView> = {}) =>
+    planLines(view(patch, of), thread).join('\n');
   it('says all that would be started, and how', () => {
     expect(planLines(view(), thread)).toEqual([
       '',
@@ -125,8 +127,6 @@ describe('the plan in the terminal', () => {
     expect(text).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u202e]/);
   });
   it('says why there is none, why it cannot be started, and what became of the work', () => {
-    const lines = (patch: Partial<RequestView>, of: Partial<PlanView> = {}) =>
-      planLines(view(patch, of), thread).join('\n');
     expect(lines({ state: 'none', plan: null, why: 'No folder is here.' })).toContain(
       'There is no plan. No folder is here.',
     );
@@ -136,10 +136,32 @@ describe('the plan in the terminal', () => {
     );
     expect(lines({}, { stops: 'x' })).not.toContain('mypi team start');
     expect(lines({ sandbox: false })).toContain("The agent's commands run as you.");
-    const run = { id: 'r', name: 'request-1a2b3c', line: 'The work has begun.', ended: false };
+    const run = {
+      ...{ id: 'r', name: 'request-1a2b3c', line: 'The work has begun.', ended: false },
+      ...{ passed: false, pull: null },
+    };
     expect(lines({ state: 'started', run })).toBe(
       '\nThe work has begun.\n  See it: `mypi research status request-1a2b3c`.',
     );
+  });
+  it('under work that passed: how to open its pull request, why it did not go, or where it is', () => {
+    const run = {
+      ...{ id: 'r', name: 'request-1a2b3c', line: 'The check passed 3 of 3 times.', ended: true },
+      ...{ passed: true, pull: null },
+    };
+    const open = 'Open its pull request: `mypi research pr request-1a2b3c`.';
+    expect(lines({ run })).toContain(open);
+    const problem = { text: 'Nothing was pushed.', fix: 'Try again.', at: 1 };
+    const failed = lines({ run: { ...run, pull: { problem, noTest: true } } });
+    expect(failed).toContain('Nothing was pushed. Try again.');
+    expect(failed).toContain('The change brings no test of the project’s own.');
+    expect(failed).toContain(open);
+    const url = 'https://github.com/acme/api/pull/7';
+    const there = lines({ run: { ...run, pull: { url, number: 7 } } });
+    expect(there).toContain(`The pull request: ${url}`);
+    expect(there).not.toContain(open);
+    // Work that did not pass has none.
+    expect(lines({ run: { ...run, passed: false } })).not.toContain('pull request:');
   });
   it('is under a thread only for the person it came to, at a terminal', async () => {
     const own = cli(view(), []);

@@ -11,7 +11,6 @@ import { addEpisode } from '@mypi/memory';
 import { Board, TaskStore } from '@mypi/research';
 import type { ChatDetail, ChatView, TaskView } from '@mypi/shared';
 import { chatPlugin } from '../../apps/mypi/src/daemon/chat.js';
-import { evidenceRoutes } from '../../apps/mypi/src/daemon/evidence-route.js';
 import { annAndBen, submit, write } from '../helpers/request-work.js';
 import { messageText, type FakeRequest, type Reply } from '../helpers/fake-openai.js';
 import { git, gitRepo } from '../helpers/tmp.js';
@@ -223,8 +222,6 @@ async function atWork(more: Parameters<typeof world.at>[0] = {}) {
     },
     ...more,
   });
-  // A result carries its evidence, with the notes the run relied on.
-  evidenceRoutes(work.d);
   const board = new Board(ben.memory.db);
   let seq = board.latestSeq();
   const pump = setInterval(() => {

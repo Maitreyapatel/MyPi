@@ -29,8 +29,10 @@ import {
   mostlyWithdrawn,
   movedWords,
   noteWords,
+  pullRequestUrl,
   readableNumber,
   readableNumbers,
+  askedForBy,
   recallLine,
   RESULT_WORDS,
   resultCounts,
@@ -788,4 +790,36 @@ test('what a run in a team’s project reads of your notes, and how it could rea
   expect(line('before')).toContain('the team gets nothing of it');
   // No team has a part in it: nothing is said.
   expect(line()).toBeNull();
+});
+
+test('the address of a pull request in what a MyPi wrote about work: one, whole, and nothing else is a link (0.35)', () => {
+  const url = 'https://github.com/acme/api/pull/7';
+  const found = { url, number: 7, place: 'github.com/acme/api' };
+  for (const text of [url, `The pull request is open: ${url}`, `It is open (${url}).`])
+    expect(pullRequestUrl(text), text).toEqual(found);
+  expect(pullRequestUrl('https://git.acme.dev:8443/a/b/c/-/merge_requests/12')).toEqual({
+    url: 'https://git.acme.dev:8443/a/b/c/-/merge_requests/12',
+    number: 12,
+    place: 'git.acme.dev:8443/a/b/c',
+  });
+  for (const text of [
+    'http://github.com/acme/api/pull/7',
+    'javascript:alert(1)//github.com/acme/api/pull/7',
+    'https://ben:x@github.com/acme/api/pull/7',
+    'https://github.com/acme/api/pull/7?next=https://evil.example',
+    'https://github.com/acme/../evil/pull/7',
+    'https://github.com/acme/api/pull/7/files',
+    'https://github.com/acme/api/issues/7',
+    'https://github.com/pull/7',
+    `${url} and https://evil.example/a/b/pull/1`,
+    'https://github.com/acme/аpi/pull/7',
+    'no address',
+  ])
+    expect(pullRequestUrl(text), text).toBeNull();
+});
+
+test('a run for a teammate says so, and that its request is gone (0.35)', () => {
+  expect(askedForBy({})).toBeNull();
+  expect(askedForBy({ request: 'th_1', askedBy: 'Ann' })).toBe('Asked for by Ann');
+  expect(askedForBy({ request: 'th_1', requestGone: true })).toBe('The request was deleted.');
 });

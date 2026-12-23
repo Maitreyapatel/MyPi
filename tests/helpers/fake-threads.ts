@@ -291,6 +291,20 @@ export class FakeThreads {
       fail(400, 'An answer that goes by itself names at least one source.');
   }
 
+  /** The one thing a MyPi writes about work: the address of a pull request in a project of the team. */
+  private mayPropose(t: Kept, me: string, message: MessageBody) {
+    if (t.owner !== me)
+      fail(403, 'Only the computer of the person who was asked can answer as their MyPi.');
+    if (!mayMove('work', t.state, 'proposed', 'computer'))
+      fail(409, 'This thread has moved on since. Look at it again.', THREAD_CODES.movedOn);
+    if (message.sources?.length)
+      fail(400, 'The message with a pull request names no source: the pull request says it all.');
+    const found = message.text.match(/https?:\/\/\S+/g) ?? [];
+    const place = /^https:\/\/(\S+?)\/pull\/[1-9]\d{0,9}$/.exec(found[0]?.toLowerCase() ?? '')?.[1];
+    if (found.length !== 1 || !place || !this.projectIn(t.team, place, me))
+      fail(400, 'This message needs one https address: a pull request in a project of this team.');
+  }
+
   /** `/v1/teams/:team/…` and `/v1/threads…`; null when the path is none of these. */
   handle(
     me: string,
@@ -474,7 +488,9 @@ export class FakeThreads {
       if (taken === me) return this.detail(t, me);
       if (taken) fail(409, 'Another message in this thread has this id.');
       if (t.state === 'closed') movedOn('This thread is closed. Start a new one.');
-      if (message.via === 'mypi') this.mayAnswerAlone(t, me, token, message);
+      const pull = message.via === 'mypi' && t.kind === 'work';
+      if (pull) this.mayPropose(t, me, message);
+      else if (message.via === 'mypi') this.mayAnswerAlone(t, me, token, message);
       const them = this.agentOf(t.team, t.owner)!;
       if (!asked && !them.on)
         fail(409, `${them.name}'s MyPi is not answering in this team now.`, THREAD_CODES.off);
@@ -483,7 +499,7 @@ export class FakeThreads {
       const sources = this.sourcesOf(t, message);
       this.add(t, { id: message.id, author: me, via: message.via, text: message.text, sources });
       if (!asked) this.claims.delete(t);
-      const to: ThreadState = asked ? 'answered' : 'waiting';
+      const to: ThreadState = pull ? 'proposed' : asked ? 'answered' : 'waiting';
       const actor: ThreadActor = message.via === 'mypi' ? 'computer' : asked ? 'owner' : 'asker';
       this.changed(t, mayMove(t.kind, t.state, to, actor) ? to : undefined);
     }
@@ -502,6 +518,8 @@ export class FakeThreads {
         const claim = this.claimOf(t);
         if (claim && claim.token !== token)
           fail(409, 'Another of your computers is at this thread now.', THREAD_CODES.claimed);
+        if (state === 'proposed')
+          fail(400, 'Send the message with the pull request’s address: that moves the thread.');
       }
       this.changed(t, state);
     }

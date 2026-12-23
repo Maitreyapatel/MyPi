@@ -427,6 +427,7 @@ const NOTE_PATHS = [
  * - `tasks.reads` and `chats.reads`: what a run, or a chat that writes for one, reads of your notes
  *   (`reads.ts` in research). 'team:ID': only what that team has, since it gets the result. 'all':
  *   everything. Null: it is from before 0.35, or a chat that writes for no team.
+ * - `tasks.pull`: a run's pull request (`RunPull`), JSON: its address, or why the last try opened none.
  */
 const AGENT_PAGE = [
   `CREATE TABLE agent_records(uid TEXT PRIMARY KEY, what TEXT NOT NULL, data TEXT NOT NULL,
@@ -449,6 +450,7 @@ const AGENT_PAGE = [
   `ALTER TABLE tasks ADD COLUMN base TEXT`,
   `ALTER TABLE tasks ADD COLUMN reads TEXT`,
   `ALTER TABLE chats ADD COLUMN reads TEXT`,
+  `ALTER TABLE tasks ADD COLUMN pull TEXT`,
 ];
 const MIGRATIONS: string[][] = [
   SCHEMA,

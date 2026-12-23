@@ -374,6 +374,13 @@ export class Threads {
         detail: serverText(t.title),
       });
     }
+    if (t.asker === this.sync.me && t.state === 'proposed' && before?.state !== 'proposed') {
+      this.emit('team.answer', {
+        thread: t.id,
+        message: `${serverText(t.ownerName) || 'A teammate'}'s MyPi opened a pull request for you.`,
+        detail: serverText(t.title),
+      });
+    }
     if (t.asker === this.sync.me && t.state === 'answered' && last?.author === t.owner) {
       if (!isNew(last) || this.waitedOn.get(t.id)) return;
       this.emit('team.answer', {
@@ -668,7 +675,7 @@ export class Threads {
       if (body.team) this.markPublished(body.team, this.agentBody(body.team));
       return;
     }
-    if (op === 'message' && body.message!.via === 'mypi') {
+    if (op === 'message' && body.message!.via === 'mypi' && this.get(thread)?.kind !== 'work') {
       this.forgetAnswer(body.message!.id);
       return;
     }
@@ -937,6 +944,22 @@ export class Threads {
     return transaction(this.db, () =>
       keep(message.id) ? this.queue('message', id, { message }) : null,
     );
+  }
+  /**
+   * Tell who asked for work where its pull request is, as the one thing your MyPi writes there. The server
+   * moves the thread to `proposed` by it (STEP3 A9). `also` is kept in the same step, so it goes once.
+   */
+  propose(t: Pick<ThreadDetail, 'id'>, url: string, also: () => void) {
+    const message: MessageBody = {
+      id: newId('tm'),
+      via: 'mypi',
+      text: `The pull request is open: ${url}`,
+    };
+    transaction(this.db, () => {
+      also();
+      this.queue('message', t.id, { message });
+    });
+    void this.flush();
   }
   /** Threads that wait for this computer to answer, the longest waiting first. */
   toAnswer(): ThreadDetail[] {

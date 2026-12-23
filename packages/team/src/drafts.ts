@@ -52,6 +52,8 @@ export interface KeptPlan extends PlanFields {
   trial: PlanTrial | null;
   /** The parts whose words come from a private note, and from which. */
   marks: { part: PlanMark['part']; kind: 'note' | 'summary'; id: number }[];
+  /** A part of it has the asker's name, which is no word of the project. */
+  names?: boolean;
   /** Files the check runs, which the work may not change. */
   keeps: string[];
   used: MadeDraft['used'];

@@ -16,6 +16,7 @@ import { measure } from './metric.js';
 import { confirm, confirmationPairs, incomplete } from './rigor.js';
 import { Measurements } from './measurements.js';
 import { itemTable } from './per-item.js';
+import { lacksTest } from './pull-request.js';
 import { runTried, triedLessons, unsavedLessons } from './tried.js';
 import { askOpinion, buildConfirmation } from './opinion.js';
 import { endReason, nothingMeasured, unmeasured } from './ending.js';
@@ -209,6 +210,9 @@ export async function finish(
     if (lessons.length) await deps.saveLessons(task, lessons, measured).catch(() => {});
   }
   task = store.get(id)!;
+  // Work for a teammate whose own test is not kept (0.35): its person reads whether the project got one.
+  if (task.request && (await lacksTest(task).catch(() => false)))
+    store.patchPull(id, { noTest: true });
   const diffStat =
     task.baseCommit && task.bestCommit && task.baseCommit !== task.bestCommit
       ? await git(task.repo, 'diff', '--stat', task.baseCommit, task.bestCommit).catch(() => '')

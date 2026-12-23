@@ -331,6 +331,8 @@ export function notifier(d: DaemonContext) {
         'team.ask',
         'team.answer',
         'team.unsent',
+        // What came of a request's pull request that its person ticked in advance.
+        'team.work',
         'remote.run',
         'remote.paired',
         'sessions.alert',

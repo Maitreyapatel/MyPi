@@ -84,6 +84,7 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'research/sample': 'run',
   'research/plan': (args) => (args.op === 'add' ? 'run' : 'change'),
   'research/hosts/list': 'read',
+  'research/pr': 'never', // pushes code and opens a pull request in the person's name
   'research/hosts/test': 'never',
   'research/hosts/add': 'never',
   'research/hosts/remove': 'never',

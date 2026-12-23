@@ -304,6 +304,8 @@ const run = (line: string, ended: boolean) => ({
   name: 'request-4f1c9a',
   line,
   ended,
+  passed: false,
+  pull: null,
 });
 const OFFER: StartAnswer = {
   started: false,

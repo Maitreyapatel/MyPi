@@ -6,11 +6,12 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
 import { TaskStore, type TaskRecord } from '@mypi/research';
-import type { RequestView, StartAnswer, ThreadView } from '@mypi/shared';
+import type { DaemonEvent, RequestView, StartAnswer, ThreadView } from '@mypi/shared';
 import { Answering, type AnsweringDeps } from '../../apps/mypi/src/daemon/answering.js';
 import { memoryRoutes, type DaemonContext } from '../../apps/mypi/src/daemon/main.js';
 import { Requests, requestsPlugin } from '../../apps/mypi/src/daemon/requests.js';
 import { chatReads, runReads } from '../../apps/mypi/src/daemon/run-reads.js';
+import { evidenceRoutes } from '../../apps/mypi/src/daemon/evidence-route.js';
 import { researchPlugin } from '../../apps/mypi/src/daemon/research.js';
 import { agentRoutes } from '../../apps/mypi/src/daemon/agents.js';
 import { Events, jsonServer } from '../../apps/mypi/src/daemon/server.js';
@@ -151,6 +152,9 @@ export async function workplace(
   await configureAgent(context.dirs.agent, model.url);
   const events = new Events();
   const stops: (() => void)[] = [];
+  /** Every event the service told, as its alerts and its pages hear them. */
+  const told: DaemonEvent[] = [];
+  events.on((event) => void told.push(event));
   const d = {
     memory,
     routes,
@@ -199,6 +203,7 @@ export async function workplace(
     checker,
     ...research,
   });
+  evidenceRoutes(d);
   runReads(d, who.sync, research.store);
   d.runReads = chatReads(d, who.sync, research.store);
   answering.start();
@@ -209,6 +214,7 @@ export async function workplace(
   const plan = (id: string) => who.route<RequestView>('/threads/plan', { id });
   return {
     d,
+    told,
     context,
     dir,
     model,

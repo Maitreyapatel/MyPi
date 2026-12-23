@@ -453,6 +453,8 @@ export function describeEvent(
       const [from, to] = values(d.baseline, d.best);
       return `${reader.people ? runState({ state: s(d.state) }).label : s(d.state)}: ${from} → ${to}, ${s(d.kept)} kept of ${s(d.experiments)}`;
     }
+    case 'research.pr':
+      return `pull request open: ${s(d.url)}`;
     case 'research.question':
       return `question #${s(d.id)}: ${truncate(s(d.text), 140)}`;
     case 'research.question.closed':

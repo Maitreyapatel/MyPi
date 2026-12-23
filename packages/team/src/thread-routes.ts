@@ -47,6 +47,9 @@ const optional = (b: Body, key: string): string | undefined =>
 /** Text to send: without what nobody sees, and with home folders as `~`, as notes go to a team. */
 const words = (b: Body, key: string) => forTeam(cleanLines(named(b, key)));
 
+/** Work a teammate asked you for passed its check, and what comes next is yours to say. */
+const isDone = (t: { state: string; mine: boolean; sending: boolean }) =>
+  t.state === 'checked' && !t.mine && !t.sending;
 /** A teammate as a person or an agent names them, and the team you share. */
 interface Found {
   id: string;
@@ -249,7 +252,7 @@ export function threadRoutes(host: TeamHost, sync: TeamSync): Threads {
         .filter((t) => !person || t.with.id === person)
         .filter((t) =>
           b.needs === true
-            ? t.needsYou || t.unread || !!t.notSent || hasLook(t)
+            ? t.needsYou || t.unread || !!t.notSent || hasLook(t) || isDone(t)
             : b.all === true || open(t),
         )
         .slice(0, 500),

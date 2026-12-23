@@ -36,6 +36,7 @@ import {
   type TodayItem,
   type TodayProject,
   type TodayRunning,
+  type RequestView,
   type ThreadItem,
   type ThreadPage,
 } from '@mypi/shared';
@@ -811,14 +812,31 @@ async function threadItems(
             ]
           : [],
       });
+    } else if (t.state === 'checked' && !t.mine) {
+      // The work is done. What comes next is said on its page, where the result is.
+      const plan = await ask<RequestView>(d, '/threads/plan', { id: t.id });
+      add({
+        kind: 'ask',
+        title: `The work for ${t.with.name} passed its check: ${t.title}`,
+        detail:
+          plan?.run?.pull?.problem?.text ??
+          'Look at the result. Then open the pull request, or say “not now”.',
+        actions: [],
+      });
     } else if (t.unread)
       add({
         kind: 'answer',
-        title: `${t.with.name}${t.state === 'answered' ? ' answered' : ''}: ${t.title}`,
+        // "Ben's MyPi opened a pull request for you.", then what was asked for.
+        title:
+          t.state === 'proposed'
+            ? t.words
+            : `${t.with.name}${t.state === 'answered' ? ' answered' : ''}: ${t.title}`,
         detail:
-          t.state === 'answered' && last
-            ? truncate(last.text.replace(/\s+/g, ' '), SHOWN)
-            : t.words,
+          t.state === 'proposed'
+            ? t.title
+            : t.state === 'answered' && last
+              ? truncate(last.text.replace(/\s+/g, ' '), SHOWN)
+              : t.words,
         actions: [
           { label: 'Dismiss', route: 'threads/seen', body: { id: t.id }, done: 'Dismissed.' },
         ],
