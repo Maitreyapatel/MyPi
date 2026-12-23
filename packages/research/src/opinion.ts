@@ -144,8 +144,15 @@ export function opinionStop(task: Pick<TaskView, 'checker' | 'opinion'>): string
  * A Build run's end check: the acceptance command 3 times on the best commit. With a checker
  * (`round` given), "confirmed" also needs its last word on that commit to agree, or the person to
  * have kept the change; a call that failed is said plainly, never taken as agreement.
+ *
+ * `unasked`: nobody asked for that checker (0.35). MyPi takes one by itself for a teammate's request, so
+ * that it could not answer says nothing of the result. The evidence names the missing opinion.
  */
-export function buildConfirmation(passed: number, round?: OpinionRound | null): ConfirmationView {
+export function buildConfirmation(
+  passed: number,
+  round?: OpinionRound | null,
+  unasked = false,
+): ConfirmationView {
   const confirmation = (verdict: ConfirmationView['verdict'], line: string): ConfirmationView => ({
     pairs: [],
     effect: passed,
@@ -160,7 +167,8 @@ export function buildConfirmation(passed: number, round?: OpinionRound | null): 
       'not confirmed',
       `The acceptance command passed ${passed} of 3 times: flaky.`,
     );
-  if (round === undefined || round?.verdict === 'pass' || round?.verdict === 'kept')
+  const silent = unasked && (!round || round.verdict === 'error');
+  if (silent || round === undefined || round?.verdict === 'pass' || round?.verdict === 'kept')
     return confirmation('confirmed', 'The acceptance command passed 3 of 3 times: confirmed.');
   if (round?.verdict === 'fail')
     return confirmation(

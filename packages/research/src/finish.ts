@@ -75,7 +75,7 @@ async function confirmResult(id: string, deps: CoordinatorDeps, ctx: RunContext,
     }
     // The commit the three runs measured (0.33): evidence names the code a check saw.
     const confirmation: ConfirmationView = {
-      ...buildConfirmation(passed, round),
+      ...buildConfirmation(passed, round, !!task.request),
       commit: task.bestCommit,
       baseCommit: null,
     };

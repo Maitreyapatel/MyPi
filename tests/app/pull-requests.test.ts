@@ -6,7 +6,13 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { PullRequest, TaskRecord } from '@mypi/research';
-import type { PlanView, RequestView, TaskView, TodayFeed } from '@mypi/shared';
+import {
+  readCard,
+  type PlanView,
+  type RequestView,
+  type TaskView,
+  type TodayFeed,
+} from '@mypi/shared';
 import { planLines } from '@mypi/team';
 import { offeredOps, OPS, refusal as refusedRemotely } from '@mypi/remote';
 import { EXPOSED_ROUTES } from '../../apps/mypi/src/daemon/http.js';
@@ -143,6 +149,41 @@ describe('from checked work to a pull request', () => {
     // "What it did" lists answers, and this is none.
     expect(await ben.route('/threads/answers')).toEqual({ answers: [] });
   }, 90_000);
+
+  it.each([
+    ['cannot answer', { verdict: 'maybe' }, 'complete', 'Confirmed.'],
+    [
+      'disagrees',
+      { verdict: 'fail', reasons: ['It renames nothing.'] },
+      'partial',
+      'Not confirmed.',
+    ],
+  ])(
+    'the card of work that passed, when a second opinion MyPi chose %s',
+    async (_what, answer, status, word) => {
+      const { id, task } = await worked(
+        {
+          ...WORK,
+          other: (system) => (/second opinion/.test(system) ? JSON.stringify(answer) : '{}'),
+        },
+        {},
+        { checker: async () => 'pi' },
+      );
+      await inState(ann, id, 'checked');
+      await press(task);
+      const { body } = hub.pulls()[0]!;
+      expect(body).toContain(`### MyPi evidence: ${status}\n`);
+      expect(body).toContain(`**${word}**`);
+      const record = readCard(body)!;
+      const silent = status === 'complete';
+      expect(record.checks[0]!.result).toBe(silent ? 'passed' : 'unknown');
+      // What nobody said is named where the card says what was not checked.
+      expect(record.gaps.some((gap) => gap.kind === 'no-opinion')).toBe(silent);
+      expect(/\*\*Not checked\*\*\n- No second opinion/.test(body)).toBe(silent);
+      expect(body.includes('was not confirmed when it was measured again')).toBe(!silent);
+    },
+    90_000,
+  );
 
   it('a push that fails leaves it checked, says why, and can be tried again', async () => {
     const { work, id, task } = await worked();

@@ -130,6 +130,7 @@ export function runLine(task: TaskRecord): string {
       said?.verdict === 'pass' && 'A second opinion agrees.',
       said?.verdict === 'fail' &&
         `A second opinion says it misses the goal: ${agentLine(said.reasons[0] ?? 'it gave no reason.')}`,
+      said?.verdict === 'error' && 'The second opinion could not be had.',
     ]
       .filter(Boolean)
       .join(' ');
@@ -148,7 +149,8 @@ export function runLine(task: TaskRecord): string {
 export function leavesToPerson(task: TaskRecord, t: ThreadDetail): string | null {
   const said = task.opinion?.at(-1);
   if (said?.verdict === 'fail') return 'A second opinion says that it misses the goal.';
-  if (task.confirmation?.verdict !== 'confirmed') return 'The second opinion could not read it.';
+  if (task.checker && (!said || said.verdict === 'error'))
+    return 'The second opinion could not read it.';
   if (task.pull?.noTest) return 'The change brings no test of the project’s own.';
   if (lastAsked(t)?.id !== task.pull?.asked)
     return `${serverText(t.askerName) || 'Your teammate'} wrote more since you started it.`;
