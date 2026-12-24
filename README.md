@@ -7,7 +7,7 @@
   <img
     src="docs/images/harness-light.png"
     width="600"
-    alt="Frontend, backend, data, design and research share one harness: memory, autoresearch, a bot for each person, proof and rules. It works with Claude Code, Codex and Pi. Cursor, Copilot and Gemini come later."
+    alt="Frontend, backend, data, design and research share one harness around the agents they use. Memory: what you know, and what the team knows. Autoresearch: ideas tried and measured, for a goal you set. A bot for each person answers teammates and takes on work. It works with Claude Code, Codex and Pi. Cursor, Copilot and Gemini come later."
   />
 </picture>
 
