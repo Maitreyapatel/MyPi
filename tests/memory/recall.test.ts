@@ -132,8 +132,26 @@ test('retired notes are never recalled; citations raise use counts', async () =>
 test('remember classifies preferences vs project conventions', () => {
   const pref = memory.remember('I prefer short answers', { cwd: repo });
   expect(pref).toMatchObject({ kind: 'profile', type: 'preference' });
-  const conv = memory.remember('The API server listens on port 8080', { cwd: repo });
+  const conv = memory.remember('The API server answers in JSON', { cwd: repo });
   expect(conv).toMatchObject({ kind: 'project', type: 'convention' });
+});
+
+// 0.35.1: it counted as a team rule, and came unasked to every session.
+test('where something is is a fact; told as a rule it stays one', () => {
+  const type = (text: string) => memory.remember(text, { cwd: repo }).type;
+  for (const text of [
+    'The API server listens on port 8080',
+    'Staging runs on port 4310.',
+    'The docs are at https://docs.example.com/api',
+  ])
+    expect(type(text), text).toBe('fact');
+  for (const text of [
+    'Use port 4310 for staging',
+    'Run the server on port 8080 for the tests',
+    'We deploy from https://ci.example.com',
+    'Line length is 100',
+  ])
+    expect(type(text), text).toBe('convention');
 });
 
 // 0.35: a project's "never" is how the project works. As a preference it never reached the team.

@@ -71,6 +71,15 @@ export interface SourceState {
   backfill: boolean;
 }
 const LOOKBACK = 30 * 24 * 3600 * 1000;
+/**
+ * Whether a note only says where something is ("Staging runs on port 4310"): a fact, for whoever asks (0.35.1).
+ * Said as a rule ("Use port 4310 for staging") it is one, and comes to every session of the project.
+ */
+const saysWhere = (text: string) =>
+  /\bports? \d|\bhttps?:\/\/\S/i.test(text) &&
+  !/\b(must|should|always|never|only|use|keep|put|run|start|set|do not|don['’]t|avoid|before|after|every|we)\b/i.test(
+    text,
+  );
 /** Infer a sensible kind/type for text a person asked to remember. */
 export function classify(text: string, inProject: boolean): { kind: ItemKind; type: ItemType } {
   if (/^\s*(\$ |`)/.test(text) || /^\s*(pnpm|npm|uv|pip|python|make|cargo|go|git) /.test(text))
@@ -78,7 +87,7 @@ export function classify(text: string, inProject: boolean): { kind: ItemKind; ty
   if (/\b(i|me|my|i'm|i’d|i'd)\b|\b(always|never|prefer|please)\b/i.test(text))
     return { kind: 'profile', type: 'preference' };
   return inProject
-    ? { kind: 'project', type: 'convention' }
+    ? { kind: 'project', type: saysWhere(text) ? 'fact' : 'convention' }
     : { kind: 'profile', type: 'preference' };
 }
 /** The first person, or a word about the person: what makes a note one about them. */
