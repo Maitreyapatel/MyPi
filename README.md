@@ -16,11 +16,11 @@ MyPi runs on each person's computer, beside Claude Code, Codex or
 
 ## Key features
 
-- **Personal memory.** Remembers how you work, in Claude Code, Codex and Pi. Private to you.
+- **Personal memory.** Remembers how you work, in Claude Code, Codex and Pi. No teammate sees it.
 - **Team memory.** Decisions, rules and past attempts, ready for everyone.
 - **Autoresearch.** Set a goal. MyPi has ideas tried in private copies, measures each one, and keeps what helps.
 - **Your MyPi.** A bot of your own. It answers teammates, and takes on work you approve.
-- **Proof on pull requests.** What was checked, and what was not.
+- **Evidence on pull requests.** What was checked, and what was not.
 - **Rules said once.** Write `/mypi rule …` in a GitHub review, and it reaches the whole team.
 
 Not built yet: a **team board** where work moves when its check passes, a **heads-up** when two people change
