@@ -73,11 +73,12 @@ describe('a team from the command line', () => {
 
   it('a note of hers alone is not “shared soon”, and a list says where the others are', async () => {
     await mypi(fay, web, 'remember', '--project', 'Tests run with npm test');
+    await mypi(fay, web, 'remember', '--project', 'I like my own test names');
     const row = await listed('npm test');
     expect(row).toContain(' · web · ');
     expect(row).not.toMatch(/shar|goes to/);
     expect(await mypi(fay, api, 'memory', 'list')).toContain(
-      'No notes for this project yet. 1 in others: `mypi memory list --everywhere`.',
+      'No notes for this project yet. 2 in others: `mypi memory list --everywhere`.',
     );
   }, 60_000);
 
@@ -96,6 +97,9 @@ describe('a team from the command line', () => {
     // Nobody is there to say yes: it shows what would go, and goes nowhere.
     const asked = await mypi(fay, web, 'team', 'share');
     expect(asked).toContain('Sharing web (github.com/shop/web) with My team.');
+    // What she would say yes to, word for word, and what stays with her.
+    expect(asked).toContain('1 note goes to the team:\n  #1 Tests run with npm test\n');
+    expect(asked).toContain('stays private (looks personal): ');
     expect(asked).toContain('Nothing shared.');
     expect(teamOf('web')?.personal ?? true).toBe(true);
   }, 60_000);

@@ -34,6 +34,8 @@ interface Project {
 export const teamNamed = <T extends Named>(teams: T[], wanted: string): T | undefined =>
   teams.find((t) => t.slug === wanted || t.id === wanted) ??
   teams.find((t) => t.name.toLowerCase() === wanted.trim().toLowerCase());
+/** How many of the notes that go are named before the question. */
+const LISTED = 15;
 const short = (text: string) => (text.length > 90 ? `${text.slice(0, 89)}…` : text);
 
 /** Which team, in words: the one that is not there, the ones there are, or how to make one. */
@@ -84,7 +86,17 @@ export async function shareCli(cli: Cli) {
       ? `Sharing ${there ? 'more of ' : ''}${what} with ${into.name}.`
       : `${there ? 'Sharing more of' : 'Making a team project of'} ${what}.`,
   );
-  cli.out(`${shared.length} of your notes here go to the team.`);
+  // The notes themselves, and not only how many (0.35.1): this is what the person says yes to.
+  cli.out(
+    shared.length
+      ? `${shared.length === 1 ? '1 note goes' : `${shared.length} notes go`} to the team:`
+      : 'No note goes to the team yet.',
+  );
+  for (const n of shared.slice(0, LISTED)) cli.out(`  #${n.id} ${short(n.text)}`);
+  if (shared.length > LISTED)
+    cli.out(
+      `  …and ${shared.length - LISTED} more. All notes of this project: \`${command} memory list\`.`,
+    );
   for (const n of kept.slice(0, 5))
     cli.out(`  stays private (${n.why}): #${n.id} ${short(n.text)}`);
   for (const n of blocked.slice(0, 5))

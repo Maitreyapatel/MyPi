@@ -15,7 +15,8 @@ One harness for the whole team: the guides and the README say what MyPi is now.
 - **An answer you keep becomes a note you can read first.** It begins with the question, and you may change it.
 - **Today shows what needs you first,** and tells an answer of a teammate from one of their MyPi.
 - **The first `mypi` after `mypi login` asks nothing.** It says which two small programs Pi gets, from where, before it does.
-- **`mypi team share` sends the notes it showed you at once.** Some waited 10 more minutes, and it said that all were shared.
+- **`mypi team share` lists the notes that would go,** not only how many, before it asks. What it listed goes at once: some notes waited 10
+  more minutes, and it said that all were shared.
 - **Security: a note could steer the terminal that lists it.** Escape sequences in a teammate's note or name were printed as they came. They are taken out now, wherever MyPi prints for a person.
 - **Fixed: "Staging runs on port 4310" was filed as a rule.** A note that only says where something is, with a port or an address, is a fact.
 - **Fixed: the terminal named the wrong day** for something of the evening, west of Greenwich.

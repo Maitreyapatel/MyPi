@@ -51,12 +51,15 @@ In the project's folder:
 mypi team share --team NAME
 ```
 
-It moves the project to the team (or joins it, if the team has it already) and shows which of your
-earlier notes would go first. When you are in one team only, you can leave its name out:
+It shows which of your notes go, and asks. Then it moves the project to the team, or joins it when the team has it
+already. When you are in one team only, you can leave its name out:
 
 ```text
 Sharing api (github.com/acme/api) with Acme.
-31 of your notes here go to the team.
+3 notes go to the team:
+  #8 Staging runs on port 4310
+  #11 We squash-merge
+  #31 Amounts are whole cents, never decimals
   stays private (looks personal): #12 I prefer small PRs
   not shared (contains an API key or token): #40 deploy key …
 Share with Acme? [y/N]
