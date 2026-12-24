@@ -31,7 +31,7 @@ the same files, and **team goals** that MyPi keeps true.
 | You want to                                 | Use                                                 |
 | ------------------------------------------- | --------------------------------------------------- |
 | Speed up slow tests, or move another number | `mypi try`                                          |
-| Bring in a new teammate                     | `mypi team invite`                                  |
+| Bring in a new teammate                     | `mypi team invite --team NAME`                      |
 | Get an answer from a teammate's MyPi        | `mypi team ask NAME "…"`                            |
 | Get a change made in a teammate's project   | `mypi team request NAME "…"`                        |
 | See what was checked before you review      | The card on the pull request, or `mypi evidence`    |
@@ -56,7 +56,7 @@ the same files, and **team goals** that MyPi keeps true.
    mypi team create "My team"
    cd your-project
    mypi team share --team "My team"     # shows which notes would go, then asks
-   mypi team invite                     # one link for each teammate
+   mypi team invite --team "My team"    # one link for each teammate
    ```
 
 **More than 10 people, or your own server?** [Reach out to us](https://cloud.orqira.dev/contact).
@@ -69,7 +69,7 @@ More in [Get started](docs/user/get-started.md), [Teams](docs/user/team.md) and
 
 | What                               | Where                                                             |
 | ---------------------------------- | ----------------------------------------------------------------- |
-| Code, conversations, model keys    | On your computer, never stored on a server                        |
+| Code, conversations, model keys    | On your computer                                                  |
 | Notes about you, session summaries | On your computers, and in your private workspace when you sign in |
 | Project notes, results of runs     | With your team, for projects you share                            |
 | A question to a teammate           | Between the two of you                                            |

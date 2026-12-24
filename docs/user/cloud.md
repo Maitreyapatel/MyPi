@@ -177,6 +177,7 @@ directories without a git remote never join on their own.
 ```sh
 mypi team create "Acme Robotics"       # or create the team in the dashboard
 mypi team share --team acme-robotics   # in the project
+mypi team invite --team acme-robotics  # a link for one person
 ```
 
 `team share` shows which notes go, then moves the project from your private workspace into the
@@ -191,7 +192,7 @@ A project syncs to one place. If your team already has it and you join that team
 project is used; your earlier notes go to the team only when you run `mypi team share`.
 
 Notes about the team rather than one project ("We squash-merge") go in the
-[team handbook](team.md#team-handbook). Invite people from the team's Invites tab in the dashboard.
+[team handbook](team.md#team-handbook). You can also invite people from the team's Invites tab in the dashboard.
 More in [Teams](team.md).
 
 ## On your organisation's server

@@ -79,6 +79,8 @@ export interface SavedNote extends MemoryItem {
    * Left out for any other note.
    */
   looksPersonal?: boolean;
+  /** Its team gets it after this many minutes, so that it can still be kept back (0.35.1). */
+  teamIn?: number;
 }
 /**
  * How a team rule was used (0.34): how many agents' sessions it reached, how often an agent cited

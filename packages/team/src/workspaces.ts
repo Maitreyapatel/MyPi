@@ -3,10 +3,32 @@
 import { randomBytes } from 'node:crypto';
 import { getMeta, isTemporary, mergeProjects, setMeta, type Row } from '@mypi/memory';
 import { keyKind, localProjectId, type TeamProjectInfo } from '@mypi/shared';
+import { teamNamed } from './share-cli.js';
 import type { TeamSync } from './sync.js';
 
 /** True when the server gives every account a private workspace. */
 export const hasPrivate = (sync: TeamSync) => sync.workspaces.some((w) => w.personal);
+/**
+ * Where `mypi team share` puts a repository (0.35.1): the team it is in, the one that was named, or your
+ * only one. `into` is null when nobody can say yet, and `teams` are the ones you have. Nothing where the
+ * server is one team itself, or where you are a guest of the team that has it.
+ */
+export async function shareTarget(sync: TeamSync, at: Row | null, named: unknown) {
+  if (!hasPrivate(sync)) return {};
+  const inTeam = at && !at.personal ? String(at.workspace) : null;
+  const wanted = typeof named === 'string' && named ? named : null;
+  const teams = () =>
+    sync.workspaces.filter((w) => !w.personal).map(({ id, slug, name }) => ({ id, slug, name }));
+  const find = () => {
+    const mine = teams();
+    if (wanted) return teamNamed(mine, wanted);
+    return inTeam ? mine.find((t) => t.id === inTeam) : mine.length === 1 ? mine[0] : undefined;
+  };
+  // A team that was made in the browser a moment ago is known after another look at the server.
+  if (!find()) await sync.refresh().catch(() => {});
+  const into = find();
+  return into || !inTeam || wanted ? { into: into ?? null, teams: teams() } : {};
+}
 /** Repositories you switched off: they are never added to your private workspace on their own. */
 export const switchedOff = (sync: TeamSync) => getMeta<string[]>(sync.db, 'cloud.off') ?? [];
 export function setOff(sync: TeamSync, project: string, off: boolean) {

@@ -71,12 +71,14 @@ mypi login
 mypi team create "My team"
 cd your-project
 mypi team share --team "My team"
-mypi team invite
+mypi team invite --team "My team"
 ```
 
-`mypi team share` shows which notes would go, and asks first. `mypi team invite` prints a link for one teammate, who
-runs `mypi team join LINK`. To let teammates ask you through MyPi, run `mypi ui`, open **People**, then **You: Your
-MyPi**. More in [Teams](team.md).
+`mypi team share` shows which notes would go, and asks first. `mypi team invite` prints a link for one teammate. They
+open it, create an account and install MyPi. Or make the team and its links in the dashboard, under **Teams**.
+
+To let teammates ask you through MyPi, run `mypi ui`, open **People**, then **You: Your MyPi**. Each person turns on
+their own. Then ask: `mypi team ask NAME "Which port does staging use?"`. More in [Teams](team.md).
 
 ## More
 
@@ -84,8 +86,7 @@ MyPi**. More in [Teams](team.md).
   message and learns from the session. See [memory](memory.md).
 - **Remember something:** `mypi remember "We deploy on Tuesdays"`, then `mypi recall "deploy"`.
 - **MyPi Cloud and teams:** `mypi login` syncs your notes to every computer and gives you a
-  dashboard. Then `mypi team create`, `mypi team share` and `mypi team invite`. See
-  [MyPi Cloud](cloud.md) and [teams](team.md).
+  dashboard. A team starts with `mypi team create NAME`. See [MyPi Cloud](cloud.md) and [teams](team.md).
 - **Memory in Claude Code and Codex:** `mypi connect` gives them your notes and MyPi's tools, and
   MyPi learns from their sessions. See [Claude Code and Codex](other-agents.md).
 - **The browser view:** `mypi ui` opens Today, Work, Knowledge, your projects, Ask MyPi (`Ctrl K`)

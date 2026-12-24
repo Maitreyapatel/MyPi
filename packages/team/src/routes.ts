@@ -25,7 +25,7 @@ import { watchTopics } from './topics.js';
 import { teamResearch } from './runs.js';
 import { evidencePlugin, type EvidenceOptions } from './evidence-routes.js';
 import { pendingLinks } from './everywhere.js';
-import { keyFor } from './workspaces.js';
+import { keyFor, shareTarget } from './workspaces.js';
 import {
   dismiss,
   experts,
@@ -194,13 +194,23 @@ export async function teamPlugin(host: TeamHost) {
     if (!team || team.personal || item.share === 'shared') return false;
     return item.share !== 'blocked' && looksPersonal(item, sync.names());
   };
+  /** A note that waits to go to a team, and is new there. */
+  const goesToTeam = (id: number) => {
+    const item = memory.items.get(id);
+    const team = item?.kind === 'project' && !item.author ? sync.teamOf(item.project) : null;
+    return !!team && !team.personal && item?.share === 'pending';
+  };
   // A save says when the team will not get the note (0.35), also the save of a corrected one.
   for (const path of ['/memory/save', '/memory/edit']) {
     const inner = routes.get(path);
     if (inner)
       routes.set(path, async (b) => {
         const saved = (await inner(b)) as MemoryItem;
-        return staysPersonal(saved) ? { ...saved, looksPersonal: true } : saved;
+        if (staysPersonal(saved)) return { ...saved, looksPersonal: true };
+        // A new note of a team's project: when the team has it.
+        const waits =
+          path === '/memory/save' && goesToTeam(saved.id) && sync.options.publishMinutes();
+        return waits ? { ...saved, teamIn: waits } : saved;
       });
   }
   /** Your notes that stay with you though their project is a team's: how many, and the newest. */
@@ -231,7 +241,7 @@ export async function teamPlugin(host: TeamHost) {
     await sync.sync();
     return sync.status();
   });
-  routes.set('/team/share/preview', (b) => {
+  routes.set('/team/share/preview', async (b) => {
     const { identity, groups } = preview(cwd(b));
     const team = sync.teamOf(identity.id);
     return {
@@ -240,6 +250,8 @@ export async function teamPlugin(host: TeamHost) {
       groups,
       // Results of runs in your private workspace (0.35): they stay with you.
       runs: team?.personal ? runsToLeave(sync, String(team.id)).length : 0,
+      // The team it goes to (0.35.1, optional).
+      ...(await shareTarget(sync, team, b.team)),
     };
   });
   /**

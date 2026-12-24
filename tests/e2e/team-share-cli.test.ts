@@ -1,0 +1,141 @@
+// A team from the command line, the way a new person does it (0.35.1): make it, share a repository with it,
+// invite someone, and save a note for it. Every step says which team it is about, and never that
+// something is with a team when it is not.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import { mypi, ROOT, testEnv, type Env } from '../helpers/cli.js';
+import { standInBackend } from '../helpers/backend.js';
+import { git, gitRepo, tempDir } from '../helpers/tmp.js';
+
+let dir: { path: string; cleanup: () => Promise<void> };
+let server: Awaited<ReturnType<typeof standInBackend>>;
+let fay: Env;
+let web: string;
+let api: string;
+const at = async (name: string) => {
+  const root = await gitRepo(join(dir.path, name), { 'README.md': `# ${name}\n` });
+  git(root, 'remote', 'add', 'origin', `git@github.com:shop/${name}.git`);
+  return root;
+};
+const refused = (cwd: string, ...args: string[]) =>
+  mypi(fay, cwd, ...args).then(
+    () => 'it was done',
+    (error: Error) => error.message,
+  );
+const teamOf = (name: string) =>
+  [...server.fake.projects.values()].find((p) => p.remote === `github.com/shop/${name}`);
+const onServer = (text: string) =>
+  [...server.fake.records.values()].some((r) => !r.deleted && r.data.text === text);
+beforeAll(async () => {
+  dir = await tempDir('mypi-team-share-');
+  server = await standInBackend('MyPi Cloud', { privateWorkspaces: true });
+  server.fake.nextSignIn = server.fake.addPerson('Fay', 'fay@example.com').id;
+  fay = testEnv(join(dir.path, 'fay'), {
+    MYPI_TEAM_KEYRING: 'off',
+    BROWSER: join(ROOT, 'tests', 'helpers', 'fake-browser.mjs'),
+  });
+  web = await at('web');
+  api = await at('api');
+}, 60_000);
+afterAll(async () => {
+  await mypi(fay, dir.path, 'daemon', 'stop').catch(() => {});
+  await server.close();
+  await dir.cleanup();
+});
+
+describe('a team from the command line', () => {
+  it('begins with signing in', async () => {
+    expect(await refused(web, 'team', 'create', 'My team')).toMatch(
+      /This computer is not signed in\.[\s\S]*mypi login/,
+    );
+    await mypi(fay, web, 'login', server.base);
+  }, 60_000);
+
+  it('with no team yet, sharing says so and moves nothing', async () => {
+    const said = await refused(web, 'team', 'share', '--yes');
+    expect(said).toContain('You are not in a team yet.');
+    expect(said).toContain('Make one: `mypi team create NAME`.');
+    expect(await refused(web, 'team', 'share', '--team', 'shop')).toContain(
+      'You are not in a team called shop.',
+    );
+    expect(teamOf('web')?.personal ?? true).toBe(true);
+  }, 60_000);
+
+  it('making a team says how to fill it', async () => {
+    const out = await mypi(fay, web, 'team', 'create', 'My team');
+    expect(out).toContain('Created the team My team.');
+    expect(out).toContain('`mypi team share --team my-team`');
+    expect(out).toContain('`mypi team invite --team my-team`');
+  }, 60_000);
+
+  it('a private repository is not shared without a name or a yes', async () => {
+    // It is about to leave a place that only Fay sees: with `--yes` she names where it goes.
+    expect(await refused(web, 'team', 'share', '--yes')).toContain(
+      '`mypi team share --team my-team --yes`',
+    );
+    // Nobody is there to say yes: it shows what would go, and goes nowhere.
+    const asked = await mypi(fay, web, 'team', 'share');
+    expect(asked).toContain('Sharing web (github.com/shop/web) with My team.');
+    expect(asked).toContain('Nothing shared.');
+    expect(teamOf('web')?.personal ?? true).toBe(true);
+  }, 60_000);
+
+  it('goes to the team that was named, as it is written or by its short name', async () => {
+    const out = await mypi(fay, web, 'team', 'share', '--team', 'my TEAM', '--yes');
+    expect(out).toContain('Sharing web (github.com/shop/web) with My team.');
+    expect(out).toContain('Invite people to My team with `mypi team invite --team my-team`.');
+    expect(teamOf('web')).toMatchObject({ personal: false });
+    // From then on the team is known, and nothing leaves a private place.
+    expect(await mypi(fay, web, 'team', 'share', '--yes')).toContain(
+      'Sharing more of web (github.com/shop/web) with My team.',
+    );
+  }, 60_000);
+
+  it('an invite is for the whole team, or says that it is not', async () => {
+    const team = await mypi(fay, api, 'team', 'invite', '--team', 'my-team');
+    expect(team).toContain('Invite link for the team My team (single use');
+    expect(team).toContain(`${server.base}/i/stand-in-my-team`);
+    const one = await mypi(fay, web, 'team', 'invite');
+    expect(one).toContain('Invite link for web (single use');
+    expect(one).toContain(
+      'It is for web only. For all of My team: `mypi team invite --team my-team`.',
+    );
+    expect(await refused(web, 'team', 'invite', '--team', 'my-team', '--owner')).toContain(
+      '--owner is for one repository.',
+    );
+    // A repository that is only hers: what to do, not only that it cannot be.
+    await mypi(fay, api, 'remember', '--project', 'The API listens on port 8080');
+    for (let i = 0; i < 100 && !teamOf('api'); i++) await new Promise((r) => setTimeout(r, 100));
+    const own = await refused(api, 'team', 'invite');
+    expect(own).toContain('api is private to you.');
+    expect(own).toContain('`mypi team share --team NAME`');
+  }, 90_000);
+
+  it('a new note says when the team gets it, and goes at once when she shares it herself', async () => {
+    const out = await mypi(fay, web, 'remember', 'Staging listens on port 4310');
+    const id = /Saved #(\d+)/.exec(out)![1]!;
+    expect(out).toContain(
+      `Your team gets it in 10 minutes; keep it back with \`mypi memory private ${id}\`.`,
+    );
+    expect(onServer('Staging listens on port 4310')).toBe(false);
+    expect(await mypi(fay, web, 'memory', 'share', id)).toContain('will be shared with your team');
+    for (let i = 0; i < 100 && !onServer('Staging listens on port 4310'); i++)
+      await new Promise((r) => setTimeout(r, 100));
+    expect(onServer('Staging listens on port 4310')).toBe(true);
+    // A note about her says nothing of a team, and a private repository has none.
+    expect(await mypi(fay, web, 'remember', '--global', 'Prefers short answers')).not.toContain(
+      'Your team',
+    );
+    expect(await mypi(fay, api, 'remember', '--project', 'Deploys are on Tuesday')).not.toContain(
+      'Your team',
+    );
+  }, 90_000);
+
+  it('with two teams it asks which one', async () => {
+    await mypi(fay, api, 'team', 'create', 'Side');
+    const said = await refused(api, 'team', 'share');
+    expect(said).toContain('Which team? Add --team NAME.');
+    expect(said).toMatch(/Your teams: (my-team, side|side, my-team)\./);
+    expect(teamOf('api')).toMatchObject({ personal: true });
+  }, 60_000);
+});

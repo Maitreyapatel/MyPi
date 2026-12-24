@@ -20,8 +20,13 @@ Team sync needs a server. Yours is one of two:
 The server is a separate product, and no part of the open-source MyPi. When a teammate sends you an invite link, you do
 not set anything up: the link names the server.
 
-Signed in already (see [MyPi Cloud](cloud.md))? Create a team with `mypi team create NAME`, then
-share a project with it: `mypi team share --team NAME`.
+Signed in already (see [MyPi Cloud](cloud.md))? Three commands start a team, the last two as often as you like:
+
+```sh
+mypi team create "My team"
+mypi team share --team "My team"    # in a project's folder: the project goes to the team
+mypi team invite --team "My team"   # a link for one person
+```
 
 ## Join a team
 
@@ -43,18 +48,18 @@ browser. `mypi team status` shows your team, projects and who is in them.
 In the project's folder:
 
 ```sh
-mypi team share
+mypi team share --team NAME
 ```
 
-It makes the project a team project (or joins it, if it already is one) and shows which of your
-earlier notes would go first:
+It moves the project to the team (or joins it, if the team has it already) and shows which of your
+earlier notes would go first. When you are in one team only, you can leave its name out:
 
 ```text
-Making a team project of api (github.com/acme/api).
+Sharing api (github.com/acme/api) with Acme.
 31 of your notes here go to the team.
   stays private (looks personal): #12 I prefer small PRs
   not shared (contains an API key or token): #40 deploy key …
-Share? [y/N]
+Share with Acme? [y/N]
 ```
 
 Notes that look personal stay on your own computers, never the team: a preference, and a note that
@@ -66,7 +71,9 @@ Runs of a project in your private workspace read all your notes. So when that pr
 the results of those runs leave your workspace and stay on the computers they ran on. Notes they
 learned stay with you too, until you share one with `mypi memory share N`.
 
-Then invite people: `mypi team invite` prints a single-use link (`--owner` for another owner).
+Then invite people: `mypi team invite --team NAME` prints a link for one person. Whoever opens it is in the team,
+with all its projects, and can ask its people's MyPi. Without `--team` the link is for this project
+only: a guest, who sees nothing else of the team (`--owner` for another owner of the project).
 
 Clones and worktrees of the same repository are the same project for everyone. A folder without
 git has nothing a teammate's computer can match: they link theirs with `mypi cloud link NAME`.

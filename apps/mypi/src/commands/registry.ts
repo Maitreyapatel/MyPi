@@ -197,6 +197,7 @@ const TABLE = `
     --team NAME                 The team to share with (moves the repository out of your private workspace)
     --yes                       Do not ask
   team invite                   Make an invite link for this repository's team project
+    --team NAME                 For the whole team instead: all its projects, and asking each other's MyPi
     --owner                     The person becomes an owner (can remove people)
     --days N                    How long the link works (default 3)
   team members                  Who is in this repository's team project

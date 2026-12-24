@@ -1,4 +1,3 @@
-import { projectIdentity } from '@mypi/memory';
 import {
   ipc,
   UserError,
@@ -22,6 +21,7 @@ import {
   type TeamLink,
 } from './credentials.js';
 import { reviewRepeats } from './review-repeats.js';
+import { createCli, here, inviteCli, shareCli } from './share-cli.js';
 import { threadCli } from './thread-cli.js';
 
 /** What `mypi team …` needs from the mypi command line. */
@@ -41,7 +41,7 @@ export interface Cli {
   stayUp?: (on: boolean) => Promise<void>;
 }
 interface Me {
-  teams?: { personal: boolean }[];
+  teams?: { personal: boolean; name: string; slug: string }[];
   user: TeamUser;
   team: string;
   projects: TeamProjectInfo[];
@@ -53,8 +53,8 @@ export async function teamApi(cli: Cli) {
   const link = await readLink(cli.state);
   if (!link)
     throw new UserError(
-      'This memory is not in a team.',
-      `Join one with \`${cli.command} team join LINK\` (ask a teammate for an invite link).`,
+      'This computer is not signed in.',
+      `Run \`${cli.command} login\`, or \`${cli.command} team join LINK\` with a teammate's invite link.`,
     );
   const token = await loadToken(cli.config, link.server);
   if (!token)
@@ -129,6 +129,7 @@ async function nextSteps(cli: Cli, server: string, known?: InfoResponse | null) 
     .then(({ api }) => api.get<Me>('me'))
     .catch(() => null);
   const personal = me?.teams?.some((t) => t.personal) ?? !!info?.personal;
+  const team = me?.teams?.find((t) => !t.personal);
   const shared = (me?.projects ?? []).some((p) => !p.personal && !/^(me|handbook):/.test(p.remote));
   const steps = [
     personal
@@ -138,7 +139,9 @@ async function nextSteps(cli: Cli, server: string, known?: InfoResponse | null) 
         : `In a repository, run \`${cli.command} team share\` to share its notes with the team.`,
     ...(personal
       ? [
-          `Invite a teammate: \`${cli.command} team create "My team"\`, then in the repository \`${cli.command} team share --team "My team"\` and \`${cli.command} team invite\`.`,
+          team
+            ? `Share a repository with ${team.name}: \`${cli.command} team share --team ${team.slug}\`, in its folder.`
+            : `Bring your team: \`${cli.command} team create "My team"\`. It says how to share a repository and invite people.`,
         ]
       : []),
     `The dashboard: ${server}/app`,
@@ -161,13 +164,6 @@ async function notLinkedElsewhere(cli: Cli, server: string) {
     );
 }
 
-interface Preview {
-  project: { name: string; remote: string };
-  team: { id: string } | null;
-  groups: Record<'shared' | 'private' | 'blocked', { id: number; text: string; why?: string }[]>;
-  /** Results of your runs that do not go with it (0.35). */
-  runs?: number;
-}
 interface SyncStatus {
   state: string;
   error: string | null;
@@ -185,18 +181,6 @@ export function onceKeptLine(ids: readonly number[] | undefined, command: string
   const list = [named.join(', '), ...(ids.length > 8 ? [`${ids.length - 8} more`] : [])];
   const one = ids.length === 1;
   return `${ids.length} note${one ? '' : 's'} you once kept ${one ? 'is' : 'are'} with a team: ${list.join(' and ')}. Take ${one ? 'it' : 'one'} back with \`${command} memory private ${ids[0]}\`.`;
-}
-/** The team project for the repository you are in. */
-async function here(cli: Cli) {
-  const identity = projectIdentity(process.cwd());
-  const status = await cli.call<SyncStatus>('/team/status');
-  const project = status.projects.find((p) => p.project === identity.id);
-  if (!project)
-    throw new UserError(
-      `${identity.name} is not a team project.`,
-      `Share it with \`${cli.command} team share\`, or run this inside a shared repository.`,
-    );
-  return project;
 }
 interface Member {
   id: string;
@@ -363,44 +347,10 @@ export async function teamCli(sub: string, cli: Cli) {
   }
   const { api } = await teamApi(cli);
   switch (sub) {
-    case 'share': {
-      const preview = await cli.call<Preview>('/team/share/preview', { cwd: process.cwd() });
-      const { shared, private: kept, blocked } = preview.groups;
-      cli.out(
-        `${preview.team ? 'Sharing more of' : 'Making a team project of'} ${preview.project.name} (${preview.project.remote}).`,
-      );
-      cli.out(`${shared.length} of your notes here go to the team.`);
-      for (const n of kept.slice(0, 5))
-        cli.out(`  stays private (${n.why}): #${n.id} ${short(n.text)}`);
-      for (const n of blocked.slice(0, 5))
-        cli.out(`  not shared (${n.why}): #${n.id} ${short(n.text)}`);
-      if (kept.length + blocked.length > 10)
-        cli.out(`  …and ${kept.length + blocked.length - 10} more`);
-      if (preview.runs)
-        cli.out(
-          `${preview.runs === 1 ? 'One research result stays' : `${preview.runs} research results stay`} on your computers: those runs read all your notes.`,
-        );
-      cli.out('Notes about you never go to a team.');
-      if (!(await cli.confirm('Share?', flags.values.has('yes'))))
-        return cli.out('Nothing shared. Run it again with --yes to share without asking.');
-      const result = await cli.call<{ project: TeamProjectInfo }>('/team/share', {
-        cwd: process.cwd(),
-        team: cli.flag('team'),
-      });
-      return cli.out(
-        `Shared ${shared.length} notes in ${result.project.name}. Invite teammates with \`${cli.command} team invite\`.`,
-      );
-    }
-    case 'create': {
-      const name = flags.positionals.join(' ');
-      if (!name) throw new UserError(`Usage: ${cli.command} team create NAME`);
-      const team = await cli.call<{ name: string; slug: string }>('/team/create', { name });
-      return cli.emit(flags, team, () => [
-        `Created the team ${team.name}.`,
-        `Share a repository with it: \`${cli.command} team share --team ${team.slug}\`.`,
-        'Invite people from the dashboard, under the team.',
-      ]);
-    }
+    case 'share':
+      return shareCli(cli);
+    case 'create':
+      return createCli(cli);
     case 'handoff': {
       // 0.26 (ADR 0006): one previewed copy of this folder's latest session, for teammates.
       const args = {
@@ -504,22 +454,8 @@ export async function teamCli(sub: string, cli: Cli) {
           : [`Nobody's notes mention "${query}" yet.`],
       );
     }
-    case 'invite': {
-      const project = await here(cli);
-      const days = Number(cli.flag('days') ?? 3);
-      const invite = await api.post<{ link: string; expires: number }>(
-        `projects/${project.id}/invites`,
-        {
-          role: flags.values.has('owner') ? 'owner' : 'member',
-          days,
-        },
-      );
-      return cli.emit(flags, invite, () => [
-        `Invite link for ${project.name} (single use, until ${new Date(invite.expires).toLocaleDateString('en-GB')}):`,
-        `  ${invite.link}`,
-        `They join with: ${cli.command} team join ${invite.link}`,
-      ]);
-    }
+    case 'invite':
+      return inviteCli(cli, api);
     case 'members': {
       const project = await here(cli);
       const info = await api.get<{ members: Member[] }>(`projects/${project.id}`);

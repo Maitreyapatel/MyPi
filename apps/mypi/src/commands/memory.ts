@@ -74,7 +74,12 @@ const textArg = (flags: Flags) => flags.positionals.join(' ').trim();
 const appliesTo = (item: MemoryItem) =>
   item.paths?.length ? ` It applies to ${item.paths.join(', ')}.` : '';
 /** " It looks personal, so…" for a save its team will not get (0.35); nothing for any other. */
-const stays = (item: SavedNote) => (item.looksPersonal ? ` ${staysYours(item.id, COMMAND)}` : '');
+const stays = (item: SavedNote) =>
+  item.looksPersonal
+    ? ` ${staysYours(item.id, COMMAND)}`
+    : item.teamIn
+      ? ` Your team gets it in ${item.teamIn} minute${item.teamIn === 1 ? '' : 's'}; keep it back with \`${COMMAND} memory private ${item.id}\`.`
+      : '';
 export async function remember(contexts: Contexts, args: string[]) {
   // `--paths` may be given more than once, each a pattern or a list with commas (0.34).
   const given = takeRepeated(args, 'paths');
