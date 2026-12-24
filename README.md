@@ -1,6 +1,6 @@
 # MyPi
 
-**One harness for the whole team: memory and autoresearch for each person, and for the team together.**
+**One harness for the whole team: memory and autoresearch for you, and for everyone you work with.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/harness-dark.png" />
@@ -39,32 +39,31 @@ the same files, and **team goals** that MyPi keeps true.
 | Have your memory on another computer        | `mypi login`                                        |
 | Let teammates ask your MyPi                 | `mypi ui`, then **People**, then **You: Your MyPi** |
 
-## Install
+## Start
 
-You need Linux x64, or a Mac with Apple silicon on macOS 13.5 or newer, and git.
+1. **Create your account** on [MyPi Cloud](https://cloud.orqira.dev). It is free during the beta, for one person
+   or a team of up to 10.
+2. **Install MyPi** on Linux x64, or on a Mac with Apple silicon (macOS 13.5 or newer), and sign in:
 
-```sh
-curl -fsSL https://mypi.orqira.dev/install.sh | sh
-mypi doctor
-```
+   ```sh
+   curl -fsSL https://mypi.orqira.dev/install.sh | sh
+   mypi login
+   ```
 
-Memory and autoresearch work without an account. To start, run `mypi try` in a project.
-[Get started](docs/user/get-started.md) · [Install by hand](docs/user/install.md)
+3. **Invite your team,** or work on your own first:
 
-## Set up a team
+   ```sh
+   mypi team create "My team"
+   cd your-project
+   mypi team share --team "My team"     # shows which notes would go, then asks
+   mypi team invite                     # one link for each teammate
+   ```
 
-A team needs a server: MyPi Cloud, which we run, or your own. Both are in beta.
-[Ask for access](https://cloud.orqira.dev/early-access).
+**More than 10 people, or your own server?** [Reach out to us](https://cloud.orqira.dev/contact).
 
-```sh
-mypi login
-mypi team create "My team"
-cd your-project
-mypi team share --team "My team"     # shows which notes would go, then asks
-mypi team invite                     # one link for each teammate
-```
-
-A teammate joins with `mypi team join LINK`. More in [Teams](docs/user/team.md).
+Memory and autoresearch also work on one computer without an account: install, then run `mypi try` in a project.
+More in [Get started](docs/user/get-started.md), [Teams](docs/user/team.md) and
+[Install by hand](docs/user/install.md).
 
 ## Where your data is
 
