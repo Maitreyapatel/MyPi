@@ -588,5 +588,12 @@ export async function teamPlugin(host: TeamHost) {
     const known = await progress(b);
     return known && { ...known, asked: knownTeams(sync).length ? anySharedNote(sync) : null };
   });
+  // Asked a moment after it started, this service said "You are not signed in" to people who are (0.35.1). What
+  // depends on the sign-in waits until it was read. `/evidence/pending` is asked from inside, and at once.
+  for (const [path, route] of [...routes])
+    if (/^\/(team|threads|cloud)\/|^\/evidence\/(?!pending$)/.test(path))
+      routes.set(path, (b) =>
+        sync.signInKnown ? route(b) : sync.signInRead().then(() => route(b)),
+      );
   return sync;
 }

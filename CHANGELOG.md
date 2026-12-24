@@ -18,6 +18,7 @@ One harness for the whole team: the guides and the README say what MyPi is now.
 - **`mypi team share` lists the notes that would go,** not only how many, before it asks. What it listed goes at once: some notes waited 10
   more minutes, and it said that all were shared.
 - **Security: a note could steer the terminal that lists it.** Escape sequences in a teammate's note or name were printed as they came. They are taken out now, wherever MyPi prints for a person.
+- **Fixed: the first command after a pause sometimes said "Not signed in"** to someone who is. MyPi answered before it had read the sign-in.
 - **Fixed: "Staging runs on port 4310" was filed as a rule.** A note that only says where something is, with a port or an address, is a fact.
 - **Fixed: the terminal named the wrong day** for something of the evening, west of Greenwich.
 - **Fixed: a very long word could stop MyPi for a second or more** while it was checked for secrets, or secrets in it were masked.

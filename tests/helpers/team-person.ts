@@ -11,6 +11,8 @@ export interface TeamPersonOptions {
   evidence?: EvidenceOptions;
   /** Hear of the checks the snapshot step records, as the background service tells them. */
   onChecks?: TeamHost['onChecks'];
+  /** Told what to start once this service leads the memory. Without it, it leads from the beginning. */
+  lead?: TeamHost['lead'];
 }
 
 /** A person's memory with the team plugin running against a fake background service. */
@@ -67,6 +69,7 @@ export async function teamPerson(
     on: (listener) => void listeners.push(listener as never),
     ...(options.evidence ? { evidence: options.evidence } : {}),
     ...(options.onChecks ? { onChecks: options.onChecks } : {}),
+    ...(options.lead ? { lead: options.lead } : {}),
   });
   await sync.ready;
   const fire = (event: Record<string, unknown>) => {
