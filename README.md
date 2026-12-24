@@ -1,55 +1,43 @@
 # MyPi
 
-**A unified harness for teams: memory and autoresearch for each person, and for the team together.**
+**One harness for the whole team: memory and autoresearch for each person, and for the team together.**
 
-People on a team usually build their own set-up for working with AI: their own prompts, notes, rules and
-experiments. MyPi gives the team one. It runs on each person's computer, beside Claude Code, Codex or
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/harness-dark.png" />
+  <img
+    src="docs/images/harness-light.png"
+    width="600"
+    alt="Frontend, backend, data, design and research share one harness: memory, autoresearch, a bot for each person, proof and rules. It works with Claude Code, Codex and Pi. Cursor, Copilot and Gemini come later."
+  />
+</picture>
+
+MyPi runs on each person's computer, beside Claude Code, Codex or
 [Pi](https://github.com/earendil-works/pi).
 
-|                  | For each person                                                                                 | For the team                                                                |
-| ---------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| **Memory**       | Notes from your sessions: how you work, what you decided, commands. Notes about you are private | Decisions, rules, and what was tried. Everyone starts from them             |
-| **Autoresearch** | Give a goal: a number, a check or a question. MyPi tries ideas and measures each one            | Results and dead ends are shared, so the next person starts from them       |
-| **Your MyPi**    | It answers teammates for you, and takes on work you approve                                     | People get answers and help across projects, without waiting for each other |
+## Key features
 
-[Install](#install) · [Set up a team](#set-up-a-team) · [Use it alone](#use-it-alone) ·
-[Where your data is](#where-your-data-is) · [Limits](#limits) · [What comes next](#what-comes-next) ·
-[Guides](#guides)
+- **Personal memory.** Remembers how you work, in Claude Code, Codex and Pi. Private to you.
+- **Team memory.** Decisions, rules and past attempts, ready for everyone.
+- **Autoresearch.** Set a goal. MyPi has ideas tried in private copies, measures each one, and keeps what helps.
+- **Your MyPi.** A bot of your own. It answers teammates, and takes on work you approve.
+- **Proof on pull requests.** What was checked, and what was not.
+- **Rules said once.** Write `/mypi rule …` in a GitHub review, and it reaches the whole team.
 
-## How a team uses it
+Not built yet: a **team board** where work moves when its check passes, a **heads-up** when two people change
+the same files, and **team goals** that MyPi keeps true.
 
-Ann works on the web page. Ben works on the api. They are in one team, in different projects.
+## Use cases
 
-1. **Ann asks Ben's MyPi** how often an upload is retried. It answers, and shows the note it used. A
-   question it cannot answer goes to Ben, with a draft that only he sees.
-
-   <picture>
-     <source media="(prefers-color-scheme: dark)" srcset="docs/images/ask-dark.png" />
-     <img
-       src="docs/images/ask-light.png"
-       width="600"
-       alt="A thread in MyPi: Ann asked Ben's MyPi how often the api retries an upload. The answer shows the note it comes from."
-     />
-   </picture>
-
-2. **Ann requests a change** in the api. Ben's MyPi writes a plan, with a command that fails today and must
-   pass in the end. Ben reads the plan, changes it if he wants, and starts it.
-
-   <picture>
-     <source media="(prefers-color-scheme: dark)" srcset="docs/images/plan-dark.png" />
-     <img
-       src="docs/images/plan-light.png"
-       width="600"
-       alt="Ann's request, and the plan that Ben's MyPi wrote for him: what works when it is done, and the command that checks it."
-     />
-   </picture>
-
-3. **The work runs on Ben's computer,** in a copy of the project. When the check passes, Ben opens the pull
-   request. A card on it says what was checked, what else was tried, and what was not checked.
-4. **Ben writes `/mypi rule …`** in a review. From then on every teammate's agent gets that rule when it is
-   about to edit the files the rule is for.
-
-New people start from the project's shared notes, and from what earlier runs tried.
+| You want to                                 | Use                                                 |
+| ------------------------------------------- | --------------------------------------------------- |
+| Speed up slow tests, or move another number | `mypi try`                                          |
+| Bring in a new teammate                     | `mypi team invite`                                  |
+| Get an answer from a teammate's MyPi        | `mypi team ask NAME "…"`                            |
+| Get a change made in a teammate's project   | `mypi team request NAME "…"`                        |
+| See what was checked before you review      | The card on the pull request, or `mypi evidence`    |
+| Have your memory in Claude Code and Codex   | `mypi connect`                                      |
+| Have your memory on another computer        | `mypi login`                                        |
+| Let teammates ask your MyPi                 | `mypi ui`, then **People**, then **You: Your MyPi** |
 
 ## Install
 
@@ -60,89 +48,52 @@ curl -fsSL https://mypi.orqira.dev/install.sh | sh
 mypi doctor
 ```
 
-The script checks the download, creates `~/.local/bin/mypi` and runs nothing as root. MyPi uses the agent you
-are signed in to: Claude Code, Codex, or Pi, which comes with it. `mypi connect` adds MyPi's memory to Claude
-Code and Codex. More in [install](docs/user/install.md).
+Memory and autoresearch work without an account. To start, run `mypi try` in a project.
+[Get started](docs/user/get-started.md) · [Install by hand](docs/user/install.md)
 
 ## Set up a team
 
-A team needs a server. There are two: MyPi Cloud, which we run, and a server you run yourself. Both are in
-beta. [Ask for access](https://cloud.orqira.dev/early-access) to either one.
+A team needs a server: MyPi Cloud, which we run, or your own. Both are in beta.
+[Ask for access](https://cloud.orqira.dev/early-access).
 
 ```sh
-mypi login                               # one person makes the team
+mypi login
 mypi team create "My team"
 cd your-project
-mypi team share --team "My team"         # shows which notes would go, then asks
-mypi team invite                         # one link for each teammate
-
-mypi team join LINK                      # each teammate
+mypi team share --team "My team"     # shows which notes would go, then asks
+mypi team invite                     # one link for each teammate
 ```
 
-Your MyPi is off until you turn it on: run `mypi ui`, open **People**, then **You: Your MyPi**. Then a
-teammate can ask it:
-
-```sh
-mypi team ask Ben "How often is an upload retried?"
-mypi team request Ben "Add a retry route for failed uploads"
-```
-
-More in [Teams](docs/user/team.md).
-
-## Use it alone
-
-Memory and autoresearch need no account and no team.
-
-```sh
-cd your-project
-mypi try
-```
-
-`mypi try` looks for goals it can measure in your repository, such as test time or a benchmark, and starts a
-small run on the one you pick. The run ends with a change on its own branch, or says that nothing helped. More
-in [Get started](docs/user/get-started.md) and [Research runs](docs/user/research.md).
+A teammate joins with `mypi team join LINK`. More in [Teams](docs/user/team.md).
 
 ## Where your data is
 
-| What                                 | Where                                                                               |
-| ------------------------------------ | ----------------------------------------------------------------------------------- |
-| Code, conversations, model keys      | On your computer. They are never stored on a server.                                |
-| Notes about you, session summaries   | On your computers, and in your private workspace when you sign in. Never in a team. |
-| Project notes, results of runs       | With the team, for projects you share. A note with a secret is blocked.             |
-| A question to a teammate, the answer | Only the two of you see it.                                                         |
+| What                               | Where                                                             |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| Code, conversations, model keys    | On your computer, never stored on a server                        |
+| Notes about you, session summaries | On your computers, and in your private workspace when you sign in |
+| Project notes, results of runs     | With your team, for projects you share                            |
+| A question to a teammate           | Between the two of you                                            |
 
-- Your MyPi can use a note about you for a teammate only when you send that answer, or where you allowed it.
-- Whoever runs the server can read what it stores.
-- Agents call their models with your own sign-in.
-
-More in [SECURITY.md](SECURITY.md).
+- Notes about you never go to a team. Your MyPi can use one to answer a teammate only when you send that
+  answer, or where you allowed it.
+- Whoever runs the server can read what it stores. More in [SECURITY.md](SECURITY.md).
 
 ## Limits
 
-- MyPi is in beta. Releases can change things; the [changelog](CHANGELOG.md) lists them.
+- MyPi is in beta. The [changelog](CHANGELOG.md) lists what changes.
 - Your computer has to be on for your MyPi to answer. Until then a question waits.
-- On a Mac, the work of agents runs without a sandbox.
-- Intel Macs and Windows are not supported.
-
-## What comes next
-
-These do not work yet:
-
-- **A board for the team.** Every piece of work is a goal with a check, and moves when the check passes.
-- **A heads-up** when two people are about to change the same files.
-- **Goals the team keeps,** such as "tests under 5 minutes". MyPi watches them, and works on a fix overnight.
-- **More tools:** Cursor, Copilot and Gemini.
+- On a Mac, runs have no sandbox. Intel Macs and Windows are not supported.
 
 ## Guides
 
-- **Start:** [welcome](docs/user/welcome.md), [get started](docs/user/get-started.md),
-  [install](docs/user/install.md), [all commands](docs/user/commands.md),
-  [troubleshooting](docs/user/troubleshooting.md)
-- **Use:** [teams](docs/user/team.md), [knowledge](docs/user/memory.md),
-  [research runs](docs/user/research.md), [evidence](docs/user/evidence.md),
-  [Claude Code and Codex](docs/user/other-agents.md), [MyPi Cloud](docs/user/cloud.md)
-- **Develop:** [architecture](docs/dev/architecture.md), [rules for changes](AGENTS.md),
-  [decisions](docs/adr/), [contributing](CONTRIBUTING.md)
+[Welcome](docs/user/welcome.md) · [Teams](docs/user/team.md) · [Knowledge](docs/user/memory.md) ·
+[Research runs](docs/user/research.md) · [Evidence](docs/user/evidence.md) ·
+[Claude Code and Codex](docs/user/other-agents.md) · [MyPi Cloud](docs/user/cloud.md) ·
+[All commands](docs/user/commands.md) · [Troubleshooting](docs/user/troubleshooting.md)
+
+For developers: [architecture](docs/dev/architecture.md) · [rules for changes](AGENTS.md) ·
+[decisions](docs/adr/) · [contributing](CONTRIBUTING.md)
 
 ## License
 
