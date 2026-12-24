@@ -2,9 +2,10 @@
  * Known credential formats (also used by redact): keys and tokens by their prefix, and JWTs.
  * 0.33 (the third security review) adds GitLab, npm, PyPI, Stripe, Hugging Face, Google OAuth,
  * Twilio, SendGrid, DigitalOcean, Shopify, Linear, Databricks, age and temporary AWS keys.
+ * A JWT is read from the last `eyJ` of its first part, or a word full of them is read from each (0.35.1).
  */
 export const KEY_PATTERN =
-  /\b(?:sk-(?:ant-)?[\w-]{8,}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|gh[pousr]_\w{10,}|github_pat_\w+|gl(?:pat|dt|rt|ptt|cbt|ft|imt|oas|soat|agent)-[\w.-]{20,}|glsa_\w{32,}|npm_[A-Za-z0-9]{36,}|pypi-AgE[\w-]{50,}|hf_[A-Za-z0-9]{30,}|xox[abeoprs]-[\w-]{10,}|xapp-[\w-]{10,}|AIza[\w-]{30,}|ya29\.[\w-]{20,}|GOCSPX-[\w-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|SK[0-9a-fA-F]{32}|SG\.[\w-]{16,}\.[\w-]{16,}|dop_v1_[a-f0-9]{64}|shp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}|lin_api_\w{32,}|dapi[a-f0-9]{32}|AGE-SECRET-KEY-1[0-9A-Z]{50,}|mp[ti]_[\w-]{16,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/;
+  /\b(?:sk-(?:ant-)?[\w-]{8,}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|gh[pousr]_\w{10,}|github_pat_\w+|gl(?:pat|dt|rt|ptt|cbt|ft|imt|oas|soat|agent)-[\w.-]{20,}|glsa_\w{32,}|npm_[A-Za-z0-9]{36,}|pypi-AgE[\w-]{50,}|hf_[A-Za-z0-9]{30,}|xox[abeoprs]-[\w-]{10,}|xapp-[\w-]{10,}|AIza[\w-]{30,}|ya29\.[\w-]{20,}|GOCSPX-[\w-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|SK[0-9a-fA-F]{32}|SG\.[\w-]{16,}\.[\w-]{16,}|dop_v1_[a-f0-9]{64}|shp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}|lin_api_\w{32,}|dapi[a-f0-9]{32}|AGE-SECRET-KEY-1[0-9A-Z]{50,}|mp[ti]_[\w-]{16,}|eyJ(?:(?!\beyJ)[\w-])+\.[\w-]+\.[\w-]+)\b/;
 /**
  * A flag named like a secret, with its value (0.33): `--token X`, `--password=X`, `--api-key X`,
  * `--client-secret X`, `--auth X`, `--auth-token X`, `--access-key X`. Not `--author`, not `-p`. A value
@@ -32,16 +33,28 @@ export const USER_PASSWORD =
  */
 const SAID_PASSWORD =
   /\b(?:password|passwd|passphrase)(?:\s+[\w-]+){0,4}?\s+(?:is|was)\s+["'`]?(?=[^\s"'`]*[A-Za-z])(?=[^\s"'`]*[0-9!@#$%^&*+=?~])[^\s"'`,;]{6,}/i;
-const CHECKS: [string, RegExp][] = [
+/**
+ * An address with a name and a password before its host. It looks for the `://` first and
+ * then back for the letter before it, once. Looking for the letter first reads a long word again from
+ * each of its letters, which took a second for 30,000 of them (0.35.1).
+ */
+const LOGIN_IN_LINK = /:\/\/[^\s/@:]+:[^\s/@]+@/g;
+function hasLoginInLink(text: string): boolean {
+  for (const { index } of text.matchAll(LOGIN_IN_LINK))
+    for (let i = index - 1; i >= 0 && /[\w+.-]/.test(text[i]!); i--)
+      if (/[a-z]/i.test(text[i]!)) return true;
+  return false;
+}
+const CHECKS: [string, { test(text: string): boolean }][] = [
   ['a private key', /-----BEGIN [^-]*PRIVATE KEY-----/],
   ['an API key or token', KEY_PATTERN],
   ['a bearer token', /\bBearer\s+[\w.~+/-]{16,}/i],
   ['a password or token in a header', AUTH_HEADER],
-  ['a password in a link', /[a-z][\w+.-]*:\/\/[^\s/@:]+:[^\s/@]+@/i],
+  ['a password in a link', { test: hasLoginInLink }],
   ['a user name and password', USER_PASSWORD],
   [
     'a password or secret',
-    /(?:password|passwd|secret|token|api[_-]?key)\s*["']?\s*[:=]\s*["']?[^\s"',;]{8,}/i,
+    /(?:password|passwd|secret|token|api[_-]?key)\s*(?:["']\s*)?[:=]\s*["']?[^\s"',;]{8,}/i,
   ],
   ['a password or secret', SECRET_FLAG],
   ['a password or secret', SAID_PASSWORD],

@@ -10,7 +10,10 @@ import {
 
 const every = (pattern: RegExp) => new RegExp(pattern.source, `${pattern.flags}g`);
 
-/** Remove obvious secrets before text is stored, indexed or sent to a model. */
+/**
+ * Remove obvious secrets before text is stored, indexed or sent to a model. No pattern here reads a word, or
+ * a gap, again from each of its places: an agent's output can hold one of a million letters (0.35.1).
+ */
 export function redact(text: string): string {
   return (
     text
@@ -23,10 +26,10 @@ export function redact(text: string): string {
       .replace(/\b(?:Bearer\s+)[^\s"']+/gi, 'Bearer [REDACTED]')
       .replace(new RegExp(KEY_PATTERN.source, 'g'), '[REDACTED]')
       .replace(
-        /((?:password|passwd|secret|token|api[_-]?key|authorization)\s*["']?\s*[:=]\s*)[^\s,;]+/gi,
+        /((?:password|passwd|secret|token|api[_-]?key|authorization)\s*(?:["']\s*)?[:=]\s*)[^\s,;]+/gi,
         '$1[REDACTED]',
       )
-      .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[REDACTED]@')
+      .replace(/(https?:\/\/)[^\s/@][^\s/@:]*:[^\s/@]+@/gi, '$1[REDACTED]@')
       // The rules findSecret keeps for a card (0.33): a flag's value, and `-u ann:password`.
       .replace(every(SECRET_FLAG), '$1[REDACTED]')
       .replace(every(USER_PASSWORD), '$1[REDACTED]')
@@ -41,9 +44,9 @@ export function redact(text: string): string {
 export function redactLive(text: string): string {
   return (
     redact(text)
-      .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, '$1[REDACTED]@')
+      .replace(/(?<=[a-z0-9+.-]:\/\/)[^\s/@:]+:[^\s/@]+@/gi, '[REDACTED]@')
       .replace(
-        /\b([A-Za-z0-9_]*(?:SECRET|KEY|TOKEN|PASSWORD|PASSWD|CREDENTIAL)[A-Za-z0-9_]*)(\s*[:=]\s*["']?)(?!\[REDACTED)[^\s"',;]{4,}/gi,
+        /\b(?=\w*(?:SECRET|KEY|TOKEN|PASSWORD|PASSWD|CREDENTIAL))(\w+)(\s*[:=]\s*["']?)(?!\[REDACTED)[^\s"',;]{4,}/gi,
         '$1$2[REDACTED]',
       )
       .replace(/(?:^[ \t]*[A-Za-z0-9+/=]{40,}[ \t]*$\n?){3,}/gm, '[REDACTED]\n')
