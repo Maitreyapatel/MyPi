@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.35.1 (2026-12-24)
+
+One harness for the whole team: the guides and the README say what MyPi is now.
+
+- **Start on MyPi Cloud:** the guides begin with your account there, alone or with a team of up to 10. MyPi goes on working without one.
+- **The install line is `curl -fsSL https://mypi.orqira.dev/install.sh | sh`.** The old one works too.
+- **Fixed: a very long word could stop MyPi for a second or more** while it was checked for secrets, or secrets in it were masked.
+
 ## 0.35.0 (2026-12-23)
 
 Ask a teammate's MyPi: for an answer, or to get something done. Always under that person's control.
