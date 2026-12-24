@@ -88,7 +88,7 @@ More in [Get started](docs/user/get-started.md), [Teams](docs/user/team.md) and
 ## Limits
 
 - MyPi is in beta. The [changelog](CHANGELOG.md) lists what changes.
-- Your computer has to be on for your MyPi to answer. Until then a question waits.
+- MyPi has to run on your computer to answer teammates. Until then a question waits.
 - On a Mac, runs have no sandbox. Intel Macs and Windows are not supported.
 
 ## Guides
