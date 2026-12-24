@@ -12,7 +12,7 @@ const shellLines = (text: string) =>
   [...text.matchAll(/```sh\n([\s\S]*?)```/g)].flatMap((m) => m[1]!.trim().split('\n'));
 
 describe('the three first steps', () => {
-  const steps = quickstart('mypi', 'https://cloud.orqira.dev/install.sh');
+  const steps = quickstart('mypi', 'https://mypi.orqira.dev/install.sh');
   it('are the three the guide is built around, in order', () => {
     expect(steps.map((s) => s.label)).toEqual([
       'Install',

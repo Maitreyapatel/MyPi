@@ -28,7 +28,9 @@ test('docs/user/commands.md is generated from the registry (run pnpm docs:comman
 
 test("`mypi --help` starts with the README's pitch (0.32)", async () => {
   const pitch = /^\*\*(.+)\*\*$/m.exec(await src('README.md'))?.[1];
-  expect(pitch).toBe('Give agents a goal. MyPi checks their work and keeps what was learned.');
+  expect(pitch).toBe(
+    'One harness for the whole team: memory and autoresearch for you, and for everyone you work with.',
+  );
   const first = helpText().split('\n')[0]!;
   expect(first.startsWith('MyPi ')).toBe(true);
   expect(first.endsWith(`: ${pitch}`)).toBe(true);

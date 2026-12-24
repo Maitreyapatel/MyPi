@@ -1,8 +1,8 @@
 # Teams
 
-Share what your coding agents learn about a project with your team. When Alice's agent learns that
-the full test suite needs Docker, Bob's agent knows it too, the next time he works in that repo.
-The results of runs and their failed ideas reach everyone, so nobody tries the same dead end twice.
+One harness for the whole team. What one person's agent learns about a project, everyone's agents know the next
+time they work there. The results of runs and their failed ideas reach everyone, so nobody tries the same dead end
+twice.
 
 Notes about you and your session summaries never go to your team. Only the notes of projects
 your team shares do, and the team's handbook. Your MyPi can use one to answer a teammate only when
@@ -12,11 +12,13 @@ you send that answer, or [where you allowed it](#what-your-mypi-may-use).
 
 Team sync needs a server. Yours is one of two:
 
-- **MyPi Cloud**, the hosted service.
-- **A team edition** that your organisation runs for itself.
+- **[MyPi Cloud](https://cloud.orqira.dev)**, for a team of up to 10. Create an account and make the team; it is free
+  during the beta.
+- **A server of your organisation's own,** or a larger team on MyPi Cloud. For either,
+  [reach out to us](https://cloud.orqira.dev/contact).
 
-Both are separate products, and neither is part of the open-source MyPi. You do not set anything
-up: a teammate or admin sends you an invite link, and the link names the server.
+The server is a separate product, and no part of the open-source MyPi. When a teammate sends you an invite link, you do
+not set anything up: the link names the server.
 
 Signed in already (see [MyPi Cloud](cloud.md))? Create a team with `mypi team create NAME`, then
 share a project with it: `mypi team share --team NAME`.

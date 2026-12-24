@@ -1,7 +1,11 @@
 # Get started
 
-Three steps to a first run: MyPi finds a goal it can measure in your repository, and agents try to
-improve it. New to MyPi? [Welcome](welcome.md) explains what it is.
+First, create your account on [MyPi Cloud](https://cloud.orqira.dev). It is free during the beta, for one person or a
+team of up to 10. Then install MyPi, and run `mypi login`: your notes follow you to every computer, and you can
+[invite your team](#with-your-team).
+
+These three steps take you to a first research run. They work without an account too. New to MyPi?
+[Welcome](welcome.md) explains what it is.
 
 1. [Install](#1-install)
 2. [An agent to do the work](#2-an-agent-to-do-the-work)
@@ -13,7 +17,7 @@ first run has finished. `mypi status` says which one is next.
 ## 1. Install
 
 ```sh
-curl -fsSL https://cloud.orqira.dev/install.sh | sh
+curl -fsSL https://mypi.orqira.dev/install.sh | sh
 ```
 
 You need Linux x64 or a Mac with Apple silicon, and git. The installer checks the download, uses
@@ -57,6 +61,22 @@ mypi try
 In the browser: `mypi ui`, then **Find a goal for me** on Today. No repository at hand? `mypi try
 --sample` makes a small one with a slow function in `~/mypi-sample`. Nothing found? Describe your
 goal with `mypi research setup "make the build faster"`. More: [runs](research.md).
+
+## With your team
+
+One person makes the team, and shares a project:
+
+```sh
+mypi login
+mypi team create "My team"
+cd your-project
+mypi team share --team "My team"
+mypi team invite
+```
+
+`mypi team share` shows which notes would go, and asks first. `mypi team invite` prints a link for one teammate, who
+runs `mypi team join LINK`. To let teammates ask you through MyPi, run `mypi ui`, open **People**, then **You: Your
+MyPi**. More in [Teams](team.md).
 
 ## More
 

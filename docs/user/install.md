@@ -14,13 +14,13 @@ is the reference.
 ## Install
 
 ```sh
-curl -fsSL https://cloud.orqira.dev/install.sh | sh
+curl -fsSL https://mypi.orqira.dev/install.sh | sh
 mypi doctor
 ```
 
 That line downloads a small script and runs it. The script gets the release, checks it against its
 checksum and runs the release's own installer. Nothing runs as root. Read it first if you like:
-`curl -fsSL https://cloud.orqira.dev/install.sh`.
+`curl -fsSL https://mypi.orqira.dev/install.sh`.
 
 To do the same by hand (on a Mac, use `darwin-arm64` instead of `linux-x64`):
 

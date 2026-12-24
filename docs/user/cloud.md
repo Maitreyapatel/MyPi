@@ -7,9 +7,10 @@ MyPi works with no account: everything stays on your computer. Signing in adds t
 - **A web dashboard** for your notes and research results.
 - **Teams.** Share a project's notes with the people you work with.
 
-MyPi Cloud is a separate, closed-source service. Your organisation may run its own server instead
-(the team edition). It works the same, except that it has no private workspace: see
-[your organisation's server](#on-your-organisations-server).
+MyPi Cloud is free during the beta, for one person or a team of up to 10. For a larger team, or a server of your
+organisation's own, [reach out to us](https://cloud.orqira.dev/contact). Such a server works the same, except that it has
+no private workspace: see [your organisation's server](#on-your-organisations-server). MyPi Cloud is a service of its
+own, and not part of the open-source MyPi.
 
 ## Sign in
 
