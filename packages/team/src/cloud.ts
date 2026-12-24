@@ -287,6 +287,7 @@ export async function signInTo(
     (url) => {
       cli.open(url);
       cli.out(`If no browser opened, open this on this computer:\n  ${url}`);
+      cli.out('Waiting for your yes there…');
     },
     undefined,
     after,

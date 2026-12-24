@@ -220,6 +220,7 @@ export async function teamCli(sub: string, cli: Cli) {
         result = await joinWithBrowser(linkArg, (url) => {
           cli.open(url);
           cli.out(`If no browser opened, open this on this computer:\n  ${url}`);
+          cli.out('Waiting for you there…');
         });
       }
       await signedIn(cli, server, result);

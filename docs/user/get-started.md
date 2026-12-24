@@ -86,8 +86,9 @@ mypi team agent on
 `mypi team share` shows which notes go, and asks first. A note you write later reaches the team after 10 minutes, so you
 can still keep it back.
 
-Now they can ask: `mypi team ask NAME "Which port does staging use?"`. A question with no note comes to you, with a
-draft. More in [Teams](team.md#your-mypi-and-your-teammates).
+Now anyone in the team can ask: `mypi team ask NAME "Which port does staging use?"`. `NAME` is a teammate's name; the first
+name is enough. A question with no note goes to that person, with a draft. More in
+[Teams](team.md#your-mypi-and-your-teammates).
 
 ## More
 
