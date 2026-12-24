@@ -844,7 +844,8 @@ export const peopleStates = (): PeopleState[] => [
     says: 'Areas Ben knows',
     type: ['.ask-box textarea', QUESTION],
     press: ['Ask'],
-    then: "Ben's MyPi is not answering in this team yet. Ben turns it on with `mypi team agent on`.",
+    // The command in it is shown as code.
+    then: "Ben's MyPi is not answering in this team yet. Ben turns it on with mypi team agent on.",
     error: '/api/threads/ask',
     answers: {
       ...IN_ACME,
