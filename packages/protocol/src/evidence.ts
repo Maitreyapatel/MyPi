@@ -281,6 +281,17 @@ export const serverText = (text: unknown): string =>
     .replace(/\s+/g, ' ')
     .trim();
 /**
+ * Text of several lines, fit to print on a terminal (0.35.1): a terminal obeys what it is sent, and a note,
+ * a name or a result may be a teammate's. Line breaks, tabs and spaces stay as they are. An escape
+ * sequence, another control character and a mark that hides or turns text around do not.
+ */
+export const forTerminal = (text: string): string =>
+  HIDDEN.test(text)
+    ? text
+        .replace(ESCAPES, '')
+        .replace(/[^\n\t]+/g, (piece) => (HIDDEN.test(piece) ? withoutHidden(piece) : piece))
+    : text;
+/**
  * The address of a pull request of the project, fit to link to, or null (0.33). Only
  * `https://HOST/OWNER/REPO/pull/N`, with an optional `#…`, where `HOST/OWNER/REPO` is the
  * project's key. Anything else a server sends is shown as plain text, never as a link.

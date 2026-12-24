@@ -9,6 +9,8 @@ One harness for the whole team: the guides and the README say what MyPi is now.
 - **`mypi team invite --team NAME` invites into the whole team.** Without `--team` the link is for one repository, and says so.
 - **Fixed: `mypi team share` without a team's name said "shared"** and left the repository in your private workspace. It goes to your team now, or asks which one.
 - **A new note says when your team gets it,** and `mypi memory share N` sends it at once.
+- **Security: a note could steer the terminal that lists it.** Escape sequences in a teammate's note or name were printed as they came. They are taken out now, wherever MyPi prints for a person.
+- **Fixed: the terminal named the wrong day** for something of the evening, west of Greenwich.
 - **Fixed: a very long word could stop MyPi for a second or more** while it was checked for secrets, or secrets in it were masked.
 
 ## 0.35.0 (2026-12-23)

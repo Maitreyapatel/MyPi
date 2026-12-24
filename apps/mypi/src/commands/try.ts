@@ -23,7 +23,7 @@ import {
 } from '@mypi/shared';
 import type { Contexts } from '../context.js';
 import { call } from '../daemon/client.js';
-import { flag, out, parseFlags } from '../output.js';
+import { flag, out, outJson, parseFlags } from '../output.js';
 import { COMMAND } from '../version.js';
 
 /**
@@ -317,7 +317,7 @@ export async function tryCommand(contexts: Contexts, args: string[]) {
   // 4. What was found.
   if (!flags.json) out(reportLines(report).join('\n'));
   if (!report.goals.length) {
-    if (flags.json) out(JSON.stringify({ report }, null, 2));
+    if (flags.json) outJson({ report });
     else if (!report.problems.length)
       out(
         [
@@ -342,7 +342,7 @@ export async function tryCommand(contexts: Contexts, args: string[]) {
   } else if (process.stdin.isTTY && process.stdout.isTTY && !flags.json)
     n = await askGoal(report.goals.length);
   else {
-    if (flags.json) out(JSON.stringify({ report }, null, 2));
+    if (flags.json) outJson({ report });
     else out(`Start one with \`${COMMAND} try --pick N\`.`);
     return;
   }
@@ -370,7 +370,7 @@ export async function tryCommand(contexts: Contexts, args: string[]) {
     .catch(() => null);
   await ticked;
   if (flags.json) {
-    out(JSON.stringify({ report, task, page }, null, 2));
+    outJson({ report, task, page });
     return;
   }
   out(

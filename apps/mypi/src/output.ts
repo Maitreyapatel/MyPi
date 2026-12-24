@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { ago, ruleUseLine, truncate, type MemoryItem } from '@mypi/shared';
+import { ago, forTerminal, ruleUseLine, truncate, type MemoryItem } from '@mypi/shared';
 
 export interface Flags {
   json: boolean;
@@ -54,9 +54,13 @@ export const flag = (flags: Flags, key: string) => {
   const value = flags.values.get(key);
   return typeof value === 'string' ? value : undefined;
 };
-export const out = (text = '') => process.stdout.write(`${text}\n`);
+/** Print for a person. MyPi writes no colours, so nothing of its own is lost (`forTerminal`). */
+export const out = (text = '') => process.stdout.write(`${forTerminal(text)}\n`);
+/** Print for a program, as it is. */
+export const outJson = (value: unknown) =>
+  process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 export function emit(flags: Flags, value: unknown, render: () => string | string[]) {
-  if (flags.json) return out(JSON.stringify(value, null, 2));
+  if (flags.json) return outJson(value);
   const text = render();
   out(Array.isArray(text) ? text.join('\n') : text);
 }
@@ -103,7 +107,7 @@ export function itemDetail(item: MemoryItem): string[] {
 export async function confirm(question: string, yes: boolean): Promise<boolean> {
   if (yes) return true;
   if (!process.stdin.isTTY) return false;
-  process.stdout.write(`${question} [y/N] `);
+  process.stdout.write(`${forTerminal(question)} [y/N] `);
   // A question after another: the stream was paused after the last answer (0.34).
   process.stdin.resume();
   const answer = await new Promise<string>((resolve) =>
@@ -115,7 +119,7 @@ export async function confirm(question: string, yes: boolean): Promise<boolean> 
 /** Ask a question whose answer is yes unless the person says no; false when not a terminal. */
 export async function confirmYes(question: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false;
-  process.stdout.write(`${question} [Y/n] `);
+  process.stdout.write(`${forTerminal(question)} [Y/n] `);
   const answer = await new Promise<string>((resolve) =>
     process.stdin.once('data', (data) => resolve(String(data))),
   );
@@ -126,7 +130,9 @@ export async function confirmYes(question: string): Promise<boolean> {
 export async function choose(question: string, options: string[], fallback: number) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) return fallback;
   const lines = options.map((option, i) => `  ${i + 1}) ${option}`).join('\n');
-  process.stdout.write(`${question}\n${lines}\nChoose [1-${options.length}] (${fallback + 1}): `);
+  process.stdout.write(
+    `${forTerminal(`${question}\n${lines}`)}\nChoose [1-${options.length}] (${fallback + 1}): `,
+  );
   const answer = await new Promise<string>((resolve) =>
     process.stdin.once('data', (data) => resolve(String(data))),
   );
