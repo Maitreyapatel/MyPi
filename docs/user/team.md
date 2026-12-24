@@ -322,7 +322,8 @@ same way.
 
 1. **Notes.** Write down what teammates ask you: `mypi remember "Staging runs on port 4310"`, in the project. MyPi also
    writes notes by itself, from your sessions.
-2. **A shared project.** `mypi team share`, in its folder. A new note reaches the team after 10 minutes.
+2. **A shared project.** `mypi team share`, in its folder. It shows which notes go, and asks first. A note you write
+   later reaches the team after 10 minutes.
 3. **The switch.** `mypi team agent on`. MyPi has to run on your computer to answer, and this offers to start it when you
    log in.
 

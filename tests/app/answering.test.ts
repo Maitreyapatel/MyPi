@@ -1020,7 +1020,7 @@ describe('by the newest rules', () => {
       {
         ok: false,
         text: 'No note of yours can answer a teammate yet, so every question comes to you.',
-        fix: 'In a project: `mypi team share`, then `mypi remember "…"` for what they ask you.',
+        fix: 'In a project: `mypi remember "…"` for what they ask you, then `mypi team share`.',
       },
     ]);
     // One that only he has changes nothing; one that his team has does.

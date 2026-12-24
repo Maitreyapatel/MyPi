@@ -57,12 +57,12 @@ the same files, and **team goals** that MyPi keeps true.
    mypi team invite --team "My team"    # one link for each teammate
    ```
 
-4. **Each of you shares a project, and lets teammates ask.** Your MyPi answers from your notes there:
+4. **Each of you lets teammates ask.** Your MyPi answers from your notes in the projects you share:
 
    ```sh
    cd your-project
-   mypi team share --team "My team"             # shows which notes would go, then asks
    mypi remember "Staging runs on port 4310"    # what they would ask you
+   mypi team share --team "My team"             # shows which notes go, then asks
    mypi team agent on
    ```
 

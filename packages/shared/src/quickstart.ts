@@ -59,11 +59,12 @@ export const askedStep = (command: string) => ({
   label: 'Let teammates ask you',
   how: 'Your MyPi answers from your notes in the projects you share. What it cannot answer comes to you.',
   commands: [
-    { command: `${command} team share`, where: IN_REPO },
+    // First the note: what is shared by hand goes at once, and a later one after a while.
     {
       command: `${command} remember "Staging runs on port 4310"`,
-      where: 'what they would ask you',
+      where: `${IN_REPO}: what they would ask you`,
     },
+    { command: `${command} team share`, where: 'there too: it shows what goes, and asks' },
     { command: `${command} team agent on` },
   ] satisfies QuickCommand[],
   doc: 'team',

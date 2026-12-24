@@ -73,20 +73,18 @@ mypi team create "My team"
 mypi team invite --team "My team"
 ```
 
-**Each person then shares their projects.** It shows which notes would go, and asks first:
+**Each person then lets teammates ask them.** Your MyPi answers from your notes in the projects you share. So write down
+what they would ask you, share the project, and turn your MyPi on:
 
 ```sh
 cd your-project
-mypi team share --team "My team"
-```
-
-**And lets teammates ask them.** Your MyPi answers from your notes in the projects you share, so write down what they
-would ask you, and turn it on:
-
-```sh
 mypi remember "Staging runs on port 4310"
+mypi team share --team "My team"
 mypi team agent on
 ```
+
+`mypi team share` shows which notes go, and asks first. A note you write later reaches the team after 10 minutes, so you
+can still keep it back.
 
 Now they can ask: `mypi team ask NAME "Which port does staging use?"`. A question with no note comes to you, with a
 draft. More in [Teams](team.md#your-mypi-and-your-teammates).

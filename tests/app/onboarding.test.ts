@@ -126,8 +126,8 @@ test('Get started has the three steps, ticks them off from real data, can be hid
     const asked = (await getStarted(d)).steps.find((s) => s.id === 'asked')!;
     expect(asked).toMatchObject({ label: 'Let teammates ask you', doc: 'team' });
     expect(asked.commands!.map((c) => c.command)).toEqual([
-      'mypi team share',
       'mypi remember "Staging runs on port 4310"',
+      'mypi team share',
       'mypi team agent on',
     ]);
     everywhere = { done: ['cloud'], hidden: false, asked: true };

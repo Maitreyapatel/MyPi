@@ -90,9 +90,9 @@ You can use the full private experience and never create or join a team.
 1. Open the link in your browser and create your account. You join their team or project.
 2. Install MyPi: step 1 above.
 3. Sign this computer in: `mypi login`. Then work in the shared repository with `mypi`.
-4. Share your own project, in its folder: `mypi team share`. It shows which notes would go, and asks first.
-5. Let teammates ask you: `mypi remember "Staging runs on port 4310"`, then `mypi team agent on`. More in
-   [Teams](team.md#your-mypi-and-your-teammates).
+4. Let teammates ask you. In a project of your own, write down what they would ask:
+   `mypi remember "Staging runs on port 4310"`. Share it with `mypi team share`, which shows what goes and asks first.
+   Then run `mypi team agent on`. More in [Teams](team.md#your-mypi-and-your-teammates).
 
 Or, with MyPi already installed, run `mypi team join LINK`. It opens the same page and signs this
 computer in.

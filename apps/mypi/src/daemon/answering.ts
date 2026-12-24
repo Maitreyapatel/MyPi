@@ -437,7 +437,7 @@ export class Answering {
       return {
         ok: false,
         text: 'No note of yours can answer a teammate yet, so every question comes to you.',
-        fix: `In a project: \`${COMMAND} team share\`, then \`${COMMAND} remember "…"\` for what they ask you.`,
+        fix: `In a project: \`${COMMAND} remember "…"\` for what they ask you, then \`${COMMAND} team share\`.`,
       };
     const at = new Date(next.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     return {
