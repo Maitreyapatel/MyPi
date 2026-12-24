@@ -447,7 +447,11 @@ export class FakeThreads {
     if (to === me) fail(400, 'That is you. Choose a teammate.');
     const them = this.agentOf(team.id, to) ?? fail(404, 'That person is not in this team.');
     if (!them.on)
-      fail(409, `${them.name}'s MyPi is not answering in this team yet.`, THREAD_CODES.off);
+      fail(
+        409,
+        `${them.name}'s MyPi is not answering in this team yet. ${them.name} turns it on with \`mypi team agent on\`.`,
+        THREAD_CODES.off,
+      );
     if (kind === 'work' && !them.work)
       fail(409, `${them.name}'s MyPi does not take on work in this team.`, THREAD_CODES.off);
     if (project && this.projectIn(team.id, project, me) && !this.projectIn(team.id, project, to))

@@ -844,13 +844,15 @@ export const peopleStates = (): PeopleState[] => [
     says: 'Areas Ben knows',
     type: ['.ask-box textarea', QUESTION],
     press: ['Ask'],
-    then: "Ben's MyPi is not answering in this team yet.",
+    then: "Ben's MyPi is not answering in this team yet. Ben turns it on with `mypi team agent on`.",
     error: '/api/threads/ask',
     answers: {
       ...IN_ACME,
       'team/person': ben(),
       'threads/list': { threads: withBen },
-      'threads/ask': refuse("Ben's MyPi is not answering in this team yet."),
+      'threads/ask': refuse(
+        "Ben's MyPi is not answering in this team yet. Ben turns it on with `mypi team agent on`.",
+      ),
     },
   },
   {

@@ -90,7 +90,10 @@ export function askTeammateTool(call: Call, env: () => TurnEnv) {
       const { teams } = (await call('/threads/people', {})) as { teams: ThreadPeople[] };
       const { person, team } = findTeammate(teams, p.person, p.team);
       if (!person.on)
-        throw new UserError(`${agentLine(person.name)}'s MyPi is not answering in this team yet.`);
+        throw new UserError(
+          `${agentLine(person.name)}'s MyPi is not answering in this team yet.`,
+          'That person turns it on with `mypi team agent on`.',
+        );
       const question = cleanLines(p.question).trim();
       const secret = findSecret(question);
       if (!question) throw new UserError('Write the question.');
