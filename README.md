@@ -12,7 +12,7 @@
 </picture>
 
 MyPi runs on each person's computer, beside Claude Code, Codex or
-[Pi](https://github.com/earendil-works/pi).
+[Pi](https://github.com/earendil-works/pi). [See it at work](https://mypi.orqira.dev/#film): 53 seconds, no sound.
 
 ## Key features
 
@@ -28,16 +28,16 @@ the same files, and **team goals** that MyPi keeps true.
 
 ## Use cases
 
-| You want to                                 | Use                                                 |
-| ------------------------------------------- | --------------------------------------------------- |
-| Speed up slow tests, or move another number | `mypi try`                                          |
-| Bring in a new teammate                     | `mypi team invite --team NAME`                      |
-| Get an answer from a teammate's MyPi        | `mypi team ask NAME "…"`                            |
-| Get a change made in a teammate's project   | `mypi team request NAME "…"`                        |
-| See what was checked before you review      | The card on the pull request, or `mypi evidence`    |
-| Have your memory in Claude Code and Codex   | `mypi connect`                                      |
-| Have your memory on another computer        | `mypi login`                                        |
-| Let teammates ask your MyPi                 | `mypi ui`, then **People**, then **You: Your MyPi** |
+| You want to                                 | Use                                              |
+| ------------------------------------------- | ------------------------------------------------ |
+| Speed up slow tests, or move another number | `mypi try`                                       |
+| Bring in a new teammate                     | `mypi team invite --team NAME`                   |
+| Get an answer from a teammate's MyPi        | `mypi team ask NAME "…"`                         |
+| Get a change made in a teammate's project   | `mypi team request NAME "…"`                     |
+| See what was checked before you review      | The card on the pull request, or `mypi evidence` |
+| Have your memory in Claude Code and Codex   | `mypi connect`                                   |
+| Have your memory on another computer        | `mypi login`                                     |
+| Let teammates ask your MyPi                 | `mypi team agent on`                             |
 
 ## Start
 
