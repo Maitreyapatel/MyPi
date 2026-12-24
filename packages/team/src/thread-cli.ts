@@ -2,6 +2,7 @@
 // a request's person does with it: `start | decline` (request-cli.ts).
 import {
   ago,
+  dayHere,
   hasLook,
   sourceWords,
   truncate,
@@ -18,7 +19,7 @@ import { declineCli, planLines, shortId, startCli } from './request-cli.js';
 /** How long `mypi team ask` waits for an answer, in seconds. */
 const ASK_WAIT = 60;
 const ASK_TURN = 10;
-const day = (at: number | null) => (at ? new Date(at).toISOString().slice(0, 10) : 'no date');
+const day = (at: number | null) => (at ? dayHere(at) : 'no date');
 /** A teammate's text on a terminal: its lines, with nothing that steers the screen. */
 const lines = (text: string, indent = '  ') =>
   text.split('\n').map((line) => `${indent}${withoutHidden(line)}`);

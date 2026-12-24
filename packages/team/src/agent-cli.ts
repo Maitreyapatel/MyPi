@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import {
   AGENT_USES,
   ago,
+  dayHere,
   EVERYONE,
   truncate,
   UserError,
@@ -31,7 +32,7 @@ export const USE_WORDS: Record<AgentUse, string> = {
 export const PAGE_NOTE =
   "> Teammates' answers can use this page. Leave out anything they should not learn. (This line is not saved.)";
 
-const day = (at: number | null) => (at ? new Date(at).toISOString().slice(0, 10) : 'no date   ');
+const day = (at: number | null) => (at ? dayHere(at) : 'no date   ');
 /** What a rule is about, in a few words. */
 const what = (rule: MyPiAllowView) =>
   [

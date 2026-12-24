@@ -106,7 +106,7 @@ const fill = () => {
     source: 'extract',
     goal: 'Fix the header',
     summary: 'Made it\nsticky.',
-    ended: Date.UTC(2026, 11, 20),
+    ended: new Date(2026, 11, 20, 12).getTime(),
   });
   const about = ann.memory.items.add(
     { kind: 'profile', type: 'preference', project: null, text: 'Prefers tea', source: 'user' },

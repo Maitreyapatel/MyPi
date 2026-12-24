@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { planLines, threadCli, type Cli } from '@mypi/team';
 import type { PlanView, RequestView, ThreadPage } from '@mypi/shared';
 
-const AT = Date.UTC(2026, 11, 3);
+const AT = new Date(2026, 11, 3, 12).getTime();
 const ID = 'th_0123456789abcdefghijklmn';
 const thread = {
   id: ID,

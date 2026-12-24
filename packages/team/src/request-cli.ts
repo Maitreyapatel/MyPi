@@ -2,6 +2,7 @@
 // `mypi team start ID`, which asks before it starts, and `mypi team decline ID ["why"]`. All three are the
 // person's, at a terminal. There is no option to say yes without being asked: an agent could give it.
 import {
+  dayHere,
   showHidden,
   truncate,
   UserError,
@@ -16,7 +17,7 @@ import type { Cli } from './cli.js';
 
 /** The beginning of a thread's id, which names it in every command. */
 export const shortId = (id: string) => id.slice(0, 11);
-const day = (at: number) => new Date(at).toISOString().slice(0, 10);
+const day = dayHere;
 /** Text of a model or a teammate: its lines, with nothing that steers the screen. */
 const lines = (text: string, indent: string) =>
   text.split('\n').map((line) => `${indent}${withoutHidden(line)}`);
