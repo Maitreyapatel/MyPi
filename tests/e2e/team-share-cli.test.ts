@@ -2,6 +2,7 @@
 // invite someone, and save a note for it. Every step says which team it is about, and never that
 // something is with a team when it is not.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mypi, ROOT, testEnv, type Env } from '../helpers/cli.js';
 import { standInBackend } from '../helpers/backend.js';
@@ -24,6 +25,11 @@ const refused = (cwd: string, ...args: string[]) =>
   );
 const teamOf = (name: string) =>
   [...server.fake.projects.values()].find((p) => p.remote === `github.com/shop/${name}`);
+/** What `memory list` says of a note, in the line above its words. */
+const listed = async (text: string) => {
+  const lines = (await mypi(fay, web, 'memory', 'list')).split('\n');
+  return lines[lines.findIndex((line) => line.includes(text)) - 1]!;
+};
 const onServer = (text: string) =>
   [...server.fake.records.values()].some((r) => !r.deleted && r.data.text === text);
 beforeAll(async () => {
@@ -48,7 +54,11 @@ describe('a team from the command line', () => {
     expect(await refused(web, 'team', 'create', 'My team')).toMatch(
       /This computer is not signed in\.[\s\S]*mypi login/,
     );
+    // A script signs in as she does. The first `mypi` in a terminal then has nothing left to ask.
+    const choice = join(fay.MYPI_CONFIG_DIR, 'first-run.json');
+    await expect(readFile(choice, 'utf8')).rejects.toThrow();
     await mypi(fay, web, 'login', server.base);
+    expect(JSON.parse(await readFile(choice, 'utf8'))).toMatchObject({ choice: 'cloud' });
   }, 60_000);
 
   it('with no team yet, sharing says so and moves nothing', async () => {
@@ -59,6 +69,16 @@ describe('a team from the command line', () => {
       'You are not in a team called shop.',
     );
     expect(teamOf('web')?.personal ?? true).toBe(true);
+  }, 60_000);
+
+  it('a note of hers alone is not “shared soon”, and a list says where the others are', async () => {
+    await mypi(fay, web, 'remember', '--project', 'Tests run with npm test');
+    const row = await listed('npm test');
+    expect(row).toContain(' · web · ');
+    expect(row).not.toMatch(/shar|goes to/);
+    expect(await mypi(fay, api, 'memory', 'list')).toContain(
+      'No notes for this project yet. 1 in others: `mypi memory list --everywhere`.',
+    );
   }, 60_000);
 
   it('making a team says how to fill it', async () => {
@@ -83,7 +103,10 @@ describe('a team from the command line', () => {
   it('goes to the team that was named, as it is written or by its short name', async () => {
     const out = await mypi(fay, web, 'team', 'share', '--team', 'my TEAM', '--yes');
     expect(out).toContain('Sharing web (github.com/shop/web) with My team.');
+    expect(out).toContain('Shared 1 note in web.');
     expect(out).toContain('Invite people to My team with `mypi team invite --team my-team`.');
+    // She read what goes and said yes: it is there, not on its way.
+    expect(onServer('Tests run with npm test')).toBe(true);
     expect(teamOf('web')).toMatchObject({ personal: false });
     // From then on the team is known, and nothing leaves a private place.
     expect(await mypi(fay, web, 'team', 'share', '--yes')).toContain(
@@ -91,8 +114,27 @@ describe('a team from the command line', () => {
     );
   }, 60_000);
 
+  it('a repository without a note is with the team too, and says how one is written', async () => {
+    const docs = await at('docs');
+    const out = await mypi(fay, docs, 'team', 'share', '--team', 'my-team', '--yes');
+    expect(out).toContain(
+      'docs is with My team now. It has no notes yet: `mypi remember "…"` writes one.',
+    );
+    expect(out).not.toContain('Shared 0');
+    expect(teamOf('docs')).toMatchObject({ personal: false });
+  }, 60_000);
+
+  it('her MyPi is off, and says how it is turned on', async () => {
+    expect(await mypi(fay, web, 'team', 'agent')).toContain(
+      'My team: off. Turn it on: `mypi team agent on`.',
+    );
+  }, 60_000);
+
   it('an invite is for the whole team, or says that it is not', async () => {
     const team = await mypi(fay, api, 'team', 'invite', '--team', 'my-team');
+    // As long as one from the dashboard.
+    const until = new Date(Date.now() + 7 * 86_400_000).toLocaleDateString('en-GB');
+    expect(team).toContain(`(single use, until ${until})`);
     expect(team).toContain('Invite link for the team My team (single use');
     expect(team).toContain(`${server.base}/i/stand-in-my-team`);
     const one = await mypi(fay, web, 'team', 'invite');
@@ -118,10 +160,12 @@ describe('a team from the command line', () => {
       `Your team gets it in 10 minutes; keep it back with \`mypi memory private ${id}\`.`,
     );
     expect(onServer('Staging listens on port 4310')).toBe(false);
+    expect(await listed('port 4310')).toMatch(/ · goes to My team at \d\d:\d\d/);
     expect(await mypi(fay, web, 'memory', 'share', id)).toContain('will be shared with your team');
     for (let i = 0; i < 100 && !onServer('Staging listens on port 4310'); i++)
       await new Promise((r) => setTimeout(r, 100));
     expect(onServer('Staging listens on port 4310')).toBe(true);
+    expect(await listed('port 4310')).not.toContain('goes to');
     // A note about her says nothing of a team, and a private repository has none.
     expect(await mypi(fay, web, 'remember', '--global', 'Prefers short answers')).not.toContain(
       'Your team',

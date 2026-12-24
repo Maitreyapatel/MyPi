@@ -12,11 +12,12 @@ import { toast } from '../ui/Toast.js';
 import { ago } from '../util.js';
 import { WordBadge } from '../words.js';
 import {
+  askedIn,
   byUse,
   lengthWords,
   LIMIT,
   namedUnder,
-  noteFrom,
+  keptText,
   stillCopied,
   threadHead,
   threadWord,
@@ -102,9 +103,13 @@ function useThread(id: string) {
 /** Text that did not go: why, in the page's words, where the person is looking. */
 const Refused = ({ error }: { error: string }) => <Problem>{error && withCode(error)}</Problem>;
 
-/** "Keep this for the project": whether, where, and the short note when the answer is a long one. */
+/**
+ * "Keep this for the project": whether, where, and the note itself. The note begins as the question with its
+ * answer (`keptText`), since "On Tuesdays." alone says nothing to whoever finds it (0.35.1).
+ */
 function useKeep(options: {
   text: string;
+  question: string;
   places: { key: string; name: string }[];
   start: { place: string | undefined; on: boolean };
   noteKey: string;
@@ -118,15 +123,13 @@ function useKeep(options: {
   // The only one there is needs no choosing, but nobody said that the thread is about it: no tick.
   const place = chosen ?? (known ?? (places.length === 1 ? places[0] : null))?.key ?? '';
   const on = ticked ?? (start.on && !!known);
-  const long = text.trim().length > LIMIT.note;
-  const note = typed?.text ?? noteFrom(text);
+  const note = typed?.text ?? keptText(options.question, text);
   return {
     places,
     place,
     setPlace,
     on,
     setOn,
-    long,
     note,
     setNote,
     /** The answer went: how it starts holds again. */
@@ -135,20 +138,23 @@ function useKeep(options: {
       setOn(null);
       setPlace(null);
     },
+    /** There is something to keep. */
+    some: !!text.trim(),
     /** Why it cannot be kept as it is, or nothing. */
-    stops: !on
-      ? ''
-      : !place
-        ? 'Choose the project to keep it in.'
-        : long && !note.trim()
-          ? 'Write the note, or do not keep it.'
-          : long && note.length > LIMIT.note
-            ? `The note has ${lengthWords(note.length, LIMIT.note)}.`
-            : '',
-    body: on ? { keep: true, project: place, ...(long && { note }) } : {},
+    stops:
+      !on || !text.trim()
+        ? ''
+        : !place
+          ? 'Choose the project to keep it in.'
+          : !note.trim()
+            ? 'Write the note, or do not keep it.'
+            : note.length > LIMIT.note
+              ? `The note has ${lengthWords(note.length, LIMIT.note)}.`
+              : '',
+    body: on ? { keep: true, project: place, note } : {},
   };
 }
-/** The tick, the project, and what will be kept when the answer is too long for a note. */
+/** The tick, the project, and what will be kept. */
 function Keep({
   keep: k,
   usedPrivate = false,
@@ -182,22 +188,19 @@ function Keep({
           ))}
         </select>
       )}
-      {k.on && !usedPrivate && !k.long && (
-        <span className="small muted">Its people can find it as a note.</span>
-      )}
       {k.on && usedPrivate && (
         <p className="small warn-text">
           It used private notes. Everyone in the project will read what you keep.
         </p>
       )}
-      {k.on && k.long && (
+      {k.on && k.some && (
         <div className="keep-note">
           <label className="small" htmlFor={note}>
-            A note is short. This is what will be kept:
+            The note that its people will find:
           </label>
           <textarea
             id={note}
-            rows={4}
+            rows={Math.min(4, Math.max(2, Math.ceil(k.note.length / 80)))}
             value={k.note}
             onChange={(e) => k.setNote({ text: e.target.value })}
           />
@@ -210,8 +213,12 @@ function Keep({
   );
 }
 
-/** What a call of this page did to the thread. */
-type Act = (route: string, body: Record<string, unknown>) => Promise<{ sent?: boolean }>;
+/** What a call of this page did to the thread, and the note that was kept of it. */
+type Did = { sent?: boolean; note?: { id: number } };
+type Act = (route: string, body: Record<string, unknown>) => Promise<Did>;
+/** What is said after an answer went: also which note it became. */
+const sentWords = (name: string, sent: Did['sent'], note: Did['note']) =>
+  `${sent === false ? 'It goes when your server answers.' : `Sent to ${name}.`}${note ? ` Kept as note #${note.id}.` : ''}`;
 
 /**
  * The draft, only for the person who was asked. It says so above it, it is not among the messages, and
@@ -223,11 +230,15 @@ function Draft({ page, draft, act }: { page: Page; draft: ThreadDraft; act: Act 
   const more = page.state === 'answered';
   const [typed, setText] = useTyped(draftKey(id));
   const text = typed?.text ?? draft.text;
+  const { from, read } = byUse(draft.used);
+  // A draft that used nothing of yours, sent as it is, would become a note that nobody wrote.
+  const known = from.length > 0 || draft.page || draft.files.length > 0 || text !== draft.text;
   const keep = useKeep({
     text,
+    question: askedIn(page),
     places: page.keep ?? (draft.keepIn ? [draft.keepIn] : []),
     // An answer is worth keeping by itself. What is added to one is so only when you say it.
-    start: { place: draft.keepIn?.key, on: !draft.private && !more },
+    start: { place: draft.keepIn?.key, on: !draft.private && !more && known },
     noteKey: noteKey(id),
   });
   const [busy, setBusy] = useState(false);
@@ -235,7 +246,6 @@ function Draft({ page, draft, act }: { page: Page; draft: ThreadDraft; act: Act 
   const can = host().can('threads/send');
   const copied = stillCopied(text, draft.copied);
   const names = namedUnder(draft, text);
-  const { from, read } = byUse(draft.used);
   // Why Send waits, said beside it.
   const stops = !text.trim()
     ? 'Write an answer first.'
@@ -246,7 +256,7 @@ function Draft({ page, draft, act }: { page: Page; draft: ThreadDraft; act: Act 
     setBusy(true);
     setError('');
     try {
-      const { sent } = await act('threads/send', {
+      const { sent, note } = await act('threads/send', {
         id,
         text,
         ...keep.body,
@@ -255,7 +265,7 @@ function Draft({ page, draft, act }: { page: Page; draft: ThreadDraft; act: Act 
       });
       sentTyped(draftKey(id), text);
       keep.reset();
-      toast(sent === false ? 'It goes when your server answers.' : `Sent to ${who.name}.`);
+      toast(sentWords(who.name, sent, note));
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
@@ -372,6 +382,7 @@ function OwnWords({ page, act, beside }: { page: Page; act: Act; beside: boolean
   const text = typed?.text ?? '';
   const keep = useKeep({
     text,
+    question: askedIn(page),
     places: (!mine && page.keep) || [],
     // On for an answer to a question, not for whatever is written after it.
     start: { place: page.project?.key, on: !beside && page.needsYou },
@@ -392,12 +403,12 @@ function OwnWords({ page, act, beside }: { page: Page; act: Act; beside: boolean
     setBusy(true);
     setError('');
     try {
-      const { sent } = mine
+      const { sent, note } = mine
         ? await act('threads/reply', { id, text })
         : await act('threads/send', { id, text, own: true, ...keep.body });
       sentTyped(ownKey(id), text);
       keep.reset();
-      toast(sent === false ? 'It goes when your server answers.' : `Sent to ${who.name}.`);
+      toast(sentWords(who.name, sent, note));
     } catch (e) {
       setError(errorText(e));
     } finally {

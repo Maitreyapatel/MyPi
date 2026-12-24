@@ -8,7 +8,9 @@ is the reference.
 - Linux x64, or a Mac with Apple silicon (M1 or newer) on macOS 13.5 or newer. Read
   [macOS](#macos) for what differs there. Intel Macs are not supported yet.
 - git. On a Mac, the Command Line Tools have it: `xcode-select --install`.
-- Nothing else: the installer uses your Node 24 if you have one, and otherwise installs its own.
+- Nothing else: the installer uses your Node 24 if you have one, and otherwise installs its own, from nodejs.org.
+- The first session of Pi (`mypi` in a terminal) gets two small programs that it searches files with, fd and ripgrep,
+  from github.com. It does so once, and only when this computer has none.
 - Optional, on Linux: bubblewrap (`sudo apt install bubblewrap`), so experiments run in a sandbox.
 
 ## Install

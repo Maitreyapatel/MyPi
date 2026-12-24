@@ -97,7 +97,7 @@ export function syncScreen(screen: SyncScreen | null, command = 'mypi'): string[
     ? `your private workspace on ${screen.name}`
     : 'your private workspace';
   return [
-    `Your notes sync to ${where}. Only you see it; the people who run the server can read it.`,
+    `Your notes sync to ${where}. No teammate sees it. The people who run the server can read it.`,
     `  ✓ project notes      ${screen ? `${n(screen.projects, 'project')} · ${n(screen.notes, 'note')}` : 'every project you work in'}`,
     ...(screen && !screen.me
       ? []

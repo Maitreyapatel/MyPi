@@ -751,8 +751,8 @@ export class TeamSync {
     // You shared it yourself while it waited: the time to keep it private is over (0.35.1).
     if (before?.share === 'pending' && after?.share === 'shared') this.goesNow(String(item.uid));
   }
-  /** A note that waits goes with the next push. */
-  private goesNow(uid: string) {
+  /** A note that waits goes with the next push. @internal */
+  goesNow(uid: string) {
     this.db
       .prepare("UPDATE team_outbox SET due = ? WHERE kind = 'note' AND uid = ? AND due > ?")
       .run(Date.now(), uid, Date.now());

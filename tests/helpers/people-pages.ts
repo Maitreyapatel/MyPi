@@ -372,7 +372,7 @@ const acme = (patch: Partial<MyPiTeamView> = {}): MyPiTeamView => ({
 const READY = {
   ok: true,
   lines: [
-    { ok: true, text: 'Its page and rules are here.' },
+    { ok: true, text: 'Your page and rules are here.' },
     { ok: true, text: 'It answers with openai/gpt-6.1-sol.' },
     { ok: true, text: 'The server reaches it at once.' },
   ],

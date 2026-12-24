@@ -1142,7 +1142,12 @@ function shows(name: string): string | undefined {
       // 0.34: sending how team rules are used is on, and says what it sends.
       `[...document.querySelectorAll('main label.setting')].some((l) => l.innerText.includes('Share how team rules are used') && l.innerText.includes('The team sees totals.') && l.querySelector("input[type='checkbox']")?.checked === true)`,
     ),
-    help: both(has('main .help article.paper h2'), guide('welcome')),
+    // A link in bold words is one too, not its raw text (0.35.1).
+    help: both(
+      has('main .help article.paper h2'),
+      guide('welcome'),
+      has("main .help strong a[href='https://cloud.orqira.dev']"),
+    ),
     'help-guide': both(has('main .help article.paper table'), guide('commands')),
     'help-anchor': both(has('main .help article.paper #projects-and-topics'), guide('memory')),
     // Its three charts are drawn, and the theme choice is there to try.

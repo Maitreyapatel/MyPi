@@ -24,9 +24,12 @@ import { hasAutostart } from '@mypi/remote';
 import { removeStaleReadings } from '@mypi/research';
 import { agentHomes, THREAD_CODES, type MyPiReady, type ThreadDetail } from '@mypi/shared';
 import {
+  anySharedNote,
+  firstOnItsWay,
   forgetDraft,
   lastAsked,
   oneAtATime,
+  pageOf,
   rulesProblem,
   saveDraft,
   savePlan,
@@ -427,6 +430,22 @@ export class Answering {
     this.model = { ref, at: Date.now(), label };
     return label;
   }
+  /** No note of yours can answer yet: none is with a team, or the first is still on its way. */
+  private noNote(): MyPiReady['lines'][number] {
+    const next = firstOnItsWay(this.sync);
+    if (!next)
+      return {
+        ok: false,
+        text: 'No note of yours can answer a teammate yet, so every question comes to you.',
+        fix: `In a project: \`${COMMAND} team share\`, then \`${COMMAND} remember "…"\` for what they ask you.`,
+      };
+    const at = new Date(next.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return {
+      ok: false,
+      text: `A note of yours reaches your team ${next.at > Date.now() ? `at ${at}` : 'in a moment'}. Until then every question comes to you.`,
+      fix: `Send it now: \`${COMMAND} memory share ${next.id}\`.`,
+    };
+  }
   /**
    * What your MyPi needs to answer from this computer, a line each, with what to do about one that is
    * missing. Null while it is off everywhere.
@@ -437,7 +456,14 @@ export class Answering {
     const lines: MyPiReady['lines'] = [];
     const rules = rulesProblem(this.sync);
     lines.push(
-      rules ? { ok: false, ...rules } : { ok: true, text: 'Its page and rules are here.' },
+      rules
+        ? { ok: false, ...rules }
+        : {
+            ok: true,
+            text: pageOf(this.sync)
+              ? 'Your page and rules are here.'
+              : 'Your rules are here. A page about you is optional.',
+          },
     );
     const settings = this.sync.options.memory.settings() as ModelSettings;
     const ref = chatModelRef(settings);
@@ -465,6 +491,8 @@ export class Answering {
               }
             : { ok: true, text: `It answers with ${label}.` },
     );
+    // Without a note that may answer someone it passes every question on, and nothing else says why.
+    if (!rules && !anySharedNote(this.sync)) lines.push(this.noNote());
     lines.push(
       !threads.offered() && this.sync.state === 'ok'
         ? {

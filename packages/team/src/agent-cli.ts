@@ -61,7 +61,9 @@ export function agentLines(view: MyPiView, command = 'mypi'): string[] {
     ];
     lines.push(
       '',
-      team.on ? `${team.name}: on (${does.join(', ') || 'nothing ticked'})` : `${team.name}: off`,
+      team.on
+        ? `${team.name}: on (${does.join(', ') || 'nothing ticked'})`
+        : `${team.name}: off. Turn it on: \`${command} team agent on${view.teams.length > 1 ? ` --team ${team.name.includes(' ') ? JSON.stringify(team.name) : team.name}` : ''}\`.`,
     );
     lines.push(...projectLines(team.projects));
     if (team.allow.length) lines.push('  Who gets more:');
@@ -205,8 +207,8 @@ export async function agentCli(cli: Cli, atTerminal: () => boolean = terminal) {
   };
   if (!(await readLink(cli.state)))
     throw new UserError(
-      'This memory is not in a team.',
-      `Join one with \`${cli.command} team join LINK\` (ask a teammate for an invite link).`,
+      'This computer is not signed in.',
+      `Run \`${cli.command} login\`, or \`${cli.command} team join LINK\` with a teammate's invite link.`,
     );
   switch (act) {
     case 'show': {

@@ -112,7 +112,7 @@ export async function threadCli(sub: string, cli: Cli, atTerminal: () => boolean
     if (!atTerminal())
       throw new UserError(
         `Only you ${what}, in a terminal.`,
-        `Run \`${command} team ${sub}\` there, or open Today with \`${command} ui\`.`,
+        `Run \`${command} team ${sub}\` there, or open ${sub === 'request' ? 'People' : 'Today'} with \`${command} ui\`.`,
       );
   };
   const [first, ...rest] = flags.positionals;

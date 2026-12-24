@@ -64,21 +64,32 @@ goal with `mypi research setup "make the build faster"`. More: [runs](research.m
 
 ## With your team
 
-One person makes the team, and shares a project:
+**One person makes the team,** here or in the dashboard under **Teams**. The second line prints a link for one
+teammate, who opens it, creates an account and installs MyPi:
 
 ```sh
 mypi login
 mypi team create "My team"
-cd your-project
-mypi team share --team "My team"
 mypi team invite --team "My team"
 ```
 
-`mypi team share` shows which notes would go, and asks first. `mypi team invite` prints a link for one teammate. They
-open it, create an account and install MyPi. Or make the team and its links in the dashboard, under **Teams**.
+**Each person then shares their projects.** It shows which notes would go, and asks first:
 
-To let teammates ask you through MyPi, run `mypi ui`, open **People**, then **You: Your MyPi**. Each person turns on
-their own. Then ask: `mypi team ask NAME "Which port does staging use?"`. More in [Teams](team.md).
+```sh
+cd your-project
+mypi team share --team "My team"
+```
+
+**And lets teammates ask them.** Your MyPi answers from your notes in the projects you share, so write down what they
+would ask you, and turn it on:
+
+```sh
+mypi remember "Staging runs on port 4310"
+mypi team agent on
+```
+
+Now they can ask: `mypi team ask NAME "Which port does staging use?"`. A question with no note comes to you, with a
+draft. More in [Teams](team.md#your-mypi-and-your-teammates).
 
 ## More
 

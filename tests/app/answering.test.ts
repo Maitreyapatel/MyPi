@@ -984,7 +984,7 @@ describe('by the newest rules', () => {
     const { answering, llm } = at(ben);
     expect((await answering.ready())!.lines[0]).toEqual({
       ok: true,
-      text: 'Its page and rules are here.',
+      text: 'Your rules are here. A page about you is optional.',
     });
     writeAgent(ben.sync, { what: 'project', project: API, use: 'never' });
     await ben.sync.sync();
@@ -1010,6 +1010,47 @@ describe('by the newest rules', () => {
     ben.memory.updateSettings({ cloudSyncMe: true } as never);
     await ben.sync.sync();
     await comes(chen, id, 'passed');
+  });
+
+  it('says that no note of his can answer yet, and what to do, until one can', async () => {
+    const { answering } = at(ben);
+    const none = async () =>
+      (await answering.ready())!.lines.filter((line) => line.text.startsWith('No note of yours'));
+    expect(await none()).toEqual([
+      {
+        ok: false,
+        text: 'No note of yours can answer a teammate yet, so every question comes to you.',
+        fix: 'In a project: `mypi team share`, then `mypi remember "…"` for what they ask you.',
+      },
+    ]);
+    // One that only he has changes nothing; one that his team has does.
+    acme.keepBack(ben, 'Port 4310 of staging was my idea.');
+    expect(await none()).toHaveLength(1);
+    await acme.share(ben, 'Staging listens on port 4310.');
+    expect(await none()).toEqual([]);
+    // Nor can it from a project that only he answers for.
+    await use('ask');
+    expect(await none()).toHaveLength(1);
+  });
+
+  it('says when his first note reaches the team, while it can still be kept back', async () => {
+    const { answering } = at(ben);
+    ben.memory.updateSettings({ teamPublishDelay: 10 } as never);
+    const { project } = ben.sync.allProjects().find((p) => p.remote === API)!;
+    const text = 'Staging listens on port 4310.';
+    const note = ben.memory.items.add(
+      { kind: 'project', type: 'fact', project, text, source: 'manual' },
+      'user',
+    );
+    const line = async () => (await answering.ready())!.lines.find((l) => /note/.test(l.text));
+    await until(async () => /^A note of yours/.test((await line())?.text ?? ''));
+    expect(await line()).toMatchObject({
+      ok: false,
+      text: expect.stringMatching(
+        /^A note of yours reaches your team at \d\d:\d\d.*\. Until then every question comes to you\.$/,
+      ),
+      fix: `Send it now: \`mypi memory share ${note.id}\`.`,
+    });
   });
 
   it('says that its model was refused at the last call, until a call works again', async () => {

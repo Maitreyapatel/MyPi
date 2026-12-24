@@ -266,7 +266,11 @@ export async function teamCli(sub: string, cli: Cli) {
             : []),
         ].join('\n'),
       );
-      return nextSteps(cli, server, result.info);
+      await nextSteps(cli, server, result.info);
+      // What this computer has done already (an agent, notes) ticks Get started on the dashboard too, where
+      // someone new looks next (0.35.1). It was told only when a page of this computer was opened.
+      await cli.call('/today', {}, 20_000).catch(() => {});
+      return;
     }
     case 'logout': {
       const link = await readLink(cli.state);

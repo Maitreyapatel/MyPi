@@ -450,10 +450,17 @@ export async function memoryCommand(contexts: Contexts, args: string[]) {
         everywhere: flags.values.has('everywhere'),
       });
       const usage = flags.values.has('usage');
+      // None for this project may be read as none at all.
+      const others =
+        items.length || flags.values.has('everywhere') || flags.json
+          ? 0
+          : (await call<MemoryItem[]>(context, '/memory/list', { cwd, everywhere: true })).length;
       return emit(flags, items, () =>
         items.length
           ? [...(usage ? [USAGE_HEAD] : []), ...items.map((item) => itemRow(item, usage))]
-          : `No notes yet. Save one with \`${COMMAND} remember "…"\`, or just work in mypi.`,
+          : others
+            ? `No notes for this project yet. ${others} in others: \`${COMMAND} memory list --everywhere\`.`
+            : `No notes yet. Save one with \`${COMMAND} remember "…"\`, or just work in mypi.`,
       );
     }
     case 'show': {

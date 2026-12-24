@@ -104,15 +104,23 @@ export async function shareCli(cli: Cli) {
     cwd: process.cwd(),
     team: into?.slug ?? named,
   });
+  const { name } = result.project;
+  const notes = shared.length === 1 ? '1 note' : `${shared.length} notes`;
   cli.out(
-    `Shared ${shared.length} notes in ${result.project.name}. Invite ${into ? `people to ${into.name}` : 'teammates'} with \`${command} team invite${into ? ` --team ${into.slug}` : ''}\`.`,
+    shared.length
+      ? `Shared ${notes} in ${name}.`
+      : `${name} is with ${into ? into.name : 'your team'} now. It has no notes yet: \`${command} remember "…"\` writes one.`,
+  );
+  cli.out(
+    `Invite ${into ? `people to ${into.name}` : 'teammates'} with \`${command} team invite${into ? ` --team ${into.slug}` : ''}\`.`,
   );
 }
 
 /** `mypi team invite`: a link into a whole team with `--team`, else into this repository alone. */
 export async function inviteCli(cli: Cli, api: TeamApi) {
   const { command, flags } = cli;
-  const days = Number(cli.flag('days') ?? 3);
+  // A link into a team works as long as one from the dashboard.
+  const days = Number(cli.flag('days') ?? (flags.values.has('team') ? 7 : 3));
   type Invite = { link: string; expires: number };
   const lines = (invite: Invite, to: string, more: string[] = []) => [
     `Invite link for ${to} (single use, until ${new Date(invite.expires).toLocaleDateString('en-GB')}):`,

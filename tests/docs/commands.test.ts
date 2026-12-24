@@ -145,6 +145,8 @@ test('every mypi command named in a message of the team client exists', async ()
 test('typos get a suggestion instead of starting Pi', async () => {
   expect(suggest(['stauts'])).toBe('status');
   expect(suggest(['forget', '42'])).toBe('memory forget');
+  // A word of two groups: a teammate's MyPi is what a person asks, a run is asked by its name.
+  expect(suggest(['ask', 'Ben', 'hello'])).toBe('team ask');
   expect(suggest(['reserch'])).toBe('research');
   expect(suggest(['frogtet'], ['memory'])).toBe(null);
   expect(suggest(['forgte'], ['memory'])).toBe('memory forget');

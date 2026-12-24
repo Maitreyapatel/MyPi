@@ -1,5 +1,12 @@
 import { spawn } from 'node:child_process';
-import { ago, forTerminal, ruleUseLine, truncate, type MemoryItem } from '@mypi/shared';
+import {
+  ago,
+  forTerminal,
+  ruleUseLine,
+  truncate,
+  type ListedNote,
+  type MemoryItem,
+} from '@mypi/shared';
 
 export interface Flags {
   json: boolean;
@@ -71,7 +78,14 @@ const usage = (item: MemoryItem) =>
   `${`${item.injected}×`.padStart(8)}  ${String(item.cited ?? 0).padStart(5)}  ${String(item.applied ?? 0).padStart(8)}  `;
 /** Your own "Useful" marks or the team's net votes, whichever is more (as on the note's row). */
 const confirmed = (item: MemoryItem) => Math.max(item.helpful, item.votes ?? 0);
-export function itemRow(item: MemoryItem, withUsage = false): string {
+/** When a waiting note goes, and to whom; nothing for one that only your own workspace gets. */
+const goes = ({ goes: g }: ListedNote) =>
+  g === undefined
+    ? ' · sharing soon'
+    : g
+      ? ` · goes to ${g.to} at ${new Date(g.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : '';
+export function itemRow(item: ListedNote, withUsage = false): string {
   const where = item.kind === 'profile' ? 'you' : (item.projectName ?? 'project');
   const flags =
     item.status === 'pinned' ? ' 📌' : item.status !== 'active' ? ` (${item.status})` : '';
@@ -79,7 +93,7 @@ export function itemRow(item: MemoryItem, withUsage = false): string {
     ? ` · from ${item.authorName ?? 'a teammate'}${item.held ? ", waiting for a teammate's OK" : ''}`
     : ((
         {
-          pending: ' · sharing soon',
+          pending: goes(item),
           private: ' · kept private',
           blocked: ' · not shared: secret',
         } as Record<string, string>

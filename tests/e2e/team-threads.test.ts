@@ -123,7 +123,7 @@ describe('the person who was asked', () => {
 
   it('doctor says whether it can answer, and neither log says a word of any of it', async () => {
     const out = await mypi(ben, at(ben), 'doctor').catch((error: Error) => error.message);
-    expect(out).toContain('✓ Your MyPi: Its page and rules are here.');
+    expect(out).toContain('✓ Your MyPi: Your rules are here. A page about you is optional.');
     expect(out).toContain('✓ Your MyPi: It answers with fixture/fixture.');
     expect(out).toContain('✓ Your MyPi: The server reaches it at once.');
     for (const env of [ann, ben])

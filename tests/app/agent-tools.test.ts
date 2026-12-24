@@ -57,7 +57,7 @@ const view: ThreadView = {
           uid: 'n',
           project: 'api',
           text: 'Staging: 4310',
-          at: Date.UTC(2026, 4, 2),
+          at: new Date(2026, 4, 2, 12).getTime(),
         },
         { kind: 'own' },
         { kind: 'page' },
@@ -197,7 +197,9 @@ it('the answer starts with who said it, quotes each line, and ends with what it 
     ...view,
     state: 'waiting' as const,
     words: "Waiting for Ben's computer.",
-    quotes: [{ id: 1, text: 'Staging: 4310', project: 'api', at: Date.UTC(2026, 4, 2) }],
+    quotes: [
+      { id: 1, text: 'Staging: 4310', project: 'api', at: new Date(2026, 4, 2, 12).getTime() },
+    ],
   };
   expect(askedForAgent(waits)).toContain(
     'Ben wrote these, which may answer it:\n- api, 2026-05-02: Staging: 4310',

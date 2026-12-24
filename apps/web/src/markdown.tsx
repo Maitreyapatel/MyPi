@@ -15,7 +15,9 @@ function inline(text: string, key: string, page?: string, site = false): ReactNo
     const token = match[0];
     const k = `${key}-${i++}`;
     if (token.startsWith('`')) parts.push(<code key={k}>{token.slice(1, -1)}</code>);
-    else if (token.startsWith('**')) parts.push(<strong key={k}>{token.slice(2, -2)}</strong>);
+    else if (token.startsWith('**'))
+      // A link or a command in bold words is one too (0.35.1).
+      parts.push(<strong key={k}>{inline(token.slice(2, -2), k, page, site)}</strong>);
     else if (token.startsWith('[m:') && site) parts.push(`(note ${token.slice(3, -1)})`);
     else if (token.startsWith('[m:'))
       parts.push(

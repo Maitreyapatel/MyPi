@@ -48,3 +48,23 @@ export function quickstart(command: string, install: string): QuickStep[] {
     },
   ];
 }
+
+/**
+ * What makes someone's MyPi answer teammates (0.35.1): for a person in a team, on Today of their computers and of
+ * MyPi Cloud. Turned on without a note in a shared project it passes every question on, and nobody new
+ * would guess why. It is done once a teammate can get an answer.
+ */
+export const askedStep = (command: string) => ({
+  id: 'asked' as const,
+  label: 'Let teammates ask you',
+  how: 'Your MyPi answers from your notes in the projects you share. What it cannot answer comes to you.',
+  commands: [
+    { command: `${command} team share`, where: IN_REPO },
+    {
+      command: `${command} remember "Staging runs on port 4310"`,
+      where: 'what they would ask you',
+    },
+    { command: `${command} team agent on` },
+  ] satisfies QuickCommand[],
+  doc: 'team',
+});

@@ -82,6 +82,11 @@ export interface SavedNote extends MemoryItem {
   /** Its team gets it after this many minutes, so that it can still be kept back (0.35.1). */
   teamIn?: number;
 }
+/** A note in a list on this computer. */
+export interface ListedNote extends MemoryItem {
+  /** It waits to go to this team, at this time (0.35.1). Null: it waits for your own workspace only. */
+  goes?: { to: string; at: number } | null;
+}
 /**
  * How a team rule was used (0.34): how many agents' sessions it reached, how often an agent cited
  * it, and how often a reviewer said it again. `here` false: the team's sums, from its server.

@@ -1,13 +1,15 @@
-import { getMeta, newBatch, setMeta, type Kept, type Memory } from '@mypi/memory';
+import { getMeta, newBatch, setMeta, type Kept, type Memory, type Row } from '@mypi/memory';
 import {
   pathsField,
   sha256,
   UserError,
   type DaemonEvent,
+  type ListedNote,
   type MemoryItem,
   type TeamProjectInfo,
 } from '@mypi/shared';
 import { TeamError } from './api.js';
+import { anySharedNote, knownTeams } from './agent.js';
 import { agentRoutes } from './agent-routes.js';
 import { threadRoutes } from './thread-routes.js';
 import { cloudRoutes, mergeIntoProject, moveToTeam, runsToLeave, upgradeNotice } from './cloud.js';
@@ -213,6 +215,27 @@ export async function teamPlugin(host: TeamHost) {
         return waits ? { ...saved, teamIn: waits } : saved;
       });
   }
+  // A list says where a waiting note goes, and when (0.35.1): "sharing soon" of a note that no team gets
+  // alarmed the person who read it.
+  {
+    const inner = routes.get('/memory/list');
+    const waits = memory.db.prepare(
+      `SELECT o.due, p.name, p.personal, p.workspace FROM team_outbox o
+       JOIN team_projects p ON p.id = o.team WHERE o.kind = 'note' AND o.uid = ?`,
+    );
+    const goes = (item: MemoryItem): ListedNote => {
+      if (item.share !== 'pending' || !item.uid) return item;
+      const row = waits.get(item.uid) as Row | undefined;
+      if (!row || row.personal) return { ...item, goes: null };
+      const team = sync.workspaces.find((w) => w.id === String(row.workspace));
+      return { ...item, goes: { to: team?.name ?? String(row.name), at: Number(row.due) } };
+    };
+    if (inner)
+      routes.set('/memory/list', async (b) => {
+        const list = await inner(b);
+        return Array.isArray(list) ? (list as MemoryItem[]).map(goes) : list;
+      });
+  }
   /** Your notes that stay with you though their project is a team's: how many, and the newest. */
   const personal = () => {
     const notes = sync
@@ -302,6 +325,8 @@ export async function teamPlugin(host: TeamHost) {
       if (note.share === 'local' || (note.share === 'pending' && sharing.has(note.id))) {
         memory.items.mark(note.id, 'pending');
         sync.queue('note', note.uid!, info!.id, 0);
+        // You read the list and said yes: its time to be kept back is over (0.35.1).
+        sync.goesNow(note.uid!);
       }
     await sync.push();
     host.emit('team.changed', {});
@@ -557,6 +582,11 @@ export async function teamPlugin(host: TeamHost) {
     dismiss(memory, text(b, 'uid'));
     return { ok: true };
   });
-  routes.set('/team/progress', progressRoute(sync));
+  // Beside what the server knows: whether teammates can get an answer from your MyPi; null in no team (0.35.1).
+  const progress = progressRoute(sync);
+  routes.set('/team/progress', async (b) => {
+    const known = await progress(b);
+    return known && { ...known, asked: knownTeams(sync).length ? anySharedNote(sync) : null };
+  });
   return sync;
 }

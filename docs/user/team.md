@@ -100,7 +100,7 @@ A team's owner connects GitHub in the team's Settings. Members see each connecte
 many repositories it covers, never their names.
 
 On MyPi Cloud, notes about you, your summaries and notes you keep from the team go to your own
-[private workspace](cloud.md#your-private-workspace) instead. Only you see it. Transcripts, the
+[private workspace](cloud.md#your-private-workspace) instead. No teammate sees it. Transcripts, the
 archive and code never leave this computer.
 
 Before a note goes, MyPi checks it every time:
@@ -317,6 +317,16 @@ Everyone in a team has a MyPi of their own. A teammate can ask yours something w
 asleep or away. It answers from the notes you shared, shows where each answer comes from, and brings
 you the rest. A question it could answer only in part comes to you whole. You can ask theirs in the
 same way.
+
+**Three things make it answer:**
+
+1. **Notes.** Write down what teammates ask you: `mypi remember "Staging runs on port 4310"`, in the project. MyPi also
+   writes notes by itself, from your sessions.
+2. **A shared project.** `mypi team share`, in its folder. A new note reaches the team after 10 minutes.
+3. **The switch.** `mypi team agent on`. MyPi has to run on your computer to answer, and this offers to start it when you
+   log in.
+
+With no note, or a note that no team has, every question comes to you.
 
 It is off until you turn it on, for each team. In the browser (`mypi ui`):
 
@@ -637,6 +647,8 @@ direction**.
 
 - `mypi team leave` (in the repository) leaves its team project. Teammates' notes go from your
   computer; yours stay as personal notes.
+- To leave the whole team, open its **Settings** in the dashboard. The projects you shared and the notes you wrote stay
+  with the team. Your threads with its people are deleted, for them too.
 - An owner can remove someone: `mypi team remove EMAIL` (add `--notes` to delete what they shared).
   Their computer deletes teammates' notes the next time it connects.
 - `mypi team logout` signs this computer out; `--all` signs out everywhere.

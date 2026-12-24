@@ -105,11 +105,14 @@ function Part({
 const Command = ({
   id,
   value,
+  example,
   readOnly,
   onChange,
 }: {
   id: string;
   value: string;
+  /** What such a command looks like, while there is none. */
+  example: string;
   readOnly: boolean;
   onChange: (value: string) => void;
 }) => (
@@ -119,6 +122,7 @@ const Command = ({
     className="mono"
     rows={Math.max(1, Math.ceil(value.length / 60), value.split('\n').length)}
     value={value}
+    placeholder={example}
     spellCheck={false}
     readOnly={readOnly}
     onKeyDown={(e) => {
@@ -479,6 +483,7 @@ function Plan({ thread, view, plan, project, onView, reload, others }: PlanProps
           >
             <Command
               id={`${field}-check`}
+              example="npm test -- retry"
               value={now.check}
               readOnly={locked}
               onChange={(check) => change({ check })}
@@ -535,6 +540,7 @@ function Plan({ thread, view, plan, project, onView, reload, others }: PlanProps
                 className="mono"
                 rows={Math.max(3, now.files.length)}
                 value={now.files.join('\n')}
+                placeholder="src/retry/**"
                 spellCheck={false}
                 readOnly={locked}
                 onChange={(e) => change({ files: e.target.value.split('\n') })}
@@ -550,6 +556,7 @@ function Plan({ thread, view, plan, project, onView, reload, others }: PlanProps
             >
               <Command
                 id={`${field}-tests`}
+                example="npm test"
                 value={now.tests ?? ''}
                 readOnly={locked}
                 onChange={(tests) => change({ tests: tests || null })}

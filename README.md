@@ -54,9 +54,16 @@ the same files, and **team goals** that MyPi keeps true.
 
    ```sh
    mypi team create "My team"
-   cd your-project
-   mypi team share --team "My team"     # shows which notes would go, then asks
    mypi team invite --team "My team"    # one link for each teammate
+   ```
+
+4. **Each of you shares a project, and lets teammates ask.** Your MyPi answers from your notes there:
+
+   ```sh
+   cd your-project
+   mypi team share --team "My team"             # shows which notes would go, then asks
+   mypi remember "Staging runs on port 4310"    # what they would ask you
+   mypi team agent on
    ```
 
 **More than 10 people, or your own server?** [Reach out to us](https://cloud.orqira.dev/contact).

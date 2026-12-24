@@ -223,7 +223,7 @@ function TeamSwitch({
           <span className="muted small">
             {team.on
               ? 'On. You see every question, and every answer it gives.'
-              : 'Off. When on, it answers from notes you shared, and brings you the rest.'}
+              : 'Off. When on, it answers from notes you shared, takes requests for work, and brings you the rest.'}
           </span>
         </span>
       </label>

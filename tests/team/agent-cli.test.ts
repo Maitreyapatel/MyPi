@@ -123,7 +123,7 @@ describe('mypi team agent', () => {
         'You have no page yet.',
         'Write one with `mypi team agent edit`, or start from a draft: `mypi team agent draft`.',
         '',
-        'Acme: off',
+        'Acme: off. Turn it on: `mypi team agent on`.',
         '  Acme handbook            its people',
         '  web                      its people',
       ].join('\n'),

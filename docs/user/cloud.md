@@ -30,7 +30,7 @@ organisation's.
 Once you are signed in, one screen says what syncs and what stays:
 
 ```text
-Your notes sync to your private workspace on MyPi Cloud. Only you see it; the people who run the server can read it.
+Your notes sync to your private workspace on MyPi Cloud. No teammate sees it. The people who run the server can read it.
   ✓ project notes      4 projects · 212 notes
   ✓ notes about you    9 notes
   ✓ session summaries  31 summaries
