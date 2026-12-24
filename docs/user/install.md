@@ -8,28 +8,30 @@ is the reference.
 - Linux x64, or a Mac with Apple silicon (M1 or newer) on macOS 13.5 or newer. Read
   [macOS](#macos) for what differs there. Intel Macs are not supported yet.
 - git. On a Mac, the Command Line Tools have it: `xcode-select --install`.
-- Nothing else: the installer uses your Node 24 if you have one, and otherwise installs its own.
+- Nothing else: the installer uses your Node 24 if you have one, and otherwise installs its own, from nodejs.org.
+- The first session of Pi (`mypi` in a terminal) gets two small programs that it searches files with, fd and ripgrep,
+  from github.com. It does so once, and only when this computer has none.
 - Optional, on Linux: bubblewrap (`sudo apt install bubblewrap`), so experiments run in a sandbox.
 
 ## Install
 
 ```sh
-curl -fsSL https://cloud.orqira.dev/install.sh | sh
+curl -fsSL https://mypi.orqira.dev/install.sh | sh
 mypi doctor
 ```
 
 That line downloads a small script and runs it. The script gets the release, checks it against its
 checksum and runs the release's own installer. Nothing runs as root. Read it first if you like:
-`curl -fsSL https://cloud.orqira.dev/install.sh`.
+`curl -fsSL https://mypi.orqira.dev/install.sh`.
 
 To do the same by hand (on a Mac, use `darwin-arm64` instead of `linux-x64`):
 
 ```sh
-base=https://cloud.orqira.dev/download/v0.35.0
-curl -fsSLO $base/mypi-0.35.0-linux-x64.tar.gz
-curl -fsSLO $base/mypi-0.35.0-linux-x64.tar.gz.sha256
+base=https://cloud.orqira.dev/download/v0.35.1
+curl -fsSLO $base/mypi-0.35.1-linux-x64.tar.gz
+curl -fsSLO $base/mypi-0.35.1-linux-x64.tar.gz.sha256
 curl -fsSLO $base/install.sh
-sh install.sh mypi-0.35.0-linux-x64.tar.gz
+sh install.sh mypi-0.35.1-linux-x64.tar.gz
 mypi doctor
 ```
 

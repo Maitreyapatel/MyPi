@@ -128,6 +128,23 @@ export function TodayPage() {
     return error ? <p className="notice error">{error}</p> : <p className="muted">Loading…</p>;
   const waiting = feed.needs.length;
   const docs = pageFrame().docs;
+  const needs = (
+    <NeedsYou items={feed.needs} can={can} act={act}>
+      {cloud && (
+        <CloudCards
+          cloud={cloud}
+          onAnswered={loadCloud}
+          // Marked shown once dismissed here: the next session start then says nothing.
+          onDismiss={() =>
+            void api<CloudStatus>('cloud/status', { mark: true }).then(
+              (s) => setCloud({ ...s, notice: null }),
+              (e: Error) => toast(e.message),
+            )
+          }
+        />
+      )}
+    </NeedsYou>
+  );
   return (
     <section className="today">
       <header className="today-head">
@@ -152,6 +169,8 @@ export function TodayPage() {
           </p>
         ) : null}
       </header>
+      {/* What waits for the person comes before what they might begin (0.35.1). */}
+      {waiting > 0 && needs}
       <StartBox />
       {startShown(feed.start) && (
         <GetStartedCard
@@ -166,21 +185,7 @@ export function TodayPage() {
           })}
         />
       )}
-      <NeedsYou items={feed.needs} can={can} act={act}>
-        {cloud && (
-          <CloudCards
-            cloud={cloud}
-            onAnswered={loadCloud}
-            // Marked shown once dismissed here: the next session start then says nothing.
-            onDismiss={() =>
-              void api<CloudStatus>('cloud/status', { mark: true }).then(
-                (s) => setCloud({ ...s, notice: null }),
-                (e: Error) => toast(e.message),
-              )
-            }
-          />
-        )}
-      </NeedsYou>
+      {!waiting && needs}
       <RunningNow running={feed.running} />
       <SinceYesterday
         since={feed.since}

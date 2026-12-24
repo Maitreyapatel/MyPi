@@ -7,6 +7,7 @@ import { memoryCommand, recall, remember } from './commands/memory.js';
 import {
   findCommand,
   helpText,
+  isGroup,
   renderCommand,
   renderMarkdown,
   suggest,
@@ -18,6 +19,7 @@ import { flag, openUrl, out, parseFlags } from './output.js';
 import { COMMAND, VERSION } from './version.js';
 import { researchCommand } from './commands/research.js';
 import { firstRun } from './first-run.js';
+import { piToolsNote } from './pi-tools.js';
 
 async function main(argv: string[]) {
   // --context NAME works with every command (the same as MYPI_CONTEXT=NAME).
@@ -34,8 +36,7 @@ async function main(argv: string[]) {
   // `mypi <command> --help` explains that command; Pi's own commands answer for themselves.
   const asked = rest.includes('--help') || rest.includes('-h');
   const known = command && asked ? findCommand(args) : null;
-  if (asked && ['memory', 'research', 'team', 'cloud', 'remote'].includes(command ?? '') && !known)
-    return out(helpText(command));
+  if (asked && !known && isGroup(command ?? '')) return out(helpText(command));
   if (known && known.spec.group !== 'Pi packages') return out(renderCommand(known.spec, COMMAND));
   // Pi's own command line: packages, settings, MCP, and `mypi pi …` for anything else.
   if (command && (PI_COMMANDS.has(command) || command === 'pi')) {
@@ -274,6 +275,8 @@ async function main(argv: string[]) {
   if (interactive) {
     const model = await modelStatus(context.dirs.agent);
     if (!model.ok) process.stderr.write(`${model.fix}\n`);
+    const tools = piToolsNote(context.dirs.agent);
+    if (tools) process.stderr.write(`${tools}\n`);
   }
   const socket = await ensureDaemon(context);
   process.exitCode = await launchPi(context, socket, args);

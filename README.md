@@ -1,166 +1,107 @@
 # MyPi
 
-**Give agents a goal. MyPi checks their work and keeps what was learned.**
+**One harness for the whole team: memory and autoresearch for you, and for everyone you work with.**
 
-Point MyPi at a number in your repository: test time, a benchmark, a size, a score. Agents try
-changes in private copies. MyPi measures each one, keeps only what beats the noise, and writes a
-report.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/harness-dark.png" />
+  <img
+    src="docs/images/harness-light.png"
+    width="600"
+    alt="Frontend, backend, data, design and research share one harness around the agents they use. Memory: what you know, and what the team knows. Autoresearch: ideas tried and measured, for a goal you set. A bot for each person answers teammates and takes on work. It works with Claude Code, Codex and Pi. Cursor, Copilot and Gemini come later."
+  />
+</picture>
 
-One loop: **Goal → Try → Check → Keep → Learn.** Two rules: nothing counts until it is checked, and
-nothing checked is forgotten.
+MyPi runs on each person's computer, beside Claude Code, Codex or
+[Pi](https://github.com/earendil-works/pi). [See it at work](https://mypi.orqira.dev/#film): 53 seconds, no sound.
 
-- **Goal.** `mypi try` finds goals it can measure in your repository, from its own tests,
-  benchmarks, coverage and lint. Or bring your own: a number to move, a check to pass, or a
-  question.
-- **Try.** A run gives the goal to a few agents. Each makes one change in a private copy of your
-  repository.
-- **Check.** MyPi, not the agents, measures every change and compares it with the noise. A Build
-  can also get a second opinion from another agent.
-- **Keep.** Only real gains are kept, on one result branch with a line to merge it. Watch measures
-  the result again as later commits land.
-- **Learn.** Every attempt stays with its project, with what was expected and what was measured.
-  The next run starts from it. Notes keep a track record: how often each was recalled, used and
-  confirmed.
+## Key features
 
-It works with the agent you already use: Claude Code, Codex, or the [Pi](https://github.com/earendil-works/pi)
-coding agent that comes with MyPi. It does not replace it. MyPi is a command-line tool and a small
-local service; Pi itself is not forked.
+- **Personal memory.** Remembers how you work, in Claude Code, Codex and Pi. No teammate sees it.
+- **Team memory.** Decisions, rules and past attempts, ready for everyone.
+- **Autoresearch.** Set a goal. MyPi has ideas tried in private copies, measures each one, and keeps what helps.
+- **Your MyPi.** A bot of your own. It answers teammates, and takes on work you approve.
+- **Evidence on pull requests.** What was checked, and what was not.
+- **Rules said once.** Write `/mypi rule …` in a GitHub review, and it reaches the whole team.
 
-## Quick start
+Not built yet: a **team board** where work moves when its check passes, a **heads-up** when two people change
+the same files, and **team goals** that MyPi keeps true.
 
-```sh
-curl -fsSL https://cloud.orqira.dev/install.sh | sh
-cd your-project
-mypi try
-```
+## Use cases
 
-- `mypi try` says which agent will do the work: Claude Code or Codex when you are signed in, or Pi
-  with a model.
-- It measures goals in a copy of the repository and shows up to three, each with its value and its
-  noise. Finding goals calls no model.
-- Pick one, and a small run starts: up to 10 attempts or 30 minutes, with 2 agents.
-- It ends with a kept change on its own branch, or an honest "nothing beat the noise" and what was
-  tried.
+| You want to                                 | Use                                              |
+| ------------------------------------------- | ------------------------------------------------ |
+| Speed up slow tests, or move another number | `mypi try`                                       |
+| Bring in a new teammate                     | `mypi team invite --team NAME`                   |
+| Get an answer from a teammate's MyPi        | `mypi team ask NAME "…"`                         |
+| Get a change made in a teammate's project   | `mypi team request NAME "…"`                     |
+| See what was checked before you review      | The card on the pull request, or `mypi evidence` |
+| Have your memory in Claude Code and Codex   | `mypi connect`                                   |
+| Have your memory on another computer        | `mypi login`                                     |
+| Let teammates ask your MyPi                 | `mypi team agent on`                             |
 
-No repository at hand? `mypi try --sample` makes a small one in `~/mypi-sample`. In the browser,
-`mypi ui` → **Find a goal for me** on Today does the same. The
-[Get started guide](docs/user/get-started.md) walks through it.
+## Start
 
-## Also in MyPi
+1. **Create your account** on [MyPi Cloud](https://cloud.orqira.dev). It is free during the beta, for one person
+   or a team of up to 10.
+2. **Install MyPi** on Linux x64, or on a Mac with Apple silicon (macOS 13.5 or newer), and sign in:
 
-- **Memory in every session.** Run `mypi` in a project for a Pi session. The first time, type
-  `/login` and pick a model provider (a subscription or an API key). MyPi learns notes from your
-  sessions (preferences, conventions, decisions, lessons, commands) and adds the relevant ones to
-  each message. The status line shows `🧠 3 recalled · 1 saved`, and a `Recalled 3: …` line under
-  your message shows which notes were used. `/memory` lets you fix or forget a note, and every
-  change can be undone. See [Knowledge](docs/user/memory.md).
-- **Other agents.** `mypi connect` brings the same notes and MyPi's tools to Claude Code and Codex,
-  and MyPi learns from their sessions too. They can also do a run's work. See
-  [Claude Code and Codex](docs/user/other-agents.md).
-- **The dashboard.** `mypi ui` opens Today, Work, Knowledge, your projects and Help. Today shows
-  what needs you, what runs and what changed. Work has your runs and sessions, and Knowledge what
-  was tried and your notes. Ask MyPi (`Ctrl K`) answers questions about all of it. See
-  [Today](docs/user/today.md).
-- **The cloud and teams.** Sign in to have your notes on every computer and a web dashboard. Share
-  a repository's notes and run results with your teammates. See
-  [Signing in](#signing-in-optional) and [Working with a team](#working-with-a-team).
+   ```sh
+   curl -fsSL https://mypi.orqira.dev/install.sh | sh
+   mypi login
+   ```
 
-## Status
+3. **Invite your team,** or work on your own first:
 
-Public beta, for Linux x64 and Macs with Apple silicon. Expect changes between releases; the
-[changelog](CHANGELOG.md) lists them.
+   ```sh
+   mypi team create "My team"
+   mypi team invite --team "My team"    # one link for each teammate
+   ```
 
-On a Mac, runs have no sandbox, and Intel Macs are not supported yet. See
-[macOS](docs/user/install.md#macos).
+4. **Each of you lets teammates ask.** Your MyPi answers from your notes in the projects you share:
 
-## Install
+   ```sh
+   cd your-project
+   mypi remember "Staging runs on port 4310"    # what they would ask you
+   mypi team share --team "My team"             # shows which notes go, then asks
+   mypi team agent on
+   ```
 
-You need:
+**More than 10 people, or your own server?** [Reach out to us](https://cloud.orqira.dev/contact).
 
-- Linux x64, or a Mac with Apple silicon on macOS 13.5 or newer, with git;
-- nothing else: the installer uses your Node 24 or installs its own;
-- `bubblewrap` for sandboxed runs on Linux (`sudo apt install bubblewrap`). Without it, experiments
-  still run, in git worktrees only.
+Memory and autoresearch also work on one computer without an account: install, then run `mypi try` in a project.
+More in [Get started](docs/user/get-started.md), [Teams](docs/user/team.md) and
+[Install by hand](docs/user/install.md).
 
-```sh
-curl -fsSL https://cloud.orqira.dev/install.sh | sh
-mypi doctor
-```
+## Where your data is
 
-The script downloads MyPi, checks it against its checksum and creates `~/.local/bin/mypi`. Nothing
-runs as root. `mypi doctor` checks the install. To read the script first, or to install by hand:
-[install](docs/user/install.md).
+| What                               | Where                                                             |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| Code, conversations, model keys    | On your computer                                                  |
+| Notes about you, session summaries | On your computers, and in your private workspace when you sign in |
+| Project notes, results of runs     | With your team, for projects you share                            |
+| A question to a teammate           | Between the two of you                                            |
 
-The first time you start `mypi` in a terminal, it asks once: sign in to MyPi Cloud, or stay local.
-Details and options: [install](docs/user/install.md).
+- Notes about you never go to a team. Your MyPi can use one to answer a teammate only when you send that
+  answer, or where you allowed it.
+- Whoever runs the server can read what it stores. More in [SECURITY.md](SECURITY.md).
 
-## What stays on your computer
+## Limits
 
-- Your notes, session transcripts, runs and settings are files on your computer. Notes
-  live in `~/MyPi/Personal`.
-- MyPi needs no account. It uses the sign-in your agent already has: Pi's model login, or Claude
-  Code's or Codex's own.
-- Text goes to your model provider only in model calls made with your own login.
-- Transcripts and the archive never leave the computer, apart from those model calls.
-  With remote use on, what you look at passes through to browsers you paired.
-- Signed in, your notes, notes about you and session summaries sync to your private workspace,
-  which only you see. Notes about you and summaries never go to a team. Your MyPi can use one to answer a
-  teammate only when you send that answer, or where you allowed it.
-- Pi checks for new model lists and package updates in the background. `PI_OFFLINE=1` turns that
-  off.
+- MyPi is in beta. The [changelog](CHANGELOG.md) lists what changes.
+- MyPi has to run on your computer to answer teammates. Until then a question waits.
+- On a Mac, runs have no sandbox. Intel Macs and Windows are not supported.
 
-More in [SECURITY.md](SECURITY.md).
+## Guides
 
-## Signing in (optional)
+[Welcome](docs/user/welcome.md) · [Teams](docs/user/team.md) · [Knowledge](docs/user/memory.md) ·
+[Research runs](docs/user/research.md) · [Evidence](docs/user/evidence.md) ·
+[Claude Code and Codex](docs/user/other-agents.md) · [MyPi Cloud](docs/user/cloud.md) ·
+[All commands](docs/user/commands.md) · [Troubleshooting](docs/user/troubleshooting.md)
 
-```sh
-mypi login https://your-server    # MyPi Cloud, or a server your organisation runs
-```
-
-Sign in once. Every project you work in then syncs to a private workspace, whichever agent works
-there, with notes about you and your session summaries. You get the same notes on all your
-computers, and a web dashboard. Only you see the workspace; the people who run the server can read
-it. `mypi cloud` shows what syncs and why not. `mypi cloud off` stops a project, and
-`mypi cloud me off` keeps notes about you on this computer. Your conversations and your source
-files are never stored there. With [remote use](docs/user/remote.md) on, you can open this computer
-from the dashboard, and watch, type into and start your Pi [sessions](docs/user/sessions.md) from
-your phone. More in [MyPi Cloud](docs/user/cloud.md).
-
-## Working with a team
-
-In a shared repository, what your agents learn reaches your teammates' agents: conventions,
-decisions, the results of runs and dead ends. A teammate or admin sends you an invite link:
-
-```sh
-mypi team join LINK
-```
-
-A team gets the notes of projects you share with it, and its handbook. Notes about you and your
-session summaries never go to a team. Notes with secrets are blocked before they go. Teammates can ask
-your MyPi for an answer or for work, once you turn it on: you choose what it may use, and who gets more.
-
-Team sync needs a server. That is MyPi Cloud, or a team edition your organisation runs. Both are
-separate, closed-source products, and this repository has no server. The contract between client
-and server is open: see `packages/protocol` and the
-[decision record](docs/adr/0001-open-client-closed-platform.md). More in [Teams](docs/user/team.md).
-
-## Docs
-
-- [Get started](docs/user/get-started.md) · [Install](docs/user/install.md) ·
-  [Today](docs/user/today.md) · [Research runs](docs/user/research.md) · [Evidence](docs/user/evidence.md) ·
-  [Knowledge](docs/user/memory.md) · [Assistant](docs/user/assistant.md) ·
-  [Claude Code and Codex](docs/user/other-agents.md) ·
-  [MyPi Cloud](docs/user/cloud.md) · [Teams](docs/user/team.md) · [Pi packages and settings](docs/user/packages-and-settings.md) ·
-  [All commands](docs/user/commands.md) · [Troubleshooting](docs/user/troubleshooting.md)
-- For developers: [architecture](docs/dev/architecture.md), [rules for changes](AGENTS.md),
-  [changelog](CHANGELOG.md), [decisions](docs/adr/).
-
-## Contributing
-
-Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup,
-the checks to run and where things live. Report security problems privately, as
-[SECURITY.md](SECURITY.md) describes.
+For developers: [architecture](docs/dev/architecture.md) · [rules for changes](AGENTS.md) ·
+[decisions](docs/adr/) · [contributing](CONTRIBUTING.md)
 
 ## License
 
-[MIT](LICENSE). MyPi builds on Pi (`@earendil-works/pi-coding-agent`), which is also MIT licensed.
+[MIT](LICENSE). MyPi builds on Pi (`@earendil-works/pi-coding-agent`), which is also MIT licensed. The server is
+a separate product and is not in this repository.

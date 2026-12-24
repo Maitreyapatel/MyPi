@@ -71,7 +71,9 @@ describe('what goes to a server', () => {
         'cloud.ts: POST projects/${from}/merge',
         'everywhere.ts: POST projects/${String(team.id)}/key',
         'routes.ts: POST projects',
-        'cli.ts: POST projects/${project.id}/invites',
+        // An invite link: who may join, and for how many days.
+        'share-cli.ts: POST teams/${team.id}/invites',
+        'share-cli.ts: POST projects/${project.id}/invites',
         'routes.ts: POST projects/${text(b, project)}/invites',
         'cli.ts: DELETE projects/${project.id}/members/${who.id}',
         'auth.ts: POST auth/device',

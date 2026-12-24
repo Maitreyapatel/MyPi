@@ -36,7 +36,7 @@ const TABLE = `
 - mcp-server                    Internal: MyPi's MCP server, started by Claude Code and Codex
 - hook                          Internal: brings notes to each prompt, run by Claude Code and Codex
 # Memory
-* remember "TEXT"               Save a note
+* remember "TEXT"               Save a note: for the project you are in, or about you
     --global                    About you, in every project
     --project                   Only for this repository
     --team                      For your whole team: the handbook every team project recalls (--team=NAME picks a team)
@@ -193,12 +193,13 @@ const TABLE = `
   team logout                   Sign this computer out (your notes stay)
     --all                       Sign out on every computer
   team status                   Your team, your projects and who is in them
-  team share                    Share this repository's notes with your team (shows what goes first)
+* team share                    Share this repository's notes with your team (shows what goes first)
     --team NAME                 The team to share with (moves the repository out of your private workspace)
     --yes                       Do not ask
-  team invite                   Make an invite link for this repository's team project
+* team invite                   Make an invite link for this repository's team project
+    --team NAME                 For the whole team instead: all its projects, and asking each other's MyPi
     --owner                     The person becomes an owner (can remove people)
-    --days N                    How long the link works (default 3)
+    --days N                    How long the link works (default 7 for a team, 3 for one repository)
   team members                  Who is in this repository's team project
   team handbook                 Your team's handbook: notes recalled in every project the team shares
     --team NAME                 Another of your teams
@@ -213,10 +214,10 @@ const TABLE = `
     --repo OWNER/NAME           The repository to read (default: this folder's origin)
     --days N                    How far back to read (default 90)
     --handbook [TEAM]           Make the rules in your team's handbook instead, for every repository
-  team ask NAME "QUESTION"      Ask a teammate's MyPi. It waits a minute for the answer, then leaves it to Today
+* team ask NAME "QUESTION"      Ask a teammate's MyPi. It waits a minute for the answer, then leaves it to Today
     --project NAME              The project it is about (its name here, or its address)
     --team NAME                 Which team, when they are in two of yours
-  team request NAME "WHAT"      Ask a teammate to get something done; they decide before anything starts
+* team request NAME "WHAT"      Ask a teammate to get something done; they decide before anything starts
     --project NAME              The project it is about (its name here, or its address)
     --team NAME                 Which team, when they are in two of yours
   team threads                  Your open threads with teammates, and those with news
@@ -227,7 +228,7 @@ const TABLE = `
   team start ID                 Start the work a teammate asked you for: it shows the plan, and asks first
   team decline ID ["WHY"]       Say "not now" to a request for work, with why if you like
   team agent                    Your MyPi: the page about you, whether it is on for a team, and who gets what
-  team agent on|off             Turn your MyPi on or off for a team
+* team agent on|off             Turn your MyPi on or off for a team, so that teammates can ask it
     --team NAME                 Which team (default: your only one)
     --autostart                 Also start MyPi at login without asking (Linux, macOS)
     --no-autostart              Do not ask about starting at login
@@ -356,6 +357,11 @@ export function findCommand(args: string[]): { spec: CommandSpec; rest: string[]
         best = { spec, rest: args.slice(words.length) };
   return best;
 }
+/** Whether commands begin with this word (`daemon`, `context`): their help says which. */
+export const isGroup = (word: string): boolean =>
+  COMMANDS.some(
+    (s) => !s.hidden && !s.slash && names(s).some((n) => n.length > 1 && n[0] === word),
+  );
 /** "Did you mean": a close spelling, or the same word under another command (`forget` → `memory forget`). */
 export function suggest(words: string[], prefix: string[] = []): string | null {
   const word = words[0] ?? '';
@@ -365,7 +371,10 @@ export function suggest(words: string[], prefix: string[] = []): string | null {
   const scoped = candidates.filter((c) => prefix.every((p, i) => c[i] === p));
   const next = (c: string[]) => c[prefix.length]!;
   const close = scoped.filter((c) => distance(next(c), word) <= (word.length > 4 ? 2 : 1));
-  const elsewhere = prefix.length ? [] : candidates.filter((c) => c.length > 1 && c[1] === word);
+  // The same word in two groups (`ask`): the team's first, which a person types by itself.
+  const elsewhere = (
+    prefix.length ? [] : candidates.filter((c) => c.length > 1 && c[1] === word)
+  ).sort((a, b) => Number(b[0] === 'team') - Number(a[0] === 'team'));
   const hit =
     close.sort((a, b) => distance(next(a), word) - distance(next(b), word))[0] ?? elsewhere[0];
   return hit
@@ -407,7 +416,7 @@ export function renderHelp(scope: string, command: string, title: string): strin
   }
   if (scope === 'short')
     lines.push(
-      `More: ${command} help all · ${command} help memory · ${command} help research · ${command} <command> --help`,
+      `More: ${command} help all · ${command} help team · ${command} help memory · ${command} help research · ${command} <command> --help`,
     );
   return lines.join('\n').trimEnd();
 }
@@ -416,7 +425,7 @@ export const helpText = (scope = 'short') =>
   renderHelp(
     scope,
     COMMAND,
-    `MyPi ${VERSION}: Give agents a goal. MyPi checks their work and keeps what was learned.`,
+    `MyPi ${VERSION}: One harness for the whole team: memory and autoresearch for you, and for everyone you work with.`,
   );
 /** The error for an unknown subcommand, with a suggestion. */
 export function unknown(group: string, sub: string) {

@@ -82,6 +82,7 @@ export {
   hasHidden,
   pullLink,
   serverText,
+  forTerminal,
   showHidden,
   withoutHidden,
   type EvidenceCheck,

@@ -7,9 +7,10 @@ MyPi works with no account: everything stays on your computer. Signing in adds t
 - **A web dashboard** for your notes and research results.
 - **Teams.** Share a project's notes with the people you work with.
 
-MyPi Cloud is a separate, closed-source service. Your organisation may run its own server instead
-(the team edition). It works the same, except that it has no private workspace: see
-[your organisation's server](#on-your-organisations-server).
+MyPi Cloud is free during the beta, for one person or a team of up to 10. For a larger team, or a server of your
+organisation's own, [reach out to us](https://cloud.orqira.dev/contact). Such a server works the same, except that it has
+no private workspace: see [your organisation's server](#on-your-organisations-server). MyPi Cloud is a service of its
+own, and not part of the open-source MyPi.
 
 ## Sign in
 
@@ -29,7 +30,7 @@ organisation's.
 Once you are signed in, one screen says what syncs and what stays:
 
 ```text
-Your notes sync to your private workspace on MyPi Cloud. Only you see it; the people who run the server can read it.
+Your notes sync to your private workspace on MyPi Cloud. No teammate sees it. The people who run the server can read it.
   ✓ project notes      4 projects · 212 notes
   ✓ notes about you    9 notes
   ✓ session summaries  31 summaries
@@ -176,6 +177,7 @@ directories without a git remote never join on their own.
 ```sh
 mypi team create "Acme Robotics"       # or create the team in the dashboard
 mypi team share --team acme-robotics   # in the project
+mypi team invite --team acme-robotics  # a link for one person
 ```
 
 `team share` shows which notes go, then moves the project from your private workspace into the
@@ -190,7 +192,7 @@ A project syncs to one place. If your team already has it and you join that team
 project is used; your earlier notes go to the team only when you run `mypi team share`.
 
 Notes about the team rather than one project ("We squash-merge") go in the
-[team handbook](team.md#team-handbook). Invite people from the team's Invites tab in the dashboard.
+[team handbook](team.md#team-handbook). You can also invite people from the team's Invites tab in the dashboard.
 More in [Teams](team.md).
 
 ## On your organisation's server

@@ -1,13 +1,15 @@
-import { getMeta, newBatch, setMeta, type Kept, type Memory } from '@mypi/memory';
+import { getMeta, newBatch, setMeta, type Kept, type Memory, type Row } from '@mypi/memory';
 import {
   pathsField,
   sha256,
   UserError,
   type DaemonEvent,
+  type ListedNote,
   type MemoryItem,
   type TeamProjectInfo,
 } from '@mypi/shared';
 import { TeamError } from './api.js';
+import { anySharedNote, knownTeams } from './agent.js';
 import { agentRoutes } from './agent-routes.js';
 import { threadRoutes } from './thread-routes.js';
 import { cloudRoutes, mergeIntoProject, moveToTeam, runsToLeave, upgradeNotice } from './cloud.js';
@@ -25,7 +27,7 @@ import { watchTopics } from './topics.js';
 import { teamResearch } from './runs.js';
 import { evidencePlugin, type EvidenceOptions } from './evidence-routes.js';
 import { pendingLinks } from './everywhere.js';
-import { keyFor } from './workspaces.js';
+import { keyFor, shareTarget } from './workspaces.js';
 import {
   dismiss,
   experts,
@@ -194,13 +196,44 @@ export async function teamPlugin(host: TeamHost) {
     if (!team || team.personal || item.share === 'shared') return false;
     return item.share !== 'blocked' && looksPersonal(item, sync.names());
   };
+  /** A note that waits to go to a team, and is new there. */
+  const goesToTeam = (id: number) => {
+    const item = memory.items.get(id);
+    const team = item?.kind === 'project' && !item.author ? sync.teamOf(item.project) : null;
+    return !!team && !team.personal && item?.share === 'pending';
+  };
   // A save says when the team will not get the note (0.35), also the save of a corrected one.
   for (const path of ['/memory/save', '/memory/edit']) {
     const inner = routes.get(path);
     if (inner)
       routes.set(path, async (b) => {
         const saved = (await inner(b)) as MemoryItem;
-        return staysPersonal(saved) ? { ...saved, looksPersonal: true } : saved;
+        if (staysPersonal(saved)) return { ...saved, looksPersonal: true };
+        // A new note of a team's project: when the team has it.
+        const waits =
+          path === '/memory/save' && goesToTeam(saved.id) && sync.options.publishMinutes();
+        return waits ? { ...saved, teamIn: waits } : saved;
+      });
+  }
+  // A list says where a waiting note goes, and when (0.35.1): "sharing soon" of a note that no team gets
+  // alarmed the person who read it.
+  {
+    const inner = routes.get('/memory/list');
+    const waits = memory.db.prepare(
+      `SELECT o.due, p.name, p.personal, p.workspace FROM team_outbox o
+       JOIN team_projects p ON p.id = o.team WHERE o.kind = 'note' AND o.uid = ?`,
+    );
+    const goes = (item: MemoryItem): ListedNote => {
+      if (item.share !== 'pending' || !item.uid) return item;
+      const row = waits.get(item.uid) as Row | undefined;
+      if (!row || row.personal) return { ...item, goes: null };
+      const team = sync.workspaces.find((w) => w.id === String(row.workspace));
+      return { ...item, goes: { to: team?.name ?? String(row.name), at: Number(row.due) } };
+    };
+    if (inner)
+      routes.set('/memory/list', async (b) => {
+        const list = await inner(b);
+        return Array.isArray(list) ? (list as MemoryItem[]).map(goes) : list;
       });
   }
   /** Your notes that stay with you though their project is a team's: how many, and the newest. */
@@ -231,7 +264,7 @@ export async function teamPlugin(host: TeamHost) {
     await sync.sync();
     return sync.status();
   });
-  routes.set('/team/share/preview', (b) => {
+  routes.set('/team/share/preview', async (b) => {
     const { identity, groups } = preview(cwd(b));
     const team = sync.teamOf(identity.id);
     return {
@@ -240,6 +273,8 @@ export async function teamPlugin(host: TeamHost) {
       groups,
       // Results of runs in your private workspace (0.35): they stay with you.
       runs: team?.personal ? runsToLeave(sync, String(team.id)).length : 0,
+      // The team it goes to (0.35.1, optional).
+      ...(await shareTarget(sync, team, b.team)),
     };
   });
   /**
@@ -290,6 +325,8 @@ export async function teamPlugin(host: TeamHost) {
       if (note.share === 'local' || (note.share === 'pending' && sharing.has(note.id))) {
         memory.items.mark(note.id, 'pending');
         sync.queue('note', note.uid!, info!.id, 0);
+        // You read the list and said yes: its time to be kept back is over (0.35.1).
+        sync.goesNow(note.uid!);
       }
     await sync.push();
     host.emit('team.changed', {});
@@ -545,6 +582,18 @@ export async function teamPlugin(host: TeamHost) {
     dismiss(memory, text(b, 'uid'));
     return { ok: true };
   });
-  routes.set('/team/progress', progressRoute(sync));
+  // Beside what the server knows: whether teammates can get an answer from your MyPi; null in no team (0.35.1).
+  const progress = progressRoute(sync);
+  routes.set('/team/progress', async (b) => {
+    const known = await progress(b);
+    return known && { ...known, asked: knownTeams(sync).length ? anySharedNote(sync) : null };
+  });
+  // Asked a moment after it started, this service said "You are not signed in" to people who are (0.35.1). What
+  // depends on the sign-in waits until it was read. `/evidence/pending` is asked from inside, and at once.
+  for (const [path, route] of [...routes])
+    if (/^\/(team|threads|cloud)\/|^\/evidence\/(?!pending$)/.test(path))
+      routes.set(path, (b) =>
+        sync.signInKnown ? route(b) : sync.signInRead().then(() => route(b)),
+      );
   return sync;
 }

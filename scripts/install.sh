@@ -320,6 +320,7 @@ if [ "$system" = Darwin ]; then echo "Note: on macOS, research commands run with
 cat <<EOF
 
 Next steps (copy a line):
+  $command_name login    # MyPi Cloud: your memory on every computer, and your team
   $command_name try      # in a repository: find a goal and start a first run
   $command_name ui       # the browser view
   $command_name doctor   # check the install

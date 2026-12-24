@@ -211,7 +211,7 @@ describe('a question', () => {
 describe('what cannot be sent', () => {
   it('is told at once in the server’s words, and leaves nothing behind', async () => {
     expect(await refusal(ann.route('/threads/ask', { person: 'Chen', question: 'Hello?' }))).toBe(
-      "Chen's MyPi is not answering in this team yet.",
+      "Chen's MyPi is not answering in this team yet. Chen turns it on with `mypi team agent on`.",
     );
     await acme.on(ben, { work: false });
     expect(await refusal(ann.route('/threads/request', { person: 'Ben', text: 'Add it' }))).toBe(
@@ -250,7 +250,8 @@ describe('what cannot be sent', () => {
     gone.back();
     await ann.sync.sync();
     expect(waiting(ann)).toEqual([]);
-    const why = "Ben's MyPi is not answering in this team yet.";
+    const why =
+      "Ben's MyPi is not answering in this team yet. Ben turns it on with `mypi team agent on`.";
     expect(await page(ann, id)).toMatchObject({
       words: 'Not sent.',
       notSent: { text: 'Which port does staging use?', why, whole: true },

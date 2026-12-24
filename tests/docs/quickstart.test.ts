@@ -12,7 +12,7 @@ const shellLines = (text: string) =>
   [...text.matchAll(/```sh\n([\s\S]*?)```/g)].flatMap((m) => m[1]!.trim().split('\n'));
 
 describe('the three first steps', () => {
-  const steps = quickstart('mypi', 'https://cloud.orqira.dev/install.sh');
+  const steps = quickstart('mypi', 'https://mypi.orqira.dev/install.sh');
   it('are the three the guide is built around, in order', () => {
     expect(steps.map((s) => s.label)).toEqual([
       'Install',
@@ -39,6 +39,6 @@ describe('the three first steps', () => {
     // The agent's sign-in is its own program's: the installer points at `mypi try`, which says it.
     for (const step of steps.filter((s) => s.id === 'research'))
       expect(tail, step.id).toContain(step.commands[0]!.command);
-    for (const command of ['mypi ui', 'mypi doctor']) expect(tail).toContain(command);
+    for (const command of ['mypi login', 'mypi ui', 'mypi doctor']) expect(tail).toContain(command);
   });
 });

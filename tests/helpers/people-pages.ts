@@ -372,7 +372,7 @@ const acme = (patch: Partial<MyPiTeamView> = {}): MyPiTeamView => ({
 const READY = {
   ok: true,
   lines: [
-    { ok: true, text: 'Its page and rules are here.' },
+    { ok: true, text: 'Your page and rules are here.' },
     { ok: true, text: 'It answers with openai/gpt-6.1-sol.' },
     { ok: true, text: 'The server reaches it at once.' },
   ],
@@ -844,13 +844,16 @@ export const peopleStates = (): PeopleState[] => [
     says: 'Areas Ben knows',
     type: ['.ask-box textarea', QUESTION],
     press: ['Ask'],
-    then: "Ben's MyPi is not answering in this team yet.",
+    // The command in it is shown as code.
+    then: "Ben's MyPi is not answering in this team yet. Ben turns it on with mypi team agent on.",
     error: '/api/threads/ask',
     answers: {
       ...IN_ACME,
       'team/person': ben(),
       'threads/list': { threads: withBen },
-      'threads/ask': refuse("Ben's MyPi is not answering in this team yet."),
+      'threads/ask': refuse(
+        "Ben's MyPi is not answering in this team yet. Ben turns it on with `mypi team agent on`.",
+      ),
     },
   },
   {

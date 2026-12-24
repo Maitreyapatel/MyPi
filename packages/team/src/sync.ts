@@ -31,6 +31,7 @@ import {
   type TeamProjectInfo,
   type TeamRecord,
   type TeamWorkspace,
+  UserError,
 } from '@mypi/shared';
 import { passesByItself, TeamApi, TeamError } from './api.js';
 import { loadToken, readLink, type TeamLink } from './credentials.js';
@@ -193,7 +194,32 @@ export class TeamSync {
   /** Looks for a token that could not be read at start (a keyring still locked at boot). */
   private lookAgain: ReturnType<typeof setTimeout> | undefined;
   private lookTries = 0;
+  /**
+   * Whether who is signed in was read (0.35.1). The service answers its first calls a moment before that, and more
+   * while somebody signs in or out: then it does not know, which is not the same as nobody.
+   */
+  signInKnown = false;
+  private hasRead = () => {};
+  private read: Promise<void> = new Promise((resolve) => (this.hasRead = resolve));
+  /** Wait for that. Not for long: a service that takes over from an older one starts when that one is gone. */
+  async signInRead(ms = 15_000) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const enough = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+      timer.unref?.();
+    });
+    await Promise.race([this.read, enough]);
+    clearTimeout(timer);
+  }
   async start() {
+    try {
+      await this.begin();
+    } finally {
+      this.signInKnown = true;
+      this.hasRead();
+    }
+  }
+  private async begin() {
     this.link = await readLink(this.options.state);
     const token = this.link && (await loadToken(this.options.config, this.link.server));
     if (!this.link) return void (this.state = 'off');
@@ -211,6 +237,9 @@ export class TeamSync {
     }
     this.lookTries = 0;
     this.api = new TeamApi(this.link.server, token);
+    // What this server could do the last time, until the first sync has asked it again (0.35.1).
+    if (getMeta<string>(this.db, 'team.featuresOf') === this.link.server)
+      this.features = new Set(getMeta<string[]>(this.db, 'team.features') ?? []);
     topicsFor(this, this.link.server, token);
     useFor(this, this.link.server, token);
     this.items.onChange = (before, after, by) => this.changed(before, after, by === 'sync');
@@ -237,6 +266,8 @@ export class TeamSync {
     this.state = 'off';
   }
   async reload() {
+    this.signInKnown = false;
+    this.read = new Promise((resolve) => (this.hasRead = resolve));
     this.stop();
     await this.start();
   }
@@ -269,6 +300,13 @@ export class TeamSync {
   }
   /** Refresh projects, pull, push. */
   async sync() {
+    if (!this.api)
+      throw new UserError(
+        this.state === 'signed-out'
+          ? 'You are signed out of the team.'
+          : 'This computer is not signed in.',
+        'Run `mypi login`.',
+      );
     void this.checkRelease();
     await this.guard(async () => {
       await this.refresh();
@@ -357,11 +395,15 @@ export class TeamSync {
       : null;
   }
   private async guard(work: () => Promise<void>) {
+    const { api } = this;
     try {
       await work();
+      if (this.api !== api) return;
       this.state = 'ok';
       this.error = null;
     } catch (error) {
+      // Somebody signed out, or in anew, while it ran: that says nothing of how it is now (0.35.1).
+      if (this.api !== api) throw new UserError('You signed in or out while this ran. Try again.');
       if (error instanceof TeamError && error.status === 401) this.state = 'signed-out';
       else if (error instanceof TeamError && error.status === 0) this.state = 'offline';
       else if (error instanceof TeamError && error.status === 426) {
@@ -404,6 +446,7 @@ export class TeamSync {
       this.infoRead = !!info;
       // What the server can do, for pages that offer it (0.25: merging projects that sync).
       setMeta(this.db, 'team.features', [...this.features]);
+      setMeta(this.db, 'team.featuresOf', this.link?.server ?? null);
     }
     // A server that merges projects (0.25) also lists merged ones, so this computer follows.
     const mePath = this.features.has('merge') ? 'me?merged=1' : 'me';
@@ -748,6 +791,14 @@ export class TeamSync {
       String(team.id),
       fresh ? this.options.publishMinutes() * 60_000 : 2000,
     );
+    // You shared it yourself while it waited: the time to keep it private is over (0.35.1).
+    if (before?.share === 'pending' && after?.share === 'shared') this.goesNow(String(item.uid));
+  }
+  /** A note that waits goes with the next push. @internal */
+  goesNow(uid: string) {
+    this.db
+      .prepare("UPDATE team_outbox SET due = ? WHERE kind = 'note' AND uid = ? AND due > ?")
+      .run(Date.now(), uid, Date.now());
   }
   queue(kind: string, uid: string, team: string, delay: number) {
     const shadow = this.db

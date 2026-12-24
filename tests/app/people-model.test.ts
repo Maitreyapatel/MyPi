@@ -14,6 +14,8 @@ import {
   lengthWords,
   LIMIT,
   namedUnder,
+  askedIn,
+  keptText,
   noteFrom,
   opensWords,
   stillCopied,
@@ -120,6 +122,34 @@ test('what the teammate sees follows the words in the box: a file only when they
   };
   expect(namedUnder(draft, 'See src/b.ts.')).toEqual([note, { kind: 'file', path: 'src/b.ts' }]);
   expect(namedUnder(draft, 'Five.')).toEqual([note]);
+});
+
+test('the question an answer is to: their last one, and none where they asked none', () => {
+  const thread = (...said: [mine: boolean, text: string][]) => ({
+    kind: 'ask',
+    messages: said.map(([mine, text]) => ({ mine, text })),
+  });
+  const first: [boolean, string] = [false, 'Which port does staging use? '];
+  expect(askedIn(thread(first))).toBe('Which port does staging use?');
+  expect(askedIn(thread([false, 'the port of staging']))).toBe('the port of staging?');
+  // Another question later is what the answer is to. A few more words about the first are no question.
+  expect(askedIn(thread(first, [true, '4310.'], [false, 'And production?']))).toBe(
+    'And production?',
+  );
+  expect(askedIn(thread(first, [false, 'I mean the new one.']))).toBe('');
+  expect(askedIn({ ...thread([false, 'Add a retry button']), kind: 'work' })).toBe('');
+});
+
+test('what is kept of an answer begins with its question, when both fit in a note', () => {
+  const asked = 'When do\n  releases go out?';
+  expect(keptText(asked, ' On  Tuesdays. ')).toBe('When do releases go out? On Tuesdays.');
+  // Too long together, or a question that is a page of its own: the answer alone, its beginning at most.
+  const long = `${'It is tried again. '.repeat(40)}`;
+  expect(keptText(asked, long)).toBe(noteFrom(long));
+  expect(keptText('Why? '.repeat(60), 'On Tuesdays.')).toBe('On Tuesdays.');
+  expect(keptText('', 'On Tuesdays.')).toBe('On Tuesdays.');
+  // No answer yet: the question by itself is no note.
+  expect(keptText(asked, '  ')).toBe('');
 });
 
 test('a short note from a long answer: whole sentences that fit', () => {

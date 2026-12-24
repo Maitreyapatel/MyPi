@@ -1167,6 +1167,18 @@ export class FakeTeamServer {
         projects: [],
       });
     }
+    // A link into the whole team, from someone who may invite.
+    if (method === 'POST' && parts[0] === 'teams' && parts[2] === 'invites') {
+      const team = this.findTeam(parts[1]);
+      const role = team?.members.get(me);
+      if (!team || !role) return fail(404, 'No such team, or you are not in it.');
+      if (role === 'member') return fail(403, 'Only an owner or admin can do this.');
+      return answer(200, {
+        id: id('i'),
+        link: `${this.base}/i/stand-in-${team.slug}`,
+        expires: Date.now() + Number(body.days ?? 7) * 86_400_000,
+      });
+    }
     if (method === 'POST' && parts[0] === 'teams' && parts[2] === 'handbook') {
       const team = this.findTeam(parts[1]);
       if (!team?.members.has(me) || team.personal || this.legacy || this.api < 3)

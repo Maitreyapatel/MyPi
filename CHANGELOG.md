@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.35.1 (2026-12-24)
+
+One harness for the whole team: the guides and the README say what MyPi is now.
+
+- **Start on MyPi Cloud:** the guides begin with your account there, alone or with a team of up to 10. MyPi goes on working without one.
+- **The install line is `curl -fsSL https://mypi.orqira.dev/install.sh | sh`.** The old one works too.
+- **`mypi team invite --team NAME` invites into the whole team.** Without `--team` the link is for one repository, and says so.
+- **Fixed: `mypi team share` without a team's name said "shared"** and left the repository in your private workspace. It goes to your team now, or asks which one.
+- **A new note says when your team gets it,** and `mypi memory share N` sends it at once. `mypi memory list` says when each one goes, and
+  to which team.
+- **Get started has a step for a team: "Let teammates ask you".** Write a note, share the project, turn on your MyPi. `mypi team agent` and
+  `mypi doctor` say what is still missing before yours can answer.
+- **An answer you keep becomes a note you can read first.** It begins with the question, and you may change it.
+- **Today shows what needs you first,** and tells an answer of a teammate from one of their MyPi.
+- **The first `mypi` after `mypi login` asks nothing.** It says which two small programs Pi gets, from where, before it does.
+- **`mypi team share` lists the notes that would go,** not only how many, before it asks. What it listed goes at once: some notes waited 10
+  more minutes, and it said that all were shared.
+- **Security: a note could steer the terminal that lists it.** Escape sequences in a teammate's note or name were printed as they came. They are taken out now, wherever MyPi prints for a person.
+- **Fixed: the first command after a pause sometimes said "Not signed in"** to someone who is. MyPi answered before it had read the sign-in.
+- **Fixed: "Staging runs on port 4310" was filed as a rule.** A note that only says where something is, with a port or an address, is a fact.
+- **Fixed: the terminal named the wrong day** for something of the evening, west of Greenwich.
+- **Fixed: a very long word could stop MyPi for a second or more** while it was checked for secrets, or secrets in it were masked.
+
 ## 0.35.0 (2026-12-23)
 
 Ask a teammate's MyPi: for an answer, or to get something done. Always under that person's control.

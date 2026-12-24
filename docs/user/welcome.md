@@ -1,31 +1,22 @@
 # Welcome to MyPi
 
-MyPi is where you give agents a goal, their work gets checked, and what was learned is kept.
+MyPi is one harness for the whole team: memory and autoresearch for you, and for everyone you work with. It
+runs on your computer, beside the agent you already use: Claude Code, Codex, or Pi, which comes with it.
 
-One loop: **Goal → Try → Check → Keep → Learn.** Two rules: nothing counts until it is checked, and
-nothing checked is forgotten.
+- **Memory.** MyPi remembers how you work and what a project decided. The notes that fit come with every
+  prompt, in every agent and on all your computers. Notes about you never go to a team. More in
+  [Knowledge](memory.md).
+- **Autoresearch.** You set a goal: a number to move, a check to pass, or a question. Agents try changes in
+  private copies of your repository. MyPi measures every change, keeps only what beats the noise, and
+  remembers what failed. More in [Research runs](research.md).
+- **Your MyPi.** Each person in a team has one. It answers teammates, and takes on work you approve. It is off
+  until you turn it on, and you choose [what it may use](team.md#your-mypi-and-your-teammates).
+- **Your team.** Everyone starts from the same decisions, rules and past attempts. A rule said once in a review
+  reaches everyone, and a pull request says what was checked. More in [Teams](team.md).
 
-- **Goal.** Most often a number to move: test time, a benchmark, a size, a score. MyPi finds goals
-  it can measure in your repository, or you describe your own. A check to pass, or a question,
-  works too.
-- **Try.** A run gives the goal to a few agents. Each tries one change in a private copy of your
-  repository.
-- **Check.** MyPi, not the agents, measures every change and compares it with the noise.
-- **Keep.** Only changes that beat the noise are kept, on one branch you can merge.
-- **Learn.** Every attempt stays with its project, with what was expected and what was measured.
-  The next run there starts from it.
-
-It works with the agent you already use: Claude Code, Codex, or Pi, which comes with MyPi. MyPi
-does not replace it.
-
-MyPi also remembers what your coding agent learns. Conventions, decisions, lessons and useful
-commands from one session come back in the next, in every repository you work in. Each note keeps
-a track record: how often it was recalled, used and confirmed.
-
-MyPi works without an account. Signing in to MyPi Cloud adds your notes on every computer, a web
-dashboard and teams. Project notes and the results of runs can reach your teammates' agents. Notes
-about you and your session summaries never go to a team. Teammates can ask your MyPi once you turn it
-on, and you choose [what it may use](team.md#your-mypi-and-your-teammates).
+**Start on [MyPi Cloud](https://cloud.orqira.dev):** create your account, install MyPi, and run `mypi login`. It is
+free during the beta, for one person or a team of up to 10. Memory and autoresearch also work on one computer
+without an account. [Get started](get-started.md) has the steps.
 
 ## Where things are
 
@@ -79,7 +70,7 @@ You can use the full private experience and never create or join a team.
 
 ## Your first hour
 
-1. **Install:** `curl -fsSL https://cloud.orqira.dev/install.sh | sh`, then `mypi doctor`.
+1. **Install:** `curl -fsSL https://mypi.orqira.dev/install.sh | sh`, then `mypi doctor`.
 2. **An agent:** sign in to Claude Code (`claude auth login`) or Codex (`codex login`). Or start Pi
    with `mypi` and type `/login` to connect a model. The first start of `mypi` asks once: sign in
    to MyPi Cloud, or stay local.
@@ -99,6 +90,9 @@ You can use the full private experience and never create or join a team.
 1. Open the link in your browser and create your account. You join their team or project.
 2. Install MyPi: step 1 above.
 3. Sign this computer in: `mypi login`. Then work in the shared repository with `mypi`.
+4. Let teammates ask you. In a project of your own, write down what they would ask:
+   `mypi remember "Staging runs on port 4310"`. Share it with `mypi team share`, which shows what goes and asks first.
+   Then run `mypi team agent on`. More in [Teams](team.md#your-mypi-and-your-teammates).
 
 Or, with MyPi already installed, run `mypi team join LINK`. It opens the same page and signs this
 computer in.

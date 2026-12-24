@@ -26,7 +26,10 @@ export async function saveChoice(choice: 'cloud' | 'local') {
 export async function firstRun(contexts: Contexts) {
   if (!cloudUrl() || !process.stdin.isTTY || !process.stdout.isTTY) return;
   if (await firstChoice()) return;
-  const { WHAT_SYNCS } = await import('@mypi/team');
+  const { readLink, WHAT_SYNCS } = await import('@mypi/team');
+  // Signed in before anyone was asked, with `mypi login` (0.35.1): asking now would read as signed out.
+  const context = await contexts.current().catch(() => null);
+  if (context && (await readLink(context.dirs.state).catch(() => null))) return saveChoice('cloud');
   out(
     [
       'Welcome to MyPi.',

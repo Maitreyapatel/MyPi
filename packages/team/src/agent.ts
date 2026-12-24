@@ -794,6 +794,31 @@ const nameOfPerson = (sync: TeamSync, id: string, people: Person[]) => {
     | undefined;
   return people.find((p) => p.id === id)?.name ?? (serverText(row?.name) || id);
 };
+/** The projects your MyPi may answer from without you, by their keys: where it is on, and what the rules say. */
+const answersFrom = (sync: TeamSync): string[] =>
+  knownTeams(sync).flatMap(({ id }) => {
+    const rules = rulesFor(sync, id);
+    return rules.on
+      ? rules.projects.filter((p) => p.use === 'people' || p.use === 'team').map((p) => p.key)
+      : [];
+  });
+/** Whether a teammate can get an answer from any note of yours (0.35.1). */
+export const anySharedNote = (sync: TeamSync): boolean =>
+  answersFrom(sync).some((key) => sharedNotes(sync, key).length > 0);
+/** The first note of yours that is on its way there, and when it goes: a new one can be kept back for a while. */
+export function firstOnItsWay(sync: TeamSync): { id: number; at: number } | null {
+  const waits = sync.db.prepare(
+    `SELECT i.id, o.due FROM team_outbox o
+     JOIN team_projects p ON p.id = o.team AND p.personal = 0 AND p.remote = ?
+     JOIN items i ON i.uid = o.uid AND i.author IS NULL AND i.share = 'pending'
+       AND i.status IN ('active','pinned')
+     WHERE o.kind = 'note' ORDER BY o.due LIMIT 1`,
+  );
+  const [first] = answersFrom(sync)
+    .flatMap((key) => waits.all(key) as Row[])
+    .sort((a, b) => Number(a.due) - Number(b.due));
+  return first ? { id: Number(first.id), at: Number(first.due) } : null;
+}
 /** One person from a name as typed: their id, their whole name, or their first name. */
 export function findPerson(people: Person[], wanted: string, team: string): Person {
   const name = wanted.trim().toLowerCase();
@@ -809,7 +834,7 @@ export function findPerson(people: Person[], wanted: string, team: string): Pers
       `Nobody in ${team} is called ${wanted}.`,
       people.length
         ? `Its people: ${people.map((p) => p.name).join(', ')}.`
-        : 'Its people are not known here yet. Connect, then try again.',
+        : 'This computer knows of nobody else in it. Invite someone: `mypi team invite --team NAME`.',
     );
   throw new UserError(
     `More than one person in ${team} is called ${wanted}.`,

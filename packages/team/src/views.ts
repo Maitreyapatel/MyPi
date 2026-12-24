@@ -170,12 +170,17 @@ export async function teamView(sync: TeamSync, memory: Memory) {
       .map(async (p) => {
         const [info, activity] = await Promise.all([
           sync.api
-            ?.get<{ members: unknown[]; invites: unknown[] }>(`projects/${p.id}`)
+            ?.get<{
+              members: { id?: string; role?: string }[];
+              invites: unknown[];
+            }>(`projects/${p.id}`)
             .catch(() => null),
           sync.api?.get<unknown[]>(`activity?project=${p.id}&limit=15`).catch(() => null),
         ]);
         return {
           ...p,
+          // Someone who left may have made you its owner since this computer last read the list (0.35.1).
+          role: info?.members.find((m) => m.id === me)?.role ?? p.role,
           notes: notesIn(p.project),
           members: info?.members ?? [],
           invites: info?.invites ?? [],

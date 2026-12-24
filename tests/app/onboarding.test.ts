@@ -45,7 +45,7 @@ test('Get started has the three steps, ticks them off from real data, can be hid
     const memory = Memory.open({ vault: join(dir.path, 'vault'), sessions: join(dir.path, 's') });
     let llm: object | null = null;
     // Signed in, the person's progress anywhere comes from the server (stood in for here).
-    let everywhere: { done: string[]; hidden: boolean } | null = null;
+    let everywhere: { done: string[]; hidden: boolean; asked?: boolean | null } | null = null;
     const reports: unknown[] = [];
     const routes = new Map([
       [
@@ -116,6 +116,22 @@ test('Get started has the three steps, ticks them off from real data, can be hid
     everywhere = { done: ['cloud', 'research'], hidden: false };
     expect(await ids()).toEqual(['install', 'connect', 'research']);
     expect((await more()).cloud).toBe(true);
+    // In a team, what makes your MyPi answer teammates comes before a first run (0.35.1); in none, nothing of it.
+    const steps = async () => (await getStarted(d)).steps.map((s) => s.id);
+    everywhere = { done: ['cloud'], hidden: false, asked: null };
+    expect(await steps()).toEqual(['install', 'connect', 'research']);
+    everywhere = { done: ['cloud'], hidden: false, asked: false };
+    expect(await steps()).toEqual(['install', 'connect', 'asked', 'research']);
+    expect(await ids()).toEqual(['install', 'connect']);
+    const asked = (await getStarted(d)).steps.find((s) => s.id === 'asked')!;
+    expect(asked).toMatchObject({ label: 'Let teammates ask you', doc: 'team' });
+    expect(asked.commands!.map((c) => c.command)).toEqual([
+      'mypi remember "Staging runs on port 4310"',
+      'mypi team share',
+      'mypi team agent on',
+    ]);
+    everywhere = { done: ['cloud'], hidden: false, asked: true };
+    expect(await ids()).toEqual(['install', 'connect', 'asked']);
     // Hidden on the dashboard: hidden here too.
     everywhere = { done: [], hidden: true };
     expect((await getStarted(d)).dismissed).toBe(true);

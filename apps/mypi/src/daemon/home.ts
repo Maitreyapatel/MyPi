@@ -23,6 +23,7 @@ import {
   evidenceAnswers,
   evidenceQuestion,
   hasLook,
+  askedStep,
   quickstart,
   truncate,
   type GetStarted,
@@ -208,7 +209,7 @@ export async function getStarted(d: DaemonContext): Promise<GetStarted> {
         .map(([id]) => id),
       hidden: settings.getStarted === false,
     }),
-  ).catch(() => null)) as ProgressResponse | null | undefined;
+  ).catch(() => null)) as (ProgressResponse & { asked?: boolean | null }) | null | undefined;
   const done = (id: QuickStepId) => here[id] || !!everywhere?.done.includes(id);
   // 0.32: the first-run page picks the agent, the repository and a measured goal.
   const href: Partial<Record<QuickStepId, { href: string; hrefLabel: string }>> = {
@@ -216,11 +217,13 @@ export async function getStarted(d: DaemonContext): Promise<GetStarted> {
   };
   return {
     dismissed: settings.getStarted === false || everywhere?.hidden === true,
-    steps: quickstart(c, `${cloudUrl() || CLOUD_URL}/install.sh`).map((step) => ({
-      ...step,
-      done: done(step.id),
-      ...href[step.id],
-    })),
+    steps: quickstart(c, `${cloudUrl() || CLOUD_URL}/install.sh`).flatMap((step) => {
+      const own = { ...step, done: done(step.id), ...href[step.id] };
+      // In a team, before the first run: what makes your MyPi answer teammates (0.35.1).
+      return step.id === 'research' && typeof everywhere?.asked === 'boolean'
+        ? [{ ...askedStep(c), done: everywhere.asked }, own]
+        : [own];
+    }),
     // What the six steps until 0.31 also asked: worth doing later.
     more: [
       { id: 'session', done: done('session'), label: 'Start a session', command: c },
@@ -834,13 +837,17 @@ async function threadItems(
         title:
           t.state === 'proposed'
             ? t.words
-            : `${t.with.name}${t.state === 'answered' ? ' answered' : ''}: ${t.title}`,
+            : t.state === 'answered'
+              ? `${last?.via === 'mypi' ? `${t.with.name}'s MyPi` : t.with.name} answered: ${t.title}`
+              : `You asked ${t.with.name}: ${t.title}`,
         detail:
           t.state === 'proposed'
             ? t.title
             : t.state === 'answered' && last
               ? truncate(last.text.replace(/\s+/g, ' '), SHOWN)
-              : t.words,
+              : t.state === 'declined' && last && last.via !== 'mypi'
+                ? truncate(`${t.words} “${last.text.replace(/\s+/g, ' ')}”`, SHOWN)
+                : t.words,
         actions: [
           { label: 'Dismiss', route: 'threads/seen', body: { id: t.id }, done: 'Dismissed.' },
         ],

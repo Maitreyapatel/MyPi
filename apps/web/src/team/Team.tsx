@@ -69,6 +69,9 @@ const ACTIONS: Record<string, string> = {
   'invite.join': 'made an invite link',
   'invite.cancel': 'cancelled an invite',
   'project.create': 'started the project',
+  'project.move': 'moved the project to the team',
+  'project.merge': 'merged a project into this one',
+  'project.key': 'changed what the project is matched by',
 };
 const STATE: Record<string, string> = {
   ok: 'in sync',
@@ -166,7 +169,7 @@ function SharedProject({ p }: { p: Project }) {
         <ul className="team-activity small muted">
           {p.activity.slice(0, 8).map((a) => (
             <li key={a.seq}>
-              {a.actor ?? 'The server'} {ACTIONS[a.action] ?? a.action}
+              {a.actor ?? 'The server'} {ACTIONS[a.action] ?? 'changed something'}
               {a.action === 'member.remove' && a.detail?.name ? ` ${a.detail.name}` : ''} ·{' '}
               {ago(a.at)}
             </li>

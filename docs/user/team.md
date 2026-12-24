@@ -1,8 +1,8 @@
 # Teams
 
-Share what your coding agents learn about a project with your team. When Alice's agent learns that
-the full test suite needs Docker, Bob's agent knows it too, the next time he works in that repo.
-The results of runs and their failed ideas reach everyone, so nobody tries the same dead end twice.
+One harness for the whole team. What one person's agent learns about a project, everyone's agents know the next
+time they work there. The results of runs and their failed ideas reach everyone, so nobody tries the same dead end
+twice.
 
 Notes about you and your session summaries never go to your team. Only the notes of projects
 your team shares do, and the team's handbook. Your MyPi can use one to answer a teammate only when
@@ -12,14 +12,21 @@ you send that answer, or [where you allowed it](#what-your-mypi-may-use).
 
 Team sync needs a server. Yours is one of two:
 
-- **MyPi Cloud**, the hosted service.
-- **A team edition** that your organisation runs for itself.
+- **[MyPi Cloud](https://cloud.orqira.dev)**, for a team of up to 10. Create an account and make the team; it is free
+  during the beta.
+- **A server of your organisation's own,** or a larger team on MyPi Cloud. For either,
+  [reach out to us](https://cloud.orqira.dev/contact).
 
-Both are separate products, and neither is part of the open-source MyPi. You do not set anything
-up: a teammate or admin sends you an invite link, and the link names the server.
+The server is a separate product, and no part of the open-source MyPi. When a teammate sends you an invite link, you do
+not set anything up: the link names the server.
 
-Signed in already (see [MyPi Cloud](cloud.md))? Create a team with `mypi team create NAME`, then
-share a project with it: `mypi team share --team NAME`.
+Signed in already (see [MyPi Cloud](cloud.md))? Three commands start a team, the last two as often as you like:
+
+```sh
+mypi team create "My team"
+mypi team share --team "My team"    # in a project's folder: the project goes to the team
+mypi team invite --team "My team"   # a link for one person
+```
 
 ## Join a team
 
@@ -41,18 +48,21 @@ browser. `mypi team status` shows your team, projects and who is in them.
 In the project's folder:
 
 ```sh
-mypi team share
+mypi team share --team NAME
 ```
 
-It makes the project a team project (or joins it, if it already is one) and shows which of your
-earlier notes would go first:
+It shows which of your notes go, and asks. Then it moves the project to the team, or joins it when the team has it
+already. When you are in one team only, you can leave its name out:
 
 ```text
-Making a team project of api (github.com/acme/api).
-31 of your notes here go to the team.
+Sharing api (github.com/acme/api) with Acme.
+3 notes go to the team:
+  #8 Staging runs on port 4310
+  #11 We squash-merge
+  #31 Amounts are whole cents, never decimals
   stays private (looks personal): #12 I prefer small PRs
   not shared (contains an API key or token): #40 deploy key …
-Share? [y/N]
+Share with Acme? [y/N]
 ```
 
 Notes that look personal stay on your own computers, never the team: a preference, and a note that
@@ -64,7 +74,9 @@ Runs of a project in your private workspace read all your notes. So when that pr
 the results of those runs leave your workspace and stay on the computers they ran on. Notes they
 learned stay with you too, until you share one with `mypi memory share N`.
 
-Then invite people: `mypi team invite` prints a single-use link (`--owner` for another owner).
+Then invite people: `mypi team invite --team NAME` prints a link for one person. Whoever opens it is in the team,
+with all its projects, and can ask its people's MyPi. Without `--team` the link is for this project
+only: a guest, who sees nothing else of the team (`--owner` for another owner of the project).
 
 Clones and worktrees of the same repository are the same project for everyone. A folder without
 git has nothing a teammate's computer can match: they link theirs with `mypi cloud link NAME`.
@@ -91,7 +103,7 @@ A team's owner connects GitHub in the team's Settings. Members see each connecte
 many repositories it covers, never their names.
 
 On MyPi Cloud, notes about you, your summaries and notes you keep from the team go to your own
-[private workspace](cloud.md#your-private-workspace) instead. Only you see it. Transcripts, the
+[private workspace](cloud.md#your-private-workspace) instead. No teammate sees it. Transcripts, the
 archive and code never leave this computer.
 
 Before a note goes, MyPi checks it every time:
@@ -308,6 +320,17 @@ Everyone in a team has a MyPi of their own. A teammate can ask yours something w
 asleep or away. It answers from the notes you shared, shows where each answer comes from, and brings
 you the rest. A question it could answer only in part comes to you whole. You can ask theirs in the
 same way.
+
+**Three things make it answer:**
+
+1. **Notes.** Write down what teammates ask you: `mypi remember "Staging runs on port 4310"`, in the project. MyPi also
+   writes notes by itself, from your sessions.
+2. **A shared project.** `mypi team share`, in its folder. It shows which notes go, and asks first. A note you write
+   later reaches the team after 10 minutes.
+3. **The switch.** `mypi team agent on`. MyPi has to run on your computer to answer, and this offers to start it when you
+   log in.
+
+With no note, or a note that no team has, every question comes to you.
 
 It is off until you turn it on, for each team. In the browser (`mypi ui`):
 
@@ -628,6 +651,8 @@ direction**.
 
 - `mypi team leave` (in the repository) leaves its team project. Teammates' notes go from your
   computer; yours stay as personal notes.
+- To leave the whole team, open its **Settings** in the dashboard. The projects you shared and the notes you wrote stay
+  with the team. Your threads with its people are deleted, for them too.
 - An owner can remove someone: `mypi team remove EMAIL` (add `--notes` to delete what they shared).
   Their computer deletes teammates' notes the next time it connects.
 - `mypi team logout` signs this computer out; `--all` signs out everywhere.

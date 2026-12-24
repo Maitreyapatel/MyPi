@@ -83,7 +83,8 @@ const NO_PLAN: Record<NoDraft | 'no-folder' | 'no-code' | 'no-goal' | 'never', s
   'no-model': 'No model can run here, so there is no plan. Write one yourself, or answer.',
   'day-limit': 'Your MyPi wrote its drafts for today, so there is no plan. You can write one.',
   time: 'Your MyPi ran out of time before it had a plan.',
-  failed: 'The model that writes plans failed.',
+  failed:
+    'The model gave no plan that MyPi can use. Try again, choose another model in Settings, or write one yourself.',
   stopped: 'The plan was not finished.',
   nothing: 'Your MyPi found no plan for this.',
   'no-goal': 'Your MyPi found no work for this project in it.',

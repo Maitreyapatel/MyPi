@@ -136,6 +136,33 @@ export function noteFrom(text: string, max: number = LIMIT.note): string {
   const space = cut.lastIndexOf(' ');
   return (space > max / 2 ? cut.slice(0, space) : cut).trimEnd();
 }
+/**
+ * The question that an answer is to, or nothing: their last words, but not a later "I mean the large ones.", which
+ * is none by itself. A request for work asks nothing.
+ */
+export function askedIn(page: {
+  kind: string;
+  messages: { mine: boolean; text: string }[];
+}): string {
+  if (page.kind !== 'ask') return '';
+  const theirs = page.messages.filter((m) => !m.mine).map((m) => m.text.trim());
+  const last = theirs.at(-1) ?? '';
+  if (/\?$/.test(last)) return last;
+  return theirs.length === 1 ? last.replace(/[.!…]?$/, '?') : '';
+}
+/**
+ * What is kept of an answer, to start a note from (0.35.1): with its question, since "On Tuesdays." alone says
+ * nothing to whoever finds it. The person sees it before it is kept, and may change it. A long question is left
+ * out, and so is one that would make the note too long.
+ */
+export function keptText(question: string, answer: string, max: number = LIMIT.note): string {
+  const line = (text: string) => text.replace(/\s+/g, ' ').trim();
+  const asked = line(question);
+  const said = line(answer);
+  if (!said) return '';
+  const both = `${asked} ${said}`.trim();
+  return asked.length <= 200 && both.length <= max ? both : noteFrom(said, max);
+}
 /** "1,204 of 4,000 characters", or by how much a text is too long. */
 export function lengthWords(length: number, max: number): string {
   const n = (value: number) => value.toLocaleString('en-US');

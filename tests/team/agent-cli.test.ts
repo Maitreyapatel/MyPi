@@ -106,7 +106,7 @@ const fill = () => {
     source: 'extract',
     goal: 'Fix the header',
     summary: 'Made it\nsticky.',
-    ended: Date.UTC(2026, 11, 20),
+    ended: new Date(2026, 11, 20, 12).getTime(),
   });
   const about = ann.memory.items.add(
     { kind: 'profile', type: 'preference', project: null, text: 'Prefers tea', source: 'user' },
@@ -123,7 +123,7 @@ describe('mypi team agent', () => {
         'You have no page yet.',
         'Write one with `mypi team agent edit`, or start from a draft: `mypi team agent draft`.',
         '',
-        'Acme: off',
+        'Acme: off. Turn it on: `mypi team agent on`.',
         '  Acme handbook            its people',
         '  web                      its people',
       ].join('\n'),

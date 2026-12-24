@@ -95,7 +95,11 @@ describe('a note for a team’s project', () => {
   it('says when it stays private, and what “never” says is the team’s', async () => {
     const remember = (...args: string[]) => mypi(ann, repo, 'remember', ...args);
     const plain = await remember('--project', 'Amounts are whole cents, never decimals.');
-    expect(plain).toMatch(/^Saved #\d+ \(convention, about web\)\. Undo with/);
+    // When the team gets it, and how to keep it back (0.35.1).
+    expect(plain).toMatch(
+      /^Saved #\d+ \(convention, about web\)\. Your team gets it in 10 minutes; keep it back with `mypi memory/,
+    );
+    expect(plain).toMatch(/Undo with `mypi memory undo`\.\n$/);
     const said = await remember('--project', 'I prefer small pull requests.');
     const id = /#(\d+)/.exec(said)![1]!;
     const stays = `It looks personal, so your team does not get it. To share it: \`mypi memory share ${id}\`.`;
@@ -128,7 +132,7 @@ describe('mypi team agent', () => {
   it('shows that there is no page, the team is off, and how each project starts', async () => {
     const out = await agent();
     expect(out).toContain('You have no page yet.');
-    expect(out).toContain('Acme: off\n');
+    expect(out).toContain('Acme: off. Turn it on: `mypi team agent on`.\n');
     expect(out).toMatch(/ {2}web +its people\n/);
     expect(JSON.parse(await agent('show', '--json'))).toEqual(await view());
   }, 60_000);
@@ -170,7 +174,17 @@ describe('mypi team agent', () => {
   it.skipIf(!haveTmux)(
     'in a terminal: on, and allow, which lists what it opens before it asks',
     async () => {
-      expect(await inTerminal(['on'])).toMatch(/^On for Acme\.\nexit=0/);
+      // Her first note is still on its way: until then nobody gets an answer, and she can send it now.
+      const on = await inTerminal(['on']);
+      expect(on).toMatch(
+        /^On for Acme\.\nA note of yours reaches your team at [\d:]+( [AP]M)?\. Until then every question comes to you\. Send it now: `mypi memory share \d+`\.\nexit=0/,
+      );
+      await mypi(ann, repo, 'memory', 'share', /memory share (\d+)/.exec(on)![1]!);
+      await expect
+        .poll(async () => (await view()).ready?.lines.map((line) => line.text).join(' '), {
+          timeout: 20_000,
+        })
+        .not.toContain(' note');
       // Starting at login is asked for as `mypi remote on` does it: never set up for a home like this.
       expect(await inTerminal(['on', '--autostart'])).toMatch(
         /^On for Acme\.\nNot set to start at login: Starting at login needs an installed MyPi/,

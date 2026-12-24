@@ -74,7 +74,12 @@ const textArg = (flags: Flags) => flags.positionals.join(' ').trim();
 const appliesTo = (item: MemoryItem) =>
   item.paths?.length ? ` It applies to ${item.paths.join(', ')}.` : '';
 /** " It looks personal, so…" for a save its team will not get (0.35); nothing for any other. */
-const stays = (item: SavedNote) => (item.looksPersonal ? ` ${staysYours(item.id, COMMAND)}` : '');
+const stays = (item: SavedNote) =>
+  item.looksPersonal
+    ? ` ${staysYours(item.id, COMMAND)}`
+    : item.teamIn
+      ? ` Your team gets it in ${item.teamIn} minute${item.teamIn === 1 ? '' : 's'}; keep it back with \`${COMMAND} memory private ${item.id}\`.`
+      : '';
 export async function remember(contexts: Contexts, args: string[]) {
   // `--paths` may be given more than once, each a pattern or a list with commas (0.34).
   const given = takeRepeated(args, 'paths');
@@ -445,10 +450,17 @@ export async function memoryCommand(contexts: Contexts, args: string[]) {
         everywhere: flags.values.has('everywhere'),
       });
       const usage = flags.values.has('usage');
+      // None for this project may be read as none at all.
+      const others =
+        items.length || flags.values.has('everywhere') || flags.json
+          ? 0
+          : (await call<MemoryItem[]>(context, '/memory/list', { cwd, everywhere: true })).length;
       return emit(flags, items, () =>
         items.length
           ? [...(usage ? [USAGE_HEAD] : []), ...items.map((item) => itemRow(item, usage))]
-          : `No notes yet. Save one with \`${COMMAND} remember "…"\`, or just work in mypi.`,
+          : others
+            ? `No notes for this project yet. ${others} in others: \`${COMMAND} memory list --everywhere\`.`
+            : `No notes yet. Save one with \`${COMMAND} remember "…"\`, or just work in mypi.`,
       );
     }
     case 'show': {

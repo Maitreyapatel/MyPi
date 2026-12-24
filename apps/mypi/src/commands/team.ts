@@ -3,6 +3,7 @@ import type { Contexts } from '../context.js';
 import { call } from '../daemon/client.js';
 import { confirm, emit, flag, openUrl, out, parseFlags } from '../output.js';
 import { COMMAND, VERSION } from '../version.js';
+import { saveChoice } from '../first-run.js';
 import { endAutostart, offerAutostart } from './autostart.js';
 import { helpText, requireKnown } from './registry.js';
 
@@ -54,7 +55,10 @@ export async function teamCommand(contexts: Contexts, args: string[]) {
   const [sub = 'status', ...rest] = args;
   if (sub === 'help') return out(helpText('team'));
   requireKnown('team', sub);
-  return teamCli(sub, await cliFor(contexts, rest));
+  const done = await teamCli(sub, await cliFor(contexts, rest));
+  // The first start in a terminal has nothing left to ask then (first-run.ts).
+  if (sub === 'login' || sub === 'join') await saveChoice('cloud');
+  return done;
 }
 /** `mypi cloud [on|off]`: what syncs to your private workspace. */
 export async function cloudCommand(contexts: Contexts, args: string[]) {
