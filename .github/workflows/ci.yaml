@@ -11,6 +11,10 @@ on:
         options:
           - check
           - macos-release
+      candidate:
+        description: 'macos-release from a branch, before its tag: the archive has the release name'
+        type: boolean
+        default: false
       rehearsal:
         description: 'macos-release from a branch: a trial, its archive kept for a day'
         type: boolean
@@ -39,28 +43,25 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
   # The macOS archive of a release (darwin-arm64): native modules are built for the machine that
-  # packs them, so it can only come from a Mac. Started from the release tag:
-  #   gh workflow run ci.yaml --ref vX.Y.Z -f job=macos-release
-  # then `gh run download` its artifact and publish it with the Linux archive (see the cloud's
-  # runbook, "Downloads"). Lint, formatting and the docs checks do not depend on the platform
-  # and run on Linux only.
+  # packs them, so it can only come from a Mac. It is packed once, from the commit that becomes the
+  # release, before the tag is here:
+  #   gh workflow run ci.yaml --ref BRANCH -f job=macos-release -f candidate=true
+  # or from the tag itself, without `candidate`. Then `gh run download` its artifact and publish it
+  # with the Linux archive (see the cloud's runbook, "Downloads"). `macos-tests` runs beside it.
   macos-release:
     if: github.event_name == 'workflow_dispatch' && inputs.job == 'macos-release'
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 15
     concurrency:
       group: macos-release-${{ github.ref }}
     env:
-      # No ._ files in the archive; no Keychain, desktop alerts or real cloud in tests.
+      # No ._ files in the archive.
       COPYFILE_DISABLE: '1'
-      MYPI_TEAM_KEYRING: 'off'
-      MYPI_DESKTOP_ALERTS: 'off'
-      MYPI_CLOUD_URL: ''
     steps:
-      - name: Only from a release tag (or a rehearsal)
-        if: github.ref_type != 'tag' && !inputs.rehearsal
+      - name: Only from a release tag, a candidate or a rehearsal
+        if: github.ref_type != 'tag' && !inputs.candidate && !inputs.rehearsal
         run: |
-          echo "Start it from a release tag: gh workflow run ci.yaml --ref vX.Y.Z -f job=macos-release" >&2
+          echo "Start it from a release tag, or with candidate=true from the branch that becomes one." >&2
           exit 1
       - uses: actions/checkout@v4
         with:
@@ -84,6 +85,9 @@ jobs:
             test "$GITHUB_REF_NAME" = "v$version"
             git tag --points-at HEAD | grep -qx "v$version"
           fi
+      - name: A candidate is packed as the release it becomes (a tag on this runner alone)
+        if: github.ref_type != 'tag' && inputs.candidate
+        run: git tag "v$(node -p "require('./apps/mypi/package.json').version")"
       - run: pnpm install --frozen-lockfile
       - name: Pack the macOS archive
         run: pnpm release:pack
@@ -91,26 +95,6 @@ jobs:
         run: pnpm release:verify --archive "$(ls .local/releases/mypi-*-darwin-arm64.tar.gz)" --strict-node
       - name: What names the runner's home folder (for information; libraries built on runners do)
         run: node --input-type=module -e "import('./scripts/release-tar.mjs').then(async (m) => { for (const e of await m.tarEntries(process.argv[1], [process.env.HOME])) if (e.mentions.length) console.log(e.name); })" "$(ls .local/releases/mypi-*-darwin-arm64.tar.gz)"
-      - run: pnpm typecheck
-      - name: GNU rsync, to stand in for a Linux research host in the tests
-        run: brew install rsync
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-      - name: Tests
-        env:
-          FULL: ${{ inputs.full }}
-        run: |
-          if [ "$FULL" = true ]; then
-            pnpm test
-          else
-            pnpm vitest run tests/app tests/remote tests/research tests/sessions tests/protocol \
-              tests/team/credentials.test.ts tests/e2e/upgrade.test.ts \
-              tests/e2e/daemon-handover.test.ts tests/e2e/home.test.ts
-          fi
-          pnpm test:repo
-          # The login item's plist, as macOS reads it.
-          node --input-type=module -e "import('./packages/remote/dist/index.js').then((m) => process.stdout.write(m.agentText({ context: 'x', launcher: '/x', env: { HOME: '/Users/x' }, log: '/x/launchd.log' })))" > "$RUNNER_TEMP/agent.plist"
-          plutil -lint "$RUNNER_TEMP/agent.plist"
       - name: Name the archive, and its checksum in the summary
         id: name
         run: |
@@ -136,3 +120,54 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: ${{ inputs.rehearsal && 1 || 7 }}
+  # What depends on the platform, on a Mac: beside the archive, in three parts. Types, lint, formatting
+  # and the docs checks are the same everywhere and run on Linux only. A release needs all of them green.
+  macos-tests:
+    if: github.event_name == 'workflow_dispatch' && inputs.job == 'macos-release'
+    runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    env:
+      # No Keychain, desktop alerts or real cloud in tests.
+      MYPI_TEAM_KEYRING: 'off'
+      MYPI_DESKTOP_ALERTS: 'off'
+      MYPI_CLOUD_URL: ''
+      # The program as it is built, as a release holds it.
+      MYPI_TEST_BUILT: '1'
+      # Most tests wait for programs they started: more files at once than a small runner has cores.
+      MYPI_TEST_WORKERS: '5'
+    steps:
+      - uses: actions/checkout@v4
+      - id: pin
+        run: echo "node=$(sed -n 's/^node_version=//p' scripts/install.sh)" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.pin.outputs.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: GNU rsync, to stand in for a Linux research host in the tests
+        run: brew install rsync
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+      - name: Tests, a third of them
+        env:
+          FULL: ${{ inputs.full }}
+        run: |
+          if [ "$FULL" = true ]; then
+            pnpm vitest run --shard=${{ matrix.part }}/3
+          else
+            pnpm vitest run --shard=${{ matrix.part }}/3 tests/app tests/remote tests/research tests/sessions \
+              tests/protocol tests/team/credentials.test.ts tests/e2e/upgrade.test.ts \
+              tests/e2e/daemon-handover.test.ts tests/e2e/home.test.ts
+          fi
+      - name: The repository's own tests, and the login item's plist as macOS reads it
+        if: matrix.part == 1
+        run: |
+          pnpm test:repo
+          node --input-type=module -e "import('./packages/remote/dist/index.js').then((m) => process.stdout.write(m.agentText({ context: 'x', launcher: '/x', env: { HOME: '/Users/x' }, log: '/x/launchd.log' })))" > "$RUNNER_TEMP/agent.plist"
+          plutil -lint "$RUNNER_TEMP/agent.plist"

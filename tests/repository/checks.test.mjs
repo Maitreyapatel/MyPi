@@ -148,6 +148,7 @@ test('words are guides and notes; code, settings and test data are not', () => {
     'package.json',
     'scripts/check.mjs',
     'tests/fixtures/a.md',
+    'vendor/mypi-client/docs/user/team.md',
     'evals/x/spec.md',
     '.github/workflows/ci.yaml',
   ])

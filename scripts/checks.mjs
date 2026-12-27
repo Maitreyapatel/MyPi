@@ -39,9 +39,9 @@ export function changedSince(cwd, commit) {
     ]),
   ].filter(Boolean);
 }
-/** Only words: guides and notes, no code and no settings. */
+/** Only words: guides and notes, no code and no settings. Copies in vendor/ are read by the tests that use them. */
 export const isWords = (path) =>
-  /^docs\/|(^|\/)[^/]+\.md$/.test(path) && !/^(evals|tests)\//.test(path);
+  /^docs\/|(^|\/)[^/]+\.md$/.test(path) && !/^(evals|tests|vendor)\//.test(path);
 
 // Notes of what passed. They stay on this computer, one file for each state of the code.
 const notesOf = (name) =>
