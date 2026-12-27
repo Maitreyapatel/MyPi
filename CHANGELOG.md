@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.35.3 (2026-12-30)
+
+The server's code is public, and a guide for MyPi at work. Nothing else in the app changes. (0.35.2 was a release of MyPi Cloud only.)
+
+- **Your team can run its own server:** [MyPi Team](https://github.com/Maitreyapatel/MyPi-team) is free for up to 10 people of a company, however large it is.
+- **New guide: [MyPi at work](docs/user/at-work.md).** How to use MyPi on a work computer without an account, what leaves the computer, and what to tell whoever decides about tools.
+
 ## 0.35.1 (2026-12-24)
 
 One harness for the whole team: the guides and the README say what MyPi is now.
