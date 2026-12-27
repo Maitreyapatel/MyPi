@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { loggedOp, offeredOps, OPS, refusal as refusedRemotely } from '@mypi/remote';
 import { sha256, type RequestView } from '@mypi/shared';
 import { EXPOSED_ROUTES } from '../../apps/mypi/src/daemon/http.js';
+import { usedUp } from '../helpers/budget.js';
 import { ASKED, CHECK, inState, planFor, request, workplace } from '../helpers/request-work.js';
 import { git } from '../helpers/tmp.js';
 import { API, list, page, until } from '../helpers/two-projects.js';
@@ -199,9 +200,7 @@ describe('when there is no plan', () => {
     await world.acme.on(ben, { code: false });
     expect(await why(await request(ann, ASKED))).toContain('may not look in your code');
     await world.acme.on(ben, { code: true });
-    ben.memory.db.exec(
-      "INSERT OR REPLACE INTO budget(day, purpose, calls) VALUES (date('now'), 'draft', 30)",
-    );
+    usedUp(ben.memory.db, { draft: 30 });
     const id = await request(ann, ASKED);
     expect(await why(id)).toContain('wrote its drafts for today');
     const { goal, files } = planFor(id);

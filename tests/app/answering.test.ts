@@ -19,6 +19,7 @@ import { todayFeed } from '../../apps/mypi/src/daemon/home.js';
 import { noteModel } from '../../apps/mypi/src/model-health.js';
 import { EXPOSED_ROUTES } from '../../apps/mypi/src/daemon/http.js';
 import { standInBackend } from '../helpers/backend.js';
+import { usedUp } from '../helpers/budget.js';
 import { fakeLlm } from '../helpers/fake-llm.js';
 import {
   API,
@@ -298,9 +299,7 @@ describe('what Ann, the server and the logs can know', () => {
     await passed('a model that says nothing useful');
     ben.memory.updateSettings({ chatModel: 'none/none' } as never);
     await passed('no model');
-    ben.memory.db.exec(
-      "INSERT OR REPLACE INTO budget(day, purpose, calls) VALUES (date('now'), 'answer', 500)",
-    );
+    usedUp(ben.memory.db, { answer: 500 });
     await passed('past the day’s model calls');
     agent = drafter();
     ben.memory.db.exec("DELETE FROM budget WHERE purpose = 'answer'");
@@ -454,9 +453,7 @@ describe('what Ann, the server and the logs can know', () => {
       await one('fails', { looks: 1, draft: false });
       llm = looking(() => sleep(200).then(found));
       await one('takes its time', { looks: 1, draft: true });
-      ben.memory.db.exec(
-        "INSERT OR REPLACE INTO budget(day, purpose, calls) VALUES (date('now'), 'draft', 30)",
-      );
+      usedUp(ben.memory.db, { draft: 30 });
       await one('not taken: past the day’s drafts', { looks: 0, draft: false });
 
       const [first, ...others] = Object.entries(seen);
@@ -1170,11 +1167,8 @@ describe('the day’s limits', () => {
   it(`one asker gets ${DRAFTS_PER_ASKER} drafts, and another still gets one`, async () => {
     const agents: string[] = [];
     at(ben, { agent: async (options) => (agents.push(options.prompt), RESULT) });
-    ben.memory.db
-      .prepare(
-        "INSERT INTO budget(day, purpose, calls) VALUES (date('now'), ?, ?), (date('now'), 'draft', ?)",
-      )
-      .run(`draft:${ann.id}`, DRAFTS_PER_ASKER - 1, DRAFTS_PER_ASKER - 1);
+    const before = DRAFTS_PER_ASKER - 1;
+    usedUp(ben.memory.db, { [`draft:${ann.id}`]: before, draft: before });
     for (let i = 0; i < 2; i++) await comes(ann, await ask(ann, `${QUESTION} (${i})`), 'passed');
     await comes(chen, await ask(chen), 'passed');
     await until(() => !running[0]!.busy && !wantedDrafts(ben.sync).length);

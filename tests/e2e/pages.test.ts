@@ -346,7 +346,7 @@ pages(() => {
       await chrome.evaluate<boolean>(has("main #run-playbook input[aria-label='Playbook entry']")),
     ).toBe(true);
     // A link on a page to an old address (one in a chat from before) does the same.
-    await chrome.evaluate(`void (location.hash = ${JSON.stringify(runAt('/board'))})`);
+    await chrome.go(runAt('/board'));
     await chrome.waitFor(
       `location.hash === ${JSON.stringify(runAt('/attempts/next'))} && ${shows('run-next')}`,
     );
@@ -727,7 +727,7 @@ pages(() => {
       expect(await chrome.evaluate<string>('location.hash'), from).toBe(to);
     }
     // A link on the page to an old address (one in a chat from before) does the same.
-    await chrome.evaluate(`void (location.hash = '#/sessions')`);
+    await chrome.go('#/sessions');
     await chrome.waitFor(`location.hash === '#/work?kind=sessions' && ${shows('work-sessions')}`);
     // Knowledge has a page of its own (0.30): `#/memories` leads there. The pages under it keep
     // their addresses.
@@ -1091,7 +1091,7 @@ pages(() => {
     await press('Check setup');
     await chrome.waitFor(says('You can leave this page'));
     expect(await chrome.evaluate<boolean>(disabled('Checking…'))).toBe(true);
-    await chrome.evaluate(`void (location.hash = '#/')`);
+    await chrome.go('#/');
     await shown('home');
     const toast = `document.querySelector('.toast')`;
     await chrome.waitFor(

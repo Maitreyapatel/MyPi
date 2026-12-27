@@ -113,12 +113,15 @@ describe('a computer on an older MyPi', () => {
           writeAgent(desktop.sync, { what: 'page', text: 'I own the web app and its tests.' });
           await desktop.sync.push();
           before.records = before.records.filter(([key]) => !key.includes('/agent/'));
+          // The newer computer is off meanwhile: by itself it sends its page at any moment.
+          desktop.sync.stop();
           server.fake.restore(before);
           const third = await old('sync', 'sync');
           expect(third).toMatchObject({ state: 'ok', waiting: 0 });
           expect(agentRecords().find((r) => r.uid.endsWith(':page'))?.data.text).toBe(
             'I own the web app.',
           );
+          await desktop.sync.start();
           await desktop.sync.sync();
           expect(agentRecords().find((r) => r.uid.endsWith(':page'))?.data.text).toBe(
             'I own the web app and its tests.',

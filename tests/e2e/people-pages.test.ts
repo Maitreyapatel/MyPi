@@ -35,8 +35,7 @@ let ben: Person;
 const says = (text: string) =>
   `!!document.querySelector('main')?.innerText.includes(${JSON.stringify(text)})`;
 const has = (selector: string) => `!!document.querySelector(${JSON.stringify(selector)})`;
-const go = (who: Person, hash: string) =>
-  who.chrome.evaluate(`location.hash = ${JSON.stringify(hash)}`);
+const go = (who: Person, hash: string) => who.chrome.go(hash);
 const value = (who: Person, selector: string) =>
   who.chrome.evaluate<string>(`document.querySelector(${JSON.stringify(selector)}).value`);
 const texts = (who: Person, selector: string) =>

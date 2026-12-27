@@ -95,14 +95,31 @@ share one shell. [ADR 0012](docs/adr/0012-your-mypi.md) says what a teammate may
 
 ```sh
 pnpm install
-pnpm repo:setup      # once per clone: git hooks
-pnpm check           # build, types, lint, format, tests, docs links, style, colours
-pnpm format          # fix formatting
-pnpm docs:commands   # regenerate docs/user/commands.md
+pnpm repo:setup          # once per clone: git hooks
+pnpm check:quick         # while you work: types, and lint, format and tests of the packages you changed
+pnpm check               # once, when the change is complete and committed: everything
+pnpm format              # fix formatting
+pnpm docs:commands       # regenerate docs/user/commands.md
 ```
 
-Run `pnpm check` before every pull request. Work on a topic branch; `main` only moves by merge
-commits, and the hooks block commits on `main`, secrets and large files.
+- **The same code is checked once.** A pass is noted for exactly this code and this Node, and the push
+  hook takes that note for a day. When only words changed since (`docs/`, `*.md`), `pnpm check` is
+  short. `pnpm check --again` runs everything anyway.
+- Work on a topic branch. `main` only moves by merge commits, and the hooks block commits on `main`,
+  secrets and large files.
+
+## Tests
+
+They run side by side, on half of a large computer (`MYPI_TEST_WORKERS` names another number).
+
+- **A test that fails once is repaired, not repeated.** `pnpm check --rounds 20` runs all of them again
+  and again, and names what failed. Do that after a change to the helpers or the settings of tests.
+- **Wait for what you read, never for a time.** No `sleep`, and no look at a page or a file that another
+  program is still about to write. No real dates: a test must pass at midnight and next month.
+- **No file over 45 seconds.** The longest file sets the time of the whole check, so split it.
+- What a test starts gets a home, a folder and a port of its own. The tests start the program as it is
+  built (`MYPI_TEST_BUILT`), and nothing of theirs reaches the person's own MyPi or a real server.
+- A test that measures time belongs to `QUIET` in `vitest.config.ts`: those run last, on their own.
 
 Layout: `apps/mypi` (CLI, launcher, background service), `apps/web` (dashboard), `packages/shared`,
 `packages/memory`, `packages/research`, `packages/assistant` (dashboard chats),
