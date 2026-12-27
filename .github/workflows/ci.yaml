@@ -96,7 +96,13 @@ jobs:
           fi
       - name: A candidate is packed as the release it becomes (a tag on this runner alone)
         if: matrix.half == 1 && github.ref_type != 'tag' && inputs.candidate
-        run: git tag "v$(node -p "require('./apps/mypi/package.json').version")"
+        run: |
+          tag="v$(node -p "require('./apps/mypi/package.json').version")"
+          if git rev-parse --quiet --verify "refs/tags/$tag"; then
+            echo "$tag is out already, and never becomes other code. Take the next number, or start a rehearsal." >&2
+            exit 1
+          fi
+          git tag "$tag"
       - name: Pack the macOS archive
         if: matrix.half == 1
         run: pnpm release:pack

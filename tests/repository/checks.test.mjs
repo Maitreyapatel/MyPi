@@ -247,6 +247,8 @@ test('rounds: the tests that fail are named, and each round has a folder that go
     const folders = readFileSync(join(dir, 'seen'), 'utf8').trim().split('\n');
     assert.equal(new Set(folders).size, 3);
     for (const folder of folders) assert.ok(!existsSync(folder), folder);
+    // However many rounds: the process waits for its end once.
+    assert.equal(process.listenerCount('SIGTERM'), 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

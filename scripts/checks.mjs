@@ -167,6 +167,13 @@ export async function runSteps(cwd, steps, say = console.log) {
 }
 /** Folders of this process that go when it ends, whatever ends it. */
 const scratched = new Set();
+let watching = false;
+function clearAtTheEnd() {
+  if (watching) return;
+  watching = true;
+  process.once('exit', () => [...scratched].forEach(clearScratch));
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => process.exit(1));
+}
 /**
  * Programs that tests started and did not stop: a run that is stopped leaves them. They are known by the folder,
  * which is in their settings or on their command line and has a name of its own. (Linux; elsewhere they stay.)
@@ -214,11 +221,7 @@ export function scratch({ memory = false } = {}) {
   } catch {
     // none here
   }
-  if (!scratched.size) {
-    process.once('exit', () => [...scratched].forEach(clearScratch));
-    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
-      process.once(signal, () => process.exit(1));
-  }
+  clearAtTheEnd();
   // A short name: the path of a socket has little room.
   const dir = mkdtempSync(join(base, 'mypi-'));
   scratched.add(dir);
