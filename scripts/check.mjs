@@ -12,6 +12,7 @@ import {
   passed,
   passedButForWords,
   runSteps,
+  scratch,
   summary,
   testReport,
   writePass,
@@ -32,7 +33,7 @@ const WORDS = [
 ];
 const BUILD = { name: 'build', run: ['pnpm', 'build'] };
 // The tests start the program that was just built: what a release holds.
-const BUILT = { MYPI_TEST_BUILT: '1' };
+const built = () => ({ MYPI_TEST_BUILT: '1', TMPDIR: scratch() });
 const REPO = { name: 'repository tests', run: ['pnpm', 'test:repo'], after: ['build'] };
 
 function finish({ took, failed, skipped }, tests) {
@@ -112,7 +113,7 @@ async function full() {
           name: 'tests',
           live: true,
           after: ['build'],
-          env: BUILT,
+          env: built(),
           run: vitest(...report.args, 'tests/docs'),
         },
       ]
@@ -124,7 +125,7 @@ async function full() {
         ...WORDS,
         { name: 'colours', run: ['pnpm', 'check:colours'] },
         REPO,
-        { name: 'tests', live: true, after: ['build'], env: BUILT, run: vitest(...report.args) },
+        { name: 'tests', live: true, after: ['build'], env: built(), run: vitest(...report.args) },
       ];
   const result = await runSteps(root, steps);
   const tests = report.read(root);

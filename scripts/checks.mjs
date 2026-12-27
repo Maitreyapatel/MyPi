@@ -9,6 +9,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statfsSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -159,6 +160,32 @@ export async function runSteps(cwd, steps, say = console.log) {
     else if (waiting.length) throw new Error(`Nothing can start: ${waiting.map((s) => s.name)}`);
   }
   return { took, failed, skipped };
+}
+/**
+ * A folder for all temporary files of a check, gone when it ends: tests that are stopped leave theirs behind, and
+ * those were gigabytes after a week. `memory`: where the system has a file system in memory with enough room.
+ */
+export function scratch({ memory = false } = {}) {
+  const inMemory = '/dev/shm';
+  let base = tmpdir();
+  try {
+    const { bavail, bsize } = statfsSync(inMemory);
+    if (memory && process.platform === 'linux' && bavail * bsize > 8e9) base = inMemory;
+  } catch {
+    // none here
+  }
+  // A short name: the path of a socket has little room.
+  const dir = mkdtempSync(join(base, 'mypi-'));
+  const clear = () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  process.once('exit', () => {
+    try {
+      clear();
+    } catch {
+      // a program that a test left running still writes there
+    }
+  });
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => process.exit(1));
+  return dir;
 }
 /** Where vitest writes its report, for the slowest files: `args` for its command line, and `read` afterwards. */
 export function testReport() {
