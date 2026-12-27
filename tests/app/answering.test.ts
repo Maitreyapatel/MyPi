@@ -519,6 +519,11 @@ describe('what Ann, the server and the logs can know', () => {
       expect(calls(second)).toEqual(calls(id));
       // It is no work an upgrade waits for: that would bring this computer back to the server later.
       expect(answering.busy).toBe(false);
+      // Her computer looks at its projects once, a while after its start. That is no news of the second look.
+      const looked = ann.memory.db.prepare(
+        "SELECT 1 FROM meta WHERE key = 'projects.reidentified'",
+      );
+      await until(() => looked.get());
       await sleep(80);
       const now = () =>
         structuredClone([
