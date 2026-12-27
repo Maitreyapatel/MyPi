@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statfsSync,
@@ -14,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 const DAY = 24 * 3_600_000;
 /** A test file that takes longer than this holds up all the others: split it. */
@@ -262,9 +263,11 @@ export function testReport() {
       const report = read(file);
       rmSync(dir, { recursive: true, force: true });
       if (!report) return null;
+      // A folder may have two names (a Mac's temporary one has): the report has the real one.
+      const nameOf = (one) => relative(realpathSync(cwd), one.name);
       const files = report.testResults
         .map((one) => ({
-          file: one.name.replace(`${cwd}/`, ''),
+          file: nameOf(one),
           seconds: (one.endTime - one.startTime) / 1000,
         }))
         .sort((a, b) => b.seconds - a.seconds);
@@ -276,7 +279,7 @@ export function testReport() {
           one.assertionResults
             .filter((test) => test.status === 'failed')
             .map((test) => ({
-              file: one.name.replace(`${cwd}/`, ''),
+              file: nameOf(one),
               name: test.fullName,
               why: String(test.failureMessages?.[0] ?? '').split('\n')[0],
             })),
