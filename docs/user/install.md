@@ -27,11 +27,11 @@ checksum and runs the release's own installer. Nothing runs as root. Read it fir
 To do the same by hand (on a Mac, use `darwin-arm64` instead of `linux-x64`):
 
 ```sh
-base=https://cloud.orqira.dev/download/v0.35.4
-curl -fsSLO $base/mypi-0.35.4-linux-x64.tar.gz
-curl -fsSLO $base/mypi-0.35.4-linux-x64.tar.gz.sha256
+base=https://cloud.orqira.dev/download/v0.35.5
+curl -fsSLO $base/mypi-0.35.5-linux-x64.tar.gz
+curl -fsSLO $base/mypi-0.35.5-linux-x64.tar.gz.sha256
 curl -fsSLO $base/install.sh
-sh install.sh mypi-0.35.4-linux-x64.tar.gz
+sh install.sh mypi-0.35.5-linux-x64.tar.gz
 mypi doctor
 ```
 

@@ -10,11 +10,17 @@ import type { TeamSync } from './sync.js';
 export const hasPrivate = (sync: TeamSync) => sync.workspaces.some((w) => w.personal);
 /**
  * Where `mypi team share` puts a repository (0.35.1): the team it is in, the one that was named, or your
- * only one. `into` is null when nobody can say yet, and `teams` are the ones you have. Nothing where the
- * server is one team itself, or where you are a guest of the team that has it.
+ * only one. `into` is null when nobody can say yet, and `teams` are the ones you have. Nothing where you are a
+ * guest of the team that has it. On a server of its own (`own`, 0.35.5) a team has everything that is shared, or
+ * only who is invited to a project does: then nothing is said here.
  */
 export async function shareTarget(sync: TeamSync, at: Row | null, named: unknown) {
-  if (!hasPrivate(sync)) return {};
+  if (!hasPrivate(sync)) {
+    const [team, more] = sync.workspaces;
+    if (!team?.open || more) return {};
+    const into = { id: team.id, slug: team.slug, name: team.name };
+    return { into, teams: [into], own: true };
+  }
   const inTeam = at && !at.personal ? String(at.workspace) : null;
   const wanted = typeof named === 'string' && named ? named : null;
   const teams = () =>

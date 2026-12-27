@@ -34,7 +34,7 @@ export const USER_PASSWORD =
 const SAID_PASSWORD =
   /\b(?:password|passwd|passphrase)(?:\s+[\w-]+){0,4}?\s+(?:is|was)\s+["'`]?(?=[^\s"'`]*[A-Za-z])(?=[^\s"'`]*[0-9!@#$%^&*+=?~])[^\s"'`,;]{6,}/i;
 /**
- * "My API key is 3f2a…" (0.35.4). 40 or 64 hex digits look like a commit or a checksum, which a note may
+ * "My API key is 3f2a…" (0.35.5). 40 or 64 hex digits look like a commit or a checksum, which a note may
  * name. After these words they are a key.
  */
 const SAID_KEY =

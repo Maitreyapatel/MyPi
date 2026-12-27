@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { normalizeRemote, projectIdentity, remoteOf } from '@mypi/memory';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
@@ -51,6 +52,27 @@ test('git worktrees of one repo share a project id', async () => {
     expect(projectIdentity(join(dir.path, 'wt')).id).toBe(projectIdentity(repo).id);
     expect(projectIdentity(repo).id).toMatch(/^git:/);
     expect(projectIdentity(dir.path).id).toMatch(/^path:/);
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+// Someone began with a plain folder and made it a repository while MyPi ran. It stayed a folder until MyPi was
+// restarted, and their notes were filed as notes about them.
+test('a new repository is known by its first commit as soon as it has one', async () => {
+  const dir = await tempDir();
+  try {
+    const repo = join(dir.path, 'shop');
+    await mkdir(repo);
+    expect(projectIdentity(repo).id).toMatch(/^path:/);
+    git(repo, 'init', '-q');
+    expect(projectIdentity(repo).id).toMatch(/^gitdir:/);
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+    const first = projectIdentity(repo);
+    expect(first.id).toMatch(/^root:/);
+    // The first commit never changes, so later ones ask no more.
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'second');
+    expect(projectIdentity(repo).id).toBe(first.id);
   } finally {
     await dir.cleanup();
   }

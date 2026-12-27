@@ -80,6 +80,9 @@ Then invite people: `mypi team invite --team NAME` prints a link for one person.
 with all its projects, and can ask its people's MyPi. Without `--team` the link is for this project
 only: a guest, who sees nothing else of the team (`--owner` for another owner of the project).
 
+On a server of your team's own the team is called `org`: `mypi team invite --team org`. There, everyone with an account sees
+every shared project, unless whoever runs the server chose projects by invite.
+
 Clones and worktrees of the same repository are the same project for everyone. A folder without
 git has nothing a teammate's computer can match: they link theirs with `mypi cloud link NAME`.
 

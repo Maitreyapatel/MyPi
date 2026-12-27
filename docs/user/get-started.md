@@ -73,6 +73,9 @@ mypi team create "My team"
 mypi team invite --team "My team"
 ```
 
+Your team has [a server of its own](team.md#your-teams-server)? Then the team is there already. Sign in with
+`mypi team login ADDRESS`, and leave `--team` out below. Without an address, `mypi login` goes to MyPi Cloud.
+
 **Each person then lets teammates ask them.** Your MyPi answers from your notes in the projects you share. So write down
 what they would ask you, share the project, and turn your MyPi on:
 
@@ -97,6 +100,7 @@ name is enough. A question with no note goes to that person, with a draft. More 
 - **Remember something:** `mypi remember "We deploy on Tuesdays"`, then `mypi recall "deploy"`.
 - **MyPi Cloud and teams:** `mypi login` syncs your notes to every computer and gives you a
   dashboard. A team starts with `mypi team create NAME`. See [MyPi Cloud](cloud.md) and [teams](team.md).
+  A team's own server has an address of its own: `mypi team login ADDRESS`.
 - **Memory in Claude Code and Codex:** `mypi connect` gives them your notes and MyPi's tools, and
   MyPi learns from their sessions. See [Claude Code and Codex](other-agents.md).
 - **The browser view:** `mypi ui` opens Today, Work, Knowledge, your projects, Ask MyPi (`Ctrl K`)

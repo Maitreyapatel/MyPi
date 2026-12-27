@@ -124,16 +124,18 @@ export async function threadCli(sub: string, cli: Cli, atTerminal: () => boolean
   switch (sub) {
     case 'ask': {
       if (!first || !text) throw usage('ask NAME "QUESTION" [--project NAME]');
-      const { id, person } = await cli.call<{ id: string; person: string }>('/threads/ask', {
-        person: first,
-        question: text,
-        ...about,
-      });
-      if (!flags.json) cli.out(`Asking ${person}'s MyPi…`);
+      const { id, person, sent } = await cli.call<{ id: string; person: string; sent?: boolean }>(
+        '/threads/ask',
+        { person: first, question: text, ...about },
+      );
+      // Without a server nobody answers within a minute. It is said, and the terminal is free again soon.
+      const down = sent === false;
+      if (!flags.json)
+        cli.out(`Asking ${person}'s MyPi${down ? '. Your server does not answer right now' : ''}…`);
       // In short turns: after Ctrl-C the question stays asked, and the service soon knows that nobody
       // waits here, so the answer comes as an alert.
       let t: ThreadView;
-      const until = Date.now() + ASK_WAIT * 1000;
+      const until = Date.now() + (down ? ASK_TURN : ASK_WAIT) * 1000;
       do {
         const wait = Math.min(ASK_TURN, Math.max(1, (until - Date.now()) / 1000));
         t = await cli.call<ThreadView>('/threads/read', { id, wait }, 30_000);

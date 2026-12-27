@@ -59,7 +59,7 @@ async function browserHandoff(
   return new Promise<SignedIn>((resolve, reject) => {
     let answered = false;
     const callback = createServer((req, res) => {
-      // What no browser sends as an address (`//`) is not one: nothing here may throw (0.35.4).
+      // What no browser sends as an address (`//`) is not one: nothing here may throw (0.35.5).
       const url = URL.parse(req.url ?? '/', 'http://127.0.0.1');
       if (
         !url ||

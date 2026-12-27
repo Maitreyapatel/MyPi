@@ -72,7 +72,7 @@ describe('what may go to the team', () => {
     expect(findSecret('password = correct-horse-battery')).toBe('a password or secret');
     expect(findSecret('fixed in 3f9a2c41d0e5b6a7c8d9e0f1a2b3c4d5e6f7a8b9')).toBeNull();
     expect(findSecret('see https://github.com/acme/api/pull/42')).toBeNull();
-    // 0.35.4: digits like a commit's or a checksum's are a key after words that say so.
+    // 0.35.5: digits like a commit's or a checksum's are a key after words that say so.
     const [commit, sum] = ['3f9a2c41d0e5b6a7c8d9e0f1a2b3c4d5e6f7a8b9', 'c41d0e5b'.repeat(8)];
     for (const text of [
       `my api key is ${commit}`,

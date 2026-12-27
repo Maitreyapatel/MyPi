@@ -129,6 +129,24 @@ describe('mypi team ask', () => {
   });
 });
 
+describe('mypi team ask, while the server is down', () => {
+  it('says so at once, and does not wait a minute for an answer', async () => {
+    start();
+    const { made, calls, said } = cli(['Ben', 'Which port?'], [{ sending: true }]);
+    const call = made.call.bind(made);
+    made.call = (async (path: string, body?: Record<string, unknown>) =>
+      path === '/threads/ask'
+        ? { ...((await call(path, body)) as object), sent: false }
+        : call(path, body)) as typeof made.call;
+    await threadCli('ask', made, () => true);
+    expect(calls.filter(([route]) => route === '/threads/read')).toHaveLength(1);
+    expect(said).toEqual([
+      "Asking Ben's MyPi. Your server does not answer right now…",
+      'It goes when your server answers. You will see the answer in Today.',
+    ]);
+  });
+});
+
 describe('only at a terminal', () => {
   const draft = {
     state: 'ready' as const,

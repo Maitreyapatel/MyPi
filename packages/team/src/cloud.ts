@@ -231,6 +231,12 @@ export function cloudRoutes(
     return { name: identity.name, deleted: !!row };
   });
   routes.set('/team/create', async (b) => {
+    const own = sync.workspaces.find((w) => !w.personal);
+    if (sync.api && sync.state !== 'signed-out' && own && !hasPrivate(sync))
+      throw new UserError(
+        `This server is for one team, ${own.name}, and you are in it.`,
+        `Invite people with \`mypi team invite --team ${own.slug}\`.`,
+      );
     signedIn();
     const team = await sync.api!.post<TeamWorkspace>('teams', { name: String(b.name ?? '') });
     await sync.sync().catch(() => {});

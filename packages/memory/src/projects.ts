@@ -80,14 +80,15 @@ export function remoteOf(cwd: string): string | null {
   const normalized = normalizeRemote(url);
   return keyKind(normalized) === 'address' ? normalized : null;
 }
-/** First commits never change, so each repository is asked once per process. */
-const roots = new Map<string, string | null>();
+/** First commits never change, so each repository that has one is asked once per process. */
+const roots = new Map<string, string>();
 /**
  * The first commit on the main line of history, the same in every full clone. A shallow clone
  * cuts history off at a different place, so it has none; neither has a repository with no commits.
  */
 function firstCommit(cwd: string, common: string): string | null {
-  if (roots.has(common)) return roots.get(common)!;
+  const known = roots.get(common);
+  if (known) return known;
   let sha: string | null = null;
   if (git(cwd, ['rev-parse', '--is-shallow-repository']) !== 'true') {
     const lines = (git(cwd, ['rev-list', '--first-parent', '--max-parents=0', 'HEAD']) ?? '')
@@ -95,7 +96,8 @@ function firstCommit(cwd: string, common: string): string | null {
       .filter((line) => /^([0-9a-f]{40}|[0-9a-f]{64})$/.test(line));
     sha = lines.at(-1) ?? null;
   }
-  roots.set(common, sha);
+  // A repository without commits has one soon: it is asked again.
+  if (sha) roots.set(common, sha);
   return sha;
 }
 /**
@@ -167,7 +169,8 @@ export function forgetIdentities() {
 }
 export function cachedProjectIdentity(cwd: string): ProjectIdentity {
   const hit = cache.get(cwd);
-  if (hit && Date.now() - hit.at < 60_000) return hit.value;
+  // A plain folder may become a repository any moment, so it is looked at more often.
+  if (hit && Date.now() - hit.at < (hit.value.key ? 60_000 : 5_000)) return hit.value;
   const value = projectIdentity(cwd);
   cache.set(cwd, { at: Date.now(), value });
   return value;
