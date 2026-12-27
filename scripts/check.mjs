@@ -4,7 +4,7 @@
 //   pnpm check --again    all of it, also when it passed
 //   pnpm check:quick      while working: types, and lint, format and tests for what changed. No note, no push
 //   pnpm check --rounds N    only the tests, N times over: is one of them unreliable? No note
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   changedHere,
@@ -54,12 +54,12 @@ async function quick() {
   const tests = testsFor(files, { apps: 'tests/app/' });
   const report = testReport();
   const steps = [TYPES, ...WORDS];
-  // The page has types of its own, which the full check reads when it builds it.
-  if (code.some((file) => file.startsWith('apps/web/')))
-    steps.push({
-      name: 'types of the page',
-      run: ['pnpm', 'exec', 'tsc', '--noEmit', '-p', 'apps/web/tsconfig.json'],
-    });
+  // Some tests open the page, or start the program, as it was built. It has types of its own, too.
+  const never = !existsSync(resolve(root, 'apps/mypi/dist/main.js'));
+  const page = code.some((file) => file.startsWith('apps/web/'));
+  if (never) steps.push(BUILD);
+  else if (page) steps.push({ ...BUILD, run: ['pnpm', '--filter', './apps/web', 'build'] });
+  const after = never || page ? ['build'] : [];
   if (code.length) steps.push({ name: 'lint', run: ['pnpm', 'exec', 'eslint', ...code] });
   if (files.length)
     steps.push({
@@ -67,11 +67,12 @@ async function quick() {
       run: ['pnpm', 'exec', 'prettier', '--check', '--ignore-unknown', ...files],
     });
   if (files.some((file) => /^(scripts|bin|tests\/repository)\//.test(file)))
-    steps.push({ name: 'repository tests', run: ['pnpm', 'test:repo'] });
+    steps.push({ name: 'repository tests', run: ['pnpm', 'test:repo'], after });
   if (tests.length)
     steps.push({
       name: 'tests',
       live: true,
+      after,
       env: { TMPDIR: scratch() },
       run: vitest(...report.args, ...tests),
     });

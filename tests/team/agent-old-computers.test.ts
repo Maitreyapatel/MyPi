@@ -12,10 +12,12 @@ import { ROOT } from '../helpers/cli.js';
 import { teamPerson } from '../helpers/team-person.js';
 import { tempDir } from '../helpers/tmp.js';
 
-const RELEASES: [string, string][] = [
-  ['0.34.0', 'mypi-0.34.0-linux-x64.tar.gz'],
-  ['0.20.0', 'older-0.20.0/mypi-0.20.0-linux-x64.tar.gz'],
-];
+const RELEASES = ['0.34.0', '0.20.0'];
+/** Where a release's archive lies: on top while it is the last one, in a folder of its own after that. */
+const archiveOf = (version: string) =>
+  ['.', `older-${version}`]
+    .map((at) => join(ROOT, '.local', 'releases', at, `mypi-${version}-linux-x64.tar.gz`))
+    .find((file) => existsSync(file));
 interface OldComputer {
   state: string;
   error: string | null;
@@ -41,14 +43,14 @@ const agentRecords = () =>
     .sort((a, b) => a.uid.localeCompare(b.uid));
 
 describe('a computer on an older MyPi', () => {
-  for (const [version, archive] of RELEASES) {
-    const file = join(ROOT, '.local', 'releases', archive);
-    it.skipIf(process.platform !== 'linux' || process.arch !== 'x64' || !existsSync(file))(
+  for (const version of RELEASES) {
+    const file = archiveOf(version);
+    it.skipIf(process.platform !== 'linux' || process.arch !== 'x64' || !file)(
       `${version} keeps your page and rules, ignores them, and syncs as before`,
       async () => {
         const app = join(dir.path, 'release');
         mkdirSync(app);
-        execFileSync('tar', ['-xzf', file, '-C', app]);
+        execFileSync('tar', ['-xzf', file!, '-C', app]);
         const old = (...steps: unknown[]) =>
           new Promise<OldComputer>((resolve, reject) =>
             execFile(

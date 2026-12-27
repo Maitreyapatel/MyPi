@@ -14,7 +14,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { availableParallelism, homedir, loadavg, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
 const DAY = 24 * 3_600_000;
@@ -231,9 +231,13 @@ export function scratch({ memory = false } = {}) {
 /** What a branch changed since it left `main`, new files too, without what it deleted. */
 export function changedHere(cwd) {
   let from = 'HEAD';
+  let fewest = Infinity;
+  // GitHub's and the one here may differ: the branch left the nearer one.
   for (const main of ['main', 'origin/main'])
     try {
-      from = git(cwd, 'merge-base', 'HEAD', main);
+      const base = git(cwd, 'merge-base', 'HEAD', main);
+      const since = Number(git(cwd, 'rev-list', '--count', `${base}..HEAD`));
+      if (since < fewest) [from, fewest] = [base, since];
     } catch {
       // no such branch here
     }
@@ -275,6 +279,11 @@ export function testReport() {
         files,
         passed: report.numPassedTests,
         skipped: report.numPendingTests + (report.numTodoTests ?? 0),
+        left: report.testResults.flatMap((one) =>
+          one.assertionResults
+            .filter((test) => ['pending', 'skipped', 'todo'].includes(test.status))
+            .map((test) => `${nameOf(one)} > ${test.fullName}`),
+        ),
         failed: report.testResults.flatMap((one) =>
           one.assertionResults
             .filter((test) => test.status === 'failed')
@@ -295,8 +304,13 @@ export function summary(took, tests, total, say = console.log) {
     say(`  ${time(s).padStart(12)}  ${name}`);
   if (!tests) return;
   say(`${tests.passed} tests passed, ${tests.skipped} skipped. The slowest files:`);
+  // On a busy computer every file takes long.
+  const busy = loadavg()[0] > availableParallelism();
+  const hint = (s) => (s > LONGEST_FILE && !busy ? '  (too long: split it)' : '');
   for (const { file, seconds: s } of tests.files.slice(0, 10))
-    say(`  ${time(s).padStart(12)}  ${file}${s > LONGEST_FILE ? '  (too long: split it)' : ''}`);
+    say(`  ${time(s).padStart(12)}  ${file}${hint(s)}`);
+  // Few enough to ask why: a test that is always skipped looks like one that passes.
+  if (tests.left?.length && tests.left.length < 6) say(`Skipped:\n  ${tests.left.join('\n  ')}`);
   if (tests.failed.length) say(`These failed:\n${failures(tests)}`);
 }
 /** At the end of a check: what failed and the end of what it said, since that stood far above. */
