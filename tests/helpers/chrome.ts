@@ -234,7 +234,7 @@ export async function openChrome(
           throw new Error(
             `timed out waiting for ${expression} (last: ${String(last)}; errors: ${errors.join(' | ')})`,
           );
-        await sleep(100);
+        await sleep(20);
       }
     },
     /**

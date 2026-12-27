@@ -335,9 +335,8 @@ describe.skipIf(!ready)('the pages of a person in a team', () => {
     const row = `[...document.querySelectorAll('main article.note')].find((a) => a.innerText.includes(${JSON.stringify(RULE)}))`;
     const summed = `${row}?.querySelector('.note-use')?.innerText === 'Reached 14 · Cited 3 · Said again 1'`;
     await open(knowledge, summed);
-    expect(
-      await chrome.evaluate<string>(`${row}.querySelector('.note-meta .badge').innerText`),
-    ).toBe('team rule');
+    // It reads "convention" until the page knows which projects a team has.
+    await chrome.waitFor(`${row}.querySelector('.note-meta .badge').innerText === 'team rule'`);
     // A note that is no team rule has no such line.
     expect(
       await chrome.evaluate<boolean>(
