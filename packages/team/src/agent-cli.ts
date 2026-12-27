@@ -42,6 +42,22 @@ const what = (rule: MyPiAllowView) =>
 const projectLines = (projects: MyPiProjectView[]) =>
   projects.map((p) => `  ${p.name.padEnd(24)} ${USE_WORDS[p.use]}`);
 
+/**
+ * What your MyPi may do in a team that you just turned it on for (0.35.5). It is more than answering, and nobody
+ * should learn that from what it did.
+ */
+function mayLine(team: MyPiView['teams'][number], command: string): string[] {
+  const may = [
+    ...(team.answers ? ['answer questions'] : []),
+    ...(team.code ? ['look in your code'] : []),
+    ...(team.work ? ['take on work that you approve'] : []),
+  ];
+  const last = may.pop();
+  if (!last) return [];
+  return [
+    `It may ${may.length ? `${may.join(', ')} and ` : ''}${last}. See and change that: \`${command} team agent\`.`,
+  ];
+}
 /** The page, each team's switch and the rules, as `mypi team agent` prints them. */
 export function agentLines(view: MyPiView, command = 'mypi'): string[] {
   const lines = view.page
@@ -226,6 +242,8 @@ export async function agentCli(cli: Cli, atTerminal: () => boolean = terminal) {
       if (flags.json) return;
       // Off everywhere, nothing here needs MyPi to run while nobody is at the computer.
       const view = await cli.call<MyPiView>('/team/agent', {});
+      const team = view.teams.find((t) => t.on && t.name === now.name);
+      if (now.on && team) for (const line of mayLine(team, cli.command)) cli.out(line);
       for (const line of now.on ? missingLines(view) : unsentLines(view)) cli.out(line);
       if (now.on || !view.teams.some((t) => t.on)) await cli.stayUp?.(now.on);
       return;

@@ -40,5 +40,7 @@ describe('the three first steps', () => {
     for (const step of steps.filter((s) => s.id === 'research'))
       expect(tail, step.id).toContain(step.commands[0]!.command);
     for (const command of ['mypi login', 'mypi ui', 'mypi doctor']) expect(tail).toContain(command);
+    // It is the last thing someone reads who was invited to a team's own server (0.35.5).
+    expect(tail).toContain('mypi team login ADDRESS');
   });
 });

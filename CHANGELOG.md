@@ -8,6 +8,8 @@ The server's code is public, and a guide for MyPi at work. (0.35.2, 0.35.3 and 0
 - **New guide: [MyPi at work](docs/user/at-work.md).** How to use MyPi on a work computer without an account, what leaves the computer, and what to tell whoever decides about tools.
 - **Security: a note like "my API key is …" with 40 or 64 hex digits is held back now.** It looked like a commit or a checksum, and went to the team.
 - **On your team's own server a shared project is for the whole team,** and `mypi team share` says who gets it.
+- **`mypi team agent on` says what your MyPi may do now,** and `mypi remember` says when a note is about you because the folder is no
+  git repository.
 - **Fixed: a new repository stayed a plain folder** until MyPi was restarted, and notes about it were filed as notes about you.
 - **Fixed: `mypi team ask` kept silent for a minute while the server was down.** It says so at once, and your question goes later.
 - **Fixed: a page that the browser had put to sleep could stop MyPi's background service.**

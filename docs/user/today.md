@@ -100,9 +100,9 @@ longer gap the heading names the day, up to 30 days back.
 `mypi settings alert-summary off` keeps it on Today but stops the alert. After the summary hour,
 **Write it now** writes it again with the latest numbers.
 
-## On MyPi Cloud
+## In the dashboard
 
-Signed in, the dashboard at [cloud.orqira.dev/app](https://cloud.orqira.dev/app) has a Today too.
+Signed in, the dashboard on the web has a Today too (on MyPi Cloud: [cloud.orqira.dev/app](https://cloud.orqira.dev/app)).
 It shows the same parts for your account and every computer that is online. It has no box to start
 something, because that needs one of your computers. With [remote use](remote.md) on, you can open
 a computer's own page from there.

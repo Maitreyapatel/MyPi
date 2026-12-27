@@ -223,10 +223,12 @@ export function cloudSummary(status: CloudSummary | null): string[] {
   const n = status.projects?.length ?? 0;
   const cant = status.cantSync?.length ?? 0;
   const asks = status.links?.length ?? 0;
+  // A team's own server has no private workspace, and nothing of it is in a cloud (0.35.5).
+  const where = status.me && !status.me.available ? 'Team server' : 'Cloud';
   lines.push(
     status.state === 'ok'
-      ? `Cloud: ${n} project${n === 1 ? '' : 's'} syncing to ${status.name ?? status.server}${status.synced ? `, last sync ${ago(status.synced)}` : ''}${asks ? ` · ${asks} need${asks === 1 ? 's' : ''} you` : ''}${cant ? ` · ${cant} can't (\`${COMMAND} cloud\`)` : ''}.`
-      : `Cloud: ${status.name ?? status.server} is ${status.state === 'signed-out' ? 'signed out' : status.state} (\`${COMMAND} cloud\`).`,
+      ? `${where}: ${n} project${n === 1 ? '' : 's'} syncing to ${status.name ?? status.server}${status.synced ? `, last sync ${ago(status.synced)}` : ''}${asks ? ` · ${asks} need${asks === 1 ? 's' : ''} you` : ''}${cant ? ` · ${cant} can't (\`${COMMAND} cloud\`)` : ''}.`
+      : `${where}: ${status.name ?? status.server} is ${status.state === 'signed-out' ? 'signed out' : status.state} (\`${COMMAND} cloud\`).`,
   );
   return lines;
 }

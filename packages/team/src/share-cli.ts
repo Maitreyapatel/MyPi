@@ -94,6 +94,11 @@ export async function shareCli(cli: Cli) {
       ? `${shared.length === 1 ? '1 note goes' : `${shared.length} notes go`} to the team:`
       : 'No note goes to the team yet.',
   );
+  // In a plain folder MyPi takes what it is told for something about the person (`Memory.remember`).
+  if (!shared.length && projectIdentity(process.cwd()).id.startsWith('path:'))
+    cli.out(
+      `This folder is no git repository. Write a note about it with \`${command} remember --project "…"\`.`,
+    );
   for (const n of shared.slice(0, LISTED)) cli.out(`  #${n.id} ${short(n.text)}`);
   if (shared.length > LISTED)
     cli.out(

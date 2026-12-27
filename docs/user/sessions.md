@@ -91,8 +91,8 @@ stops with an error, or waits for you. Alerts never include the session's text.
 ## What passes through
 
 From a paired browser, a session's transcript, tool arguments and output (which can include any
-file the agent read) pass through MyPi Cloud to that browser while you look. Nothing is stored
-there. Secrets are masked before they leave the computer: keys, tokens, passwords in links and
+file the agent read) pass through the server you are signed in to, on the way to that browser, while you look.
+Nothing is stored there. Secrets are masked before they leave the computer: keys, tokens, passwords in links and
 `NAME=secret` lines. Masking is best effort: a password written as plain words passes.
 
 Ask MyPi can list your sessions and say what one is doing.

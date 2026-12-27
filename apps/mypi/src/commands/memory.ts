@@ -21,6 +21,7 @@ import {
   LocalEmbedder,
   loggedUse,
   Memory,
+  projectIdentity,
   replay,
   replayCases,
   replayLearning,
@@ -129,11 +130,18 @@ export async function remember(contexts: Contexts, args: string[]) {
     ...(flag(flags, 'type') ? { type: flag(flags, 'type') } : {}),
     ...(paths.length ? { paths } : {}),
   });
+  // Outside git a note is taken for one about the person, unless they say otherwise. So it is said (0.35.5).
+  const plain =
+    !kind && item.kind === 'profile' && projectIdentity(process.cwd()).id.startsWith('path:');
   emit(
     flags,
     item,
     () =>
-      `Saved #${item.id} (${item.type}, about ${item.kind === 'profile' ? 'you' : (item.projectName ?? 'this project')}).${appliesTo(item)}${stays(item)} Undo with \`${COMMAND} memory undo\`.`,
+      `Saved #${item.id} (${item.type}, about ${item.kind === 'profile' ? 'you' : (item.projectName ?? 'this project')}).${appliesTo(item)}${stays(item)} Undo with \`${COMMAND} memory undo\`.${
+        plain
+          ? `\nThis folder is no git repository. For a note about the folder: \`${COMMAND} remember --project "…"\`.`
+          : ''
+      }`,
   );
 }
 export async function recall(contexts: Contexts, args: string[]) {
