@@ -17,6 +17,7 @@ import {
   summary,
   testReport,
   testsFor,
+  whatFailed,
   writePass,
 } from './checks.mjs';
 
@@ -38,12 +39,10 @@ const BUILD = { name: 'build', run: ['pnpm', 'build'] };
 const built = { MYPI_TEST_BUILT: '1' };
 const REPO = { name: 'repository tests', run: ['pnpm', 'test:repo'], after: ['build'] };
 
-function finish({ took, failed, skipped }, tests) {
-  summary(took, tests, (Date.now() - began) / 1000);
-  if (!failed.length) return true;
-  console.error(
-    `\nFailed: ${failed.join(', ')}${skipped.length ? `. Not run: ${skipped.join(', ')}` : ''}.`,
-  );
+function finish(result, tests) {
+  summary(result.took, tests, (Date.now() - began) / 1000);
+  if (!result.failed.length) return true;
+  whatFailed(result);
   process.exitCode = 1;
   return false;
 }

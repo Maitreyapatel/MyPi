@@ -116,6 +116,7 @@ export async function runSteps(cwd, steps, say = console.log) {
   const took = {};
   const failed = [];
   const skipped = [];
+  const reasons = {};
   const running = new Map();
   const waiting = [...steps];
   const start = (step) => {
@@ -134,9 +135,12 @@ export async function runSteps(cwd, steps, say = console.log) {
           stream?.on('data', (part) => (said += part));
         const end = (ok, why = '') => {
           took[step.name] = seconds(began);
-          if (!ok) failed.push(step.name);
+          if (!ok) {
+            failed.push(step.name);
+            reasons[step.name] = `${said}${why}`.trimEnd();
+          }
           say(`${ok ? '✓' : '✗'} ${step.name}  ${time(took[step.name])}`);
-          if (!ok) say(`${said}${why}`.trimEnd());
+          if (!ok) say(reasons[step.name]);
           running.delete(step.name);
           resolve();
         };
@@ -159,7 +163,7 @@ export async function runSteps(cwd, steps, say = console.log) {
     if (running.size) await Promise.race(running.values());
     else if (waiting.length) throw new Error(`Nothing can start: ${waiting.map((s) => s.name)}`);
   }
-  return { took, failed, skipped };
+  return { took, failed, skipped, reasons };
 }
 /** Folders of this process that go when it ends, whatever ends it. */
 const scratched = new Set();
@@ -288,6 +292,14 @@ export function summary(took, tests, total, say = console.log) {
   for (const { file, seconds: s } of tests.files.slice(0, 10))
     say(`  ${time(s).padStart(12)}  ${file}${s > LONGEST_FILE ? '  (too long: split it)' : ''}`);
   if (tests.failed.length) say(`These failed:\n${failures(tests)}`);
+}
+/** At the end of a check: what failed and the end of what it said, since that stood far above. */
+export function whatFailed({ failed, skipped, reasons }, say = console.error) {
+  for (const name of failed) {
+    const lines = (reasons[name] ?? '').split('\n').filter((line) => line.trim());
+    if (lines.length) say(`\n${name}:\n${lines.slice(-20).join('\n')}`);
+  }
+  say(`\nFailed: ${failed.join(', ')}${skipped.length ? `. Not run: ${skipped.join(', ')}` : ''}.`);
 }
 const failures = (tests) =>
   tests.failed.map(({ file, name, why }) => `  ${file} > ${name}\n    ${why}`).join('\n');

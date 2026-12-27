@@ -26,6 +26,7 @@ import {
   runSteps,
   scratch,
   testsFor,
+  whatFailed,
   writePass,
 } from '../../scripts/checks.mjs';
 
@@ -203,6 +204,10 @@ test('steps run beside each other, each after what it needs; what stands on a fa
   assert.deepEqual([Object.keys(good.took).sort(), good.failed], [['build', 'tests', 'types'], []]);
   const bad = await runSteps(process.cwd(), steps(false), (line) => said.push(line));
   assert.deepEqual([bad.failed, bad.skipped], [['build'], ['tests']]);
+  // The reason stands at the end once more.
+  const end = [];
+  whatFailed(bad, (line) => end.push(line));
+  assert.deepEqual(end, ['\nbuild:\nthe reason', '\nFailed: build. Not run: tests.']);
   assert.ok(said.includes('the reason'));
   const none = await runSteps(
     process.cwd(),

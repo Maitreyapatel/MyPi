@@ -396,6 +396,12 @@ describe('what Ann, the server and the logs can know', () => {
         more: (id: string) => Promise<unknown> = async () => {},
       ) => {
         looks = [];
+        // What came before is through: a note that was kept back is no news of this question.
+        for (const who of [ben, ann]) {
+          await who.sync.sync();
+          await until(() => !who.sync.pending().count);
+        }
+        await sleep(30);
         const from = { ...start(), ann: ann.emitted.length, ben: ben.emitted.length };
         const id = await ask();
         const answered = await comes(ann, id, 'answered');
