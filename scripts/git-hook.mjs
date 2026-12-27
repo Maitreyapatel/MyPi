@@ -1,6 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { passed } from './checks.mjs';
 import { checkHistory, checkMainUpdate, checkStaged } from './git-guard.mjs';
 const git = (args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const mode = process.argv[2];
@@ -39,6 +38,10 @@ if (mode === 'commit' || mode === 'merge') {
       problems.push(
         'Push one checked-out tree at a time. Switch to the branch or tag being pushed.',
       );
+    if (Number(process.versions.node.split('.')[0]) < 24)
+      problems.push(
+        `The checks need Node 24. This is ${process.version}: put a newer one first on PATH.`,
+      );
     if (!problems.length) {
       // Git exports repository-local variables to hooks. Tests create disposable
       // repositories; inheriting GIT_DIR can redirect their writes into this one.
@@ -49,6 +52,8 @@ if (mode === 'commit' || mode === 'merge') {
       const { name } = existsSync('package.json')
         ? JSON.parse(readFileSync('package.json', 'utf8'))
         : {};
+      // Read only here: a commit works with an older Node too.
+      const { passed } = await import('./checks.mjs');
       const before = name && passed(name, git(['rev-parse', 'HEAD^{tree}']));
       if (before)
         console.log(
