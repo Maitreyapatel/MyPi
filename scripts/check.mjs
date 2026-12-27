@@ -55,6 +55,12 @@ async function quick() {
   const tests = testsFor(files, { apps: 'tests/app/' });
   const report = testReport();
   const steps = [TYPES, ...WORDS];
+  // The page has types of its own, which the full check reads when it builds it.
+  if (code.some((file) => file.startsWith('apps/web/')))
+    steps.push({
+      name: 'types of the page',
+      run: ['pnpm', 'exec', 'tsc', '--noEmit', '-p', 'apps/web/tsconfig.json'],
+    });
   if (code.length) steps.push({ name: 'lint', run: ['pnpm', 'exec', 'eslint', ...code] });
   if (files.length)
     steps.push({

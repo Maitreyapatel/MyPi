@@ -1,7 +1,7 @@
 // Your MyPi (0.35, `#/you/agent`), in four parts: the page about you, what it does in each of your teams,
 // what it may use and for whom, and what it did. The page is yours to edit from a browser you paired
 // too. Who gets what is chosen at the computer only: elsewhere it is shown as text.
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AnswerDone, MyPiTab, MyPiTeamView, MyPiView } from '@mypi/shared';
 import { api, errorText } from '../api.js';
 import { host } from '../host.js';
@@ -37,8 +37,8 @@ export function AtYourComputer({ command }: { command: string }) {
 
 export interface PartProps {
   view: MyPiView;
-  /** Show this now, before it is read again. */
-  show: (view: MyPiView) => void;
+  /** Show what was chosen at once, while it is being saved. Then it is read again, as it is kept. */
+  choose: (view: MyPiView, saving: Promise<unknown>) => void;
   reload: () => void;
 }
 /** The page about you: its text in a box, a first draft on request, and Save. */
@@ -248,18 +248,17 @@ function TeamSwitch({
   );
 }
 /** The switches, then whether this computer can answer now, each thing it needs with what to do. */
-function InYourTeam({ view, show, reload }: PartProps) {
+function InYourTeam({ view, choose }: PartProps) {
   const [error, setError] = useState('');
   const change = (body: Partial<MyPiTeamView> & { id: string }) => {
     const { id: team, ...patch } = body;
-    // As chosen, at once; then as it is kept.
-    show({ ...view, teams: view.teams.map((t) => (t.id === team ? { ...t, ...patch } : t)) });
-    void api('team/agent/switch', { team, ...patch })
-      .then(
+    choose(
+      { ...view, teams: view.teams.map((t) => (t.id === team ? { ...t, ...patch } : t)) },
+      api('team/agent/switch', { team, ...patch }).then(
         () => setError(''),
         (e: unknown) => setError(errorText(e)),
-      )
-      .finally(reload);
+      ),
+    );
   };
   const { ready } = view;
   const wrong = ready?.lines.filter((line) => !line.ok) ?? [];
@@ -414,17 +413,29 @@ function Switched({ teams }: { teams: MyPiTeamView[] }) {
 export function YourMyPiPage({ tab }: { tab?: MyPiTab | undefined }) {
   const [view, setView] = useState<MyPiView | null>(null);
   const [error, setError] = useState('');
-  const load = useCallback(
-    () =>
-      void api<MyPiView>('team/agent').then(
-        (v) => {
-          setView(v);
-          setError('');
-        },
-        (e: unknown) => setError(errorText(e)),
-      ),
-    [],
-  );
+  // A choice stands until it is saved: what was read before that is older than what the page shows.
+  const choices = useRef({ made: 0, unsaved: 0 });
+  const load = useCallback(() => {
+    const before = choices.current.made;
+    if (choices.current.unsaved) return;
+    void api<MyPiView>('team/agent').then(
+      (v) => {
+        if (choices.current.made !== before) return;
+        setView(v);
+        setError('');
+      },
+      (e: unknown) => setError(errorText(e)),
+    );
+  }, []);
+  const choose = (next: MyPiView, saving: Promise<unknown>) => {
+    choices.current.made++;
+    choices.current.unsaved++;
+    setView(next);
+    void saving.finally(() => {
+      choices.current.unsaved--;
+      load();
+    });
+  };
   useEffect(() => {
     load();
     return onEvent((e) => (e.type === 'team.changed' || e.type === 'reset') && load());
@@ -466,8 +477,8 @@ export function YourMyPiPage({ tab }: { tab?: MyPiTab | undefined }) {
         </p>
       )}
       {!tab && <AboutYou view={view} reload={load} />}
-      {tab === 'team' && <InYourTeam view={view} show={setView} reload={load} />}
-      {tab === 'projects' && <ProjectsPart view={view} show={setView} reload={load} />}
+      {tab === 'team' && <InYourTeam view={view} choose={choose} reload={load} />}
+      {tab === 'projects' && <ProjectsPart view={view} choose={choose} reload={load} />}
       {tab === 'did' && <WhatItDid />}
     </>,
     <>

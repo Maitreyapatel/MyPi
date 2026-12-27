@@ -476,6 +476,36 @@ describe.skipIf(!ready)('Ben’s own page', () => {
     expect((await view()).teams[0]!.allow).toEqual([]);
   }, 60_000);
 
+  it('a choice stands while an older reading is still on its way', async () => {
+    await go(ben, '#/you/agent/team');
+    await ben.chrome.waitFor(has('main .team-ticks input:checked'));
+    // Every reading of the page comes late, as from a busy computer. Then off, and on again before it is there.
+    const seen = await ben.chrome.evaluate<boolean[]>(`(async () => {
+      const real = window.fetch;
+      window.fetch = async (...args) => {
+        const answer = await real(...args);
+        if (String(args[0].url ?? args[0]).endsWith('/api/team/agent')) await new Promise((r) => setTimeout(r, 400));
+        return answer;
+      };
+      try {
+        const tick = () => document.querySelector('main .team-ticks input');
+        tick().click();
+        await new Promise((r) => setTimeout(r, 200));
+        tick().click();
+        const seen = [];
+        for (let i = 0; i < 100; i++) {
+          await new Promise((r) => setTimeout(r, 10));
+          seen.push(tick().checked);
+        }
+        return seen;
+      } finally {
+        window.fetch = real;
+      }
+    })()`);
+    expect(seen.filter((on) => !on)).toEqual([]);
+    await until('answers on', async () => (await view()).teams[0]!.answers);
+  }, 60_000);
+
   it('neither browser logged an error of the page itself', () => {
     const own = (who: Person) =>
       who.chrome.errors.filter((line) => !/status of (?:400|404)|'beforeunload'/.test(line));
