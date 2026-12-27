@@ -313,7 +313,11 @@ describe.skipIf(!ready)('Ben may want to add something to an answer that went by
     note = /#(\d+)/.exec(said)![1]!;
     id = await ask('Which port does staging use?');
     await ann.chrome.waitFor(says('Staging listens on 4310.'));
-    const before = await thread(ann, id);
+    // Her page says that she has read it: that is her own change, and comes a moment later.
+    const before = await until('she has read it', async () => {
+      const read = await thread(ann, id);
+      return !read.unread && read;
+    });
     await until('the second look', async () => (await thread(ben, id)).draft?.state === 'ready');
     await sleep(500);
     expect(await thread(ann, id)).toEqual(before);
