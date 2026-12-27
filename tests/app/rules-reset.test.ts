@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Memory } from '@mypi/memory';
 import { agentRoutes } from '../../apps/mypi/src/daemon/agents.js';
 import { memoryRoutes, type DaemonContext } from '../../apps/mypi/src/daemon/main.js';
+import { later } from '../helpers/later.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 
 type Route = (body: Record<string, unknown>) => unknown;
@@ -34,8 +35,10 @@ function start() {
   memoryRoutes(context);
   agentRoutes(context);
 }
-const call = async (route: string, body: Record<string, unknown>) =>
-  (await routes.get(route)!(body)) as Record<string, unknown>;
+const call = async (route: string, body: Record<string, unknown>) => {
+  await later();
+  return (await routes.get(route)!(body)) as Record<string, unknown>;
+};
 const claude = (session: string) => ({ agent: 'claude-code', session, transcript: null });
 /** What a Claude Code prompt gets, in the folder tests/. */
 const prompt = async (session: string, text: string) =>

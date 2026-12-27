@@ -128,7 +128,8 @@ describe('moving a project into a team', () => {
     await alice.route('/memory/private', { id: mine.id });
     await alice.sync.push();
     const project = alice.sync.projects()[0]!.id;
-    expect(live(server.records(), project)).toHaveLength(2);
+    // One of them may have been on its way already, and the push then takes the other with the next one.
+    await until(() => live(server.records(), project).length === 2, 'both notes in her workspace');
 
     const { team: acme } = await team(a);
     await alice.sync.sync();

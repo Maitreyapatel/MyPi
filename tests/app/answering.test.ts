@@ -21,6 +21,7 @@ import { EXPOSED_ROUTES } from '../../apps/mypi/src/daemon/http.js';
 import { standInBackend } from '../helpers/backend.js';
 import { usedUp } from '../helpers/budget.js';
 import { fakeLlm } from '../helpers/fake-llm.js';
+import { later } from '../helpers/later.js';
 import {
   API,
   list,
@@ -1069,7 +1070,9 @@ describe('by the newest rules', () => {
     await acme.share(ben, 'Staging listens on port 4310.');
     // Another computer of his turned something on that this one never gets to see.
     const known = server.fake.threads.agents.get(`${acme.team} ${ben.id}`)!;
-    const ids = [await ask(chen, `${QUESTION} (1)`), await ask(chen, `${QUESTION} (2)`)];
+    const ids = [await ask(chen, `${QUESTION} (1)`)];
+    await later();
+    ids.push(await ask(chen, `${QUESTION} (2)`));
     await until(() => ids.every((id) => ben.threads.get(id)));
     known.stamp += 1_000_000;
     const { answering, llm } = at(ben);
