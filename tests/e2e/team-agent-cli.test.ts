@@ -177,7 +177,7 @@ describe('mypi team agent', () => {
       // Her first note is still on its way: until then nobody gets an answer, and she can send it now.
       const on = await inTerminal(['on']);
       expect(on).toMatch(
-        /^On for Acme\.\nA note of yours reaches your team at [\d:]+( [AP]M)?\. Until then every question comes to you\. Send it now: `mypi memory share \d+`\.\nexit=0/,
+        /^On for Acme\.\nIt may answer questions, look in your code and take on work that you approve\. See and change that: `mypi team agent`\.\nA note of yours reaches your team at [\d:]+( [AP]M)?\. Until then every question comes to you\. Send it now: `mypi memory share \d+`\.\nexit=0/,
       );
       await mypi(ann, repo, 'memory', 'share', /memory share (\d+)/.exec(on)![1]!);
       await expect
@@ -187,9 +187,11 @@ describe('mypi team agent', () => {
         .not.toContain(' note');
       // Starting at login is asked for as `mypi remote on` does it: never set up for a home like this.
       expect(await inTerminal(['on', '--autostart'])).toMatch(
-        /^On for Acme\.\nNot set to start at login: Starting at login needs an installed MyPi/,
+        /^On for Acme\.\nIt may .*\nNot set to start at login: Starting at login needs an installed MyPi/,
       );
-      expect(await inTerminal(['on', '--no-autostart'])).toMatch(/^On for Acme\.\nexit=0/);
+      expect(await inTerminal(['on', '--no-autostart'])).toMatch(
+        /^On for Acme\.\nIt may .*\nexit=0/,
+      );
       await mypi(ann, repo, 'remember', '--project', 'The invoice total is rounded twice');
       const list = JSON.parse(await mypi(ann, repo, 'memory', 'list', '--json')) as {
         id: number;
