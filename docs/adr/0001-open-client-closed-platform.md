@@ -1,6 +1,6 @@
 # ADR 0001: An open client and separate servers
 
-Status: accepted (0.14.0).
+Status: accepted (0.14.0). Amended by [ADR 0014](0014-server-source-is-public.md): the server's source is public since 0.35.3.
 
 ## Context
 

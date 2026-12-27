@@ -66,10 +66,12 @@ the same files, and **team goals** that MyPi keeps true.
    mypi team agent on
    ```
 
-**More than 10 people, or your own server?** [Reach out to us](https://cloud.orqira.dev/contact).
+**Your own server?** [MyPi Team](https://github.com/Maitreyapatel/MyPi-team) is free for up to 10 people, and its code is public.
+
+**More than 10 people?** [Reach out to us](https://cloud.orqira.dev/contact).
 
 Memory and autoresearch also work on one computer without an account: install, then run `mypi try` in a project.
-More in [Get started](docs/user/get-started.md), [Teams](docs/user/team.md) and
+More in [Get started](docs/user/get-started.md), [Teams](docs/user/team.md), [MyPi at work](docs/user/at-work.md) and
 [Install by hand](docs/user/install.md).
 
 ## Where your data is
@@ -103,5 +105,5 @@ For developers: [architecture](docs/dev/architecture.md) · [rules for changes](
 
 ## License
 
-[MIT](LICENSE). MyPi builds on Pi (`@earendil-works/pi-coding-agent`), which is also MIT licensed. The server is
-a separate product and is not in this repository.
+[MIT](LICENSE). MyPi builds on Pi (`@earendil-works/pi-coding-agent`), which is also MIT licensed. The server has
+[a repository](https://github.com/Maitreyapatel/MyPi-team) and a license of its own.

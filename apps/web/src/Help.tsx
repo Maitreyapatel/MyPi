@@ -21,6 +21,7 @@ const ORDER = [
   'remote',
   'sessions',
   'team',
+  'at-work',
   'packages-and-settings',
   'commands',
   'troubleshooting',
