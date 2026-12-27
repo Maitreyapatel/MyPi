@@ -239,10 +239,13 @@ export function RunCard({ run }: { run: HomeRun }) {
 export function SinceYesterday({
   since,
   onWrite,
+  summary = true,
   children,
 }: {
   since: TodaySince;
   onWrite?: () => void;
+  /** False where none can come (0.35.5): a team's own server that asks no computer. */
+  summary?: boolean;
   /** After the rest (the local page: the team's digest, and what syncs). */
   children?: ReactNode;
 }) {
@@ -265,21 +268,23 @@ export function SinceYesterday({
   return (
     <section className="today-part" aria-labelledby="today-since">
       <h2 id="today-since">{sinceTitle(since.at)}</h2>
-      <div className="card today-summary">
-        {since.summary ? (
-          <>
-            <p>{since.summary.text}</p>
-            <p className="muted small">Morning summary · {ago(since.summary.at)}</p>
-          </>
-        ) : (
-          <p className="muted">The morning summary appears here each day.</p>
-        )}
-        {onWrite && (
-          <button className="link small" onClick={onWrite}>
-            Write it now
-          </button>
-        )}
-      </div>
+      {(summary || since.summary) && (
+        <div className="card today-summary">
+          {since.summary ? (
+            <>
+              <p>{since.summary.text}</p>
+              <p className="muted small">Morning summary · {ago(since.summary.at)}</p>
+            </>
+          ) : (
+            <p className="muted">The morning summary appears here each day.</p>
+          )}
+          {onWrite && (
+            <button className="link small" onClick={onWrite}>
+              Write it now
+            </button>
+          )}
+        </div>
+      )}
       <ul className="today-tiles">
         {tiles.map(([n, label]) => (
           <li key={label}>

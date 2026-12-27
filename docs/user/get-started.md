@@ -1,8 +1,13 @@
 # Get started
 
+<!-- cloud -->
+
 First, create your account on [MyPi Cloud](https://cloud.orqira.dev). It is free during the beta, for one person or a
 team of up to 10. Then install MyPi, and run `mypi login`: your notes follow you to every computer, and you can
 [invite your team](#with-your-team).
+
+<!-- /cloud -->
+<!-- own: First, open your invite link, install MyPi and sign it in to your team's server: [Welcome](welcome.md) has the lines. -->
 
 These three steps take you to a first research run. They work without an account too. New to MyPi?
 [Welcome](welcome.md) explains what it is.
@@ -64,7 +69,9 @@ goal with `mypi research setup "make the build faster"`. More: [runs](research.m
 
 ## With your team
 
-**One person makes the team,** here or in the dashboard under **Teams**. The second line prints a link for one
+<!-- cloud -->
+
+**One person makes the team,** here or in the dashboard under **Teams**. The last line prints a link for one
 teammate, who opens it, creates an account and installs MyPi:
 
 ```sh
@@ -73,17 +80,23 @@ mypi team create "My team"
 mypi team invite --team "My team"
 ```
 
+Your team has [a server of its own](team.md#your-teams-server)? Then the team is there already. Sign in with
+`mypi team login ADDRESS`. Without an address, `mypi login` goes to MyPi Cloud.
+
+<!-- /cloud -->
+<!-- own: **Your team is here already.** An owner or an admin invites people in the dashboard, under **Teams**, or with `mypi team invite --team org`. -->
+
 **Each person then lets teammates ask them.** Your MyPi answers from your notes in the projects you share. So write down
 what they would ask you, share the project, and turn your MyPi on:
 
 ```sh
 cd your-project
 mypi remember "Staging runs on port 4310"
-mypi team share --team "My team"
+mypi team share
 mypi team agent on
 ```
 
-`mypi team share` shows which notes go, and asks first. A note you write later reaches the team after 10 minutes, so you
+`mypi team share` shows which notes go, and asks first. In more than one team? Add `--team NAME`. A note you write later reaches the team after 10 minutes, so you
 can still keep it back.
 
 Now anyone in the team can ask: `mypi team ask NAME "Which port does staging use?"`. `NAME` is a teammate's name; the first
@@ -95,8 +108,10 @@ name is enough. A question with no note goes to that person, with a draft. More 
 - **Sessions with memory:** run `mypi` in a project folder. Pi then recalls your notes with each
   message and learns from the session. See [memory](memory.md).
 - **Remember something:** `mypi remember "We deploy on Tuesdays"`, then `mypi recall "deploy"`.
+<!-- cloud -->
 - **MyPi Cloud and teams:** `mypi login` syncs your notes to every computer and gives you a
-  dashboard. A team starts with `mypi team create NAME`. See [MyPi Cloud](cloud.md) and [teams](team.md).
+dashboard. A team starts with `mypi team create NAME`. See [MyPi Cloud](cloud.md) and [teams](team.md).
+<!-- /cloud -->
 - **Memory in Claude Code and Codex:** `mypi connect` gives them your notes and MyPi's tools, and
   MyPi learns from their sessions. See [Claude Code and Codex](other-agents.md).
 - **The browser view:** `mypi ui` opens Today, Work, Knowledge, your projects, Ask MyPi (`Ctrl K`)

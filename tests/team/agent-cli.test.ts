@@ -157,8 +157,10 @@ describe('mypi team agent', () => {
     expect(await run([])).toContain('\n\nYour page and rules stay on this computer.');
   });
 
-  it('on and off promise nothing else', async () => {
-    expect(await run(['on'])).toBe('On for Acme.');
+  it('on says what it may do now, and off promises nothing else', async () => {
+    expect(await run(['on'])).toBe(
+      'On for Acme.\nIt may answer questions, look in your code and take on work that you approve. See and change that: `mypi team agent`.',
+    );
     expect(rulesFor(ann.sync, acme).on).toBe(true);
     expect(await run(['off'])).toBe('Off for Acme.');
     expect(rulesFor(ann.sync, acme).on).toBe(false);

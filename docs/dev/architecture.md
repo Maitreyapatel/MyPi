@@ -47,8 +47,9 @@
 | `apps/mypi`          | CLI (one command table, and `mypi try` in `commands/try.ts`), Pi pass-through, launcher, daemon (routes, jobs, watchdog, notifier, home, web server)                                                                                                                                                                                                                     |
 | `apps/web`           | React UI: shell (a rail on the left, a bar along the bottom of a phone), Ask rail, Today, the first-run page (`#/start`), Work (runs and sessions, mine or the team's, and this computer's watches), project pages, a run's page, a watch's page, Knowledge (with the team handbook), People (a teammate, a thread, Your MyPi), Team, Settings, Help (bundled user docs) |
 
-There is no server in this repository. Sync servers (MyPi Cloud, the team edition) are separate
-products that follow `packages/protocol`. See [ADR 0001](../adr/0001-open-client-closed-platform.md).
+There is no server in this repository. The one server (MyPi Cloud, and MyPi Team for one's own machine) follows
+`packages/protocol`. Its code is in [MyPi-team](https://github.com/Maitreyapatel/MyPi-team). See
+[ADR 0001](../adr/0001-open-client-closed-platform.md) and [ADR 0014](../adr/0014-server-source-is-public.md).
 
 **Signing in and private workspaces** (`packages/team/src/cloud.ts`, `everywhere.ts`,
 `workspaces.ts`, `me.ts`; [ADR 0004](../adr/0004-me-circle.md)). A memory links to one server

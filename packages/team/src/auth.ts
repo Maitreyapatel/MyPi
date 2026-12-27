@@ -59,8 +59,14 @@ async function browserHandoff(
   return new Promise<SignedIn>((resolve, reject) => {
     let answered = false;
     const callback = createServer((req, res) => {
-      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-      if (answered || url.pathname !== '/callback' || url.searchParams.get('state') !== state) {
+      // What no browser sends as an address (`//`) is not one: nothing here may throw (0.35.5).
+      const url = URL.parse(req.url ?? '/', 'http://127.0.0.1');
+      if (
+        !url ||
+        answered ||
+        url.pathname !== '/callback' ||
+        url.searchParams.get('state') !== state
+      ) {
         res.writeHead(404).end();
         return;
       }

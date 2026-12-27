@@ -54,7 +54,7 @@ function Elsewhere({ what, href }: { what: string; href: string }) {
   return (
     <section className="center">
       <p>
-        {what} are in MyPi Cloud. <a href={href}>Open {what.toLowerCase()}</a>
+        {what} are in your server’s dashboard. <a href={href}>Open {what.toLowerCase()}</a>
       </p>
     </section>
   );

@@ -34,6 +34,12 @@ export const USER_PASSWORD =
 const SAID_PASSWORD =
   /\b(?:password|passwd|passphrase)(?:\s+[\w-]+){0,4}?\s+(?:is|was)\s+["'`]?(?=[^\s"'`]*[A-Za-z])(?=[^\s"'`]*[0-9!@#$%^&*+=?~])[^\s"'`,;]{6,}/i;
 /**
+ * "My API key is 3f2a…" (0.35.5). 40 or 64 hex digits look like a commit or a checksum, which a note may
+ * name. After these words they are a key.
+ */
+const SAID_KEY =
+  /\b(?:(?:api|access|private|secret|signing|client|deploy|webhook|encryption)[ _-]?key|token|secret|credential)s?(?:\s+(?!(?:commit|hash|sha\d*|digest|checksum)\b)[\w-]+){0,4}?\s+(?:is|was)\s+["'`]?(?:[0-9a-f]{40}|[0-9a-f]{64})(?![0-9a-f])/i;
+/**
  * An address with a name and a password before its host. It looks for the `://` first and
  * then back for the letter before it, once. Looking for the letter first reads a long word again from
  * each of its letters, which took a second for 30,000 of them (0.35.1).
@@ -58,6 +64,7 @@ const CHECKS: [string, { test(text: string): boolean }][] = [
   ],
   ['a password or secret', SECRET_FLAG],
   ['a password or secret', SAID_PASSWORD],
+  ['a password or secret', SAID_KEY],
 ];
 const entropy = (s: string) => {
   const counts = new Map<string, number>();

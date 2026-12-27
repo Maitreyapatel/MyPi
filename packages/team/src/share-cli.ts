@@ -9,17 +9,19 @@ import type { Cli } from './cli.js';
 
 type Named = Pick<TeamWorkspace, 'id' | 'slug' | 'name'>;
 interface Preview {
-  project: { name: string; remote: string };
+  project: { name: string; remote: string | null };
   team: { id: string; personal?: number } | null;
   groups: Record<'shared' | 'private' | 'blocked', { id: number; text: string; why?: string }[]>;
   /** Results of your runs that do not go with it (0.35). */
   runs?: number;
   /**
-   * The team it goes to (0.35.1, `shareTarget`): null when nobody can say yet. Left out where a server is
-   * one team itself, and for a team that you are only a guest of.
+   * The team it goes to (0.35.1, `shareTarget`): null when nobody can say yet. Left out for a team that you are
+   * only a guest of, and on a team's own server where projects are by invite.
    */
   into?: Named | null;
   teams?: Named[];
+  /** The team is the server's only one, and nobody has a private workspace there (0.35.5). */
+  own?: boolean;
 }
 interface Project {
   id: string;
@@ -74,13 +76,13 @@ export async function shareCli(cli: Cli) {
   if (into === null) throw whichTeam(command, preview.teams ?? [], named);
   const there = !!preview.team && !preview.team.personal;
   // Out of your private workspace it goes only to a team you named, or read here and said yes to.
-  if (into && !there && !named && yes)
+  if (into && !there && !named && yes && !preview.own)
     throw new UserError(
       'Name the team to share without asking.',
       `Run \`${command} team share --team ${into.slug} --yes\`.`,
     );
   const { shared, private: kept, blocked } = preview.groups;
-  const what = `${project.name} (${project.remote})`;
+  const what = project.remote ? `${project.name} (${project.remote})` : project.name;
   cli.out(
     into
       ? `Sharing ${there ? 'more of ' : ''}${what} with ${into.name}.`
@@ -92,6 +94,11 @@ export async function shareCli(cli: Cli) {
       ? `${shared.length === 1 ? '1 note goes' : `${shared.length} notes go`} to the team:`
       : 'No note goes to the team yet.',
   );
+  // In a plain folder MyPi takes what it is told for something about the person (`Memory.remember`).
+  if (!shared.length && projectIdentity(process.cwd()).id.startsWith('path:'))
+    cli.out(
+      `This folder is no git repository. Write a note about it with \`${command} remember --project "…"\`.`,
+    );
   for (const n of shared.slice(0, LISTED)) cli.out(`  #${n.id} ${short(n.text)}`);
   if (shared.length > LISTED)
     cli.out(

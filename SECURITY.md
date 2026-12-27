@@ -32,8 +32,8 @@ Examples: a note about you that reaches a team, or a transcript that reaches a s
 secret past the scanner, a page or note that makes an agent act on its text, an experiment that
 reads outside its copy.
 
-Not in this repository: Pi itself, Pi packages you install, your model provider, and the servers
-(MyPi Cloud and the team edition). A flaw in how this client talks to a server is in scope.
+Not in this repository: Pi itself, Pi packages you install, and your model provider. The server (MyPi Cloud and MyPi
+Team) has [its own page](https://github.com/Maitreyapatel/MyPi-team/blob/main/SECURITY.md). A flaw in how this client talks to a server is in scope.
 
 ## Data rules
 

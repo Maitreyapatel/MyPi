@@ -14,11 +14,13 @@ Team sync needs a server. Yours is one of two:
 
 - **[MyPi Cloud](https://cloud.orqira.dev)**, for a team of up to 10. Create an account and make the team; it is free
   during the beta.
-- **A server of your organisation's own,** or a larger team on MyPi Cloud. For either,
-  [reach out to us](https://cloud.orqira.dev/contact).
+- **A server of your own,** with [MyPi Team](https://github.com/Maitreyapatel/MyPi-team). It is free for up to 10 people of a
+  company, however large the company is.
 
-The server is a separate product, and no part of the open-source MyPi. When a teammate sends you an invite link, you do
-not set anything up: the link names the server.
+For more than 10 people, on either, [reach out to us](https://cloud.orqira.dev/contact).
+
+The server has a license of its own; this app is open source. When a teammate sends you an invite link, you do not set
+anything up: the link names the server.
 
 Signed in already (see [MyPi Cloud](cloud.md))? Three commands start a team, the last two as often as you like:
 
@@ -77,6 +79,9 @@ learned stay with you too, until you share one with `mypi memory share N`.
 Then invite people: `mypi team invite --team NAME` prints a link for one person. Whoever opens it is in the team,
 with all its projects, and can ask its people's MyPi. Without `--team` the link is for this project
 only: a guest, who sees nothing else of the team (`--owner` for another owner of the project).
+
+On a server of your team's own the team is called `org`: `mypi team invite --team org`. There, everyone with an account sees
+every shared project, unless whoever runs the server chose projects by invite.
 
 Clones and worktrees of the same repository are the same project for everyone. A folder without
 git has nothing a teammate's computer can match: they link theirs with `mypi cloud link NAME`.

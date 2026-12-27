@@ -15,6 +15,13 @@ export type Upgrade = (channel: Channel) => void;
 const PRIVATE = ['chat.', 'sessions.'];
 const MAX_BODY = 4 * 1024 * 1024;
 
+/**
+ * Write to an open stream, and nothing once it was ended. An ended stream is still there until its reader took the
+ * rest (think of a tab the browser put to sleep), and nobody catches the error of a late write: it would stop MyPi.
+ */
+export function writeOpen(res: ServerResponse, text: string): void {
+  if (!res.writableEnded) res.write(text);
+}
 /** Fan-out of daemon events to NDJSON subscribers (the extension, the web UI). */
 export class Events {
   private subscribers = new Set<ServerResponse>();
@@ -27,7 +34,7 @@ export class Events {
     // Chats and sessions are for the browser only, and so is what is only for the page on this
     // computer; every Pi process reads the shared stream.
     if (!event.here && !PRIVATE.some((prefix) => type.startsWith(prefix)))
-      for (const res of this.subscribers) res.write(line);
+      for (const res of this.subscribers) writeOpen(res, line);
     for (const listener of this.local) listener(event);
   }
   private local = new Set<(event: DaemonEvent) => void>();
@@ -44,7 +51,7 @@ export class Events {
     res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
     res.write(`${JSON.stringify({ type: 'hello', at: Date.now() })}\n`);
     this.subscribers.add(res);
-    const keepalive = setInterval(() => res.write('\n'), 25_000);
+    const keepalive = setInterval(() => writeOpen(res, '\n'), 25_000);
     res.on('close', () => {
       clearInterval(keepalive);
       this.subscribers.delete(res);

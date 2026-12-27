@@ -321,6 +321,7 @@ cat <<EOF
 
 Next steps (copy a line):
   $command_name login    # MyPi Cloud: your memory on every computer, and your team
+  $command_name team login ADDRESS   # instead, if your team has a server of its own
   $command_name try      # in a repository: find a goal and start a first run
   $command_name ui       # the browser view
   $command_name doctor   # check the install

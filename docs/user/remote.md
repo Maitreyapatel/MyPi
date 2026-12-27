@@ -51,8 +51,8 @@ the computer, as well as it can: a password written as plain words passes.
 - Settings that decide what leaves the computer, or where alerts go, change only at the computer.
 - So do connecting other agents and adding research machines.
 
-**What this cannot protect against.** The people who run the server, and Cloudflare, which carries
-its traffic, can read what passes while it passes. Whoever controls the server's pages could also
+**What this cannot protect against.** The people who run the server, and whoever carries its traffic
+(Cloudflare, for MyPi Cloud), can read what passes while it passes. Whoever controls the server's pages could also
 act through a paired browser. A team server's operators could do the same. In full mode a paired
 browser can start research runs, and research runs run code on your computer. With sessions on,
 it can also type into Pi sessions: that is a shell on your computer, for them too. Use `--view`,

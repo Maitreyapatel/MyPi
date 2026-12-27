@@ -17,6 +17,8 @@ const texts: Record<string, string> = {
   'a long hex number with something behind it': `${'f'.repeat(LONG)}g`,
   'a name for a secret, again and again': 'KEY'.repeat(LONG / 3),
   'an address with many parts': `http://${'a:'.repeat(LONG / 2)}`,
+  'words for a key, again and again': 'api key '.repeat(LONG / 8),
+  'a word for a key, then one long word': `token ${'token-a '.repeat(4)}${'a-'.repeat(LONG / 2)}`,
 };
 const checks = { 'the check': findSecret, 'the mask': redact, 'the live mask': redactLive };
 for (const [which, check] of Object.entries(checks))

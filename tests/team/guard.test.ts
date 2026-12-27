@@ -72,6 +72,23 @@ describe('what may go to the team', () => {
     expect(findSecret('password = correct-horse-battery')).toBe('a password or secret');
     expect(findSecret('fixed in 3f9a2c41d0e5b6a7c8d9e0f1a2b3c4d5e6f7a8b9')).toBeNull();
     expect(findSecret('see https://github.com/acme/api/pull/42')).toBeNull();
+    // 0.35.5: digits like a commit's or a checksum's are a key after words that say so.
+    const [commit, sum] = ['3f9a2c41d0e5b6a7c8d9e0f1a2b3c4d5e6f7a8b9', 'c41d0e5b'.repeat(8)];
+    for (const text of [
+      `my api key is ${commit}`,
+      `The staging webhook key is "${sum}"`,
+      `the deploy token for ci was ${commit}`,
+      `our signing secret is ${sum}.`,
+    ])
+      expect(findSecret(text), text).toBe('a password or secret');
+    for (const text of [
+      `the token test broke in ${commit}`,
+      `the key change is in ${commit}`,
+      `its digest is sha256:${sum}`,
+      `the token commit is ${commit}`,
+      `${sum}  mypi-0.35.1-linux-x64.tar.gz`,
+    ])
+      expect(findSecret(text), text).toBeNull();
     expect(findSecret('Q2hhbmdlTWVQbGVhc2VJdHNBU2VjcmV0S2V5MTIzNDU2Nzg5')).toBe(
       'a long random string',
     );
