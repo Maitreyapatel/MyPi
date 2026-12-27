@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.35.5 (2026-12-30)
+## 0.35.5 (2026-12-27)
 
 The server's code is public, and a guide for MyPi at work. (0.35.2, 0.35.3 and 0.35.4 were releases of MyPi Cloud only.)
 
