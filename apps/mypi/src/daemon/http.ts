@@ -15,7 +15,7 @@ import {
   writeFileAtomic,
 } from '@mypi/shared';
 import type { DaemonContext } from './main.js';
-import { draining, inflight, routeFailure } from './server.js';
+import { draining, inflight, routeFailure, writeOpen } from './server.js';
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -372,7 +372,8 @@ export function webServer(d: DaemonContext) {
     let last = Number.isFinite(since) ? since : -1;
     type Sent = Record<string, unknown> & { seq?: number };
     const send = (event: Sent) =>
-      res.write(
+      writeOpen(
+        res,
         `${event.seq !== undefined ? `id: ${event.seq}\n` : ''}data: ${JSON.stringify(event)}\n\n`,
       );
     const pending: Sent[] = [];
@@ -387,7 +388,7 @@ export function webServer(d: DaemonContext) {
     });
     streams++;
     open.add(res);
-    const keepalive = setInterval(() => res.write(': ping\n\n'), 25_000);
+    const keepalive = setInterval(() => writeOpen(res, ': ping\n\n'), 25_000);
     req.on('close', () => {
       off();
       streams--;
@@ -440,7 +441,7 @@ export function webServer(d: DaemonContext) {
     let stop: () => void = () => {};
     streams++;
     open.add(res);
-    const keepalive = setInterval(() => res.write(': ping\n\n'), 25_000);
+    const keepalive = setInterval(() => writeOpen(res, ': ping\n\n'), 25_000);
     req.on('close', () => {
       live = false;
       stop();
