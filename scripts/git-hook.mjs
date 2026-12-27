@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { passed } from './checks.mjs';
 import { checkHistory, checkMainUpdate, checkStaged } from './git-guard.mjs';
 const git = (args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const mode = process.argv[2];
@@ -44,8 +45,20 @@ if (mode === 'commit' || mode === 'merge') {
       // Keep every check, but let child Git commands resolve their own cwd.
       const env = { ...process.env };
       for (const key of git(['rev-parse', '--local-env-vars']).split('\n')) delete env[key];
-      const result = spawnSync('pnpm', ['check'], { stdio: 'inherit', env });
-      if (result.error || result.status !== 0) problems.push('Local checks failed; push blocked.');
+      // The same code is checked once: a branch, its merge and its tag hold one tree.
+      const { name } = existsSync('package.json')
+        ? JSON.parse(readFileSync('package.json', 'utf8'))
+        : {};
+      const before = name && passed(name, git(['rev-parse', 'HEAD^{tree}']));
+      if (before)
+        console.log(
+          `This exact code passed the full check at ${new Date(before.at).toTimeString().slice(0, 5)}.`,
+        );
+      else {
+        const result = spawnSync('pnpm', ['check'], { stdio: 'inherit', env });
+        if (result.error || result.status !== 0)
+          problems.push('Local checks failed; push blocked.');
+      }
     }
   }
 } else problems.push('Unknown Git hook mode.');

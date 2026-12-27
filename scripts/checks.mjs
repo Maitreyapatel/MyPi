@@ -1,0 +1,196 @@
+// What `pnpm check` is made of, here and in MyPi Cloud: steps that run beside each other, the time each one
+// took, the slowest test files, and a note that this exact code passed, so that nobody checks it twice.
+import { execFileSync, spawn } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const DAY = 24 * 3_600_000;
+/** A test file that takes longer than this holds up all the others: split it. */
+export const LONGEST_FILE = 45;
+
+const git = (cwd, ...args) =>
+  execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+/** The committed code here: its commit, its tree (the content alone), and whether the folder holds just that. */
+export function codeIn(cwd) {
+  return {
+    commit: git(cwd, 'rev-parse', 'HEAD'),
+    tree: git(cwd, 'rev-parse', 'HEAD^{tree}'),
+    clean: !git(cwd, 'status', '--porcelain'),
+  };
+}
+/** The files that differ between a commit and what is in the folder now, new ones too. */
+export function changedSince(cwd, commit) {
+  const lines = (...args) => git(cwd, ...args).split('\n');
+  return [
+    ...new Set([
+      ...lines('diff', '--name-only', commit),
+      ...lines('ls-files', '--others', '--exclude-standard'),
+    ]),
+  ].filter(Boolean);
+}
+/** Only words: guides and notes, no code and no settings. */
+export const isWords = (path) =>
+  /^docs\/|(^|\/)[^/]+\.md$/.test(path) && !/^(evals|tests)\//.test(path);
+
+// Notes of what passed. They stay on this computer, one file for each state of the code.
+const notesOf = (name) =>
+  join(
+    process.env.MYPI_CHECK_NOTES ??
+      join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'mypi-checks'),
+    name.replace(/[^\w.-]/g, '-'),
+  );
+const machine = () => ({ node: process.version, platform: `${process.platform}-${process.arch}` });
+function read(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+/** Whether a note still counts: made here with this Node, the same companions, and less than a day ago. */
+function counts(note, companions, now) {
+  const { node, platform } = machine();
+  return (
+    !!note &&
+    note.node === node &&
+    note.platform === platform &&
+    JSON.stringify(note.with ?? {}) === JSON.stringify(companions) &&
+    [note.at, note.full ?? note.at].every((at) => at <= now && now - at < DAY)
+  );
+}
+/** The note that this exact code passed the full check, if there is one that counts. */
+export function passed(name, tree, companions = {}, now = Date.now()) {
+  const note = read(join(notesOf(name), `${tree}.json`));
+  return note?.tree === tree && counts(note, companions, now) ? note : null;
+}
+/** The newest full pass whose code differs from this folder's in words alone. */
+export function passedButForWords(cwd, name, companions = {}, now = Date.now()) {
+  const dir = notesOf(name);
+  if (!existsSync(dir)) return null;
+  return (
+    readdirSync(dir)
+      .map((file) => read(join(dir, file)))
+      .filter((note) => counts(note, companions, now) && !note.full)
+      .sort((a, b) => b.at - a.at)
+      .find((note) => {
+        try {
+          const files = changedSince(cwd, note.commit);
+          return files.length > 0 && files.every(isWords);
+        } catch {
+          return false; // a commit that is not in this clone
+        }
+      }) ?? null
+  );
+}
+export function writePass(name, note) {
+  const dir = notesOf(name);
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `${note.tree}.json`);
+  writeFileSync(`${file}.new`, `${JSON.stringify({ ...note, ...machine() }, null, 1)}\n`);
+  renameSync(`${file}.new`, file);
+  for (const old of readdirSync(dir))
+    if (Date.now() - statSync(join(dir, old)).mtimeMs > 30 * DAY) rmSync(join(dir, old));
+}
+
+const seconds = (from) => (Date.now() - from) / 1000;
+const time = (s) =>
+  s < 100 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+/**
+ * Run the steps: `{ name, run: [program, ...args], after: [names], live, env }`. A step starts when those it
+ * comes after have passed. What a step prints is shown when it fails; `live` ones print as they go.
+ * Returns the time of each step, and those that failed.
+ */
+export async function runSteps(cwd, steps, say = console.log) {
+  const took = {};
+  const failed = [];
+  const skipped = [];
+  const running = new Map();
+  const waiting = [...steps];
+  const start = (step) => {
+    const began = Date.now();
+    const [program, ...args] = step.run;
+    running.set(
+      step.name,
+      new Promise((resolve) => {
+        const child = spawn(program, args, {
+          cwd,
+          stdio: ['ignore', step.live ? 'inherit' : 'pipe', step.live ? 'inherit' : 'pipe'],
+          env: { ...process.env, ...step.env },
+        });
+        let said = '';
+        for (const stream of [child.stdout, child.stderr])
+          stream?.on('data', (part) => (said += part));
+        const end = (ok, why = '') => {
+          took[step.name] = seconds(began);
+          if (!ok) failed.push(step.name);
+          say(`${ok ? '✓' : '✗'} ${step.name}  ${time(took[step.name])}`);
+          if (!ok) say(`${said}${why}`.trimEnd());
+          running.delete(step.name);
+          resolve();
+        };
+        child.on('error', (error) => end(false, error.message));
+        child.on('close', (code, signal) => end(code === 0, signal ? `Ended by ${signal}.` : ''));
+      }),
+    );
+  };
+  while (waiting.length || running.size) {
+    for (const step of [...waiting]) {
+      const needs = step.after ?? [];
+      if (needs.some((name) => failed.includes(name) || skipped.includes(name))) {
+        skipped.push(step.name);
+        waiting.splice(waiting.indexOf(step), 1);
+      } else if (needs.every((name) => name in took)) {
+        waiting.splice(waiting.indexOf(step), 1);
+        start(step);
+      }
+    }
+    if (running.size) await Promise.race(running.values());
+    else if (waiting.length) throw new Error(`Nothing can start: ${waiting.map((s) => s.name)}`);
+  }
+  return { took, failed, skipped };
+}
+/** Where vitest writes its report, for the slowest files: `args` for its command line, and `read` afterwards. */
+export function testReport() {
+  const dir = mkdtempSync(join(tmpdir(), 'mypi-check-'));
+  const file = join(dir, 'tests.json');
+  return {
+    args: ['--reporter=default', '--reporter=json', `--outputFile.json=${file}`],
+    read(cwd) {
+      const report = read(file);
+      rmSync(dir, { recursive: true, force: true });
+      if (!report) return null;
+      const files = report.testResults
+        .map((one) => ({
+          file: one.name.replace(`${cwd}/`, ''),
+          seconds: (one.endTime - one.startTime) / 1000,
+        }))
+        .sort((a, b) => b.seconds - a.seconds);
+      return {
+        files,
+        passed: report.numPassedTests,
+        skipped: report.numPendingTests + (report.numTodoTests ?? 0),
+      };
+    },
+  };
+}
+/** The time of each step and the ten slowest test files. */
+export function summary(took, tests, total, say = console.log) {
+  say(`\nChecked in ${time(total)}:`);
+  for (const [name, s] of Object.entries(took).sort((a, b) => b[1] - a[1]))
+    say(`  ${time(s).padStart(12)}  ${name}`);
+  if (!tests) return;
+  say(`${tests.passed} tests passed, ${tests.skipped} skipped. The slowest files:`);
+  for (const { file, seconds: s } of tests.files.slice(0, 10))
+    say(`  ${time(s).padStart(12)}  ${file}${s > LONGEST_FILE ? '  (too long: split it)' : ''}`);
+}
