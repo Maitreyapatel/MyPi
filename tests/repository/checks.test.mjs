@@ -2,17 +2,30 @@
 // takes it only for that very code.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   changedSince,
+  clearScratch,
   codeIn,
   isWords,
   passed,
   passedButForWords,
+  runRounds,
   runSteps,
+  scratch,
+  testsFor,
   writePass,
 } from '../../scripts/checks.mjs';
 
@@ -154,6 +167,25 @@ test('words are guides and notes; code, settings and test data are not', () => {
   ])
     assert.ok(!isWords(path), path);
 });
+test('while working: the tests of the packages that changed, and every test that changed itself', () => {
+  const areas = { apps: 'tests/app/', platform: 'tests/platform/' };
+  assert.deepEqual(
+    testsFor(
+      [
+        'packages/memory/src/projects.ts',
+        'packages/memory/src/items.ts',
+        'apps/web/src/App.tsx',
+        'tests/memory/keep.test.ts',
+        'tests/e2e/pages.test.ts',
+        'tests/helpers/cli.ts',
+        'docs/user/team.md',
+      ],
+      areas,
+    ),
+    ['tests/app/', 'tests/e2e/pages.test.ts', 'tests/memory/'],
+  );
+  assert.deepEqual(testsFor(['README.md', 'package.json'], areas), []);
+});
 test('new files count as changes', () =>
   world(({ repo, first }) => {
     writeFileSync(join(repo, 'new.js'), '');
@@ -178,4 +210,67 @@ test('steps run beside each other, each after what it needs; what stands on a fa
     () => {},
   );
   assert.deepEqual(none.failed, ['gone']);
+});
+test('rounds: the tests that fail are named, and each round has a folder that goes with it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mypi-rounds-'));
+  try {
+    // A run of tests that fails the second time, and says where its temporary files were.
+    const program = `
+      const fs = require('node:fs');
+      const seen = ${JSON.stringify(join(dir, 'seen'))};
+      const round = fs.existsSync(seen) ? fs.readFileSync(seen, 'utf8').split('\\n').length : 1;
+      fs.appendFileSync(seen, process.env.TMPDIR + '\\n');
+      fs.writeFileSync(process.env.TMPDIR + '/left-behind', '');
+      const bad = round === 2;
+      const to = process.argv.find((a) => a.startsWith('--outputFile.json=')).split('=')[1];
+      fs.writeFileSync(to, JSON.stringify({
+        numPassedTests: bad ? 1 : 2, numPendingTests: 0,
+        testResults: [{ name: process.cwd() + '/tests/a.test.ts', startTime: 0, endTime: 1000, assertionResults: [
+          { status: 'passed', fullName: 'one' },
+          { status: bad ? 'failed' : 'passed', fullName: 'two', failureMessages: ['Error: too late\\n at x'] },
+        ] }],
+      }));
+      process.exit(bad ? 1 : 0);`;
+    const said = [];
+    const run = (args) => [process.execPath, '-e', program, '--', ...args];
+    const all = await runRounds(dir, 3, { env: {}, run, say: (line) => said.push(line) });
+    assert.equal(all, false);
+    const text = said.join('\n');
+    assert.match(text, /Round 1: fine, .*2 passed/);
+    assert.match(text, /Round 2: FAILED.*\n {2}tests\/a\.test\.ts > two\n {4}Error: too late\n/);
+    assert.match(text, /2 of 3 rounds without a failure\./);
+    const folders = readFileSync(join(dir, 'seen'), 'utf8').trim().split('\n');
+    assert.equal(new Set(folders).size, 3);
+    for (const folder of folders) assert.ok(!existsSync(folder), folder);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test('what tests left running ends with the folder of their run, and nothing else', async (t) => {
+  if (process.platform !== 'linux') return t.skip('it reads /proc');
+  const mine = scratch();
+  const other = scratch();
+  const idle = ['-e', 'console.log("up"); setInterval(() => {}, 1000)'];
+  const start = async (args, env) => {
+    const child = spawn(process.execPath, [...idle, ...args], {
+      env,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    await once(child.stdout, 'data');
+    return child;
+  };
+  const byName = await start(['--', join(mine, 'x')], {});
+  const bySettings = await start([], { HOME: join(mine, 'home') });
+  const stays = await start([], { HOME: join(other, 'home') });
+  try {
+    const ends = [byName, bySettings].map((child) => once(child, 'exit'));
+    clearScratch(mine);
+    await Promise.all(ends);
+    assert.ok(!existsSync(mine));
+    assert.equal(stays.exitCode ?? stays.signalCode, null);
+    assert.ok(existsSync(other));
+  } finally {
+    clearScratch(other);
+    for (const child of [byName, bySettings, stays]) child.kill('SIGKILL');
+  }
 });

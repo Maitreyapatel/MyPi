@@ -83,11 +83,11 @@ describe.skipIf(!ready)('a paired browser', () => {
       'Look in my code: yes',
       'Take on work: yes',
     ]);
-    expect(await chrome.evaluate(says('Change this at your computer (desk)'))).toBe(true);
+    await chrome.waitFor(says('Change this at your computer (desk)'));
     expect(await texts('main input, main select')).toEqual([]);
     await look('your-mypi-team');
     await open('your-mypi-projects', 'full');
-    expect(await chrome.evaluate(says('Change this at your computer (desk)'))).toBe(true);
+    await chrome.waitFor(says('Change this at your computer (desk)'));
     expect(await texts('main .use-text')).toEqual([
       'Anyone in the team',
       'Its people',
@@ -163,11 +163,11 @@ describe.skipIf(!ready)('a paired browser', () => {
       true,
     );
     expect(await texts('main button')).toEqual([]);
-    expect(await chrome.evaluate(says('This browser can read here. It cannot send.'))).toBe(true);
+    await chrome.waitFor(says('This browser can read here. It cannot send.'));
     await look('draft-view-only');
     // Also what it may want to add after an answer that went by itself.
     await open('draft-second-look', 'view');
-    expect(await chrome.evaluate(says('You may want to add:'))).toBe(true);
+    await chrome.waitFor(says('You may want to add:'));
     expect(await texts('main button')).toEqual([]);
     await open('today-threads', 'view');
     const item = (await texts('main .need')).find((t) => t.startsWith('After an answer'))!;
@@ -175,7 +175,7 @@ describe.skipIf(!ready)('a paired browser', () => {
     expect(item).not.toContain('Drop');
     await open('person', 'view');
     expect(await texts('main button')).toEqual([]);
-    expect(await chrome.evaluate(says('This browser can read here. It cannot ask.'))).toBe(true);
+    await chrome.waitFor(says('This browser can read here. It cannot ask.'));
     await open('your-mypi', 'view');
     expect(await texts('main button')).toEqual([]);
     expect(await chrome.evaluate('document.querySelector("main textarea").readOnly')).toBe(true);

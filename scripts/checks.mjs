@@ -161,6 +161,42 @@ export async function runSteps(cwd, steps, say = console.log) {
   }
   return { took, failed, skipped };
 }
+/** Folders of this process that go when it ends, whatever ends it. */
+const scratched = new Set();
+/**
+ * Programs that tests started and did not stop: a run that is stopped leaves them. They are known by the folder,
+ * which is in their settings or on their command line and has a name of its own. (Linux; elsewhere they stay.)
+ */
+export function stopWhatUses(dir) {
+  const stopped = [];
+  let ids = [];
+  try {
+    ids = readdirSync('/proc').filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid);
+  } catch {
+    // no /proc here
+  }
+  for (const id of ids)
+    try {
+      if (
+        ['environ', 'cmdline'].every((file) => !readFileSync(`/proc/${id}/${file}`).includes(dir))
+      )
+        continue;
+      process.kill(Number(id), 'SIGKILL');
+      stopped.push(Number(id));
+    } catch {
+      // it ended meanwhile, or is someone else's
+    }
+  return stopped;
+}
+export function clearScratch(dir) {
+  stopWhatUses(dir);
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    scratched.delete(dir);
+  } catch {
+    // a program that a test left running still writes there
+  }
+}
 /**
  * A folder for all temporary files of a check, gone when it ends: tests that are stopped leave theirs behind, and
  * those were gigabytes after a week. `memory`: where the system has a file system in memory with enough room.
@@ -174,18 +210,40 @@ export function scratch({ memory = false } = {}) {
   } catch {
     // none here
   }
+  if (!scratched.size) {
+    process.once('exit', () => [...scratched].forEach(clearScratch));
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
+      process.once(signal, () => process.exit(1));
+  }
   // A short name: the path of a socket has little room.
   const dir = mkdtempSync(join(base, 'mypi-'));
-  const clear = () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  process.once('exit', () => {
-    try {
-      clear();
-    } catch {
-      // a program that a test left running still writes there
-    }
-  });
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => process.exit(1));
+  scratched.add(dir);
   return dir;
+}
+/** What a branch changed since it left `main`, new files too, without what it deleted. */
+export function changedHere(cwd) {
+  let from = 'HEAD';
+  for (const main of ['main', 'origin/main'])
+    try {
+      from = git(cwd, 'merge-base', 'HEAD', main);
+    } catch {
+      // no such branch here
+    }
+  return changedSince(cwd, from).filter((file) => existsSync(join(cwd, file)));
+}
+/**
+ * The tests for a change while working on it: those of each package that changed (`tests/NAME/` for
+ * `packages/NAME/`, `areas.apps` for an app), and every test file that changed itself.
+ */
+export function testsFor(files, areas = {}) {
+  const found = files.map((file) => {
+    const [top, name] = file.split('/');
+    if (/^tests\/.+\.test\.ts$/.test(file)) return file;
+    if (top === 'packages') return areas[name] ?? `tests/${name}/`;
+    return top === 'apps' ? (areas[name] ?? areas.apps) : undefined;
+  });
+  const all = [...new Set(found.filter(Boolean))].sort();
+  return all.filter((one) => !all.some((other) => other !== one && one.startsWith(other)));
 }
 /** Where vitest writes its report, for the slowest files: `args` for its command line, and `read` afterwards. */
 export function testReport() {
@@ -207,6 +265,15 @@ export function testReport() {
         files,
         passed: report.numPassedTests,
         skipped: report.numPendingTests + (report.numTodoTests ?? 0),
+        failed: report.testResults.flatMap((one) =>
+          one.assertionResults
+            .filter((test) => test.status === 'failed')
+            .map((test) => ({
+              file: one.name.replace(`${cwd}/`, ''),
+              name: test.fullName,
+              why: String(test.failureMessages?.[0] ?? '').split('\n')[0],
+            })),
+        ),
       };
     },
   };
@@ -220,4 +287,31 @@ export function summary(took, tests, total, say = console.log) {
   say(`${tests.passed} tests passed, ${tests.skipped} skipped. The slowest files:`);
   for (const { file, seconds: s } of tests.files.slice(0, 10))
     say(`  ${time(s).padStart(12)}  ${file}${s > LONGEST_FILE ? '  (too long: split it)' : ''}`);
+  if (tests.failed.length) say(`These failed:\n${failures(tests)}`);
+}
+const failures = (tests) =>
+  tests.failed.map(({ file, name, why }) => `  ${file} > ${name}\n    ${why}`).join('\n');
+/**
+ * The same tests `count` times over, as the full check runs them: is one of them unreliable? `run(report)` is
+ * the command, and `env` its surroundings. The build has to be there already.
+ */
+export async function runRounds(cwd, count, { env, run, memory = false, say = console.log }) {
+  let bad = 0;
+  for (let round = 1; round <= count; round++) {
+    const began = Date.now();
+    const report = testReport();
+    const TMPDIR = scratch({ memory });
+    const step = { name: 'tests', env: { ...env, TMPDIR }, run: run(report.args) };
+    const result = await runSteps(cwd, [step], () => {});
+    const tests = report.read(cwd);
+    clearScratch(TMPDIR);
+    const ok = !result.failed.length;
+    if (!ok) bad++;
+    say(
+      `Round ${round}: ${ok ? 'fine' : 'FAILED'}, ${time(seconds(began))}, ${tests?.passed ?? 0} passed, ${tests?.skipped ?? 0} skipped`,
+    );
+    if (tests?.failed.length) say(failures(tests));
+  }
+  say(`${count - bad} of ${count} rounds without a failure.`);
+  return bad === 0;
 }

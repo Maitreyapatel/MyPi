@@ -3,18 +3,20 @@
 //   pnpm check            all of it, unless this exact code passed today; only words changed: a short check
 //   pnpm check --again    all of it, also when it passed
 //   pnpm check:quick      while working: types, and lint, format and tests for what changed. No note, no push
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+//   pnpm check --rounds N    only the tests, N times over: is one of them unreliable? No note
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  changedSince,
+  changedHere,
   codeIn,
   passed,
   passedButForWords,
+  runRounds,
   runSteps,
   scratch,
   summary,
   testReport,
+  testsFor,
   writePass,
 } from './checks.mjs';
 
@@ -33,7 +35,7 @@ const WORDS = [
 ];
 const BUILD = { name: 'build', run: ['pnpm', 'build'] };
 // The tests start the program that was just built: what a release holds.
-const built = () => ({ MYPI_TEST_BUILT: '1', TMPDIR: scratch() });
+const built = { MYPI_TEST_BUILT: '1' };
 const REPO = { name: 'repository tests', run: ['pnpm', 'test:repo'], after: ['build'] };
 
 function finish({ took, failed, skipped }, tests) {
@@ -46,20 +48,11 @@ function finish({ took, failed, skipped }, tests) {
   return false;
 }
 
-/** While working: what the changes touch, without the slow tests in tests/e2e and tests/sessions. */
+/** While working: the tests of the packages that changed. The slow ones, tests/e2e and tests/sessions, wait. */
 async function quick() {
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-  const main = ['origin/main', 'main'].find((ref) => {
-    try {
-      return git('rev-parse', '--verify', '--quiet', ref);
-    } catch {
-      return false;
-    }
-  });
-  const files = changedSince(root, main ? git('merge-base', 'HEAD', main) : 'HEAD').filter((file) =>
-    existsSync(resolve(root, file)),
-  );
+  const files = changedHere(root);
   const code = files.filter((file) => /\.(ts|tsx|mjs|js)$/.test(file));
+  const tests = testsFor(files, { apps: 'tests/app/' });
   const report = testReport();
   const steps = [TYPES, ...WORDS];
   if (code.length) steps.push({ name: 'lint', run: ['pnpm', 'exec', 'eslint', ...code] });
@@ -68,25 +61,19 @@ async function quick() {
       name: 'format',
       run: ['pnpm', 'exec', 'prettier', '--check', '--ignore-unknown', ...files],
     });
-  if (code.length)
+  if (files.some((file) => /^(scripts|bin|tests\/repository)\//.test(file)))
+    steps.push({ name: 'repository tests', run: ['pnpm', 'test:repo'] });
+  if (tests.length)
     steps.push({
       name: 'tests',
       live: true,
-      run: [
-        'pnpm',
-        'exec',
-        'vitest',
-        'related',
-        '--run',
-        '--passWithNoTests',
-        ...report.args,
-        '--exclude=tests/e2e/**',
-        '--exclude=tests/sessions/**',
-        ...code,
-      ],
+      env: { TMPDIR: scratch() },
+      run: vitest(...report.args, ...tests),
     });
-  const result = await runSteps(root, steps);
-  finish(result, report.read(root));
+  console.log(
+    tests.length ? `The tests of what changed: ${tests.join(' ')}` : 'No tests for this.',
+  );
+  finish(await runSteps(root, steps), report.read(root));
 }
 
 async function full() {
@@ -113,7 +100,7 @@ async function full() {
           name: 'tests',
           live: true,
           after: ['build'],
-          env: built(),
+          env: { ...built, TMPDIR: scratch() },
           run: vitest(...report.args, 'tests/docs'),
         },
       ]
@@ -125,7 +112,13 @@ async function full() {
         ...WORDS,
         { name: 'colours', run: ['pnpm', 'check:colours'] },
         REPO,
-        { name: 'tests', live: true, after: ['build'], env: built(), run: vitest(...report.args) },
+        {
+          name: 'tests',
+          live: true,
+          after: ['build'],
+          env: { ...built, TMPDIR: scratch() },
+          run: vitest(...report.args),
+        },
       ];
   const result = await runSteps(root, steps);
   const tests = report.read(root);
@@ -145,4 +138,9 @@ async function full() {
     tests: tests && { passed: tests.passed, skipped: tests.skipped },
   });
 }
-await (has('--quick') ? quick() : full());
+const rounds = process.argv.indexOf('--rounds');
+if (rounds > 0) {
+  const run = (args) => vitest(...args);
+  if (!(await runRounds(root, Number(process.argv[rounds + 1]), { env: built, run })))
+    process.exitCode = 1;
+} else await (has('--quick') ? quick() : full());

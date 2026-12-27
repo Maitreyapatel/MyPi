@@ -128,7 +128,7 @@ describe.skipIf(!ready)('Ann asks Ben from the pages', () => {
     expect(mine).toContain('You');
     expect(answer).toContain("Ben Ode's MyPi");
     expect(answer).toContain('Staging listens on port 4310.');
-    expect(await ann.chrome.evaluate(has('main .said:last-child .mark.mypi svg'))).toBe(true);
+    await ann.chrome.waitFor(has('main .said:last-child .mark.mypi svg'));
     // She has read it here, so Today has nothing to tell her.
     await until('that it is seen', async () => !(await list(ann, { needs: true })).length);
     // His own list says what was sent for him.
@@ -176,14 +176,14 @@ describe.skipIf(!ready)('Ben gets the question with a draft', () => {
   it('Today has it as his alone, and Open leads to the draft', async () => {
     await go(ben, '#/');
     await ben.chrome.waitFor(says('Ann asks: Why do uploads fail at night?'));
-    expect(await ben.chrome.evaluate(says(`Only you see this draft: ${DRAFT}`))).toBe(true);
+    await ben.chrome.waitFor(says(`Only you see this draft: ${DRAFT}`));
     await press(ben, 'Open', 'main .need');
     await ben.chrome.waitFor(has('main .draft textarea'));
     expect(await value(ben, 'main .draft textarea')).toBe(DRAFT);
     expect(await texts(ben, 'main .draft .draft-only')).toEqual(['Only you see this']);
     // It is not among the messages, and it says that it was not sent.
     expect(await texts(ben, 'main .said')).toHaveLength(1);
-    expect(await ben.chrome.evaluate(says('Not sent'))).toBe(true);
+    await ben.chrome.waitFor(says('Not sent'));
   }, 60_000);
 
   it('his changes are kept when Ann writes on and the draft gives way to a new one', async () => {
@@ -335,12 +335,10 @@ describe.skipIf(!ready)('Ben may want to add something to an answer that went by
       `[...document.querySelectorAll('main .need')].find((n) => n.innerText.includes('You may want to add')).querySelector('a.button').click()`,
     );
     await ben.chrome.waitFor(has('main .draft textarea'));
-    expect(await ben.chrome.evaluate(says('Your MyPi answered this. You may want to add:'))).toBe(
-      true,
-    );
+    await ben.chrome.waitFor(says('Your MyPi answered this. You may want to add:'));
     expect(await value(ben, 'main .draft textarea')).toBe(ADD);
     expect((await texts(ben, 'main .draft-used li'))[0]).toMatch(/^private\s+I move staging off/);
-    expect(await ben.chrome.evaluate(says('Your words, with no source under them.'))).toBe(true);
+    await ben.chrome.waitFor(says('Your words, with no source under them.'));
     // Keeping it for the project is his to say: the tick is off.
     expect(await ben.chrome.evaluate('document.querySelector("main .draft input").checked')).toBe(
       false,
@@ -464,9 +462,7 @@ describe.skipIf(!ready)('Ben’s own page', () => {
     await ben.chrome.waitFor(has('main .opens'));
     // The private note that reads as personal is not opened, and said to be there.
     expect(await ben.chrome.evaluate(says(PRIVATE))).toBe(false);
-    expect(await ben.chrome.evaluate(says('Not opened: 1 private note that looks personal.'))).toBe(
-      true,
-    );
+    await ben.chrome.waitFor(says('Not opened: 1 private note that looks personal.'));
     expect((await view()).teams[0]!.allow).toEqual([]);
     // Nothing private is there, and still it opens something: she is not in the project.
     expect((await texts(ben, '#opens-head'))[0]).toMatch(

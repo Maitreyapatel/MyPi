@@ -138,4 +138,26 @@ describe('projects without a git remote', () => {
     forgetIdentities();
     expect(notesIn(laptop, clone)).toEqual(['Release with make release']);
   });
+
+  it('a plain folder that becomes a repository with a remote keeps its notes', async (ctx) => {
+    if (!server.privateWorkspaces) return ctx.skip();
+    const site = join(dir.path, 'desk', 'site');
+    mkdirSync(site, { recursive: true });
+    const desktop = await person('desktop');
+    note(desktop, site, 'The site builds with npm run build');
+    await until(() => desktop.sync.projects().length > 0, 'the folder to join');
+    expect(desktop.sync.projects()[0]!.remote).toMatch(/^folder:/);
+    await desktop.sync.push();
+
+    await gitRepo(site, { 'a.txt': 'a' });
+    git(site, 'remote', 'add', 'origin', 'git@github.com:acme/site.git');
+    forgetIdentities();
+    await desktop.route('/session/start', { cwd: site });
+    await until(
+      () => desktop.sync.projects().some((p) => p.remote === 'github.com/acme/site'),
+      'the key to change',
+    );
+    expect(desktop.sync.projects()).toHaveLength(1);
+    expect(notesIn(desktop, site)).toEqual(['The site builds with npm run build']);
+  });
 });
