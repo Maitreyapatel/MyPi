@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run MyPi as this checkout built it (`pnpm build` first): what a release holds, and quicker to start than the sources.
+root=$(cd "$(dirname "$0")/.." && pwd)
+exec node "$root/apps/mypi/dist/main.js" "$@"

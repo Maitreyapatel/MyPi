@@ -417,27 +417,26 @@ function WhoGetsMore({
     </div>
   );
 }
-export function ProjectsPart({ view, show, reload }: PartProps) {
+export function ProjectsPart({ view, choose, reload }: PartProps) {
   const [error, setError] = useState('');
   const several = view.teams.length > 1;
   const use = (p: MyPiProjectView, next: AgentUse) => {
     const chosen = (list: MyPiProjectView[]) =>
       list.map((one) => (one.key === p.key ? { ...one, use: next } : one));
-    // As chosen, at once; then as it is kept.
-    show({
-      ...view,
-      teams: view.teams.map((t) => ({ ...t, projects: chosen(t.projects) })),
-      own: chosen(view.own),
-    });
-    void api('team/agent/use', { project: p.key, use: next })
-      .then(
+    choose(
+      {
+        ...view,
+        teams: view.teams.map((t) => ({ ...t, projects: chosen(t.projects) })),
+        own: chosen(view.own),
+      },
+      api('team/agent/use', { project: p.key, use: next }).then(
         () => {
           setError('');
           toast(`${p.name}: ${useOf(next).label}.`);
         },
         (e: unknown) => setError(errorText(e)),
-      )
-      .finally(reload);
+      ),
+    );
   };
   const row = (own: boolean, rules: MyPiAllowView[]) => (p: MyPiProjectView) => (
     <ProjectUse

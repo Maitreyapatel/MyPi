@@ -25,6 +25,7 @@ export function changelogNotes(changelog, version) {
       bullets[bullets.length - 1] += ` ${line.trim()}`;
   }
   return bullets
+    .map((line) => line.replace(/\[([^\]]+)\]\([^)\s]*\)/g, '$1'))
     .map((line) => line.replace(/[`*]/g, '').trim())
     .map((line) => /^(.+?[.!?])(\s|$)/.exec(line)?.[1] ?? line)
     .map((line) => (line.length > 120 ? `${line.slice(0, 117)}...` : line));

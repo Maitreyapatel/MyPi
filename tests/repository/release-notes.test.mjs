@@ -37,6 +37,18 @@ test('one note per top-level bullet: its first sentence without Markdown', () =>
   assert.deepEqual(changelogNotes(changelog, '3.0.0'), []);
 });
 
+test('a link gives its words: `mypi upgrade` prints these lines in a terminal', () => {
+  const linked = `## 1.0.0
+
+- **Your own server:** [MyPi Team](https://example.com/team) is free for ten people. More here.
+- **New guide: [MyPi at work](docs/user/at-work.md).** How to use it there.
+`;
+  assert.deepEqual(changelogNotes(linked, '1.0.0'), [
+    'Your own server: MyPi Team is free for ten people.',
+    'New guide: MyPi at work.',
+  ]);
+});
+
 test('long first sentences are cut at 120 characters', () => {
   const long = `## 1.0.0\n\n- ${'word '.repeat(40)}end.\n`;
   const [note] = changelogNotes(long, '1.0.0');

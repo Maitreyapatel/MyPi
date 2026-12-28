@@ -19,7 +19,9 @@ import { todayFeed } from '../../apps/mypi/src/daemon/home.js';
 import { noteModel } from '../../apps/mypi/src/model-health.js';
 import { EXPOSED_ROUTES } from '../../apps/mypi/src/daemon/http.js';
 import { standInBackend } from '../helpers/backend.js';
+import { usedUp } from '../helpers/budget.js';
 import { fakeLlm } from '../helpers/fake-llm.js';
+import { later } from '../helpers/later.js';
 import {
   API,
   list,
@@ -298,9 +300,7 @@ describe('what Ann, the server and the logs can know', () => {
     await passed('a model that says nothing useful');
     ben.memory.updateSettings({ chatModel: 'none/none' } as never);
     await passed('no model');
-    ben.memory.db.exec(
-      "INSERT OR REPLACE INTO budget(day, purpose, calls) VALUES (date('now'), 'answer', 500)",
-    );
+    usedUp(ben.memory.db, { answer: 500 });
     await passed('past the day’s model calls');
     agent = drafter();
     ben.memory.db.exec("DELETE FROM budget WHERE purpose = 'answer'");
@@ -396,6 +396,12 @@ describe('what Ann, the server and the logs can know', () => {
         more: (id: string) => Promise<unknown> = async () => {},
       ) => {
         looks = [];
+        // What came before is through: a note that was kept back is no news of this question.
+        for (const who of [ben, ann]) {
+          await who.sync.sync();
+          await until(() => !who.sync.pending().count);
+        }
+        await sleep(30);
         const from = { ...start(), ann: ann.emitted.length, ben: ben.emitted.length };
         const id = await ask();
         const answered = await comes(ann, id, 'answered');
@@ -454,9 +460,7 @@ describe('what Ann, the server and the logs can know', () => {
       await one('fails', { looks: 1, draft: false });
       llm = looking(() => sleep(200).then(found));
       await one('takes its time', { looks: 1, draft: true });
-      ben.memory.db.exec(
-        "INSERT OR REPLACE INTO budget(day, purpose, calls) VALUES (date('now'), 'draft', 30)",
-      );
+      usedUp(ben.memory.db, { draft: 30 });
       await one('not taken: past the day’s drafts', { looks: 0, draft: false });
 
       const [first, ...others] = Object.entries(seen);
@@ -521,6 +525,11 @@ describe('what Ann, the server and the logs can know', () => {
       expect(calls(second)).toEqual(calls(id));
       // It is no work an upgrade waits for: that would bring this computer back to the server later.
       expect(answering.busy).toBe(false);
+      // Her computer looks at its projects once, a while after its start. That is no news of the second look.
+      const looked = ann.memory.db.prepare(
+        "SELECT 1 FROM meta WHERE key = 'projects.reidentified'",
+      );
+      await until(() => looked.get());
       await sleep(80);
       const now = () =>
         structuredClone([
@@ -1072,7 +1081,9 @@ describe('by the newest rules', () => {
     await acme.share(ben, 'Staging listens on port 4310.');
     // Another computer of his turned something on that this one never gets to see.
     const known = server.fake.threads.agents.get(`${acme.team} ${ben.id}`)!;
-    const ids = [await ask(chen, `${QUESTION} (1)`), await ask(chen, `${QUESTION} (2)`)];
+    const ids = [await ask(chen, `${QUESTION} (1)`)];
+    await later();
+    ids.push(await ask(chen, `${QUESTION} (2)`));
     await until(() => ids.every((id) => ben.threads.get(id)));
     known.stamp += 1_000_000;
     const { answering, llm } = at(ben);
@@ -1170,11 +1181,8 @@ describe('the day’s limits', () => {
   it(`one asker gets ${DRAFTS_PER_ASKER} drafts, and another still gets one`, async () => {
     const agents: string[] = [];
     at(ben, { agent: async (options) => (agents.push(options.prompt), RESULT) });
-    ben.memory.db
-      .prepare(
-        "INSERT INTO budget(day, purpose, calls) VALUES (date('now'), ?, ?), (date('now'), 'draft', ?)",
-      )
-      .run(`draft:${ann.id}`, DRAFTS_PER_ASKER - 1, DRAFTS_PER_ASKER - 1);
+    const before = DRAFTS_PER_ASKER - 1;
+    usedUp(ben.memory.db, { [`draft:${ann.id}`]: before, draft: before });
     for (let i = 0; i < 2; i++) await comes(ann, await ask(ann, `${QUESTION} (${i})`), 'passed');
     await comes(chen, await ask(chen), 'passed');
     await until(() => !running[0]!.busy && !wantedDrafts(ben.sync).length);

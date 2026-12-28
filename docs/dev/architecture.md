@@ -191,7 +191,8 @@ is written to a browser's storage. `team/person` gives a teammate's page from wh
 Ask MyPi's `ask_teammate` only proposes a question (`packages/assistant/src/tools-team.ts`): the
 person's click calls `threads/ask`. `apps/mypi/src/model-health.ts` remembers that a model's last call
 was refused for its sign-in or its name, by kind and time, for doctor, Settings and Your MyPi.
-`tests/helpers/people-pages.ts` has every state of these pages, which `tests/e2e/pages.test.ts` opens.
+`tests/helpers/people-pages.ts` has every state of these pages. `tests/e2e/people-wide.test.ts` and
+`tests/e2e/people-phone.test.ts` open them.
 
 `tests/helpers/fake-threads.ts` is the stand-in server's half, with the rules of the real one.
 `tests/app/answering.test.ts` compares all that the asker, the server and both logs hold after a pass,

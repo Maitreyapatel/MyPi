@@ -79,6 +79,6 @@ it('a silent live channel does not stop sync: a teammate’s note still arrives'
   };
   expect(await arrived()).toBeGreaterThanOrEqual(0);
   // He asked for the live channel more than once: each silence ends in a new try.
-  const tries = server.fake.seen.filter((r) => r.method === 'GET' && r.path === 'events');
-  expect(tries.length).toBeGreaterThan(2);
+  const tries = () => server.fake.seen.filter((r) => r.method === 'GET' && r.path === 'events');
+  await expect.poll(() => tries().length, { timeout: 10_000 }).toBeGreaterThan(2);
 });

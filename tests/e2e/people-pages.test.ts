@@ -35,8 +35,7 @@ let ben: Person;
 const says = (text: string) =>
   `!!document.querySelector('main')?.innerText.includes(${JSON.stringify(text)})`;
 const has = (selector: string) => `!!document.querySelector(${JSON.stringify(selector)})`;
-const go = (who: Person, hash: string) =>
-  who.chrome.evaluate(`location.hash = ${JSON.stringify(hash)}`);
+const go = (who: Person, hash: string) => who.chrome.go(hash);
 const value = (who: Person, selector: string) =>
   who.chrome.evaluate<string>(`document.querySelector(${JSON.stringify(selector)}).value`);
 const texts = (who: Person, selector: string) =>
@@ -128,7 +127,7 @@ describe.skipIf(!ready)('Ann asks Ben from the pages', () => {
     expect(mine).toContain('You');
     expect(answer).toContain("Ben Ode's MyPi");
     expect(answer).toContain('Staging listens on port 4310.');
-    expect(await ann.chrome.evaluate(has('main .said:last-child .mark.mypi svg'))).toBe(true);
+    await ann.chrome.waitFor(has('main .said:last-child .mark.mypi svg'));
     // She has read it here, so Today has nothing to tell her.
     await until('that it is seen', async () => !(await list(ann, { needs: true })).length);
     // His own list says what was sent for him.
@@ -176,14 +175,14 @@ describe.skipIf(!ready)('Ben gets the question with a draft', () => {
   it('Today has it as his alone, and Open leads to the draft', async () => {
     await go(ben, '#/');
     await ben.chrome.waitFor(says('Ann asks: Why do uploads fail at night?'));
-    expect(await ben.chrome.evaluate(says(`Only you see this draft: ${DRAFT}`))).toBe(true);
+    await ben.chrome.waitFor(says(`Only you see this draft: ${DRAFT}`));
     await press(ben, 'Open', 'main .need');
     await ben.chrome.waitFor(has('main .draft textarea'));
     expect(await value(ben, 'main .draft textarea')).toBe(DRAFT);
     expect(await texts(ben, 'main .draft .draft-only')).toEqual(['Only you see this']);
     // It is not among the messages, and it says that it was not sent.
     expect(await texts(ben, 'main .said')).toHaveLength(1);
-    expect(await ben.chrome.evaluate(says('Not sent'))).toBe(true);
+    await ben.chrome.waitFor(says('Not sent'));
   }, 60_000);
 
   it('his changes are kept when Ann writes on and the draft gives way to a new one', async () => {
@@ -314,7 +313,11 @@ describe.skipIf(!ready)('Ben may want to add something to an answer that went by
     note = /#(\d+)/.exec(said)![1]!;
     id = await ask('Which port does staging use?');
     await ann.chrome.waitFor(says('Staging listens on 4310.'));
-    const before = await thread(ann, id);
+    // Her page says that she has read it: that is her own change, and comes a moment later.
+    const before = await until('she has read it', async () => {
+      const read = await thread(ann, id);
+      return !read.unread && read;
+    });
     await until('the second look', async () => (await thread(ben, id)).draft?.state === 'ready');
     await sleep(500);
     expect(await thread(ann, id)).toEqual(before);
@@ -335,12 +338,10 @@ describe.skipIf(!ready)('Ben may want to add something to an answer that went by
       `[...document.querySelectorAll('main .need')].find((n) => n.innerText.includes('You may want to add')).querySelector('a.button').click()`,
     );
     await ben.chrome.waitFor(has('main .draft textarea'));
-    expect(await ben.chrome.evaluate(says('Your MyPi answered this. You may want to add:'))).toBe(
-      true,
-    );
+    await ben.chrome.waitFor(says('Your MyPi answered this. You may want to add:'));
     expect(await value(ben, 'main .draft textarea')).toBe(ADD);
     expect((await texts(ben, 'main .draft-used li'))[0]).toMatch(/^private\s+I move staging off/);
-    expect(await ben.chrome.evaluate(says('Your words, with no source under them.'))).toBe(true);
+    await ben.chrome.waitFor(says('Your words, with no source under them.'));
     // Keeping it for the project is his to say: the tick is off.
     expect(await ben.chrome.evaluate('document.querySelector("main .draft input").checked')).toBe(
       false,
@@ -464,9 +465,7 @@ describe.skipIf(!ready)('Ben’s own page', () => {
     await ben.chrome.waitFor(has('main .opens'));
     // The private note that reads as personal is not opened, and said to be there.
     expect(await ben.chrome.evaluate(says(PRIVATE))).toBe(false);
-    expect(await ben.chrome.evaluate(says('Not opened: 1 private note that looks personal.'))).toBe(
-      true,
-    );
+    await ben.chrome.waitFor(says('Not opened: 1 private note that looks personal.'));
     expect((await view()).teams[0]!.allow).toEqual([]);
     // Nothing private is there, and still it opens something: she is not in the project.
     expect((await texts(ben, '#opens-head'))[0]).toMatch(
@@ -479,6 +478,36 @@ describe.skipIf(!ready)('Ben’s own page', () => {
     await press(ben, 'Take away', 'main .sure');
     await ben.chrome.waitFor(says('Nobody gets more.'));
     expect((await view()).teams[0]!.allow).toEqual([]);
+  }, 60_000);
+
+  it('a choice stands while an older reading is still on its way', async () => {
+    await go(ben, '#/you/agent/team');
+    await ben.chrome.waitFor(has('main .team-ticks input:checked'));
+    // Every reading of the page comes late, as from a busy computer. Then off, and on again before it is there.
+    const seen = await ben.chrome.evaluate<boolean[]>(`(async () => {
+      const real = window.fetch;
+      window.fetch = async (...args) => {
+        const answer = await real(...args);
+        if (String(args[0].url ?? args[0]).endsWith('/api/team/agent')) await new Promise((r) => setTimeout(r, 400));
+        return answer;
+      };
+      try {
+        const tick = () => document.querySelector('main .team-ticks input');
+        tick().click();
+        await new Promise((r) => setTimeout(r, 200));
+        tick().click();
+        const seen = [];
+        for (let i = 0; i < 100; i++) {
+          await new Promise((r) => setTimeout(r, 10));
+          seen.push(tick().checked);
+        }
+        return seen;
+      } finally {
+        window.fetch = real;
+      }
+    })()`);
+    expect(seen.filter((on) => !on)).toEqual([]);
+    await until('answers on', async () => (await view()).teams[0]!.answers);
   }, 60_000);
 
   it('neither browser logged an error of the page itself', () => {

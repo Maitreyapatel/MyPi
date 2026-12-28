@@ -17,6 +17,7 @@ import { splitTicket } from '../../apps/web/src/local-host.js';
 import { directions } from '../../apps/web/src/research/run.js';
 import { cloudFix, cloudLine, type CloudStatus } from '../../apps/web/src/sync.js';
 import { chromePath, openChrome } from '../helpers/chrome.js';
+import { steadyClock } from '../helpers/steady-clock.js';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
 import { mypi, ROOT, testEnv, type Env } from '../helpers/cli.js';
 import { http, login } from '../helpers/web.js';
@@ -27,6 +28,7 @@ beforeAll(async () => {
   dir = await tempDir('mypi-web-');
   env = testEnv(dir.path);
   await mkdir(env.HOME, { recursive: true });
+  env.PATH = `${await steadyClock(env.HOME)}:${env.PATH}`;
   await mkdir(join(dir.path, 'run'), { recursive: true });
   await mypi(env, dir.path, 'setup');
   await mypi(env, dir.path, 'remember', 'I like concise answers');
@@ -391,10 +393,11 @@ test('check and launch from the browser, replay missed events, tell the agents, 
   const sent = await post('notify/test');
   ntfy.close();
   expect(sent.body).toMatchObject({ sent: ['phone'] });
-  expect(pushes[0]).toMatchObject({ title: 'MyPi test' });
+  // The run that was stopped above may say so in between.
+  const test = pushes.find((push) => push.title === 'MyPi test');
   // A tap opens Today (0.28): here the local page, since remote use is off. With remote use on,
   // the computer's page in MyPi Cloud, which every browser the person paired can open.
-  expect(pushes[0]!.click).toBe(`${base}/`);
+  expect(test?.click).toBe(`${base}/`);
   expect(todayAddress({ mode: 'view', server: 'https://cloud.example/', link: 'l 1' }, 4000)).toBe(
     'https://cloud.example/app/computer/l%201#/',
   );

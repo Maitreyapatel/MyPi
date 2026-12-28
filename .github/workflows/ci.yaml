@@ -11,6 +11,10 @@ on:
         options:
           - check
           - macos-release
+      candidate:
+        description: 'macos-release from a branch, before its tag: the archive has the release name'
+        type: boolean
+        default: false
       rehearsal:
         description: 'macos-release from a branch: a trial, its archive kept for a day'
         type: boolean
@@ -38,29 +42,33 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-  # The macOS archive of a release (darwin-arm64): native modules are built for the machine that
-  # packs them, so it can only come from a Mac. Started from the release tag:
-  #   gh workflow run ci.yaml --ref vX.Y.Z -f job=macos-release
-  # then `gh run download` its artifact and publish it with the Linux archive (see the cloud's
-  # runbook, "Downloads"). Lint, formatting and the docs checks do not depend on the platform
-  # and run on Linux only.
+  # The macOS archive of a release (darwin-arm64), and what depends on the platform, on a Mac. Native modules are
+  # built for the machine that packs them, so the archive can only come from one. It is packed once, from the commit
+  # that becomes the release, before the tag is here:
+  #   gh workflow run ci.yaml --ref BRANCH -f job=macos-release -f candidate=true
+  # or from the tag itself, without `candidate`. Then `gh run download` its artifact and publish it with the Linux
+  # archive (see the cloud's runbook, "Downloads"). A release needs both halves green.
+  # Two halves, side by side: the first packs, verifies and uploads the archive, then tests what it built. GitHub
+  # often has two Macs at once and no more: a job that finds none asks again every five minutes.
+  # Types, lint, formatting and the docs checks are the same everywhere and run on Linux only.
   macos-release:
     if: github.event_name == 'workflow_dispatch' && inputs.job == 'macos-release'
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     concurrency:
-      group: macos-release-${{ github.ref }}
+      group: macos-release-${{ github.ref }}-${{ matrix.half }}
     env:
-      # No ._ files in the archive; no Keychain, desktop alerts or real cloud in tests.
+      # No ._ files in the archive.
       COPYFILE_DISABLE: '1'
-      MYPI_TEAM_KEYRING: 'off'
-      MYPI_DESKTOP_ALERTS: 'off'
-      MYPI_CLOUD_URL: ''
     steps:
-      - name: Only from a release tag (or a rehearsal)
-        if: github.ref_type != 'tag' && !inputs.rehearsal
+      - name: Only from a release tag, a candidate or a rehearsal
+        if: github.ref_type != 'tag' && !inputs.candidate && !inputs.rehearsal
         run: |
-          echo "Start it from a release tag: gh workflow run ci.yaml --ref vX.Y.Z -f job=macos-release" >&2
+          echo "Start it from a release tag, or with candidate=true from the branch that becomes one." >&2
           exit 1
       - uses: actions/checkout@v4
         with:
@@ -74,7 +82,9 @@ jobs:
         with:
           node-version: ${{ steps.pin.outputs.node }}
           cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - name: Apple silicon, and the tag names this version
+        if: matrix.half == 1
         run: |
           sw_vers
           rsync --version | head -2
@@ -84,35 +94,27 @@ jobs:
             test "$GITHUB_REF_NAME" = "v$version"
             git tag --points-at HEAD | grep -qx "v$version"
           fi
-      - run: pnpm install --frozen-lockfile
+      - name: A candidate is packed as the release it becomes (a tag on this runner alone)
+        if: matrix.half == 1 && github.ref_type != 'tag' && inputs.candidate
+        run: |
+          tag="v$(node -p "require('./apps/mypi/package.json').version")"
+          if git rev-parse --quiet --verify "refs/tags/$tag"; then
+            echo "$tag is out already, and never becomes other code. Take the next number, or start a rehearsal." >&2
+            exit 1
+          fi
+          git tag "$tag"
       - name: Pack the macOS archive
+        if: matrix.half == 1
         run: pnpm release:pack
       - name: Verify it on the pinned Node (clean, native modules load, it runs)
+        if: matrix.half == 1
         run: pnpm release:verify --archive "$(ls .local/releases/mypi-*-darwin-arm64.tar.gz)" --strict-node
       - name: What names the runner's home folder (for information; libraries built on runners do)
+        if: matrix.half == 1
         run: node --input-type=module -e "import('./scripts/release-tar.mjs').then(async (m) => { for (const e of await m.tarEntries(process.argv[1], [process.env.HOME])) if (e.mentions.length) console.log(e.name); })" "$(ls .local/releases/mypi-*-darwin-arm64.tar.gz)"
-      - run: pnpm typecheck
-      - name: GNU rsync, to stand in for a Linux research host in the tests
-        run: brew install rsync
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-      - name: Tests
-        env:
-          FULL: ${{ inputs.full }}
-        run: |
-          if [ "$FULL" = true ]; then
-            pnpm test
-          else
-            pnpm vitest run tests/app tests/remote tests/research tests/sessions tests/protocol \
-              tests/team/credentials.test.ts tests/e2e/upgrade.test.ts \
-              tests/e2e/daemon-handover.test.ts tests/e2e/home.test.ts
-          fi
-          pnpm test:repo
-          # The login item's plist, as macOS reads it.
-          node --input-type=module -e "import('./packages/remote/dist/index.js').then((m) => process.stdout.write(m.agentText({ context: 'x', launcher: '/x', env: { HOME: '/Users/x' }, log: '/x/launchd.log' })))" > "$RUNNER_TEMP/agent.plist"
-          plutil -lint "$RUNNER_TEMP/agent.plist"
       - name: Name the archive, and its checksum in the summary
         id: name
+        if: matrix.half == 1
         run: |
           echo "name=$(basename "$(ls .local/releases/mypi-*-darwin-arm64.tar.gz)" .tar.gz)" >> "$GITHUB_OUTPUT"
           {
@@ -125,6 +127,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
+        if: matrix.half == 1
         with:
           name: ${{ inputs.rehearsal && 'rehearsal-' || '' }}${{ steps.name.outputs.name }}
           path: |
@@ -136,3 +139,35 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: ${{ inputs.rehearsal && 1 || 7 }}
+      - name: The program for the other half (the first has what it packed)
+        if: matrix.half == 2
+        run: pnpm build
+      - name: GNU rsync, to stand in for a Linux research host in the tests
+        run: brew install rsync
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+      - name: Tests, half of them
+        env:
+          FULL: ${{ inputs.full }}
+          # No Keychain, desktop alerts or real cloud in tests.
+          MYPI_TEAM_KEYRING: 'off'
+          MYPI_DESKTOP_ALERTS: 'off'
+          MYPI_CLOUD_URL: ''
+          # The program as it is built, as a release holds it.
+          MYPI_TEST_BUILT: '1'
+          # Most tests wait for programs they started: more files at once than a small runner has cores.
+          MYPI_TEST_WORKERS: '5'
+        run: |
+          if [ "$FULL" = true ]; then
+            pnpm vitest run --shard=${{ matrix.half }}/2
+          else
+            pnpm vitest run --shard=${{ matrix.half }}/2 tests/app tests/remote tests/research tests/sessions \
+              tests/protocol tests/team/credentials.test.ts tests/e2e/upgrade.test.ts \
+              tests/e2e/daemon-handover.test.ts tests/e2e/home.test.ts
+          fi
+      - name: The repository's own tests, and the login item's plist as macOS reads it
+        if: matrix.half == 2
+        run: |
+          pnpm test:repo
+          node --input-type=module -e "import('./packages/remote/dist/index.js').then((m) => process.stdout.write(m.agentText({ context: 'x', launcher: '/x', env: { HOME: '/Users/x' }, log: '/x/launchd.log' })))" > "$RUNNER_TEMP/agent.plist"
+          plutil -lint "$RUNNER_TEMP/agent.plist"

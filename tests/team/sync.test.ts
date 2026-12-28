@@ -224,6 +224,12 @@ describe('team sync', () => {
         else if (mine.length) who.memory.items.forget(pick(mine)!.id, 'user');
         if (step % 7 === 0) await settle(who);
       }
+      // How many notes are left depends on who synced when, and may be none. One more of each is there for sure.
+      for (const who of people)
+        who.memory.items.add(
+          { kind: 'project', type: 'fact', project, text: `last of ${who.id}`, source: 'user' },
+          'user',
+        );
       await new Promise((r) => setTimeout(r, 2100));
       await settle(alice, bob, alice, bob);
       const records = server.records().filter((r) => r.kind === 'note' && !r.deleted);
@@ -245,7 +251,8 @@ describe('team sync', () => {
           if (n.author) expect(live.has(n.uid!), `${n.text} is gone for others`).toBe(true);
       }
       expect([...alice.logs, ...bob.logs].filter((l) => !l.includes('not shared'))).toEqual([]);
-      expect(records.length).toBeGreaterThan(2);
+      const last = records.map((r) => (r.data as { text: string }).text);
+      expect(last).toEqual(expect.arrayContaining(people.map((who) => `last of ${who.id}`)));
     },
     30_000,
   );

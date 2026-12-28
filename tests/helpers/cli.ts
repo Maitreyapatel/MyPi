@@ -3,7 +3,15 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-export const MYPI = join(ROOT, 'bin', 'mypi-dev');
+/**
+ * The program the tests start. `pnpm check` has just built it and says so: then they run what a release
+ * holds, which starts in a third of the time. One test alone runs from the sources, so no build can be old.
+ */
+export const MYPI = join(
+  ROOT,
+  'bin',
+  process.env.MYPI_TEST_BUILT === '1' ? 'mypi-built' : 'mypi-dev',
+);
 export interface Env {
   HOME: string;
   MYPI_CONFIG_DIR: string;
@@ -34,7 +42,7 @@ export function mypi(env: Env, cwd: string, ...args: string[]): Promise<string> 
   return new Promise((resolve, reject) =>
     execFile(MYPI, args, { env, cwd, timeout: 60_000 }, (error, stdout, stderr) =>
       error
-        ? reject(new Error(`${args.join(' ')} failed: ${stderr || error.message}`))
+        ? reject(new Error(`${args.join(' ')} failed: ${stderr || error.message}\n${stdout}`))
         : resolve(stdout),
     ),
   );
@@ -49,7 +57,7 @@ export function mypiInput(
   return new Promise((resolve, reject) => {
     const child = execFile(MYPI, args, { env, cwd, timeout: 60_000 }, (error, stdout, stderr) =>
       error
-        ? reject(new Error(`${args.join(' ')} failed: ${stderr || error.message}`))
+        ? reject(new Error(`${args.join(' ')} failed: ${stderr || error.message}\n${stdout}`))
         : resolve(stdout),
     );
     child.stdin!.end(input);

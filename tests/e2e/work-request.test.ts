@@ -45,8 +45,7 @@ const again = async (who: Person) => {
 };
 const says = (text: string) =>
   `!!document.querySelector('main')?.innerText.includes(${JSON.stringify(text)})`;
-const go = (who: Person, hash: string) =>
-  who.chrome.evaluate(`location.hash = ${JSON.stringify(hash)}`);
+const go = (who: Person, hash: string) => who.chrome.go(hash);
 /** Ben's own title for the pull request, in place of the goal's first sentence. */
 const TITLE = 'Name the state field in the orders module';
 const type = (who: Person, selector: string, text: string) =>

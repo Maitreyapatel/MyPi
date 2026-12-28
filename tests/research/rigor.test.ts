@@ -102,7 +102,7 @@ test('a run calibrates on noisy baseline runs and confirms a real gain at the en
     writeFileSync(
       metric,
       `const fs = require('fs'); const a = require('./a.json'); const b = require('./b.json');
-const f = '/tmp/mypi-rigor-' + process.ppid; let n = 0; try { n = Number(fs.readFileSync(f, 'utf8')); } catch {}
+const f = ${JSON.stringify(join(dir.path, 'measured'))}; let n = 0; try { n = Number(fs.readFileSync(f, 'utf8')); } catch {}
 fs.writeFileSync(f, String(n + 1));
 console.log(JSON.stringify({ score: a.x + b.y + (n % 2 ? 1 : -1) }));
 `,

@@ -19,6 +19,7 @@ import { composeLook } from '../../apps/mypi/src/daemon/second-look.js';
 import { Events } from '../../apps/mypi/src/daemon/server.js';
 import { standInBackend } from '../helpers/backend.js';
 import { benWith, TOKEN, type Ben } from '../helpers/ben.js';
+import { usedUp } from '../helpers/budget.js';
 import { fakeLlm } from '../helpers/fake-llm.js';
 import {
   list,
@@ -718,9 +719,7 @@ describe('what comes of it', () => {
   it('past the drafts of one asker an answer still goes, with no second look', async () => {
     const { llm, looks } = model();
     at(ben, llm);
-    ben.memory.db
-      .prepare("INSERT INTO budget(day, purpose, calls) VALUES (date('now'), ?, ?)")
-      .run(`draft:${ann.id}`, DRAFTS_PER_ASKER);
+    usedUp(ben.memory.db, { [`draft:${ann.id}`]: DRAFTS_PER_ASKER });
     const id = await ask();
     await comes(id, 'answered');
     await until(() => !wantedDrafts(ben.sync).length);

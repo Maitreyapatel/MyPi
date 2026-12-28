@@ -12,16 +12,19 @@ silicon ([what differs](docs/user/install.md#macos)); it is developed on Linux.
 ```sh
 pnpm install
 pnpm repo:setup          # once per clone: installs the git hooks
+pnpm check:quick         # while you work: types, and lint, format and tests of what you changed
 pnpm check               # build, types, lint, format, tests, docs links, style, colours
 bin/mypi-dev doctor      # run the CLI from the sources, no build needed
 ```
 
-`pnpm check` takes a few minutes. Run it before you open a pull request and paste its summary.
+`pnpm check` takes 2 to 10 minutes, depending on the computer. Run it once, when your change is complete
+and committed, and paste its summary into the pull request. What tests have to keep to is in
+[AGENTS.md](AGENTS.md#tests).
 
 ## Branches and pull requests
 
 - Work on a topic branch. The hooks block commits on `main`, secrets, files over 2 MiB and
-  whitespace errors. The pre-push hook runs `pnpm check`.
+  whitespace errors. The pre-push hook runs `pnpm check`, unless this exact code passed it today.
 - `main` only moves by merge commits: open a pull request, get a review, merge with `--no-ff`.
 - Say what changed, what you deleted and what you ran. A change in behaviour needs a run with a
   real model once; say that you did it.
@@ -103,8 +106,8 @@ release that moves to a new `@earendil-works/pi-coding-agent`:
 
 ## Releases
 
-Tag `vX.Y.Z` on a clean tree. `pnpm release:pack` then names the archive
-`mypi-X.Y.Z-<os>-<arch>.tar.gz` and puts `install.sh` next to it. `pnpm release:verify --archive FILE`
+The tag `vX.Y.Z` is set on the commit that was checked and packed. `pnpm release:pack` on it names the
+archive `mypi-X.Y.Z-<os>-<arch>.tar.gz` and puts `install.sh` next to it. `pnpm release:verify --archive FILE`
 checks it, and `pnpm release:next` installs a local build in a home of its own (run it as
 `.local/mypi-next`).
 
@@ -114,9 +117,10 @@ is cross-built. A release has both archives:
 
 - `linux-x64`: packed on Linux from the tag (`pnpm release:pack`, then `release:verify
 --strict-node`, which needs the Node version `scripts/install.sh` pins).
-- `darwin-arm64`: packed by the hand-started CI job, from the tag:
-  `gh workflow run ci.yaml --ref vX.Y.Z -f job=macos-release`, then `gh run download`. When Actions
-  cannot run, `sh scripts/macos-release.sh vX.Y.Z` on a Mac does the same steps.
+- `darwin-arm64`: packed and tested by the hand-started CI job, on the branch that becomes the
+  release: `gh workflow run ci.yaml --ref BRANCH -f job=macos-release -f candidate=true`, then
+  `gh run download`. From the tag it works too, without `candidate`. When Actions cannot run,
+  `sh scripts/macos-release.sh vX.Y.Z` on a Mac does the same steps from the tag.
 
 `release:verify` refuses an archive that names its owner, carries extended attributes or `._`
 files, mentions the machine that built it, or whose native modules do not load.
