@@ -117,7 +117,8 @@ Before a note goes, MyPi checks it every time:
   `--here` to this one. Only you share it again, with `mypi memory share N`. It holds for the notes
   it replaced and for its new words, and when you undo, move, merge or leave something.
 - **A note you take back goes from your team's computers** with their next sync, from their history
-  too. `mypi team status` names notes that you once kept and a team has: older versions let some out.
+  too, and so do the words you corrected since. `mypi team status` names notes that you once kept and
+  a team has: older versions let some out.
 - **What is from before stays with you.** Notes you wrote before your team had the project go when you
   share them, with `mypi team share` or one by one. Until then they say "not shared yet", and
   `mypi team status` counts them. The same holds for what MyPi learns later from a session before

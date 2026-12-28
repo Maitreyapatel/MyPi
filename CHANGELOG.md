@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.35.7 (2026-12-28)
 
-Your team gets what you shared, and nothing else. Repairs for people in a team.
+Your team gets what you shared, and nothing else. Repairs for people in a team: upgrade each of your computers.
 
 - **Privacy: `mypi team share` sends only what its list shows,** and shows every note in full. Words you had corrected, and notes you had marked wrong, went along unseen.
 - **What went along that way is taken back from the team** once your server is updated. It stays on your computers.
@@ -12,6 +12,7 @@ Your team gets what you shared, and nothing else. Repairs for people in a team.
 - **Merging a project of yours into one of your team shows which notes the team gets,** and asks.
 - **A note that waits for you says "not shared yet"** in the browser, with **Share with team** beside it. `mypi team status` says how many wait.
 - **Correct a new note before it goes, and only the new words go.**
+- **Privacy: take back a share, and the words you corrected since leave the team too.** Until now they stayed.
 - **Privacy: a note you keep could stay with the team, or its words in a teammate's history,** when MyPi had merged it into another note.
 - **Fixed: what you wrote, shared, corrected or forgot while signed out never reached your team.** It goes once you are signed in again.
 - **Fixed: with thousands of notes MyPi stood still for a moment at each sync,** longer with every note. Ten thousand took 20 seconds.
