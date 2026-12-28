@@ -150,6 +150,9 @@ export class Jobs {
       memory.items,
       memory.vectors,
       memory.embedder?.key,
+      Date.now(),
+      // Those that sync have their turn after the next sync (`everywhere`).
+      memory.syncs?.() ? 'here' : 'all',
     );
     const review = flagForReview(memory.db, memory.vectors, memory.embedder?.key);
     // Notes that name files the repository no longer has (0.24).

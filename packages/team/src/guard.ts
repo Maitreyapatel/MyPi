@@ -7,6 +7,7 @@ import {
   keptWords,
   readIn,
   resolveProject,
+  saysAgain,
   teamRuleProjects,
   toItem,
   type Db,
@@ -17,6 +18,7 @@ import {
   findSecret,
   forTeam,
   getMeta,
+  ITEM_STATUSES,
   looksPersonal as personal,
   runSessionId,
   type Evidence,
@@ -216,6 +218,18 @@ function earlier(db: Db): Iterable<MemoryItem> {
   }
   return seen.notes.values();
 }
+/**
+ * Whether a text that a team has beside a note, its other version, says a note of the project again that you keep
+ * (0.35.6). Only a tidy-up joins two notes, so no words of a note about you are there.
+ */
+export const saysKept = (db: Db, project: string, text: string): boolean =>
+  saysAgain(
+    text,
+    new Items(db)
+      .list({ project, kind: 'project', status: [...ITEM_STATUSES], limit: 100_000 })
+      .filter((note) => !note.author && keptOf(note) !== null),
+    notesAt(db, teamPlaces(db, project)).map((note) => note.text),
+  );
 /** The first line of a note, as a card quotes it. */
 const firstLine = (text: string) =>
   forTeam(text.split('\n').find((line) => line.trim()) ?? '').trim();

@@ -130,6 +130,24 @@ export function keptWords(
   };
 }
 
+/**
+ * Whether a text says one of these notes again (0.35.6): most of its telling words are there, and one of them
+ * is in none of the `open` texts.
+ */
+export function saysAgain(
+  text: string,
+  notes: readonly MemoryItem[],
+  open: readonly string[],
+): boolean {
+  const words = new Set(tellingWords(text));
+  const known = new Set(tellingWords(open.join('\n')));
+  return notes.some((note) => {
+    const its = tellingWords(note.text);
+    const said = its.filter((word) => words.has(word));
+    return said.length * 2 > its.length && said.some((word) => !known.has(word));
+  });
+}
+
 /** The notes MyPi gave the agent of this session, by its log, with the notes of their lines. Null: no log. */
 export function readIn(items: Items, session: string): ReadonlySet<number> | null {
   const rows = items.db.prepare('SELECT refs FROM recalls WHERE session = ?').all(session);

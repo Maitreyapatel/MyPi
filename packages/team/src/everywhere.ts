@@ -4,10 +4,12 @@
 import { realpathSync } from 'node:fs';
 import { basename } from 'node:path';
 import {
+  consolidateDeterministic,
   getMeta,
   isTemporary,
   mergeProjects,
   setMeta,
+  today,
   type Memory,
   type ProjectIdentity,
   type Row,
@@ -32,6 +34,8 @@ export interface LinkQuestion {
 }
 const PENDING = 'cloud.link.pending';
 const DECLINED = 'cloud.link.no';
+/** The day of the last tidy-up of the notes that sync. */
+const TIDIED = 'cloud.tidied';
 /** The version whose "what now syncs" notice was shown (once, after the upgrade). */
 const TOLD = 'cloud.told';
 export const pendingLinks = (memory: Memory) => getMeta<LinkQuestion[]>(memory.db, PENDING) ?? [];
@@ -150,6 +154,19 @@ export function everywhere(
     const found = row(id);
     if (found) join(asJoinable(found));
   };
+  memory.syncs = () => !sync.signInKnown || sync.state !== 'off';
+  // The daily tidy-up of the notes that sync, after the one of the others (and today's copy): this computer
+  // has just heard of what your other ones did.
+  const tidy = () => {
+    if (getMeta(db, 'daily') !== today() || getMeta(db, TIDIED) === today()) return;
+    setMeta(db, TIDIED, today());
+    const { items, vectors, embedder } = memory;
+    const now = Date.now();
+    const { merged } = consolidateDeterministic(db, items, vectors, embedder?.key, now, 'synced');
+    if (merged) host.log(`daily: merged ${merged} that sync`);
+  };
+  // Not worth a sync that fails: what goes wrong is only logged.
+  sync.synced.push(() => new Promise((done) => done(tidy())));
   // A folder whose project syncs privately got a git remote: its key on the server changes first.
   const rekeying = new Set<string>();
   memory.onIdentityChange = (from: string, identity: ProjectIdentity) => {

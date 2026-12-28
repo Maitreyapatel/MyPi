@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Repairs, above all for people with two computers. Upgrade both.
+
+- **Fixed: a fact that both of your computers had learned could disappear.** Both tidy up at the same moment each day, and each could drop the note that the other one kept. They hear of each other first now.
+- **Privacy: words of a note you keep from your team could stay with the team,** as the other version of a note that two computers had changed at once. They go now, also those that are there already.
+- **Fixed: a tick on Your MyPi could jump back for a moment** when you changed it twice in a row.
+- **Fixed: `mypi memory search` did not say how to search your notes.** It names `mypi recall "WORDS"` now, and so does `mypi search`.
+- **Fixed: a project whose folder moved to another disk and back** was shown as "folder not found".
+
 ## 0.35.5 (2026-12-27)
 
 The server's code is public, and a guide for MyPi at work. (0.35.2, 0.35.3 and 0.35.4 were releases of MyPi Cloud only.)
