@@ -9,6 +9,7 @@ Repairs, above all for people with two computers. Upgrade both.
 - **Fixed: a tick on Your MyPi could jump back for a moment** when you changed it twice in a row.
 - **Fixed: `mypi memory search` did not say how to search your notes.** It names `mypi recall "WORDS"` now, and so does `mypi search`.
 - **Fixed: a project whose folder moved to another disk and back** was shown as "folder not found".
+- **Known: `mypi cloud off` holds on one computer only.** Run it on each computer that has the project, or the next session on another one brings it back to your private workspace. The repair comes next.
 
 ## 0.35.5 (2026-12-27)
 
