@@ -127,6 +127,8 @@ export class Memory {
    * identity (a git remote was added). Its key on the server changes, then the two merge here.
    */
   onIdentityChange?: (from: string, identity: ProjectIdentity) => void;
+  /** Set by team sync: there is a server that notes sync with, or it is not known yet. */
+  syncs?: () => boolean;
   /** Set by team sync: something worked in a folder (a session, a prompt, a note, a run). */
   onWork?: (project: ProjectIdentity) => void;
   /** The project a folder belongs to (merges followed), with its display name. */

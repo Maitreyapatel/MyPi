@@ -1,5 +1,5 @@
 import { agentLine, looksPersonal, truncate, type MemoryItem } from '@mypi/shared';
-import { countBudget, newBatch, transaction, type Db } from './db.js';
+import { countBudget, getMeta, newBatch, transaction, type Db, type Row } from './db.js';
 import { Items, keptOf } from './items.js';
 import { personalStill } from './kept.js';
 import { completeJson, type Llm } from './llm.js';
@@ -9,6 +9,40 @@ import type { VectorIndex } from './search.js';
 
 const isAuto = (item: MemoryItem) =>
   item.source.startsWith('session:') || item.source.startsWith('import:');
+/** What the server says of a note that syncs: the same on every computer of its person. */
+interface Known {
+  uid: string;
+  pinned: boolean;
+  /** When it was last changed, or learned, when nobody changed it since: not when it was sent. */
+  at: number;
+}
+function onServer(db: Db): Map<number, Known> {
+  // `mypi cloud me off`: notes about you stand there still, and nothing more is heard of them.
+  const me = getMeta<{ cloudSyncMe?: boolean }>(db, 'settings')?.cloudSyncMe !== false;
+  const rows = db
+    .prepare(
+      `SELECT i.id, i.uid, json_extract(r.data, '$.status') = 'pinned' AS pinned, coalesce(
+           CASE r.version WHEN 1 THEN json_extract(r.data, '$.learned') END, r.updated) AS at
+       FROM items i
+       JOIN team_records r ON r.kind = 'note' AND r.uid IN (i.uid, i.uid || '.me') AND r.deleted = 0
+       JOIN team_projects p ON p.id = r.team AND (p.remote != 'me:' OR ?)
+       WHERE i.author IS NULL AND i.status IN ('active', 'pinned') AND r.version > 0
+       ORDER BY r.version, r.uid`,
+    )
+    .all(me ? 1 : 0) as Row[];
+  return new Map(
+    rows.map((r) => [Number(r.id), { uid: String(r.uid), pinned: !!r.pinned, at: Number(r.at) }]),
+  );
+}
+const isLater = (a: Known, b: Known) =>
+  a.pinned !== b.pinned ? a.pinned : a.at !== b.at ? a.at > b.at : a.uid > b.uid;
+/**
+ * Which pairs of notes a tidy-up joins (0.35.6). Every computer of a person tidies up, and does it in the same
+ * seconds of a day. Where each dropped the note that the other one kept, both were gone. So two that sync are
+ * joined right after a sync, and only when the server's order, which is the same for all computers, agrees with
+ * this one: `synced`. `here`: the other pairs, when there is a server. `all`: there is none.
+ */
+export type Pairs = 'all' | 'here' | 'synced';
 /**
  * Daily, model-free tidy: near-duplicates in the same scope supersede the older note (pinned wins),
  * and old automatic notes that were never used and have low confidence are retired.
@@ -19,7 +53,14 @@ export function consolidateDeterministic(
   vectors: VectorIndex | undefined,
   model: string | undefined,
   now = Date.now(),
+  pairs: Pairs = 'all',
 ) {
+  const known = pairs === 'all' ? new Map<number, Known>() : onServer(db);
+  const mayGo = (drop: MemoryItem, keep: MemoryItem) => {
+    const [goes, stays] = [known.get(drop.id), known.get(keep.id)];
+    // One that others have is not dropped for one that they do not know.
+    return pairs === 'synced' ? !!goes && !!stays && isLater(stays, goes) : !goes;
+  };
   const batch = newBatch('tidy');
   let merged = 0;
   let retired = 0;
@@ -45,20 +86,24 @@ export function consolidateDeterministic(
           const keep =
             a.status === 'pinned' || (b.status !== 'pinned' && a.updated >= b.updated) ? a : b;
           const drop = keep === a ? b : a;
-          items.update(
-            drop.id,
-            { status: 'superseded', supersededBy: keep.id },
-            'supersede',
-            'tidy: duplicate',
-            batch,
-          );
+          // One that is to go takes no other with it, also when it may not go now.
           gone.add(drop.id);
-          merged++;
+          if (mayGo(drop, keep)) {
+            items.update(
+              drop.id,
+              { status: 'superseded', supersededBy: keep.id },
+              'supersede',
+              'tidy: duplicate',
+              batch,
+            );
+            merged++;
+          }
           if (drop === a) break;
         }
       }
     for (const item of active) {
-      if (gone.has(item.id) || item.status === 'pinned' || !isAuto(item)) continue;
+      if (pairs === 'synced' || gone.has(item.id) || item.status === 'pinned' || !isAuto(item))
+        continue;
       if (item.useCount === 0 && item.confidence < 0.5 && now - item.created > 60 * 86_400_000) {
         items.update(item.id, { status: 'retired' }, 'retire', 'tidy: unused for 60 days', batch);
         retired++;

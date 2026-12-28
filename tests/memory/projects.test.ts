@@ -158,7 +158,7 @@ test('a second copy of a repository brings its older project into the shared one
 // remount split two real projects (61 notes no longer recalled) until this.
 test('a plain folder that moved to another disk keeps its notes; a synced one keeps its id', async () => {
   const dir = await tempDir();
-  const { Memory, forgetIdentities } = await import('@mypi/memory');
+  const { Memory, forgetIdentities, mergeProjects } = await import('@mypi/memory');
   const { mkdirSync, renameSync } = await import('node:fs');
   mkdirSync(join(dir.path, 'vault'), { recursive: true });
   const memory = Memory.open({ vault: join(dir.path, 'vault'), sessions: join(dir.path, 's') });
@@ -177,11 +177,13 @@ test('a plain folder that moved to another disk keeps its notes; a synced one ke
     memory.remember('Episodes cap at 200 steps', { cwd: plain, kind: 'project', type: 'fact' });
     // A folder that syncs (a linked folder): its id stays, it only gets the new place.
     const synced = folder('ssd1', 'shop');
+    const byPath = memory.project(synced).id;
     memory.db
       .prepare(
         'INSERT INTO projects(id, name, root, remote, key, created, last_seen) VALUES (?, ?, ?, NULL, ?, 1, 1)',
       )
       .run('folder:abc', 'shop', synced, 'folder:abc');
+    mergeProjects(memory.db, byPath, 'folder:abc', 'it syncs now');
     memory.db
       .prepare(
         "INSERT INTO team_projects(id, project, name, remote, role, joined, personal) VALUES ('p_1', 'folder:abc', 'shop', 'folder:abc', 'owner', 1, 1)",
@@ -218,6 +220,13 @@ test('a plain folder that moved to another disk keeps its notes; a synced one ke
         .prepare("SELECT count(*) AS n FROM journal WHERE op = 'merge' AND cause = 'folder moved'")
         .get(),
     ).toEqual({ n: 2 });
+    // And back again: the project that syncs has the folder where it is now, not where it was in between.
+    renameSync(join(dir.path, 'ssd2'), join(dir.path, 'ssd1'));
+    forgetIdentities();
+    expect(memory.project(synced).id).toBe('folder:abc');
+    expect(memory.db.prepare("SELECT root FROM projects WHERE id = 'folder:abc'").get()).toEqual({
+      root: synced,
+    });
   } finally {
     memory.close();
     await dir.cleanup();

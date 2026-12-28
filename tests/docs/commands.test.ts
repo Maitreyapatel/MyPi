@@ -142,6 +142,19 @@ test('every mypi command named in a message of the team client exists', async ()
   expect(problems).toEqual([]);
 });
 
+/** How the program refuses these words, on a computer that has nothing of MyPi yet. */
+async function refused(...args: string[]) {
+  const dir = await tempDir('mypi-typo-');
+  try {
+    return await new Promise<{ code: number; stderr: string }>((resolve) =>
+      execFile(MYPI, args, { env: testEnv(dir.path), timeout: 30_000 }, (error, _o, stderr) =>
+        resolve({ code: error ? Number(error.code ?? 1) : 0, stderr }),
+      ),
+    );
+  } finally {
+    await dir.cleanup();
+  }
+}
 test('typos get a suggestion instead of starting Pi', async () => {
   expect(suggest(['stauts'])).toBe('status');
   expect(suggest(['forget', '42'])).toBe('memory forget');
@@ -151,17 +164,19 @@ test('typos get a suggestion instead of starting Pi', async () => {
   expect(suggest(['frogtet'], ['memory'])).toBe(null);
   expect(suggest(['forgte'], ['memory'])).toBe('memory forget');
   expect(suggest(['stats'], ['research'])).toBe('research status');
-  const dir = await tempDir('mypi-typo-');
-  try {
-    const result = await new Promise<{ code: number; stderr: string }>((resolve) =>
-      execFile(MYPI, ['stauts'], { env: testEnv(dir.path), timeout: 30_000 }, (error, _o, stderr) =>
-        resolve({ code: error ? Number(error.code ?? 1) : 0, stderr }),
-      ),
-    );
-    expect(result.code).toBe(1);
-    expect(result.stderr).toContain('Did you mean `mypi status`?');
-    expect(result.stderr).toContain('mypi -- stauts');
-  } finally {
-    await dir.cleanup();
-  }
+  const result = await refused('stauts');
+  expect(result.code).toBe(1);
+  expect(result.stderr).toContain('Did you mean `mypi status`?');
+  expect(result.stderr).toContain('mypi -- stauts');
+});
+test('`memory search`, as it is called inside Pi, names the command that searches notes', async () => {
+  const result = await refused('memory', 'search', 'port');
+  expect(result.code).toBe(1);
+  expect(result.stderr).toBe(
+    'Unknown memory command "search". Did you mean `mypi recall "WORDS"`?\nSee `mypi help memory`.\n',
+  );
+  // `research` is only two letters away, but it is something else.
+  expect(suggest(['search', 'port'])).toBe('recall "WORDS"');
+  // A word that every object in JavaScript has is no command of another name.
+  expect(suggest(['constructor'], ['memory'])).toBe(null);
 });

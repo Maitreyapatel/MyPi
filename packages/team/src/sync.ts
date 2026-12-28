@@ -47,6 +47,7 @@ import {
   fromFullRun,
   looksPersonal,
   runWords,
+  saysKept,
   shareCheck,
   sourceKind,
   suggestionWords,
@@ -110,6 +111,11 @@ export type SyncState = 'off' | 'ok' | 'offline' | 'signed-out' | 'update-requir
 export const UPDATE_REQUIRED_TEXT = 'This server needs a newer MyPi: run `mypi upgrade`.';
 const opId = () => randomBytes(12).toString('base64url');
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** Other words that a record of a note has beside its own: two computers changed it at once. */
+const wordsBeside = (data: Record<string, unknown>) => {
+  const beside = (data.conflict ?? null) as { field?: string; value?: unknown } | null;
+  return beside?.field === 'text' ? beside : null;
+};
 /** A note that teammates may still hold, and that a restored server does not know: no word of it. */
 const TAKEN_BACK = {
   text: 'Its author took this note back.',
@@ -319,6 +325,7 @@ export class TeamSync {
       sweepMe(this);
       sweepAgent(this);
       this.sweepPaths();
+      this.sweepBeside();
       queueSummaries(this);
       // One that runs already has nothing of what was queued since it began.
       if (this.pushing) await this.pushing;
@@ -757,6 +764,7 @@ export class TeamSync {
       return;
     }
     this.queueTeam(item, before, after);
+    if (before && after && !keptOf(before) && keptOf(after)) this.sweepBeside();
     // A shared note that this one replaces names it only while it is open.
     if (before && after && !keptOf(before) !== !keptOf(after))
       for (const { id } of this.db
@@ -1134,6 +1142,12 @@ export class TeamSync {
     // Where a note came from never changes; a note that arrived from your other computer has no
     // local source to compare.
     if (live) delete patch.source;
+    // Two computers changed it at once: the one whose words came second sent them again, and they won. Beside
+    // the note they go with its next words. Other words there are a question, unless they say a note you keep.
+    const beside = live && !item.author ? wordsBeside(old!) : null;
+    if (beside && !same(beside.value, data.text))
+      if (same(beside.value, old!.text) || this.besideKept(row.team, beside.value))
+        patch.conflict = { ...beside, value: data.text };
     const from = row.base ? (JSON.parse(String(row.base)) as Record<string, unknown>) : old;
     const before =
       live && from ? Object.fromEntries(Object.keys(patch).map((k) => [k, from[k] ?? null])) : null;
@@ -1246,6 +1260,30 @@ export class TeamSync {
       .all() as Row[];
     for (const row of rows) this.queue('note', String(row.uid), String(row.team), 0);
     return rows.length;
+  }
+  /** Whether words beside a note, which a team has with it (`wordsBeside`), say a note again that you keep. */
+  private besideKept(team: unknown, words: unknown): boolean {
+    const row = this.db
+      .prepare('SELECT project FROM team_projects WHERE id = ? AND personal = 0')
+      .get(String(team)) as Row | undefined;
+    return !!row && saysKept(this.db, String(row.project), String(words));
+  }
+  /** Your notes that a team has with such words beside them: those go with the next push. */
+  private sweepBeside() {
+    const rows = this.db
+      .prepare(
+        `SELECT r.uid, r.team, json_extract(r.data, '$.conflict.value') AS words FROM team_records r
+         JOIN items i ON i.uid = r.uid AND i.author IS NULL AND i.share = 'shared'
+         JOIN team_projects p ON p.id = r.team AND p.personal = 0
+         WHERE r.kind = 'note' AND r.deleted = 0 AND r.version > 0
+           AND json_extract(r.data, '$.conflict.field') = 'text'
+           AND json_extract(r.data, '$.conflict.value') IS NOT json_extract(r.data, '$.text')
+           AND NOT EXISTS (SELECT 1 FROM team_outbox o WHERE o.kind = 'note' AND o.uid = r.uid)`,
+      )
+      .all() as Row[];
+    for (const row of rows)
+      if (this.besideKept(row.team, row.words))
+        this.queue('note', String(row.uid), String(row.team), 0);
   }
   /** The op for a note in your `me:` project (a note about you, or one kept from a team). */
   private buildMeOp(

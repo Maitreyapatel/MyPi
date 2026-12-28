@@ -60,7 +60,9 @@ export function teamNeeds(sync: TeamSync, memory: Memory) {
     .map(parse)
     .flatMap((r) => {
       const conflict = r.data.conflict as Conflict;
-      if (conflict.field === 'text' && r.author !== me) return [];
+      // The same words twice are no question.
+      if (conflict.field === 'text' && (r.author !== me || conflict.value === r.data.text))
+        return [];
       const other =
         conflict.field === 'text'
           ? String(conflict.value)

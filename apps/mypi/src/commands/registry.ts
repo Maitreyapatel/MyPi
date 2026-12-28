@@ -362,9 +362,19 @@ export const isGroup = (word: string): boolean =>
   COMMANDS.some(
     (s) => !s.hidden && !s.slash && names(s).some((n) => n.length > 1 && n[0] === word),
   );
-/** "Did you mean": a close spelling, or the same word under another command (`forget` → `memory forget`). */
+/** What people type for a command of another name. Inside Pi, searching notes is `/memory search`. */
+const OTHER_NAMES = new Map([
+  ['search', 'recall'],
+  ['memory search', 'recall'],
+]);
+/**
+ * "Did you mean": the command that has another name here, a close spelling, or the same word under
+ * another command (`forget` → `memory forget`).
+ */
 export function suggest(words: string[], prefix: string[] = []): string | null {
   const word = words[0] ?? '';
+  const meant = OTHER_NAMES.get([...prefix, word].join(' '));
+  if (meant) return usage(findCommand([meant])!.spec, '');
   const candidates = COMMANDS.filter(
     (s) => !s.hidden && !s.slash && s.words.length > prefix.length,
   ).flatMap(names);
