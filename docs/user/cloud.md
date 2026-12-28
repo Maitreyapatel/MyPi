@@ -125,6 +125,9 @@ mypi cloud me off     # keep notes about you and summaries on this computer
 mypi cloud me on      # sync them to your other computers again
 ```
 
+Run `mypi cloud off` on each of your computers that has the project. When you work in it on one where
+it is still on, the project comes back, for all of them.
+
 `mypi cloud me off` is the same as `mypi settings cloud-sync-me off`. What is already on the server
 stays there until you forget those notes.
 

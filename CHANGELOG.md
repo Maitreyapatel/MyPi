@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.6 (2026-12-27)
 
 Repairs, above all for people with two computers. Upgrade both.
 
