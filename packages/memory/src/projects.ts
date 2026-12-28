@@ -324,11 +324,21 @@ export function upsertProject(
       } else mergeProjects(db, from, identity.id, 'folder moved');
     }
   }
-  return resolveProject(db, identity.id);
+  const project = resolveProject(db, identity.id);
+  if (project !== identity.id && identity.root) movedBack(db, project, identity.root);
+  return project;
+}
+const tail = (root: string) => root.split(sep).filter(Boolean).slice(-3);
+/** A folder that moved away and back: its project still names the place in between, which is gone. */
+function movedBack(db: Db, project: string, root: string) {
+  const row = db.prepare('SELECT root FROM projects WHERE id = ?').get(project) as Row | undefined;
+  const between = row?.root ? String(row.root) : root;
+  if (between === root || tail(between).join('/') !== tail(root).join('/') || existsSync(between))
+    return;
+  db.prepare('UPDATE projects SET root = ? WHERE id = ?').run(root, project);
 }
 /** The one project whose folder is gone and had this folder's name and two parent folder names. */
 function movedFrom(db: Db, identity: ProjectIdentity): string | null {
-  const tail = (root: string) => root.split(sep).filter(Boolean).slice(-3);
   const want = tail(identity.root!);
   if (want.length < 3) return null;
   const separate = separatedPairs(db);
