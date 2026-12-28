@@ -171,6 +171,8 @@ interface SyncStatus {
   pending: { count: number; next: number | null };
   /** 0.35: your notes that no team gets, because they look personal. */
   personal?: { count: number; notes: { id: number; text: string }[] };
+  /** 0.35.7: your notes in teams' projects that wait for `mypi team share`. */
+  unshared?: { count: number; projects: { name: string; count: number }[] };
   /** From 0.34.2. */
   onceKept?: number[];
 }
@@ -330,6 +332,11 @@ export async function teamCli(sub: string, cli: Cli) {
             `${kept.count === 1 ? '1 note of yours in a team project looks' : `${kept.count} notes of yours in team projects look`} personal, so no teammate has ${kept.count === 1 ? 'it' : 'them'}:`,
             ...kept.notes.map((n) => `  #${n.id} ${short(n.text)}`),
             `Share one with \`${cli.command} memory share N\`.`,
+          );
+        if (sync?.unshared?.count)
+          lines.push(
+            '',
+            `Not shared yet: ${sync.unshared.projects.map((p) => `${p.count} in ${p.name}`).join(', ')}. Your team gets ${sync.unshared.count === 1 ? 'it' : 'them'} when you run \`${cli.command} team share\` in the project.`,
           );
         return lines;
       });

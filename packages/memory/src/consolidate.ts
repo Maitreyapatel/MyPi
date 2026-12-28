@@ -154,7 +154,12 @@ export async function consolidateWithModel(
   for (const item of items.list({ limit: 100_000, status: ['active'] })) {
     // What you keep from the team is never read beside what it has: words of one could end in the other.
     // Nor is what looks personal, which a team's first look may keep.
-    const how = keptOf(item) ?? (item.project && personalStill(items, item) ? 'personal' : 'open');
+    // Nor what is not shared, for a secret either: only its person shares it. While nobody is signed in, a new note that
+    // goes later says so too: in a team's project they are left alone then (0.35.7).
+    const open = item.share === 'local' || item.share === 'blocked' ? item.share : 'open';
+    if (open === 'local' && !items.onChange && items.withTeam({ ...item, share: 'shared' }))
+      continue;
+    const how = keptOf(item) ?? (item.project && personalStill(items, item) ? 'personal' : open);
     const key = `${item.project ?? 'profile'} ${how}`;
     groups.set(key, [...(groups.get(key) ?? []), item]);
   }

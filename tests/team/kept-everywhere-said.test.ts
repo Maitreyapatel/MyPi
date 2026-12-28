@@ -12,6 +12,7 @@ import { memoryTool } from '../../packages/assistant/src/tools-memory.js';
 import { Actions } from '../../packages/assistant/src/actions.js';
 import { fakeLlm } from '../helpers/fake-llm.js';
 import { noteOf, type Computer, type KeptWorld } from '../helpers/kept-world.js';
+import { mergeAsShown } from '../helpers/team-person.js';
 import { assistantMsg, git, gitRepo, userMsg, writeSession } from '../helpers/tmp.js';
 import {
   holds,
@@ -703,6 +704,105 @@ describe('what the walks found', () => {
       for (const who of [desk, lap]) expect(noteOf(who, 'MARBLE')?.uid).toBe(note.uid);
     },
   );
+  const tidied = async (w: KeptWorld, desk: Computer, before: 'sent' | 'not sent') => {
+    const one = w.add(desk, 'The export runs at night');
+    const two = w.add(desk, 'MARBLE is slow');
+    if (before === 'sent') await w.settle();
+    const text = 'The export runs at night, and MARBLE is slow';
+    const llm = fakeLlm([
+      () => JSON.stringify({ actions: [{ action: 'merge', ids: [one.id, two.id], text }] }),
+    ]);
+    await consolidateWithModel(desk.memory.db, desk.memory.items, llm, { maxCalls: 1 });
+    await w.settle();
+    const { batch } = desk.memory.items.journal(20).find((e) => e.batch.startsWith('tidy'))!;
+    return { two, text, undo: () => desk.memory.items.undo(batch) };
+  };
+  for (const before of ['sent', 'not sent'] as const)
+    holds(
+      `two notes merged by the tidy-up (${before} before), the merge undone, one kept: its words go from Ben’s history`,
+      async (w) => {
+        const [desk, ben] = [await w.computer('desk'), await w.computer('ben', w.b.token)];
+        await w.settle();
+        const { two, text, undo } = await tidied(w, desk, before);
+        const his = noteOf(ben, 'at night')!;
+        expect(his.text).toBe(text);
+        ben.memory.items.pin(his.id, true, 'user');
+        undo();
+        await w.settle();
+        await desk.route('/memory/private', { id: two.id });
+        for (let i = 0; i < 3; i++) await w.settle();
+        expect(noteOf(ben, 'at night')?.text).toBe('The export runs at night');
+        expect(w.leaks('MARBLE', ben)).toEqual([]);
+        // What Ben did with the note can be undone as ever.
+        ben.memory.items.undo(batchOf(ben, his.id, 'pin'));
+        expect(noteOf(ben, 'at night')).toMatchObject({
+          text: 'The export runs at night',
+          status: 'active',
+        });
+      },
+    );
+  holds(
+    'a teammate’s pin can be undone after she gave the note other words, also when she had once kept it',
+    async (w) => {
+      const [desk, ben] = [await w.computer('desk'), await w.computer('ben', w.b.token)];
+      const note = w.add(desk, 'MARBLE is slow');
+      await w.settle();
+      await desk.route('/memory/private', { id: note.id });
+      await w.settle();
+      await desk.route('/memory/share', { id: note.id });
+      await w.settle();
+      const his = noteOf(ben, 'MARBLE')!;
+      ben.memory.items.pin(his.id, true, 'user');
+      await w.settle();
+      desk.memory.items.update(note.id, { text: 'The export is slow' }, 'update', 'extract');
+      await w.settle();
+      expect(noteOf(ben, 'export')).toMatchObject({ id: his.id, status: 'pinned' });
+      expect(w.leaks('MARBLE', ben)).toEqual([]);
+      ben.memory.items.undo(batchOf(ben, his.id, 'pin'));
+      expect(noteOf(ben, 'export')).toMatchObject({ text: 'The export is slow', status: 'active' });
+    },
+  );
+  holds('her own word that comes back from the other computer does not count again', async (w) => {
+    const [desk, lap] = [await w.computer('desk'), await w.computer('lap')];
+    const ben = await w.computer('ben', w.b.token);
+    const kept = w.add(desk, 'The export runs at night');
+    const open = w.add(desk, 'MARBLE is slow');
+    await desk.route('/memory/private', { id: kept.id });
+    await w.settle();
+    expect(noteOf(ben, 'MARBLE')).toBeDefined();
+    desk.sync.stop();
+    // On the laptop she shares the kept one by itself. The daily tidy-up puts the other into it.
+    const [one, two] = [noteOf(lap, 'at night')!, noteOf(lap, 'MARBLE')!];
+    await lap.route('/memory/share', { id: one.id });
+    const text = 'The export runs at night, and MARBLE is slow';
+    const llm = fakeLlm([
+      () => JSON.stringify({ actions: [{ action: 'merge', ids: [one.id, two.id], text }] }),
+    ]);
+    await consolidateWithModel(lap.memory.db, lap.memory.items, llm, { maxCalls: 1 });
+    await w.settle(lap);
+    expect(noteOf(ben, 'at night') ?? 'not yet').toBeDefined();
+    // A third computer of hers, where a note of its line is kept, says of it that she shared it by itself.
+    const project = [...w.fake.projects.values()].find((p) => p.remote.endsWith('acme/api'))!.id;
+    const mark = {
+      opId: 'shared-by-itself',
+      kind: 'note',
+      uid: one.uid,
+      project,
+      patch: { conflict: null },
+    };
+    const { results } = await w.call<{ results: { ok: boolean }[] }>(w.a.token, 'POST', 'push', {
+      ops: [mark],
+    });
+    expect(results).toEqual([expect.objectContaining({ ok: true })]);
+    await w.settle(lap);
+    // On the desktop, which has not heard, she keeps the other one: with what was made of it.
+    await desk.route('/memory/here', { id: open.id });
+    await desk.sync.start();
+    await desk.sync.ready;
+    for (let i = 0; i < 3; i++) await w.settle();
+    expect(w.leaks('MARBLE', ben)).toEqual([]);
+    expect(state(lap, one.id)).not.toBe(null);
+  });
   holds('replaced by two at once, a kept note does not go to and fro for ever', async (w) => {
     const { desk, lap, note } = await three(w);
     await desk.route('/memory/private', { id: note.id });
@@ -858,7 +958,7 @@ describe('what the walks found', () => {
       const [from, into] = [true, false].map(
         (personal) => desk.sync.projects().find((p) => p.personal === personal)!.project,
       );
-      await desk.route('/team/merge', { from, into });
+      await mergeAsShown(desk, from, into);
       await w.teamProject('api');
       await w.settle();
       expect(lap.sync.projects().map((p) => p.name)).toEqual(['api', 'web']);

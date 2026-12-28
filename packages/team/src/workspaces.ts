@@ -138,7 +138,8 @@ export async function adopt(sync: TeamSync, identity: Joinable, team?: string) {
   await sync.join(info);
   setOff(sync, identity.id, false);
   setOff(sync, known.id, false);
-  sweep(sync, info.id);
+  // A team that you are in has it, and this computer had not heard so: then what you wrote stays (0.35.7).
+  if (info.personal) sweep(sync, info.id);
   await sync.push();
   return info;
 }

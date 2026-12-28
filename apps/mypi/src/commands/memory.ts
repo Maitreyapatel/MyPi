@@ -63,6 +63,17 @@ import {
 } from '../output.js';
 import { COMMAND, VERSION } from '../version.js';
 
+/** What `mypi memory share N` says of that note. */
+export function sharedLine(
+  { status, supersededBy, team }: Pick<MemoryItem, 'status' | 'supersededBy'> & { team?: boolean },
+  command: string,
+): string {
+  if (status !== 'active' && status !== 'pinned')
+    return `is out of use, so no team gets it${supersededBy ? `. #${supersededBy} replaced it` : ''}`;
+  return team === false
+    ? `is on the list when you share its project with a team: \`${command} team share\``
+    : 'will be shared with your team';
+}
 const parseId = (value: string | undefined) => {
   const id = Number(String(value ?? '').replace(/^#|^m:|^\[m:|\]$/g, ''));
   if (!Number.isInteger(id) || id <= 0)
@@ -510,15 +521,17 @@ export async function memoryCommand(contexts: Contexts, args: string[]) {
     case 'wrong':
     case 'ok': {
       const here = sub === 'private' && flags.values.has('here');
-      const item = await call<MemoryItem>(context, here ? '/memory/here' : `/memory/${sub}`, {
-        id: parseId(flags.positionals[0]),
-      });
+      const item = await call<MemoryItem & { team?: boolean }>(
+        context,
+        here ? '/memory/here' : `/memory/${sub}`,
+        { id: parseId(flags.positionals[0]) },
+      );
       const done = {
         private:
           item.privateTo === 'me'
             ? 'stays on your own computers, never the team'
             : 'stays on this computer',
-        share: 'will be shared with your team',
+        share: sharedLine(item, COMMAND),
         wrong: 'is marked wrong (undo with memory undo)',
         ok: 'is now recalled for everyone',
       }[sub];

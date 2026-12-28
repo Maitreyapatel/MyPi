@@ -52,18 +52,18 @@ const teamGets = (d: Pick<DaemonContext, 'memory'>, run: TaskRecord | undefined)
   !!run && recallOf(d.memory.db, run) === 'team';
 /**
  * An agent of yours tells a run something, and it may have read all your notes. What it says may not be a
- * copy of one the run's team does not have: about you, or kept from the team.
+ * copy of one the run's team does not have: about you, kept from the team, or not shared yet.
  */
 function refuseCopy(sync: TeamSync, project: string, text: string) {
   const kept = sync.db
     .prepare(
       `SELECT text FROM items WHERE author IS NULL AND status IN ('active','pinned')
-       AND (kind = 'profile' OR (project = ? AND (private_to = 'me' OR share = 'private')))`,
+       AND (kind = 'profile' OR (project = ? AND (private_to = 'me' OR share IN ('private', 'local', 'blocked'))))`,
     )
     .all(project) as Row[];
   if (kept.some((note) => repeats(text, String(note.text))))
     throw new UserError(
-      'That repeats a note the person keeps from their team, and the team gets what this run says.',
+      'That repeats a note that the person’s team does not have, and the team gets what this run says.',
       'Say it without that, or ask the person to type it themselves.',
       'BAD_REQUEST',
     );

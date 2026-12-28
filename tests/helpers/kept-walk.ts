@@ -5,13 +5,15 @@ import { createHash } from 'node:crypto';
 import {
   applyExtraction,
   consolidateWithModel,
-  keptOf,
   type Delta,
   type ExtractOp,
+  keptOf,
+  teamSince,
 } from '@mypi/memory';
 import { looksPersonal, UserError, type JournalEntry, type MemoryItem } from '@mypi/shared';
 import { teamHas, TeamError, toHerself } from '@mypi/team';
 import { fakeLlm } from './fake-llm.js';
+import { mergeAsShown } from './team-person.js';
 import { keptWorld, tables, type Computer, type KeptWorld } from './kept-world.js';
 import { memoryRoutes, type DaemonContext } from '../../apps/mypi/src/daemon/main.js';
 
@@ -580,6 +582,14 @@ export class Walker {
     const told = alone ? ('never' as const) : false;
     this.kept.push({ at: this.at, knew, words, again, news, who, told, heard: new Set() });
   }
+  /** She read the list and said yes. That is no word against what she kept, once this computer hears of it. */
+  listed(who: Computer, done: unknown) {
+    const { groups } = done as { groups: { shared: { id: number }[] } };
+    for (const { id } of groups.shared) {
+      const uid = String(who.memory.items.get(id)?.uid);
+      this.sharedNotes.set(uid, [...(this.sharedNotes.get(uid) ?? []), this.at]);
+    }
+  }
   shares(who: Computer, item: Pick<MemoryItem, 'text' | 'uid'>) {
     this.hears(who).add(this.at);
     const uid = String(item.uid);
@@ -994,7 +1004,9 @@ export class Walker {
         return;
       case 'shareProject':
         this.twice(who);
-        return this.online(who, () => who.route('/team/share', { cwd: w.repo }));
+        return this.online(who, async () =>
+          this.listed(who, await who.route('/team/share', { cwd: w.repo })),
+        );
       case 'moveProject': {
         this.twice(who);
         // The server may go away in the middle of it.
@@ -1002,8 +1014,8 @@ export class Walker {
         if (b % 3 === 0)
           w.fake.cut = () => (nth++ === 1 + (a % 9) ? (b % 2 ? 'before' : 'after') : null);
         try {
-          await this.online(who, () =>
-            who.route('/team/share', { cwd: w.repo, team: w.team.slug }),
+          await this.online(who, async () =>
+            this.listed(who, await who.route('/team/share', { cwd: w.repo, team: w.team.slug })),
           );
         } finally {
           w.fake.cut = null;
@@ -1015,9 +1027,7 @@ export class Walker {
         const from = all.find((p) => p.personal);
         const into = all.find((p) => !p.personal && p.name === 'web');
         if (from && into)
-          await this.online(who, () =>
-            who.route('/team/merge', { from: from.project, into: into.project }),
-          );
+          await this.online(who, () => mergeAsShown(who, from.project, into.project));
         return;
       }
       case 'switchOff':
@@ -1188,7 +1198,16 @@ export class Walker {
         });
         if (this.rough || !plain || !words.length || !team.has(note.project ?? '')) continue;
         if (!['active', 'pinned'].includes(note.status) || looksPersonal(note, ['Ann'])) continue;
-        if (note.share === 'local' && note.created < Date.now() - 60_000) continue;
+        // But one from before this computer knew that a team has the project, from another project, or from her other
+        // computer, or new words of such a one: it was on no list, and waits for one.
+        const { items, db } = ann[i]!.memory;
+        let first = note.id;
+        for (let one = items.rewordingOf(first); one; one = items.rewordingOf(one.id))
+          first = one.id;
+        const written = items.born(first);
+        const since = teamSince(db, note.project!)?.entry ?? 0;
+        const isNew = written?.project === note.project && written!.entry > since;
+        if (note.share === 'local' && !isNew) continue;
         const his = ben.memory.items
           .list({ status: [...EVERY], limit: 10_000 })
           .find((n) => n.uid === note.uid);

@@ -57,7 +57,7 @@ const TABLE = `
     --yes                       Do not ask
   memory private N              Keep a note to your own computers, never the team (removes it there if it was shared)
     --here                      Keep it on this computer only
-  memory share N                Share a project note that MyPi kept private because it looked personal
+  memory share N                Share a project note: one you kept, one that looked personal, or one your team does not have yet
   memory team-wide N            Move a note to your team's handbook, recalled in every team project
   memory wrong N                Mark a note wrong so it is no longer recalled (also for teammates' notes)
   memory ok N                   OK a teammate's note learned from research or the web, so agents recall it

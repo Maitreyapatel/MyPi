@@ -241,6 +241,34 @@ export function resolveProject(db: Db, id: string): string {
 }
 const isTeam = (db: Db, id: string) =>
   !!db.prepare('SELECT 1 FROM team_projects WHERE project = ?').get(id);
+const TEAM_SINCE = 'team.since';
+/** A moment: when it was, and the last entry that the journal had. What came first is for the journal to say. */
+export interface Since {
+  at: number;
+  entry: number;
+  /** Which team it was: the server, your account there and the workspace (`teamName`). */
+  team: string;
+}
+export const rightNow = (db: Db, team: string): Since => ({
+  at: Date.now(),
+  entry: Number((db.prepare('SELECT max(id) AS id FROM journal').get() as Row).id ?? 0),
+  team,
+});
+/**
+ * A team as this computer knows it, by the server that it asked last: what you said about one team is no word for another,
+ * nor for one of the same name on another server, or of your other account.
+ */
+export const teamName = (db: Db, workspace: unknown): string =>
+  [getMeta<string>(db, 'team.featuresOf'), getMeta<string>(db, 'team.me'), workspace]
+    .map((part) => String(part ?? ''))
+    .join(' ');
+/** Since when this computer knows that a team has a project, by its id here (0.35.7). */
+export const teamSince = (db: Db, project: string): Since | null =>
+  getMeta<Record<string, Since>>(db, TEAM_SINCE)?.[project] ?? null;
+export function setTeamSince(db: Db, project: string, since: Since | null) {
+  const { [project]: _, ...rest } = getMeta<Record<string, Since>>(db, TEAM_SINCE) ?? {};
+  setMeta(db, TEAM_SINCE, since === null ? rest : { ...rest, [project]: since });
+}
 export const separatedPairs = (db: Db) => new Set(getMeta<string[]>(db, SEPARATE) ?? []);
 export function keepSeparate(db: Db, a: string, b: string) {
   setMeta(db, SEPARATE, [...separatedPairs(db).add(pairKey(a, b))]);

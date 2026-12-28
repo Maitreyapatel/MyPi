@@ -115,8 +115,8 @@ another disk, or the same name) are suggested at the top: **Merge** them or **Ke
 ("website · disk2"). Every merge and rename is in **History**, where **Undo** takes it back.
 When both projects sync to MyPi Cloud, the merge happens there too, and your other computers
 follow on their next sync. That kind of merge can't be undone, so MyPi asks first. Into a team's
-project, notes that look personal stay on your own computers. Projects in temporary folders, or
-with only runs, are hidden until you ask.
+project, it shows which of your notes the team gets; notes that look personal stay on your own
+computers. Projects in temporary folders, or with only runs, are hidden until you ask.
 
 MyPi organizes topics in the background, at most once a day per project and only when notes
 changed. New notes join the closest topic without a model call; a model call is made only when

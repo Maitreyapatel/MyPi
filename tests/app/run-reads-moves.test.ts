@@ -155,8 +155,24 @@ it('an agent of his cannot hand a run a copy of a note he keeps from the team', 
   const tell = (task: string, more: Record<string, unknown>) =>
     ben.route('/research/note', { task, text, ...more });
   await expect(tell(shared.id, { agent: 'claude-code' })).rejects.toThrow(
-    'That repeats a note the person keeps from their team',
+    'That repeats a note that the person’s team does not have',
   );
+  // Nor of one that waits for him to share it.
+  const waits = 'The staging box is paid by the other customer, says WAITMARK.';
+  const { id } = ben.memory.items.add(
+    {
+      kind: 'project',
+      type: 'fact',
+      project: ben.memory.project(repo).id,
+      text: waits,
+      source: 'user',
+    },
+    'user',
+  );
+  ben.memory.items.mark(id, 'local');
+  await expect(
+    tell(shared.id, { agent: 'claude-code', text: `Know this: ${waits}` }),
+  ).rejects.toThrow('That repeats a note that the person’s team does not have');
   await tell(shared.id, { agent: 'claude-code', text: 'Look at the loop first.' });
   // His own words are his, and the team gets nothing of a private run.
   await tell(shared.id, {});
@@ -172,8 +188,10 @@ it('nor start one with a spec that has a copy of it', async () => {
   const start = (name: string, more: Record<string, unknown>) =>
     ben.route('/research/start', { cwd: repo, name, ...more });
   writeFileSync(join(dir, 'copy.md'), spec('The score matters to one customer, so lower it.'));
-  await expect(start('copy', { via: 'codex' })).rejects.toThrow('That repeats a note the person');
-  await expect(start('copy', { via: 'pi' })).rejects.toThrow('That repeats a note the person');
+  await expect(start('copy', { via: 'codex' })).rejects.toThrow(
+    'That repeats a note that the person',
+  );
+  await expect(start('copy', { via: 'pi' })).rejects.toThrow('That repeats a note that the person');
   // He may say it himself, and a private run may have it.
   await start('copy', { private: true, via: 'pi' });
 });

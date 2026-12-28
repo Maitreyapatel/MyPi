@@ -8,7 +8,11 @@ import type { TeamApi } from './api.js';
 import type { Cli } from './cli.js';
 
 type Named = Pick<TeamWorkspace, 'id' | 'slug' | 'name'>;
+/** Why nothing went (`code`): there are other notes to share by now than on the list that was read (0.35.7). */
+export const LIST_CHANGED = 'LIST_CHANGED';
 interface Preview {
+  /** Names this list, for the call that shares it (0.35.7; the background service from before gives none). */
+  print?: string;
   project: { name: string; remote: string | null };
   team: { id: string; personal?: number } | null;
   groups: Record<'shared' | 'private' | 'blocked', { id: number; text: string; why?: string }[]>;
@@ -36,8 +40,6 @@ interface Project {
 export const teamNamed = <T extends Named>(teams: T[], wanted: string): T | undefined =>
   teams.find((t) => t.slug === wanted || t.id === wanted) ??
   teams.find((t) => t.name.toLowerCase() === wanted.trim().toLowerCase());
-/** How many of the notes that go are named before the question. */
-const LISTED = 15;
 const short = (text: string) => (text.length > 90 ? `${text.slice(0, 89)}…` : text);
 
 /** Which team, in words: the one that is not there, the ones there are, or how to make one. */
@@ -63,8 +65,17 @@ export async function here(cli: Cli): Promise<Project> {
   return project;
 }
 
-/** `mypi team share`: what would go, then the question, then it goes. */
+/** `mypi team share`: what would go, then the question, then it goes: just what was read. */
 export async function shareCli(cli: Cli) {
+  for (let left = 5; ; left--)
+    try {
+      return await shareOnce(cli);
+    } catch (error) {
+      if (!left || !(error instanceof UserError) || error.code !== LIST_CHANGED) throw error;
+      cli.out('There are other notes to share by now, so nothing went. This is the new list.');
+    }
+}
+async function shareOnce(cli: Cli) {
   const { command, flags } = cli;
   const named = cli.flag('team');
   const yes = flags.values.has('yes');
@@ -99,11 +110,8 @@ export async function shareCli(cli: Cli) {
     cli.out(
       `This folder is no git repository. Write a note about it with \`${command} remember --project "…"\`.`,
     );
-  for (const n of shared.slice(0, LISTED)) cli.out(`  #${n.id} ${short(n.text)}`);
-  if (shared.length > LISTED)
-    cli.out(
-      `  …and ${shared.length - LISTED} more. All notes of this project: \`${command} memory list\`.`,
-    );
+  // Each of them, with all its words, however many there are (0.35.7).
+  for (const n of shared) cli.out(`  #${n.id} ${n.text}`);
   for (const n of kept.slice(0, 5))
     cli.out(`  stays private (${n.why}): #${n.id} ${short(n.text)}`);
   for (const n of blocked.slice(0, 5))
@@ -122,6 +130,7 @@ export async function shareCli(cli: Cli) {
   const result = await cli.call<{ project: TeamProjectInfo }>('/team/share', {
     cwd: process.cwd(),
     team: into?.slug ?? named,
+    ...(preview.print ? { print: preview.print } : {}),
   });
   const { name } = result.project;
   const notes = shared.length === 1 ? '1 note' : `${shared.length} notes`;

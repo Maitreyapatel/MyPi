@@ -257,6 +257,12 @@ a.card:hover {
   background: var(--surface-2);
 }
 
+/* What goes when a person says yes: all of it, in a box of its own when that is much. */
+.read-first {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
 /* Notes */
 :is(ul.notes, ul.episodes, ul.changes, ul.tasks) {
   margin: 0;

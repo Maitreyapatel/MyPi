@@ -94,6 +94,38 @@ export function inMe(item: MemoryItem) {
   // Also when only you see its project: that may go to a team, and this one does not.
   return kept === 'me';
 }
+/**
+ * A note that is open again, and waits for you to share it (0.35.7): it stands in no project of a server. Your other
+ * computers have it from its copy in `me:` alone, so that stays, and follows what you do with the note here. So do new
+ * words of such a note.
+ */
+export const copied = (sync: TeamSync, item: MemoryItem, seen: readonly number[] = []): boolean =>
+  !!item.uid &&
+  !sync.noteStands(item.uid) &&
+  !sync.waiting('note', item.uid) &&
+  hasCopy(sync, item, seen);
+/** An open note has a copy in `me:`, or came from one that has: also when it was corrected twice before that went. */
+export function hasCopy(sync: TeamSync, item: MemoryItem, seen: readonly number[] = []): boolean {
+  if (item.author || item.kind !== 'project' || keptOf(item) || !item.uid) return false;
+  if (sync.noteStands(keptUid(item.uid))) return true;
+  const before = sync.db
+    .prepare('SELECT id FROM items WHERE superseded_by = ? AND author IS NULL ORDER BY id')
+    .all(item.id) as Row[];
+  return before
+    .filter(({ id }) => !seen.includes(Number(id)))
+    .some(({ id }) => copied(sync, sync.items.require(Number(id)), [...seen, item.id]));
+}
+/** Your open notes with a copy in `me:`. */
+export const openCopies = (sync: TeamSync): MemoryItem[] =>
+  (
+    sync.db
+      .prepare(
+        `SELECT i.id FROM items i JOIN team_records r ON r.kind = 'note' AND r.uid = i.uid || '.me'
+           AND r.deleted = 0 AND r.version > 0
+         WHERE i.author IS NULL AND i.kind = 'project' AND i.private_to IS NULL AND i.share != 'private'`,
+      )
+      .all() as Row[]
+  ).map((row) => sync.items.require(Number(row.id)));
 /** Queue a note for your `me:` project (or its removal from there). */
 export function queueMe(sync: TeamSync, item: MemoryItem, delay = 2000) {
   const me = meRow(sync);
@@ -108,11 +140,12 @@ export function meData(
   sync: TeamSync,
   item: MemoryItem | undefined,
 ): Record<string, unknown> | 'blocked' | null {
-  if (!item || !meOn(sync) || !inMe(item)) return null;
+  if (!item || !meOn(sync) || !(inMe(item) || copied(sync, item))) return null;
   if (findSecret(item.text)) return 'blocked';
   // One that you do not keep goes by its own id, so the other computers do not take it for kept.
   const next = item.supersededBy ? sync.items.get(item.supersededBy) : undefined;
-  const nextUid = !next || keptOf(next) === 'here' ? null : inMe(next) ? meUid(next) : next.uid;
+  const there = next && (inMe(next) || copied(sync, next));
+  const nextUid = !next || keptOf(next) === 'here' ? null : there ? meUid(next) : next.uid;
   return {
     text: forTeam(item.text),
     type: item.type,
@@ -174,6 +207,8 @@ export function sweepMe(sync: TeamSync) {
     sync.queue('note', uid, String(me.id), 0);
     queued++;
   }
+  // So are the copies of notes that wait (`copied`).
+  if (unsent) for (const note of openCopies(sync)) if (copied(sync, note)) queueMe(sync, note, 0);
   return queued;
 }
 /** Hand your newest session summaries to the outbox (a scan, so nothing refused is lost). */
@@ -331,14 +366,17 @@ function applyKept(
   // Shared here, and its removal there is on its way. If another computer shared it, and it is kept there
   // again since, then it is kept.
   if (!kept && ((waiting && said?.by === 'user') || !isNews(r, known))) return 0;
-  if (kept !== 'me') keepHere(sync, item, 'me');
+  // It is open again here, and waits. What another computer did with its copy is a change of the note, and no word that it
+  // is kept (`copied`).
+  const open = copied(sync, item) && !!known && !known.deleted;
+  if (kept !== 'me' && !open) keepHere(sync, item, 'me');
   // The project stays the one here: the folder may be known by another key on this computer.
   const note = noteIn(sync, r, item.project, null);
   const own = sync.waiting('note', uid)?.base;
   const there = sync.known('note', uid);
   const base = waiting
     ? waiting.base
-    : kept === 'me'
+    : kept === 'me' || open
       ? baseOf(sync, known, item, note)
       : (own ?? (there && !there.deleted ? there.data : null));
   const changed = takeChange(sync, item, note, base, batch);

@@ -118,13 +118,18 @@ Before a note goes, MyPi checks it every time:
   it replaced and for its new words, and when you undo, move, merge or leave something.
 - **A note you take back goes from your team's computers** with their next sync, from their history
   too. `mypi team status` names notes that you once kept and a team has: older versions let some out.
+- **What is from before stays with you.** Notes you wrote before your team had the project go when you
+  share them, with `mypi team share` or one by one. Until then they say "not shared yet", and
+  `mypi team status` counts them. The same holds for what MyPi learns later from a session before
+  that. Your agents are given such a note, and may use its words in a new one. Keep a note that
+  nobody should hear of: `mypi memory private N`.
 - **Notes about you never go to a team.** Notes that look personal the first time ("I prefer…",
   "the user likes…", your own name) stay on your own computers. `mypi memory share N` shares one
   anyway.
 - **Secrets block a note.** Keys, tokens, passwords in links. Fix the text and it goes. The server
   checks again.
 - **Home folders** become `~` (`/home/alice/work/api` → `~/work/api`).
-- **A short wait.** New notes go after 10 minutes, so you can keep one back first.
+- **A short wait.** New notes go after 10 minutes, so you can keep one back first. Correct one in that time, and only the new words go.
   `mypi memory private N` keeps it to your own computers, never the team; so do
   `/memory private N` in Pi and **Keep to my computers** in the browser.
   `mypi memory private N --here` (**This computer only**) keeps it on this computer only. Change the

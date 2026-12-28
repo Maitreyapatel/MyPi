@@ -80,3 +80,12 @@ export async function teamPerson(
   void repo;
   return { memory, sync, routes, route, fire, emitted, logged, root, id: me.body.user.id };
 }
+/** Merge two projects that sync as the page does: into one of a team with the list of what that gives away. */
+export async function mergeAsShown(
+  who: Pick<Awaited<ReturnType<typeof teamPerson>>, 'route'>,
+  from: string | undefined,
+  into: string | undefined,
+) {
+  const { print } = await who.route<{ print?: string }>('/team/merge/preview', { from, into });
+  return who.route('/team/merge', { from, into, ...(print ? { print } : {}) });
+}

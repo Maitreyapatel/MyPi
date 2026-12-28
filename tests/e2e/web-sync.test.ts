@@ -124,6 +124,18 @@ test('a note offers where it may go: the team, your own computers, this computer
     'Keep to my computers',
     'Make team-wide',
   ]);
+  // From before the team had the project (0.35.7): only you share it, and it says so where the team is.
+  const before = note({ share: 'local' });
+  expect(keptLabel(before, true)).toBe('not shared yet');
+  expect(keptLabel(before)).toBeNull();
+  expect(keptLabel(note({ share: 'local', author: 'u2' }), true)).toBeNull();
+  expect(keptLabel(note({ share: 'pending' }), true)).toBeNull();
+  expect(labels(before, team)).toEqual([
+    'Share with team',
+    'Keep to my computers',
+    'This computer only',
+    'Make team-wide',
+  ]);
   // Your private workspace already reaches only your computers.
   expect(labels(note(), mine)).toEqual(['This computer only']);
   expect(labels(note({ share: 'local' }), mine)).toEqual(['This computer only']);

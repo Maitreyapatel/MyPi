@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { forgetIdentities, memoryMap } from '@mypi/memory';
 import { api, startBackend, type Backend } from '../helpers/backend.js';
-import { teamPerson } from '../helpers/team-person.js';
+import { mergeAsShown, teamPerson } from '../helpers/team-person.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 
 // 0.25: two projects that both sync (a folder that moved made a second one) merge on the server,
@@ -183,10 +183,18 @@ describe('merging projects that sync', () => {
       'the folder to join',
     );
     await alice.sync.sync();
-    await alice.route('/team/merge', {
-      from: alice.memory.project(scratch).id,
-      into: alice.memory.project(shared).id,
-    });
+    const [from, into] = [alice.memory.project(scratch).id, alice.memory.project(shared).id];
+    // Not without the list of what the team gets (0.35.7). It is the one that `mypi team share` has.
+    await expect(Promise.resolve(alice.route('/team/merge', { from, into }))).rejects.toThrow(
+      'share your notes with the team',
+    );
+    const gives = await alice.route<{ team: string; groups: { shared: { text: string }[] } }>(
+      '/team/merge/preview',
+      { from, into },
+    );
+    expect(gives.team).toBe('Acme');
+    expect(gives.groups.shared.map((n) => n.text)).toEqual(['The api retries uploads three times']);
+    await mergeAsShown(alice, from, into);
     await bob.sync.sync();
     expect(texts(bob, bob.memory.project(shared).id)).toEqual([
       'The api retries uploads three times',

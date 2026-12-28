@@ -62,7 +62,25 @@ or the home folder. Notes about you, notes kept from a team and session summarie
 account's own `me:` project (`me.ts`), never to a team. The guard lets notes that look personal
 into the private workspace and keeps them from teams; a note its person keeps goes to neither. `cloud off` deletes the server copy and
 remembers the choice (`cloud.off` in the memory's meta). `team share --team` moves a private
-project into a team (`moveToTeam`). The cloud address is one constant
+project into a team (`moveToTeam`).
+
+**Whether a team gets a note** has one answer, `TeamSync.goes` (0.35.7). A note the team has goes on
+syncing. Any other needs a reason from the time since this computer knows that the team has the
+project (`teamSince`: a number of the journal, and which team, server and account it was): its person
+shared it by itself, or read it on the list of `team share` and said yes; or it was written there
+since; or it is new words of such a note. The reasons are read from the journal, so an undo, a
+sign-out or another project in between change nothing, and each sync asks for what is missing
+(`sweepTeams`). What the journal could not say later is written down when it is known: `passed`,
+`left` (`Items.noted`), and `waits` for a note that was learned from a session before that time, or
+with words that only a waiting note has (`waitsHere` in extract.ts). What was said of a note counts
+for its later words, never for those that were there already. A note out of use stays here in any case,
+and where a note that the team has was corrected twice, its record names the words that went
+(`nextThere`). Changes while nobody is signed in wait in the outbox (`Items.unheard`). The list is
+binding: the call that shares names what was shown (`print`), only those notes go at once, and
+`LIST_CHANGED` sends the new list instead. On the server a project that moves or merges into a team
+leaves notes out of use behind (`leaveBehind`), for every client, and tells their person's other
+computers first what each said last. `tests/team/what-a-team-gets*.test.ts` hold both
+halves: what must stay, and what must still arrive. The cloud address is one constant
 (`packages/shared/src/cloud.ts`); `MYPI_CLOUD_URL` overrides it, and tests set it to nothing.
 The first-run question lives in `apps/mypi/src/first-run.ts` and is asked only at a terminal.
 
