@@ -1,6 +1,6 @@
 // Signing in to a server (MyPi Cloud, or one your organisation runs) and choosing which
 // repositories sync to your private workspace there.
-import type { Memory } from '@mypi/memory';
+import { keptOf, type Memory } from '@mypi/memory';
 import {
   cloudUrl,
   errorMessage,
@@ -211,7 +211,7 @@ export function cloudRoutes(
         continue;
       }
       const info = await adopt(sync, identity);
-      added.push(info.name);
+      if (info.personal) added.push(info.name);
     }
     host.emit('team.changed', {});
     return { added, here: b.all ? undefined : here(b) };
@@ -427,12 +427,21 @@ export async function cloudCli(sub: string, cli: Cli) {
 /**
  * What `team share --team` does to a project that is already in your private workspace. What no
  * team may have leaves it first (`leaveFirst`), and the server moves it only
- * when nothing changed since: another computer's note gets the same check before it goes.
+ * when nothing changed since: another computer's note gets the same check before it goes. `check` throws when other
+ * notes would go than you have read (0.35.7).
  */
-export async function moveToTeam(sync: TeamSync, project: string, team: string) {
+export async function moveToTeam(
+  sync: TeamSync,
+  project: string,
+  team: string,
+  check: () => void = () => {},
+) {
   for (let attempt = 0; ; attempt++) {
     await sync.pull().catch(() => {});
+    check();
     await leaveFirst(sync, project);
+    // Once more: that took a moment, and a note that was learned in it may have gone to the project.
+    check();
     try {
       const info = await sync.api!.post<TeamProjectInfo>(`projects/${project}/move`, {
         team,
@@ -451,7 +460,12 @@ export async function moveToTeam(sync: TeamSync, project: string, team: string) 
  * two copies of one folder after it moved. The server moves every note; this computer and your
  * others then merge their copies. Into a team's project, what no team may have leaves first.
  */
-export async function mergeIntoProject(sync: TeamSync, from: string, into: string) {
+export async function mergeIntoProject(
+  sync: TeamSync,
+  from: string,
+  into: string,
+  check: () => void = () => {},
+) {
   if (!sync.features.has('merge'))
     throw new UserError(
       "Your server can't merge projects that sync yet.",
@@ -462,7 +476,9 @@ export async function mergeIntoProject(sync: TeamSync, from: string, into: strin
     | undefined;
   for (let attempt = 0; ; attempt++) {
     await sync.pull().catch(() => {});
+    check();
     if (target && !target.personal) await leaveFirst(sync, from);
+    check();
     try {
       const info = await sync.api!.post<TeamProjectInfo>(`projects/${from}/merge`, {
         into,
@@ -490,10 +506,18 @@ export const runsToLeave = (sync: TeamSync, project: string): string[] =>
   ).map((row) => String(row.uid));
 /**
  * Before the records of a project of your private workspace reach a team (0.34.2): what no team may have
- * leaves it, whatever its state. Notes you keep, notes that look personal, the votes and comments on
- * them, and the results of its runs. When one cannot leave, nothing goes.
+ * leaves it. Notes you keep, notes that look personal, the votes and comments on
+ * them, and the results of its runs. Notes that are out of use do not go along either (0.35.7): the list that you say
+ * yes to does not have the words you corrected, nor what you marked wrong. The server leaves them behind as it moves
+ * the project; on one from before they leave here. When one cannot leave, nothing goes.
  */
 async function leaveFirst(sync: TeamSync, project: string) {
+  const refused = (error: unknown) => {
+    throw new UserError(
+      `Nothing went to the team: something you keep could not leave the project first (${errorMessage(error)}).`,
+      'Check your connection, then try again.',
+    );
+  };
   const row = sync.db.prepare('SELECT project FROM team_projects WHERE id = ?').get(project) as
     | { project: string }
     | undefined;
@@ -518,38 +542,38 @@ async function leaveFirst(sync: TeamSync, project: string) {
       | undefined;
     return found && sync.items.get(found.id);
   };
-  const send = async (op: Omit<PushOp, 'opId'>) => {
-    try {
-      await sync.send(op);
-    } catch (error) {
-      throw new UserError(
-        `Nothing went to the team: something you keep could not leave the project first (${errorMessage(error)}).`,
-        'Check your connection, then try again.',
-      );
-    }
-  };
   for (const { uid } of records('note')) {
     const item = itemOf(uid);
     if (item && sync.mayGo(item).keep) sync.keepPersonal(item.id);
   }
+  // The server leaves behind what it knows to be out of use: it hears first what changed here.
+  const leaves = sync.features.has('left-behind');
+  if (leaves) await sync.flush(project).catch(refused);
+  const ops: Omit<PushOp, 'opId'>[] = [];
+  const again: string[] = [];
   const gone = new Set<string>();
   for (const { uid, data } of records('note')) {
     const item = itemOf(uid);
+    const used = (status: unknown) => status === 'active' || status === 'pinned';
+    const inUse = item && used(item.status);
+    if (leaves && item && !inUse && !keptOf(item) && !used(data.status)) continue;
     // One that is no longer here was forgotten, and its removal is still on its way. One that was changed
     // here stands there with its old words: those are looked at too.
-    const may = item && sync.mayGo(item).share === 'shared';
+    const may = inUse && sync.mayGo(item).share === 'shared';
     if (may && sync.mayGo({ ...item, text: String(data.text) }).share === 'shared') continue;
     const op = { kind: 'note' as const, uid, project };
-    await send(item ? sync.removal(op, item.id) : { ...op, deleted: true });
-    if (may) sync.queue('note', uid, project, 0);
+    ops.push(item ? sync.removal(op, item.id) : { ...op, deleted: true });
+    if (may) again.push(uid);
     else gone.add(uid);
   }
   for (const kind of ['vote', 'comment'] as const)
     for (const { uid, data } of records(kind))
       if (gone.has(String(data.note ?? data.on ?? '').replace(/^note:/, '')))
-        await send({ kind, uid, project, deleted: true });
+        ops.push({ kind, uid, project, deleted: true });
   for (const uid of runsToLeave(sync, project))
-    await send({ kind: 'run', uid, project, deleted: true });
+    ops.push({ kind: 'run', uid, project, deleted: true });
+  await sync.send(...ops).catch(refused);
+  for (const uid of again) sync.queue('note', uid, project, 0);
 }
 /** The newest change of a project this computer has seen, so the server can say it changed since. */
 const seenOf = (sync: TeamSync, project: string) =>

@@ -175,6 +175,7 @@ export const EXPOSED_ROUTES = [
     'handbook/add',
     // 0.25: merging two projects that both sync (Memories asks first).
     'merge',
+    'merge/preview',
     // 0.26: hand-offs to you, and dismissing one (sending one is for this computer's terminal).
     'handoffs',
     'handoff/dismiss',

@@ -31,6 +31,14 @@ export const keptIn = (items: Items, projects?: readonly (string | null | undefi
  */
 export const personalStill = (items: Items, item: MemoryItem) =>
   looksPersonal(item) && items.said(item.id)?.how !== 'open' && !items.withTeam(item);
+/** Your notes in a team's project that the team does not have, and that are not on their way there (0.35.7). */
+export function waitingIn(items: Items, project: string | null | undefined): MemoryItem[] {
+  const team = items.db.prepare('SELECT 1 FROM team_projects WHERE project = ? AND personal = 0');
+  if (!project || !team.get(project)) return [];
+  return items
+    .list({ project, kind: 'project', limit: 100_000 })
+    .filter((n) => !n.author && (n.share === 'local' || n.share === 'blocked'));
+}
 /** Of a transcript (`sessionWindow`), only what the person typed: no reply, command, tool or error. */
 const typedBy = (transcript: string) =>
   transcript
@@ -131,6 +139,28 @@ export function keptWords(
 }
 
 /**
+ * Whether a learned text took words from one of these notes (0.35.7): two of its telling words are in the note, and nobody
+ * said them in the session, nor does the note that is changed or an open one (`known`). The model that learns was given
+ * them all. For notes that wait for their person: what an agent said of the same thing is ordinary work.
+ */
+export function tookWords(
+  text: string,
+  notes: readonly MemoryItem[],
+  { transcript, known = '', before = '' }: Judged,
+): boolean {
+  if (!notes.length) return false;
+  const said = [...new Set(tellingWords(`${transcript}\n${known}\n${before}`))];
+  const words = tellingWords(text).filter((word) => !same(word, said));
+  return (
+    words.length > 1 &&
+    notes.some((note) => {
+      const theirs = tellingWords(note.text);
+      return words.filter((word) => near(word, theirs)).length > 1;
+    })
+  );
+}
+
+/**
  * Whether a text says one of these notes again (0.35.6): most of its telling words are there, and one of them
  * is in none of the `open` texts.
  */
@@ -186,7 +216,8 @@ export function keptWhenWritten(
   if (session && onlyTeam(db, session)) return null;
   const notes = keptIn(items).filter((note) => note.id !== old?.id);
   if (!notes.length) return null;
-  const mine = new Set(notes.map((note) => note.id));
+  // Nor is what waits for its person: no team has read it.
+  const mine = new Set([...notes, ...waitingIn(items, project)].map((note) => note.id));
   const places = [project, handbookFor(db, project)];
   const open = items
     .list({ limit: 100_000 })
@@ -203,6 +234,9 @@ export function keptWhenWritten(
   // With no server yet it is for the person's computers: it goes there once they sign in.
   return getMeta<string[]>(db, 'team.features')?.includes('me') === false ? 'here' : 'me';
 }
+/** What the answer says of a note that a team does not get yet (0.35.7). */
+export const waitsNote = () =>
+  `Your team does not have it yet: it waits for you to share it. \`${commandName()} team share\` shows what waits, and asks.`;
 /** What the answer says of such a note. */
 export const keptNote = (id: number) =>
   `It has words of a note that is only yours, so it stays yours. To share it: \`${commandName()} memory share ${id}\`.`;

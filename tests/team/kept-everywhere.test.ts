@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { forgetIdentities, keptOf, mergeProjects } from '@mypi/memory';
 import { toHerself } from '@mypi/team';
 import { noteOf, until, type Computer, type KeptWorld } from '../helpers/kept-world.js';
+import { mergeAsShown } from '../helpers/team-person.js';
 import { git, gitRepo } from '../helpers/tmp.js';
 import { holds, PRIVATE, WAYS, state, batchOf, share, olderPush } from '../helpers/kept-cases.js';
 
@@ -141,7 +142,7 @@ describe('a project of the private workspace goes to a team', () => {
       const [from, into] = [true, false].map(
         (personal) => lap.sync.projects().find((p) => p.personal === personal)!.project,
       );
-      await lap.route('/team/merge', { from, into });
+      await mergeAsShown(lap, from, into);
       const ben = await w.computer('ben', w.b.token);
       await w.settle();
       hidden(w, ben, 'QUARTZ');
@@ -164,7 +165,7 @@ describe('a project of the private workspace goes to a team', () => {
       const [from, into] = [true, false].map(
         (personal) => desk.sync.projects().find((p) => p.personal === personal)!.project,
       );
-      await desk.route('/team/merge', { from, into });
+      await mergeAsShown(desk, from, into);
       const ben = await w.computer('ben', w.b.token);
       await w.settle();
       hidden(w, ben, 'QUARTZ', 'BASALT', 'GRANITE', 'MARBLE');
@@ -541,7 +542,7 @@ describe('a project the team has', () => {
           kind: 'note',
           uid: `${note.uid}.me`,
           project: me.id,
-          patch: { status: 'superseded', supersededBy: next },
+          patch: { status: 'superseded', supersededBy: `${next}.me` },
           before: { status: 'active', supersededBy: null },
         },
       ],

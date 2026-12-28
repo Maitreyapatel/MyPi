@@ -22,6 +22,7 @@ import type { Embedder } from './embeddings.js';
 import { episodeCount } from './episodes.js';
 import { extractSession, type ExtractResult } from './extract.js';
 import { Items, type Kept } from './items.js';
+import { firstLook } from './first-look.js';
 import { keptWhenWritten, type Writer } from './kept.js';
 import { recall, type RecallOptions } from './recall.js';
 import type { Llm } from './llm.js';
@@ -109,6 +110,7 @@ export class Memory {
     readonly options: MemoryOptions,
   ) {
     this.items = new Items(db);
+    firstLook(this.items);
     this.vectors = new VectorIndex(db);
     this.embedder = options.embedder;
   }

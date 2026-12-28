@@ -291,18 +291,19 @@ function applyTheirs(
   const project = projectOf(s, r.project);
   if (project === null) return 0;
   const note = noteIn(s, r, project, r.author);
-  // Its words are its author's, whatever you change of it. If they took it back and shared it again with
-  // other words, those before are not yours to have.
+  // Its words are its author's, whatever you change of it. Those before are not yours to have, also when they took it
+  // back and shared it again with others: they leave the journal here (`authorReworded`).
   const reworded = !!item && item.text !== note.text;
-  if (reworded && sharedByAct(r.data)) s.takenBack.add(item.id);
   if (stays) {
     if (!reworded) return 0;
     if (waiting!.base) s.rebase('note', r.uid, { ...waiting!.base, text: note.text });
     const { status, supersededBy, held } = item;
     s.items.applyRemote(r.uid, { ...note, status, supersededBy, held: !!held }, batch);
+    s.items.authorReworded(item.id, note.text);
     return 1;
   }
   const id = s.items.applyRemote(r.uid, note, batch);
+  if (reworded) s.items.authorReworded(item.id, note.text);
   // Notes this one replaces may have arrived first.
   s.db
     .prepare(
@@ -316,7 +317,10 @@ function applyTheirs(
 function heard(s: TeamSync, r: TeamRecord, known: Known | undefined) {
   if (r.data.conflict !== null || (known && !known.deleted && known.data.conflict === null)) return;
   const item = s.itemOf(r.uid);
-  if (item) s.items.heardShared(item.id);
+  // It was said here, and comes back from another computer: no new word, which would count for what came into the
+  // note since (0.35.7).
+  const said = item && s.items.said(item.id);
+  if (item && !(said?.how === 'open' && said.by === 'user')) s.items.heardShared(item.id);
 }
 /** Your own note, from this computer or another. Whether it is kept is not for a record to undo. */
 function applyOwn(
@@ -339,6 +343,8 @@ function applyOwn(
     }
     if (!item || keptOf(item)) return 0;
     if (r.data.kept === true) return keptThere(s, item, known, batch);
+    // It did not go along when its project went to a team (0.35.7): it waits here, with what was changed of it.
+    if (s.leftBehind(item)) return 1;
     // New words given to it here go, and it is there again. A pin, or "wrong", does not bring it back.
     const waiting = s.waiting('note', r.uid);
     if (waiting && !(waiting.base && forTeam(item.text) === waiting.base.text)) return 0;

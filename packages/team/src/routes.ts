@@ -1,4 +1,12 @@
-import { getMeta, newBatch, setMeta, type Kept, type Memory, type Row } from '@mypi/memory';
+import {
+  getMeta,
+  newBatch,
+  setMeta,
+  waitsNote,
+  type Kept,
+  type Memory,
+  type Row,
+} from '@mypi/memory';
 import {
   pathsField,
   sha256,
@@ -27,6 +35,7 @@ import { watchTopics } from './topics.js';
 import { teamResearch } from './runs.js';
 import { evidencePlugin, type EvidenceOptions } from './evidence-routes.js';
 import { pendingLinks } from './everywhere.js';
+import { LIST_CHANGED } from './share-cli.js';
 import { keyFor, shareTarget } from './workspaces.js';
 import {
   dismiss,
@@ -121,16 +130,10 @@ export async function teamPlugin(host: TeamHost) {
   // Topic changes go about 10 seconds after notes are regrouped (and after every sync).
   watchTopics(host, sync);
   const every = cloudRoutes(host, sync, research.backfill);
-  /** Your notes in this project and whether each would be shared. */
-  const preview = (folder: string) => {
-    const identity = memory.project(folder);
-    if (!identity.key && !identity.id.startsWith('path:'))
-      throw new UserError(
-        `${identity.name} has nothing that identifies it on another computer yet.`,
-        'Make a first commit, or add a git remote, then share it.',
-      );
+  /** Your notes in a project and whether each would be shared. */
+  const listOf = (project: string) => {
     const notes = memory.items
-      .list({ project: identity.id, kind: 'project', limit: 10_000 })
+      .list({ project, kind: 'project', limit: 10_000 })
       .filter((n) => !n.author);
     const groups: Record<
       'shared' | 'private' | 'blocked',
@@ -145,7 +148,47 @@ export async function teamPlugin(host: TeamHost) {
       const group = d.share === 'shared' ? 'shared' : d.share === 'blocked' ? 'blocked' : 'private';
       groups[group].push({ id: note.id, text: note.text, ...(d.why ? { why: d.why } : {}) });
     }
-    return { identity, notes, groups };
+    return { notes, groups };
+  };
+  const preview = (folder: string) => {
+    const identity = memory.project(folder);
+    if (!identity.key && !identity.id.startsWith('path:'))
+      throw new UserError(
+        `${identity.name} has nothing that identifies it on another computer yet.`,
+        'Make a first commit, or add a git remote, then share it.',
+      );
+    return { identity, ...listOf(identity.id) };
+  };
+  /**
+   * What was shown is what goes (0.35.7). The answer with a list has its `print`, and the call that shares names it.
+   * Without one (`mypi` from before) the list shown last for that project counts.
+   */
+  const lists = new Map<string, ReadonlySet<string>>();
+  /** A note on such a list: with the words it had there. */
+  const lineOf = ({ id, text }: Pick<MemoryItem, 'id' | 'text'>) => `${id} ${text}`;
+  const lines = (groups: { shared: { id: number; text: string }[] }) => groups.shared.map(lineOf);
+  const show = (project: string, groups: { shared: { id: number; text: string }[] }) => {
+    const shown = lines(groups);
+    const print = sha256(JSON.stringify([project, shown]));
+    for (const key of [print, project]) {
+      lists.delete(key);
+      lists.set(key, new Set(shown));
+    }
+    while (lists.size > 40) lists.delete(lists.keys().next().value!);
+    return print;
+  };
+  /** Each note that would go by now is one of those that were read. Else nothing goes. Returns the list. */
+  const asShown = (project: string, print: unknown): ReadonlySet<string> => {
+    const shown = lists.get(typeof print === 'string' ? print : project);
+    const now = lines(listOf(project).groups);
+    if (!shown && typeof print !== 'string') return new Set(now);
+    if (!shown || now.some((line) => !shown.has(line)))
+      throw new UserError(
+        'There are other notes to share by now than on that list.',
+        'Run `mypi team share` again, and read the new one.',
+        LIST_CHANGED,
+      );
+    return shown;
   };
   /** "team api · 2 to share in 7 min" for the Pi status line, in team projects only. */
   const line = (folder: unknown) => {
@@ -202,13 +245,24 @@ export async function teamPlugin(host: TeamHost) {
     const team = item?.kind === 'project' && !item.author ? sync.teamOf(item.project) : null;
     return !!team && !team.personal && item?.share === 'pending';
   };
+  /** A note of yours in a team's project that waits for you to share it. */
+  const waitsForThem = (id: number) => {
+    const item = memory.items.get(id);
+    const team = item?.kind === 'project' && !item.author ? sync.teamOf(item.project) : null;
+    return !!team && !team.personal && item?.share === 'local';
+  };
   // A save says when the team will not get the note (0.35), also the save of a corrected one.
   for (const path of ['/memory/save', '/memory/edit']) {
     const inner = routes.get(path);
     if (inner)
       routes.set(path, async (b) => {
-        const saved = (await inner(b)) as MemoryItem;
+        const saved = (await inner(b)) as MemoryItem & { note?: string };
         if (staysPersonal(saved)) return { ...saved, looksPersonal: true };
+        // An agent hears that no team has it yet: it would tell its person that it is shared (0.35.7).
+        const byAgent =
+          typeof b.agent === 'string' || !['user', undefined].includes(b.source as string);
+        if (byAgent && !saved.note && waitsForThem(saved.id))
+          return { ...saved, note: waitsNote() };
         // A new note of a team's project: when the team has it.
         const waits =
           path === '/memory/save' && goesToTeam(saved.id) && sync.options.publishMinutes();
@@ -249,10 +303,25 @@ export async function teamPlugin(host: TeamHost) {
       notes: notes.slice(0, 3).map(({ id, text }) => ({ id, text })),
     };
   };
+  /** Your notes in teams' projects that wait for `mypi team share` (0.35.7): how many, in which projects. */
+  const unshared = () => {
+    const found = sync
+      .projects()
+      .filter((p) => !p.personal)
+      .map(({ name, project }) => ({
+        name,
+        count: memory.items
+          .list({ project, kind: 'project', limit: 10_000 })
+          .filter((n) => !n.author && n.share === 'local' && !staysPersonal(n)).length,
+      }))
+      .filter(({ count }) => count);
+    return { count: found.reduce((sum, p) => sum + p.count, 0), projects: found };
+  };
   // `personal` (0.35, optional): those notes, so nobody waits for a teammate to miss one.
   routes.set('/team/status', () => ({
     ...sync.status(),
     personal: personal(),
+    unshared: unshared(),
     onceKept: sync.onceKept(),
   }));
   routes.set('/team/reload', async () => {
@@ -271,6 +340,7 @@ export async function teamPlugin(host: TeamHost) {
       project: { name: identity.name, remote: identity.remote },
       team,
       groups,
+      print: show(identity.id, groups),
       // Results of runs in your private workspace (0.35): they stay with you.
       runs: team?.personal ? runsToLeave(sync, String(team.id)).length : 0,
       // The team it goes to (0.35.1, optional).
@@ -278,30 +348,75 @@ export async function teamPlugin(host: TeamHost) {
     };
   });
   /**
+   * You read them on the list (`read`) and said yes: what the server does not have of them goes now, each with the words
+   * it had there. One that came up since, or has other words by now, was on no list: it waits, or goes as it would have.
+   */
+  const goAlong = async (team: string, notes: MemoryItem[], read: ReadonlySet<string>) => {
+    for (const note of notes) {
+      const listed = read.has(lineOf(note));
+      if (listed && !sync.noteStands(note.uid!)) memory.items.noted('listed', note.id);
+      // The list also said what stays with you: that is looked at as it is built (`TeamSync.buildOp`).
+      const stays = note.share === 'local' && sync.mayGo(note).share !== 'shared';
+      if (stays || (listed && ['local', 'pending'].includes(note.share ?? 'local'))) {
+        memory.items.mark(note.id, 'pending');
+        sync.queue('note', note.uid!, team, 0);
+        // Its time to be kept back is over (0.35.1).
+        sync.goesNow(note.uid!);
+      }
+    }
+    await sync.push();
+  };
+  const synced = (local: unknown) =>
+    memory.db.prepare('SELECT * FROM team_projects WHERE project = ?').get(String(local)) as
+      | { id: string; personal: number; workspace: string | null }
+      | undefined;
+  /** What merging two projects that sync gives to others (0.35.7): the team that has one, and your notes for it. */
+  routes.set('/team/merge/preview', (b) => {
+    const into = synced(b.into);
+    if (!into || into.personal) return { team: null };
+    const { groups } = listOf(String(b.from));
+    const team = sync.workspaces.find((w) => w.id === into.workspace)?.name ?? 'the team';
+    return { team, groups, print: show(String(b.from), groups) };
+  });
+  /**
    * Merge two projects that both sync (0.25; the Memories page): the server merges them, then every
-   * computer of yours does. Not undoable, so the page asks first.
+   * computer of yours does. Not undoable, so the page asks first. Into a team's project only with the list that was
+   * read (0.35.7).
    */
   routes.set('/team/merge', async (b) => {
-    const team = (local: unknown) =>
-      memory.db.prepare('SELECT id FROM team_projects WHERE project = ?').get(String(local)) as
-        | { id: string }
-        | undefined;
-    const from = team(b.from);
-    const into = team(b.into);
+    const from = synced(b.from);
+    const into = synced(b.into);
     if (!from || !into) throw new UserError('Both projects must sync to merge them this way.');
-    await mergeIntoProject(sync, from.id, into.id).catch((error: unknown) => {
+    if (!into.personal && typeof b.print !== 'string')
+      throw new UserError(
+        'That would share your notes with the team.',
+        'Look at which ones first: open the projects page again.',
+      );
+    let read: ReadonlySet<string> = new Set();
+    const check = () => {
+      if (!into.personal) read = asShown(String(b.from), b.print);
+    };
+    await mergeIntoProject(sync, from.id, into.id, check).catch((error: unknown) => {
       throw error instanceof TeamError && [404, 409].includes(error.status)
         ? new UserError(error.message)
         : error;
     });
+    // Some of them had not reached the server yet. They go to the team now, as the others did with the project.
+    const { notes } = listOf(String(b.into));
+    const listed = notes.filter((n) => read.has(lineOf(n)));
+    if (listed.length) await goAlong(into.id, listed, read);
     host.emit('memory.changed', { op: 'project' });
     return { text: 'Merged them, here and on your server.' };
   });
   /** Make this repository a team project (or join it if you are a member) and share earlier notes. */
   routes.set('/team/share', async (b) => {
-    const { identity, notes, groups } = preview(cwd(b));
+    const { identity } = preview(cwd(b));
     const team = typeof b.team === 'string' && b.team ? b.team : undefined;
     const mine = sync.teamOf(identity.id);
+    let read = asShown(identity.id, b.print);
+    const check = () => {
+      read = asShown(identity.id, b.print);
+    };
     const refused = (error: unknown) => {
       throw error instanceof TeamError && [404, 409].includes(error.status)
         ? new UserError(error.message)
@@ -311,7 +426,7 @@ export async function teamPlugin(host: TeamHost) {
     const known = mine ? null : keyFor(sync, identity);
     const info =
       team && mine?.personal
-        ? await moveToTeam(sync, String(mine.id), team).catch(refused)
+        ? await moveToTeam(sync, String(mine.id), team, check).catch(refused)
         : await api()
             .post<TeamProjectInfo>('projects', {
               name: identity.name,
@@ -320,15 +435,8 @@ export async function teamPlugin(host: TeamHost) {
             })
             .catch(refused);
     await sync.join(info!);
-    const sharing = new Set(groups.shared.map((n) => n.id));
-    for (const note of notes)
-      if (note.share === 'local' || (note.share === 'pending' && sharing.has(note.id))) {
-        memory.items.mark(note.id, 'pending');
-        sync.queue('note', note.uid!, info!.id, 0);
-        // You read the list and said yes: its time to be kept back is over (0.35.1).
-        sync.goesNow(note.uid!);
-      }
-    await sync.push();
+    const { notes, groups } = preview(cwd(b));
+    await goAlong(info!.id, notes, read);
     host.emit('team.changed', {});
     return { project: info, groups };
   });
@@ -359,7 +467,10 @@ export async function teamPlugin(host: TeamHost) {
   );
   routes.set('/memory/share', (b) => {
     notAboutYou(memory.items.require(id(b)));
-    return keep('share', () => null)(b);
+    const item = keep('share', () => null)(b);
+    // Whether there is a team to share it with (0.35.7): without one it is on the list when the project is shared.
+    const place = sync.teamOf(item.project);
+    return { ...item, team: !!place && !place.personal };
   });
   /**
    * The handbook of a team: the one named, else the team of this project, else your only one. A

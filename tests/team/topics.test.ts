@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { editTopic, moveNote } from '@mypi/memory';
 import { api, startBackend, type Backend } from '../helpers/backend.js';
 import { teamPerson } from '../helpers/team-person.js';
+import { TOPICS_OF } from '../../packages/team/src/topics.js';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';
 import type { FakeTeamServer } from '../helpers/fake-team-server.js';
 
@@ -185,5 +186,13 @@ describe("this computer's topics on the server", () => {
       [one.uid!]: 'Releases',
       [two.uid!]: 'Deploys',
     });
+  });
+
+  it('finds each note by its id, so a sync does not take longer with every note', async () => {
+    const { who } = await joined('Ann', 'ann@example.com');
+    const plan = who.memory.db.prepare(`EXPLAIN QUERY PLAN ${TOPICS_OF}`).all('p_any') as {
+      detail: string;
+    }[];
+    expect(plan.map((row) => row.detail).join('; ')).toMatch(/SEARCH i USING INDEX items_uid/);
   });
 });

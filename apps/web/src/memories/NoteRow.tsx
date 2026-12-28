@@ -93,7 +93,7 @@ export function NoteRow({
   const live = item.status === 'active' || item.status === 'pinned';
   const pinned = item.status === 'pinned';
   const inTeam = !!item.project && where.teams.has(item.project);
-  const kept = keptLabel(item);
+  const kept = keptLabel(item, inTeam);
   // [label, route, body, what to say, shown?]
   const actions: [string, string, object, string, boolean][] = [
     ['OK it', 'memory/ok', id, 'Recalled for everyone now.', !!item.held],

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { TeamWorkspace } from '@mypi/shared';
+import { UserError, type TeamWorkspace } from '@mypi/shared';
 import type { Cli } from '@mypi/team';
-import { shareCli } from '../../packages/team/src/share-cli.js';
+import { LIST_CHANGED, shareCli } from '../../packages/team/src/share-cli.js';
 import type { TeamSync } from '../../packages/team/src/sync.js';
 import { shareTarget } from '../../packages/team/src/workspaces.js';
 
@@ -64,6 +64,47 @@ describe('sharing on a server of one’s own', () => {
     expect(said[0]).toBe('Sharing web with Acme.');
     expect(said.at(-2)).toMatch(/^web is with Acme now\./);
     expect(said.at(-1)).toBe('Invite people to Acme with `mypi team invite --team org`.');
+  });
+
+  it('shows the new list when other notes would go by now than were read, and sends what was read last', async () => {
+    const lists = [
+      [{ id: 1, text: 'Staging runs on port 4310' }],
+      [
+        { id: 1, text: 'Staging runs on port 4310' },
+        { id: 2, text: 'The parser is a mess' },
+      ],
+    ].map((shared, i) => ({
+      ...preview,
+      into: { slug: 'org', name: 'Acme' },
+      groups: { ...preview.groups, shared },
+      print: `list ${i}`,
+    }));
+    const said: string[] = [];
+    const sent: unknown[] = [];
+    let asked = 0;
+    const cli = {
+      command: 'mypi',
+      flags: { json: false, values: new Map(), positionals: [] },
+      flag: () => undefined,
+      out: (text = '') => void said.push(text),
+      confirm: async () => !!++asked,
+      call: async (path: string, { print }: { print?: string }) => {
+        if (path === '/team/share/preview') return lists[Math.min(asked, 1)];
+        sent.push(print);
+        if (print === 'list 0') throw new UserError('Nothing went.', 'Read it.', LIST_CHANGED);
+        return { project: { name: 'web' }, groups: lists[1]!.groups };
+      },
+    } as unknown as Cli;
+    await shareCli(cli);
+    expect(asked).toBe(2);
+    expect(sent).toEqual(['list 0', 'list 1']);
+    const text = said.join('\n');
+    expect(text).toContain(
+      'There are other notes to share by now, so nothing went. This is the new list.',
+    );
+    expect(text.lastIndexOf('#2 The parser is a mess')).toBeGreaterThan(
+      text.indexOf('This is the new list.'),
+    );
   });
 
   it('leaves out an address that a repository does not have', async () => {

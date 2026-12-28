@@ -2,10 +2,10 @@ import { agentLine, ITEM_TYPES, truncate, type ItemType, type MemoryItem } from 
 import { countBudget, newBatch, transaction, type Db } from './db.js';
 import { addEpisode } from './episodes.js';
 import { Items, keptOf } from './items.js';
-import { fromKept, keptIn } from './kept.js';
+import { fromKept, keptIn, tookWords, waitingIn } from './kept.js';
 import { completeJson, type Llm, type LlmUsage } from './llm.js';
 import { prompt } from './prompt-files.js';
-import { projectName } from './projects.js';
+import { projectName, teamSince } from './projects.js';
 import { handbookFor, retrieveItems, type VectorIndex } from './search.js';
 import { markExtracted, sessionWindow, type Delta } from './sessions.js';
 import { cosine, type Embedder } from './embeddings.js';
@@ -176,6 +176,26 @@ function intoShared(
   if (item?.kind !== 'project' || keptOf(item) !== null) return false;
   return !!fromKept(text, kept, { transcript, before: item.text });
 }
+/**
+ * What is learned for a team's project goes to the team by itself. Not when it was said before the team had the project,
+ * nor with words of a note that waits for its person: then it waits too (0.35.7). The question for each text.
+ */
+function waitsHere({ db, items }: ExtractContext, delta: Delta) {
+  const since = delta.project ? teamSince(db, delta.project) : null;
+  if (!since) return () => false;
+  if (delta.began !== undefined && delta.began < since.at) return () => true;
+  const waiting = waitingIn(items, delta.project);
+  const not = new Set(waiting.map((note) => note.id));
+  const known = !waiting.length
+    ? ''
+    : items
+        .list({ project: delta.project, kind: 'project', limit: 100_000 })
+        .filter((note) => !not.has(note.id) && keptOf(note) === null)
+        .map((note) => note.text)
+        .join(' ');
+  return (text: string, before = '') =>
+    tookWords(text, waiting, { transcript: delta.transcript, known, before });
+}
 /** Apply validated ops in one journal batch. Ops that fail grounding or reference unknown ids are skipped. */
 export async function applyExtraction(
   ctx: ExtractContext,
@@ -191,6 +211,14 @@ export async function applyExtraction(
   const plan: (() => void)[] = [];
   // What the model may have read beside the session, and no team may have a word of.
   const kept = keptIn(ctx.items, [delta.project, handbookFor(ctx.db, delta.project)]);
+  const waits = waitsHere(ctx, delta);
+  /** The team has this note, or is about to, and may not have these new words of it by itself. */
+  const toWait = (id: number, text: string) => {
+    const item = ctx.items.get(id);
+    if (item?.kind !== 'project' || !['shared', 'pending'].includes(item.share ?? 'local'))
+      return false;
+    return ctx.items.withTeam({ ...item, share: 'shared' }) && waits(text, item.text);
+  };
   for (const op of output.ops) {
     if (op.op === 'noop') continue;
     if (!quoteGrounded(op.quote, delta.transcript) || (op.op !== 'add' && !allowed.has(op.id))) {
@@ -226,6 +254,7 @@ export async function applyExtraction(
             quote: op.quote,
             source: `session:${delta.session}`,
             confidence: op.confidence ?? 0.7,
+            waits: project !== null && waits(op.text),
           },
           'extract',
           batch,
@@ -234,6 +263,37 @@ export async function applyExtraction(
       });
     } else if (op.op !== 'retire' && intoShared(ctx.items.get(op.id), op.text, kept, delta)) {
       counts.skipped++;
+    } else if (op.op !== 'retire' && toWait(op.id, op.text)) {
+      // The team goes on with the note as it is, and her own computers have the new words. A suggestion for a teammate's
+      // note cannot wait: they would read it at once.
+      if (op.op === 'update' && ctx.items.get(op.id)!.author) counts.skipped++;
+      else
+        plan.push(() => {
+          const source = `session:${delta.session}`;
+          const { kind, type, project, paths = null, share } = ctx.items.require(op.id);
+          const { text, quote } = op;
+          // More of a note that is on its way there: that one goes as it is, and this waits beside it. The team would get
+          // neither. What says that it is wrong takes its place.
+          if (op.op === 'update' && share === 'pending')
+            ctx.items.add(
+              { kind, type, project, paths, text, quote, source, confidence: 0.8, waits: true },
+              'extract',
+              batch,
+            );
+          else
+            ctx.items.supersede(
+              op.id,
+              text,
+              'extract',
+              batch,
+              quote,
+              source,
+              undefined,
+              null,
+              true,
+            );
+          counts.updated++;
+        });
     } else if (op.op === 'update') {
       plan.push(() => {
         ctx.items.update(op.id, { text: op.text, quote: op.quote }, 'update', 'extract', batch);

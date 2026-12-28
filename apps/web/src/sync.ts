@@ -152,7 +152,8 @@ export function keepActions(item: MemoryItem, place: NotePlace): KeepAction[] {
     (item.share !== 'private' && place.synced.has(item.project!));
   const out: KeepAction[] = [];
   if (!item.author) {
-    if (inTeam && item.share === 'private')
+    // Kept, or from before the team had the project (0.35.7): only you share it.
+    if (inTeam && (item.share === 'private' || item.share === 'local'))
       out.push({ label: 'Share with team', route: 'memory/share', said: 'Shared with your team.' });
     if (!keptMe && (inTeam || (hereOnly && place.signedIn)))
       out.push({
@@ -175,10 +176,15 @@ export function keepActions(item: MemoryItem, place: NotePlace): KeepAction[] {
     });
   return out;
 }
-/** The label for where a note is kept, when it is kept from somewhere (null: it goes as usual). */
-export function keptLabel(item: MemoryItem): string | null {
+/**
+ * The label for where a note is kept, when it is kept from somewhere (null: it goes as usual). In a team's project
+ * (`inTeam`) one of yours may wait for you to share it (0.35.7).
+ */
+export function keptLabel(item: MemoryItem, inTeam = false): string | null {
   if (item.privateTo === 'me') return 'kept to your computers';
   if (item.share === 'private') return 'on this computer only';
+  if (inTeam && projectNote(item) && !item.author && item.share === 'local')
+    return 'not shared yet';
   return null;
 }
 /** "a", "a and b", "a, b and c". */

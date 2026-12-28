@@ -127,7 +127,9 @@ export function everywhere(
     void adopt(sync, project)
       .then(async (info: TeamProjectInfo) => {
         host.emit('notify', {
-          message: `${info.name} now syncs to your private workspace on ${sync.link?.team ?? 'the server'}. To stop: mypi cloud off`,
+          message: info.personal
+            ? `${info.name} now syncs to your private workspace on ${sync.link?.team ?? 'the server'}. To stop: mypi cloud off`
+            : `${info.name} is a project of your team. It gets the notes you write there from now on. Share earlier ones with mypi team share.`,
         });
         host.emit('team.changed', {});
         await backfill(localProjectId(info.remote)).catch(() => 0);

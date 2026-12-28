@@ -25,17 +25,18 @@ interface Wanted {
   name: string | null;
   position: number | null;
 }
+/**
+ * The notes of a project on the server, with their topics here. Each is looked up by its id, without the end that a kept
+ * copy has: compared with every note, ten thousand of them held up the service for 20 seconds at each sync (0.35.7).
+ */
+export const TOPICS_OF = `SELECT r.uid AS uid, t.id AS topic, t.name AS name, t.position AS position
+  FROM team_records r
+  JOIN items i ON i.uid = CASE WHEN r.uid GLOB '*.me' THEN substr(r.uid, 1, length(r.uid) - 3) ELSE r.uid END
+  LEFT JOIN topics t ON t.id = i.topic AND t.archived IS NULL AND t.merged_into IS NULL
+  WHERE r.team = ? AND r.kind = 'note' AND r.deleted = 0`;
 /** The topic of each note the server holds for one project, as this computer groups it. */
 function wanted(sync: TeamSync, team: string): Map<string, Wanted> {
-  const rows = sync.db
-    .prepare(
-      `SELECT r.uid AS uid, t.id AS topic, t.name AS name, t.position AS position
-       FROM team_records r
-       JOIN items i ON i.uid = r.uid OR i.uid || '.me' = r.uid
-       LEFT JOIN topics t ON t.id = i.topic AND t.archived IS NULL AND t.merged_into IS NULL
-       WHERE r.team = ? AND r.kind = 'note' AND r.deleted = 0`,
-    )
-    .all(team) as Row[];
+  const rows = sync.db.prepare(TOPICS_OF).all(team) as Row[];
   const out = new Map<string, Wanted>();
   const stays = namesHere(sync);
   for (const r of rows) {

@@ -155,6 +155,12 @@ describe('a team from the command line', () => {
     const own = await refused(api, 'team', 'invite');
     expect(own).toContain('api is private to you.');
     expect(own).toContain('`mypi team share --team NAME`');
+    // Nor does a note of it go anywhere by a word about that note: there is no team yet that would get it.
+    const said = await mypi(fay, api, 'remember', '--project', 'The API needs Postgres 16');
+    const id = /Saved #(\d+)/.exec(said)![1]!;
+    expect(await mypi(fay, api, 'memory', 'share', id)).toContain(
+      `#${id} is on the list when you share its project with a team: \`mypi team share\`.`,
+    );
   }, 90_000);
 
   it('a new note says when the team gets it, and goes at once when she shares it herself', async () => {

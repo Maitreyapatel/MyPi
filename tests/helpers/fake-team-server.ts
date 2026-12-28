@@ -164,6 +164,10 @@ export class FakeTeamServer {
   noRunAgent = false;
   /** A server from before 0.25: projects that sync cannot be merged. */
   noMerge = false;
+  /** Notes that are out of use go along into a team, as before 0.35.7. */
+  takesAll = false;
+  /** What a note said last that stayed behind (0.35.7), by its place: for its person's other computers. */
+  private lastSaid = new Map<string, Pick<TeamRecord, 'version' | 'data'>>();
   /** A server from before 0.26: no hand-offs. */
   noHandoff = false;
   /** A server from before 0.29: run records may not say their kind. */
@@ -354,6 +358,7 @@ export class FakeTeamServer {
   /** Put a copy back, as `mypi-cloud restore` does: numbers jump ahead and the epoch changes. */
   restore(copy: ReturnType<FakeTeamServer['copy']>) {
     this.records = new Map(copy.records);
+    this.lastSaid.clear();
     this.threads.restore(copy.threads);
     this.seq = Math.max(this.seq, copy.seq) + 1_000_000_000;
     this.applied.clear();
@@ -570,6 +575,8 @@ export class FakeTeamServer {
           .every(isWhole)
       )
         return { opId, ok: false, error: 'The text holds half of a character. Write it again.' };
+      // Forgotten by its person, or there again: what it said when it stayed behind is of no use.
+      if (old?.author === user) this.lastSaid.delete(key);
       const merged = mergeOp(old, op, {
         user,
         role: this.role(op.project, user),
@@ -637,7 +644,7 @@ export class FakeTeamServer {
       ]),
     );
     return {
-      records: page,
+      records: page.flatMap((r) => [...this.lastState(user, r), r]),
       cursors: at,
       more,
       removed,
@@ -645,6 +652,30 @@ export class FakeTeamServer {
       projects: projects.map((p) => this.info(p, user)),
       ...(this.epoch ? { epoch: this.epoch } : {}),
     };
+  }
+  /** What is out of use does not go along into a team, nor do votes and comments on it (0.35.7). */
+  private leaveBehind(project: string) {
+    if (this.takesAll) return;
+    const all = [...this.records.values()].filter((r) => r.project === project && !r.deleted);
+    const out = new Map(
+      all
+        .filter((r) => r.kind === 'note' && !['active', 'pinned'].includes(String(r.data.status)))
+        .map((r) => [r.uid, r.author]),
+    );
+    for (const r of all) {
+      const about = r.kind === 'vote' ? r.data.note : String(r.data.on ?? '').replace(/^note:/, '');
+      const said = ['vote', 'comment'].includes(r.kind) && out.get(String(about)) === r.author;
+      if (!said && !(r.kind === 'note' && out.has(r.uid))) continue;
+      const { version, data } = r;
+      Object.assign(r, { deleted: true, data: {}, version: version + 1, seq: ++this.seq });
+      if (r.kind === 'note') this.lastSaid.set(`${project}/note/${r.uid}`, { version, data });
+    }
+  }
+  /** What a note of theirs said last comes before the word that it is gone. */
+  private lastState(user: string, r: TeamRecord): TeamRecord[] {
+    const last = this.lastSaid.get(`${r.project}/${r.kind}/${r.uid}`);
+    if (!r.deleted || r.author !== user || last?.version !== r.version - 1) return [];
+    return [{ ...r, ...last, deleted: false }];
   }
   private createProject(
     me: string,
@@ -790,6 +821,7 @@ export class FakeTeamServer {
           return fail(409, 'This project changed on another computer. Try again.');
       }
       Object.assign(project, { team: to.id, personal: false });
+      this.leaveBehind(project.id);
       for (const r of this.records.values())
         if (r.project === project.id && heldAfterMove(r))
           Object.assign(r, {
@@ -821,12 +853,16 @@ export class FakeTeamServer {
         if (top > body.seen)
           return fail(409, 'This project changed on another computer. Try again.');
       }
+      if (!into.personal) this.leaveBehind(project.id);
       for (const [key, r] of [...this.records]) {
         if (r.project !== project.id) continue;
         const next = `${into.id}/${r.kind}/${r.uid}`;
         const there = this.records.get(next);
         this.records.delete(key);
-        if (there && there.version >= r.version) continue;
+        const behind = this.lastSaid.get(key);
+        this.lastSaid.delete(key);
+        if (there && (there.version >= r.version || (behind && !there.deleted))) continue;
+        if (behind) this.lastSaid.set(next, behind);
         const moved: TeamRecord = { ...r, project: into.id, seq: ++this.seq };
         if (!into.personal && heldAfterMove(moved))
           Object.assign(moved, { data: { ...moved.data, held: true }, version: moved.version + 1 });
@@ -857,6 +893,9 @@ export class FakeTeamServer {
             Object.assign(r, { deleted: true, data: {}, version: r.version + 1, seq: ++this.seq });
       this.send(project.id, 'member');
       project.members.delete(target);
+      // Nobody asks for what stayed behind here any more.
+      for (const [key, r] of this.records)
+        if (r.project === project.id && r.author === target) this.lastSaid.delete(key);
       this.send(project.id, 'nudge');
       if (!project.members.size) this.projects.delete(project.id);
       return [200, { ok: true }];
@@ -1110,6 +1149,7 @@ export class FakeTeamServer {
                 ...(this.noEvidence2 ? [] : ['evidence-2']),
                 ...(this.noAgentPage ? [] : ['agent-page']),
                 ...(this.noThreads ? [] : ['threads']),
+                ...(this.takesAll ? [] : ['left-behind']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),

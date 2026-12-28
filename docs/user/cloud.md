@@ -184,16 +184,24 @@ mypi team share --team acme-robotics   # in the project
 mypi team invite --team acme-robotics  # a link for one person
 ```
 
-`team share` shows which notes go, then moves the project from your private workspace into the
-team. Notes you keep and notes that look personal leave it first: they stay on your own computers,
-never the team. So do lines of your runs' results that have words of such a note; a run that
-another computer did goes with its numbers only. If something can't leave, nothing goes.
-The server moves the project only if nothing changed since that check, so a note from another
-computer gets the same check first. Everyone in the team gets the project. Research and web notes
-wait for a teammate's OK again.
+`team share` shows each note that goes, then moves the project from your private workspace into the
+team. **What it shows is all that goes.** Words you had corrected, notes you had marked wrong, notes
+you keep and notes that look personal stay on your own computers. So do lines of your runs' results
+that have words of a note you keep; a run that another computer did goes with its numbers only. If
+something can't leave, nothing goes.
+
+When there are other notes to share by the time you say yes, from another computer or a session that
+just ended, nothing goes either. You see the new list first. Everyone in the team gets the project.
+Research and web notes wait for a teammate's OK again.
 
 A project syncs to one place. If your team already has it and you join that team, the team's
-project is used; your earlier notes go to the team only when you run `mypi team share`.
+project is used. The notes of your private copy that the team does not have stay on your own
+computers, and say "stays private". `mypi memory share N` sends one.
+
+Other notes from before the team had the project wait for you. In the browser they say "not shared
+yet", and `mypi team share` shows them. New words of such a note wait too. So does a correction that
+another computer of yours had not sent by then, and what MyPi learns later from a session before
+that. A note that waits is only on the computer where it was written.
 
 Notes about the team rather than one project ("We squash-merge") go in the
 [team handbook](team.md#team-handbook). You can also invite people from the team's Invites tab in the dashboard.

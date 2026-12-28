@@ -366,4 +366,53 @@ describe.skipIf(!ready)('the pages of a person in a team', () => {
     expect(await look('project-settings', hash, page)).toEqual([]);
     expect(chrome.errors).toEqual([]);
   }, 90_000);
+
+  it('merging a project of hers into one of the team asks with the list of what the team gets (0.35.7)', async () => {
+    // Her fork of the repository, in her private workspace. It has the same name, so MyPi offers to merge the two.
+    const fork = await gitRepo(join(dir.path, 'fork', 'api'), { 'README.md': '# my fork\n' });
+    git(fork, 'remote', 'add', 'origin', 'git@github.com:alice/api.git');
+    const notes = ['The parser drops the last line', 'Staging runs on port 4310'];
+    for (const note of notes) await mypi(env, fork, 'remember', '--project', note);
+    const mine = () =>
+      [...server.fake.projects.values()].find((p) => p.remote === 'github.com/alice/api');
+    await until(() => !!mine());
+    const offered = `[...document.querySelectorAll('main .notice button')].some((b) => b.innerText === 'Merge into api · api')`;
+    await open('#/p', both(h1('Projects'), offered));
+    await press('Merge into api · api');
+    const asked = `[...document.querySelectorAll('main .notice li')].length === 2`;
+    await chrome.waitFor(asked);
+    expect((await texts('main .notice li')).sort()).toEqual([...notes].sort());
+    expect(await chrome.evaluate<boolean>(says('Acme gets these 2 notes:'))).toBe(true);
+    expect(await texts('main .notice button')).toEqual(['Merge and share with Acme', 'Cancel']);
+    if (SHOTS)
+      for (const size of SIZES) {
+        await chrome.resize(size);
+        await writeFile(
+          join(SHOTS, `team-merge-asks-light-${size.width}.png`),
+          await chrome.screenshot(true),
+        );
+      }
+    await chrome.resize(SIZES[0]!);
+    // One more note since she read them: nothing goes, and it says so.
+    await mypi(env, fork, 'remember', '--project', 'The export runs at night');
+    await press('Merge and share with Acme');
+    await chrome.waitFor(says('There are other notes to share by now'));
+    expect(mine()).toMatchObject({ personal: true });
+    // The new list is there by itself. Now she has read it.
+    await chrome.waitFor(`[...document.querySelectorAll('main .notice li')].length === 3`);
+    await press('Merge and share with Acme');
+    await until(() => !!mine()?.mergedInto);
+    await chrome.waitFor(`!(${offered})`);
+    // All three, though some had not reached the server before the merge.
+    const theirs = () =>
+      [...server.fake.records.values()]
+        .filter((r) => r.project === remote && !r.deleted)
+        .map((r) => String(r.data.text));
+    const all = [...notes, 'The export runs at night'];
+    await until(() => all.every((text) => theirs().includes(text)));
+    // The one refusal, and nothing else.
+    expect(chrome.errors.map((e) => e.replace(/.* /, '').replace(/^http:..[^/]*/, ''))).toEqual([
+      '/api/team/merge',
+    ]);
+  }, 90_000);
 });
