@@ -98,6 +98,8 @@ git has nothing a teammate's computer can match: they link theirs with `mypi clo
 | Evidence of runs you share, as their card shows it          | Evidence of your sessions                           |
 | How often team rules reached and helped, as numbers         | Which sessions or agents they reached               |
 | A team rule you make from review remarks                    | The review remarks `mypi team review-repeats` reads |
+| Goals, and whether the check of one you took passed         | What a check printed, and any other command         |
+| Names of files your agents change, once you say yes         | What is in those files                              |
 
 A card goes on a pull request only where you said yes, for that project. See
 [Evidence](evidence.md#posting-the-card-on-the-pull-request). Once posted, the server keeps it

@@ -20,11 +20,13 @@ MyPi runs on each person's computer, beside Claude Code, Codex or
 - **Team memory.** Decisions, rules and past attempts, ready for everyone.
 - **Autoresearch.** Set a goal. MyPi has ideas tried in private copies, measures each one, and keeps what helps.
 - **Your MyPi.** A bot of your own. It answers teammates, and takes on work you approve.
+- **Team board.** Goals with a check. Work moves when its check passes, and nobody drags a card.
+- **Heads-up.** Your agent hears when a teammate's agent changed the same file. Off until you say yes, and on MyPi
+  Cloud from January 13, 2027.
 - **Evidence on pull requests.** What was checked, and what was not.
 - **Rules said once.** Write `/mypi rule …` in a GitHub review, and it reaches the whole team.
 
-Not built yet: a **team board** where work moves when its check passes, a **heads-up** when two people change
-the same files, and **team goals** that MyPi keeps true.
+Not built yet: **team goals** that MyPi keeps true.
 
 ## Use cases
 
@@ -32,6 +34,7 @@ the same files, and **team goals** that MyPi keeps true.
 | ------------------------------------------- | ------------------------------------------------ |
 | Speed up slow tests, or move another number | `mypi try`                                       |
 | Bring in a new teammate                     | `mypi team invite --team NAME`                   |
+| See who works on what, and take something   | `mypi board`                                     |
 | Get an answer from a teammate's MyPi        | `mypi team ask NAME "…"`                         |
 | Get a change made in a teammate's project   | `mypi team request NAME "…"`                     |
 | See what was checked before you review      | The card on the pull request, or `mypi evidence` |

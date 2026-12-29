@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.36.0 (2026-12-28)
 
 Your team has a board: what you want to get done, who has it, and whether it is there yet.
 
