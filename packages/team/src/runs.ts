@@ -1,4 +1,4 @@
-import type { Row } from '@mypi/memory';
+import { sameProject, type Row } from '@mypi/memory';
 import {
   agentLine,
   cardStatus,
@@ -19,6 +19,7 @@ import {
   type Evidence,
   type ResearchSnapshot,
 } from '@mypi/shared';
+import { WAS } from './apply.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
 import { toHerself, type Passed } from './guard.js';
@@ -41,6 +42,27 @@ const ENDED = new Set(['done', 'stopped', 'failed']);
 const RESULT_EVENTS = new Set(['research.done', 'research.failed', 'research.state']);
 const round = (v: number | null) => (v == null ? null : Number(v.toPrecision(6)));
 const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []);
+/**
+ * Results of your runs in a private project that is on again (0.35.8, `TeamSync.removeProject`): those that no computer has
+ * brought back go now. The computer that they are from may be gone.
+ */
+export function resultsAgain(sync: TeamSync) {
+  if ((sync.options.memory.settings() as { teamShareRuns?: boolean }).teamShareRuns === false)
+    return;
+  const rows = sync.db
+    .prepare(
+      "SELECT uid, data FROM team_records WHERE kind = ? AND json_extract(data, '$.place') IS NOT NULL",
+    )
+    .all(WAS) as Row[];
+  for (const row of rows) {
+    const uid = String(row.uid);
+    const { place, ...data } = JSON.parse(String(row.data)) as Data;
+    const team = sync.teamOf(sameProject(sync.db, String(place)));
+    if (!team?.personal) continue;
+    if (!sync.record('run', uid)) sync.put('run', uid, String(team.id), toHerself(data));
+    sync.db.prepare('DELETE FROM team_records WHERE kind = ? AND uid = ?').run(WAS, uid);
+  }
+}
 /** Your runs whose teammates may steer them (0.26), and the comments each used as directions. */
 const STEER = 'team.steer';
 const USED = 'team.steer.used';
@@ -66,7 +88,8 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
   const { memory, routes } = host;
   const call = <T>(path: string, body: Data) => Promise.resolve(routes.get(path)!(body) as T);
   const sent = new Map<string, number>();
-  // What was last sent per run, so the same result is not sent twice.
+  // What was last sent per run and project, so the same result is not sent twice. One that was switched off and is on
+  // again is another project there (0.35.8).
   const shared = new Map<string, string>();
   // The live cards this computer shows now. The server keeps them in memory only, so after it
   // restarts they are sent again as soon as the live channel is back.
@@ -80,8 +103,10 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       ? toHerself(data)
       : sync.runWords(uid, project, data);
   sync.reconnected.push(() => {
+    // Not of a project that was switched off since (0.35.8).
+    const synced = new Set(sync.allProjects().map((p) => p.id));
     for (const [uid, { project, card, at }] of cards)
-      if (Date.now() - at < 10 * 60_000) void showLive(project, uid, card);
+      if (Date.now() - at < 10 * 60_000 && synced.has(project)) void showLive(project, uid, card);
       else cards.delete(uid);
   });
   const runs = (team?: string) =>
@@ -220,7 +245,7 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       ...result,
       ...(result.evidence ? { evidence: { ...result.evidence, made: 0 } } : {}),
     });
-    if (shared.get(uid) === fingerprint) return;
+    if (shared.get(`${team} ${uid}`) === fingerprint) return;
     sync.put(
       'run',
       uid,
@@ -228,7 +253,7 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
       saidTo(team, uid, fitRun({ ...result, finished: Date.now() })),
       ...(to.personal ? [] : [`team:${String(to.workspace ?? '')}`]),
     );
-    shared.set(uid, fingerprint);
+    shared.set(`${team} ${uid}`, fingerprint);
   };
   /**
    * Whether a run's result may go where its project syncs. To your private workspace: any but one you

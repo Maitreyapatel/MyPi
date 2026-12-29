@@ -81,6 +81,42 @@ describe('mypi login and mypi cloud', () => {
     expect(notes()).toContain('The API listens on port 8080');
   }, 120_000);
 
+  it('`cloud off` holds on every computer, and `cloud on` can be said on any', async () => {
+    const site = await gitRepo(join(dir.path, 'site'), { 'README.md': '# site\n' });
+    git(site, 'remote', 'add', 'origin', 'git@github.com:acme/site.git');
+    const until = async (check: () => Promise<boolean> | boolean, what: string) => {
+      for (let i = 0; i < 100 && !(await check()); i++)
+        await new Promise((r) => setTimeout(r, 100));
+      expect(await check(), what).toBe(true);
+    };
+    const [first, second] = ['The site deploys on Tuesday', 'The site needs Node 24'];
+    await mypi(alice, site, 'remember', '--project', first);
+    await until(() => notes().includes(first), 'the site to join');
+    const laptop = home('laptop');
+    await mypi(laptop, site, 'login', server.base);
+    expect(await mypi(alice, site, 'cloud', 'off')).toBe(
+      'site no longer syncs, on any of your computers; its copy on the server is deleted. Your notes stay on them.\n',
+    );
+    // She goes on at the other one, where nobody said anything.
+    await mypi(laptop, site, 'remember', '--project', second);
+    const off = 'Here: site is switched off. Turn it on with `mypi cloud on`.';
+    await until(
+      async () => (await mypi(laptop, site, 'cloud')).includes(off),
+      'the laptop to hear',
+    );
+    expect(notes()).not.toContain(first);
+    expect(notes()).not.toContain(second);
+    expect(await mypi(laptop, site, 'cloud', 'on')).toContain(
+      'Now syncing to your private workspace: site.',
+    );
+    await until(() => notes().includes(first) && notes().includes(second), 'both notes');
+    await until(
+      async () => (await mypi(alice, site, 'recall', 'node')).includes(second),
+      'the desktop to have what the laptop wrote',
+    );
+    expect(await mypi(alice, site, 'cloud')).toContain('Here: site syncs (private to you).');
+  }, 120_000);
+
   it('a repository joins when Claude Code starts a session there, with nothing else run', async () => {
     const tools = await gitRepo(join(dir.path, 'tools'), { 'README.md': '# tools\n' });
     git(tools, 'remote', 'add', 'origin', 'git@github.com:acme/tools.git');

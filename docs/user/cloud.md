@@ -119,14 +119,31 @@ Every account on MyPi Cloud has a private workspace. Only you can see it.
 
 ```sh
 mypi cloud            # what syncs, what can't and why, and the project you are in
-mypi cloud off        # stop syncing this project and delete its copy on the server
-mypi cloud on         # sync it again
+mypi cloud off        # stop syncing this project, on all your computers, and delete its copy on the server
+mypi cloud on         # sync it again, on all of them
 mypi cloud me off     # keep notes about you and summaries on this computer
 mypi cloud me on      # sync them to your other computers again
 ```
 
-Run `mypi cloud off` on each of your computers that has the project. When you work in it on one where
-it is still on, the project comes back, for all of them.
+**Off once is off on all your computers,** until you run `mypi cloud on` on one of them. Your notes stay
+on each. On the server the project goes with its notes, results and session summaries, and the notes
+of it that you kept to yourself. The server remembers only a fingerprint of the project: not its
+address, and not its name.
+
+- **From another folder,** name the project: `mypi cloud off website`.
+- **Without a network** it counts on this computer at once. The server hears of it when you are online, and
+  deletes its copy then.
+- **Your computer reads before the server deletes.** A note from the browser, or from a computer that is
+  gone, stays with you.
+- **It stays off when the folder becomes a git repository,** or the repository gets its first remote.
+- **A repository with another address is a new project to MyPi,** and so is a plain folder that you
+  rename. Switch that one off too.
+- **`mypi cloud on` sends what each computer wrote meanwhile.** Of a note that two of them changed, your
+  last change counts.
+- **When a team has the repository, it is the team's project.** What you wrote before stays with you,
+  until you run `mypi team share`.
+- **Upgrade each of your computers.** One with a MyPi older than 0.35.8 can still bring the project back
+  under a new address.
 
 `mypi cloud me off` is the same as `mypi settings cloud-sync-me off`. What is already on the server
 stays there until you forget those notes.

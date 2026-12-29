@@ -165,9 +165,9 @@ const TABLE = `
   logout                        Sign this computer out (your notes stay)
     --all                       Sign out on every computer
   cloud                         What syncs, what can't and why: your account, projects and this folder
-  cloud on                      Sync this project to your private workspace (projects join on their own)
+  cloud on [NAME]               Sync this project to your private workspace, on all your computers (projects join on their own)
     --all                       Every project MyPi has notes for
-  cloud off                     Stop syncing this project and delete its copy on the server
+  cloud off [NAME]              Stop syncing this project on all your computers, and delete its copy on the server
   cloud me ON|OFF               Notes about you and session summaries on your other computers (on by default)
   cloud link [NAME]             This folder is a project from your other computer (answers MyPi's question)
     --not                       It is not: keep it apart

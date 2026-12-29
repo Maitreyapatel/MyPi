@@ -13,11 +13,17 @@ import {
   keyKind,
   LEGACY_KINDS,
   LIMITS,
+  LONG_AGO,
   mergeOp,
+  newerWord,
+  NOT_READ,
   noteUseProblem,
   OP_ID,
   OWN_KEYS,
   PERSONAL_KEYS,
+  projectMark,
+  SWITCHED_OFF,
+  switchesProblem,
   TEAM_API,
   TEAM_API_OLDEST,
   type CardStatus,
@@ -29,6 +35,9 @@ import {
   type NoteUseSum,
   type PushOp,
   type PushResult,
+  type Said,
+  type SwitchesBody,
+  type SwitchWord,
   type TeamRecord,
 } from '@mypi/protocol';
 import { FakeLinks } from './fake-links.js';
@@ -201,6 +210,15 @@ export class FakeTeamServer {
    * Like such a server, it refuses records of kind `agent`.
    */
   noAgentPage = false;
+  /**
+   * A server from before 0.35.8: it holds no switches (no `switches`, no route), so whoever works in a project
+   * that another computer switched off brings it back.
+   */
+  noSwitches = false;
+  /** A server where this person has switched as many projects as fit: it refuses one more. */
+  fullSwitches = false;
+  /** The last word of each person about a project, by `projectMark` (0.35.8), and how far its versions in `me:` went. */
+  switches = new Map<string, Map<string, SwitchWord & { floor?: number }>>();
   /** What time it is on the server, when a test turns the clock of the computers: all are one process. */
   now = () => Date.now();
   /** A server from before 0.35: no threads (no `threads`, and none of their routes). */
@@ -526,6 +544,83 @@ export class FakeTeamServer {
         }
       : null;
   }
+  private isOff(user: string, key: string) {
+    return !this.noSwitches && !!this.switches.get(user)?.get(projectMark(user, key))?.off;
+  }
+  private switchesOf(user: string) {
+    const all = [...(this.switches.get(user)?.values() ?? [])];
+    const words = all.map(({ mark, off, at }) => ({ mark, off, at }));
+    return { words, now: this.now(), epoch: this.epoch ?? 'first' };
+  }
+  /** A project that a team of theirs has is that team's: their notes and summaries of it go to `me:` as ever. */
+  private isOffInMe(user: string, key: string) {
+    return this.isOff(user, key) && !this.aTeamHas(user, projectMark(user, key));
+  }
+  private aTeamHas(user: string, mark: string) {
+    return [...this.projects.values()].some(
+      (p) => !p.personal && !!this.role(p.id, user) && projectMark(user, p.remote) === mark,
+    );
+  }
+  /** Off: those projects leave the private workspace, and what `me:` has of them, with nothing left to hear of. */
+  /** Null: it would delete what that computer has not read (`seen`). Then nothing is done. */
+  private setSwitches(user: string, { words, records = [], seen = {} }: SwitchesBody) {
+    const before = this.switches.get(user);
+    const mine = new Map(before);
+    this.switches.set(user, mine);
+    const home = this.personalTeam(user);
+    const own = () =>
+      [...this.projects.values()].filter((p) => p.team === home?.id && !p.mergedInto);
+    const there = own().filter((p) => p.remote !== 'me:');
+    const live = new Set(there.map((p) => projectMark(user, p.remote)));
+    const going = new Set<string>();
+    const say = ({ mark, off, ago, hold }: Said): boolean => {
+      if (off && hold && live.has(mark)) return false;
+      const t = this.now();
+      const row = mine.get(mark) ?? null;
+      const had = row && row.at <= t ? row : null;
+      const at = ago === null ? LONG_AGO : ago < 1 ? Math.max(t, (had?.at ?? 0) + 1) : t - ago;
+      const word = { mark, off, at };
+      if (newerWord<SwitchWord>(had, word) !== word) return had!.off === off;
+      mine.set(mark, { ...word, ...(row?.floor ? { floor: row.floor } : {}) });
+      if (off) going.add(mark);
+      return true;
+    };
+    for (const word of words) {
+      const is = say(word) && word.off && there.find((p) => p.id === word.project);
+      if (is) say({ mark: projectMark(user, is.remote), off: true, ago: word.ago });
+    }
+    const goes = there.filter((one) => going.has(projectMark(user, one.remote)));
+    const me = going.size || records.length ? own().find((p) => p.remote === 'me:') : undefined;
+    const inMe = [...this.records].filter(([, r]) => {
+      if (r.project !== me?.id || !['note', 'summary'].includes(r.kind) || r.deleted) return false;
+      const mark = r.data.scope ? projectMark(user, String(r.data.scope)) : null;
+      if (mark && this.aTeamHas(user, mark)) return false;
+      return (
+        (records.includes(r.uid) && (!mark || !!mine.get(mark)?.off)) || (!!mark && going.has(mark))
+      );
+    });
+    const unread = [
+      ...[...this.records.values()].filter((r) => goes.some((p) => p.id === r.project)),
+      ...inMe.map(([, r]) => r),
+    ].some((r) => !(r.seq <= (seen[r.project] ?? -1)));
+    if (unread) {
+      if (before) this.switches.set(user, before);
+      else this.switches.delete(user);
+      return null;
+    }
+    const deleted: string[] = [];
+    for (const p of goes) {
+      this.send(p.id, 'member');
+      for (const [key, r] of this.records) if (r.project === p.id) this.records.delete(key);
+      this.projects.delete(p.id);
+      deleted.push(p.id);
+    }
+    const most = Math.max(0, ...inMe.map(([, r]) => r.version));
+    for (const [key] of inMe) this.records.delete(key);
+    for (const mark of going)
+      mine.set(mark, { ...mine.get(mark)!, floor: Math.max(mine.get(mark)!.floor ?? 0, most) });
+    return { switches: this.switchesOf(user), deleted };
+  }
   /** The API of the request being handled. */
   private api = TEAM_API;
   private ensureMeIfAny(user: string) {
@@ -584,7 +679,23 @@ export class FakeTeamServer {
         personal: !!target?.personal,
         ...(target ? { key: target.remote } : {}),
         ...(target?.team ? { workspace: target.team } : {}),
+        off: (scope) => this.isOffInMe(user, scope),
+        cameBack: (key) => this.switches.get(user)?.get(projectMark(user, key))?.off === false,
+        times: old?.times ?? null,
       });
+      /** When its parts were changed goes only to a computer that says so too (0.35.8). */
+      const told = ({ times, ...record }: TeamRecord): TeamRecord =>
+        op.ages && times ? { ...record, times } : record;
+      // Its project was off for a while (0.35.8): the versions in `me:` go on from there.
+      if (
+        merged.ok &&
+        merged.action === 'create' &&
+        target?.remote === 'me:' &&
+        merged.next.data.scope
+      )
+        merged.next.version +=
+          this.switches.get(user)?.get(projectMark(user, String(merged.next.data.scope)))?.floor ??
+          0;
       let result: PushResult;
       if (!merged.ok)
         result = {
@@ -592,6 +703,7 @@ export class FakeTeamServer {
           ok: false,
           error: merged.error,
           ...(merged.code ? { code: merged.code } : {}),
+          ...(op.ages && old && merged.code === 'exists' ? { record: told(old) } : {}),
         };
       else if (
         merged.action === 'create' &&
@@ -604,9 +716,11 @@ export class FakeTeamServer {
           ok: false,
           error: `Your MyPi has ${LIMITS.agentRecords} rules, which is the most. Change one of them.`,
         };
-      else if (merged.action === 'none')
-        result = { opId, ok: true, ...(old ? { record: old } : {}) };
-      else {
+      else if (merged.action === 'none') {
+        const same = old && merged.times ? { ...old, times: merged.times } : old;
+        if (same) this.records.set(key, same);
+        result = { opId, ok: true, ...(same ? { record: told(same) } : {}) };
+      } else {
         const record: TeamRecord = {
           kind: op.kind,
           uid: op.uid,
@@ -615,16 +729,23 @@ export class FakeTeamServer {
           updatedBy: user,
           seq: ++this.seq,
           updated: this.now(),
+          ...(merged.times && !merged.next.deleted ? { times: merged.times } : {}),
         };
         this.records.set(key, record);
         this.send(op.project, 'nudge');
-        result = { opId, ok: true, record };
+        result = { opId, ok: true, record: told(record) };
       }
       this.applied.set(`${user} ${opId}`, result);
       return result;
     });
   }
-  private pull(user: string, since: Record<string, number>, limit: number, api: number) {
+  private pull(
+    user: string,
+    since: Record<string, number>,
+    limit: number,
+    api: number,
+    dated = false,
+  ) {
     const projects = this.mine(user, api, true);
     const removed = Object.keys(since).filter((p) => !projects.includes(p));
     const at = Object.fromEntries(projects.map((p) => [p, Math.max(0, since[p] ?? 0)]));
@@ -644,7 +765,9 @@ export class FakeTeamServer {
       ]),
     );
     return {
-      records: page.flatMap((r) => [...this.lastState(user, r), r]),
+      records: page
+        .flatMap((r) => [...this.lastState(user, r), r])
+        .map(({ times, ...r }) => (dated && times && r.author === user ? { ...r, times } : r)),
       cursors: at,
       more,
       removed,
@@ -680,7 +803,7 @@ export class FakeTeamServer {
   private createProject(
     me: string,
     body: Record<string, unknown>,
-  ): { project: Project } | { status: number; message: string } {
+  ): { project: Project } | { status: number; message: string; code?: string } {
     const remote = String(body.remote ?? '').toLowerCase();
     const kind = keyKind(remote);
     if (!kind || !OWN_KEYS.includes(kind) || (this.legacy && kind !== 'address'))
@@ -697,6 +820,13 @@ export class FakeTeamServer {
     const existing = wanted ? mine.find((p) => p.team === wanted.id) : mine[0];
     if (existing) return { project: existing };
     const home = wanted ?? [...this.teams.values()].find((t) => t.personal && t.members.has(me));
+    if (home?.personal && this.isOff(me, remote))
+      return {
+        status: 409,
+        message:
+          'You switched this project off. To sync it again: `mypi upgrade`, then `mypi cloud on`.',
+        code: SWITCHED_OFF,
+      };
     if ([...this.projects.values()].some((p) => p.remote === remote && p.team === home?.id))
       return {
         status: 409,
@@ -712,6 +842,8 @@ export class FakeTeamServer {
     this.projects.set(project.id, project);
     if (home && !home.personal)
       for (const user of home.members.keys()) if (user !== me) this.addMember(project.id, user);
+    // As servers do: their other computers look at once.
+    this.send(project.id, 'member');
     return { project };
   }
   /** Signing a computer in: the stand-in approves at once, as `nextSignIn`. */
@@ -760,9 +892,9 @@ export class FakeTeamServer {
     url?: URL,
     device = '',
   ): [number, unknown] {
-    const fail = (status: number, message: string): [number, unknown] => [
+    const fail = (status: number, message: string, code?: string): [number, unknown] => [
       status,
-      { error: { message } },
+      { error: { message, ...(code ? { code } : {}) } },
     ];
     const project = this.projects.get(parts[1] ?? '');
     if (!project || !this.role(project.id, me))
@@ -794,6 +926,7 @@ export class FakeTeamServer {
       if (!project.personal || !owner)
         return fail(409, 'Only a project in your private workspace changes its key.');
       if (keyKind(key) !== 'address') return fail(400, 'A new key is a git address.');
+      if (this.isOff(me, key)) return fail(409, 'You switched that project off.', SWITCHED_OFF);
       if ([...this.projects.values()].some((p) => p.team === project.team && p.remote === key))
         return fail(409, 'Your private workspace already has a project for that address.');
       project.remote = key;
@@ -1109,7 +1242,8 @@ export class FakeTeamServer {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(value));
     };
-    const fail = (status: number, message: string) => answer(status, { error: { message } });
+    const fail = (status: number, message: string, code?: string) =>
+      answer(status, { error: { message, ...(code ? { code } : {}) } });
     let text = '';
     for await (const chunk of req) text += String(chunk);
     // As servers do: a call carries at most 1 MiB.
@@ -1150,6 +1284,7 @@ export class FakeTeamServer {
                 ...(this.noAgentPage ? [] : ['agent-page']),
                 ...(this.noThreads ? [] : ['threads']),
                 ...(this.takesAll ? [] : ['left-behind']),
+                ...(this.options.privateWorkspaces && !this.noSwitches ? ['switches'] : []),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),
@@ -1185,7 +1320,17 @@ export class FakeTeamServer {
         ),
         version: 'stand-in',
         ...(this.teams.size ? { teams: this.teamsOf(me) } : {}),
+        ...(this.noSwitches ? {} : { switches: this.switchesOf(me) }),
       });
+    }
+    if (route === 'POST switches' && !this.noSwitches) {
+      const problem = switchesProblem(body);
+      if (problem) return fail(400, problem);
+      if (this.fullSwitches) return fail(409, 'You can switch off up to 2000 projects.');
+      const done = this.setSwitches(me, body as unknown as SwitchesBody);
+      return done
+        ? answer(200, done)
+        : fail(409, 'Something new came in. Read it first.', NOT_READ);
     }
     if (!this.noThreads && !this.legacy) {
       const threads = this.threads.handle(me, token, method, parts, body, url);
@@ -1239,7 +1384,7 @@ export class FakeTeamServer {
       const made = this.createProject(me, body);
       return 'project' in made
         ? answer(200, this.info(made.project.id, me))
-        : fail(made.status, made.message);
+        : fail(made.status, made.message, made.code);
     }
     if (parts[0] === 'projects')
       return answer(...this.project(me, method, parts, body, url, token));
@@ -1252,6 +1397,7 @@ export class FakeTeamServer {
           cursors(url.searchParams.get('since') ?? ''),
           Number(url.searchParams.get('limit') ?? 500),
           this.api,
+          url.searchParams.get('times') === '1',
         ),
       );
     if (route === 'GET events') {

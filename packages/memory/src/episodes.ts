@@ -93,10 +93,15 @@ const list = (value: unknown) => {
 };
 /** Summaries written here that have not gone to your other computers yet. */
 export function pendingEpisodes(db: Db, limit = 100): (SyncedEpisode & { id: number })[] {
+  // Only those that may go: a hundred of a project that does not sync would hold up all others. A session that
+  // began before its project was merged still names the old one.
   return (
     db
       .prepare(
-        "SELECT * FROM episodes WHERE share = 'local' AND uid IS NOT NULL ORDER BY id LIMIT ?",
+        `WITH RECURSIVE syncs(id) AS (SELECT project FROM team_projects
+           UNION SELECT p.id FROM projects p JOIN syncs s ON p.merged_into = s.id)
+         SELECT * FROM episodes WHERE share = 'local' AND uid IS NOT NULL
+           AND (project IS NULL OR project IN (SELECT id FROM syncs)) ORDER BY id LIMIT ?`,
       )
       .all(limit) as Row[]
   ).map((r) => ({

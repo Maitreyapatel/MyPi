@@ -4,6 +4,7 @@ import { keptOf, type Memory } from '@mypi/memory';
 import {
   cloudUrl,
   errorMessage,
+  SWITCHED_OFF,
   UserError,
   versionProblem,
   type InfoResponse,
@@ -11,7 +12,7 @@ import {
   type TeamProjectInfo,
   type TeamWorkspace,
 } from '@mypi/shared';
-import { serverUrl, TeamApi } from './api.js';
+import { serverUrl, TeamApi, TeamError } from './api.js';
 import { loginWithBrowser, loginWithCode, type AfterSignIn, type SignedIn } from './auth.js';
 import type { Cli } from './cli.js';
 import { readLink } from './credentials.js';
@@ -25,7 +26,15 @@ import {
 import { meOn, meRow } from './me.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
-import { adopt, cantJoin, forget, hasPrivate, setOff, switchedOff } from './workspaces.js';
+import {
+  alsoHere,
+  isOff,
+  offSince,
+  otherNames,
+  staysPartly,
+  switchProject,
+} from './switched-off.js';
+import { adopt, cantJoin, forget, hasPrivate, sweep, type Joinable } from './workspaces.js';
 
 type Body = Record<string, unknown>;
 /** One line saying a newer MyPi is out, and how to get it. */
@@ -128,10 +137,10 @@ export function cloudRoutes(
     if (typeof b.cwd !== 'string' || !b.cwd) throw new UserError('Missing "cwd".');
     return memory.project(b.cwd);
   };
-  const signedIn = () => {
+  const signedIn = (answers = true) => {
     if (!sync.api || sync.state === 'signed-out')
       throw new UserError('You are not signed in.', 'Run `mypi login` first.');
-    if (!hasPrivate(sync))
+    if (answers && !hasPrivate(sync))
       throw new UserError(
         'This server has no private workspaces.',
         'Share a repository with your team: `mypi team share`.',
@@ -145,7 +154,7 @@ export function cloudRoutes(
       remote: identity.remote,
       synced: row ? String(row.id) : null,
       personal: !!row?.personal,
-      off: switchedOff(sync).includes(identity.id),
+      off: !row && isOff(sync, identity),
       why: row ? null : cantJoin(sync, identity),
     };
   };
@@ -196,39 +205,130 @@ export function cloudRoutes(
     return result;
   });
   routes.set('/cloud/screen', () => every.screen());
+  /** The project that is meant: this folder's, or the one of that name or address (0.35.8). */
+  const meant = (b: Body): Joinable => {
+    const name = typeof b.name === 'string' ? b.name.trim().toLowerCase() : '';
+    if (!name) return folder(b);
+    const all = allProjects(memory);
+    const named = all.filter((p) =>
+      [p.id, p.key, p.remote].some((one) => one?.toLowerCase() === name),
+    );
+    const found = named.length ? named : all.filter((p) => p.name.toLowerCase() === name);
+    if (!found.length)
+      throw new UserError(
+        `No project is called ${String(b.name)}.`,
+        'See what syncs: `mypi cloud`.',
+      );
+    if (found.length > 1)
+      throw new UserError(
+        `More than one project is called ${String(b.name)}.`,
+        `Say which one: ${found.map((p) => p.remote ?? p.key ?? p.root ?? p.id).join(', ')}.`,
+      );
+    return found[0]!;
+  };
   /** Sync this project (or every project MyPi has notes for) to your private workspace. */
   routes.set('/cloud/on', async (b) => {
-    signedIn();
+    const since = Date.now();
+    // What the server has now is what this is about, not what it had when the service looked last (0.35.8).
+    const answers = await sync.lookNow();
+    signedIn(answers);
+    if (!answers) {
+      if (b.all)
+        throw new UserError('The server does not answer now.', 'Say it again when it does.');
+      // It counts here at once, and the server hears of it with the next look.
+      const one = meant(b);
+      const why = hasPrivate(sync) && !isOff(sync, one) ? cantJoin(sync, one) : null;
+      if (why && why !== 'no notes yet') throw new UserError(`${one.name} can't sync: ${why}.`);
+      await switchProject(sync, one.id, false);
+      return { added: [], later: one.name };
+    }
+    const partly = (p: Joinable) => !!sync.teamOf(p.id) && staysPartly(sync, p.id);
     const wanted = b.all
-      ? knownProjects(memory).filter((p) => !sync.teamOf(p.id))
-      : [folder(b)].filter((p) => !sync.teamOf(p.id));
+      ? knownProjects(memory).filter((p) => !sync.teamOf(p.id) || partly(p))
+      : [meant(b)];
     const added: string[] = [];
+    const teams: string[] = [];
     for (const identity of wanted) {
-      setOff(sync, identity.id, false);
+      // For many this takes a while. What somebody switches off meanwhile stays off.
+      if (b.all && offSince(sync, identity.id, since)) continue;
+      const row = sync.teamOf(identity.id);
+      const stayed = partly(identity);
+      // Said here, for all of your computers. Of one project always: another computer may have said "off" before, and could
+      // not tell anybody yet.
+      if (!b.all || row || isOff(sync, identity) || isOff(sync, identity, true))
+        await switchProject(sync, identity.id, false);
+      // It syncs already. What stayed here since it was off goes now.
+      if (row) {
+        if (row.personal) sweep(sync, String(row.id));
+        if (stayed) (row.personal ? added : teams).push(String(row.name));
+        continue;
+      }
       const why = cantJoin(sync, identity);
+      // A plain folder has no name yet that the server could know: only what it was before is off.
       if (why && why !== 'no notes yet') {
         if (!b.all) throw new UserError(`${identity.name} can't sync: ${why}.`);
         continue;
       }
-      const info = await adopt(sync, identity);
+      const info = await patiently(() => adopt(sync, identity, { push: !b.all })).catch(
+        async (error: unknown) => {
+          // Switched off on another computer at this moment. This is the last word.
+          if (!(error instanceof TeamError) || error.code !== SWITCHED_OFF) throw error;
+          await switchProject(sync, identity.id, false);
+          return adopt(sync, identity);
+        },
+      );
       if (info.personal) added.push(info.name);
+      // It was a plain folder before, with notes of its own on the server: those come back as well.
+      for (const id of otherNames(sync, identity.id)) {
+        const old = allProjects(memory).find((p) => p.id === id);
+        if (old && !sync.teamOf(id) && !cantJoin(sync, old))
+          await patiently(() => adopt(sync, old, { push: false })).catch(() => {});
+      }
+    }
+    if (wanted.length) {
+      await sync.push().catch(() => {});
+      // Summaries and kept notes go to your own project with the next sync.
+      void sync.sync().catch(() => {});
     }
     host.emit('team.changed', {});
-    return { added, here: b.all ? undefined : here(b) };
+    const also = b.all ? [] : alsoHere(sync, meant(b), true);
+    return {
+      added,
+      ...(teams.length ? { teams } : {}),
+      here: b.all || b.name ? undefined : here(b),
+      ...(also.length ? { also } : {}),
+    };
   });
-  /** Stop syncing this repository: its copy on the server is deleted, your notes stay here. */
+  /**
+   * Stop syncing this project, on all of your computers: its copy on the server is deleted, your notes stay on them.
+   * It counts here at once. `later`: the server does not answer now, or you are signed out, and it hears of it with
+   * the next look (0.35.8). `also`: other projects that stood in this folder, and still sync.
+   */
   routes.set('/cloud/off', async (b) => {
-    const identity = folder(b);
+    await sync.lookNow();
+    const identity = meant(b);
     const row = sync.teamOf(identity.id);
     if (row && !row.personal)
       throw new UserError(
         `${identity.name} is shared with ${workspaceName(sync, row.workspace == null ? null : String(row.workspace))}.`,
         'To stop syncing it on this computer, leave the project: `mypi team leave`.',
       );
-    setOff(sync, identity.id, true);
-    if (row) await forget(sync, String(row.id));
+    const { deleted, copies, refused } = await switchProject(sync, identity.id, true);
+    for (const copy of copies)
+      if (deleted || sync.features.has('switches') || !sync.api) sync.removeProject(copy);
+      // A server from before 0.35.8 holds no switch: this copy goes, as it did then.
+      else await forget(sync, copy);
+    const old = !!sync.api && !sync.features.has('switches');
+    const also = alsoHere(sync, identity, false);
     host.emit('team.changed', {});
-    return { name: identity.name, deleted: !!row };
+    if (refused) throw new UserError(refused.message);
+    return {
+      name: identity.name,
+      deleted: old ? copies.length > 0 : !!deleted?.length,
+      ...(deleted || old ? {} : { later: true }),
+      ...(sync.api ? {} : { signedOut: true }),
+      ...(also.length ? { also } : {}),
+    };
   });
   routes.set('/team/create', async (b) => {
     const own = sync.workspaces.find((w) => !w.personal);
@@ -245,23 +345,44 @@ export function cloudRoutes(
   return every;
 }
 const pendingLinksOf = (host: TeamHost) => pendingLinks(host.memory);
-/** Every project MyPi has notes for (any kind of folder; temporary ones are left out later). */
-function knownProjects(memory: Memory) {
-  return (
+const asJoinable = (p: Record<string, unknown>): Joinable => ({
+  id: String(p.id),
+  name: String(p.name),
+  root: (p.root as string | null) ?? null,
+  remote: (p.remote as string | null) ?? null,
+  key: (p.key as string | null) ?? null,
+});
+const allProjects = (memory: Memory) =>
+  (
     memory.db
       .prepare(
-        `SELECT id, name, root, remote, key FROM projects WHERE merged_into IS NULL
-         AND id NOT LIKE 'handbook:%'
-         AND EXISTS (SELECT 1 FROM items i WHERE i.project = projects.id AND i.kind = 'project')`,
+        `SELECT id, coalesce(label, name) AS name, root, remote, key FROM projects WHERE merged_into IS NULL
+         AND id NOT LIKE 'handbook:%' AND id != 'me:'`,
       )
       .all() as Record<string, unknown>[]
-  ).map((p) => ({
-    id: String(p.id),
-    name: String(p.name),
-    root: (p.root as string | null) ?? null,
-    remote: (p.remote as string | null) ?? null,
-    key: (p.key as string | null) ?? null,
-  }));
+  ).map(asJoinable);
+/** Every project MyPi has notes for (any kind of folder; temporary ones are left out later). */
+const knownProjects = (memory: Memory) => {
+  const withNotes = new Set(
+    (
+      memory.db
+        .prepare(
+          "SELECT DISTINCT project FROM items WHERE kind = 'project' AND project IS NOT NULL",
+        )
+        .all() as Record<string, unknown>[]
+    ).map((row) => String(row.project)),
+  );
+  return allProjects(memory).filter((p) => withNotes.has(p.id));
+};
+/** A server takes only so many calls a minute. For many projects at once this waits, instead of stopping half way. */
+async function patiently<T>(run: () => Promise<T>): Promise<T> {
+  for (let left = 12; ; left--)
+    try {
+      return await run();
+    } catch (error) {
+      if (!left || !(error instanceof TeamError) || error.status !== 429) throw error;
+      await new Promise((done) => setTimeout(done, 10_000));
+    }
 }
 
 /** The server to sign in to: the one named, else the one already linked, else MyPi Cloud. */
@@ -300,7 +421,7 @@ export async function signInTo(
   );
   return { ...result, info };
 }
-/** `mypi cloud`, `cloud on [--all]`, `cloud off`, `cloud me on|off`, `cloud link [NAME] [--not]`. */
+/** `mypi cloud`, `cloud on [NAME] [--all]`, `cloud off [NAME]`, `cloud me on|off`, `cloud link [NAME] [--not]`. */
 export async function cloudCli(sub: string, cli: Cli) {
   const cwd = process.cwd();
   if (sub === 'me') {
@@ -330,23 +451,63 @@ export async function cloudCli(sub: string, cli: Cli) {
   }
   if (sub === 'on') {
     const all = cli.flags.values.has('all');
-    const result = await cli.call<{ added: string[] }>('/cloud/on', { cwd, all }, 120_000);
-    return cli.out(
-      result.added.length
-        ? `Now syncing to your private workspace: ${result.added.join(', ')}.`
-        : all
-          ? 'Every project MyPi has notes for already syncs.'
-          : 'This project already syncs.',
-    );
+    const name = cli.flags.positionals.join(' ') || undefined;
+    const result = await cli.call<{
+      added: string[];
+      teams?: string[];
+      later?: string;
+      also?: string[];
+    }>('/cloud/on', { cwd, all, ...(name ? { name } : {}) }, 600_000);
+    if (result.later)
+      return cli.out(
+        `The server does not answer now. ${result.later} syncs again, on all your computers, as soon as it does.`,
+      );
+    if (result.teams?.length)
+      cli.out(
+        `What you keep of ${result.teams.join(', ')} goes to your other computers again, and your summaries do. The team gets none of that.`,
+      );
+    if (result.added.length || !result.teams?.length)
+      cli.out(
+        result.added.length
+          ? `Now syncing to your private workspace: ${result.added.join(', ')}.`
+          : all
+            ? 'Every project MyPi has notes for already syncs.'
+            : 'This project already syncs.',
+      );
+    for (const other of result.also ?? [])
+      cli.out(
+        `${other} stood in this folder before, and is still off. To sync that too: \`${cli.command} cloud on ${other}\`.`,
+      );
+    return;
   }
   if (sub === 'off') {
-    const result = await cli.call<{ name: string; deleted: boolean }>('/cloud/off', { cwd });
-    return cli.out(
-      `${result.name} no longer syncs${result.deleted ? '; its copy on the server is deleted' : ''}. Your notes stay on this computer.`,
+    const named = cli.flags.positionals.join(' ') || undefined;
+    const { name, deleted, later, signedOut, also } = await cli.call<{
+      name: string;
+      deleted: boolean;
+      later?: boolean;
+      signedOut?: boolean;
+      also?: string[];
+    }>('/cloud/off', { cwd, ...(named ? { name: named } : {}) }, 60_000);
+    cli.out(
+      `${name} no longer syncs, on any of your computers${deleted ? '; its copy on the server is deleted' : ''}. Your notes stay on them.`,
     );
+    if (later)
+      cli.out(
+        signedOut
+          ? 'You are not signed in. The server hears of this, and deletes its copy, when you are.'
+          : 'The server does not answer now. It hears of this, and deletes its copy, with the next sync.',
+      );
+    for (const other of also ?? [])
+      cli.out(
+        `${other} stood in this folder too, and still syncs. To stop that as well: \`${cli.command} cloud off ${other}\`.`,
+      );
+    return;
   }
   if (sub !== 'status')
-    throw new UserError(`Usage: ${cli.command} cloud [on|off|me on|me off|link] [--all]`);
+    throw new UserError(
+      `Usage: ${cli.command} cloud [on [NAME]|off [NAME]|me on|me off|link] [--all]`,
+    );
   const status = await cli.call<CloudStatus>('/cloud/status', { cwd, mark: true });
   return cli.emit(cli.flags, status, () => {
     if (!status.server)

@@ -1,9 +1,10 @@
 // Your private workspace on a server: adding a project to it, sending the notes you already had,
 // and switching a project off again. From 0.20 any project can join (by its key, see keyKind).
 import { randomBytes } from 'node:crypto';
-import { getMeta, isTemporary, mergeProjects, setMeta, type Row } from '@mypi/memory';
-import { keyKind, localProjectId, type TeamProjectInfo } from '@mypi/shared';
+import { isTemporary, mergeProjects, type Row } from '@mypi/memory';
+import { errorMessage, keyKind, localProjectId, type TeamProjectInfo } from '@mypi/shared';
 import { teamNamed } from './share-cli.js';
+import { isOff, namesBefore } from './switched-off.js';
 import type { TeamSync } from './sync.js';
 
 /** True when the server gives every account a private workspace. */
@@ -34,12 +35,6 @@ export async function shareTarget(sync: TeamSync, at: Row | null, named: unknown
   if (!find()) await sync.refresh().catch(() => {});
   const into = find();
   return into || !inTeam || wanted ? { into: into ?? null, teams: teams() } : {};
-}
-/** Repositories you switched off: they are never added to your private workspace on their own. */
-export const switchedOff = (sync: TeamSync) => getMeta<string[]>(sync.db, 'cloud.off') ?? [];
-export function setOff(sync: TeamSync, project: string, off: boolean) {
-  const rest = switchedOff(sync).filter((id) => id !== project);
-  setMeta(sync.db, 'cloud.off', off ? [...rest, project] : rest);
 }
 /** Queue your own notes in a project that have not gone out yet (the share check still decides). */
 export function sweep(sync: TeamSync, team: string) {
@@ -87,8 +82,9 @@ const notesIn = (sync: TeamSync, id: string) =>
  */
 export function cantJoin(sync: TeamSync, p: Joinable): string | null {
   if (!sync.api || sync.state === 'signed-out') return 'not signed in';
-  if (!hasPrivate(sync)) return 'this server has no private workspace';
-  if (switchedOff(sync).includes(p.id)) return 'switched off';
+  if (!hasPrivate(sync))
+    return sync.looks ? 'this server has no private workspace' : 'the server has not answered yet';
+  if (isOff(sync, p)) return 'switched off';
   if (p.id.startsWith('handbook:') || p.id === 'me:') return 'not a folder';
   const key = p.key ?? null;
   const kind = key ? keyKind(key) : null;
@@ -121,7 +117,11 @@ export function keyFor(sync: TeamSync, p: Joinable): { id: string; key: string }
  * Add a project to a workspace on the server (your private one unless `team` names another),
  * then send the notes you already had here. Returns the server's project.
  */
-export async function adopt(sync: TeamSync, identity: Joinable, team?: string) {
+export async function adopt(
+  sync: TeamSync,
+  identity: Joinable,
+  { team, push = true }: { team?: string; push?: boolean } = {},
+) {
   const row = project(sync, identity.id);
   const known = keyFor(sync, {
     ...identity,
@@ -135,13 +135,31 @@ export async function adopt(sync: TeamSync, identity: Joinable, team?: string) {
     remote: known.key,
     ...(team ? { team } : {}),
   });
+  // Switched off while the server was asked: it hears of that with the next look (`settle`).
+  if (!team && isOff(sync, known)) return info;
+  if (info.personal) await namesFollow(sync, known.id, info.id);
   await sync.join(info);
-  setOff(sync, identity.id, false);
-  setOff(sync, known.id, false);
   // A team that you are in has it, and this computer had not heard so: then what you wrote stays (0.35.7).
   if (info.personal) sweep(sync, info.id);
-  await sync.push();
+  if (push) await sync.push();
   return info;
+}
+/**
+ * A project is on again, and got another name on this computer while it was off (0.35.8): a folder became a repository, or
+ * that got its address. Other computers of its person know the name from before. On the server that one goes into this one,
+ * as with a merge there, and each computer follows (`TeamSync.followMerge`). Before any note goes: then none is in both.
+ */
+async function namesFollow(sync: TeamSync, id: string, into: string) {
+  if (!sync.features.has('merge') || !sync.features.has('switches')) return;
+  for (const { name, key } of namesBefore(sync, id))
+    try {
+      const old = await sync.api!.post<TeamProjectInfo>('projects', { name, remote: key });
+      if (old.personal && old.id !== into)
+        await sync.api!.post(`projects/${old.id}/merge`, { into });
+    } catch (error) {
+      // It went into this one before, or cannot: this project syncs all the same.
+      sync.options.log(`cloud: ${name} keeps its earlier name too: ${errorMessage(error)}`);
+    }
 }
 /** Stop syncing a repository: its copy on the server is deleted, your notes stay here. */
 export async function forget(sync: TeamSync, team: string) {

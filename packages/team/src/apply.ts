@@ -34,6 +34,11 @@ export function learnedAt(r: Pick<TeamRecord, 'data' | 'created'>): number {
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+/**
+ * The kind of a record here that is from before: its project went from the server (0.35.8). `TeamSync.was` asks for it, and
+ * `resultsAgain`. For all others the record is gone, and it is never sent.
+ */
+export const WAS = 'was';
 /** What this computer knew of a record before the one that comes in. */
 export interface Known {
   /** Below zero: known from before the server was restored from a copy (`newEpoch`). */

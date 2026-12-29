@@ -9,6 +9,7 @@ import {
   isTemporary,
   mergeProjects,
   setMeta,
+  switchedOff,
   today,
   type Memory,
   type ProjectIdentity,
@@ -18,11 +19,14 @@ import {
   errorMessage,
   keyKind,
   localProjectId,
+  SWITCHED_OFF,
   UserError,
   type TeamProjectInfo,
 } from '@mypi/shared';
+import { TeamError } from './api.js';
 import { meOn } from './me.js';
 import type { TeamHost } from './routes.js';
+import { isOff, syncsAnyway, takesWord } from './switched-off.js';
 import type { TeamSync } from './sync.js';
 import { adopt, cantJoin, hasPrivate, type Joinable } from './workspaces.js';
 
@@ -38,6 +42,8 @@ const DECLINED = 'cloud.link.no';
 const TIDIED = 'cloud.tidied';
 /** The version whose "what now syncs" notice was shown (once, after the upgrade). */
 const TOLD = 'cloud.told';
+/** Projects of which somebody has read that they do not sync, since what they were before is off (0.35.8). */
+const HELD = 'cloud.held';
 export const pendingLinks = (memory: Memory) => getMeta<LinkQuestion[]>(memory.db, PENDING) ?? [];
 const real = (path: string) => {
   try {
@@ -120,9 +126,27 @@ export function everywhere(
     return true;
   };
 
+  /**
+   * It is switched off, and somebody works in it on this computer for the first time since: a clone, or a folder that is
+   * another project by now (`isOff`). Its person hears once why it does not sync.
+   */
+  const hold = (project: Joinable) => {
+    const held = getMeta<string[]>(db, HELD) ?? [];
+    if (held.includes(project.id) || switchedOff(db).includes(project.id)) return;
+    setMeta(db, HELD, [...held, project.id].slice(-500));
+    host.emit('notify', {
+      message: `${project.name} does not sync: you switched it off. To sync it, run mypi cloud on in its folder.`,
+    });
+    host.emit('team.changed', {});
+    void takesWord(sync, project).catch((error: unknown) =>
+      host.log(`cloud: the server hears later that ${project.name} is off: ${errorMessage(error)}`),
+    );
+  };
   const join = (project: Joinable) => {
     if (sync.state !== 'ok' || !syncAll(memory) || sync.teamOf(project.id)) return;
-    if (adopting.has(project.id) || ask(project) || cantJoin(sync, project)) return;
+    if (adopting.has(project.id)) return;
+    if (isOff(sync, project, true)) return hold(project);
+    if (ask(project) || cantJoin(sync, project)) return;
     adopting.add(project.id);
     void adopt(sync, project)
       .then(async (info: TeamProjectInfo) => {
@@ -134,9 +158,12 @@ export function everywhere(
         host.emit('team.changed', {});
         await backfill(localProjectId(info.remote)).catch(() => 0);
       })
-      .catch((error: unknown) =>
-        host.log(`cloud: could not add ${project.name}: ${errorMessage(error)}`),
-      )
+      .catch((error: unknown) => {
+        host.log(`cloud: could not add ${project.name}: ${errorMessage(error)}`);
+        // Switched off on another computer a moment ago: the next look at the server says so.
+        if (error instanceof TeamError && error.code === SWITCHED_OFF)
+          void sync.sync().catch(() => {});
+      })
       .finally(() => adopting.delete(project.id));
   };
 
@@ -150,12 +177,15 @@ export function everywhere(
     setMeta(db, 'cloud.joinedAll', true);
     for (const r of withNotes()) join(asJoinable(r));
   };
-  // The first sync may have finished before this was set up.
-  void sync.ready.then(() => sync.onSynced?.());
   sync.onUnjoined = (id: string) => {
     const found = row(id);
     if (found) join(asJoinable(found));
   };
+  // The first sync may have finished before this was set up.
+  void sync.ready.then(() => {
+    sync.joinAgain();
+    sync.onSynced?.();
+  });
   memory.syncs = () => !sync.signInKnown || sync.state !== 'off';
   // The daily tidy-up of the notes that sync, after the one of the others (and today's copy): this computer
   // has just heard of what your other ones did.
@@ -171,22 +201,38 @@ export function everywhere(
   sync.synced.push(() => new Promise((done) => done(tidy())));
   // A folder whose project syncs privately got a git remote: its key on the server changes first.
   const rekeying = new Set<string>();
-  memory.onIdentityChange = (from: string, identity: ProjectIdentity) => {
-    const team = sync.teamOf(from);
+  const rekey = (project: string, name: string, key: string | null) => {
+    const team = sync.teamOf(project);
     if (!team?.personal || !sync.api || !sync.features.has('keys')) return;
-    if (!identity.key || keyKind(identity.key) !== 'address') return;
-    if (rekeying.has(from)) return;
-    rekeying.add(from);
+    if (!key || keyKind(key) !== 'address' || team.remote === key) return;
+    if (rekeying.has(project)) return;
+    rekeying.add(project);
     void sync.api
-      .post<TeamProjectInfo>(`projects/${String(team.id)}/key`, { key: identity.key })
+      .post<TeamProjectInfo>(`projects/${String(team.id)}/key`, { key })
       .then(async (info) => {
         await sync.join(info);
         host.emit('team.changed', {});
       })
       .catch((error: unknown) =>
-        host.log(`cloud: ${identity.name} keeps its earlier key: ${errorMessage(error)}`),
+        host.log(`cloud: ${name} keeps its earlier key: ${errorMessage(error)}`),
       )
-      .finally(() => rekeying.delete(from));
+      .finally(() => rekeying.delete(project));
+  };
+  memory.onIdentityChange = (from: string, identity: ProjectIdentity) => {
+    // A folder that is off became a repository that syncs. Its notes are at home there, and what is of the time when it
+    // was off stays on this computer.
+    const into = sync.teamOf(identity.id);
+    if (switchedOff(db).includes(from) && into) {
+      syncsAnyway(sync, identity.id, { name: identity.name, personal: into.personal }, from);
+      mergeProjects(db, from, identity.id, 'same folder');
+      return;
+    }
+    rekey(from, identity.name, identity.key ?? null);
+  };
+  // It came back under the name that another computer of yours knows. This one knows a better one.
+  sync.onRenamed = (project: string) => {
+    const found = row(project);
+    if (found) rekey(project, String(found.name), (found.key as string | null) ?? null);
   };
 
   const link = (folder: string, yes: boolean, name?: string) => {

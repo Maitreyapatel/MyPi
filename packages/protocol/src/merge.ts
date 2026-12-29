@@ -9,6 +9,8 @@ import {
   type RecordKind,
   type TeamRecord,
 } from './records.js';
+import { newerParts, PART_NAMES, samePart, timesOf, type PartTimes } from './parts.js';
+import { SWITCHED_OFF } from './switches.js';
 
 /** Who sends an op, and where. */
 export interface MergeContext {
@@ -22,6 +24,12 @@ export interface MergeContext {
   key?: string;
   /** The workspace the project is in now, checked against PushOp.workspace. */
   workspace?: string;
+  /** Whether this person switched the project of this key off (0.35.8, switches.ts). */
+  off?: (key: string) => boolean;
+  /** Whether that project was off once, and is on again: another computer may still bring what it had before. */
+  cameBack?: (key: string) => boolean;
+  /** When each part of this note was changed last (parts.ts), where that is not one time for all of them. */
+  times?: PartTimes | null;
 }
 /** The record after an op. The server adds the sequence number and who wrote it. */
 export interface NextRecord {
@@ -32,9 +40,15 @@ export interface NextRecord {
   data: Record<string, unknown>;
 }
 export type Merge =
-  | { ok: true; action: 'create' | 'restore' | 'update' | 'delete'; next: NextRecord }
+  | {
+      ok: true;
+      action: 'create' | 'restore' | 'update' | 'delete';
+      next: NextRecord;
+      /** When its parts were changed, to keep with it. */
+      times?: PartTimes;
+    }
   /** Nothing to do (deleting what is already gone). */
-  | { ok: true; action: 'none' }
+  | { ok: true; action: 'none'; times?: PartTimes }
   | { ok: false; error: string; code?: string };
 
 /** What someone other than the author may change on a note. */
@@ -63,6 +77,10 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
   const own = keyKind(ctx.key ?? '') === 'me';
   if (op.kind === 'summary' && !own)
     return refuse('Session summaries are kept in your own project only.');
+  // Nor does a project that is off come in by this one: its summaries, and the notes you keep.
+  const scope = op.patch?.scope ?? old?.data.scope;
+  if (own && !op.deleted && scope && typeof scope === 'string' && ctx.off?.(scope))
+    return refuse('You switched this project off.', SWITCHED_OFF);
   // A hand-off is for teammates (0.26): never in your own project or private workspace.
   if (op.kind === 'handoff' && (own || ctx.personal))
     return refuse("A hand-off goes to a team's project.");
@@ -85,6 +103,17 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
   if (JSON.stringify(patch).length > limit) return refuse('The record is too large.');
   if (old && old.project !== op.project) return refuse('The record belongs to another project.');
   const mine = !old || old.author === ctx.user;
+  const sent =
+    op.kind === 'note' && mine && ctx.personal && op.ages ? timesOf(op.ages, ctx.now) : null;
+  // Its project was off once, and came back into your private workspace (0.35.8).
+  const back = () => !!ctx.cameBack?.(own ? String(scope ?? '') : (ctx.key ?? ''));
+  // Since when each part of a note is so. Without times of their own all are as old as the record, but for one that an
+  // older MyPi brought back: nobody can say since when that one is so.
+  const since = (): PartTimes | null => {
+    if (ctx.times || !old || op.kind !== 'note' || !ctx.personal || (own && !scope) || back())
+      return ctx.times ?? null;
+    return Object.fromEntries(PART_NAMES.map((part) => [part, old.updated]));
+  };
   if (op.kind === 'agent') {
     if (!mine) return refuse('Only its author can change this agent record.');
     const problem = agentProblem(op, patch, ctx.user);
@@ -129,6 +158,7 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
     if (waitsForOk(op.kind, patch, ctx)) patch.held = true;
     return {
       ok: true,
+      ...(sent ? { times: sent } : {}),
       action: old ? 'restore' : 'create',
       next: {
         author: old?.author ?? ctx.user,
@@ -151,6 +181,28 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
       return refuse("A teammate has to OK your note; you can't OK it yourself.");
     // Where a note came from never changes. Your other computer may not know it, so it is skipped.
     delete patch.source;
+    // Another computer of yours was faster, as when a project comes back into your private workspace (0.35.8). Of each
+    // part the newer one counts. Where nobody can say which that is, since an older MyPi sent one of them, what is there
+    // stays, and the other computer reads it.
+    if (ctx.personal && !op.before && typeof patch.text === 'string') {
+      const there = since();
+      if (sent && there) {
+        const merged = newerParts({ data: old.data, times: there }, { data: patch, times: sent });
+        const { times, data } = merged;
+        if (!merged.changed.length) return { ok: true, action: 'none', times };
+        const { author, created, version } = old;
+        return {
+          ok: true,
+          action: 'update',
+          times,
+          next: { author, created, version: version + 1, deleted: false, data },
+        };
+      }
+      const differs = PART_NAMES.some((part) => !samePart(part, old.data, patch));
+      if (sent && !differs) return { ok: true, action: 'none', times: sent };
+      if (differs && back())
+        return refuse('Another computer of yours has sent this note already.', 'exists');
+    }
   }
   const data = { ...old.data };
   const before = op.before ?? {};
@@ -162,9 +214,21 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
       data.conflict = { field: key, value, by: ctx.user, at: ctx.now };
     else data[key] = value;
   }
+  // Changed now, or as long ago as they say.
+  const there = since();
+  const times = there && {
+    ...there,
+    ...Object.fromEntries(
+      PART_NAMES.filter((part) => !samePart(part, old.data, data)).map((part) => [
+        part,
+        sent?.[part] ?? ctx.now,
+      ]),
+    ),
+  };
   return {
     ok: true,
     action: 'update',
+    ...(times ? { times } : {}),
     next: {
       author: old.author,
       created: old.created,

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { addEpisode, forgetIdentities, type Memory } from '@mypi/memory';
 import type { TeamRecord } from '@mypi/protocol';
+import { TeamError } from '@mypi/team';
 import { startBackend, type Backend } from './backend.js';
 import type { FakeTeamServer } from './fake-team-server.js';
 import { teamPerson } from './team-person.js';
@@ -18,7 +19,18 @@ export async function annsComputers() {
   });
   const ann = await server.person('Ann', 'ann@example.com');
   const computers: Computer[] = [];
-  const computer = async (name: string, before?: (memory: Memory) => void, token = ann.token) => {
+  /** Each computer signs in once, and keeps its token. */
+  const tokens = new Map<string, string>();
+  const tokenOf = (name: string) => {
+    const token = tokens.get(name) ?? (tokens.size ? server.signIn?.(ann.id) : null) ?? ann.token;
+    tokens.set(name, token);
+    return token;
+  };
+  const computer = async (
+    name: string,
+    before?: (memory: Memory) => void,
+    token = tokenOf(name),
+  ) => {
     const made = await teamPerson(dir.path, server.base, name, token, dir.path, {
       setup: (_routes, memory) => before?.(memory),
     });
@@ -82,6 +94,27 @@ export const notesIn = (who: Computer, folder: string) =>
     .list({ project: who.memory.project(folder).id, kind: 'project', limit: 50 })
     .map((n) => n.text)
     .sort();
+/** The words of her notes that count at this computer: not those that were corrected, or marked wrong. */
+export const inUse = (who: Computer) =>
+  who.memory.db
+    .prepare(
+      `SELECT text FROM items WHERE kind = 'project' AND author IS NULL AND status IN ('active', 'pinned') ORDER BY text`,
+    )
+    .all()
+    .map((row) => String(row.text));
+/** Its lid is closed: what happens elsewhere does not reach it, until it looks (`settle`). */
+export function asleep(who: Computer) {
+  const inner = who.sync as unknown as { abort: AbortController; timer: NodeJS.Timeout };
+  inner.abort.abort();
+  clearInterval(inner.timer);
+}
+/** It has no network. Returns how it gets it back. */
+export function offline(who: Computer) {
+  const server = who.sync.api!;
+  const { request } = server;
+  server.request = (() => Promise.reject(new TeamError(0, 'offline'))) as never;
+  return () => void (server.request = request);
+}
 /** What a session in this folder did, as an agent leaves it behind. */
 export const session = (who: Computer, folder: string, did: string) =>
   addEpisode(who.memory.db, {
@@ -114,7 +147,9 @@ export const told = (who: Computer) =>
   who.emitted
     .filter((e) => e.type === 'notify')
     .map((e) => String(e.message))
-    .filter((message) => /no longer syncs|does not sync|is off again/.test(message));
+    .filter((message) =>
+      /no longer syncs|does not sync|is off again|while it was off/.test(message),
+    );
 export const where = async (who: Computer, folder: string) =>
   (
     (await who.route('/cloud/status', { cwd: folder })) as {

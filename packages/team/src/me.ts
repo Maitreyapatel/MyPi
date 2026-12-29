@@ -6,8 +6,9 @@ import {
   keptOf,
   pendingEpisodes,
   resolveProject,
-  setEpisodeShare,
   type Row,
+  sameProject,
+  setEpisodeShare,
 } from '@mypi/memory';
 import {
   findSecret,
@@ -17,9 +18,11 @@ import {
   keyKind,
   localProjectId,
   setMeta,
+  SWITCHED_OFF,
   unkeptUid,
   type ItemType,
   type MemoryItem,
+  type PushResult,
   type TeamRecord,
 } from '@mypi/shared';
 import { sourceKind, toHerself } from './guard.js';
@@ -34,6 +37,7 @@ import {
   type Known,
 } from './apply.js';
 import { applyAgent } from './agent.js';
+import { offHere, wasOff } from './switched-off.js';
 import type { TeamSync } from './sync.js';
 
 /** Your `me:` project here, once the server made it. */
@@ -186,11 +190,13 @@ export function sweepMe(sync: TeamSync) {
     .all() as Row[];
   let queued = 0;
   // Changes made here while it was off: each is compared with its record, so only what differs goes.
+  const off = offHere(sync);
   const unsent = getMeta<boolean>(sync.db, ME_UNSENT) === true;
   if (unsent) setMeta(sync.db, ME_UNSENT, false);
   for (const row of rows) {
     const item = sync.items.get(Number(row.id));
     if (!item || !inMe(item)) continue;
+    if (item.project && off.has(item.project) && !sync.teamOf(item.project)) continue;
     const uid = meUid(item);
     const there = sync.known('note', uid);
     const stands = there && !there.deleted && there.version > 0;
@@ -344,6 +350,8 @@ function applyKept(
         noteIn(sync, { ...there, created: item.created }, item.project, null),
         batch,
       );
+    // It is kept here only since then: its copy there went when it was open again, and says nothing of this (0.35.8).
+    if (sync.items.keptSince(item.id) > r.updated) return (queueMe(sync, item, 0), 0);
     // Forgotten on another computer: forgotten here too, and wherever it still stands.
     if (live) sync.queue('note', uid, there.team, 0);
     else if (!there) sync.remember(uid, 'heard');
@@ -353,7 +361,13 @@ function applyKept(
   const scope = String(r.data.scope ?? '');
   if (!item) {
     if (waiting) return 0;
-    if (forgottenHere(sync, r, known)) return (sync.queue('note', r.uid, r.project, 0), 0);
+    // Forgotten here, also while its project was off (0.35.8): it goes from there again.
+    const how =
+      !known && scope && wasOff(sync, sameProject(sync.db, localProjectId(scope)))
+        ? sync.forgotten(uid)
+        : null;
+    if (forgottenHere(sync, r, known) || (how && how !== 'heard'))
+      return (sync.queue('note', r.uid, r.project, 0), 0);
     // A folder that has no key there: nobody can say here which it is.
     if (!scope) return 0;
     const project = projectFor(sync, scope, (r.data.scopeName as string) ?? null);
@@ -387,7 +401,9 @@ function applyKept(
   return changed;
 }
 /** After a push: what the server said about your summaries. */
-export function summaryPushed(sync: TeamSync, uid: string, ok: boolean, error?: string) {
-  setEpisodeShare(sync.db, uid, ok ? 'shared' : 'blocked');
+export function summaryPushed(sync: TeamSync, uid: string, { ok, error, code }: PushResult) {
+  // Its project was switched off on another computer a moment ago: it waits here for "on".
+  const waits = code === SWITCHED_OFF;
+  setEpisodeShare(sync.db, uid, ok ? 'shared' : waits ? 'local' : 'blocked');
   if (!ok) sync.options.log(`team: session summary ${uid} not synced: ${error ?? 'refused'}`);
 }
