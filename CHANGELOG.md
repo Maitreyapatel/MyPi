@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.37.0 (2026-12-29)
 
 - **Results, on your server's dashboard:** what your team finished and whether it was checked, what got better, and what is checked and waits. Your board links to it.
 - **The weekly digest names nobody any more.** It says how many goals are done and how many notes are new, and no longer who shared how many.
