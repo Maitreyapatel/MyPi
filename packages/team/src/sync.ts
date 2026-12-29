@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   keptOf,
   mergeProjects,
@@ -139,6 +139,16 @@ export type SyncState = 'off' | 'ok' | 'offline' | 'signed-out' | 'update-requir
 /** What a person sees when the server turns this MyPi away as too old (HTTP 426). */
 export const UPDATE_REQUIRED_TEXT = 'This server needs a newer MyPi: run `mypi upgrade`.';
 const opId = () => randomBytes(12).toString('base64url');
+/**
+ * The id of a change is for what it says: the server answers the same id with its first answer, and does nothing. So a
+ * change that goes again as it was, because no answer came, keeps the id. When it says something else by then, it gets a
+ * new one (0.35.9). How old a note is (`ages`) grows by itself, and says nothing new.
+ */
+function idFor(op: PushOp): string {
+  const { opId: last, ages: _ages, ...says } = op;
+  const mark = createHash('sha256').update(JSON.stringify(says)).digest('base64url').slice(0, 16);
+  return last.endsWith(`_${mark}`) ? last : `${opId()}_${mark}`;
+}
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** Other words that a record of a note has beside its own: two computers changed it at once. */
 const wordsBeside = (data: Record<string, unknown>) => {
@@ -1964,7 +1974,14 @@ export class TeamSync {
         if (op) {
           bytes += Buffer.byteLength(JSON.stringify(op));
           if (ops.length && bytes > PUSH_BYTES) break;
-          ops.push(...[op].flat());
+          const [first, ...more] = [op].flat();
+          const named = { ...first!, opId: idFor(first!) };
+          // Written down before it goes: the answer may never come, or this program may end first.
+          if (named.opId !== row.op)
+            this.db
+              .prepare('UPDATE team_outbox SET op = ? WHERE kind = ? AND uid = ?')
+              .run(named.opId, ...key);
+          ops.push(named, ...more);
         } else if (op === null)
           this.db.prepare('DELETE FROM team_outbox WHERE kind = ? AND uid = ?').run(...key);
       }
