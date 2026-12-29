@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.9 (2026-12-28)
 
 - **Fixed: a change to a note could be lost when the connection broke.** The server had an earlier change, its answer never arrived, and it took the next one for the same again.
 
