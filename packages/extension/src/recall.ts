@@ -18,6 +18,15 @@ export const RECALL_TYPE = 'mypi.recall';
  * the next model request, right after the newest user message (and its recall block).
  */
 export const RULES_TYPE = 'mypi.rules';
+/** A heads-up for a file Pi edits (0.36) comes the same way. It is no note: nothing to cite, to correct or to forget. */
+export const headsUpBlock = (text: string): Omit<RecallBlock, 'anchor'> => ({
+  text,
+  lines: text
+    .split('\n')
+    .slice(0, -1)
+    .map((line) => ({ ref: '', label: 'heads-up', text: line })),
+  refs: [],
+});
 
 /**
  * Rebuild block text without lines the user has since forgotten or corrected. The line that says

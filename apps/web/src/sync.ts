@@ -27,6 +27,8 @@ export interface CloudStatus {
   cantSync?: { id: string; name: string; why: string }[];
   /** Folders here that may be a project from your other computer, waiting for an answer. */
   links?: { folder: string; project: string; name: string }[];
+  /** The server has a team's board (0.36). A computer before that does not say. */
+  board?: boolean;
   /** The one-time "MyPi now syncs…" text, until it is marked shown. */
   notice?: string | null;
   synced?: number | null;

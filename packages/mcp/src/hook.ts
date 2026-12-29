@@ -37,8 +37,9 @@ async function readStdin(limit = 1024 * 1024): Promise<string> {
   return Buffer.concat(parts).toString('utf8');
 }
 /**
- * The team rules for the files an edit changes, as the agent's added context. Only their paths go
- * to the daemon. A daemon that is not running is not started here: the next prompt starts it.
+ * The team rules for the files an edit changes, as the agent's added context, and from 0.36 that a
+ * teammate's agent changed one of them lately. Only their paths go to the daemon. A daemon that is
+ * not running is not started here: the next prompt starts it.
  */
 async function rulesAtEdit(
   agent: string,
@@ -49,7 +50,7 @@ async function rulesAtEdit(
   const paths = editPaths(input);
   if (!paths.length || typeof input.session_id !== 'string') return 'no paths';
   try {
-    const reply = await ipc<{ text?: string | null; rules?: string[] }>(
+    const reply = await ipc<{ text?: string | null; rules?: string[]; headsUp?: string | null }>(
       handle.socket,
       '/rules/at',
       {
@@ -61,16 +62,17 @@ async function rulesAtEdit(
       // The hook's own limit ends it first; this only closes a call that hangs.
       { timeout: ms + 100 },
     );
-    if (!reply.text) return 'no rules';
+    const text = [reply.text, reply.headsUp].filter(Boolean).join('\n');
+    if (!text) return 'no rules';
     process.stdout.write(
       JSON.stringify({
         hookSpecificOutput: {
           hookEventName: EDIT_EVENT,
-          additionalContext: `${RECALL_OPEN}\n${reply.text}\n${RECALL_CLOSE}`,
+          additionalContext: `${RECALL_OPEN}\n${text}\n${RECALL_CLOSE}`,
         },
       }),
     );
-    return `rules ${reply.rules?.length ?? 0}`;
+    return `rules ${reply.rules?.length ?? 0}${reply.headsUp ? ', a heads-up' : ''}`;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     return code === 'ENOENT' || code === 'ECONNREFUSED'

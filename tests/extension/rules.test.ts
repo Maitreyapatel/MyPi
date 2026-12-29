@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
+import { HEADS_UP_NOTE } from '@mypi/shared';
 import mypi from '../../packages/extension/src/index.js';
 
 const cleanup: (() => void)[] = [];
@@ -13,6 +14,10 @@ afterEach(() => {
   while (cleanup.length) cleanup.pop()!();
 });
 const TEXT = 'Team rules for tests/a.test.ts: [m:7] Reset the database for each test file (Ann).';
+
+const LINE =
+  'Heads-up: Chen\'s agent changed src/orders.ts just now. To ask: mypi team ask Chen "Are you done with src/orders.ts?"';
+const HEADS_UP = `${LINE}\n${HEADS_UP_NOTE}`;
 
 async function setup(delay = 0) {
   const dir = mkdtempSync(join(tmpdir(), 'mypi-ext-rules-'));
@@ -28,8 +33,15 @@ async function setup(delay = 0) {
       if (req.url !== '/rules/at') return void res.end('{}');
       const b = JSON.parse(body) as { paths: string[] };
       asked.push(b);
+      // 0.36: a heads-up comes beside the rules, or alone.
+      const headsUp = b.paths[0]?.endsWith('orders.test.ts') ? { headsUp: HEADS_UP } : {};
+      if (b.paths[0] === 'src/orders.ts')
+        return void res.end(
+          JSON.stringify({ text: null, rules: [], lines: [], headsUp: HEADS_UP }),
+        );
       const answer = (b.paths[0] ?? '').startsWith('tests/')
         ? {
+            ...headsUp,
             text: TEXT,
             rules: ['n_1'],
             lines: [
@@ -53,8 +65,14 @@ async function setup(delay = 0) {
   const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
   const entries: [string, unknown][] = [];
   const commands = new Map<string, (args: string, ctx: unknown) => Promise<void>>();
+  /** How Pi draws an entry of each type. */
+  const renderers = new Map<
+    string,
+    (entry: unknown, how: unknown, theme: unknown) => { render(width: number): string[] }
+  >();
   const pi = new Proxy(
     {
+      registerEntryRenderer: (type: string, draw: never) => renderers.set(type, draw),
       registerCommand: (
         name: string,
         command: { handler: (args: string, ctx: unknown) => Promise<void> },
@@ -87,7 +105,12 @@ async function setup(delay = 0) {
   };
   await emit('session_start');
   const command = (name: string, args: string) => commands.get(name)!(args, ctx);
-  return { emit, asked, entries, used, command };
+  const drawn = (n: number, expanded = false) => {
+    const [type, data] = entries[n]!;
+    const theme = { fg: (_colour: string, text: string) => text };
+    return renderers.get(type)!({ data }, { expanded }, theme).render(200);
+  };
+  return { emit, asked, entries, used, command, drawn };
 }
 const turn = [
   { role: 'user', content: 'fix the tests', timestamp: 5 },
@@ -159,4 +182,40 @@ test('a daemon that does not answer in time holds the next request at most 0.4 s
   expect(await pi.emit('context', { messages: turn })).toBeUndefined();
   expect(Date.now() - started).toBeLessThan(1000);
   expect(pi.entries).toEqual([]);
+});
+
+test('a heads-up without any rule is not dropped (0.36): it comes with the next request, and stays there', async () => {
+  const pi = await setup();
+  await pi.emit('tool_call', edit('src/orders.ts'));
+  const result = (await pi.emit('context', { messages: turn })) as {
+    messages: { customType?: string; content: unknown }[];
+  };
+  expect(result.messages.map((m) => m.customType)).toEqual([
+    undefined,
+    'mypi.rules',
+    undefined,
+    undefined,
+  ]);
+  expect(result.messages[1]!.content).toBe(HEADS_UP);
+  // It is no note: nothing to cite, and no command that would change one.
+  expect(pi.entries).toEqual([
+    ['mypi.rules', expect.objectContaining({ anchor: 5, text: HEADS_UP, refs: [] })],
+  ]);
+  expect(pi.drawn(0)).toEqual([`🧠 ${LINE}`]);
+  expect(pi.drawn(0, true)).toEqual([`🧠 ${LINE}`]);
+});
+
+test('a heads-up and a rule for one file: both come, and a rule that is forgotten leaves the other', async () => {
+  const pi = await setup();
+  await pi.emit('tool_call', edit('tests/orders.test.ts'));
+  const said = async () =>
+    (
+      (await pi.emit('context', { messages: turn })) as { messages: { content: unknown }[] }
+    ).messages
+      .map((m) => m.content)
+      .filter((text) => text === TEXT || text === HEADS_UP);
+  expect(await said()).toEqual([TEXT, HEADS_UP]);
+  expect(pi.drawn(0)[0]).toMatch(/^🧠 Team rules 1: /);
+  await pi.command('memory', 'forget 1');
+  expect(await said()).toContain(HEADS_UP);
 });

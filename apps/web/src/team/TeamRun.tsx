@@ -31,7 +31,7 @@ interface Comment {
   at: number;
   text: string;
 }
-/** One run's result a teammate (or you) shared, with comments. Work lists it under Team. */
+/** One run's result a teammate (or you) shared, with comments. The board leads to it. */
 export function TeamRun({ uid }: { uid: string }) {
   const [data, setData] = useState<{ run: Run; comments: Comment[] } | null>(null);
   const [text, setText] = useState('');
@@ -50,7 +50,7 @@ export function TeamRun({ uid }: { uid: string }) {
   if (!data)
     return note ? (
       <p className="notice warn">
-        {note} <a href={href({ page: 'work', who: 'team' })}>Team runs</a>
+        {note} <a href={href({ page: 'board', show: 'results' })}>Team runs</a>
       </p>
     ) : (
       <p className="muted">Loading…</p>
@@ -77,7 +77,7 @@ export function TeamRun({ uid }: { uid: string }) {
   return (
     <section className="team team-run">
       <p className="muted small">
-        <a href={href({ page: 'work', who: 'team' })}>Team runs</a> · shared result
+        <a href={href({ page: 'board', show: 'results' })}>Team runs</a> · shared result
       </p>
       <h1>{run.name}</h1>
       <p className="muted small">

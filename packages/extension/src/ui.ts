@@ -28,6 +28,11 @@ function registerBlock(pi: ExtensionAPI, type: string) {
         const firstText = first.text.split(' — ').slice(1).join(' — ') || first.text;
         const more = block.lines.length > 1 ? ` +${block.lines.length - 1}` : '';
         const n = block.lines.length;
+        // A heads-up (0.36) has no note that a command could change.
+        if (rules && !block.refs.length)
+          return (expanded ? block.lines : [first]).map((line, i) =>
+            theme.fg('dim', fit(`${i ? '  ' : '🧠 '}${line.text}`, width)),
+          );
         const head = `🧠 ${rules ? 'Team rules' : 'Recalled'} ${n}: "${firstText}" (${first.label})${more} · /memory`;
         if (!expanded) return [theme.fg('dim', fit(head, width))];
         return [

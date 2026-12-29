@@ -29,6 +29,8 @@ export interface ParsedCall {
   ok?: boolean | null;
   /** 'refused': it never ran, or the person stopped it. Then `ok` is null. */
   why?: 'refused' | null;
+  /** What it printed (0.36), to read an exit code from that its line printed itself. It is never kept. */
+  printed?: string;
 }
 /** How a call ended. Parsers read one line at a time, so this may be for any tool's call. */
 export interface ParsedResult {
@@ -36,6 +38,8 @@ export interface ParsedResult {
   at: number;
   ok: boolean | null;
   why?: 'refused' | null;
+  /** As in `ParsedCall`. */
+  printed?: string;
 }
 /** What one JSONL line says: a session header, the working folder, entries, or nothing. */
 export interface ParsedLine {

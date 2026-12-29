@@ -53,6 +53,10 @@ export function currentOf(route: PageTarget): ShellCurrent {
         ...(route.kind &&
           route.kind !== 'watches' && { work: route.kind === 'sessions' ? 'sessions' : 'runs' }),
       };
+    // 0.36: the board of your teams, and a goal on it.
+    case 'board':
+    case 'goal':
+      return { place: 'work', work: 'board' };
     // A watch (0.31): Work lists it.
     case 'watch':
       return { place: 'work' };
@@ -61,7 +65,7 @@ export function currentOf(route: PageTarget): ShellCurrent {
     // 0.32: the first-run page starts a run.
     case 'start':
     case 'run':
-    // A result the team shared: Work lists it under Team (0.29).
+    // A result the team shared (0.29): the board leads to it.
     case 'team-run':
       return { place: 'work', work: 'runs' };
     case 'new-session':
@@ -102,6 +106,8 @@ export interface LocalParts {
   frame: ShellFrame;
   /** You are in a team, so there are people (0.35). */
   inTeam?: boolean;
+  /** That team's server has a board (0.36). */
+  hasBoard?: boolean;
 }
 /** The pages about people: their place in the rail is People. */
 const PEOPLE: readonly PageTarget['page'][] = ['people', 'person', 'thread', 'your-mypi'];
@@ -114,6 +120,7 @@ export function localModel({
   route,
   frame,
   inTeam = false,
+  hasBoard = false,
 }: LocalParts): ShellModel {
   const current = currentOf(route);
   const stateOf = projectStates(state);
@@ -149,6 +156,11 @@ export function localModel({
       today: { href: '#/', needs: state.today ? state.today.needs.length : state.inbox.length },
       work: {
         href: href({ page: 'work' }),
+        ...(inTeam && (hasBoard || frame.board)
+          ? { board: frame.board ?? href({ page: 'board' }) }
+          : inTeam
+            ? { results: href({ page: 'board', show: 'results' }) }
+            : {}),
         runs: href({ page: 'work', kind: 'runs' }),
         sessions: href({ page: 'work', kind: 'sessions' }),
       },
@@ -234,5 +246,6 @@ export function useLocalModel(route: PageTarget, status: MemoryStatus | null): S
     route,
     frame,
     inTeam: !!cloud?.server && inATeam(cloud),
+    hasBoard: !!cloud?.board,
   });
 }

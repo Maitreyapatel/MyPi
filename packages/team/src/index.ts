@@ -23,3 +23,6 @@ export * from './evidence.js';
 export * from './evidence-routes.js';
 export * from './note-use.js';
 export * from './review-repeats.js';
+export * from './goals.js';
+export * from './goal-routes.js';
+export * from './files.js';

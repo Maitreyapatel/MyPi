@@ -1,3 +1,4 @@
+import type { FilesState } from '@mypi/team';
 import { getMeta, projectLabelMap, resolveProject, setMeta } from '@mypi/memory';
 import {
   counted,
@@ -12,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ACTIVE_STATES,
+  AGENT_LABEL,
   commandName,
   CLOUD_URL,
   cloudUrl,
@@ -22,11 +24,17 @@ import {
   EVIDENCE_SENT,
   evidenceAnswers,
   evidenceQuestion,
+  goalNeeds,
   hasLook,
   askedStep,
+  lineText,
+  doneWhen,
   quickstart,
   truncate,
+  type Agent,
+  type BoardView,
   type GetStarted,
+  type GoalBody,
   type MemoryItem,
   type MyPiOpenedView,
   type ProgressResponse,
@@ -521,6 +529,7 @@ async function todayNeeds(
   needs.push(...watchItems(d, named, project));
   needs.push(...(await teamItems(d, project, named)));
   needs.push(...(await threadItems(d, project)));
+  needs.push(...(await goalItems(d, project)));
   needs.push(...(await openedItems(d, project)));
   needs.push(...(await evidenceItems(d, project, tasks)));
   return needs.sort((a, b) => b.at - a.at);
@@ -852,6 +861,122 @@ async function threadItems(
           { label: 'Dismiss', route: 'threads/seen', body: { id: t.id }, done: 'Dismissed.' },
         ],
       });
+  }
+  return items;
+}
+/** What `goals/board` answers (packages/team, goal-routes.ts), as far as Today reads it. */
+interface Board extends BoardView {
+  proposals: {
+    id: string;
+    body: Omit<GoalBody, 'id'>;
+    agent: string | null;
+    at: number;
+    place: { id: string; name: string } | null;
+    private: boolean;
+  }[];
+}
+/**
+ * A team's board (0.36, STEP4): the goals that need the person, in the words and with the ids that the server uses too,
+ * and those that an agent proposed here. Nobody else knows of a proposal until its person puts it on the board.
+ */
+async function goalItems(
+  d: DaemonContext,
+  project: (id: string | null | undefined) => TodayProject | undefined,
+): Promise<TodayItem[]> {
+  const board = await ask<Board>(d, '/goals/board');
+  if (!board) return [];
+  const here = d.memory.db.prepare('SELECT project FROM team_projects WHERE id = ?');
+  const names = new Map(board.places.map((place) => [place.id, place.name]));
+  const where = (id: string | undefined): { project?: TodayProject } => {
+    if (!id) return {};
+    const row = here.get(id) as Row | undefined;
+    const name = names.get(id);
+    const known = project(row ? String(row.project) : null) ?? (name ? { name } : undefined);
+    return known ? { project: known } : {};
+  };
+  const items = goalNeeds(board).map(
+    ({ id, title, detail, at, goal, acts }): TodayItem => ({
+      id,
+      kind: 'goal',
+      ...where(goal.project),
+      title,
+      detail,
+      at,
+      href: `#/board/${encodeURIComponent(goal.id)}`,
+      actions: acts.map(({ act, saw, ...action }) => ({
+        ...action,
+        ...(act === 'seen'
+          ? { route: 'goals/follow', body: { id: goal.id, on: false } }
+          : { route: 'goals/act', body: { id: goal.id, act, ...(saw ? { saw } : {}) } }),
+      })),
+    }),
+  );
+  for (const { id, body, agent, at, place, private: hers } of board.proposals) {
+    const { text, why, check } = body;
+    const when =
+      check.kind === 'look'
+        ? 'someone looks at it'
+        : lineText(
+            { parts: doneWhen({ check, author: board.me }, {}), tone: 'plain' },
+            () => '',
+          ).replace(/`/g, '');
+    items.push({
+      id: `goal:proposal:${id}`,
+      kind: 'goal',
+      ...where(place?.id),
+      title: `${AGENT_LABEL[agent as Agent] ?? 'An agent'} proposes a goal: ${text}`,
+      detail: [`Done when ${when}.`, why && sentence(why)].filter(Boolean).join(' '),
+      at,
+      href: '#/board',
+      words: text,
+      actions: [
+        ...(place
+          ? [
+              {
+                label: 'Put it on the board',
+                route: 'goals/proposal',
+                body: { id, put: true, text, ...(hers ? { private: true } : {}) },
+                confirm: hers
+                  ? `It says what one of your private notes says. Everyone in ${place.name} reads it then.`
+                  : `Everyone in ${place.name} sees it then.`,
+                done: 'It is on the board.',
+              },
+            ]
+          : []),
+        {
+          label: 'No',
+          route: 'goals/proposal',
+          body: { id, put: false },
+          confirm: 'Drop it? Nobody else has seen it.',
+          done: 'Dropped.',
+        },
+      ],
+    });
+  }
+  const files = await ask<FilesState>(d, '/files/state');
+  for (const { id, name, ask: asks } of files?.projects ?? []) {
+    if (!asks) continue;
+    const say = (label: string, on: boolean, done: string) => ({
+      label,
+      route: 'files/yes',
+      body: { project: id, on },
+      done,
+    });
+    items.push({
+      id: `files:${id}`,
+      kind: 'goal',
+      ...where(id),
+      title: `Shall your agent hear when a teammate’s agent changes the same file in ${name}?`,
+      detail:
+        'Names of files your agents are about to change then go to teammates who said yes too. Never what is in them.',
+      at: Date.now(),
+      href: '#/board',
+      here: true,
+      actions: [
+        say('Yes', true, 'It is on. `mypi board heads-up off` turns it off.'),
+        say('No', false, 'It stays off, and you are not asked again.'),
+      ],
+    });
   }
   return items;
 }

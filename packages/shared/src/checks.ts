@@ -30,6 +30,8 @@ export interface RepoGoals {
   candidates: { name: string; text: string }[];
   /** A goal's command as a person types it, where MyPi measures it in a way of its own. */
   own?: Record<string, string | null>;
+  /** Commands that decide about goals on a team's board (0.36): each is a check here, whatever it runs. */
+  board?: readonly string[];
 }
 
 type Op = '&&' | '||' | ';' | '|' | '&';
@@ -650,7 +652,14 @@ interface Known {
   words: string[] | null;
   shape: string;
   kind: EvidenceCheckKind;
+  /** Only these words, and none after them: a goal's command (0.36), which a teammate may have written. */
+  exact: boolean;
 }
+/** Whether a command is one the repository has: its words, and any more behind them unless it is `exact`. */
+const isOwn = (k: Known, words: string[]) =>
+  k.words !== null &&
+  (!k.exact || words.length === k.words.length) &&
+  k.words.every((word, i) => words[i] === word);
 const shapeOf = (list: Simple[]) =>
   list.map((s) => [...s.words, s.op ?? ''].join('\u0001')).join('\u0002');
 /** Options a shell was started with, or has set so far. */
@@ -687,9 +696,7 @@ function read(given: string[], known: Known[], depth: number): Judged {
   let measured = false;
   for (let turn = 0; turn < 8 && words.length; turn++) {
     // The repository's own commands first, the most exact one first: extra arguments are fine.
-    const own = known.find(
-      (k) => k.words !== null && k.words.every((word, i) => words[i] === word),
-    );
+    const own = known.find((k) => isOwn(k, words));
     if (own)
       return {
         kind: notACheck(base(words[0]!), words.slice(own.words!.length))
@@ -878,8 +885,7 @@ function textOf(simple: Simple, command: string): string {
 function scriptIn(words: string[], known: Known[]) {
   let now = words;
   for (let turn = 0; turn < 8 && now.length; turn++) {
-    if (known.some((k) => k.words !== null && k.words.every((word, i) => now[i] === word)))
-      return null;
+    if (known.some((k) => isOwn(k, now))) return null;
     const shell = shellScript(now);
     if (shell) return shell;
     const inside = unwrap(now);
@@ -1036,22 +1042,31 @@ function afterOr(list: Simple[], at: number): boolean {
  * the last command, `set -e`. With one open check that is also the line's last real command,
  * the exit code is that check's own. With more, 0 still means each passed; a failure could be
  * any of them. A hidden check is judged by the exit code only when it is the last real command
- * and no open check could have failed instead.
+ * and no open check could have failed instead. `real`: how many commands do something at all.
  */
+interface Part extends Omit<CommandCheck, 'line'> {
+  /** The folder it ran in. */
+  dir: string;
+}
 function every(
   command: string,
   known: Known[],
   depth: number,
   started: Shell,
   begin: Before,
-): { real: boolean; checks: Omit<CommandCheck, 'line'>[] } {
+): { real: number; checks: Part[] } {
   const list = simples(command);
   const whole = known.find((k) => k.shape === shapeOf(list));
   if (whole)
     return {
-      real: true,
+      real: 1,
       checks: [
-        { kind: whole.kind, command: command.trim(), tells: begin.tainted ? 'nothing' : 'both' },
+        {
+          kind: whole.kind,
+          command: command.trim(),
+          tells: begin.tainted ? 'nothing' : 'both',
+          dir: begin.dir,
+        },
       ],
     };
   const bodies = inBodies(list);
@@ -1067,19 +1082,19 @@ function every(
     if (shell) {
       const inner =
         depth >= 3
-          ? { real: true, checks: [] }
+          ? { real: 1, checks: [] }
           : every(shell.script, known, depth + 1, shell, { ...here, tainted: away });
       return { ...inner, hidden: start.condition, away: false, unsure };
     }
     const one = read(simple.words, known, depth);
     const text = one.kind ? textOf(simple, command) : '';
-    const checks: Omit<CommandCheck, 'line'>[] =
-      one.kind && text ? [{ kind: one.kind, command: text, tells: 'both' }] : [];
-    return { real: one.real, hidden: one.hidden, checks, away, unsure };
+    const checks: Part[] =
+      one.kind && text ? [{ kind: one.kind, command: text, tells: 'both', dir: here.dir }] : [];
+    return { real: Number(one.real), hidden: one.hidden, checks, away, unsure };
   });
   let last = parts.length - 1;
   while (last >= 0 && !parts[last]!.real) last--;
-  if (last < 0) return { real: false, checks: [] };
+  if (last < 0) return { real: 0, checks: [] };
   let shell = started;
   const hidden = parts.map((part, i) => {
     const is = part.hidden || hiddenAfter(list, i, shell);
@@ -1103,7 +1118,7 @@ function every(
     const tells: CheckTells = part.away ? 'nothing' : part.unsure ? within(outer, 'fail') : outer;
     return part.checks.map((c) => ({ ...c, tells: within(tells, c.tells) }));
   });
-  return { real: true, checks };
+  return { real: parts.reduce((sum, part) => sum + part.real, 0), checks };
 }
 
 /**
@@ -1124,7 +1139,7 @@ const CANDIDATES: Record<string, EvidenceCheckKind> = {
 };
 function repoCommands(detected: RepoGoals | null | undefined) {
   /** `typed`: the command a person would type for it; '' when MyPi only knows its own. */
-  const found: { command: string; kind: EvidenceCheckKind; typed: string }[] = [];
+  const found: { command: string; kind: EvidenceCheckKind; typed: string; exact?: true }[] = [];
   const add = (command: string, kind: EvidenceCheckKind, own?: string | null) => {
     const text = plainCommand(command);
     if (text && !found.some((f) => f.command === text))
@@ -1143,6 +1158,12 @@ function repoCommands(detected: RepoGoals | null | undefined) {
         own && Object.hasOwn(own, candidate.name) ? own[candidate.name] : undefined,
       );
   }
+  // Last, and word for word: a goal says `make`, and `make deploy` is no check of anybody's for that.
+  for (const command of detected.board ?? []) {
+    const text = plainCommand(command);
+    if (text && !found.some((f) => f.command === text))
+      found.push({ command: text, kind: 'test', typed: text, exact: true });
+  }
   return found;
 }
 /**
@@ -1160,12 +1181,13 @@ export function repoChecks(
 }
 function knownOf(detected: RepoGoals | null | undefined): Known[] {
   return repoCommands(detected)
-    .map(({ command, kind }) => {
+    .map(({ command, kind, exact }) => {
       const list = simples(command);
       return {
         words: list.length === 1 ? bare(list[0]!.words).words : null,
         shape: shapeOf(list),
         kind,
+        exact: !!exact,
       };
     })
     .sort((a, b) => (b.words?.length ?? 0) - (a.words?.length ?? 0));
@@ -1199,7 +1221,102 @@ export function checksIn(
     0,
     { errexit: false, pipefail: false },
     startOf(place),
-  ).checks.map((check) => ({ ...check, line }));
+  ).checks.map(({ dir: _, ...check }) => ({ ...check, line }));
+}
+/** An exit code that a line printed itself: of its simple command `at`. */
+export interface PrintedCode {
+  at: number;
+  code: number;
+}
+const CODE_WORDS = /\$\?|\$\{\?\}|\$\{PIPESTATUS\[0\]\}/g;
+/**
+ * The exit codes that a line printed with `echo`, as agents like to: `pnpm test; echo "exit=$?"`, or behind a pipe with
+ * `${PIPESTATUS[0]}`. Read from what the line printed, on this computer; of that only the numbers are kept. When the words
+ * around a number stand there more or less often than the line has them, nobody can say which is which, and none counts.
+ */
+export function printedCodes(line: string, printed: string): PrintedCode[] {
+  if (!line.includes('$?') && !line.includes('${?}') && !line.includes('PIPESTATUS')) return [];
+  const list = simples(line);
+  const said = list.flatMap((simple, i) => {
+    const words = simple.words.filter((word) => !GRAMMAR.has(word));
+    const before = list[i - 1];
+    if (words[0] !== 'echo' || !before || before.op !== ';') return [];
+    // Between single quotes the shell prints the words as they stand.
+    if (simple.spans.some(([from]) => line[from] === "'")) return [];
+    const text = words.slice(1).join(' ');
+    const codes = text.match(CODE_WORDS) ?? [];
+    if (codes.length !== 1) return [];
+    let at = i - 1;
+    if (codes[0]!.includes('PIPESTATUS')) while (at > 0 && list[at - 1]!.op === '|') at--;
+    return [{ at, text: text.replace(codes[0]!, '\u0000') }];
+  });
+  const lines = printed.split('\n').map((one) => one.trimEnd());
+  return said.flatMap(({ at, text }) => {
+    const [head = '', tail = ''] = text.split('\u0000');
+    const found = lines.flatMap((one) => {
+      const middle =
+        one.startsWith(head) && one.endsWith(tail)
+          ? one.slice(head.length, one.length - tail.length)
+          : '';
+      return /^\d{1,3}$/.test(middle) ? [Number(middle)] : [];
+    });
+    const same = said.filter((one) => one.text === text);
+    if (found.length !== same.length) return [];
+    return [{ at, code: found[same.findIndex((one) => one.at === at)]! }];
+  });
+}
+/** What such a printed code says of one command in the line. The last time it ran there counts. */
+function saidOf(line: string, command: string, place: CheckPlace, printed: PrintedCode[]) {
+  const list = simples(line);
+  const known = knownOf({ test: null, candidates: [], board: [command] });
+  const bodies = inBodies(list);
+  let before = startOf(place);
+  const { root } = before;
+  let said: boolean | null = null;
+  list.forEach((simple, i) => {
+    const here = before;
+    before = after(simple, i > 0 ? list[i - 1]!.op : null, before);
+    const own = printed.find((one) => one.at === i);
+    if (!own || here.tainted || here.dir !== root || awayByOption(simple.words, here)) return;
+    if (bodies[i] || afterOr(list, i)) return;
+    if (!read(simple.words, known, 0).kind || !sameCommand(textOf(simple, line), command)) return;
+    // Not reached when a command before it failed: then the code is that one's.
+    let from = i;
+    while (from > 0 && list[from - 1]!.op === '&&') from--;
+    const alone = list.slice(from, i).every((one) => !read(one.words, known, 0).real);
+    if (own.code === 0) said = true;
+    else if (alone) said = false;
+  });
+  return said;
+}
+/**
+ * What the exit code of a line says of one command in it (0.36): passed, failed, or null when it says nothing of it. The
+ * command counts only word for word and in the repository's own folder, since that is where a goal's check is tried. A
+ * failure is the command's own only when nothing else on the line could have failed: `npm ci && pnpm test`. `printed`: exit
+ * codes that the line printed itself, which say it when the line's own does not. `passed`: null when that is not known.
+ */
+export function resultOf(
+  line: string,
+  command: string,
+  passed: boolean | null,
+  place: CheckPlace,
+  printed: PrintedCode[] = [],
+): boolean | null {
+  const said = printed.length ? saidOf(line, command, place, printed) : null;
+  if (said !== null || passed === null) return said;
+  const begin = startOf(place);
+  const { real, checks } = every(
+    line,
+    knownOf({ test: null, candidates: [], board: [command] }),
+    0,
+    { errexit: false, pipefail: false },
+    begin,
+  );
+  const results = checks
+    .filter((one) => one.dir === begin.root && sameCommand(one.command, command))
+    .map((one) => readResult(one.tells, passed).ok);
+  if (passed) return results.includes(true) || null;
+  return results.includes(false) && real === 1 ? false : null;
 }
 /**
  * True when the shell would hide the exit code of the command `checkKind` judges: a pipe into

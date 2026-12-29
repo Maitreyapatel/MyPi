@@ -21,7 +21,7 @@ import {
   type CodeNow,
   type Detected,
 } from '@mypi/research';
-import { errorMessage, localProjectId, type EvidenceV1 } from '@mypi/shared';
+import { errorMessage, localProjectId, type EvidenceV1, type RepoGoals } from '@mypi/shared';
 import { teamHas } from '@mypi/team';
 import { VERSION } from '../version.js';
 
@@ -71,6 +71,7 @@ export interface RecordedCheck {
   id: number;
   session: string;
   cwd: string | null;
+  /** The branch it ran on: as git said it then, else as the session's file says. */
   branch: string | null;
   /** The code it saw was kept. False: no repository, or the result was old when it was seen. */
   seen: boolean;
@@ -89,6 +90,12 @@ async function folderOf(cwd: string, deps: SnapshotDeps): Promise<Folder> {
   if (folders.size >= 64) folders.clear();
   folders.set(cwd, folder);
   return folder;
+}
+
+/** The repository's own checks, with the commands of goals of its board. */
+function withBoard(goals: Detected | null, cwd: string): RepoGoals | null {
+  const board = boardCommands(cwd);
+  return board.length ? { test: null, candidates: [], ...goals, board } : goals;
 }
 
 async function pass(db: Db, deps: SnapshotDeps): Promise<RecordedCheck[]> {
@@ -122,7 +129,7 @@ async function pass(db: Db, deps: SnapshotDeps): Promise<RecordedCheck[]> {
               db,
               row,
               folder?.repo
-                ? checksIn(row.cmd ?? '', folder.goals, {
+                ? checksIn(row.cmd ?? '', withBoard(folder.goals, row.cwd!), {
                     cwd: row.cwd,
                     // Found from the folder up, as it is written: git's own is its real path.
                     root: repositoryOf(row.cwd) ?? folder.root,
@@ -139,7 +146,7 @@ async function pass(db: Db, deps: SnapshotDeps): Promise<RecordedCheck[]> {
           id: check.id,
           session: check.session,
           cwd: check.cwd,
-          branch: code?.branch ?? check.branch,
+          branch: code ? code.branch : check.branch,
           seen: code !== null,
         });
       }
@@ -155,6 +162,10 @@ async function pass(db: Db, deps: SnapshotDeps): Promise<RecordedCheck[]> {
   }
   return recorded;
 }
+
+/** Commands that decide about goals on a team's board (0.36), for a folder: each counts as a check there. */
+let boardCommands: (cwd: string) => readonly string[] = () => [];
+export const knowCommands = (of: typeof boardCommands) => void (boardCommands = of);
 
 let last: Promise<unknown> = Promise.resolve();
 const heard = new Set<(checks: RecordedCheck[]) => void>();

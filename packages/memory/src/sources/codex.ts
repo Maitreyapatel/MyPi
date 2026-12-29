@@ -124,15 +124,20 @@ export const codexSource: SessionSource = {
         });
         const end = ended(item);
         const cwd = folder(item.cwd);
+        const printed = string(item.aggregated_output ?? item.aggregatedOutput);
         if (command)
-          calls.push({ call: id, at, tool: 'shell', command, ...(cwd ? { cwd } : {}), ...end });
+          calls.push({
+            ...{ call: id, at, tool: 'shell', command },
+            ...(cwd ? { cwd } : {}),
+            ...(printed ? { printed } : {}),
+            ...end,
+          });
         // A command that was declined did not run: it must not read as one that passed.
         const first =
           end.why === 'refused'
             ? 'Declined: the command did not run.'
             : end.ok === false
-              ? firstLine(string(item.aggregated_output ?? item.aggregatedOutput)) ||
-                (item.status === 'failed' ? 'The command failed.' : '')
+              ? firstLine(printed) || (item.status === 'failed' ? 'The command failed.' : '')
               : '';
         if (first) entries.push({ id: `${id}:e`, at, kind: 'error', text: first });
         break;

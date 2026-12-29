@@ -41,11 +41,18 @@ function Need({
 }) {
   const [asking, setAsking] = useState<TodayAction | null>(null);
   const [busy, setBusy] = useState(false);
+  // 0.36: a goal that an agent proposes goes with the words as its person left them.
+  const [words, setWords] = useState(item.words ?? '');
+  const editable = (action: TodayAction) => item.words !== undefined && 'text' in action.body;
   const elsewhere = atComputerLine(item, can);
   const run = async (action: TodayAction) => {
     setBusy(true);
+    const text = words.trim();
     try {
-      await act(item, action);
+      await act(
+        item,
+        editable(action) && text ? { ...action, body: { ...action.body, text } } : action,
+      );
     } finally {
       setBusy(false);
       setAsking(null);
@@ -69,6 +76,17 @@ function Need({
       )}
       {asking ? (
         <div className="actions need-ask">
+          {editable(asking) && (
+            <input
+              autoFocus
+              type="text"
+              className="need-words"
+              aria-label="Its words"
+              maxLength={200}
+              value={words}
+              onChange={(e) => setWords(e.target.value)}
+            />
+          )}
           <span>{asking.confirm}</span>
           <button className="primary" disabled={busy} onClick={() => void run(asking)}>
             {asking.label}

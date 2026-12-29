@@ -1,6 +1,6 @@
 // Signing in to a server (MyPi Cloud, or one your organisation runs) and choosing which
 // repositories sync to your private workspace there.
-import { keptOf, type Memory } from '@mypi/memory';
+import { getMeta, keptOf, type Memory } from '@mypi/memory';
 import {
   cloudUrl,
   errorMessage,
@@ -89,6 +89,8 @@ export interface CloudStatus {
   /** When this computer last synced (null: not yet). */
   synced?: number | null;
   screen?: SyncScreen;
+  /** The server has a team's board (0.36), as it last said. */
+  board?: boolean;
 }
 /**
  * What syncs, and what stays: one wording, shown when you sign in and kept in `mypi cloud`.
@@ -183,6 +185,12 @@ export function cloudRoutes(
       links: sync.link ? pendingLinksOf(host) : [],
       notice: every.notice(b.mark === true),
       synced: sync.lastSynced || null,
+      // `goals.offered` is what goals.ts keeps of it, for when the server cannot be asked.
+      board: sync.features.has('goals')
+        ? true
+        : !!sync.link &&
+          sync.state !== 'ok' &&
+          getMeta(memory.db, 'goals.offered') === sync.link.server,
       ...(b.screen ? { screen: every.screen() } : {}),
       ...(typeof b.cwd === 'string' && b.cwd ? { here: here(b) } : {}),
     }),

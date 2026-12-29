@@ -280,6 +280,13 @@ describe('refusals', () => {
     expect(opTime('research/check')).toBeGreaterThan(opTime('research/launch'));
   });
 
+  it('whether names of files leave the computer is said there, and never from a browser (0.36)', () => {
+    expect(classOf('files/state', {})).toBe('read');
+    for (const on of [true, false]) expect(classOf('files/yes', { on })).toBe('never');
+    expect(offeredOps('full')).not.toContain('files/yes');
+    expect(offeredOps('view')).toContain('files/state');
+    expect(refusal('files/yes', { project: 'p_api', on: true }, 'full', roots)).not.toBeNull();
+  });
   it("finding goals runs the repository's tests in a copy: a run, slow, in a known folder (0.32)", () => {
     expect(classOf('research/goals', {})).toBe('run');
     expect(offeredOps('full')).toContain('research/goals');

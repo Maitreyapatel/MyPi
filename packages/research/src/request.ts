@@ -30,6 +30,8 @@ export interface WorkSpecInput {
   /** Files the check runs, by their paths: the work may not change them. */
   keep?: readonly string[];
   network: boolean;
+  /** How long it may take. Left out: what a teammate's request gets. */
+  limits?: Partial<Pick<typeof REQUEST_LIMITS, 'attempts' | 'minutes'>> & { agents?: number };
 }
 const bad = (message: string, fix?: string) => new UserError(message, fix, 'BAD_REQUEST');
 
@@ -96,7 +98,11 @@ export function workSpec(input: WorkSpecInput): { text: string; spec: Spec } {
     (keep.length ? filesProblem(keep.slice(0, 8)) : null);
   if (problem) throw bad(problem);
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(input.name)) throw bad('The run has no usable name.');
-  const { attempts, minutes, attemptMinutes, checkMinutes } = REQUEST_LIMITS;
+  const { attempts, minutes, attemptMinutes, checkMinutes } = {
+    ...REQUEST_LIMITS,
+    ...input.limits,
+  };
+  const agents = input.limits?.agents ?? 1;
   // The tests alone as the check need no second run.
   const also = tests && tests !== check ? tests : null;
   const text = [
@@ -114,7 +120,7 @@ export function workSpec(input: WorkSpecInput): { text: string; spec: Spec } {
     `network: ${input.network ? 'on' : 'off'}`,
     '',
     '# Budget',
-    `experiments: ${attempts}   hours: ${minutes / 60}   agents: 1   max agents: 1`,
+    `experiments: ${attempts}   hours: ${minutes / 60}   agents: ${agents}   max agents: ${agents}`,
     `experiment timeout: ${attemptMinutes}m   metric timeout: ${checkMinutes}m`,
     '',
   ].join('\n');
@@ -148,8 +154,8 @@ export function workSpec(input: WorkSpecInput): { text: string; spec: Spec } {
       metricTimeoutMs: checkMinutes * 60_000,
       plateau: 10,
       costUsd: null,
-      agents: 1,
-      maxAgents: 1,
+      agents,
+      maxAgents: agents,
       metricSlots: 1,
     },
     ideas: '',

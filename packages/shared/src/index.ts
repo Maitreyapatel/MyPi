@@ -24,3 +24,6 @@ export * from './thread-text.js';
 export * from './contexts.js';
 export * from './channel.js';
 export * from './checks.js';
+export * from './goals.js';
+export * from './goal-text.js';
+export * from './heads-up.js';

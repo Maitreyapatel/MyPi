@@ -105,7 +105,7 @@ describe('Claude Code: the parser keeps each call, its result and the branch', (
     );
     // A stateless parser cannot know which tool a result is for: the index matches it by id.
     expect(parse(claude.error('ENOENT: no such file')).results).toEqual([
-      { call: 'x', at: expect.any(Number), ok: false },
+      { call: 'x', at: expect.any(Number), ok: false, printed: 'ENOENT: no such file' },
     ]);
     // Several results in one line: what the line says of "its" result is not read for any.
     const two = parse({
@@ -184,6 +184,13 @@ describe('Codex: a call carries its own result', () => {
       ok: false,
     });
     expect(parse({ command: 'pnpm test', exitCode: 0 })).toMatchObject({ ok: true });
+    // What it printed comes along, to read a code from that the line printed itself (0.36).
+    const line = {
+      command: 'pnpm test; echo "exit=$?"',
+      aggregated_output: 'exit=1',
+      exit_code: 0,
+    };
+    expect(parse(line)).toMatchObject({ ok: true, printed: 'exit=1' });
     const open = parse({ command: 'pnpm test' });
     expect(open).toMatchObject({ command: 'pnpm test', ok: null });
     expect(open?.why).toBeUndefined();

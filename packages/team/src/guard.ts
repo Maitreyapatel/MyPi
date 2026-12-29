@@ -230,6 +230,16 @@ export const saysKept = (db: Db, project: string, text: string): boolean =>
       .filter((note) => !note.author && keptOf(note) !== null),
     notesAt(db, teamPlaces(db, project)).map((note) => note.text),
   );
+/**
+ * Whether a text that an agent proposes says a note again that no team may have a word of (0.36): one about its person, or
+ * one they keep in this project. Its person is then asked before it goes.
+ */
+export const saysPrivate = (db: Db, project: string, text: string): boolean =>
+  saysAgain(
+    text,
+    privateNotes(db, project),
+    notesAt(db, teamPlaces(db, project)).map((note) => note.text),
+  );
 /** The first line of a note, as a card quotes it. */
 const firstLine = (text: string) =>
   forTeam(text.split('\n').find((line) => line.trim()) ?? '').trim();

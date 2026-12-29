@@ -8,17 +8,16 @@ import { AGENT_NAME, ROW_KIND, STATE_WORDS, WORK_KINDS, type WorkRow } from './l
 
 /** What the filters are set to: the address's filters, and one project where the list has many. */
 export type WorkChoice = WorkFilter & { project?: string };
-/** Whether any filter is set. "Mine / Team" is no filter: it changes whose work the list shows. */
+/** Whether any filter is set. */
 export const filtered = (choice: WorkChoice) =>
   !!(choice.kind || choice.agent || choice.state || choice.project);
 
-/** The filters, in one row: kind, agent, state, project, and whose work it is. */
+/** The filters, in one row: kind, agent, state and project. */
 export function WorkFilters({
   choice,
   onChange,
   agents,
   projects,
-  team = false,
   watches = false,
 }: {
   choice: WorkChoice;
@@ -27,8 +26,6 @@ export function WorkFilters({
   agents: SessionAgent[];
   /** The projects the list has. Left out where the project is fixed (a project's own page). */
   projects?: { scope: string; name: string }[];
-  /** Offer "Mine / Team": for a person in a team. */
-  team?: boolean;
   /** The list has watches (0.31): offer them as a kind. A list without (MyPi Cloud's) leaves it out. */
   watches?: boolean;
 }) {
@@ -38,7 +35,6 @@ export function WorkFilters({
     for (const key of Object.keys(next)) if (!next[key]) delete next[key];
     onChange(next as WorkChoice);
   };
-  const theirs = choice.who === 'team';
   return (
     <div className="work-filters" role="group" aria-label="Filters">
       <select
@@ -83,7 +79,7 @@ export function WorkFilters({
           </option>
         ))}
       </select>
-      {projects && !theirs && (projects.length > 1 || choice.project) && (
+      {projects && (projects.length > 1 || choice.project) && (
         <select
           aria-label="Project"
           value={choice.project ?? ''}
@@ -101,22 +97,8 @@ export function WorkFilters({
           )}
         </select>
       )}
-      {team && (
-        <div className="segmented" role="radiogroup" aria-label="Whose work">
-          <button role="radio" aria-checked={!theirs} onClick={() => set({ who: '' })}>
-            Mine
-          </button>
-          <button
-            role="radio"
-            aria-checked={theirs}
-            onClick={() => set({ who: 'team', project: '' })}
-          >
-            Team
-          </button>
-        </div>
-      )}
       {filtered(choice) && (
-        <button className="link small" onClick={() => onChange(theirs ? { who: 'team' } : {})}>
+        <button className="link small" onClick={() => onChange({})}>
           Clear filters
         </button>
       )}

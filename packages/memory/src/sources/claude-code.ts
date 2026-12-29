@@ -123,7 +123,12 @@ export const claudeCodeSource: SessionSource = {
             results.push(
               refused
                 ? { call, at, ok: null, why: 'refused' }
-                : { call, at, ok: one && inBackground(line) ? null : !part.is_error },
+                : {
+                    call,
+                    at,
+                    ok: one && inBackground(line) ? null : !part.is_error,
+                    ...(text ? { printed: text } : {}),
+                  },
             );
           }
           const first = part.is_error ? firstLine(text) : '';

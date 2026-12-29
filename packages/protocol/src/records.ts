@@ -231,6 +231,9 @@ export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p
  * `switches` (0.35.8): `mypi cloud off` holds on all of a person's computers (switches.ts):
  * `POST /v1/switches`, and `switches` in `GET /v1/me`. While one is off, `POST /v1/projects` refuses that project
  * for their private workspace, with code `switched-off`. An older client shows the server's sentence.
+ * `goals` (0.36, STEP4): a team's board: the routes, shapes and rules of goals.ts, and the live event `goal` to the people of
+ * the goal's project. `files` (0.36): names of files that agents are about to change, with each person's yes for a project.
+ * A server lists it from the day on which it takes them.
  */
 export const SYNC_FEATURES = [
   'keys',
@@ -250,6 +253,8 @@ export const SYNC_FEATURES = [
   'agent-page',
   'threads',
   'switches',
+  'goals',
+  'files',
 ] as const;
 /** The kinds of run: `ResearchKind` in @mypi/shared, copied here so this package needs nothing. */
 export const RUN_KINDS = ['optimize', 'build', 'explore'] as const;

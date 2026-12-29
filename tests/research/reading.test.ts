@@ -1,5 +1,6 @@
 // 0.35 (STEP3 A3): the copy of a repository a draft may read. A teammate's question starts the agent
 // that reads it, so its four tools must reach the committed files, and nothing else.
+import { secretPath } from '@mypi/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -11,7 +12,6 @@ import {
   openReadingCopy,
   readingPath,
   removeStaleReadings,
-  secretPath,
   type ReadingCopy,
 } from '@mypi/research';
 import { git, gitRepo, tempDir } from '../helpers/tmp.js';

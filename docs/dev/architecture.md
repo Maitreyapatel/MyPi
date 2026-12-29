@@ -33,19 +33,19 @@
 
 ## Packages
 
-| Package              | Role                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `packages/shared`    | Paths (including the shared Pi folder), socket client, streaming JSONL reader, agents, redaction, DTO types, the settings table, `UserError`                                                                                                                                                                                                                             |
-| `packages/memory`    | SQLite schema, notes with journal/undo, session sources (Pi, Claude Code, Codex), indexer, hybrid retrieval, windowed learning, tidy, topics and summaries                                                                                                                                                                                                               |
-| `packages/mcp`       | `mypi hook` (recall on each prompt in other agents) and `mypi mcp-server` (a hand-written stdio MCP server and its tools)                                                                                                                                                                                                                                                |
-| `packages/harness`   | Claude Code and Codex for MyPi (0.23): detect, models, drivers, the tool bridge and relay, one-shot answers, research agents, chats ([ADR 0005](../adr/0005-other-agents-run-mypis-work.md))                                                                                                                                                                             |
-| `packages/research`  | Spec, git (CAS), sandbox, hosts, tools, Pi SDK agent, metric and rigor, coordinator, lanes, planner, lead, playbook, the setup prompt, the goal finder (`goals.ts`, `goal-scripts.ts`) and the sample (`sample.ts`)                                                                                                                                                      |
-| `packages/assistant` | Browser chats run in the daemon: tools, chart sources, undoable actions, lead and setup chats                                                                                                                                                                                                                                                                            |
-| `packages/extension` | Loaded by Pi via `--extension`; talks only to the daemon socket                                                                                                                                                                                                                                                                                                          |
-| `packages/team`      | Team client: sign-in, token storage, the sharing guard, sync (outbox, push, pull, apply), team research, views, `mypi team`                                                                                                                                                                                                                                              |
-| `packages/protocol`  | The contract with sync servers: wire types, limits, the field table, the secret scanner, version constants, the merge rules, the scenario table                                                                                                                                                                                                                          |
-| `apps/mypi`          | CLI (one command table, and `mypi try` in `commands/try.ts`), Pi pass-through, launcher, daemon (routes, jobs, watchdog, notifier, home, web server)                                                                                                                                                                                                                     |
-| `apps/web`           | React UI: shell (a rail on the left, a bar along the bottom of a phone), Ask rail, Today, the first-run page (`#/start`), Work (runs and sessions, mine or the team's, and this computer's watches), project pages, a run's page, a watch's page, Knowledge (with the team handbook), People (a teammate, a thread, Your MyPi), Team, Settings, Help (bundled user docs) |
+| Package              | Role                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/shared`    | Paths (including the shared Pi folder), socket client, streaming JSONL reader, agents, redaction, DTO types, the settings table, `UserError`                                                                                                                                                                                                                                                |
+| `packages/memory`    | SQLite schema, notes with journal/undo, session sources (Pi, Claude Code, Codex), indexer, hybrid retrieval, windowed learning, tidy, topics and summaries                                                                                                                                                                                                                                  |
+| `packages/mcp`       | `mypi hook` (recall on each prompt in other agents) and `mypi mcp-server` (a hand-written stdio MCP server and its tools)                                                                                                                                                                                                                                                                   |
+| `packages/harness`   | Claude Code and Codex for MyPi (0.23): detect, models, drivers, the tool bridge and relay, one-shot answers, research agents, chats ([ADR 0005](../adr/0005-other-agents-run-mypis-work.md))                                                                                                                                                                                                |
+| `packages/research`  | Spec, git (CAS), sandbox, hosts, tools, Pi SDK agent, metric and rigor, coordinator, lanes, planner, lead, playbook, the setup prompt, the goal finder (`goals.ts`, `goal-scripts.ts`) and the sample (`sample.ts`)                                                                                                                                                                         |
+| `packages/assistant` | Browser chats run in the daemon: tools, chart sources, undoable actions, lead and setup chats                                                                                                                                                                                                                                                                                               |
+| `packages/extension` | Loaded by Pi via `--extension`; talks only to the daemon socket                                                                                                                                                                                                                                                                                                                             |
+| `packages/team`      | Team client: sign-in, token storage, the sharing guard, sync (outbox, push, pull, apply), team research, views, `mypi team`                                                                                                                                                                                                                                                                 |
+| `packages/protocol`  | The contract with sync servers: wire types, limits, the field table, the secret scanner, version constants, the merge rules, the scenario table                                                                                                                                                                                                                                             |
+| `apps/mypi`          | CLI (one command table, and `mypi try` in `commands/try.ts`), Pi pass-through, launcher, daemon (routes, jobs, watchdog, notifier, home, web server)                                                                                                                                                                                                                                        |
+| `apps/web`           | React UI: shell (a rail on the left, a bar along the bottom of a phone), Ask rail, Today, the first-run page (`#/start`), the board of a team and a goal's page, Work (runs and sessions, and this computer's watches), project pages, a run's page, a watch's page, Knowledge (with the team handbook), People (a teammate, a thread, Your MyPi), Team, Settings, Help (bundled user docs) |
 
 There is no server in this repository. The one server (MyPi Cloud, and MyPi Team for one's own machine) follows
 `packages/protocol`. Its code is in [MyPi-team](https://github.com/Maitreyapatel/MyPi-team). See
@@ -398,6 +398,38 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
     `/v1/info` at sign-in, and a server answers 426 when the client is too old;
   - the scenario table (`scenarios.ts`): the rules as examples that every server must pass.
 
+**A team's board** (0.36, STEP4). What a goal holds, the column of its card, its line and who may do what are pure
+functions of `packages/protocol/src/goals.ts`, `goal-words.ts` and `goal-today.ts`. The server, this service and both pages
+use them.
+
+- `Goals` (`packages/team/src/goals.ts`) has the server's copy in the table `goals`, by a cursor as threads do. What a
+  person does goes to the server at once and is never kept for later. What this computer says of a check waits in
+  `goal_work.want`: the newest result counts, and it goes with its age instead of a time.
+- `GoalWork` (`apps/mypi/src/daemon/goal-work.ts`) starts a run for a goal, follows it, and hears a goal's command in
+  sessions. **The command that runs is the one its person saw:** `goals/start` wants it as `saw`, and the goal is given
+  back when it changed before it was taken. A teammate's command on a computer without a sandbox needs `unsandboxed`.
+- **What a line's exit code says of one command** is `resultOf` (`packages/shared/src/checks.ts`): word for word, in the
+  repository's own folder, and nothing when another command on the line could have made the result. `knowCommands` makes
+  a goal's command a check of the session index, that command alone.
+- **An agent hears which goals its person has here** (`goalsFor` in `agents.ts`), once a session, with how a check has to run
+  to be seen: agents like to pipe one into `tail`. `goals/check` runs it once in a fresh copy, when its person asks.
+- **A check often passes before the commit.** `settle` names the commit once one holds exactly the files that the check
+  saw, and only when all of them are known.
+- A run in a team's project gets a card by itself (`cardFor`), under the rule by which its result goes there
+  (`sync.sharesRun`). The card's id follows from the run's, so a lost answer makes no second card. `goal_runs` keeps which
+  goal a run was for. `caughtUp` looks for runs that ended while the service was off.
+- What an agent proposes is a row of `goal_proposals` until its person puts it on the board. One that says what a private
+  note says is marked, and needs a yes to that (`saysPrivate` in `guard.ts`).
+
+**The heads-up** (`packages/team/src/files.ts`) answers in `rules/at`, from this computer alone, so an agent never waits.
+Names go later and together (`file_names`). Just before that `leaving` drops what must not go: ignored files, asked of the
+work tree they came from, what sounds like a secret (`unnamed`), what most changes touch, and all of a session that was
+paused since.
+
+The pages are in `apps/web/src/board`, drawn from props as those of people are, so a server's dashboard has the same.
+`tests/helpers/fake-goals.ts` is the stand-in server's half. `tests/team/goals.test.ts` and `files.test.ts` run against
+the real one too, in its repository.
+
 ## Data
 
 `mypi.sqlite` tables:
@@ -425,6 +457,12 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
 | `team_records`         | Mirror of the server's records           |
 | `team_outbox`          | Changes waiting to go to the server      |
 | `team_users`           | Teammates' names                         |
+| `goals`, `goal_work`   | A team's board, and what is said of it   |
+| `goal_runs`            | Which goal a run was for                 |
+| `goal_proposals`       | Goals an agent proposed, only here       |
+| `file_names`           | Names of files on their way to a team    |
+| `teammate_files`       | Names of files from teammates            |
+| `heads_ups`            | Which file an agent heard of on a day    |
 
 Schema changes go in `MIGRATIONS` in `packages/memory/src/db.ts`.
 

@@ -27,7 +27,6 @@ test('every page has one address that leads back to it', () => {
     { page: 'work', kind: 'runs' },
     { page: 'work', kind: 'sessions', agent: 'claude-code', state: 'running' },
     { page: 'work', kind: 'explore', project: 'git:26e8e86382e0920d' },
-    { page: 'work', who: 'team' },
     { page: 'work', kind: 'watches' },
     { page: 'project-page', scope: 'path:1f44', tab: 'work', kind: 'watches' },
     { page: 'note', id: 40 },
@@ -60,6 +59,10 @@ test('every page has one address that leads back to it', () => {
     { page: 'person', person: 'u_ben' },
     { page: 'person', person: 'a b/c' },
     { page: 'thread', thread: 'th_0-Zz' },
+    { page: 'board' },
+    { page: 'board', show: 'older' },
+    { page: 'board', show: 'results' },
+    { page: 'goal', goal: 'g_0-Zz' },
     { page: 'your-mypi' },
     { page: 'your-mypi', tab: 'team' },
     { page: 'your-mypi', tab: 'projects' },
@@ -83,9 +86,9 @@ test('every page has one address that leads back to it', () => {
     '#/p/git%3Aabc/knowledge/3',
   );
   // The filters are in the address, in one order.
-  expect(
-    href({ page: 'work', who: 'team', state: 'needs you', agent: 'codex', kind: 'optimize' }),
-  ).toBe('#/work?kind=optimize&agent=codex&state=needs+you&who=team');
+  expect(href({ page: 'work', state: 'needs you', agent: 'codex', kind: 'optimize' })).toBe(
+    '#/work?kind=optimize&agent=codex&state=needs+you',
+  );
   expect(href({ page: 'project-page', scope: 'git:abc', tab: 'work', kind: 'sessions' })).toBe(
     '#/p/git%3Aabc/work?kind=sessions',
   );
@@ -354,6 +357,20 @@ test("each page belongs to one of the shell's places, or to the foot of its rail
     expect(currentOf(page), page.page).toEqual({});
 });
 
+test("Work's Team side leads to the board (0.36), from an address, a chat or an older computer", () => {
+  for (const old of ['#/work?who=team', '#/work?kind=runs&who=team', '#work?who=team&state=done']) {
+    expect(parse(old), old).toEqual({ page: 'board' });
+    expect(movedTo(old), old).toBe('#/board');
+  }
+  // The other lists of Work stay where they are.
+  for (const own of ['#/work', '#/work?kind=runs', '#/work?who=me', '#/board', '#/board/g_1'])
+    expect(movedTo(own), own).toBeNull();
+  // An assistant of a computer before 0.36 names the page so.
+  expect(href({ page: 'work', who: 'team', kind: 'build' })).toBe('#/board');
+  expect(currentOf({ page: 'board' })).toEqual({ place: 'work', work: 'board' });
+  expect(currentOf({ page: 'goal', goal: 'g_1' })).toEqual({ place: 'work', work: 'board' });
+});
+
 test('PAGES lists every kind of page, and each entry is the address of the page it names', () => {
   const ids: PageIds = {
     project: 'git:26e8e86382e0920d',
@@ -368,6 +385,7 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
     watch: 'w 1',
     person: 'u 1',
     thread: 'th_1',
+    goal: 'g_1',
   };
   for (const entry of PAGES) {
     // Every `:name` is one of the ids, so nothing is left to fill in.
@@ -404,6 +422,8 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
     projects: true,
     'project-page': true,
     work: true,
+    board: true,
+    goal: true,
     new: true,
     setup: true,
     run: true,

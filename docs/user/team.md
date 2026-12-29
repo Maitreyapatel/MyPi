@@ -615,9 +615,10 @@ In `mypi ui`, the team's work is where your own is:
 - **Today**, under **Needs you:** notes waiting for your OK, two changes made at once (keep yours,
   use theirs or keep both), suggestions for your notes, comments, work handed to you, and notes
   to move to the handbook. Each item links to where it belongs: a note, a run, a project.
-- **Work → Team:** your teammates' runs at work, live, and the results the team shared. Comment on
-  a teammate's run to suggest something; the person who started it can turn it into a direction
-  for its agents. A result opens with what worked, what failed, and the report.
+- **Work → Board:** the team's goals in four columns, **To take**, **At work**, **Checked** and **Done**. A card moves when its
+  check passes. See [The board](board.md). A goal's page shows the run that works on it, with a box to suggest something. The
+  person who started it can turn that into a direction for its agents. **Results from before**, at the foot of the board,
+  lists the team's runs and what they came to.
 - **People:** who is in your teams, whether their MyPi answers, and your threads with them. See
   [Your MyPi, and your teammates'](#your-mypi-and-your-teammates).
 - **Knowledge → Team handbook:** the handbook, and **Who knows about…**: who wrote about a topic, by
@@ -628,7 +629,7 @@ In `mypi ui`, the team's work is where your own is:
   links, **Start here** (the conventions, commands and decisions the team relies on, pinned and
   voted first) and recent activity. Its name opens the project's page.
 
-Not in a team yet? Work has no Team list and Knowledge no handbook; the Team page says how to start
+Not in a team yet? There is no board, and Knowledge has no handbook; the Team page says how to start
 or join a team.
 
 Today shows a weekly digest (Monday by default: `mypi settings team-digest-day 5` for Friday, 0 for
@@ -637,7 +638,8 @@ off). Comments on your work, questions that wait for you and answers you get arr
 
 ## Runs with a team
 
-Runs in a team project share a live card while they work and a summary when they finish. A new run
+Runs in a team project share a live card while they work and a summary when they finish. Each has a card on the team's
+[board](board.md) by itself. A new run
 starts with what teammates' runs in the same project found, failures first, so agents skip known
 dead ends. `mypi team runs` lists results. `mypi settings team-share-runs off` turns summaries off.
 
@@ -652,8 +654,9 @@ new-run form, or use `mypi research run NAME --private`. What it learned is save
 stays private: to give the team a result, start the run again without it. A pull request of it carries its
 report, so MyPi asks you first.
 
-**Let teammates steer a run.** In **Work → Team**, tick **Let teammates suggest directions** under
-your own run. Teammates then see **as a direction** next to the comment box under it. Such a suggestion reaches the run's agents at once, marked as a teammate's
+**Let teammates steer a run.** On the page of its goal on the [board](board.md), tick **Let teammates suggest directions**. A
+run with no goal has the tick under **Results from before**. Teammates then see **as a direction** next to the comment box
+under it. Such a suggestion reaches the run's agents at once, marked as a teammate's
 suggestion, and its author is told when it was used. It is off unless you turn it on, and the
 run's sandbox and limits stay the same. Without it, a comment waits for you to choose **Use as
 direction**.

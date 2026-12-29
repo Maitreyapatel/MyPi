@@ -69,6 +69,10 @@ async function main(argv: string[]) {
       const { evidenceCommand } = await import('./commands/evidence.js');
       return evidenceCommand(contexts, rest);
     }
+    case 'board': {
+      const { boardCommand } = await import('./commands/board.js');
+      return boardCommand(contexts, rest);
+    }
     case 'remember':
       return remember(contexts, rest);
     case 'recall':

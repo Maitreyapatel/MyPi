@@ -42,6 +42,7 @@ import {
 } from '@mypi/protocol';
 import { FakeLinks } from './fake-links.js';
 import { isWhole, personProblem, projectName, teamProblem } from './fake-names.js';
+import { FakeGoals } from './fake-goals.js';
 import { AHEAD_SAID, FakeThreads } from './fake-threads.js';
 
 interface Person {
@@ -237,11 +238,29 @@ export class FakeTeamServer {
         if (s.user === user) s.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     },
   });
+  /** A server from before 0.36: no board (no `goals`, no `files`, and none of their routes). */
+  noGoals = false;
+  /** One that has a board and does not take names of files yet, as MyPi Cloud before the day it named. */
+  noFiles = false;
+  /** A team's board (0.36). */
+  goals = new FakeGoals({
+    people: () => this.people,
+    projects: () => this.projects,
+    epoch: () => this.epoch,
+    role: (project, user) => this.role(project, user),
+    now: () => this.now(),
+    filesFrom: () => (this.noFiles ? '13 January 2027' : null),
+    send: (project, event, data) => this.send(project, event, data),
+    tell: (user, event, data) => {
+      for (const s of this.streams)
+        if (s.user === user) s.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    },
+  });
   /**
    * Play a server that goes away in the middle of a call: `before` it did anything, or `after`, so that
-   * what it did stands and the caller never hears of it.
+   * what it did stands and the caller never hears of it. `hold`: it takes the call and never answers.
    */
-  cut: ((method: string, path: string) => 'before' | 'after' | null) | null = null;
+  cut: ((method: string, path: string) => 'before' | 'after' | 'hold' | null) | null = null;
   /** More sign-ins of the same person: each is another computer, with a token of its own. */
   private computers = new Map<string, string>();
   addComputer(user: string): string {
@@ -370,6 +389,7 @@ export class FakeTeamServer {
     return {
       records: structuredClone([...this.records.entries()]),
       threads: this.threads.copy(),
+      goals: this.goals.copy(),
       seq: this.seq,
     };
   }
@@ -378,6 +398,7 @@ export class FakeTeamServer {
     this.records = new Map(copy.records);
     this.lastSaid.clear();
     this.threads.restore(copy.threads);
+    this.goals.restore(copy.goals);
     this.seq = Math.max(this.seq, copy.seq) + 1_000_000_000;
     this.applied.clear();
     this.epoch = `restored-${this.seq}`;
@@ -450,7 +471,10 @@ export class FakeTeamServer {
   leaveTeam(team: string, user: string) {
     this.teams.get(team)?.members.delete(user);
     for (const p of this.projects.values())
-      if (p.team === team && p.members.delete(user)) this.send(p.id, 'member');
+      if (p.team === team && p.members.delete(user)) {
+        this.goals.left(p.id, user);
+        this.send(p.id, 'member');
+      }
     this.threads.left(team, user);
   }
 
@@ -1026,6 +1050,7 @@ export class FakeTeamServer {
             Object.assign(r, { deleted: true, data: {}, version: r.version + 1, seq: ++this.seq });
       this.send(project.id, 'member');
       project.members.delete(target);
+      this.goals.left(project.id, target);
       // Nobody asks for what stayed behind here any more.
       for (const [key, r] of this.records)
         if (r.project === project.id && r.author === target) this.lastSaid.delete(key);
@@ -1252,6 +1277,7 @@ export class FakeTeamServer {
     const cut = this.cut?.(method, path) ?? null;
     if (cut === 'before') return void req.socket.destroy();
     gone = cut === 'after';
+    if (cut === 'hold') return;
     this.seen.push({ method, path, body });
     if (path === 'info')
       return answer(200, {
@@ -1285,6 +1311,8 @@ export class FakeTeamServer {
                 ...(this.noThreads ? [] : ['threads']),
                 ...(this.takesAll ? [] : ['left-behind']),
                 ...(this.options.privateWorkspaces && !this.noSwitches ? ['switches'] : []),
+                ...(this.noGoals ? [] : ['goals']),
+                ...(this.noGoals || this.noFiles ? [] : ['files']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),
@@ -1335,6 +1363,10 @@ export class FakeTeamServer {
     if (!this.noThreads && !this.legacy) {
       const threads = this.threads.handle(me, token, method, parts, body, url);
       if (threads) return answer(...threads);
+    }
+    if (!this.noGoals && !this.legacy) {
+      const goals = this.goals.handle(me, method, parts, body, url);
+      if (goals) return answer(...goals);
     }
     // A team and its people, for anyone in it.
     if (route === 'GET teams' && parts.length === 2) {

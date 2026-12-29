@@ -25,6 +25,7 @@ without an account. [Get started](get-started.md) has the steps.
 | Start a first run                                  | `mypi try` in a repository. Or `mypi ui` → **Find a goal for me** on Today, which opens `#/start` |
 | See what needs you, what runs and what changed     | `mypi ui` → **Today** ([Today](today.md))                                                         |
 | Start or watch a run, or see your sessions         | `mypi ui` → **Work**, or `mypi research setup "goal"` in a repository                             |
+| See what your team wants to get done, and take it  | `mypi ui` → **Work** → **Board**, or `mypi board` ([The board](board.md))                         |
 | See what was tried, and your notes                 | `mypi ui` → **Knowledge**                                                                         |
 | Correct or forget what MyPi remembers              | `mypi ui` → **Knowledge**, or `/memory` inside a session                                          |
 | Work with the coding agent                         | `mypi` in a terminal, inside your repository. Or Claude Code and Codex after `mypi connect`       |

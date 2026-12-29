@@ -120,6 +120,11 @@ ul.needs {
   color: var(--ink);
   font-size: 0.9rem;
 }
+/* The words of a goal, to change before it goes */
+.need-ask > .need-words {
+  flex: 1 1 100%;
+  min-width: 0;
+}
 
 /* Running now: a row each */
 .running {

@@ -2,6 +2,11 @@ import {
   AGENT_LABEL,
   ASK_ONLY_WHEN,
   askedForAgent,
+  boardForAgent,
+  BOARD_TOOL,
+  PROPOSE_ARGS,
+  PROPOSE_TOOL,
+  proposedText,
   agentLine,
   agentNote,
   agentOf,
@@ -13,6 +18,7 @@ import {
   staysYours,
   threadForAgent,
   truncate,
+  type BoardForAgent,
   type CardStatus,
   type Episode,
   type MemoryItem,
@@ -46,6 +52,9 @@ export const ROUTES = new Set([
   // work, an answer, a draft or a rule: those are the person's.
   '/threads/ask',
   '/threads/read',
+  // 0.36: read a team's board, and propose a goal for it. None that moves one: only a person does.
+  '/goals/read',
+  '/goals/propose',
 ]);
 export type Call = <T>(
   route: string,
@@ -387,6 +396,54 @@ function teamTools(agent: OtherAgent, call: Call): Tool[] {
           { signal: ctx.signal },
         );
         return threadForAgent(view);
+      },
+    },
+    {
+      name: 'team_board',
+      title: "The team's board",
+      description: BOARD_TOOL,
+      inputSchema: object({}),
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      async run(_args, ctx) {
+        return boardForAgent(
+          await call<BoardForAgent>(
+            '/goals/read',
+            { agent, cwd: ctx.cwd() },
+            { signal: ctx.signal },
+          ),
+        );
+      },
+    },
+    {
+      name: 'team_propose_goal',
+      title: 'Propose a goal',
+      description: PROPOSE_TOOL,
+      inputSchema: object(
+        {
+          text: { type: 'string', description: PROPOSE_ARGS.text },
+          check: { type: 'string', description: PROPOSE_ARGS.check },
+          why: { type: 'string', description: PROPOSE_ARGS.why },
+        },
+        ['text'],
+      ),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      async run(args, ctx) {
+        const { project } = await call<{ project: string }>(
+          '/goals/propose',
+          {
+            agent,
+            cwd: ctx.cwd(),
+            text: str(args.text, 'text', 1000),
+            ...(typeof args.why === 'string' && args.why.trim()
+              ? { why: str(args.why, 'why', 1000) }
+              : {}),
+            ...(typeof args.check === 'string' && args.check.trim()
+              ? { check: { kind: 'command', command: str(args.check, 'check', 1000).trim() } }
+              : {}),
+          },
+          { signal: ctx.signal },
+        );
+        return proposedText(project);
       },
     },
   ];

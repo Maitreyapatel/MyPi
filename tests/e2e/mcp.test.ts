@@ -57,8 +57,13 @@ test('the MCP server lists MyPi’s tools and tells the agent notes are informat
     ]),
   );
   expect(names.some((n) => /shutdown|settings|purge/.test(n))).toBe(false);
-  // 0.35: asking a teammate and reading a thread. Nothing that manages a team.
-  expect(names.filter((n) => n.includes('team'))).toEqual(['team_ask', 'team_thread']);
+  // 0.35: asking a teammate and reading a thread. 0.36: the board, and a goal for it. Nothing that manages a team.
+  expect(names.filter((n) => n.includes('team'))).toEqual([
+    'team_ask',
+    'team_thread',
+    'team_board',
+    'team_propose_goal',
+  ]);
 });
 
 test('search, brief, save, correct, forget and undo, starting the daemon when needed', async () => {

@@ -37,8 +37,8 @@ export interface ShellFooter {
  */
 export interface ShellCurrent {
   place?: 'today' | 'work' | 'knowledge';
-  /** Inside Work: its runs or its sessions. Neither on the list of both. */
-  work?: 'runs' | 'sessions';
+  /** Inside Work: the board, its runs or its sessions. None of them on the list of runs and sessions. */
+  work?: 'board' | 'runs' | 'sessions';
   /** The open project, by its `href`. */
   project?: string;
 }
@@ -50,9 +50,10 @@ export interface ShellModel {
     today: { href: string; needs?: number };
     /**
      * Work: the one list of runs and sessions (`href`; its runs where an app has no such list),
-     * and under it the list with only the runs, and with only the sessions when given.
+     * and under it the team's board when there is one (0.36), the list with only the runs, and with only the
+     * sessions when given. `results`: in place of the board, the team's runs, while its server has no board.
      */
-    work: { href?: string; runs: string; sessions?: string };
+    work: { href?: string; board?: string; results?: string; runs: string; sessions?: string };
     knowledge: { href: string };
     /** The app's own places after these three. */
     more?: ShellLink[];
@@ -90,6 +91,8 @@ export interface ShellFrame {
   team?: string;
   /** Where the host keeps the people of your teams (0.35). Left out, this computer's page has them. */
   people?: string;
+  /** Where the host keeps the board of your teams (0.36). Left out, this computer's page has it. */
+  board?: string;
   /** Where the host keeps the guides. The rail's Help links there, and `#/help` points there. */
   docs?: string;
 }

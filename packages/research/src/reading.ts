@@ -9,11 +9,19 @@ import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { dirname, join, posix } from 'node:path';
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
-import { hasHidden, pathMatcher, redact, sha256, truncate, UserError } from '@mypi/shared';
+import {
+  hasHidden,
+  pathMatcher,
+  redact,
+  secretPath,
+  sha256,
+  truncate,
+  UserError,
+} from '@mypi/shared';
 import { addDetachedWorktree, git, gitWith, removeWorktree } from './git.js';
 import { readInside, removeFolder } from './inside.js';
 import { processStartTime, run } from './process.js';
-import { secretPath, secretsIn } from './sandbox.js';
+import { secretsIn } from './sandbox.js';
 
 /** A file longer than this is not read. */
 const FILE_BYTES = 2 * 1024 * 1024;

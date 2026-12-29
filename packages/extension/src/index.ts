@@ -15,6 +15,7 @@ import {
   materialize,
   newestUserTimestamp,
   RECALL_TYPE,
+  headsUpBlock,
   RULES_TYPE,
   type RecallBlock,
 } from './recall.js';
@@ -80,7 +81,7 @@ export default function mypi(pi: ExtensionAPI) {
     () => cwd,
     () => session,
   );
-  registerTeamTools(pi, daemon);
+  registerTeamTools(pi, daemon, () => cwd);
   registerCommands(pi, daemon, {
     session: () => session,
     cwd: () => cwd,
@@ -268,13 +269,14 @@ export default function mypi(pi: ExtensionAPI) {
   });
 
   // 0.34: before Pi edits or writes a file, the team rules for it, as Claude Code and Codex get
-  // them from their edit hook. Asked without waiting: the edit goes on as it would.
+  // them from their edit hook. Asked without waiting: the edit goes on as it would. 0.36: and that a
+  // teammate's agent changed it lately, which has no note behind it.
   pi.on('tool_call', (event) => {
     if (paused || !EDIT_TOOLS.has(event.toolName)) return;
     const path = (event.input as { path?: unknown } | undefined)?.path;
     if (typeof path !== 'string' || !path.trim()) return;
     const asked = daemon
-      .call<{ text?: string | null; lines?: RecallLine[] }>(
+      .call<{ text?: string | null; lines?: RecallLine[]; headsUp?: string | null }>(
         '/rules/at',
         { agent: 'pi', session, cwd, paths: [path] },
         { timeout: RULES_MS },
@@ -286,6 +288,7 @@ export default function mypi(pi: ExtensionAPI) {
             lines: answer.lines,
             refs: answer.lines.map((l) => l.ref),
           });
+        if (answer.headsUp) arrived.push(headsUpBlock(answer.headsUp));
       })
       .catch(() => {})
       .finally(() => asking.delete(asked));

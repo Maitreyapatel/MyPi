@@ -17,6 +17,8 @@ const READS = new Set([
   'research_status',
   'evidence_show',
   'team_thread',
+  'team_board',
+  'team_propose_goal',
 ]);
 const ARGS = 8 * 1024;
 const ENTRY = 'mypi.approvals';
