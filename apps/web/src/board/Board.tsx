@@ -197,7 +197,11 @@ function Goals({ cloud }: { cloud: CloudStatus | null }) {
       />
       <Columns board={board} runs={runs} hrefOf={goalHref} runsHref={RESULTS} />
       <Switches />
-      <BoardFoot older={OLDER} results={RESULTS} />
+      <BoardFoot
+        older={OLDER}
+        results={RESULTS}
+        finished={cloud.server && cloud.results ? `${cloud.server}/app#/results` : undefined}
+      />
     </section>
   );
 }

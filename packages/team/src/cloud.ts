@@ -91,6 +91,8 @@ export interface CloudStatus {
   screen?: SyncScreen;
   /** The server has a team's board (0.36), as it last said. */
   board?: boolean;
+  /** Its dashboard has the page of what a team finished (0.37). */
+  results?: boolean;
 }
 /**
  * What syncs, and what stays: one wording, shown when you sign in and kept in `mypi cloud`.
@@ -191,6 +193,7 @@ export function cloudRoutes(
         : !!sync.link &&
           sync.state !== 'ok' &&
           getMeta(memory.db, 'goals.offered') === sync.link.server,
+      results: sync.features.has('results'),
       ...(b.screen ? { screen: every.screen() } : {}),
       ...(typeof b.cwd === 'string' && b.cwd ? { here: here(b) } : {}),
     }),

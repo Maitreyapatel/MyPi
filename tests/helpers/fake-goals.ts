@@ -426,7 +426,8 @@ export class FakeGoals {
       !!passed &&
       last?.how === passed.how &&
       last.value === passed.value &&
-      Math.abs(last.at - time(passed.ago)) < 60_000;
+      (!last.commit || !passed.commit || last.commit === passed.commit) &&
+      Math.abs(last.at - time(passed.ago)) < 10_000;
     const late = (!!failed && older(failed.ago)) || (!!passed && !again && older(passed.ago));
     if (failed && !late) {
       const { ago, value } = failed;

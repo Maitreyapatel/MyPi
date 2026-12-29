@@ -178,9 +178,10 @@ describe('team research', () => {
       text: 'Alice\'s run "speed": Caching node_modules did not help',
     });
     // The weekly digest and "who knows" pick it up.
-    expect(weeklyDigest(bob.sync, bob.memory)).toContain(
-      'Research finished: speed by Alice (seconds 90 → 40)',
-    );
+    const digest = weeklyDigest(bob.sync, bob.memory);
+    expect(digest).toContain('Research finished: speed (seconds 90 → 40)');
+    // Work is counted, people are not (0.37).
+    expect(digest).not.toMatch(/Alice|Bob|\byou\b/);
     expect(await bob.route('/team/experts', { query: 'test suite' })).toMatchObject([
       { name: 'Alice', runs: 1, why: 'shared 1 run about test suite' },
     ]);

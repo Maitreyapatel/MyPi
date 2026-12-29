@@ -3,6 +3,7 @@ import { projectMark, type SwitchesBody } from '@mypi/protocol';
 import { api } from '../helpers/backend.js';
 import {
   annsComputers,
+  asleep,
   note,
   notesIn,
   session,
@@ -219,7 +220,9 @@ describe('two things at the same moment', () => {
 describe('an older MyPi on the other computer', () => {
   const headers = 3;
   it('brings no old words back over those she wrote while it was off', async () => {
-    const { desk, at } = await both('with a remote');
+    const { desk, lap, at } = await both('with a remote');
+    // The laptop sleeps: its own copy, sent a moment late, would look newer than a change that is milliseconds old.
+    asleep(lap);
     const [first] = desk.memory.items.list({ limit: 9 });
     const secret = note(desk, at, 'The client pays late');
     desk.memory.items.keep(secret.id, 'me');

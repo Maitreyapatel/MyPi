@@ -1313,6 +1313,7 @@ export class FakeTeamServer {
                 ...(this.options.privateWorkspaces && !this.noSwitches ? ['switches'] : []),
                 ...(this.noGoals ? [] : ['goals']),
                 ...(this.noGoals || this.noFiles ? [] : ['files']),
+                ...(this.noGoals ? [] : ['results']),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),
