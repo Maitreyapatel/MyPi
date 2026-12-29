@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { LocalGoalPage } from '@mypi/team';
 import { standInBackend } from '../helpers/backend.js';
 import { tempDir } from '../helpers/tmp.js';
+import { asleep } from '../helpers/two-computers.js';
 import { twoProjects, until, type TwoProjects } from '../helpers/two-projects.js';
 
 let dir: { path: string; cleanup: () => Promise<void> };
@@ -29,6 +30,9 @@ it('the list breaks off in the middle, and is asked for again: nothing stays tha
   const copy = goals.copy();
   const { id } = await add('Written after the copy');
   await until(() => chen.sync.goals!.get(id));
+  // Only the test asks from here on: the event of that last goal may ask once more, and would be counted.
+  asleep(chen);
+  await chen.sync.goals!.pull();
   goals.page = 2;
   goals.restore(copy);
   server.fake.epoch = 'another';
