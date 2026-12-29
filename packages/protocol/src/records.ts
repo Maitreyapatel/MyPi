@@ -8,6 +8,7 @@ import {
   isRuleProject,
 } from './agent.js';
 import { evidenceProblem, hasHidden } from './evidence.js';
+import type { PartTimes } from './parts.js';
 import { PATTERN_WILDCARDS, patternWildcards } from './paths.js';
 import { findSecret, secretInPath } from './secrets.js';
 
@@ -75,6 +76,13 @@ export const LIMITS = {
    */
   noteUsePerCall: 500,
   noteUseCount: 1_000_000,
+  /**
+   * Projects in one `POST /v1/switches` (0.35.8, feature `switches`), records of theirs that it names, and all projects
+   * that a person has switched.
+   */
+  switchesPerCall: 100,
+  switchedRecords: 1000,
+  switches: 2000,
 };
 /** A record as the server stores and returns it. */
 export interface TeamRecord {
@@ -89,6 +97,11 @@ export interface TeamRecord {
   seq: number;
   created: number;
   updated: number;
+  /**
+   * When each part of this note of yours was changed last (parts.ts, 0.35.8): in a private workspace, where it was not all
+   * at once, and only for a computer that asks (`times=1` in `GET /v1/pull`).
+   */
+  times?: PartTimes;
 }
 /** One change a client pushes: fields to set, and the values they had when the client last saw them. */
 export interface PushOp {
@@ -106,6 +119,11 @@ export interface PushOp {
   workspace?: string;
   /** Bring back a note kept private by its author (API 3; older clients cannot, see `kept`). */
   unkeep?: boolean;
+  /**
+   * With a note of a private workspace (0.35.8): how long ago each part of it was changed (parts.ts). Another computer may
+   * have sent the note already, with older words or newer ones.
+   */
+  ages?: PartTimes;
 }
 export interface PushResult {
   opId: string;
@@ -210,6 +228,9 @@ export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p
  * `threads` (0.35, STEP3 A5): threads between two people of a team, through their MyPis: the routes,
  * sizes and allowed moves of threads.ts, and the live event `thread` to those two people. A client
  * calls none of them unless the server lists it. A server lists it once it answers those routes.
+ * `switches` (0.35.8): `mypi cloud off` holds on all of a person's computers (switches.ts):
+ * `POST /v1/switches`, and `switches` in `GET /v1/me`. While one is off, `POST /v1/projects` refuses that project
+ * for their private workspace, with code `switched-off`. An older client shows the server's sentence.
  */
 export const SYNC_FEATURES = [
   'keys',
@@ -228,6 +249,7 @@ export const SYNC_FEATURES = [
   'evidence-2',
   'agent-page',
   'threads',
+  'switches',
 ] as const;
 /** The kinds of run: `ResearchKind` in @mypi/shared, copied here so this package needs nothing. */
 export const RUN_KINDS = ['optimize', 'build', 'explore'] as const;

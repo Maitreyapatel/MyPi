@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+`mypi cloud off` holds, on all of your computers. Upgrade each of them.
+
+- **`mypi cloud off` holds.** Off on one computer is off on all of them, until you run `mypi cloud on`. Before, the next session on another computer brought the project back, and so did a `git init` or a new remote.
+- **It deletes all of the project on the server:** also its session summaries, and the notes that you kept to yourself. First your computer reads what it does not have yet, so all of that stays with you.
+- **`mypi cloud on` brings all of it back,** with what each computer wrote meanwhile. Where two of them changed the same note, your last change counts.
+- **Did you switch a project off that came back?** It goes off again with this upgrade, and MyPi says so. `mypi cloud on` syncs it again.
+- **Fixed: a project that does not sync could hold up session summaries.** After a hundred sessions in it, no summary of any project reached your other computers.
+
 ## 0.35.7 (2026-12-28)
 
 Your team gets what you shared, and nothing else. Repairs for people in a team: upgrade each of your computers.

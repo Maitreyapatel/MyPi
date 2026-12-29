@@ -629,8 +629,32 @@ export class Items {
     const said = this.said(id);
     return said?.how === 'open' && (said.at ?? 0) > this.linkedAt(this.line(id));
   }
+  /** When this computer began to keep a note for all of its person's, or 0. */
+  keptSince(id: number): number {
+    const row = this.db
+      .prepare(
+        `SELECT max(at) AS at FROM journal WHERE item = ? AND json_extract(after, '$.privateTo') = 'me'
+           AND json_extract(before, '$.privateTo') IS NOT 'me'`,
+      )
+      .get(id) as Row;
+    return Number(row.at ?? 0);
+  }
   /** Another note of its line is one you keep. */
   fromLine = (id: number) => this.line(id).some((n) => keptOf(this.require(n)));
+  /**
+   * It was kept for this computer when its project came from elsewhere while that was off (`cloud-off`), by nobody's
+   * word. Now the project is on again: the note is kept, or open, as it was before.
+   */
+  asBeforeOff(id: number): boolean {
+    const [last] = this.acts(id).filter((row) => !row.undone);
+    if (!String(last?.batch).startsWith('kept:cloud-off') || !last!.before) return false;
+    const was = JSON.parse(String(last!.before)) as MemoryItem;
+    const before = this.require(id);
+    const how = keptOf(was);
+    this.setKept(id, how ? 'private' : 'local', how === 'me' ? 'me' : null);
+    this.log(newBatch(how ? 'kept' : 'again'), 'sync', id, before, this.require(id), 'cloud on');
+    return true;
+  }
   /** It was kept only since it left its project, by nobody's word, and is there again: as open as it was. */
   openAgain(id: number) {
     const before = this.require(id);
@@ -816,6 +840,45 @@ export class Items {
       .all(id) as { a: string | null; b: string | null }[];
     return rows.some((row) => [row.a, row.b].some((had) => had !== null && forTeam(had) === text));
   }
+  /**
+   * When each part of a note was changed last, by this computer's clock, and what it was here at any time before (0.35.8).
+   * An undo is a change as well. Before 0.35.8 it left no time: then that of the note has to do.
+   */
+  history(id: number) {
+    const item = this.require(id);
+    const rows = this.db
+      .prepare('SELECT at, undone, before, after FROM journal WHERE item = ? ORDER BY id')
+      .all(id) as Row[];
+    const states = rows.map((row) => ({
+      at: Number(row.at),
+      undone: Number(row.undone),
+      ...({
+        before: row.before ? JSON.parse(String(row.before)) : null,
+        after: row.after ? JSON.parse(String(row.after)) : null,
+      } as Record<'before' | 'after', MemoryItem | null>),
+    }));
+    const part = (of: (state: MemoryItem) => unknown) => {
+      const say = (state: MemoryItem) => JSON.stringify(of(state) ?? null);
+      const now = say(item);
+      const changes = states.filter(
+        ({ before, after }) => after && (!before || say(before) !== say(after)),
+      );
+      const last = changes.at(-1);
+      const stands = last && !last.undone && say(last.after!) === now;
+      const undone = Math.max(0, ...changes.map((change) => change.undone));
+      const had = states.flatMap(({ before, after }) => [before, after]).filter((one) => !!one);
+      return {
+        at: stands ? last.at : undone > 1 ? undone : last ? item.updated : item.created,
+        had: new Set(had.map(say)),
+      };
+    };
+    return {
+      text: part((state) => forTeam(state.text)),
+      type: part((state) => state.type),
+      status: part((state) => state.status),
+      paths: part((state) => (state.paths?.length ? state.paths : null)),
+    };
+  }
   /** Whether the words of a note were changed on this computer, in place. */
   rewritten(id: number): boolean {
     return !!this.db
@@ -836,8 +899,12 @@ export class Items {
       this.remove(id);
       // Sync hears which note went, also when no copy of it stays here (0.34.2).
       this.log(batch, 'forget', id, before, null, cause);
-      if (purge)
-        this.db.prepare('UPDATE journal SET before = NULL, after = NULL WHERE item = ?').run(id);
+      if (!purge) return;
+      this.db.prepare('UPDATE journal SET before = NULL, after = NULL WHERE item = ?').run(id);
+      // Nor what a server had of it once, before its project went from there (0.35.8, `TeamSync.was`).
+      this.db
+        .prepare("DELETE FROM team_records WHERE kind = 'was' AND uid IN (?1, ?1 || '.me')")
+        .run(before.uid ?? '');
     });
   }
   feedback(id: number, helpful: boolean, cause = 'user'): MemoryItem {
@@ -961,7 +1028,7 @@ export class Items {
         `SELECT item, undone, coalesce(after, before) AS copy FROM journal
          WHERE json_extract(coalesce(after, before), '$.uid') = ?
            AND NOT EXISTS (SELECT 1 FROM items WHERE id = journal.item)
-         ORDER BY undone, id DESC LIMIT 1`,
+         ORDER BY undone > 0, id DESC LIMIT 1`,
       )
       .get(uid) as Row | undefined;
     const was = row ? (JSON.parse(String(row.copy)) as MemoryItem) : null;
@@ -1151,11 +1218,13 @@ export class Items {
         (entry) => !entry.undone && entry.op !== 'sync',
       );
       if (!entries.length) throw new UserError(`Nothing to undo in ${target}.`);
+      // When it was undone: any number but 0 says that it is (0.35.8).
+      const undone = this.db.prepare('UPDATE journal SET undone = ? WHERE id = ?');
       for (const entry of entries) {
         const was = this.get(entry.item);
         if (entry.op === 'merge' || entry.op === 'rename') {
           undoProjectChange(this.db, entry.op, entry.before as Record<string, unknown>);
-          this.db.prepare('UPDATE journal SET undone = 1 WHERE id = ?').run(entry.id);
+          undone.run(Date.now(), entry.id);
           continue;
         }
         if (entry.op === 'topic') {
@@ -1166,7 +1235,7 @@ export class Items {
         } else if (entry.op === 'add') this.remove(entry.item);
         else if (isAct(entry.op)) this.undoAct(entry);
         else if (entry.before) this.restore(asBefore(entry, was), entry.id);
-        this.db.prepare('UPDATE journal SET undone = 1 WHERE id = ?').run(entry.id);
+        undone.run(Date.now(), entry.id);
         if (entry.op !== 'topic') this.changed(was ?? null, this.get(entry.item) ?? null);
       }
       for (const entry of entries) if (entry.op === 'share') this.takeBackPassed(entry);

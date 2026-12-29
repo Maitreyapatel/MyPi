@@ -100,6 +100,12 @@ function firstCommit(cwd: string, common: string): string | null {
   if (sha) roots.set(common, sha);
   return sha;
 }
+/** How the repository of a folder is known while it has no remote: by its first commit. Null outside git. */
+export function firstKey(cwd: string): string | null {
+  const common = git(cwd, ['rev-parse', '--git-common-dir']);
+  const first = common && firstCommit(cwd, real(resolve(cwd, common)));
+  return first ? `gitroot:${first}` : null;
+}
 /**
  * Temporary folders without a git remote are scratch work, never worth syncing on their own
  * (`MYPI_SYNC_TEMP=1` lets tests and trials sync them).
@@ -239,6 +245,41 @@ export function resolveProject(db: Db, id: string): string {
   }
   return current;
 }
+/**
+ * Merges that a person asked for on this computer alone. All others follow a folder that got another identity, or a merge
+ * on the server, which all of their computers follow.
+ */
+const BY_HAND = ['user', 'assistant'];
+/** The projects here that their person merged into another one (0.35.8), by the id that each had. */
+export const mergedByHand = (db: Db): ReadonlySet<string> =>
+  new Set(
+    (
+      db
+        .prepare(
+          `SELECT json_extract(before, '$.from') AS id FROM journal
+           WHERE op = 'merge' AND undone = 0 AND cause IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify(BY_HAND)) as Row[]
+    ).map((row) => String(row.id)),
+  );
+/**
+ * The project that this one is by now, under another name: a folder that became a repository, one that got its address.
+ * Not one that its person merged into another: for a server, and for their other computers, those are two still.
+ */
+export function sameProject(db: Db, id: string): string {
+  let current = id;
+  let byHand: ReadonlySet<string> | undefined;
+  for (let hop = 0; hop < 5; hop++) {
+    const row = db.prepare('SELECT merged_into FROM projects WHERE id = ?').get(current) as
+      | Row
+      | undefined;
+    if (!row?.merged_into) break;
+    byHand ??= mergedByHand(db);
+    if (byHand.has(current)) break;
+    current = String(row.merged_into);
+  }
+  return current;
+}
 const isTeam = (db: Db, id: string) =>
   !!db.prepare('SELECT 1 FROM team_projects WHERE project = ?').get(id);
 const TEAM_SINCE = 'team.since';
@@ -269,6 +310,97 @@ export function setTeamSince(db: Db, project: string, since: Since | null) {
   const { [project]: _, ...rest } = getMeta<Record<string, Since>>(db, TEAM_SINCE) ?? {};
   setMeta(db, TEAM_SINCE, since === null ? rest : { ...rest, [project]: since });
 }
+/** What a person said on this computer of a project: `mypi cloud off`, or `on` again (0.35.8). */
+export interface CloudWord {
+  /** The project, by its id here as it was said. */
+  id: string;
+  off: boolean;
+  /** When, by this computer's clock. 0: nobody knows, since MyPi before 0.35.8 did not write it down. */
+  at: number;
+  /** The account it was said for. Null: nobody had ever signed in here. */
+  by: string | null;
+  /** The key of its first commit, as git said it then: another clone of it is held back by that (0.35.8). */
+  first?: string;
+  /** Its id on the server, where it synced here until then. */
+  project?: string;
+  /** The server has it. */
+  told?: boolean;
+  /** When, by the server's clock, once it has the word or brought it: this computer's own may be set right later. */
+  there?: number;
+  /**
+   * Nobody said it: the project syncs under its own name, though what it was before is off. It holds against words about
+   * that, up to this moment. It is no word of its person: the server never hears it, and any word of theirs counts more.
+   */
+  only?: boolean;
+  /** A team or another computer brought the project since: what was here by then stays on this computer. Once. */
+  stayed?: boolean;
+}
+const WORDS = 'cloud.words';
+/** Those that are off, by their id: all that MyPi before 0.35.8 writes, and reads after a step back. */
+const OFF = 'cloud.off';
+const newest = (words: readonly CloudWord[]) => {
+  const last = new Map<string, CloudWord>();
+  for (const word of words) {
+    const had = last.get(word.id);
+    if (!had || word.at > had.at || (word.at === had.at && word.off)) last.set(word.id, word);
+  }
+  return [...last.values()];
+};
+const offIn = (words: readonly CloudWord[]) =>
+  newest(words)
+    .filter((word) => word.off)
+    .map((word) => word.id);
+const store = (db: Db, words: readonly CloudWord[]) => {
+  setMeta(db, WORDS, words);
+  setMeta(db, OFF, offIn(words));
+};
+export function cloudWords(db: Db): CloudWord[] {
+  const words = getMeta<CloudWord[]>(db, WORDS);
+  const off = getMeta<string[]>(db, OFF) ?? [];
+  const by = getMeta<string>(db, 'team.me') ?? null;
+  // The first time: older than any word that has a time.
+  if (!words) return off.map((id) => ({ id, off: true, at: 0, by }));
+  const known = new Set(offIn(words));
+  // An older MyPi ran here in between, and somebody switched a project with it. That is the last word.
+  const changed = [
+    ...off.filter((id) => !known.has(id)).map((id) => ({ id, off: true })),
+    ...[...known].filter((id) => !off.includes(id)).map((id) => ({ id, off: false })),
+  ].map((word) => ({ ...word, at: Date.now(), by }));
+  if (changed.length) store(db, [...words, ...changed]);
+  return changed.length ? [...words, ...changed] : words;
+}
+/** The last word of this account about a project takes the place of the one before. */
+export function sayWord(db: Db, word: CloudWord) {
+  store(db, [...cloudWords(db).filter((one) => one.id !== word.id || one.by !== word.by), word]);
+}
+/** The server has heard these words of an account, and says when that was, by its clock. */
+export function wordsTold(
+  db: Db,
+  ids: readonly string[],
+  by: string,
+  there: (word: CloudWord) => number,
+) {
+  store(
+    db,
+    cloudWords(db).map((word) =>
+      word.by === by && ids.includes(word.id) ? { ...word, told: true, there: there(word) } : word,
+    ),
+  );
+}
+/** Somebody signs in on a computer where nobody ever had: what was said there before is theirs. */
+export function wordsOf(db: Db, by: string) {
+  const words = cloudWords(db);
+  if (!words.some((word) => word.by === null)) return;
+  const own = new Set(words.filter((word) => word.by === by).map((word) => word.id));
+  store(
+    db,
+    words
+      .filter((word) => word.by !== null || !own.has(word.id))
+      .map((word) => ({ ...word, by: word.by ?? by })),
+  );
+}
+/** The projects that were switched off on this computer, by whichever account, by their id here. */
+export const switchedOff = (db: Db) => offIn(cloudWords(db));
 export const separatedPairs = (db: Db) => new Set(getMeta<string[]>(db, SEPARATE) ?? []);
 export function keepSeparate(db: Db, a: string, b: string) {
   setMeta(db, SEPARATE, [...separatedPairs(db).add(pairKey(a, b))]);
@@ -304,7 +436,7 @@ function linkedTo(db: Db, identity: ProjectIdentity): string | null {
  * Insert or refresh the project row and return the id notes should use. One folder, one project:
  * when a folder gets a more specific identity (git init, a remote), its older project merges in.
  * A project that syncs to your private workspace is handed to `synced` instead (its key on the
- * server changes first, then it merges).
+ * server changes first, then it merges). So is one that is switched off, when the new one syncs.
  */
 export function upsertProject(
   db: Db,
@@ -332,7 +464,8 @@ export function upsertProject(
       .all(identity.root, identity.id) as Row[];
     for (const id of older.map((r) => String(r.id)))
       if (projectRank(id) < projectRank(identity.id) && !separate.has(pairKey(id, identity.id))) {
-        if (!isTeam(db, id)) mergeProjects(db, id, identity.id, 'same folder');
+        const stays = isTeam(db, identity.id) && switchedOff(db).includes(id);
+        if (!isTeam(db, id) && !stays) mergeProjects(db, id, identity.id, 'same folder');
         else synced?.(id, identity);
       }
   }

@@ -35,6 +35,8 @@ export interface Backend {
   privateWorkspaces?: boolean;
   /** Approve the next sign-in from a computer as this person (they are "at the browser"). */
   approveSignIn?(person: string): void;
+  /** The token of another computer that this person signs in with (servers that count the calls of each). */
+  signIn?(person: string): string;
   /** Put a person into a team, as its invite would (servers with teams). */
   joinTeam?(team: string, person: string): Promise<void>;
   /** Mark a project as living in a private workspace (servers that have them). */

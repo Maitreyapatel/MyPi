@@ -60,8 +60,8 @@ project notes are sent (`adopt`, `sweep`), and `cantJoin` says why a project can
 known by a key (`keyKind` in `packages/protocol`): the git remote, the first commit, a folder id,
 or the home folder. Notes about you, notes kept from a team and session summaries go to the
 account's own `me:` project (`me.ts`), never to a team. The guard lets notes that look personal
-into the private workspace and keeps them from teams; a note its person keeps goes to neither. `cloud off` deletes the server copy and
-remembers the choice (`cloud.off` in the memory's meta). `team share --team` moves a private
+into the private workspace and keeps them from teams; a note its person keeps goes to neither.
+`team share --team` moves a private
 project into a team (`moveToTeam`).
 
 **Whether a team gets a note** has one answer, `TeamSync.goes` (0.35.7). A note the team has goes on
@@ -83,6 +83,26 @@ computers first what each said last. `tests/team/what-a-team-gets*.test.ts` hold
 halves: what must stay, and what must still arrive. The cloud address is one constant
 (`packages/shared/src/cloud.ts`); `MYPI_CLOUD_URL` overrides it, and tests set it to nothing.
 The first-run question lives in `apps/mypi/src/first-run.ts` and is asked only at a terminal.
+
+**`mypi cloud off`** (0.35.8, `packages/team/src/switched-off.ts`; the contract is `switches.ts` in
+`packages/protocol`). The server holds the last word about each project that a person switched off, or on
+again: a fingerprint, the word, and when it was said. The newest word counts. Off, the server deletes its
+copy, and makes no such project in their private workspace, for an older MyPi neither. Each computer writes
+down what was said there or heard (`cloudWords`), and tells the server before anything else goes (`settle`).
+Before "off" is told, it reads all that the server has of the project (`readFirst`): that may be nowhere else.
+The word says up to where it has read (`seen`), and the server deletes nothing newer (code `not-read`).
+
+A project may be _the same_ under several names: merged into this one, a folder that became this
+repository, the repository before it had an address. A word about one counts for all, and is told for the
+others as one that only holds: it deletes nothing. Or it is only _alike_, another project that stood in
+this folder: then it does not join by itself, on this computer alone. What was written while it was off
+stays there when somebody else brings the project (`stayHere`), and goes with `cloud on` (`goesAgain`).
+
+On again, each computer brings what it has, in any order. **Of each part of a note the newer one counts**
+(`parts.ts` in `packages/protocol`, `came-back.ts`): its words, its type, its state with what replaced it, its
+paths. So each change of a note in a private workspace says how long ago its parts were changed (`ages`), and
+the server keeps those times. What an older MyPi brings has none: it takes the place of nothing. Projects that
+nobody ever switched are merged as before: `tests/team/never-switched.test.ts`.
 
 **Your MyPi** (0.35, `packages/team/src/agent.ts`, `agent-routes.ts`, `agent-cli.ts`). The page about
 a person and the rules for what their MyPi may use live in the table `agent_records`, the truth on

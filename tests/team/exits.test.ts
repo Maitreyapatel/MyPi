@@ -66,11 +66,16 @@ describe('what goes to a server', () => {
         'sync.ts: DELETE projects/${extra.id}',
         'workspaces.ts: POST projects',
         'workspaces.ts: DELETE projects/${team}',
+        // A private project that is on again: its name from before goes into the one of today.
+        'workspaces.ts: POST projects',
+        'workspaces.ts: POST projects/${old.id}/merge',
         'cloud.ts: POST teams',
         'cloud.ts: POST projects/${project}/move',
         'cloud.ts: POST projects/${from}/merge',
         'everywhere.ts: POST projects/${String(team.id)}/key',
         'routes.ts: POST projects',
+        // `mypi cloud off` and `on`: fingerprints of projects (`projectMark`). No name, address or note.
+        'switched-off.ts: POST switches',
         // An invite link: who may join, and for how many days.
         'share-cli.ts: POST teams/${team.id}/invites',
         'share-cli.ts: POST projects/${project.id}/invites',

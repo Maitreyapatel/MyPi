@@ -15,4 +15,6 @@ export * from './sessions.js';
 export * from './evidence.js';
 export * from './evidence-card.js';
 export * from './paths.js';
+export * from './parts.js';
 export * from './threads.js';
+export * from './switches.js';

@@ -91,15 +91,15 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 
 ## Cloud
 
-| Command                  | What it does                                                                                                                               |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `mypi login [SERVER]`    | Sign in to MyPi Cloud, or to the server you name (opens the browser)<br>`--no-browser` approve this computer with a code on another device |
-| `mypi logout`            | Sign this computer out (your notes stay)<br>`--all` sign out on every computer                                                             |
-| `mypi cloud`             | What syncs, what can't and why: your account, projects and this folder                                                                     |
-| `mypi cloud on`          | Sync this project to your private workspace (projects join on their own)<br>`--all` every project mypi has notes for                       |
-| `mypi cloud off`         | Stop syncing this project and delete its copy on the server                                                                                |
-| `mypi cloud me ON\|OFF`  | Notes about you and session summaries on your other computers (on by default)                                                              |
-| `mypi cloud link [NAME]` | This folder is a project from your other computer (answers MyPi's question)<br>`--not` it is not: keep it apart                            |
+| Command                  | What it does                                                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mypi login [SERVER]`    | Sign in to MyPi Cloud, or to the server you name (opens the browser)<br>`--no-browser` approve this computer with a code on another device  |
+| `mypi logout`            | Sign this computer out (your notes stay)<br>`--all` sign out on every computer                                                              |
+| `mypi cloud`             | What syncs, what can't and why: your account, projects and this folder                                                                      |
+| `mypi cloud on [NAME]`   | Sync this project to your private workspace, on all your computers (projects join on their own)<br>`--all` every project mypi has notes for |
+| `mypi cloud off [NAME]`  | Stop syncing this project on all your computers, and delete its copy on the server                                                          |
+| `mypi cloud me ON\|OFF`  | Notes about you and session summaries on your other computers (on by default)                                                               |
+| `mypi cloud link [NAME]` | This folder is a project from your other computer (answers MyPi's question)<br>`--not` it is not: keep it apart                             |
 
 ## Remote use
 

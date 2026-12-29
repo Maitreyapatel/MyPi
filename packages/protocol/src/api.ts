@@ -1,6 +1,7 @@
 import type { CardStatus, CardWhy } from './evidence-card.js';
 import type { Evidence, EvidenceFile, EvidenceRepeat } from './evidence.js';
 import type { TeamRecord } from './records.js';
+import type { Switches } from './switches.js';
 
 /** What a server says about itself at `GET /v1/info`, before anyone signs in. */
 export interface InfoResponse {
@@ -73,6 +74,8 @@ export interface MeResponse {
   projects: (TeamProjectInfo | null)[];
   version: string;
   teams?: TeamWorkspace[];
+  /** What you said last of each project you switched off, or on again (0.35.8, feature `switches`). */
+  switches?: Switches;
 }
 export interface TokenResponse {
   token: string;
