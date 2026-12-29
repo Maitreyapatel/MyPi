@@ -388,36 +388,123 @@ export function latestEpisode(
     .get(project, excludeSession) as Row | undefined;
   return row ? toEpisode(row) : undefined;
 }
-export interface ArchiveHit {
-  session: string;
+/** One message of a past session, by the part of it that says most about the search. */
+export interface ArchiveLine {
   entry: string;
   role: string;
   at: number;
   snippet: string;
+}
+export interface ArchiveHit extends ArchiveLine {
+  session: string;
   /** The agent the session ran in: pi, claude-code or codex. */
   agent: string;
+  /** What the person had asked there (0.38), when the hit is what an agent said. */
+  asked?: ArchiveLine;
+  /** The last message before the person's next one (0.38): what came out, when the hit is not that. */
+  answered?: ArchiveLine;
 }
-/** Raw transcript search (tool use only; never injected automatically). */
-export function searchArchive(db: Db, query: string, limit = 8): ArchiveHit[] {
+/** How many characters the message that was found shows, and the two around it. */
+const SHOWN = { hit: 240, around: 160 };
+/** The part of a message that has the most of the words, cut between words; its start when it has none. */
+export function passage(text: string, terms: string[], size: number): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= size) return flat;
+  const lower = flat.toLowerCase();
+  const found: { at: number; term: string }[] = [];
+  for (const term of terms)
+    for (
+      let at = lower.indexOf(stemLike(term)), n = 0;
+      at >= 0 && n < 40;
+      at = lower.indexOf(stemLike(term), at + 1), n++
+    )
+      found.push({ at, term });
+  found.sort((a, b) => a.at - b.at);
+  let best = { at: 0, words: 0 };
+  for (const [i, { at }] of found.entries()) {
+    const near = new Set<string>();
+    for (let k = i; k < found.length && found[k]!.at < at + size * 0.7; k++)
+      near.add(found[k]!.term);
+    if (near.size > best.words) best = { at, words: near.size };
+  }
+  // A little of what stands before the first word; from the start of its sentence when that is near.
+  let from = Math.max(0, best.at - Math.floor(size * 0.2));
+  if (from) {
+    const sentence = flat.slice(from, best.at).search(/[.!?] /);
+    from = sentence >= 0 ? from + sentence + 2 : flat.indexOf(' ', from) + 1;
+    if (!from || from > best.at) from = best.at;
+  }
+  let to = Math.min(flat.length, from + size);
+  const space = flat.lastIndexOf(' ', to);
+  if (to < flat.length && space > from + size / 2) to = space;
+  // A text without spaces is cut anywhere: not within one character.
+  const part = flat.slice(from, to).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '');
+  return `${from ? '…' : ''}${part}${to < flat.length ? '…' : ''}`;
+}
+/**
+ * Raw transcript search (tool use only; never injected automatically). By words, and each hit with its
+ * turn (0.38): what was asked and what came out. An answer seldom repeats the words of its question
+ * ("It's 5433"), and until then only the question was found. `session` is the one that asks: what
+ * was said there since its person last wrote is no past.
+ */
+export function searchArchive(db: Db, query: string, limit = 8, session = ''): ArchiveHit[] {
   const terms = queryTerms(query);
-  if (!terms.length) return [];
-  return (
-    db
-      .prepare(
-        `SELECT a.session, a.entry, a.role, a.at, snippet(archive_fts, 0, '«', '»', '…', 24) AS snippet,
-           coalesce(s.agent, 'pi') AS agent
-         FROM archive_fts JOIN archive a ON a.id = archive_fts.rowid LEFT JOIN sessions s ON s.id = a.session
-         WHERE archive_fts MATCH ? ORDER BY bm25(archive_fts) LIMIT ?`,
-      )
-      .all(ftsQuery(terms), limit) as Row[]
-  ).map((r) => ({
-    session: String(r.session),
-    entry: String(r.entry),
-    role: String(r.role),
-    at: Number(r.at),
-    snippet: String(r.snippet),
-    agent: String(r.agent),
-  }));
+  if (!terms.length || limit < 1) return [];
+  // The ids alone are sorted: with their texts, a common word in a long history would sort it all.
+  const found = db
+    .prepare(
+      `SELECT a.id FROM archive_fts JOIN archive a ON a.id = archive_fts.rowid
+       WHERE archive_fts MATCH ? AND NOT (a.session = ? AND a.id >=
+         coalesce((SELECT max(id) FROM archive WHERE session = ? AND role = 'user'), 0))
+       ORDER BY bm25(archive_fts)`,
+    )
+    .iterate(ftsQuery(terms), session, session) as Iterable<Row>;
+  const message = db.prepare(
+    `SELECT a.*, coalesce(s.agent, 'pi') AS agent FROM archive a LEFT JOIN sessions s ON s.id = a.session WHERE a.id = ?`,
+  );
+  const asked = db.prepare(
+    `SELECT id, entry, role, at, text FROM archive WHERE session = ? AND id < ? AND role = 'user' ORDER BY id DESC LIMIT 1`,
+  );
+  const next = db.prepare(
+    `SELECT min(id) AS id FROM archive WHERE session = ? AND id > ? AND role = 'user'`,
+  );
+  const last = db.prepare(
+    `SELECT id, entry, role, at, text FROM archive WHERE session = ? AND id > ? AND id < ? AND role = 'assistant' ORDER BY id DESC LIMIT 1`,
+  );
+  const line = (row: Row, size: number): ArchiveLine => ({
+    entry: String(row.entry),
+    role: String(row.role),
+    at: Number(row.at),
+    snippet: passage(String(row.text), terms, size),
+  });
+  const hits: ArchiveHit[] = [];
+  /** Each message is shown once: the next hit of the same turn does not bring its question again. */
+  const shown = new Set<number>();
+  const around = (row: Row | undefined) => {
+    if (!row || shown.has(Number(row.id))) return undefined;
+    shown.add(Number(row.id));
+    return line(row, SHOWN.around);
+  };
+  for (const match of found) {
+    const id = Number(match.id);
+    if (shown.has(id)) continue;
+    shown.add(id);
+    const row = message.get(id) as Row;
+    const from = String(row.session);
+    const question =
+      row.role === 'user' ? undefined : around(asked.get(from, id) as Row | undefined);
+    const end = (next.get(from, id) as Row).id ?? Number.MAX_SAFE_INTEGER;
+    const answer = around(last.get(from, id, Number(end)) as Row | undefined);
+    hits.push({
+      session: from,
+      ...line(row, SHOWN.hit),
+      agent: String(row.agent),
+      ...(question ? { asked: question } : {}),
+      ...(answer ? { answered: answer } : {}),
+    });
+    if (hits.length >= limit) break;
+  }
+  return hits;
 }
 /** Where a note applies (0.34), for its line: " · for tests/**, src/db/*.ts and 2 more". */
 function appliesTo(paths: string[] | null | undefined): string {

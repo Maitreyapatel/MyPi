@@ -22,6 +22,9 @@ MyPi keeps four kinds of memory, each with one job:
 | **Session summaries** | Goal, decisions, open threads and next step per session     | "Last time here…" and recall                   |
 | **Archive**           | Your past conversations                                     | Searched only when you or the agent ask        |
 
+A search in the archive (`mypi recall "WORDS" --all`) looks for the words. Each message it finds comes with its turn:
+what was asked, and the last thing the agent said before your next message.
+
 A project is identified by its git remote (or, without one, its first commit), so worktrees and
 clones of the same repo share notes. Any other folder is a project too.
 [MyPi Cloud](cloud.md#how-a-project-is-matched-on-your-other-computers) says how each kind is

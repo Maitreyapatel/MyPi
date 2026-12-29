@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A search in past sessions shows the answer, not only the question.** Each message it finds comes with what was asked in that turn, and with how the turn ended.
+- **The agent's own question is no longer its best hit.** What was said since your last message stays out of the search.
+- **The local search model runs on one thread, as it was meant to.** It takes about a twentieth of the processor time.
+
 ## 0.37.0 (2026-12-29)
 
 - **Results, on your server's dashboard:** what your team finished and whether it was checked, what got better, and what is checked and waits. Your board links to it.

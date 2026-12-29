@@ -264,7 +264,9 @@ export class Memory {
       this.db,
       found.map((s) => s.item),
     );
-    const archive = options.archive ? searchArchive(this.db, query, options.limit ?? 6) : [];
+    const archive = options.archive
+      ? searchArchive(this.db, query, options.limit ?? 6, options.session)
+      : [];
     if (options.session && found.length) this.logSearch(options.session, query, found);
     return { items, archive };
   }
