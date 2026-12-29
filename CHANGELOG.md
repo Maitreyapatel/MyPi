@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.8 (2026-12-28)
 
 `mypi cloud off` holds, on all of your computers. Upgrade each of them.
 
