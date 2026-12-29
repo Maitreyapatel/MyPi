@@ -15,7 +15,7 @@ import {
   type CheckTells,
   type Detected,
 } from '@mypi/research';
-import type { EvidenceCheckKind } from '@mypi/shared';
+import { printedCodes, resultOf, type EvidenceCheckKind } from '@mypi/shared';
 import { tempDir } from '../helpers/tmp.js';
 
 const saysPass = (tells: CheckTells) => tells === 'both' || tells === 'pass';
@@ -1094,5 +1094,50 @@ describe('a check that may not have run, or ran elsewhere, is no pass', () => {
 
   it('agrees with hidesResult and checkKind on the command they judge', () => {
     for (const [line] of LINES) expect(hidesResult(line), line).toBe(true);
+  });
+});
+
+describe('what a line says of one command in it (0.36)', () => {
+  const CHECK = 'pnpm test imports';
+  const says = (line: string, passed: boolean | null, printed = '', cwd = '/work/api') =>
+    resultOf(line, CHECK, passed, { cwd, root: '/work/api' }, printedCodes(line, printed));
+  it.each<[string, boolean | null, string, boolean | null]>([
+    ['pnpm test imports', true, '', true],
+    ['pnpm test imports', false, '', false],
+    ['cd /work/api && pnpm test imports', false, '', false],
+    ['CI=1 pnpm test imports', true, '', null],
+    ['pnpm test imports --watch', true, '', null],
+    ['pnpm test imports; pnpm lint', true, '', null],
+    ['pnpm lint && pnpm test imports', true, '', true],
+    ['pnpm lint && pnpm test imports', false, '', null],
+    ['pnpm test imports | tail -5', true, 'ok', null],
+    // Its own code, printed by the line.
+    ['pnpm test imports; echo "exit=$?"', null, 'x\nexit=0', true],
+    ['pnpm test imports; echo "exit=$?"', null, 'x\nexit=2\n', false],
+    ['pnpm test imports >/dev/null 2>&1; echo $?', null, '1', false],
+    ['pnpm test imports; echo "exit=$?"; pnpm lint; echo "exit=$?"', null, 'exit=1\nexit=0', false],
+    ['pnpm lint; echo "exit=$?"; pnpm test imports; echo "exit=$?"', null, 'exit=1\nexit=0', true],
+    ['pnpm test imports 2>&1 | tail -5; echo "exit=${PIPESTATUS[0]}"', null, 'exit=0', true],
+    ['cd /work/api && pnpm test imports; echo "exit=$?"', null, 'exit=1', false],
+    // Another command's, or nobody can say whose.
+    ['pnpm test imports 2>&1 | tail -5; echo "exit=$?"', null, 'exit=0', null],
+    ['pnpm test imports; pnpm lint; echo "exit=$?"', null, 'exit=0', null],
+    ['pnpm lint && pnpm test imports; echo "exit=$?"', null, 'exit=1', null],
+    ['pnpm test imports; echo "exit=$?"', null, 'exit=0\nexit=1', null],
+    ['pnpm test imports; echo "exit=$?"', null, 'all is well', null],
+    ["pnpm test imports; echo 'exit=$?'", null, 'exit=$?', null],
+    ['cd ../web && pnpm test imports; echo "exit=$?"', null, 'exit=0', null],
+    ['cd web && pnpm test imports; echo "exit=$?"', null, 'exit=0', null],
+    ['true || pnpm test imports; echo "exit=$?"', null, 'exit=0', null],
+    ['if false; then pnpm test imports; echo "exit=$?"; fi', null, 'exit=0', null],
+  ])('%s, exit %s, printed %j: %s', (line, passed, printed, said) =>
+    expect(says(line, passed, printed)).toBe(said),
+  );
+  it('in a folder below the repository it is another check', () => {
+    expect(says(CHECK, true, '', '/work/api/web')).toBeNull();
+  });
+  it('reads any text without throwing', () => {
+    for (const line of ['; echo $?', 'echo $?', '$?', 'echo "$?', '| ; echo ${PIPESTATUS[0]}', ''])
+      expect(() => says(line, null, '0')).not.toThrow();
   });
 });

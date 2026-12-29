@@ -56,12 +56,18 @@ import {
   type MemoryItem,
   type OtherAgent,
   validatePatch,
+  goalAtWorkLine,
+  goalRef,
+  goalsAtWork,
+  type GoalAtWork,
 } from '@mypi/shared';
+import type { AgentEdit } from '@mypi/team';
 import type { ResolvedContext } from '../context.js';
 import { modelTroubles, noteModel, type HeardModel } from '../model-health.js';
 import { contextLlm } from '../models.js';
 import { quietPi } from '../pi.js';
 import { BUILD, COMMAND, VERSION } from '../version.js';
+import { goalsFor } from './agents.js';
 import { bool, int, optStr, str, strList } from './body.js';
 import { snapshotChecks } from './evidence.js';
 import { Jobs } from './jobs.js';
@@ -108,6 +114,13 @@ export interface DaemonContext {
   topics: Map<string, FeedProvider>;
   /** The page about you (0.35), for your own Ask MyPi. Set once the team plugin runs. */
   myPage?: () => { text: string; at: number } | null;
+  /**
+   * What an agent hears before it changes files that a teammate's agent changed lately (0.36), from this computer alone.
+   * Set with the team plugin.
+   */
+  headsUp?: (edit: AgentEdit) => string | null;
+  /** The goals of a team's board that this person has at work in a project (0.36). Set with the team plugin. */
+  goalsAt?: (project: string) => GoalAtWork[];
   /** What a chat may read whose words end with a team (0.35, run-reads.ts). Set with the team plugin. */
   runReads?: RunReads;
   /**
@@ -170,17 +183,31 @@ export function memoryRoutes(d: DaemonContext) {
    */
   const sessionOf = (b: Record<string, unknown>, hint: string | undefined) =>
     isOtherAgent(b.agent) ? (d.resolveSession?.(b.agent, optStr(b, 'cwd'), hint) ?? hint) : hint;
-  routes.set('/recall', (b) =>
-    memory.recall({
-      session: sessionOf(b, str(b, 'session'))!,
-      cwd: str(b, 'cwd'),
+  routes.set('/recall', async (b) => {
+    const session = sessionOf(b, str(b, 'session'))!;
+    const [cwd, exclude] = [str(b, 'cwd'), strList(b, 'exclude', 2000)];
+    const recall = await memory.recall({
+      session,
+      cwd,
       prompt: typeof b.prompt === 'string' ? b.prompt : '',
       ...(typeof b.recent === 'string' ? { recent: b.recent } : {}),
-      exclude: strList(b, 'exclude', 2000),
+      exclude,
       first: bool(b, 'first'),
       fullBrief: bool(b, 'fullBrief'),
-    }),
-  );
+    });
+    // 0.36: in Pi, whose extension asks here, the goals its person has come with the notes. The hooks say them in Claude Code
+    // and Codex (agents.ts), and a tool that asks for the notes gets the notes.
+    const goals = isOtherAgent(b.agent) ? [] : goalsFor(d, session, cwd, exclude);
+    if (!goals.length) return recall;
+    return {
+      ...recall,
+      text: [recall.text, goalsAtWork(goals)].filter(Boolean).join('\n'),
+      lines: [
+        ...recall.lines,
+        ...goals.map((goal) => ({ ref: goalRef(goal), label: 'goal', text: goalAtWorkLine(goal) })),
+      ],
+    };
+  });
   routes.set('/memory/used', (b) => ({
     used: memory.used(str(b, 'session'), strList(b, 'cited')),
   }));

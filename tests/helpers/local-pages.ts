@@ -20,7 +20,8 @@ import {
   type FakeOpenAI,
   type FakeRequest,
 } from './fake-openai.js';
-import { BEN, peopleStates } from './people-pages.js';
+import { AT_GOAL, boardStates, GOAL } from './board-pages.js';
+import { BEN, peopleStates, type PeopleState } from './people-pages.js';
 import { git, gitRepo, tempDir } from './tmp.js';
 import { login, uiLink } from './web.js';
 
@@ -563,6 +564,8 @@ export async function seed(): Promise<PageIds> {
     // Nobody is in a team here: these two are answered as `ANSWERS` says (0.35).
     person: BEN.id,
     thread: 'th_example0000000001',
+    // Nor is there a board (0.36).
+    goal: GOAL,
   };
 }
 /**
@@ -710,6 +713,9 @@ export const readsRuns = (entry: PageEntry) =>
 /** The Work list has this many rows, and the kind filter is set to this. */
 export const workRows = (n: number) =>
   `document.querySelectorAll('main ul.work-rows a.work-row').length === ${n}`;
+/** The same, where some rows have no page: a teammate's run at work. */
+const workRowsOf = (n: number) =>
+  `document.querySelectorAll('main ul.work-rows .work-row').length === ${n}`;
 export const kindIs = (kind: string) =>
   `document.querySelector("main .work-filters select[aria-label='Kind']")?.value === ${JSON.stringify(kind)}`;
 /**
@@ -1127,6 +1133,14 @@ export function shows(name: string): string | undefined {
     people: both(h1('People'), says('You are not in a team yet.')),
     person: both(h1('Ben'), has('main form.ask-box textarea')),
     thread: both(h1("You asked Ben's MyPi"), has('main .said .mark.mypi')),
+    // 0.36: a board with a card in each column, and the page of a goal that a run works on.
+    board: both(
+      h1('Board'),
+      `[...document.querySelectorAll('main .board-column')].map((c) => c.querySelectorAll('li').length).join() === '2,4,2,2'`,
+    ),
+    'board-older': both(h1('Set aside, and done before'), has('main .board-older a.board-card')),
+    'board-results': both(h1('Results from before'), workRowsOf(3)),
+    goal: both(h1('A smaller first page'), has('main .board-ideas li')),
     'your-mypi': both(h1('Your MyPi'), says('You are not in a team yet.')),
     'your-mypi-team': both(h1('Your MyPi'), says('You are not in a team yet.')),
     'your-mypi-projects': both(h1('Your MyPi'), says('You are not in a team yet.')),
@@ -1228,17 +1242,24 @@ export async function shown(name: string) {
 }
 /** What the service cannot answer here, in no team, for a page of the list (0.35). */
 export const ANSWERS: Record<string, Record<string, unknown>> = Object.fromEntries(
-  Object.entries({ person: 'person', thread: 'thread-answered' }).map(([page, state]) => [
+  Object.entries({
+    person: 'person',
+    thread: 'thread-answered',
+    // 0.36: the pages of a board.
+    board: 'board',
+    'board-older': 'board-older',
+    'board-results': 'board-results',
+    goal: AT_GOAL,
+  }).map(([page, state]) => [
     page,
-    peopleStates().find((s) => s.name === state)!.answers,
+    [...peopleStates(), ...boardStates()].find((s) => s.name === state)!.answers,
   ]),
 );
 /** Set a field's text as typing would, and press a button or a tick by its words. */
 export const typeInto = (field: string, text: string) =>
   chrome.evaluate(`(() => {
     const field = document.querySelector(${JSON.stringify(field)});
-    const kind = field.localName === 'select' ? HTMLSelectElement : HTMLTextAreaElement;
-    Object.getOwnPropertyDescriptor(kind.prototype, 'value').set.call(field, ${JSON.stringify(text)});
+    Object.getOwnPropertyDescriptor(field.constructor.prototype, 'value').set.call(field, ${JSON.stringify(text)});
     field.dispatchEvent(new Event(field.localName === 'select' ? 'change' : 'input', { bubbles: true }));
   })()`);
 export const pressIn = (words: string) =>
@@ -1253,9 +1274,8 @@ export async function tall(size: (typeof SIZES)[number], see: () => Promise<void
   await see();
   await chrome.resize(size);
 }
-/** One state of a page about people (0.35), in both schemes; returns what is wrong with it. */
-export async function seePeople(name: string, size: (typeof SIZES)[number]) {
-  const state = peopleStates().find((s) => s.name === name)!;
+/** One state of a page about people (0.35) or of a board (0.36), in both schemes; returns what is wrong with it. */
+export async function seeState(state: PeopleState, size: (typeof SIZES)[number], prefix: string) {
   const problems: string[] = [];
   const where = `${state.name} at ${size.width}`;
   const before = chrome.errors.length;
@@ -1277,7 +1297,7 @@ export async function seePeople(name: string, size: (typeof SIZES)[number]) {
     if (SHOTS)
       await tall(size, async () =>
         writeFile(
-          join(SHOTS, `people-${state.name}-${scheme}-${size.width}.png`),
+          join(SHOTS, `${prefix}${state.name}-${scheme}-${size.width}.png`),
           await chrome.screenshot(true),
         ),
       );
@@ -1293,7 +1313,7 @@ export async function seePeople(name: string, size: (typeof SIZES)[number]) {
   return problems;
 }
 /** Controls of the page with no name for a screen reader, and words that do not fit their button. */
-export const NAMELESS = `[...document.querySelectorAll('main .people :is(button, a[href], input, select, textarea)')]
+export const NAMELESS = `[...document.querySelectorAll('main :is(.people, .board-page) :is(button, a[href], input, select, textarea)')]
   // What is folded away has no words of its own to read yet.
   .filter((el) => el.checkVisibility({ contentVisibilityAuto: true }))
   .flatMap((el) => {
@@ -1570,13 +1590,19 @@ export function everyPage(size: (typeof SIZES)[number]) {
     expect(problems).toEqual([]);
   }, 180_000);
 }
-/** Each state of the pages about people, at one width. */
-export function everyState(size: (typeof SIZES)[number]) {
-  it(`people, threads and Your MyPi in every state, ${size.width} wide, light and dark (0.35)`, async () => {
+/** Each state of the pages about people, at one width. Or of others, whose answers are made anew for each. */
+export function everyState(
+  size: (typeof SIZES)[number],
+  what = 'people, threads and Your MyPi',
+  states: () => PeopleState[] = peopleStates,
+  prefix = 'people-',
+) {
+  it(`${what} in every state, ${size.width} wide, light and dark`, async () => {
     const problems: string[] = [];
     try {
       await chrome.resize(size);
-      for (const { name } of peopleStates()) problems.push(...(await seePeople(name, size)));
+      for (const { name } of states())
+        problems.push(...(await seeState(states().find((s) => s.name === name)!, size, prefix)));
       expect(problems).toEqual([]);
     } finally {
       await open('#/');

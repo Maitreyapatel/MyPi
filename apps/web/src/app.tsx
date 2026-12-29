@@ -17,6 +17,8 @@ import { PeoplePage } from './people/People.js';
 import { PersonPage } from './people/Person.js';
 import { ThreadPage } from './people/Thread.js';
 import { YourMyPiPage } from './people/YourMyPi.js';
+import { BoardPage } from './board/Board.js';
+import { GoalPage } from './board/Goal.js';
 import { TeamPage } from './team/Team.js';
 import { TeamRun } from './team/TeamRun.js';
 import { NewSession } from './sessions/NewSession.js';
@@ -44,6 +46,7 @@ import './start/start.css';
 import './watch/watch.css';
 import './team/team.css';
 import './people/people.css';
+import './board/board.css';
 import './chat/chat.css';
 import './sessions/sessions.css';
 import './evidence/evidence.css';
@@ -82,6 +85,10 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
       return <ProjectPage key={route.scope} route={route} />;
     case 'work':
       return <WorkPage route={route} />;
+    case 'board':
+      return <BoardPage key={route.show ?? ''} show={route.show} />;
+    case 'goal':
+      return <GoalPage key={route.goal} id={route.goal} />;
     case 'new':
       return (
         <NewResearch

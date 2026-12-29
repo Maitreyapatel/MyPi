@@ -214,6 +214,13 @@ export const EXPOSED_ROUTES = [
     'start',
     'decline',
   ].map((r) => `threads/${r}`),
+  // 0.36: a team's board. What an agent reads and proposes (`goals/read`, `goals/propose`) stays on the socket.
+  ...['board', 'get', 'add', 'act', 'follow', 'delete', 'proposal', 'start', 'check'].map(
+    (r) => `goals/${r}`,
+  ),
+  // 0.36: names of files for the heads-up: where the person said yes, and that word.
+  'files/state',
+  'files/yes',
   ...['status', 'screen', 'link', 'me'].map((r) => `cloud/${r}`),
   'agents/status',
   'agents/connect',

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.36.0 (2026-12-28)
+
+Your team has a board: what you want to get done, who has it, and whether it is there yet.
+
+- **A goal is one sentence with "Done when":** a command passes, a number is reached, or someone looks at it. Write one on the board, or with `mypi board add`.
+- **Nobody moves a card.** It moves when its check passes, in a run or in your agent's session, or when its pull request is merged.
+- **Take a goal and let your MyPi try it.** Up to 10 ideas in 30 minutes, each in a copy on your computer; `mypi board take N --run` shows the command and asks first.
+- **Goals that MyPi finds by measuring** go on the board with one press, with the number and its noise.
+- **Your agents read the board and propose goals.** A proposal waits on your Today; only you take a goal, move one or start its run.
+- **Your team hears whether that one check passed,** on which branch and commit, and the number if it is one. Never another command, and nothing that a command printed.
+- **Your agent hears which goals you have there,** once a session, and how to run the check so that it counts. `mypi board check N` runs it once in a fresh copy.
+- **A heads-up when two people's agents change the same file.** It is off until you say yes for a project; then names of files go to teammates who did so too, never their content.
+- **The board takes the place of Work's Team side.** The page of a goal shows its run while it works, with comments and directions.
+
 ## 0.35.9 (2026-12-28)
 
 - **Fixed: a change to a note could be lost when the connection broke.** The server had an earlier change, its answer never arrived, and it took the next one for the same again.

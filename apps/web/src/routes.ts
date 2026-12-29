@@ -37,9 +37,10 @@ function workFilter(query: URLSearchParams): WorkFilter {
     ...(kind && { kind }),
     ...(agent && { agent }),
     ...(state && { state }),
-    ...(query.get('who') === 'team' && { who: 'team' as const }),
   };
 }
+/** What the board shows in place of the goals on it (`#/board/results`). A goal's id begins with `g_`, so it is neither. */
+const BOARD_SHOWS: readonly string[] = ['older', 'results'];
 /** A project's Knowledge filters in an address (`?show=tried&from=team`), as Work's are (0.30). */
 function knowledgeFilter(query: URLSearchParams): KnowledgeFilter {
   const show = query.get('show') ?? '';
@@ -60,7 +61,7 @@ function filterQuery<T extends object>(filter: T, names: readonly (keyof T & str
   return text ? `?${text}` : '';
 }
 const workQuery = (filter: WorkFilter & { project?: string }) =>
-  filterQuery(filter, ['kind', 'agent', 'state', 'project', 'who']);
+  filterQuery(filter, ['kind', 'agent', 'state', 'project']);
 const knowledgeQuery = (filter: KnowledgeFilter) => filterQuery(filter, ['show', 'from']);
 /**
  * A run's tabs until 0.29, and where each one's content is now. Board, Experiments and Items are in
@@ -114,7 +115,16 @@ export function parse(hash: string): PageTarget {
   }
   // 0.30: the Knowledge place has a page of its own.
   if (a === 'knowledge') return { page: 'knowledge' };
+  // 0.36: the board of your teams.
+  if (a === 'board') {
+    if (!b) return { page: 'board' };
+    return BOARD_SHOWS.includes(b)
+      ? { page: 'board', show: b as 'older' | 'results' }
+      : { page: 'goal', goal: b };
+  }
   if (a === 'work') {
+    // Until 0.36 the team's runs were here: the board has them now.
+    if (query.get('who') === 'team') return { page: 'board' };
     const project = query.get('project');
     return { page: 'work', ...workFilter(query), ...(project && { project }) };
   }
@@ -208,7 +218,12 @@ export function href(t: PageTarget): string {
       return `#/p/${enc(t.scope)}${tab}${topic}${filters}`;
     }
     case 'work':
-      return `#/work${workQuery(t)}`;
+      // A chat or a computer from before 0.36 may still ask for the team's runs.
+      return t.who === 'team' ? '#/board' : `#/work${workQuery(t)}`;
+    case 'board':
+      return `#/board${t.show ? `/${t.show}` : ''}`;
+    case 'goal':
+      return `#/board/${enc(t.goal)}`;
     case 'project':
       // A project's notes are the Knowledge tab of its page (0.29); the notes about you stay.
       return t.scope === 'profile'
@@ -258,10 +273,10 @@ export function href(t: PageTarget): string {
   }
 }
 /**
- * The places whose addresses moved in 0.29, and `#/memories` alone in 0.30: only an address there
- * is ever rewritten.
+ * The places whose addresses moved in 0.29, `#/memories` alone in 0.30, and Work's Team side in 0.36: only an
+ * address there is ever rewritten.
  */
-const WAS = new Set(['memories', 'research', 'sessions']);
+const WAS = new Set(['memories', 'research', 'sessions', 'work']);
 const place = (hash: string) => hash.replace(/^#\/?/, '').split(/[/?]/)[0] ?? '';
 /**
  * Where an older address leads now (`#/research` to `#/work?kind=runs`, `#/memories` to
@@ -303,6 +318,8 @@ export interface PageIds {
   /** A teammate, and a thread with one (0.35). */
   person: string;
   thread: string;
+  /** A goal on a team's board (0.36). */
+  goal: string;
 }
 export interface PageEntry {
   /** A short name of its own, fit for a file name. */
@@ -349,6 +366,10 @@ export const PAGES: readonly PageEntry[] = [
   { name: 'work', page: 'work', hash: '#/work' },
   { name: 'work-runs', page: 'work', hash: '#/work?kind=runs' },
   { name: 'work-sessions', page: 'work', hash: '#/work?kind=sessions' },
+  { name: 'board', page: 'board', hash: '#/board' },
+  { name: 'board-older', page: 'board', hash: '#/board/older' },
+  { name: 'board-results', page: 'board', hash: '#/board/results' },
+  { name: 'goal', page: 'goal', hash: '#/board/:goal' },
   { name: 'knowledge', page: 'knowledge', hash: '#/knowledge' },
   { name: 'memories-you', page: 'project', hash: '#/memories/you' },
   { name: 'memories-all', page: 'all', hash: '#/memories/all' },

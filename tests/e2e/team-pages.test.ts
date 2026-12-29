@@ -1,6 +1,6 @@
 // The pages a person in a team sees (0.29), in a real browser against a real background service
-// signed in to the stand-in server: the small Team page, Work's Team list with a teammate's run at
-// work and a shared result, Knowledge's team handbook with "Who knows about…", and a shared
+// signed in to the stand-in server: the small Team page, the team's runs behind the board (0.36: a teammate's run at
+// work and a shared result), Knowledge's team handbook with "Who knows about…", and a shared
 // project's link to its cloud page, and (0.34) a team rule's three numbers on its rows.
 // tests/e2e/pages.test.ts has the same pages for no team.
 // MYPI_UI_SHOTS=DIR also saves each page as DIR/team-<page>-<scheme>-<width>.png.
@@ -207,10 +207,10 @@ describe.skipIf(!ready)('the pages of a person in a team', () => {
       `#/p/${encodeURIComponent(scope)}/settings`,
     ]);
     expect(await chrome.evaluate<boolean>(says('Alice (owner), Bob'))).toBe(true);
-    // What moved: Today, Work's Team list and the handbook, each a link.
+    // What moved: Today, the board and the handbook, each a link.
     expect(await attrs('main .team-moved a', 'href')).toEqual([
       '#/',
-      '#/work?who=team',
+      '#/board',
       '#/memories/handbook',
     ]);
     // The team pages on the server.
@@ -223,13 +223,18 @@ describe.skipIf(!ready)('the pages of a person in a team', () => {
     expect(await look('team', '#/team', page)).toEqual([]);
   }, 90_000);
 
-  it("Work's Team list has a teammate's run at work, which takes a suggestion, and a shared result", async () => {
-    // Mine first: the switch is there, set to Mine.
-    await open('#/work', has("main [role='radiogroup'][aria-label='Whose work']"));
-    expect(await texts("main [aria-label='Whose work'] [aria-checked='true']")).toEqual(['Mine']);
-    await press('Team');
+  it("the board leads to the team's runs: a teammate's run at work, which takes a suggestion, and a shared result", async () => {
+    await open('#/board', both(h1('Board'), has('main .board-links a')));
+    // His run has no goal: its card stands with those at work, and leads to the same list.
+    await chrome.waitFor(says(LIVE));
+    expect(await attrs('main .board-column.of-work a', 'href')).toEqual(['#/board/results']);
+    expect(await texts('main .board-links a')).toEqual([
+      'Set aside, and done before',
+      'Results from before',
+    ]);
+    await chrome.evaluate(`document.querySelector('main .board-links a:last-child').click()`);
     const rows = `document.querySelectorAll('main ul.work-rows .work-row').length === 2`;
-    await chrome.waitFor(both(`location.hash === '#/work?who=team'`, rows));
+    await chrome.waitFor(both(`location.hash === '#/board/results'`, rows));
     const row = (title: string) =>
       chrome.evaluate<{ href: string | null; text: string }>(
         `(() => { const r = [...document.querySelectorAll('main ul.work-rows .work-row')].find((el) => el.innerText.includes(${JSON.stringify(title)})); return { href: r.getAttribute('href'), text: r.innerText }; })()`,
@@ -242,14 +247,16 @@ describe.skipIf(!ready)('the pages of a person in a team', () => {
     const done = await row(RESULT);
     expect(done.href).toBe(`#/team/run/${encodeURIComponent(result)}`);
     expect(done.text).toContain('api');
-    expect(await look('work-team', '#/work?who=team', both(h1('Work'), rows))).toEqual([]);
+    expect(await look('results', '#/board/results', both(h1('Results from before'), rows))).toEqual(
+      [],
+    );
     // A suggestion to Bob's run, as a direction: it reaches the server as his run's comment.
-    await open('#/work?who=team', rows);
+    await open('#/board/results', rows);
     await type("main .work-more input[aria-label='Comment']", 'Try a warm cache');
     await chrome.evaluate(
       `document.querySelector("main .work-more input[type='checkbox']").click()`,
     );
-    await press('Comment');
+    await press('Send');
     await until(() =>
       [...server.fake.records.values()].some(
         (r) => r.kind === 'comment' && r.data.text === 'Try a warm cache',
@@ -257,9 +264,9 @@ describe.skipIf(!ready)('the pages of a person in a team', () => {
     );
     const comment = [...server.fake.records.values()].find((r) => r.kind === 'comment')!;
     expect(comment.data).toMatchObject({ on: `run:${bob.id}:t1`, direction: true });
-    // The result's page leads back to the team's runs.
+    // The result's page leads back to them.
     await open(`#/team/run/${encodeURIComponent(result)}`, h1(RESULT));
-    expect(await attrs('main a[href="#/work?who=team"]', 'href')).toEqual(['#/work?who=team']);
+    expect(await attrs('main .muted a', 'href')).toEqual(['#/board/results']);
     // A shared result is one of the runs: the rail marks Research runs, under Work.
     expect(await texts(".shell-places a[aria-current='page']")).toEqual(['Research runs']);
     expect(await look('result', `#/team/run/${encodeURIComponent(result)}`, h1(RESULT))).toEqual(

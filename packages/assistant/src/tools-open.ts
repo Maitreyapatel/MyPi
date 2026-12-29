@@ -27,6 +27,8 @@ const PAGES = ['home', 'knowledge', 'memories', 'handbook', 'project', 'project-
   .concat(['settings', 'help', 'watch'])
   // 0.35: the people of the person's teams, and Your MyPi.
   .concat(['people', 'your-mypi'])
+  // 0.36: the board of the person's teams.
+  .concat(['board'])
   .map((p) => Type.Literal(p));
 /** A run's four tabs (0.29). */
 const TABS = ['overview', 'attempts', 'agents', 'report'];
@@ -49,7 +51,6 @@ const WORK: Record<string, readonly string[]> = {
   kind: ['runs', 'optimize', 'build', 'explore', 'watches', 'sessions'],
   agent: ['pi', 'claude-code', 'codex'],
   state: ['running', 'needs you', 'done', 'stopped'],
-  who: ['team'],
 };
 const FIELDS = [
   'page',
@@ -73,11 +74,13 @@ export function pageOf(raw: unknown): PageContext {
     out.selection = b.selection.trim().slice(0, 500);
   return out as PageContext;
 }
-/** Pages of 0.35 whose names say little. What a thread holds is not told: a draft may be in it. */
+/** Pages whose names say little (0.35). What a thread holds is not told: a draft may be in it. */
 const OTHERS: Record<string, string> = {
   person: "a teammate's page",
   thread: 'a thread with a teammate',
   'your-mypi': 'Your MyPi, the page about them and what it may do in their teams',
+  board: "the board of their team's goals",
+  goal: "a goal on their team's board",
 };
 /** One line for the model about the owner's page; a selection is quoted as data. */
 export function describePage(db: DatabaseSync, p: PageContext): string {
@@ -115,10 +118,10 @@ function knowledgeLabel(p: { show?: string; from?: string }) {
 }
 /** The Work list's filters in a few words: " › runs › running › api". */
 function workLabel(
-  p: { kind?: string; agent?: string; state?: string; who?: string; project?: string },
+  p: { kind?: string; agent?: string; state?: string; project?: string },
   project: (scope: string) => string,
 ) {
-  return [p.who === 'team' ? 'team' : '', p.kind, p.agent, p.state, p.project && project(p.project)]
+  return [p.kind, p.agent, p.state, p.project && project(p.project)]
     .filter(Boolean)
     .map((part) => ` › ${part}`)
     .join('');
@@ -167,6 +170,8 @@ export async function openTarget(db: DatabaseSync, call: Call, p: Record<string,
       label: `project ${name}${tab ? ` › ${tab}` : ''}${label}`,
     };
   }
+  // Until 0.36 the team's runs were a side of Work: the board has them.
+  if (page === 'work' && s('who') === 'team') return { to: { page: 'board' }, label: 'Board' };
   // The Work list (0.29), with its filters. `research` and `sessions` are its lists before 0.29.
   if (page === 'work' || page === 'research' || page === 'sessions') {
     const filter: Record<string, string> = {};
@@ -229,6 +234,7 @@ export async function openTarget(db: DatabaseSync, call: Call, p: Record<string,
     handbook: 'Team handbook',
     people: 'People',
     'your-mypi': 'Your MyPi',
+    board: 'Board',
     all: 'all notes',
     new: 'a new run',
   };
@@ -249,7 +255,8 @@ export function openTool(
       "Bring a page up in the owner's main area (they see it beside this chat): home (Today), " +
       'project-page {scope: id or name, tab?: work|knowledge|settings, topic?, ' +
       'show?: how (how we work)|tried|commands|review (needs a look), from?: you|team}, ' +
-      'work {kind?: runs|optimize|build|explore|watches|sessions, agent?, state?: running|needs you|done|stopped, who?: team, scope?}, ' +
+      'work {kind?: runs|optimize|build|explore|watches|sessions, agent?, state?: running|needs you|done|stopped, scope?}, ' +
+      'board (what the team works on, and goals to take), ' +
       'run {run: id or name, tab?: overview|attempts|agents|report, item?}, new (a new run), ' +
       'watch {watch: id or spec name}, ' +
       'knowledge (about you, every project, what was learned this week), handbook, note {id}, ' +

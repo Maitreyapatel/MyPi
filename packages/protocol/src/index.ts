@@ -18,3 +18,7 @@ export * from './paths.js';
 export * from './parts.js';
 export * from './threads.js';
 export * from './switches.js';
+export * from './secret-files.js';
+export * from './goals.js';
+export * from './goal-words.js';
+export * from './goal-today.js';

@@ -41,6 +41,7 @@ import {
   type TeamRecord,
   type TeamWorkspace,
   UserError,
+  type ResearchSnapshot,
 } from '@mypi/shared';
 import { passesByItself, TeamApi, TeamError } from './api.js';
 import { loadToken, readLink, type TeamLink } from './credentials.js';
@@ -63,6 +64,8 @@ import { forgetTopics, sendTopics, topicsFor } from './topics.js';
 import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
 import { applyAgent, buildAgentOp, clockOf, keepTeams, noteRefused, sweepAgent } from './agent.js';
+import type { Files } from './files.js';
+import type { Goals } from './goals.js';
 import type { Threads } from './threads.js';
 import {
   deletedSince,
@@ -188,6 +191,10 @@ export class TeamSync {
   private pushing: Promise<void> | null = null;
   /** Your workspaces on the server: a private one (servers that have them) and your teams. */
   workspaces: TeamWorkspace[] = [];
+  /** Whether the person who is signed in is in a team, as the server said last. */
+  get inATeam(): boolean {
+    return this.workspaces.some((one) => !one.personal);
+  }
   /** What the server offers (InfoResponse.features): `keys`, `me`, `handbook` from 0.20. */
   features = new Set<string>();
   private infoRead = false;
@@ -273,8 +280,20 @@ export class TeamSync {
   onEvidence: ((data: Record<string, unknown>) => void) | undefined;
   /** Threads with teammates (0.35), once the background service has set them up. */
   threads: Threads | undefined;
+  /** A team's board on this computer (0.36). Set by the plugin. */
+  goals: Goals | undefined;
+  /** Whether what a run says goes to the team that has its project (runs.ts). */
+  sharesRun: ((task: ResearchSnapshot['task']) => boolean) | undefined;
+  /** Whether anything of a run may go to a team: `team-share-runs` (runs.ts). */
+  tellsRuns: (() => boolean) | undefined;
+  /** Names of files for the heads-up (0.36). Set by the plugin. */
+  files: Files | undefined;
   /** Set by threads.ts: a thread with a teammate changed (0.35, live `thread`). */
   onThread: ((data: Record<string, unknown>) => void) | undefined;
+  /** 0.36: a goal of a project you read changed (goals.ts). The event says which, and nothing of it. */
+  onGoal: ((data: Record<string, unknown>) => void) | undefined;
+  /** 0.36: teammates' agents changed files in a project (heads-up). */
+  onFiles: ((data: Record<string, unknown>) => void) | undefined;
   /** Run after each sync that went through, before it ends. One that fails is logged. */
   readonly synced: (() => Promise<void>)[] = [];
   /** Run after each pull that brought records. */

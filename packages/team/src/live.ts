@@ -31,6 +31,9 @@ export async function liveChannel(sync: TeamSync, signal: AbortSignal) {
           if (event === 'evidence') sync.onEvidence?.(data);
           // 0.35: a thread with a teammate changed. The event says which, and nothing of it.
           if (event === 'thread') sync.onThread?.(data);
+          // 0.36: a goal on a team's board changed, or the names of files that teammates' agents change.
+          if (event === 'goal') sync.onGoal?.(data);
+          if (event === 'files') sync.onFiles?.(data);
         },
         attempt.signal,
         () => {

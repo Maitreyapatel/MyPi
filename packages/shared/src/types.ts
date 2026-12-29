@@ -325,7 +325,7 @@ export interface WorkFilter {
   kind?: WorkKind;
   agent?: SessionAgent;
   state?: StateWord;
-  /** Teammates' runs at work and the results they shared, in place of this computer's own. */
+  /** Until 0.36, teammates' runs in place of this computer's own. The page's `href` leads it to the board now. */
   who?: 'team';
 }
 /**
@@ -380,6 +380,10 @@ export type PageTarget =
   // 0.32: the first-run page: an agent, a repository (`repo` chosen already), a measured goal.
   | { page: 'start'; repo?: string }
   | { page: 'team-run'; uid: string }
+  // 0.36 (STEP4): the board of your teams, or what is not on it (goals set aside and done ones, and results that were
+  // shared); and one goal.
+  | { page: 'board'; show?: 'older' | 'results' }
+  | { page: 'goal'; goal: string }
   // 0.35 (STEP3 A8): the people of your teams, one of them, a thread with one, and Your MyPi: the
   // page about you, or what it does in your teams, what it may use, and what it did.
   | { page: 'people' }
@@ -555,7 +559,10 @@ export type TodayKind =
   | 'ask'
   | 'answer'
   // 0.35: a rule of Your MyPi that opens more, made on another computer. Only at this computer.
-  | 'opened';
+  | 'opened'
+  // 0.36 (STEP4): a goal on a team's board that is offered to you, that you are to look at, that is quiet or done, or
+  // that an agent proposes. The id says which: `goal:<what>:<goal>`.
+  | 'goal';
 /** A project as Today names it, and its scope on the computer that sent it, when known. */
 export interface TodayProject {
   name: string;
@@ -579,8 +586,8 @@ export interface TodayAction {
 }
 /**
  * One thing that needs the person. `id` is the same from every source: `<kind>:<uid>` for a team
- * record (held, conflict, comment, handoff) and a thread (ask, answer), else an id of the computer's own (`question:<id>`,
- * `approval:<session>`, `failed:<task>`, `review:all`, `watch:<id>`).
+ * record (held, conflict, comment, handoff), a thread (ask, answer) and a goal (`goal:<what>:<id>`), else an id of the
+ * computer's own (`question:<id>`, `approval:<session>`, `failed:<task>`, `review:all`, `watch:<id>`).
  */
 export interface TodayItem {
   id: string;
@@ -606,6 +613,11 @@ export interface TodayItem {
   atComputer?: string;
   /** 0.35: only for the pages at this computer. A paired browser's Today comes without it. */
   here?: boolean;
+  /**
+   * 0.36: words the person may change before they go (a goal that an agent proposes). An action with `text` in its body
+   * sends them as they are then.
+   */
+  words?: string;
 }
 /** A run at work or a live session. The page says its state in the words of `words.ts`. */
 export interface TodayRunning {

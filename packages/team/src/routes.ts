@@ -19,6 +19,8 @@ import {
 import { TeamError } from './api.js';
 import { anySharedNote, knownTeams } from './agent.js';
 import { agentRoutes } from './agent-routes.js';
+import { fileRoutes } from './files.js';
+import { goalRoutes } from './goal-routes.js';
 import { threadRoutes } from './thread-routes.js';
 import { cloudRoutes, mergeIntoProject, moveToTeam, runsToLeave, upgradeNotice } from './cloud.js';
 import {
@@ -62,6 +64,8 @@ export interface TeamHost {
   on: (listener: (event: DaemonEvent) => void) => void;
   /** Run `start` once this daemon leads the memory (absent: at once). */
   lead?: (start: () => void) => void;
+  /** The folder of the copies that MyPi makes of repositories: what changes in one is no work in the project (0.36). */
+  copies?: string;
   /**
    * Hear of each check the snapshot step records (0.33): whose it is, where, and whether the code
    * it saw was kept. After "always", each schedules a refresh of that work's evidence.
@@ -103,6 +107,11 @@ export async function teamPlugin(host: TeamHost) {
   const threads = threadRoutes(host, sync);
   sync.threads = threads;
   agentRoutes(host, sync, () => threads.publish());
+  // A team's board (0.36): its goals, and what this computer says of those its person took.
+  const board = goalRoutes(host, sync);
+  sync.goals = board.goals;
+  // The heads-up (0.36): names of files, for who said yes. The board shows those that two people change.
+  sync.files = board.part.files = fileRoutes(host, sync, board.goals);
   // Evidence on pull requests (0.33): its routes, and the refresh after "always".
   const evidence = evidencePlugin(host, sync, host.evidence);
   const begin = () =>

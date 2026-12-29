@@ -1,0 +1,458 @@
+/* A team's board (0.36): four columns of cards, and the page of a goal. The columns follow the room the page has
+   (`@container page`). On a phone they stand below each other, "At work" first. */
+.main:has(.board-page) {
+  max-width: 90rem;
+}
+.board-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.2rem;
+  align-content: start;
+}
+/* A goal's page and a list read better when they are not that wide. */
+.board-page.narrow {
+  max-width: 74rem;
+}
+.board-page :is(p, h1, h2, dl, ul, ol) {
+  margin: 0;
+}
+.board-page :is(ul, ol) {
+  padding: 0;
+  list-style: none;
+}
+.board-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: end;
+  justify-content: space-between;
+}
+.board-head > div {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.main .board-head h1 {
+  margin: 0.25rem 0 0.1rem;
+  overflow-wrap: anywhere;
+}
+.main .goal-head h1 {
+  margin-top: 0;
+}
+/* A long sentence at the size of a heading would fill the page. */
+.main .goal-head h1.long {
+  font-size: clamp(1.35rem, 1.15rem + 0.7vw, 1.75rem);
+  letter-spacing: -0.02em;
+}
+.goal-head button[aria-pressed='true'] {
+  border-color: var(--good-line);
+  background: var(--good-soft);
+}
+.board-page > .crumb + .board-head {
+  margin-top: -0.9rem;
+}
+
+/* A line that stands out: a heads-up, or a goal that is offered to you */
+.board-ups {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+.board-up {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--warn-soft);
+}
+.board-up > p {
+  flex: 1 1 18rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.board-up form {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.board-up form input {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.board-up form .notice {
+  flex-basis: 100%;
+}
+
+/* The columns */
+.board-columns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.4rem 1rem;
+  align-items: start;
+}
+.board-column {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+}
+.board-column h2 {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0 0.15rem;
+  font-size: 1.02rem;
+}
+.board-count {
+  color: var(--ink-dim);
+  font-weight: 500;
+}
+.board-column > ul,
+.board-older > ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+  width: 100%;
+}
+.board-column > p {
+  padding: 0 0.15rem;
+}
+.board-card {
+  gap: 0.3rem;
+  padding: 0.8rem 0.9rem;
+}
+.board-card strong {
+  color: var(--ink);
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+}
+.board-says {
+  color: var(--ink-dim);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.board-says.is-work {
+  color: var(--warn);
+}
+.board-says.is-good {
+  color: var(--good);
+}
+.board-says code {
+  font-size: 0.8rem;
+}
+.board-foot {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.35rem;
+  color: var(--ink-dim);
+  font-size: 0.86rem;
+}
+.board-foot > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-beside {
+  text-align: right;
+}
+.board-who {
+  display: inline-flex;
+  gap: 0.42rem;
+  align-items: center;
+}
+.board-who > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.board-who .mark {
+  width: 1.4rem;
+  height: 1.4rem;
+  font-size: 0.7rem;
+}
+.board-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.2rem;
+}
+.board-links a {
+  color: var(--ink-dim);
+}
+.board-older {
+  display: grid;
+  gap: 0.6rem;
+}
+.board-older h2 {
+  font-size: 1.15rem;
+}
+.board-older > ul {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+}
+/* Beside Ask MyPi there is room for two. */
+@container page (max-width: 54rem) {
+  .board-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .board-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .board-column.of-work {
+    order: 1;
+  }
+  .board-column.of-checked {
+    order: 2;
+  }
+  .board-column.of-take {
+    order: 3;
+  }
+  .board-column.of-done {
+    order: 4;
+  }
+  .board-head {
+    flex-wrap: nowrap;
+  }
+  .board-head > div {
+    flex-basis: 0;
+  }
+  .board-head.goal-head {
+    flex-wrap: wrap;
+  }
+  .board-head.goal-head > div {
+    flex-basis: 100%;
+  }
+  .board-how {
+    display: none;
+  }
+}
+
+/* The form of a goal, and one that an agent proposes */
+.board-form,
+.board-proposal {
+  gap: 0.9rem;
+  padding: 1.05rem 1.15rem;
+}
+.card.board-proposal {
+  gap: 0.6rem;
+  border-style: dashed;
+  border-color: var(--warn-line);
+}
+.board-form fieldset {
+  display: grid;
+  gap: 0.7rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.board-form legend {
+  padding: 0;
+}
+.board-field,
+.board-form legend {
+  color: var(--ink-dim);
+  font-size: 0.88rem;
+}
+.board-field {
+  display: grid;
+  flex: 0 1 auto;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.board-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  height: 2.4rem;
+  font-size: 1rem;
+}
+.board-field.wide {
+  flex: 1 1 14rem;
+}
+.board-field.few {
+  flex: 0 1 5.5rem;
+}
+.board-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.2rem;
+}
+.board-kinds label,
+.board-tick {
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+  color: var(--ink-2);
+}
+.board-switches {
+  display: grid;
+  gap: 0.45rem;
+  justify-items: start;
+  max-width: 44rem;
+}
+.board-switches h2 {
+  font-size: 1.15rem;
+}
+.board-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  align-items: end;
+}
+.board-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+/* A goal: the four steps, then what is known of it beside what happened */
+.board-page .board-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.board-steps li {
+  padding: 0.55rem 0.2rem 0;
+  border-top: 3px solid var(--line-strong);
+  color: var(--ink-dim);
+  font-size: 0.93rem;
+}
+.board-steps :is(.was, .now) {
+  border-color: var(--accent);
+}
+.board-steps .now {
+  color: var(--ink);
+  font-weight: 700;
+}
+.board-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+.board-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.board-part {
+  gap: 0.6rem;
+  align-items: stretch;
+  padding: 1.05rem 1.15rem;
+  overflow-wrap: anywhere;
+}
+.board-part h2 {
+  font-size: 1.15rem;
+}
+.board-part .board-says {
+  font-size: 0.95rem;
+}
+.board-part > button.link {
+  justify-self: start;
+}
+.board-ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 0.9rem;
+}
+/* The command has a line of its own there: beside its button and the folder it would break in three. */
+.board-ways .copy-line {
+  grid-template-columns: minmax(0, max-content) auto;
+}
+.board-ways .copy-line > span {
+  grid-column: 1 / -1;
+}
+.board-ways .board-buttons {
+  margin-top: 0.2rem;
+}
+.board-facts {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+}
+.board-facts dt {
+  color: var(--ink-dim);
+}
+.board-facts dd {
+  margin: 0;
+  color: var(--ink);
+}
+.board-ideas li {
+  display: flex;
+  gap: 0.3rem 1rem;
+  justify-content: space-between;
+  padding: 0.5rem 0.1rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.94rem;
+}
+.board-ideas li:first-child {
+  border-top: 0;
+}
+.board-ideas li > :first-child {
+  min-width: 0;
+}
+.board-ideas li > :last-child {
+  flex: none;
+  max-width: 45%;
+  text-align: right;
+}
+.board-events {
+  display: grid;
+  gap: 0.45rem;
+}
+.board-events li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.6rem;
+}
+.board-events time {
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+.board-say {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.board-say input[type='text'] {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.board-say label {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: 0.86rem;
+}
+.board-over {
+  display: grid;
+  flex-basis: 100%;
+  gap: 0.5rem;
+}
+.board-over .board-field {
+  max-width: 18rem;
+}
+@container page (min-width: 46rem) {
+  .board-two {
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  }
+}
+@container page (max-width: 30rem) {
+  .board-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.1rem;
+  }
+  .board-facts dd {
+    margin-bottom: 0.5rem;
+  }
+}

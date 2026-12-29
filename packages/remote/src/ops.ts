@@ -198,6 +198,19 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'threads/plan/save': 'never',
   'threads/start': 'never',
   'threads/decline': 'never',
+  // 0.36: a team's board. A paired browser is the person's own, and does what they do on the dashboard's board too.
+  'goals/board': 'read',
+  'goals/get': 'read',
+  'goals/add': 'change',
+  'goals/act': 'change',
+  'goals/follow': 'change',
+  'goals/delete': 'change',
+  'goals/proposal': 'change',
+  'goals/start': 'run', // a run of its own on this computer, as research/launch
+  'goals/check': 'run', // its command once, in a copy
+  // 0.36: names of files for the heads-up. Whether they leave this computer is said only here.
+  'files/state': 'read',
+  'files/yes': 'never',
   'cloud/status': 'read',
   'cloud/screen': 'read',
   'cloud/link': 'change',
@@ -231,6 +244,8 @@ const SLOW = new Set([
   'research/check',
   'research/goals',
   'team/agent/draft',
+  'goals/start',
+  'goals/check',
 ]);
 /** How long a call may run here before it answers. */
 export const opTime = (op: string) => (SLOW.has(op) ? 600_000 : 60_000);

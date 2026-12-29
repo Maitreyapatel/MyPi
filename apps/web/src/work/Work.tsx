@@ -1,17 +1,13 @@
 // Work (0.29): the runs and the coding sessions of this computer as one list, newest activity
 // first, with its filters in the address. From 0.31 its watches too. It took the place of the Research list, the Sessions
 // list and the questions' own page (Today has those). A project's page shows the same list with
-// the project fixed. In a team, "Team" shows the team's runs: those at work, which take a comment
-// (or, for your own, whether teammates may steer them), and the results shared.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+// the project fixed. The team's runs were its "Team" side until 0.36: the board has them now (board/).
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ChatView, PageTarget, SessionView, WatchesView, WatchView } from '@mypi/shared';
 import { api } from '../api.js';
 import { host } from '../host.js';
 import { href, replacePage } from '../routes.js';
-import { pageFrame } from '../shell/local.js';
 import { onEvent, useStore } from '../store.js';
-import { useCloud } from '../today/cloud.js';
-import { toast } from '../ui/Toast.js';
 import { ago } from '../util.js';
 import {
   agentsIn,
@@ -21,11 +17,7 @@ import {
   rowInProject,
   runRow,
   sessionRow,
-  teamRows,
-  teamTask,
   watchRow,
-  type TeamLive,
-  type TeamWork,
   type WorkRow,
 } from './list.js';
 import { filtered, WorkFilters, WorkRows, type WorkChoice } from './parts.js';
@@ -99,122 +91,6 @@ export function useWatches(project?: string): WatchView[] {
     };
   }, [project]);
   return list;
-}
-/** The team's runs at work and its shared results, read while the list shows them. */
-function useTeamWork(on: boolean) {
-  const [view, setView] = useState<TeamWork | null>(null);
-  const [error, setError] = useState('');
-  const load = useCallback(
-    () =>
-      void api<TeamWork>('team/view').then(
-        (v) => {
-          setView(v);
-          setError('');
-        },
-        (e: Error) => setError(e.message),
-      ),
-    [],
-  );
-  useEffect(() => {
-    if (!on) return;
-    load();
-    return onEvent((e) => (e.type === 'team.changed' || e.type === 'team.live') && load());
-  }, [on, load]);
-  return { view, error, load };
-}
-/**
- * What you can do with a run of the team at work: suggest something to a teammate's run (as a
- * direction, where its owner allows), or let teammates steer your own.
- */
-function LiveActions({ live, onDone }: { live: TeamLive; onDone: () => void }) {
-  const [text, setText] = useState('');
-  const [direction, setDirection] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const send = async (route: string, body: object, done: string) => {
-    setBusy(true);
-    try {
-      await api(route, body);
-      toast(done);
-      onDone();
-      return true;
-    } catch (error) {
-      toast((error as Error).message);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-  const used = live.card.used?.length ?? 0;
-  const usedLine = used > 0 && (
-    <span className="small muted">
-      {used} teammate suggestion{used === 1 ? '' : 's'} used as directions
-    </span>
-  );
-  if (live.by === 'You')
-    return host().can('team/steer') || usedLine ? (
-      <>
-        {host().can('team/steer') && (
-          <label>
-            <input
-              type="checkbox"
-              checked={!!live.card.steer}
-              disabled={busy}
-              onChange={(e) =>
-                void send(
-                  'team/steer',
-                  { task: teamTask(live.uid), on: e.target.checked },
-                  e.target.checked
-                    ? 'Teammates can now suggest directions for this run.'
-                    : 'Only you direct this run again.',
-                )
-              }
-            />
-            Let teammates suggest directions (they reach the run's agents)
-          </label>
-        )}
-        {usedLine}
-      </>
-    ) : null;
-  if (!host().can('team/comment')) return usedLine || null;
-  return (
-    <>
-      <form
-        aria-label={`Suggest something to ${live.by}'s run`}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!text.trim()) return;
-          void send(
-            'team/comment',
-            { on: `run:${live.uid}`, team: live.project, text: text.trim(), direction },
-            direction ? `Sent to ${live.by}'s run as a direction.` : `Sent to ${live.by}.`,
-          ).then((sent) => sent && setText(''));
-        }}
-      >
-        <input
-          type="text"
-          value={text}
-          maxLength={2000}
-          placeholder="Suggest something to try"
-          aria-label="Comment"
-          onChange={(e) => setText(e.target.value)}
-        />
-        {live.card.steer && (
-          <label>
-            <input
-              type="checkbox"
-              checked={direction}
-              onChange={(e) => setDirection(e.target.checked)}
-            />
-            as a direction
-          </label>
-        )}
-        <button className="small" disabled={busy || !text.trim()}>
-          Comment
-        </button>
-      </form>
-      {usedLine}
-    </>
-  );
 }
 /** What paired browsers may do with this computer's sessions, in one line. */
 function RemoteLine({ remote }: { remote: Sessions['remote'] }) {
@@ -303,8 +179,7 @@ export function StartButtons() {
 }
 /**
  * The list with its filters. `scope` fixes it to one project (its page's Work tab, with the
- * project's folder as `root`): no project filter then, and no teammates' work, which names no
- * project of this computer.
+ * project's folder as `root`): no project filter then.
  */
 export function WorkList({
   choice,
@@ -323,12 +198,7 @@ export function WorkList({
   const tasks = useStore((s) => s.tasks);
   const { list, error } = useSessions(scope);
   const watches = useWatches(scope);
-  const { cloud } = useCloud();
-  // Where the page around MyPi keeps teams (MyPi Cloud), their runs are there too.
-  const inTeam = !scope && !pageFrame().team && !!cloud?.projects.some((p) => !p.personal);
-  const theirs = inTeam && choice.who === 'team';
-  const team = useTeamWork(theirs);
-  const mine = useMemo(() => {
+  const all = useMemo(() => {
     const rows: WorkRow[] = nameProjects([
       ...tasks.map((task) => runRow(task)),
       ...[...(list?.live ?? []), ...(list?.recent ?? [])].map(sessionRow),
@@ -336,45 +206,32 @@ export function WorkList({
     ]);
     return scope ? rows.filter((row) => rowInProject(row, { scope, root })) : rows;
   }, [tasks, list, watches, scope, root]);
-  const all = theirs ? teamRows(team.view ?? {}) : mine;
-  // The team's runs at work, by their row: each takes what can be done with it.
-  const live = new Map((theirs ? (team.view?.live ?? []) : []).map((c) => [`team:${c.uid}`, c]));
-  const more = (row: WorkRow) => {
-    const card = live.get(row.id);
-    return card ? <LiveActions live={card} onDone={team.load} /> : null;
-  };
-  // A teammate's run names no project of this computer: the project filter is for your own.
-  const { project: _project, ...rest } = choice;
-  const rows = filterRows(all, theirs ? rest : choice);
-  // Sessions are still on their way, or the team's runs are.
-  const loading = theirs ? !team.view && !team.error : !list && host().can('sessions/list');
-  const problem = theirs ? team.error : error;
+  const rows = filterRows(all, choice);
+  // Sessions are still on their way.
+  const loading = !list && host().can('sessions/list');
   return (
     <>
       {/* With nothing to filter, and nothing chosen, there are no filters to show. */}
-      {(all.length > 0 || filtered(choice) || inTeam) && (
+      {(all.length > 0 || filtered(choice)) && (
         <WorkFilters
           choice={choice}
           onChange={onChoice}
           agents={agentsIn(all)}
-          {...(!scope && { projects: projectsIn(mine) })}
-          team={inTeam}
-          watches={!theirs && watches.length > 0}
+          {...(!scope && { projects: projectsIn(all) })}
+          watches={watches.length > 0}
         />
       )}
-      {problem && <p className="notice error">{problem}</p>}
+      {error && <p className="notice error">{error}</p>}
       {rows.length > 0 ? (
-        <WorkRows rows={rows} fixed={!!scope} {...(theirs && { more })} />
+        <WorkRows rows={rows} fixed={!!scope} />
       ) : loading ? (
         <p className="muted">Loading…</p>
       ) : filtered(choice) ? (
         <p className="muted">Nothing matches these filters.</p>
-      ) : theirs ? (
-        <p className="muted">Nobody on your team has a run going or a shared result yet.</p>
       ) : (
         empty
       )}
-      {choice.kind === 'sessions' && !theirs && <RemoteLine remote={list?.remote} />}
+      {choice.kind === 'sessions' && <RemoteLine remote={list?.remote} />}
       {!host().can('sessions/list') && (
         <p className="muted small">
           Update MyPi on {host().computer ?? 'this computer'} to see its sessions here:{' '}

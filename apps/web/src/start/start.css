@@ -173,6 +173,22 @@ button.goal-pick:not(:disabled):hover {
   color: var(--link);
   cursor: pointer;
 }
+/* The second way for a found goal (0.36): on the team's board */
+.goal-board {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin: 0.6rem 0 0;
+}
+.goal-board label {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.goal-board input {
+  width: 6rem;
+}
 .goal-card pre {
   max-height: 18rem;
   margin: 0.4rem 0 0;

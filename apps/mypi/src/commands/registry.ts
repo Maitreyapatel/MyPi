@@ -214,6 +214,32 @@ const TABLE = `
     --repo OWNER/NAME           The repository to read (default: this folder's origin)
     --days N                    How far back to read (default 90)
     --handbook [TEAM]           Make the rules in your team's handbook instead, for every repository
+* board                         Your team's board: goals, who has each, and whether its check passed
+    --all                       Also what is set aside, and what was done long ago
+  board show N                  One goal: when it is done, and what happened
+* board add "WHAT"              Put a goal on the board of the project you are in
+    --check "COMMAND"           It is done when this command passes
+    --look [NAME]               It is done when someone looks at it: you, or a teammate (default)
+    --why "TEXT"                Why it is worth doing
+    --for NAME                  Offer it to a teammate
+    --take                      It is yours
+* board take N                  Take a goal
+    --run                       Let your MyPi try it: it shows the check, and asks first
+    --model REF                 The model for that run: codex/MODEL, claude-code/MODEL or a Pi model
+    --yes                       Do not ask
+  board check N                 Check your goal now: its command, once, in a fresh copy of your last commit
+  board hand N NAME             Hand your goal to a teammate; it is theirs once they take it
+  board refuse N                Say no to a goal that is offered to you
+  board free N                  Give your goal back
+  board aside N                 Set a goal aside
+  board back N                  Bring one back that was set aside
+  board done N                  Say that your goal is done
+  board again N                 Open a goal again that was done
+  board good N                  You looked at it, and it is good
+  board not-good N              You looked at it, and it is not there yet
+  board delete N                Delete a goal for everyone
+    --yes                       Do not ask
+  board heads-up [on|off|status]  Hear when a teammate's agent changed the same file: names of files go to the team, for this project
 * team ask NAME "QUESTION"      Ask a teammate's MyPi. It waits a minute for the answer, then leaves it to Today
     --project NAME              The project it is about (its name here, or its address)
     --team NAME                 Which team, when they are in two of yours

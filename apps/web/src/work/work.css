@@ -63,9 +63,6 @@
   min-width: 0;
   max-width: 100%;
 }
-.work-filters .segmented {
-  margin-left: auto;
-}
 .work-filters button.link {
   min-height: 0;
 }
@@ -178,9 +175,6 @@ a.work-row:hover {
   }
   .work-meta > .work-project {
     max-width: 10rem;
-  }
-  .work-filters .segmented {
-    margin-left: 0;
   }
 }
 /* On a phone: kind, project and agent in a line of their own. */

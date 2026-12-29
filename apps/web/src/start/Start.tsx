@@ -5,11 +5,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GoalReportView, GoalView, SessionAgentChoice, TaskView } from '@mypi/shared';
 import { goalLine } from '../../../../packages/shared/src/research-types.js';
 import { api, type ApiError } from '../api.js';
+import { goalHref } from '../board/Board.js';
+import { foundCheck, quarterBetter, typedNumber, type GoalPage } from '../board/model.js';
 import { host } from '../host.js';
 import { href } from '../routes.js';
 import { TalkItThrough } from '../research/NewResearch.js';
 import { RepoPicker, type Repo } from '../research/RepoPicker.js';
 import { refreshTasks } from '../store.js';
+import type { CloudStatus } from '../sync.js';
 import { withCode } from '../today/GetStarted.js';
 import { CopyLine } from '../ui/Copy.js';
 import { agentToSend, budgetWords, goalName, preselect, type AgentName } from './first.js';
@@ -99,6 +102,8 @@ export function StartPage({ repo: asked }: { repo: string | null }) {
   const [repos, setRepos] = useState<Repo[]>([]);
   const [repo, setRepo] = useState<string | null>(null);
   const [specs, setSpecs] = useState<{ name: string; text: string }[]>([]);
+  /** The repository is a project of a team whose server has a board (0.36). */
+  const [boards, setBoards] = useState(false);
   const [refused, setRefused] = useState('');
   const [changingRepo, setChangingRepo] = useState(false);
   const [sampling, setSampling] = useState(false);
@@ -141,10 +146,17 @@ export function StartPage({ repo: asked }: { repo: string | null }) {
     setRefused('');
     setError('');
     try {
-      const found = await api<{ repo: string; specs: { name: string; text: string }[] }>(
-        'research/specs',
-        { repo: root },
-      );
+      const found = await api<{
+        repo: string;
+        specs: { name: string; text: string }[];
+        team?: boolean;
+      }>('research/specs', { repo: root });
+      setBoards(false);
+      if (found.team && can('goals/add'))
+        void api<CloudStatus>('cloud/status').then(
+          (cloud) => setBoards(!!cloud.board),
+          () => {},
+        );
       waiting.current?.abort();
       waiting.current = null;
       setRepo(found.repo);
@@ -381,6 +393,7 @@ export function StartPage({ repo: asked }: { repo: string | null }) {
                   onPick={setPicked}
                   where={where}
                   again={() => measure(repo)}
+                  {...(boards && { board: repo })}
                   describe={
                     <>
                       <p>
@@ -416,6 +429,87 @@ export function StartPage({ repo: asked }: { repo: string | null }) {
     </section>
   );
 }
+/**
+ * Put a found goal on the team's board (0.36, STEP4 A4): the sentence, the number as it was measured here, and what it
+ * should come to. Whoever takes it has their own MyPi measure it again.
+ */
+function OnBoard({ goal, repo }: { goal: GoalView; repo: string }) {
+  const build = goal.kind === 'build';
+  const [to, setTo] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [made, setMade] = useState<{ id: string; n: number } | null>(null);
+  if (made)
+    return (
+      <p className="small goal-board">
+        It is on the board: <a href={goalHref(made.id)}>#{made.n}</a>
+      </p>
+    );
+  if (to === null)
+    return (
+      <p className="goal-board">
+        <button className="small" onClick={() => setTo(build ? '' : String(quarterBetter(goal)))}>
+          Put it on the board
+        </button>
+      </p>
+    );
+  const send = async () => {
+    const wanted = typedNumber(to);
+    if (Number.isNaN(wanted)) return setError('Write the number in figures, such as 30.');
+    const check = foundCheck(goal, wanted);
+    if (!check) return setError('Its spec names no command to check it with.');
+    setBusy(true);
+    setError('');
+    try {
+      const { id, n } = await api<GoalPage>('goals/add', {
+        cwd: repo,
+        from: 'mypi',
+        text: goal.title,
+        why: goal.why.replace(/`/g, ''),
+        check,
+      });
+      setMade({ id, n });
+    } catch (e) {
+      setError(said(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="goal-board"
+      aria-label={`Put “${goal.title}” on the board`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!busy) void send();
+      }}
+    >
+      {build ? (
+        <span className="small">It is done when its command passes.</span>
+      ) : (
+        <label className="small">
+          Done when it is {goal.direction === 'minimize' ? 'under' : 'over'}
+          <input
+            autoFocus
+            type="text"
+            inputMode="decimal"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
+          {goal.unit}
+        </label>
+      )}
+      <span className="row">
+        <button className="small primary" disabled={busy}>
+          Put it on the board
+        </button>
+        <button type="button" className="small" disabled={busy} onClick={() => setTo(null)}>
+          Cancel
+        </button>
+      </span>
+      {error && <span className="notice error small">{error}</span>}
+    </form>
+  );
+}
 /** What the measuring found: up to three goals to pick from, what was left out, or the problems. */
 function Found({
   report,
@@ -423,6 +517,7 @@ function Found({
   onPick,
   where,
   again,
+  board,
   describe,
   start,
 }: {
@@ -431,6 +526,8 @@ function Found({
   onPick: (n: number) => void;
   where: string | undefined;
   again: () => void;
+  /** The repository, when its team has a board: each goal can go there too. */
+  board?: string;
   /** No goal and no problem: describe one, or try the sample. */
   describe: ReactNode;
   start: (goal: GoalView) => ReactNode;
@@ -457,6 +554,7 @@ function Found({
                 <summary className="small">See the spec</summary>
                 <pre className="small">{g.text}</pre>
               </details>
+              {board && <OnBoard goal={g} repo={board} />}
             </div>
           ))}
         </div>

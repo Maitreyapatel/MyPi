@@ -258,3 +258,23 @@ test('People is at the foot for a person in a team, and marked on each of its pa
     href: '/app#/people',
   });
 });
+
+test('the board is under Work for a person in a team whose server has one (0.36)', () => {
+  const work = (change: Partial<LocalParts>) => localModel(parts(change)).places.work.board;
+  expect(work({})).toBeUndefined();
+  // An older server has none: its team's runs stand there, which the board has elsewhere.
+  expect(work({ inTeam: true })).toBeUndefined();
+  const results = (change: Partial<LocalParts>) => localModel(parts(change)).places.work.results;
+  expect(results({ inTeam: true })).toBe('#/board/results');
+  expect(results({ inTeam: true, hasBoard: true })).toBeUndefined();
+  expect(results({})).toBeUndefined();
+  // A server may have one, and the person be in no team there.
+  expect(work({ hasBoard: true })).toBeUndefined();
+  expect(work({ inTeam: true, hasBoard: true })).toBe('#/board');
+  // MyPi Cloud has the board of its people, whatever this computer knows of it.
+  const frame = { board: '/app#/board' };
+  expect(work({ inTeam: true, frame })).toBe('/app#/board');
+  expect(work({ frame })).toBeUndefined();
+  for (const route of [{ page: 'board' }, { page: 'goal', goal: 'g_1' }] satisfies PageTarget[])
+    expect(localModel(parts({ route })).current).toEqual({ place: 'work', work: 'board' });
+});

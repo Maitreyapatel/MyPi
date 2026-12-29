@@ -32,9 +32,11 @@ it('a paired browser reads the plan, and does nothing with it; its log does not 
       op,
     ).toBe(cls === 'read' ? null : 'Only the person at this computer can do that.');
   }
+  // `goals/start` (0.36) starts a run of a goal the person took, as `research/launch` does: no request.
   expect(offeredOps('full', true).filter((op) => /plan|start|decline/.test(op))).toEqual([
     'research/plan',
     'threads/plan',
+    'goals/start',
   ]);
   expect(loggedOp('threads/plan')).toBe('threads');
 });

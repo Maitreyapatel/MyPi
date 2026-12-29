@@ -117,7 +117,7 @@ export const piSource: SessionSource = {
         results.push(
           message.isError && refused(text)
             ? { call, at, ok: null, why: 'refused' }
-            : { call, at, ok: !message.isError },
+            : { call, at, ok: !message.isError, ...(text ? { printed: text } : {}) },
         );
       const first = message.isError ? firstLine(messageText(message.content)) : '';
       if (first) entries.push({ id, at, kind: 'error', text: first });

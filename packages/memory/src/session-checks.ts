@@ -3,6 +3,7 @@ import {
   EVIDENCE_CHECK_KINDS,
   EVIDENCE_LIMITS,
   hidesResult,
+  printedCodes,
   readResult,
   redactLive,
   type CheckTells,
@@ -164,13 +165,25 @@ function ending(
   const read = readResult(tells, result.ok);
   return { ok: read.ok === null ? null : read.ok ? 1 : 0, why: read.why };
 }
-function finish(db: Db, rows: Row[], result: Pick<ParsedResult, 'ok' | 'why' | 'at'>): number {
+function finish(
+  db: Db,
+  rows: Row[],
+  result: Pick<ParsedResult, 'ok' | 'why' | 'at' | 'printed'>,
+): number {
   for (const row of rows) {
     const end = ending(row, result);
-    db.prepare('UPDATE session_checks SET ok = ?, why = ?, at = max(at, ?) WHERE id = ?').run(
+    // Exit codes that the line printed itself (0.36). Only the numbers stay, and evidence does not read them.
+    const codes =
+      row.kind === 'cmd' && result.printed && result.why !== 'refused'
+        ? printedCodes(String(row.cmd ?? ''), result.printed)
+        : [];
+    db.prepare(
+      'UPDATE session_checks SET ok = ?, why = ?, at = max(at, ?), codes = ? WHERE id = ?',
+    ).run(
       end.ok,
       end.why,
       result.at,
+      codes.length ? JSON.stringify(codes) : null,
       row.id as number,
     );
   }
@@ -180,7 +193,7 @@ function finish(db: Db, rows: Row[], result: Pick<ParsedResult, 'ok' | 'why' | '
 const waiting = (db: Db, session: string, call: string) =>
   db
     .prepare(
-      `SELECT id, kind, tells FROM session_checks
+      `SELECT id, kind, tells, cmd FROM session_checks
        WHERE session = ? AND call = ? AND ok IS NULL AND why IS NULL`,
     )
     .all(session, call) as Row[];
@@ -203,6 +216,10 @@ export function recordCalls(
   let written = 0;
   for (const call of calls) {
     const cwd = call.cwd ?? where.cwd;
+    // The session's branch is that of its own folder. A command may run in another repository (Codex names a folder with
+    // each call), and the branch it is on there is not known here.
+    const branch =
+      cwd === where.cwd || repositoryOf(cwd) === repositoryOf(where.cwd) ? where.branch : null;
     const mine: Row[] = [];
     const add = (
       part: number,
@@ -223,9 +240,9 @@ export function recordCalls(
         tells,
         paths ? JSON.stringify(paths) : null,
         cwd,
-        where.branch,
+        branch,
       );
-      if (Number(done.changes)) mine.push({ id: Number(done.lastInsertRowid), kind, tells });
+      if (Number(done.changes)) mine.push({ id: Number(done.lastInsertRowid), kind, tells, cmd });
     };
     if (call.tool === 'edit') add(0, 'edit', null, null, null, (call.paths ?? []).slice(0, PATHS));
     else {
@@ -248,7 +265,12 @@ export function recordCalls(
     written += mine.length;
     // The agent wrote the result in the same line (Codex, a person's own `!command` in Pi).
     if (call.ok !== undefined)
-      finish(db, mine, { ok: call.ok, why: call.why ?? null, at: call.at });
+      finish(db, mine, {
+        ok: call.ok,
+        why: call.why ?? null,
+        at: call.at,
+        ...(call.printed ? { printed: call.printed } : {}),
+      });
   }
   return written;
 }
@@ -350,14 +372,14 @@ export function setChecks(db: Db, row: SessionCheck, checks: CommandCheck[]): Se
           .all(row.session, row.call) as Row[])
   ).map(toCheck);
 }
-/** Keep the code a check saw. `null`: nobody could look, and the row is not asked about again. */
+/** Keep the code a check saw, and the branch git named there, or none. `null`: nobody could look, and the row is not asked about again. */
 export function setSnapshot(db: Db, id: number, seen: CheckSnapshot | null) {
   if (!seen) {
     db.prepare("UPDATE session_checks SET files = '[]', total = 0, clean = 0 WHERE id = ?").run(id);
     return;
   }
   db.prepare(
-    `UPDATE session_checks SET branch = coalesce(?, branch), head = ?, base = ?, files = ?,
+    `UPDATE session_checks SET branch = ?, head = ?, base = ?, files = ?,
        total = ?, clean = ? WHERE id = ?`,
   ).run(
     seen.branch,

@@ -259,9 +259,17 @@ export function teamResearch(host: TeamHost, sync: TeamSync) {
    * Whether a run's result may go where its project syncs. To your private workspace: any but one you
    * marked private. To a team (0.35): only of a run that read what the team has, and nothing more.
    */
-  const mayGo = ({ task }: ResearchSnapshot, to: Row) =>
-    !task.private && (!!to.personal || task.recall === 'team');
+  const mayGo = (
+    { task }: { task: Pick<ResearchSnapshot['task'], 'private' | 'recall'> },
+    to: Row,
+  ) => !task.private && (!!to.personal || task.recall === 'team');
   const sharing = () => (memory.settings() as { teamShareRuns?: boolean }).teamShareRuns !== false;
+  // A run gets a card on the team's board by the same rule that lets it report there (0.36).
+  sync.tellsRuns = sharing;
+  sync.sharesRun = (task) => {
+    const team = task.project ? sync.teamOf(task.project) : null;
+    return !!team && !team.personal && sharing() && mayGo({ task }, team);
+  };
   /**
    * Finished runs of projects in your private workspace that the server has no result for yet
    * (0.20; before, only new results went). Run after each sync, so one that could not be read

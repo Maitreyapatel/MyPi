@@ -97,6 +97,17 @@ describe('what goes to a server', () => {
         'threads.ts: POST threads/${id}/claim',
         'threads.ts: POST threads/${id}/state',
         'threads.ts: POST threads/${t.id}/state',
+        // A team's board (0.36): what a person does with a goal, and whether the check of one they took passed. Its words
+        // are the person's own; what an agent proposes goes only after they put it there.
+        'goals.ts: POST projects/${place}/goals',
+        'goals.ts: POST goals/${id}/act',
+        'goals.ts: PUT goals/${id}/follow',
+        'goals.ts: DELETE goals/${id}',
+        'goals.ts: PUT goals/${goal}/told',
+        // The heads-up (0.36): names of files an agent is about to change, in a project where this person said yes, and
+        // that yes. `leaving` in files.ts holds back what must not go. Never what is in a file.
+        'files.ts: POST projects/${project}/files',
+        'files.ts: PUT projects/${project}/files/yes',
         // Which steps of the first tour are done.
         'progress.ts: POST progress',
       ].sort(),

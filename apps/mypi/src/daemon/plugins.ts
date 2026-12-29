@@ -40,7 +40,11 @@ registerDaemonPlugin(async (d) => {
     lead: d.lead,
     // 0.33: a recorded check schedules a refresh of that work's evidence, after "always".
     onChecks: (listener) => void onRecordedChecks(listener),
+    copies: d.context.dirs.worktrees,
   });
+  // 0.36: an agent about to change a file hears of a teammate's agent that changed it lately.
+  d.headsUp = (edit) => sync.files!.atEdit(edit);
+  d.goalsAt = (project) => sync.goals!.atWork(project);
   // 0.35: the first draft of the page of Your MyPi, by the learning model.
   // A page that came from another computer with a secret in it counts as none, as for answers.
   d.myPage = () => {
@@ -56,6 +60,9 @@ registerDaemonPlugin(async (d) => {
   const { requestsPlugin } = await import('./requests.js');
   const runs = research.get(d)!;
   requestsPlugin(d, { threads: sync.threads!, plan: planDeps, ...runs });
+  // Goals of a team's board as work here (0.36): a run that tries one, and its check seen in a session.
+  const { goalWorkPlugin } = await import('./goal-work.js');
+  goalWorkPlugin(d, { goals: sync.goals!, startTask: runs.startTask, store: runs.store });
   // What a run, and a chat that writes for one, reads when its result goes to a team.
   const { chatReads, runReads } = await import('./run-reads.js');
   runReads(d, sync, runs.store);

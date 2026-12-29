@@ -66,6 +66,7 @@ export async function teamPerson(
     log: (line) => void logged.push(line),
     emit: (type, data) => void emitted.push({ type, ...data }),
     addAlive: () => {},
+    copies: join(root, 'copies'),
     on: (listener) => void listeners.push(listener as never),
     ...(options.evidence ? { evidence: options.evidence } : {}),
     ...(options.onChecks ? { onChecks: options.onChecks } : {}),

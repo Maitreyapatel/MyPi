@@ -462,6 +462,39 @@ const AGENT_PAGE = [
   `ALTER TABLE chats ADD COLUMN reads TEXT`,
   `ALTER TABLE tasks ADD COLUMN pull TEXT`,
 ];
+/**
+ * 0.36: a team's board (STEP4), the release's only step.
+ * - `goals`: the goals of this person's team projects, as the server gave them (`data` is the protocol's `Goal`). The
+ *   server's copy is the truth: signed in as somebody else, or after it came back from a copy, they are asked for anew.
+ * - `goal_work`: goals of this person that this computer works on: the run (`task`), and what the server is still to hear
+ *   of the goal's check (`want`). Never what a command printed. `seen`: the row of `session_checks` that passed, until a
+ *   commit holds exactly what it saw. `goal_runs`: every run that worked for a goal, also when another one took its place
+ *   or its card is gone, so that none of them gets a card of its own.
+ * - `goal_proposals`: goals an agent proposed. They stay on this computer until their person puts them on the board.
+ * - `file_names`: names of files an agent was about to change, on their way to the server (`sent` 0) or there. Only of
+ *   projects where this person said yes. `top` and `session`: the work tree and the session it came from, so that git is
+ *   asked there, and nothing goes of a session that was paused since; neither is sent. `teammate_files`: names of teammates
+ *   who said yes too. Both go after three days.
+ * - `heads_ups`: about which file an agent was told on which day, so that it is told once.
+ * - `session_checks.codes`: exit codes that a command line printed itself (`…; echo "exit=$?"`), by the place of the command
+ *   in its line. Numbers, and nothing else of what was printed.
+ */
+const BOARD = [
+  `CREATE TABLE goals(id TEXT PRIMARY KEY, project TEXT NOT NULL, owner TEXT, data TEXT NOT NULL,
+     seq INTEGER NOT NULL)`,
+  `CREATE INDEX goals_project ON goals(project)`,
+  `CREATE TABLE goal_work(goal TEXT PRIMARY KEY, task TEXT, want TEXT, seen INTEGER, at INTEGER NOT NULL)`,
+  `CREATE TABLE goal_runs(task TEXT PRIMARY KEY, goal TEXT NOT NULL)`,
+  `CREATE TABLE goal_proposals(id TEXT PRIMARY KEY, project TEXT NOT NULL, body TEXT NOT NULL, agent TEXT,
+     at INTEGER NOT NULL)`,
+  `CREATE TABLE file_names(project TEXT NOT NULL, path TEXT NOT NULL, at INTEGER NOT NULL, goal TEXT,
+     sent INTEGER NOT NULL DEFAULT 0, top TEXT, session TEXT, PRIMARY KEY(project, path))`,
+  `CREATE TABLE teammate_files(project TEXT NOT NULL, path TEXT NOT NULL, user TEXT NOT NULL, name TEXT NOT NULL,
+     at INTEGER NOT NULL, goal TEXT, PRIMARY KEY(project, path, user))`,
+  `CREATE TABLE heads_ups(project TEXT NOT NULL, path TEXT NOT NULL, day TEXT NOT NULL,
+     PRIMARY KEY(project, path, day))`,
+  `ALTER TABLE session_checks ADD COLUMN codes TEXT`,
+];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -488,6 +521,7 @@ const MIGRATIONS: string[][] = [
   NOTE_PATHS,
   BY_NOTE,
   AGENT_PAGE,
+  BOARD,
 ];
 
 /** The schema this code reads and writes: one step per entry of MIGRATIONS. */

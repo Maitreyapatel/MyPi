@@ -119,10 +119,13 @@ test('open names the pages of 0.29, and every name from before still opens where
   const open = (p: Record<string, unknown>) => openTarget(f.db, call, p);
   try {
     // The pages of 0.29: Work with its filters, a project's page at a tab, the team's handbook.
-    expect(await open({ page: 'work', kind: 'build', state: 'needs you', who: 'team' })).toEqual({
-      to: { page: 'work', kind: 'build', state: 'needs you', who: 'team' },
-      label: 'Work › team › build › needs you',
+    expect(await open({ page: 'work', kind: 'build', state: 'needs you' })).toEqual({
+      to: { page: 'work', kind: 'build', state: 'needs you' },
+      label: 'Work › build › needs you',
     });
+    // The team's runs were a side of Work until 0.36: the board has them.
+    for (const asked of [{ page: 'work', who: 'team', kind: 'runs' }, { page: 'board' }])
+      expect(await open(asked)).toEqual({ to: { page: 'board' }, label: 'Board' });
     expect(await open({ page: 'work', kind: 'sessions', scope: 'api · one' })).toEqual({
       to: { page: 'work', kind: 'sessions', project: 'git:a' },
       label: 'Work › sessions › api · one',

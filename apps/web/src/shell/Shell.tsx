@@ -32,7 +32,26 @@ function Count({ n, needs }: { n: number | undefined; needs?: boolean }) {
     </span>
   );
 }
-/** Today, Work (its research runs and sessions), Knowledge, then the app's own places. */
+/** What is under Work: the team's board, the research runs and the sessions. */
+function Parts({ model: { places, current } }: { model: ShellModel }) {
+  const { board, results, runs, sessions } = places.work;
+  const parts = [
+    ['board', board ?? results, board ? 'Board' : 'Team’s runs'],
+    ['runs', runs, 'Research runs'],
+    ['sessions', sessions, 'Sessions'],
+  ] as const;
+  return parts.map(
+    ([part, href, label]) =>
+      href && (
+        <li key={part}>
+          <a href={href} aria-current={page(current.work === part)}>
+            {label}
+          </a>
+        </li>
+      ),
+  );
+}
+/** Today, Work (the board, its research runs and sessions), Knowledge, then the app's own places. */
 function Places({ model }: { model: ShellModel }) {
   const { places, current, chips } = model;
   const knowledge = current.place === 'knowledge';
@@ -56,18 +75,7 @@ function Places({ model }: { model: ShellModel }) {
             <Count n={chips.running} />
           </a>
           <ul>
-            <li>
-              <a href={places.work.runs} aria-current={page(current.work === 'runs')}>
-                Research runs
-              </a>
-            </li>
-            {places.work.sessions && (
-              <li>
-                <a href={places.work.sessions} aria-current={page(current.work === 'sessions')}>
-                  Sessions
-                </a>
-              </li>
-            )}
+            <Parts model={model} />
           </ul>
         </li>
         <li>
@@ -231,7 +239,7 @@ function Tabs({ model, more, onMore }: { model: ShellModel; more: boolean; onMor
     </nav>
   );
 }
-/** More, on a phone: Work's two parts, the app's own places, the projects and the foot. */
+/** More, on a phone: Work's parts, the app's own places, the projects and the foot. */
 function Sheet({ model, onClose }: { model: ShellModel; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -244,7 +252,7 @@ function Sheet({ model, onClose }: { model: ShellModel; onClose: () => void }) {
     addEventListener('hashchange', onClose);
     return () => removeEventListener('hashchange', onClose);
   }, [onClose]);
-  const { places, current } = model;
+  const { places } = model;
   return (
     <dialog
       ref={ref}
@@ -266,18 +274,7 @@ function Sheet({ model, onClose }: { model: ShellModel; onClose: () => void }) {
           </button>
         </div>
         <ul className="shell-sheet-places">
-          <li>
-            <a href={places.work.runs} aria-current={page(current.work === 'runs')}>
-              Research runs
-            </a>
-          </li>
-          {places.work.sessions && (
-            <li>
-              <a href={places.work.sessions} aria-current={page(current.work === 'sessions')}>
-                Sessions
-              </a>
-            </li>
-          )}
+          <Parts model={model} />
           {places.more?.map((link) => (
             <li key={link.href}>
               <Link link={link} />

@@ -3,6 +3,11 @@ import { Type } from 'typebox';
 import {
   ASK_ONLY_WHEN,
   askedForAgent,
+  boardForAgent,
+  BOARD_TOOL,
+  PROPOSE_ARGS,
+  PROPOSE_TOOL,
+  proposedText,
   agentLine,
   agentNote,
   ago,
@@ -11,6 +16,7 @@ import {
   noteLine,
   staysYours,
   threadForAgent,
+  type BoardForAgent,
   type MemoryItem,
   type SavedNote,
   type ThreadView,
@@ -161,7 +167,7 @@ const ASK_WAIT = 60;
  * `team_ask` and `team_thread` (0.35, STEP3 A7), as MCP gives them to Claude Code and Codex. There is no
  * tool to request work, to answer, or to see or send a draft: those are the person's.
  */
-export function registerTeamTools(pi: ExtensionAPI, daemon: Daemon) {
+export function registerTeamTools(pi: ExtensionAPI, daemon: Daemon, getCwd: () => string) {
   pi.registerTool({
     name: 'team_ask',
     label: "Ask a teammate's MyPi",
@@ -200,6 +206,40 @@ export function registerTeamTools(pi: ExtensionAPI, daemon: Daemon) {
       return text(
         threadForAgent(await daemon.call<ThreadView>('/threads/read', { agent: 'pi', id })),
       );
+    },
+  });
+  // The team's board (0.36): read it, and propose a goal, which waits for the person. Nothing here moves one.
+  pi.registerTool({
+    name: 'team_board',
+    label: "The team's board",
+    description: BOARD_TOOL,
+    parameters: Type.Object({}),
+    async execute() {
+      return text(
+        boardForAgent(
+          await daemon.call<BoardForAgent>('/goals/read', { agent: 'pi', cwd: getCwd() }),
+        ),
+      );
+    },
+  });
+  pi.registerTool({
+    name: 'team_propose_goal',
+    label: 'Propose a goal',
+    description: PROPOSE_TOOL,
+    parameters: Type.Object({
+      text: Type.String({ description: PROPOSE_ARGS.text }),
+      check: Type.Optional(Type.String({ description: PROPOSE_ARGS.check })),
+      why: Type.Optional(Type.String({ description: PROPOSE_ARGS.why })),
+    }),
+    async execute(_id, { text: goal, check, why }) {
+      const { project } = await daemon.call<{ project: string }>('/goals/propose', {
+        agent: 'pi',
+        cwd: getCwd(),
+        text: goal,
+        ...(why?.trim() ? { why } : {}),
+        ...(check?.trim() ? { check: { kind: 'command', command: check.trim() } } : {}),
+      });
+      return text(proposedText(project));
     },
   });
 }

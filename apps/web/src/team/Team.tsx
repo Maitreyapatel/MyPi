@@ -237,8 +237,8 @@ export function TeamPage() {
         </p>
       </header>
       <p className="team-moved small muted">
-        What needs you from the team is on <a href={href({ page: 'home' })}>Today</a>. Its runs are
-        in <a href={href({ page: 'work', who: 'team' })}>Work</a>, and its handbook in{' '}
+        What needs you from the team is on <a href={href({ page: 'home' })}>Today</a>. What it works
+        on is on the <a href={href({ page: 'board' })}>Board</a>, and its handbook in{' '}
         <a href={href({ page: 'handbook' })}>Knowledge</a>.
       </p>
       <h2>Shared projects</h2>
