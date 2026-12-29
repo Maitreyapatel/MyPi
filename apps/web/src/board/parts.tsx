@@ -206,8 +206,22 @@ export function BoardHead({
   );
 }
 /** What is not on the board, at its foot. */
-export const BoardFoot = ({ older, results }: { older: string; results: string }) => (
+export const BoardFoot = ({
+  older,
+  results,
+  finished,
+}: {
+  older: string;
+  results: string;
+  /** The server's page of what the team finished (0.37), where the board is on a computer. */
+  finished?: string | undefined;
+}) => (
   <p className="board-links small">
+    {finished && (
+      <a href={finished} target="_blank" rel="noreferrer">
+        What your team finished
+      </a>
+    )}
     <a href={older}>Set aside, and done before</a>
     <a href={results}>Results from before</a>
   </p>

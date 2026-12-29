@@ -7,7 +7,7 @@ import {
   type Memory,
   type Row,
 } from '@mypi/memory';
-import { pathWords, UserError, type MemoryItem } from '@mypi/shared';
+import { pathWords, UserError, type Goal, type MemoryItem } from '@mypi/shared';
 import type { TeamSync } from './sync.js';
 
 interface Conflict {
@@ -535,7 +535,10 @@ export function starterPack(memory: Memory, project: string) {
     decisions: pick('decision'),
   };
 }
-/** The weekly digest, from data only (no model call): who shared what, results, what needs you. */
+/**
+ * The weekly digest, from data only (no model call): what the team finished and shared, and what needs you. Work is
+ * counted, people are not (0.37): until then it said how many notes each person shared.
+ */
 export function weeklyDigest(sync: TeamSync, memory: Memory, since = Date.now() - 7 * 86_400_000) {
   // A digest is about a team: with only a private workspace there is nobody to report on.
   const shared_ = sync.projects().filter((p) => !p.personal);
@@ -548,18 +551,17 @@ export function weeklyDigest(sync: TeamSync, memory: Memory, since = Date.now() 
   )
     .filter((r) => inTeam.has(String(r.team)))
     .map(parse);
-  const shared = new Map<string, number>();
-  for (const r of rows)
-    if (r.kind === 'note' && Number(r.created) >= since) {
-      const who = r.author === sync.me ? 'you' : name(memory, String(r.author));
-      shared.set(who, (shared.get(who) ?? 0) + 1);
-    }
+  const done = (memory.db.prepare('SELECT project, data FROM goals').all() as Row[])
+    .filter((r) => inTeam.has(String(r.project)))
+    .map((r) => JSON.parse(String(r.data)) as Goal)
+    .filter((goal) => goal.done && goal.done.at >= since && !goal.aside).length;
+  const shared = rows.filter((r) => r.kind === 'note' && Number(r.created) >= since).length;
   const wrong = rows.filter((r) => r.kind === 'note' && r.data.status === 'retired').length;
   const runs = rows
     .filter((r) => r.kind === 'run' && Number(r.data.finished ?? 0) >= since)
     .map(
       (r) =>
-        `${String(r.data.name)} by ${r.author === sync.me ? 'you' : name(memory, String(r.author))} (${String(r.data.metric ?? '')} ${String(r.data.baseline)} → ${String(r.data.best)})`,
+        `${String(r.data.name)} (${String(r.data.metric ?? '')} ${String(r.data.baseline)} → ${String(r.data.best)})`,
     );
   const held = Number(
     (
@@ -569,9 +571,8 @@ export function weeklyDigest(sync: TeamSync, memory: Memory, since = Date.now() 
     ).n,
   );
   const parts = [
-    shared.size
-      ? `${[...shared].map(([who, n]) => `${who} shared ${n} note${n === 1 ? '' : 's'}`).join(', ')}.`
-      : 'No new notes.',
+    done ? `${done} goal${done === 1 ? '' : 's'} done.` : '',
+    shared ? `${shared} new note${shared === 1 ? '' : 's'}.` : 'No new notes.',
     wrong ? `${wrong} note${wrong === 1 ? ' was' : 's were'} marked wrong.` : '',
     runs.length ? `Research finished: ${runs.join('; ')}.` : '',
     held ? `${held} note${held === 1 ? ' waits' : 's wait'} for your OK on the Team page.` : '',

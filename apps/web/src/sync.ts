@@ -29,6 +29,8 @@ export interface CloudStatus {
   links?: { folder: string; project: string; name: string }[];
   /** The server has a team's board (0.36). A computer before that does not say. */
   board?: boolean;
+  /** Its dashboard has the page of what your team finished (0.37). */
+  results?: boolean;
   /** The one-time "MyPi now syncs…" text, until it is marked shown. */
   notice?: string | null;
   synced?: number | null;

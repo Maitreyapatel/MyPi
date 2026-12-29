@@ -634,6 +634,34 @@ In `mypi ui`, the team's work is where your own is:
 Not in a team yet? There is no board, and Knowledge has no handbook; the Team page says how to start
 or join a team.
 
+### What your team finished
+
+**Results**, on your server's dashboard, is one page of what the team finished and whether it was checked. Your board here
+links to it. It fills by itself, from the board, pull requests and runs.
+
+- **Finished:** each goal that is done and each pull request that is merged, over the last week, 4 weeks or 12. Press a
+  number to see its lines.
+- **Got better:** a number that MyPi measured before and after, such as "1,240 → 310 ms".
+- **Checked, not used yet:** what passed its check, and nobody has merged. It is the part to act on.
+- **By project:** where work goes in without a check.
+- **Review:** the time to a first approval, with an evidence card, without one, and before MyPi.
+- **Learned:** new team rules, rules said again, and what was tried without gain.
+
+How it counts:
+
+| On the page    | What it means                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------- |
+| Checked        | A check passed on exactly the commit that was merged, or a person looked at it                            |
+| In part        | A commit came after the check, or only a part was checked                                                 |
+| Not checked    | Nothing that MyPi knows of checked it                                                                     |
+| Taken back     | GitHub's own **Revert** button undid it, and that was merged. MyPi does not see one that was made by hand |
+| Too few to say | A median needs 5 pull requests                                                                            |
+
+- **Work is counted, people are not.** No name stands on the page or in the text that **Copy as text** gives you.
+- **You see the projects you are in.** So two people can see different sums.
+- **What it cannot know:** work without a goal, a run or a pull request, and whether a person or an agent wrote one.
+- Pull requests need the team's [GitHub connection](evidence.md#posting-the-card-on-the-pull-request), and count from the day it was made.
+
 Today shows a weekly digest (Monday by default: `mypi settings team-digest-day 5` for Friday, 0 for
 off). Comments on your work, questions that wait for you and answers you get arrive as alerts
 (`mypi settings alert-team off` to stop).

@@ -229,9 +229,14 @@ describe.skipIf(!ready)('the pages of a person in a team', () => {
     await chrome.waitFor(says(LIVE));
     expect(await attrs('main .board-column.of-work a', 'href')).toEqual(['#/board/results']);
     expect(await texts('main .board-links a')).toEqual([
+      'What your team finished',
       'Set aside, and done before',
       'Results from before',
     ]);
+    // The page of what a team finished is the server's (0.37).
+    expect((await attrs('main .board-links a', 'href'))[0]).toMatch(
+      /^http:\/\/127\.0\.0\.1:\d+\/app#\/results$/,
+    );
     await chrome.evaluate(`document.querySelector('main .board-links a:last-child').click()`);
     const rows = `document.querySelectorAll('main ul.work-rows .work-row').length === 2`;
     await chrome.waitFor(both(`location.hash === '#/board/results'`, rows));
