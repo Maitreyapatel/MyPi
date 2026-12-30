@@ -8,16 +8,15 @@ import {
   PROPOSE_ARGS,
   PROPOSE_TOOL,
   proposedText,
-  agentLine,
-  agentNote,
-  ago,
   breakEdges,
   cardText,
   noteLine,
+  pastLines,
   staysYours,
   threadForAgent,
   type BoardForAgent,
   type MemoryItem,
+  type PastHit,
   type SavedNote,
   type ThreadView,
 } from '@mypi/shared';
@@ -25,7 +24,7 @@ import type { Daemon } from './client.js';
 
 interface SearchResult {
   items: MemoryItem[];
-  archive: { session: string; role: string; at: number; snippet: string; agent?: string }[];
+  archive: PastHit[];
 }
 const text = (value: string) => ({
   content: [{ type: 'text' as const, text: value }],
@@ -47,7 +46,10 @@ export function registerMemoryTools(
     parameters: Type.Object({
       query: Type.String({ description: 'What to look for.' }),
       include_transcripts: Type.Optional(
-        Type.Boolean({ description: 'Also search raw past conversations.' }),
+        Type.Boolean({
+          description:
+            'Also search raw past conversations. Each hit comes with what was said around it.',
+        }),
       ),
     }),
     async execute(_id, params) {
@@ -59,10 +61,7 @@ export function registerMemoryTools(
         session: getSession(),
       });
       const lines = result.items.map(noteLine);
-      for (const hit of result.archive)
-        lines.push(
-          `(transcript ${ago(hit.at)}, ${hit.role}${agentNote(hit.agent)}) ${agentLine(hit.snippet)}`,
-        );
+      for (const hit of result.archive) lines.push(...pastLines(hit));
       return text(lines.length ? lines.join('\n') : 'No matching memories.');
     },
   });

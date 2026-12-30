@@ -8,17 +8,18 @@ import {
   PROPOSE_TOOL,
   proposedText,
   agentLine,
-  agentNote,
   agentOf,
   ago,
   agentSessionId,
   breakEdges,
   cardText,
   noteLine,
+  pastLines,
   staysYours,
   threadForAgent,
   truncate,
   type BoardForAgent,
+  type PastHit,
   type CardStatus,
   type Episode,
   type MemoryItem,
@@ -111,7 +112,8 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
           query: { type: 'string', description: 'What to look for.' },
           include_transcripts: {
             type: 'boolean',
-            description: 'Also search what was said in past sessions.',
+            description:
+              'Also search what was said in past sessions. Each hit comes with what was said around it.',
           },
         },
         ['query'],
@@ -120,7 +122,7 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
       async run(args, ctx) {
         const result = await call<{
           items: MemoryItem[];
-          archive: { at: number; role: string; snippet: string; agent?: string }[];
+          archive: PastHit[];
         }>(
           '/memory/search',
           {
@@ -134,10 +136,7 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
           { signal: ctx.signal },
         );
         const lines = result.items.map(noteLine);
-        for (const hit of result.archive)
-          lines.push(
-            `(past session ${ago(hit.at)}, ${hit.role}${agentNote(hit.agent)}) ${agentLine(hit.snippet)}`,
-          );
+        for (const hit of result.archive) lines.push(...pastLines(hit));
         return lines.length ? lines.join('\n') : 'No matching notes.';
       },
     },

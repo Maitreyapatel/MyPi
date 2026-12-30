@@ -319,6 +319,12 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
   - Every `context` call re-inserts all known blocks right after their messages. Nothing is
     persisted as a model message, the request prefix stays stable for prompt caching, and forgotten
     notes disappear on the next turn.
+- **A hit in the archive comes with its turn (0.37.1).** An answer seldom repeats the words of its question. So `searchArchive`
+  adds the person's message before the hit, and the agent's last one before the person's next.
+  - The message right after a question is mostly a remark ("let me look"), so a fixed number of neighbours misses the answer.
+  - The archive has no slash commands and no schedules, so the two can belong to other work. The list says when they are ten minutes apart or more.
+  - The part of a message that is shown comes from FTS5 (`snippet`). A search of our own for the words showed 5432 where 5433 was found.
+  - Search by meaning was tried and left out: with the turns shown, it found 4 more of 100. It needs a vector for each message.
 - **Learning applies ops, not candidates.** The extractor sees the session delta plus related existing
   notes and returns `add/update/supersede/retire`. Ops apply in one journal batch only if each quote
   is found in the transcript.

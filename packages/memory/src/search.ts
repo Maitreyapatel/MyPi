@@ -388,36 +388,119 @@ export function latestEpisode(
     .get(project, excludeSession) as Row | undefined;
   return row ? toEpisode(row) : undefined;
 }
-export interface ArchiveHit {
-  session: string;
+/** One message of a past session, by the part of it that has the words that were looked for. */
+export interface ArchiveLine {
   entry: string;
   role: string;
   at: number;
   snippet: string;
+}
+export interface ArchiveHit extends ArchiveLine {
+  session: string;
   /** The agent the session ran in: pi, claude-code or codex. */
   agent: string;
+  /** The person's last message before it (0.37.1), when the hit is what an agent said. */
+  asked?: ArchiveLine;
+  /** The agent's last message before the person's next one (0.37.1), when the hit is not that. */
+  answered?: ArchiveLine;
 }
-/** Raw transcript search (tool use only; never injected automatically). */
+/** How many words of a message are shown: of the one that was found, and of the two around it. */
+const SHOWN = { hit: 40, around: 28 };
+/** What the search puts before a word that was found, to be taken out again. */
+const FOUND = '\u0001mypi\u0001';
+/** What Claude Code writes in an agent's name when no answer came. */
+const NO_ANSWER = /^(API Error( \(|:)|You've hit your [\w -]*limit|Claude AI usage limit reached)/;
+/** A part of so many words can still be long: a table's dashes, a line of code, a text without spaces. Then what is around the first word that was found. */
+function shorter(marked: string, max = 600): string {
+  const at = marked.indexOf(FOUND);
+  const text = marked.replaceAll(FOUND, '');
+  if (text.length <= max) return text;
+  const from = at > max / 2 ? at - 100 : 0;
+  return `${from ? '…' : ''}${truncate(text.slice(from).replace(/^[\uDC00-\uDFFF]/, ''), max)}`;
+}
+/** No caller asks for more, and each hit costs a few reads. */
+const MOST_HITS = 100;
+/**
+ * Raw transcript search (tool use only; never injected automatically). By words, and each hit with what
+ * was said around it (0.37.1): an answer seldom repeats the words of its question ("It's 5433"), and
+ * until then only the question was found. The two are what the archive has. A slash command or a
+ * schedule is not in it, so `asked` can be older than what set the agent to work: `at` tells.
+ */
 export function searchArchive(db: Db, query: string, limit = 8): ArchiveHit[] {
   const terms = queryTerms(query);
-  if (!terms.length) return [];
-  return (
-    db
-      .prepare(
-        `SELECT a.session, a.entry, a.role, a.at, snippet(archive_fts, 0, '«', '»', '…', 24) AS snippet,
-           coalesce(s.agent, 'pi') AS agent
-         FROM archive_fts JOIN archive a ON a.id = archive_fts.rowid LEFT JOIN sessions s ON s.id = a.session
-         WHERE archive_fts MATCH ? ORDER BY bm25(archive_fts) LIMIT ?`,
-      )
-      .all(ftsQuery(terms), limit) as Row[]
-  ).map((r) => ({
-    session: String(r.session),
-    entry: String(r.entry),
-    role: String(r.role),
-    at: Number(r.at),
-    snippet: String(r.snippet),
-    agent: String(r.agent),
-  }));
+  if (!terms.length || !(limit >= 1)) return [];
+  const words = ftsQuery(terms);
+  // The ids alone are sorted: with their texts, a common word in a long history would sort it all.
+  const found = db
+    .prepare(
+      `SELECT rowid AS id FROM archive_fts WHERE archive_fts MATCH ? ORDER BY bm25(archive_fts)`,
+    )
+    .iterate(words) as Iterable<Row>;
+  const message = db.prepare(
+    `SELECT a.*, coalesce(s.agent, 'pi') AS agent FROM archive a LEFT JOIN sessions s ON s.id = a.session WHERE a.id = ?`,
+  );
+  const roles = db.prepare('SELECT id, role FROM archive WHERE session = ?');
+  /** Who said each message of a session, in order. Read once: a session can have 20,000 messages. */
+  const order = new Map<string, { id: number; user: boolean }[]>();
+  const talk = (session: string) => {
+    let list = order.get(session);
+    if (!list) {
+      const rows = roles.all(session) as Row[];
+      list = rows.map((row) => ({ id: Number(row.id), user: row.role === 'user' }));
+      order.set(
+        session,
+        list.sort((a, b) => a.id - b.id),
+      );
+    }
+    return list;
+  };
+  // The search's own idea of where the words are: it alone knows that "running" found "run".
+  // The CAST is needed: FTS5 takes no notice of a rowid that comes as a decimal number, as Node sends it.
+  const part = db.prepare(
+    `SELECT snippet(archive_fts, 0, ?, '', '…', ?) AS part FROM archive_fts
+     WHERE archive_fts MATCH ? AND rowid = CAST(? AS INTEGER)`,
+  );
+  const line = (row: Row, size: number): ArchiveLine => ({
+    entry: String(row.entry),
+    role: String(row.role),
+    at: Number(row.at),
+    snippet: shorter(
+      String(
+        (part.get(FOUND, size, words, Number(row.id)) as Row | undefined)?.part ??
+          truncate(String(row.text).trim(), size * 6),
+      ),
+    ),
+  });
+  /** The person's last message before this one, and the agent's last one before the person's next. */
+  const around = (id: number, session: string, byUser: boolean) => {
+    const list = talk(session);
+    const at = list.findIndex((each) => each.id === id);
+    const before = byUser ? undefined : list.slice(0, at).findLast((each) => each.user);
+    const next = list.findIndex((each, i) => i > at && each.user);
+    const after = list.slice(at + 1, next < 0 ? undefined : next);
+    // "API Error: 529 Overloaded" is no answer: what the agent said before it is.
+    let last: Row | undefined;
+    do last = message.get(after.pop()?.id ?? -1) as Row | undefined;
+    while (last && NO_ANSWER.test(String(last.text)));
+    const asked = before && line(message.get(before.id) as Row, SHOWN.around);
+    const answered = last && line(last, SHOWN.around);
+    return { ...(asked ? { asked } : {}), ...(answered ? { answered } : {}) };
+  };
+  const hits: ArchiveHit[] = [];
+  /** A message that stands beside a hit is no hit of its own any more. */
+  const shown = new Set<string>();
+  for (const match of found) {
+    const id = Number(match.id);
+    const row = message.get(id) as Row;
+    const session = String(row.session);
+    if (shown.has(`${session} ${String(row.entry)}`)) continue;
+    const hit = { ...line(row, SHOWN.hit), ...around(id, session, row.role === 'user') };
+    for (const each of [hit, hit.asked, hit.answered])
+      if (each) shown.add(`${session} ${each.entry}`);
+    hits.push({ session, agent: String(row.agent), ...hit });
+    if (hits.length >= Math.min(MOST_HITS, limit)) break;
+  }
+  return hits;
 }
 /** Where a note applies (0.34), for its line: " · for tests/**, src/db/*.ts and 2 more". */
 function appliesTo(paths: string[] | null | undefined): string {

@@ -33,16 +33,17 @@ import {
   verifyEmbeddingModel,
 } from '@mypi/memory';
 import {
-  agentNote,
   ago,
   copyDatabase,
   estimateTokens,
   HOOK_BRIEF,
   ipc,
+  pastLines,
   staysYours,
   UserError,
   type JournalEntry,
   type MemoryItem,
+  type PastHit,
   type SavedNote,
 } from '@mypi/shared';
 import type { Contexts, ResolvedContext } from '../context.js';
@@ -162,7 +163,7 @@ export async function recall(contexts: Contexts, args: string[]) {
   if (!query) throw new UserError(`Usage: ${COMMAND} recall "words"`);
   const result = await call<{
     items: MemoryItem[];
-    archive: { session: string; role: string; at: number; snippet: string; agent?: string }[];
+    archive: PastHit[];
   }>(context, '/memory/search', {
     query,
     cwd: process.cwd(),
@@ -174,9 +175,7 @@ export async function recall(contexts: Contexts, args: string[]) {
       lines.push(
         '',
         'From past conversations:',
-        ...result.archive.map(
-          (h) => `  ${ago(h.at)} (${h.role}${agentNote(h.agent)}): ${h.snippet}`,
-        ),
+        ...result.archive.flatMap((hit) => pastLines(hit, '').map((line) => `  ${line}`)),
       );
     return lines.length ? lines : `Nothing in memory matches "${query}".`;
   });
