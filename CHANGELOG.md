@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **A search in past sessions shows the answer, not only the question.** Each message it finds comes with your last message before it, and the agent's last one before your next.
+- **A search in past sessions shows what came out, not only what was asked.** Beside each message it finds stands, in short, the agent's last one before your next message.
 - **The local search model runs on one thread, as it was meant to.** Before, it used every core of the computer for a moment, and more processor time in all.
 
 ## 0.37.0 (2026-12-29)

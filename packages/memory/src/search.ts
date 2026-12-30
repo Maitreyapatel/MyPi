@@ -406,8 +406,10 @@ export interface ArchiveHit extends ArchiveLine {
 }
 /** How many words of a message are shown: of the one that was found, and of the two around it. */
 const SHOWN = { hit: 40, around: 28 };
-/** What the search puts before a word that was found: no message has it, since control characters are text to nobody. */
-const FOUND = '\u0001';
+/** What the search puts before a word that was found, to be taken out again. */
+const FOUND = '\u0001mypi\u0001';
+/** What Claude Code writes in an agent's name when no answer came. */
+const NO_ANSWER = /^(API Error( \(|:)|You've hit your [\w -]*limit|Claude AI usage limit reached)/;
 /** A part of so many words can still be long: a table's dashes, a line of code, a text without spaces. Then what is around the first word that was found. */
 function shorter(marked: string, max = 600): string {
   const at = marked.indexOf(FOUND);
@@ -455,7 +457,7 @@ export function searchArchive(db: Db, query: string, limit = 8): ArchiveHit[] {
   // The search's own idea of where the words are: it alone knows that "running" found "run".
   // The CAST is needed: FTS5 takes no notice of a rowid that comes as a decimal number, as Node sends it.
   const part = db.prepare(
-    `SELECT snippet(archive_fts, 0, char(1), '', '…', ?) AS part FROM archive_fts
+    `SELECT snippet(archive_fts, 0, ?, '', '…', ?) AS part FROM archive_fts
      WHERE archive_fts MATCH ? AND rowid = CAST(? AS INTEGER)`,
   );
   const line = (row: Row, size: number): ArchiveLine => ({
@@ -464,7 +466,7 @@ export function searchArchive(db: Db, query: string, limit = 8): ArchiveHit[] {
     at: Number(row.at),
     snippet: shorter(
       String(
-        (part.get(size, words, Number(row.id)) as Row | undefined)?.part ??
+        (part.get(FOUND, size, words, Number(row.id)) as Row | undefined)?.part ??
           truncate(String(row.text).trim(), size * 6),
       ),
     ),
@@ -479,7 +481,7 @@ export function searchArchive(db: Db, query: string, limit = 8): ArchiveHit[] {
     // "API Error: 529 Overloaded" is no answer: what the agent said before it is.
     let last: Row | undefined;
     do last = message.get(after.pop()?.id ?? -1) as Row | undefined;
-    while (last && String(last.text).startsWith('API Error'));
+    while (last && NO_ANSWER.test(String(last.text)));
     const asked = before && line(message.get(before.id) as Row, SHOWN.around);
     const answered = last && line(last, SHOWN.around);
     return { ...(asked ? { asked } : {}), ...(answered ? { answered } : {}) };
