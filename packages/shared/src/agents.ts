@@ -177,7 +177,7 @@ interface PastLine {
   at: number;
   snippet: string;
 }
-/** A message found in a past session, as `/memory/search` answers it. Before 0.38 it came alone. */
+/** A message found in a past session, as `/memory/search` answers it. Before 0.37.1 it came alone. */
 export interface PastHit extends PastLine {
   session: string;
   agent?: string;

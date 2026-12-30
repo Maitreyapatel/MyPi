@@ -399,9 +399,9 @@ export interface ArchiveHit extends ArchiveLine {
   session: string;
   /** The agent the session ran in: pi, claude-code or codex. */
   agent: string;
-  /** The person's last message before it (0.38), when the hit is what an agent said. */
+  /** The person's last message before it (0.37.1), when the hit is what an agent said. */
   asked?: ArchiveLine;
-  /** The agent's last message before the person's next one (0.38), when the hit is not that. */
+  /** The agent's last message before the person's next one (0.37.1), when the hit is not that. */
   answered?: ArchiveLine;
 }
 /** How many words of a message are shown: of the one that was found, and of the two around it. */
@@ -422,7 +422,7 @@ function shorter(marked: string, max = 600): string {
 const MOST_HITS = 100;
 /**
  * Raw transcript search (tool use only; never injected automatically). By words, and each hit with what
- * was said around it (0.38): an answer seldom repeats the words of its question ("It's 5433"), and
+ * was said around it (0.37.1): an answer seldom repeats the words of its question ("It's 5433"), and
  * until then only the question was found. The two are what the archive has. A slash command or a
  * schedule is not in it, so `asked` can be older than what set the agent to work: `at` tells.
  */

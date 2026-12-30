@@ -1,4 +1,4 @@
-// The search in past sessions (0.38): a hit comes with its turn, what was asked and what came out.
+// The search in past sessions (0.37.1): a hit comes with its turn, what was asked and what came out.
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { Memory, searchArchive } from '@mypi/memory';
@@ -249,7 +249,7 @@ it('is listed as a small talk, one line for each, and no line can pretend to be 
   expect(listed(10)[1]).toBe('  assistant, 10 min before: x');
   expect(listed(180)[3]).toBe('  assistant, 3 h later: x');
   expect(listed(4320)[3]).toBe('  assistant, 3 days later: x');
-  // A background service before 0.38 answers the message alone.
+  // A background service before 0.37.1 answers the message alone.
   expect(pastLines({ session: 's', role: 'user', at: Date.now(), snippet: 'Hello' })).toHaveLength(
     2,
   );

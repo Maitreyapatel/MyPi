@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.37.1 (2026-12-29)
 
 - **A search in past sessions shows what came out, not only what was asked.** Beside each message it finds stands, in short, the agent's last one before your next message.
 - **The local search model runs on one thread, as it was meant to.** Before, it used every core of the computer for a moment, and more processor time in all.

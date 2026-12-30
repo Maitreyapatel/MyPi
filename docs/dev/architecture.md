@@ -319,7 +319,7 @@ update|config|mcp` and `mypi pi …` spawn the bundled Pi's own command line. Se
   - Every `context` call re-inserts all known blocks right after their messages. Nothing is
     persisted as a model message, the request prefix stays stable for prompt caching, and forgotten
     notes disappear on the next turn.
-- **A hit in the archive comes with its turn (0.38).** An answer seldom repeats the words of its question. So `searchArchive`
+- **A hit in the archive comes with its turn (0.37.1).** An answer seldom repeats the words of its question. So `searchArchive`
   adds the person's message before the hit, and the agent's last one before the person's next.
   - The message right after a question is mostly a remark ("let me look"), so a fixed number of neighbours misses the answer.
   - The archive has no slash commands and no schedules, so the two can belong to other work. The list says when they are ten minutes apart or more.
