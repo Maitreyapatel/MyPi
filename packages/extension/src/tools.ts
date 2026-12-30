@@ -48,7 +48,7 @@ export function registerMemoryTools(
       include_transcripts: Type.Optional(
         Type.Boolean({
           description:
-            'Also search raw past conversations. Each hit comes with its question and answer.',
+            'Also search raw past conversations. Each hit comes with what was said around it.',
         }),
       ),
     }),

@@ -174,21 +174,37 @@ export const noteLine = (item: MemoryItem): string =>
   `[m:${item.id}] ${item.type} · ${ago(item.updated)}${item.author ? ` · from ${agentLine(item.authorName) || 'a teammate'}` : ''} — ${agentLine(item.text)}`;
 interface PastLine {
   role: string;
+  at: number;
   snippet: string;
 }
 /** A message found in a past session, as `/memory/search` answers it. Before 0.38 it came alone. */
 export interface PastHit extends PastLine {
   session: string;
-  at: number;
   agent?: string;
   asked?: PastLine;
   answered?: PastLine;
+}
+/** ", 3 h later": said when two messages are ten minutes apart or more. They may not belong together. */
+function apart(from: number, to: number): string {
+  const minutes = Math.round(Math.abs(to - from) / 60_000);
+  if (!(minutes >= 10)) return '';
+  const time =
+    minutes < 90
+      ? `${minutes} min`
+      : minutes < 48 * 60
+        ? `${Math.round(minutes / 60)} h`
+        : `${Math.round(minutes / 1440)} days`;
+  return `, ${time} ${to < from ? 'before' : 'later'}`;
 }
 /** Such a hit as the search tools and `mypi recall --all` list it: when it was, then who said what. */
 export const pastLines = (hit: PastHit, title = 'past session '): string[] => [
   `(${title}${ago(hit.at)}${agentNote(hit.agent)})`,
   ...[hit.asked, hit, hit.answered].flatMap((line) =>
-    line ? [`  ${line.role === 'user' ? 'user' : 'assistant'}: ${agentLine(line.snippet)}`] : [],
+    line
+      ? [
+          `  ${line.role === 'user' ? 'user' : 'assistant'}${apart(hit.at, line.at)}: ${agentLine(line.snippet)}`,
+        ]
+      : [],
   ),
 ];
 /**

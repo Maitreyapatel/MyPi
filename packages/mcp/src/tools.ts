@@ -113,7 +113,7 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
           include_transcripts: {
             type: 'boolean',
             description:
-              'Also search what was said in past sessions. Each hit comes with its question and answer.',
+              'Also search what was said in past sessions. Each hit comes with what was said around it.',
           },
         },
         ['query'],

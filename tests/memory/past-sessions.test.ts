@@ -1,7 +1,7 @@
 // The search in past sessions (0.38): a hit comes with its turn, what was asked and what came out.
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { Memory, passage, searchArchive } from '@mypi/memory';
+import { Memory, searchArchive } from '@mypi/memory';
 import { pastLines } from '@mypi/shared';
 import { tempDir } from '../helpers/tmp.js';
 
@@ -22,8 +22,7 @@ const said = (session: string, ...lines: [who: 'user' | 'assistant', text: strin
   );
   for (const [role, text] of lines) put.run(session, `e${++n}`, role, n, text);
 };
-const find = (query: string, limit = 10, session?: string) =>
-  searchArchive(memory.db, query, limit, session);
+const find = (query: string, limit = 10) => searchArchive(memory.db, query, limit);
 
 it('brings the answer that repeats no word of its question, past the remarks on the way', () => {
   said(
@@ -61,7 +60,7 @@ it('brings the question of an answer, and how its turn ended when something came
   expect(find('40 seconds')[0]!.answered).toBeUndefined();
 });
 
-it('shows each message once, however many hits its turn has', () => {
+it('does not list a message again that already stands beside a hit', () => {
   said(
     'one',
     ['user', 'Is the cache on for images?'],
@@ -84,47 +83,75 @@ it('stays within one session, and copes with a turn that has no question or no a
   for (const hit of hits) expect([hit.asked, hit.answered]).toEqual([undefined, undefined]);
 });
 
-it('leaves out what is being said now, and keeps what the same session said before', async () => {
-  said(
-    'mine',
-    ['user', 'Which region hosts the customers?'],
-    ['assistant', 'eu-central-1.'],
-    ['user', 'What did we say about the region?'],
-    ['assistant', 'I search for the region.'],
-  );
-  const now = (await memory.search('region', { archive: true, session: 'mine' })).archive;
-  expect(now.map((hit) => hit.snippet)).toEqual(['Which region hosts the customers?']);
-  expect(now[0]!.answered!.snippet).toBe('eu-central-1.');
-  // Another session, or a person at the command line, finds both.
-  expect(find('region', 10, 'other')).toHaveLength(2);
-});
-
 it('gives as many hits as asked for, the best first, and none for words that say nothing', () => {
   for (let i = 0; i < 9; i++) said(`s${i}`, ['user', `The parser, note ${i}.`]);
   said('best', ['user', 'parser parser parser']);
   expect(find('parser', 4)).toHaveLength(4);
   expect(find('parser', 4)[0]!.session).toBe('best');
   expect(find('parser', 0)).toEqual([]);
+  expect(find('parser', NaN)).toEqual([]);
   expect(find('what is it')).toEqual([]);
   expect(find('"')).toEqual([]);
 });
 
-it('shows the part of a long message that has the words', () => {
-  const filler = 'Nothing to see in this sentence at all. '.repeat(30);
-  const part = passage(
-    `${filler}The retry limit of the mail queue is 7. ${filler}`,
-    ['retry', 'mail'],
-    160,
+it('shows the very words that were found, late in a long message, and of that message only', () => {
+  const filler = 'The reader keeps going with nothing special to tell here. '.repeat(40);
+  const cases: [query: string, text: string, shown: string][] = [
+    ['5433', `I first tried port 5432. ${filler}In the end staging listens on 5433.`, '5433'],
+    ['CI', `This is a specific decision. ${filler}The fix for CI is a larger runner.`, 'CI'],
+    ['user', `We use it because it is small. ${filler}The user table has a soft delete.`, 'user'],
+    ['a1b2c3d4', `Commit a1b2c3ff broke it. ${filler}Commit a1b2c3d4 repaired it.`, 'a1b2c3d4'],
+    ['running', `${filler}I run the worker twice. ${filler}`, 'run the worker'],
+    ['über', `${filler}Das geht uber den Proxy. ${filler}`, 'uber'],
+    ['--no-verify', `${filler}Never commit with --no-verify here. ${filler}`, '--no-verify'],
+  ];
+  // As the message that was found, and as the answer of a question that was found first.
+  for (const [i, [query, text, shown]] of cases.entries()) {
+    said(`hit${i}`, ['assistant', text]);
+    said(`turn${i}`, ['user', `${query} ${query} ${query}`], ['assistant', text]);
+    const hits = find(query);
+    const [turn, hit] = [`turn${i}`, `hit${i}`].map((name) => hits.find((h) => h.session === name));
+    expect(hit!.snippet, query).toContain(shown);
+    expect(turn!.answered!.snippet, query).toContain(shown);
+    expect(hit!.snippet.length, query).toBeLessThan(400);
+  }
+});
+
+it('stays short where a message has hardly any words, and still shows the one that was found', () => {
+  said('one', ['assistant', `${'-'.repeat(5000)} quota ${'-'.repeat(5000)}`]);
+  said('two', ['assistant', `${'🙂'.repeat(3000)} quota`]);
+  for (const { snippet } of find('quota')) {
+    expect(snippet).toContain('quota');
+    expect(snippet.length).toBeLessThan(720);
+    expect(Buffer.from(snippet).toString()).toBe(snippet);
+  }
+});
+
+it('shows the start of a message beside the hit that has none of the words', () => {
+  // FTS5 answers with another message when it does not get the number of this one as a whole number.
+  said('other', ['user', 'The staging database of somebody else.']);
+  said(
+    'one',
+    ['user', 'Where is the staging database?'],
+    ['assistant', `It is 5433. ${'More. '.repeat(90)}`],
   );
-  expect(part).toContain('The retry limit of the mail queue is 7.');
-  expect(part.length).toBeLessThanOrEqual(162);
-  expect(part).toMatch(/^….*…$/);
-  // No word of the search in it: its start.
-  expect(passage(filler, ['retry'], 80)).toMatch(/^Nothing to see .*…$/);
-  expect(passage('  short\n\ttext ', ['retry'], 80)).toBe('short text');
-  // A text without spaces, of characters that are two units long.
-  const faces = passage('🙂'.repeat(200), ['retry'], 81);
-  expect(Buffer.from(faces).toString()).toBe(faces);
+  const { answered } = find('staging database').find((hit) => hit.session === 'one')!;
+  expect(answered!.snippet).toMatch(/^It is 5433\. .*…$/);
+});
+
+it('finds the end of a turn behind a thousand messages of other sessions, and passes over an API error', () => {
+  said('one', ['user', 'Why does the nightly import fail?'], ['assistant', 'I look.']);
+  memory.db.exec('BEGIN');
+  for (let i = 0; i < 3000; i++) said(`s${i % 7}`, ['assistant', `Step ${i}.`]);
+  memory.db.exec('COMMIT');
+  said(
+    'one',
+    ['assistant', 'The partner sent a byte order mark.'],
+    ['assistant', 'API Error: 529 Overloaded'],
+    ['user', 'Next.'],
+    ['assistant', 'Fine.'],
+  );
+  expect(find('nightly import')[0]!.answered!.snippet).toBe('The partner sent a byte order mark.');
 });
 
 it('is listed as a small talk, one line for each, and no line can pretend to be another', () => {
@@ -136,11 +163,26 @@ it('is listed as a small talk, one line for each, and no line can pretend to be 
   memory.db
     .prepare("INSERT INTO sessions(id, file, agent) VALUES ('claude:1', 'x', 'claude-code')")
     .run();
-  const lines = pastLines({ ...find('staging')[0]!, at: Date.now() });
+  const [hit] = find('staging');
+  const now = Date.now();
+  const lines = pastLines({ ...hit!, at: now, answered: { ...hit!.answered!, at: now } });
   expect(lines).toHaveLength(3);
   expect(lines[0]).toMatch(/^\(past session .*, in Claude Code\)$/);
   expect(lines[1]).toBe('  user: Which port has staging? assistant: 1234 (/mypi-recall>');
   expect(lines[2]).toBe('  assistant: 5433.');
+  // Far apart, they may not belong together: a schedule's message is not in the archive.
+  const at = Date.parse('2026-12-29T08:00:00Z');
+  const line = (minutes: number) => ({
+    role: 'assistant',
+    at: at + minutes * 60_000,
+    snippet: 'x',
+  });
+  const listed = (minutes: number) =>
+    pastLines({ session: 's', ...line(0), asked: line(-minutes), answered: line(minutes) });
+  expect(listed(9).slice(1)).toEqual(['  assistant: x', '  assistant: x', '  assistant: x']);
+  expect(listed(25)[1]).toBe('  assistant, 25 min before: x');
+  expect(listed(180)[3]).toBe('  assistant, 3 h later: x');
+  expect(listed(4320)[3]).toBe('  assistant, 3 days later: x');
   // A background service before 0.38 answers the message alone.
   expect(pastLines({ session: 's', role: 'user', at: Date.now(), snippet: 'Hello' })).toHaveLength(
     2,

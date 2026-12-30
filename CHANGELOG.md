@@ -2,9 +2,8 @@
 
 ## Unreleased
 
-- **A search in past sessions shows the answer, not only the question.** Each message it finds comes with what was asked in that turn, and with how the turn ended.
-- **The agent's own question is no longer its best hit.** What was said since your last message stays out of the search.
-- **The local search model runs on one thread, as it was meant to.** It takes about a twentieth of the processor time.
+- **A search in past sessions shows the answer, not only the question.** Each message it finds comes with your last message before it, and the agent's last one before your next.
+- **The local search model runs on one thread, as it was meant to.** Before, it used every core of the computer for a moment, and more processor time in all.
 
 ## 0.37.0 (2026-12-29)
 
