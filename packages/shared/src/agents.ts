@@ -172,6 +172,41 @@ export const agentLine = (text: unknown): string => breakEdges(serverText(text))
 /** One note as the search tools of Pi, Claude Code and Codex list it, with whose it is. */
 export const noteLine = (item: MemoryItem): string =>
   `[m:${item.id}] ${item.type} · ${ago(item.updated)}${item.author ? ` · from ${agentLine(item.authorName) || 'a teammate'}` : ''} — ${agentLine(item.text)}`;
+interface PastLine {
+  role: string;
+  at: number;
+  snippet: string;
+}
+/** A message found in a past session, as `/memory/search` answers it. Before 0.37.1 it came alone. */
+export interface PastHit extends PastLine {
+  session: string;
+  agent?: string;
+  asked?: PastLine;
+  answered?: PastLine;
+}
+/** ", 3 h later": said when two messages are ten minutes apart or more. They may not belong together. */
+function apart(from: number, to: number): string {
+  const minutes = Math.round(Math.abs(to - from) / 60_000);
+  if (!(minutes >= 10)) return '';
+  const time =
+    minutes < 90
+      ? `${minutes} min`
+      : minutes < 48 * 60
+        ? `${Math.round(minutes / 60)} h`
+        : `${Math.round(minutes / 1440)} days`;
+  return `, ${time} ${to < from ? 'before' : 'later'}`;
+}
+/** Such a hit as the search tools and `mypi recall --all` list it: when it was, then who said what. */
+export const pastLines = (hit: PastHit, title = 'past session '): string[] => [
+  `(${title}${ago(hit.at)}${agentNote(hit.agent)})`,
+  ...[hit.asked, hit, hit.answered].flatMap((line) =>
+    line
+      ? [
+          `  ${line.role === 'user' ? 'user' : 'assistant'}${apart(hit.at, line.at)}: ${agentLine(line.snippet)}`,
+        ]
+      : [],
+  ),
+];
 /**
  * Said after a save when the note's project is a team's and the team will not get it (0.35): nobody
  * would notice otherwise. `memory share` is the person's yes.

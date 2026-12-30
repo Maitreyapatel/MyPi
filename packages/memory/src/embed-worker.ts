@@ -4,11 +4,12 @@ const { directory, model } = workerData as { directory: string; model: string };
 env.allowRemoteModels = false;
 env.allowLocalModels = true;
 env.localModelPath = directory;
-env.backends.onnx.numThreads = 1;
 const extractor = await pipeline('feature-extraction', model, {
   dtype: 'fp32',
   device: 'cpu',
   use_external_data_format: true,
+  // One thread: this runs beside the person's own work. `env.backends.onnx.numThreads` is for browsers and does nothing here.
+  session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
 });
 let pending = Promise.resolve();
 parentPort!.on('message', (message: { id: number; text: string }) => {
