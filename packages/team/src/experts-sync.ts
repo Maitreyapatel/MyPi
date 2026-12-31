@@ -46,10 +46,21 @@ const ahead = (
 ) => laterPart(at, part, Number(shadow[time] ?? 0), shadow, keys);
 
 /** Its reason as it goes: one that stays here, for any reason, is "another expert" there (here it keeps its `@name`). */
-function sentReason(e: Expert, all: Expert[], staying: Set<number>): string | null {
+function sentReason(
+  e: Expert,
+  all: Expert[],
+  staying: { has: (id: number) => boolean },
+): string | null {
   let reason = e.reason ?? null;
   for (const other of all)
-    if (reason && staying.has(other.id) && other.scope === e.scope && other.id !== e.id)
+    if (
+      reason &&
+      !other.received &&
+      other.scope === e.scope &&
+      other.id !== e.id &&
+      reason.includes(`@${other.slug}`) &&
+      staying.has(other.id)
+    )
       reason = reason.replace(
         new RegExp(`@${escape(other.slug)}(?![\\w-])`, 'g'),
         'another expert',
@@ -85,11 +96,7 @@ const shadowOf = (sync: TeamSync, uid: string) =>
  * topic, or its words look like a secret, as a topic's name with one stays (topics.ts). One that went before leaves the
  * server then.
  */
-function keptHere(
-  db: TeamSync['db'],
-  e: { id: number; here?: true; scope: string; topic: number },
-  parts = expertParts(db, e.id),
-): boolean {
+function keptHere(db: TeamSync['db'], e: Expert, parts = expertParts(db, e.id, e)): boolean {
   if (e.here) return true;
   if (!parts) return false;
   // `here` holds the names too: a topic's name, own name or `@name` with words of a note kept here (`listExperts`).
@@ -148,22 +155,41 @@ export function sweepExperts(sync: TeamSync): number {
     queued++;
   };
   const all = listExperts(db);
+  // Each expert's parts and whether it stays here, worked out once a sweep, and only where they are asked for.
+  const partsMemo = new Map<number, ReturnType<typeof expertParts>>();
+  const partsOf = (e: Expert) => {
+    if (!partsMemo.has(e.id)) partsMemo.set(e.id, expertParts(db, e.id, e));
+    return partsMemo.get(e.id)!;
+  };
+  const hereMemo = new Map<number, boolean>();
+  const isHere = (e: Expert) => {
+    if (!hereMemo.has(e.id)) hereMemo.set(e.id, keptHere(db, e, partsOf(e)));
+    return hereMemo.get(e.id)!;
+  };
+  // Its project syncs somewhere: what it says may go.
+  const travels = (scope: string) =>
+    !!keyOf(sync, scope) && !!sync.teamOf(scope) && !off.has(scope);
   // Those that stay here, for any reason (`keptHere`): a reason that goes never names one.
-  const staying = new Set(all.filter((x) => !x.received && keptHere(db, x)).map((x) => x.id));
+  const byId = new Map(all.map((x) => [x.id, x]));
+  const staying = { has: (id: number) => isHere(byId.get(id)!) };
   for (const e of all) {
     if (e.received) continue;
     const row = db.prepare('SELECT * FROM experts WHERE id = ?').get(e.id) as Row;
-    const key = keyOf(sync, e.scope);
-    const parts = expertParts(db, e.id);
-    const here = keptHere(db, e, parts);
+    const shadow = row.uid ? shadowData(shadowOf(sync, String(row.uid))) : null;
     if (!travel) {
-      if (here && row.uid && shadowData(shadowOf(sync, String(row.uid)))) queue(String(row.uid));
+      if (shadow && isHere(e)) queue(String(row.uid));
       continue;
     }
     // Its project syncs nowhere, or is off: it stays here, as its notes do. What went before stays there.
-    const stays = here || !key || !sync.teamOf(e.scope) || off.has(e.scope);
-    const shadow = row.uid ? shadowData(shadowOf(sync, String(row.uid))) : null;
-    if (stays || !parts) {
+    if (!travels(e.scope)) {
+      // It went once, and is kept here now: it goes from the server and your other computers too.
+      if (shadow && isHere(e)) queue(String(row.uid));
+      continue;
+    }
+    const key = keyOf(sync, e.scope)!;
+    const parts = partsOf(e);
+    const here = isHere(e);
+    if (here || !parts) {
       // It went once, and is kept here now: it goes from the server and your other computers too.
       if (here && shadow) queue(String(row.uid));
       continue;

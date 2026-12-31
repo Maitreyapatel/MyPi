@@ -449,3 +449,35 @@ it('learns that its server keeps experts from now on, with the daily look at it,
   await desk.c.sync.checkRelease();
   expect(desk.c.sync.features.has('experts')).toBe(true);
 });
+
+it('a secret corrected before it went keeps its expert here no longer', async () => {
+  w = await world();
+  const { desk, lap } = w;
+  const ids = [
+    addNote(desk, 0, 'The staging box: password is hunter2hunter2'),
+    addNote(desk, 1, 'Staging deploys at noon'),
+    addNote(desk, 1, 'Staging runs node 24'),
+  ];
+  db(desk).prepare("UPDATE items SET share = 'pending' WHERE id = ?").run(ids[0]!);
+  const topic = writeTopic(desk, ids, 'Staging box');
+  expect(proposeExperts(db(desk))).toBe(1);
+  // Only the secret one waits, as a team's note does in its 10 minutes.
+  db(desk)
+    .prepare(
+      "DELETE FROM team_outbox WHERE kind = 'note' AND uid = (SELECT uid FROM items WHERE id = ?)",
+    )
+    .run(ids[0]!);
+  expect(listExperts(db(desk))[0]!.here).toBe(true);
+  // The person takes the secret out before the note went; MyPi writes the topic again from the new words.
+  const fixed = desk.c.memory.items.supersede(
+    ids[0]!,
+    'The staging box takes its password from the vault',
+    'user',
+  ).id;
+  db(desk).prepare('UPDATE items SET topic = ? WHERE id = ?').run(topic, fixed);
+  writeTopic(desk, [fixed, ids[1]!, ids[2]!], 'Staging box', topic);
+  expect(listExperts(db(desk))[0]!.here).toBeUndefined();
+  await syncs(desk, lap, desk, lap);
+  expect(receivedHere(lap).size).toBe(1);
+  expect(JSON.stringify(w.ann.server.records())).not.toMatch(/hunter2/);
+});

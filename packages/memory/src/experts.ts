@@ -186,6 +186,17 @@ function receivedClaims(db: Db, only?: string): Claim[] {
  * Every expert, with its project read from its topic: projects that merge take their topics, and the topics their experts.
  * Two experts of a project never share an `@name`, also with those of your other computers (`planSlugs`).
  */
+/** Whether a note's words hold a secret, kept for each note until its words change: each sync asks again. */
+const secrets = new WeakMap<Db, Map<number, [string, boolean]>>();
+function hasSecret(db: Db, id: number, text: string): boolean {
+  const seen = secrets.get(db) ?? new Map<number, [string, boolean]>();
+  secrets.set(db, seen);
+  const known = seen.get(id);
+  if (known && known[0] === text) return known[1];
+  const found = !!findSecret(text);
+  seen.set(id, [text, found]);
+  return found;
+}
 function allExperts(db: Db, only?: string): Expert[] {
   return placedExperts(db, only).experts;
 }
@@ -252,14 +263,14 @@ function placedExperts(db: Db, only?: string): { experts: Expert[]; slugs: Map<n
   );
   const scopes = new Map(placed.map((p) => [Number(p.row.id), p.scope]));
   const projects = new Map<string, Set<string>>();
-  // A note that keeps its expert here: kept to this computer, held back for a secret, or with one in its words that no
-  // server has tried yet (a team's note waits 10 minutes before it goes).
-  const secret = new Map<number, boolean>();
+  // A current note that keeps its expert here: kept to this computer, held back for a secret, or with a secret in its words
+  // that no server has tried yet (a team's note waits 10 minutes before it goes). One corrected or forgotten counts no more:
+  // no summary read from it goes (`readable`), and names have their own rule (`namedFromKept`).
   const stays = (n: Row) => {
+    if (n.status !== 'active' && n.status !== 'pinned') return false;
     if ((n.share === 'private' && n.private_to == null) || n.share === 'blocked') return true;
     if (n.share === 'shared') return false;
-    if (!secret.has(Number(n.id))) secret.set(Number(n.id), !!findSecret(String(n.text)));
-    return secret.get(Number(n.id))!;
+    return hasSecret(db, Number(n.id), String(n.text));
   };
   // The name of its topic as its record sends it, also once the topic is gone or merged.
   const topicNameOf = (row: Row) =>
@@ -304,7 +315,7 @@ function placedExperts(db: Db, only?: string): { experts: Expert[]; slugs: Map<n
         (
           db
             .prepare(
-              `SELECT id, share, private_to, text FROM items
+              `SELECT id, share, private_to, status, text FROM items
                WHERE (topic = ? AND project IN (SELECT value FROM json_each(?))) OR id IN (SELECT value FROM json_each(?))`,
             )
             .all(
@@ -717,6 +728,8 @@ export function expertUseCounts(db: Db): Map<number, number> {
 export function expertParts(
   db: Db,
   id: number,
+  /** The expert as listed already, so that the project's experts are not placed again. */
+  known?: Expert,
 ): {
   topicName: string | null;
   summary: string | null;
@@ -727,7 +740,8 @@ export function expertParts(
   chosen: ExpertChosen;
 } | null {
   const row = db.prepare('SELECT * FROM experts WHERE id = ?').get(id) as Row | undefined;
-  const e = row && allExperts(db, String(row.scope)).find((x) => x.id === id);
+  const e =
+    row && (known?.id === id ? known : allExperts(db, String(row.scope)).find((x) => x.id === id));
   if (!row || !e) return null;
   const topic =
     e.topic > 0
