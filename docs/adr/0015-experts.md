@@ -47,7 +47,9 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
   topic is shown by its number, and gets a new name and summary from its notes. Elsewhere it is shown all, as before;
   what it writes then waits too.
 - One note that goes takes along every summary of its project that it was shown with, until it is written again. That
-  costs one call of the model: at most one every 3 hours for a project, while half of the day's calls are left.
+  costs one call of the model: at most one every 3 hours for a project. Repairs take at most half of the day's calls
+  (one at a small limit), and ordinary passes leave them the last two. A repair asks for a new name and summary only for
+  the topics of experts in use, and for none without a note left to read; other topics keep their names.
 - Every call of the topic maker's model counts against its daily limit, also a second try for an answer of no use, and
   none goes past it. After a try that gave nothing, the next waits as a repair does.
 - Names are covered too: a pass keeps what the names it showed came from, and new words for a summary under the model's

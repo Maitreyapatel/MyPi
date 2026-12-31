@@ -223,7 +223,7 @@ test('an expert in use whose summary agents may no longer read gets a new one wi
     ];
     for (const [way, change] of ways) {
       // The day's calls are tested below.
-      db.prepare(`UPDATE budget SET calls = 0 WHERE purpose = 'curate'`).run();
+      db.prepare(`UPDATE budget SET calls = 0 WHERE purpose LIKE 'curate%'`).run();
       change();
       expect(summary(), way).toBe('');
       expect(summaryWanted(db, 'p1'), way).toBe(true);
@@ -239,7 +239,7 @@ test('an expert in use whose summary agents may no longer read gets a new one wi
       expect(summaryWanted(db, 'p1'), way).toBe(false);
     }
     // An answer of no use counts as a call, and the next try waits 3 hours too.
-    db.prepare(`UPDATE budget SET calls = 0 WHERE purpose = 'curate'`).run();
+    db.prepare(`UPDATE budget SET calls = 0 WHERE purpose LIKE 'curate%'`).run();
     const before = callsToday(db, 'curate');
     db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[0]!);
     broken = true;
@@ -249,12 +249,12 @@ test('an expert in use whose summary agents may no longer read gets a new one wi
     expect(callsToday(db, 'curate')).toBe(before + 2);
     now += hour;
     expect((await run()).mode).toBe('skip');
-    // Half of the day's calls stay for other projects, with room for a try's two calls.
+    // Repairs take at most half of the day's calls, with room for a try's two calls.
     broken = false;
     now += 3 * hour;
-    db.prepare(`UPDATE budget SET calls = 5 WHERE purpose = 'curate'`).run();
+    db.prepare(`UPDATE budget SET calls = 5 WHERE purpose = 'curate-repair'`).run();
     expect((await run()).mode).toBe('skip');
-    db.prepare(`UPDATE budget SET calls = 4 WHERE purpose = 'curate'`).run();
+    db.prepare(`UPDATE budget SET calls = 4 WHERE purpose = 'curate-repair'`).run();
     expect((await run()).mode).toBe('incremental');
   } finally {
     await dir.cleanup();
@@ -353,6 +353,58 @@ test('a full pass shows the names of topics, and keeps what those were written f
     expect(readOf(row).ids).toContain(newest);
     items.forget(newest, 'test');
     expect(listExperts(db, 'p1')[0]!.summary).toBe('');
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('a repair asks only for the topics of experts in use, never for one without a note to read, and has calls kept for it', async () => {
+  const { dir, db, items, ids } = await fixture();
+  try {
+    const hour = 3_600_000;
+    let now = 100 * hour;
+    const answer = (_: string, user: string) =>
+      JSON.stringify({
+        summary: [],
+        topics: [...user.matchAll(/t:(\d+): needs a new/g)].map((m) => ({
+          id: Number(m[1]),
+          name: 'New name',
+          summary: `Tests [m:${ids[1]}].`,
+        })),
+      });
+    const llm = fakeLlm([full(ids), answer]);
+    const run = (dailyCap = 12) => curateScope({ db, items, llm, now: () => now, dailyCap }, 'p1');
+    await run();
+    const [testing, deploying] = projectHub(db, 'p1').topics.map((t) => t.id) as [number, number];
+    db.prepare(
+      `INSERT INTO experts(topic, scope, state, name, slug, created, decided, updated) VALUES (?, 'p1', 'used', 'Testing', 'testing', 1, 1, 1)`,
+    ).run(testing);
+    const name = (id: number) =>
+      (db.prepare('SELECT name FROM topics WHERE id = ?').get(id) as { name: string }).name;
+    // One note changes: both summaries may no longer be read, but only the expert's topic is asked for and renamed.
+    db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[2]!);
+    now += 3 * hour;
+    expect((await run()).mode).toBe('incremental');
+    const user = llm.calls.at(-1)!.user;
+    expect(user).toContain(`t:${testing}: needs a new name and summary`);
+    expect(user).toMatch(new RegExp(`^t:${deploying}$`, 'm'));
+    expect([name(testing), name(deploying)]).toEqual(['New name', 'Deployment']);
+    // Ordinary passes leave the last two calls of the day for repairs.
+    db.prepare(`UPDATE budget SET calls = 10 WHERE purpose = 'curate'`).run();
+    await expect(
+      curateScope({ db, items, llm, now: () => now }, 'p1', { force: true, full: true }),
+    ).resolves.toMatchObject({ reason: 'daily limit for organizing reached' });
+    db.prepare(`UPDATE items SET text = 'More words' WHERE id = ?`).run(ids[1]!);
+    now += 3 * hour;
+    expect((await run()).mode).toBe('incremental');
+    // At a small limit one repair still runs.
+    db.prepare(`UPDATE budget SET calls = 0 WHERE purpose LIKE 'curate%'`).run();
+    db.prepare(`UPDATE items SET text = 'Words again' WHERE id = ?`).run(ids[1]!);
+    now += 3 * hour;
+    expect((await run(3)).mode).toBe('incremental');
+    // A topic with no note left that may be read wants nothing.
+    db.prepare(`UPDATE items SET status = 'retired' WHERE topic = ?`).run(testing);
+    expect(summaryWanted(db, 'p1')).toBe(false);
   } finally {
     await dir.cleanup();
   }

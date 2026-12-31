@@ -117,22 +117,27 @@ export function readable(db: Db, read: TopicRead, mine: Set<string>): boolean {
   });
 }
 
-/** Whether agents get the summary of a topic of this project: an expert in use without words of its own. */
-export function hasExpertInUse(db: Db, scope: string): boolean {
-  return Boolean(
+/** The topics whose summaries agents get, of one project or of all: those of experts in use without words of their own. */
+export function expertTopics(db: Db, scope?: string): number[] {
+  return (
     db
       .prepare(
-        `SELECT 1 FROM experts WHERE state = 'used' AND summary IS NULL AND scope = ? AND topic > 0 LIMIT 1`,
+        `SELECT topic FROM experts WHERE state = 'used' AND summary IS NULL AND topic > 0 AND (?1 IS NULL OR scope = ?1)`,
       )
-      .get(scope),
-  );
+      .all(scope ?? null) as Row[]
+  ).map((r) => Number(r.topic));
 }
+export const hasExpertInUse = (db: Db, scope?: string): boolean =>
+  expertTopics(db, scope).length > 0;
 /** Whether an expert in use waits for a summary agents may read: then the topic maker writes its topic again. */
 export function summaryWanted(db: Db, scope: string): boolean {
   const topics = db
     .prepare(
       `SELECT t.* FROM experts e JOIN topics t ON t.id = e.topic
-       WHERE e.state = 'used' AND e.summary IS NULL AND e.scope = ? AND t.archived IS NULL AND t.summary != ''`,
+       WHERE e.state = 'used' AND e.summary IS NULL AND e.scope = ? AND t.archived IS NULL AND t.summary != ''
+       -- With no note left that may be read, there is nothing to write it again from.
+       AND EXISTS (SELECT 1 FROM items i WHERE i.topic = t.id AND i.status IN ('active','pinned')
+                   AND i.held = 0 AND i.hidden = 0)`,
     )
     .all(scope) as Row[];
   if (!topics.length) return false;

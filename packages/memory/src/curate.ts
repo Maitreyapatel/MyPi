@@ -4,6 +4,7 @@ import { callsToday, countBudget, newBatch, today, transaction, type Db, type Ro
 import type { Items } from './items.js';
 import { completeJson, type Llm } from './llm.js';
 import {
+  expertTopics,
   hasExpertInUse,
   projectsOf,
   readable,
@@ -152,16 +153,22 @@ export async function curateScope(
     topics: topicsIn(db, scope).length,
   });
   // Where an expert is in use, the model is shown no topic name or summary that agents may not read: such a topic is shown by
-  // its number, and gets a new name and summary. One whose summary agents can no longer read (a note it was written from went,
-  // or changed) gets a new one within 3 hours, while half of the day's calls are left for other projects.
+  // its number. One whose summary agents can no longer read (a note it was written from went, or changed) gets a new name
+  // and summary within 3 hours. Repairs take at most half of the day's calls (one, at a small limit), and ordinary passes
+  // leave them the last two.
   const inUse = scope !== 'profile' && hasExpertInUse(db, scope);
   const wanted = inUse && summaryWanted(db, scope);
   const cap = deps.dailyCap ?? 12;
-  // A try may take two calls: there must be room for both within half of the day's.
-  const rested =
-    now - Math.max(Number(state?.curated_at ?? 0), Number(state?.tried_at ?? 0)) >= 3 * HOUR &&
-    callsToday(db, 'curate') + 2 <= cap / 2;
-  const repair = wanted && rested;
+  const reserve = cap >= 6 && hasExpertInUse(db) ? 2 : 0;
+  const waited =
+    now - Math.max(Number(state?.curated_at ?? 0), Number(state?.tried_at ?? 0)) >= 3 * HOUR;
+  // A try may take two calls: there must be room for both.
+  const repair =
+    wanted &&
+    waited &&
+    callsToday(db, 'curate-repair') + 2 <= Math.max(2, cap / 2) &&
+    callsToday(db, 'curate') + 2 <= cap;
+  const rested = waited && callsToday(db, 'curate') + 2 <= cap / 2;
   if (!options.force && !repair) {
     if (state?.digest === digest) return skip('unchanged');
     if (notes.length < 6) return skip('too few notes');
@@ -205,9 +212,11 @@ export async function curateScope(
     const counted: Llm = {
       label: llm.label,
       async complete(system, user, signal) {
-        if (callsToday(db, 'curate') >= cap) throw new Error('daily limit for organizing reached');
+        if (callsToday(db, 'curate') >= limit)
+          throw new Error('daily limit for organizing reached');
         // Counted before it is made: one that fails with an error may be billed too.
         countBudget(db, 'curate', {});
+        if (repair) countBudget(db, 'curate-repair', {});
         const response = await llm.complete(system, user, signal);
         db.prepare(
           'UPDATE budget SET input = input + ?, output = output + ?, cost = cost + ? WHERE day = ? AND purpose = ?',
@@ -239,7 +248,8 @@ export async function curateScope(
          summary = coalesce(?, summary), full_at = coalesce(?, full_at) WHERE scope = ?`,
     ).run(digest, now, batch, summary ? JSON.stringify(summary) : null, fullAt, scope);
   };
-  const canCall = () => deps.llm && callsToday(db, 'curate') < (deps.dailyCap ?? 12);
+  const limit = repair ? cap : cap - reserve;
+  const canCall = () => deps.llm && callsToday(db, 'curate') < limit;
   if (!full) {
     // Incremental: place new notes by their nearest topic, and only ask the model when much changed.
     const active = new Set(topics.map((t) => t.id));
@@ -277,8 +287,9 @@ export async function curateScope(
     }
     if (!canCall()) return skip('daily limit for organizing reached');
     const changed = notes.filter((n) => remaining.includes(n) || n.updated > since).slice(0, 80);
-    // The notes of a topic that needs a new summary come first.
-    const needs = new Set(topics.filter(hidden).map((t) => t.id));
+    // Only the topics of experts in use are asked for a new name and summary, their notes first; other topics agents may not
+    // read are shown by number and keep theirs.
+    const needs = new Set(expertTopics(db, scope).filter((id) => hiddenId(id)));
     const others = [
       ...notes.filter((n) => n.topic !== null && needs.has(n.topic)),
       ...notes.filter((n) => n.topic === null || !needs.has(n.topic)),
@@ -294,9 +305,11 @@ export async function curateScope(
         topics.map((t) => t.id),
       );
     const topicLine = (t: Topic) =>
-      hidden(t)
-        ? `t:${t.id}${t.own ? ' (locked)' : ''}: needs a new ${t.own ? '' : 'name and '}summary, from its notes below`
-        : `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}: ${t.summary.slice(0, 200)}`;
+      !hidden(t)
+        ? `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}: ${t.summary.slice(0, 200)}`
+        : needs.has(t.id)
+          ? `t:${t.id}${t.own ? ' (locked)' : ''}: needs a new ${t.own ? '' : 'name and '}summary, from its notes below`
+          : `t:${t.id}${t.own ? ' (locked)' : ''}`;
     const user = [
       'Mode: update. Place the notes below into existing topics (or new ones), refresh summaries that changed, and rewrite the overall summary.',
       `Existing topics:\n${topics.map(topicLine).join('\n')}`,
