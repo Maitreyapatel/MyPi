@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.0 (2026-12-31)
+
+- **Experts: a project's topics that come along when an agent works there.** MyPi proposes them from your notes, and nothing comes along before you say yes, in **Agents** or with `mypi experts`.
+- **At a session's start each expert in use comes in one line, and `@name` brings all one knows.** The same in Claude Code, Codex and Pi; agents can also ask with the tool `memory_expert`.
+- **A note can no longer end MyPi's part of a prompt early with letters that only look like its closing tag.** Common look-alikes are now broken, as the tag itself always was.
+
 ## 0.37.1 (2026-12-29)
 
 - **A search in past sessions shows what came out, not only what was asked.** Beside each message it finds stands, in short, the agent's last one before your next message.

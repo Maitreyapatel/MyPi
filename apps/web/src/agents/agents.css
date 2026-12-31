@@ -1,0 +1,142 @@
+/* Agents (0.38): Your MyPi on top, then the experts of a project in cards; one expert's page with its notes. */
+.agents-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  max-width: 60rem;
+}
+.agents-page h2 {
+  margin: 0 0 0.3rem;
+  font-size: 1.05rem;
+}
+.agents-page section > .small.muted {
+  margin: 0 0 0.6rem;
+}
+.agents-mypi {
+  max-width: 32rem;
+}
+.agents-project {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+.agents-project select {
+  width: auto;
+  max-width: 100%;
+}
+.expert-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.6rem;
+  align-items: baseline;
+}
+.expert-name {
+  font-weight: 600;
+}
+.expert-slug,
+.expert-line code {
+  color: var(--ink-dim);
+}
+.expert-card p {
+  margin: 0;
+}
+/* What agents see first: a few lines in the list, all of it on the expert's page. */
+.expert-card .expert-summary {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  color: var(--ink-2);
+}
+.expert-page .expert-summary {
+  margin: 0 0 0.4rem;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.expert-page code {
+  overflow-wrap: anywhere;
+}
+.expert-acts {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.expert-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.6rem;
+  align-items: center;
+  margin: 0.25rem 0 0;
+}
+.expert-part {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.8rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.expert-rename input {
+  min-width: 0;
+  max-width: 24rem;
+}
+.expert-page textarea {
+  width: 100%;
+}
+.expert-notes {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.expert-notes li {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+  gap: 0.2rem 0.7rem;
+  align-items: baseline;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.expert-notes li > .badge {
+  justify-self: start;
+}
+.expert-notes li > .small.muted {
+  grid-column: 2;
+}
+.expert-notes li > button {
+  grid-row: 1;
+  grid-column: 3;
+}
+.expert-note-text {
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.expert-note-text:hover {
+  text-decoration: underline;
+}
+.agents-aside summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.agents-aside .cards {
+  margin-top: 0.6rem;
+}
+@media (max-width: 560px) {
+  .expert-notes li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .expert-notes li > .badge {
+    grid-column: 1;
+    justify-self: start;
+  }
+  .expert-notes li > .expert-note-text,
+  .expert-notes li > .small.muted {
+    grid-column: 1 / -1;
+  }
+  .expert-notes li > button {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}

@@ -50,6 +50,12 @@ const TABLE = `
     --usage                     Also show how often each was recalled, cited and acted on
   memory map                    Your memories by project and topic, with summaries
   memory organize               Group each project's notes into topics now (undo with memory undo)
+* experts                       This project's experts: topics of your notes that come along when an agent works here
+    --all                       Those of every project
+  experts show NAME             All that an expert knows, with each note's source
+  experts use NAME              Let an expert come along at the start of each session here
+  experts set-aside NAME        Stop it coming along, at the start and by @NAME
+  experts rename NAME "NEW"     Give it another name, and with it another @NAME
   memory show N                 One note with its source and its record: recalled, cited, acted on, confirmed
   memory edit N "TEXT"          Correct a note (the old text is kept as replaced)
   memory forget N               Delete a note (undo brings it back)

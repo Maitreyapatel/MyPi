@@ -136,6 +136,37 @@ You stay in charge: rename a topic (MyPi will not rename it again), move a note 
 `mypi memory map` lists the map and `mypi memory organize` organizes it now. (`mypi memory tidy` is
 different: it uses the model to merge duplicate notes and drop weak ones.)
 
+## Experts
+
+An expert is one of a project's topics that comes along when an agent works there. MyPi proposes one when a topic
+has 3 notes from 2 sessions. Nothing comes along before you say yes.
+
+`mypi ui` → **Agents** shows **Your MyPi** on top, then **Proposed** and **Your experts**. Open one to see **What agents
+see first** and **What it knows**, with each note and where it came from. **Use it** lets it come along. **Change** the
+words agents see first; MyPi no longer rewrites them then. **Take out** moves a note out of the expert; the note stays
+in your memory. **Rename** gives it another `@name`.
+
+When an expert is in use, Claude Code, Codex and Pi get it the same way:
+
+- At the first prompt of a session in its project, each expert in use comes in one line: its `@name` and what agents see
+  first. After a compaction or `/clear` the line comes again.
+- `@name` in a prompt brings all it knows, once a session. A short prompt works too. One prompt brings two at most.
+- Agents can ask for one with the tool `memory_expert`.
+
+Only experts in use come along, also by name. The summary of an expert in use is written from its topic's own notes,
+and MyPi keeps which notes those were. Agents get the summary only while all of them are still there and unchanged, and
+none is hidden or waits for your OK. Otherwise it is written again within 3 hours, or the next day when half of the
+day's calls for organizing are used. New notes come into it once a day; it is written from the topic's pinned notes and its newest, 40 at most. Summaries from before 0.38 wait for that too. When MyPi cannot vouch for
+a topic's name, its expert waits: MyPi names it again from its notes first. Choose **Keep this name**, or rename it, to
+bring it at once. A proposal under such a name says so. Words you write for an expert
+stay as you wrote them, also when a note goes. When the topic maker merges two
+topics, the expert in use keeps them; the other is set aside and says where its notes went. If those are notes you set
+aside, the expert waits for a new **Use it**.
+
+It all comes inside the block of notes that MyPi adds, and MyPi writes none of the agents' own files. Experts stay on
+this computer. From a terminal: `mypi experts`, then `mypi experts show NAME`, `use`, `set-aside` and `rename`.
+(`mypi team experts` is different: it says who on your team knows about something.)
+
 ## Fixing memory
 
 | Do this                         | Inside Pi                         | Terminal                  |

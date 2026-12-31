@@ -211,6 +211,11 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   // 0.36: names of files for the heads-up. Whether they leave this computer is said only here.
   'files/state': 'read',
   'files/yes': 'never',
+  // 0.38: experts. What one knows is notes of this computer, read as Knowledge reads them; saying yes is a change.
+  experts: 'read',
+  'experts/one': 'read',
+  'experts/change': 'change',
+  'experts/take-out': 'change',
   'cloud/status': 'read',
   'cloud/screen': 'read',
   'cloud/link': 'change',

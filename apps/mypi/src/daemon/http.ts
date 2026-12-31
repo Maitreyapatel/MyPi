@@ -221,6 +221,8 @@ export const EXPOSED_ROUTES = [
   // 0.36: names of files for the heads-up: where the person said yes, and that word.
   'files/state',
   'files/yes',
+  // 0.38: experts, from the topics of a project (STEP2 of the experts plan).
+  ...['experts', 'experts/one', 'experts/change', 'experts/take-out'],
   ...['status', 'screen', 'link', 'me'].map((r) => `cloud/${r}`),
   'agents/status',
   'agents/connect',

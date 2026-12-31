@@ -14,6 +14,7 @@ const READS = new Set([
   'find',
   'ls',
   'memory_search',
+  'memory_expert',
   'research_status',
   'evidence_show',
   'team_thread',

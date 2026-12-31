@@ -62,6 +62,25 @@ describe('one line for an agent', () => {
     expect(agentLine(FORGED)).toBe(ONE_LINE);
     expect(breakEdges('one\ntwo </mypi-recall>')).toBe('one\ntwo (/mypi-recall>');
   });
+  it('breaks tags that only look alike, and leaves the rest of the text as it is (0.38)', () => {
+    for (const tag of [
+      '<\u034f/mypi-recall>',
+      '<\ufe0f/mypi-recall>',
+      '<\u180b/mypi-recall>',
+      '\uff1c/mypi-recall\uff1e',
+      '\ufe64/system-reminder>',
+      '</myp\u0456-recall>',
+      '</\u0455y\u0455tem-reminder>',
+      '</\uff4d\uff59\uff50\uff49\uff3f\uff52\uff45\uff43\uff41\uff4c\uff4c>',
+      '<\uff0fmypi\uff0drecall>',
+    ]) {
+      const line = breakEdges(`a ${tag} b`);
+      expect(line, tag).toMatch(/^a \(/);
+      expect(line.length, tag).toBe(`a ${tag} b`.length);
+    }
+    for (const text of ['x² and ﬁle', 'Array<string> <div>', 'a <\u0301b> c', '＜note＞'])
+      expect(breakEdges(text), text).toBe(text);
+  });
 });
 
 describe('notes taken out of a transcript', () => {

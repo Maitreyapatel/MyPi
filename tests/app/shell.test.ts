@@ -182,6 +182,8 @@ test('the places, and the foot with Team, Settings and Help, each open on its ow
     // Work is the one list; Research runs and Sessions under it are that list with a filter.
     work: { href: '#/work', runs: '#/work?kind=runs', sessions: '#/work?kind=sessions' },
     knowledge: { href: '#/knowledge' },
+    // 0.38: Agents, with Your MyPi and the experts.
+    more: [{ label: 'Agents', href: '#/agents' }],
   });
   expect(model.current).toEqual({ place: 'today' });
   const open = (route: PageTarget) =>
@@ -224,7 +226,10 @@ test('a frame adds the page around it: its brand, places, computers and account,
     }),
   );
   expect(model.brand).toEqual({ label: 'MyPi Cloud', href: '/app#/' });
-  expect(model.places.more).toEqual([{ label: 'Projects', href: '/app#/projects' }]);
+  expect(model.places.more).toEqual([
+    { label: 'Agents', href: '#/agents' },
+    { label: 'Projects', href: '/app#/projects' },
+  ]);
   expect(model.footer).toEqual({
     computers: [laptop, { label: 'desk', href: '/app/computer/d1#/', online: false }],
     // Teams and guides open in the page around: not this page's, so never the open one.

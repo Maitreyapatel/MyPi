@@ -3,6 +3,7 @@ import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-a
 import {
   commandName,
   ipcStream,
+  namesCalled,
   type DaemonEvent,
   type RecallLine,
   type RecallResponse,
@@ -243,7 +244,8 @@ export default function mypi(pi: ExtensionAPI) {
     pending = undefined;
     if (event.messageType !== 'user' || paused) return;
     const prompt = event.prompt ?? '';
-    if (!first && contentWords(prompt) < 3) return;
+    // 0.38: a short prompt brings no notes, but `@name` brings its expert.
+    if (!first && contentWords(prompt) < 3 && !namesCalled(prompt).length) return;
     try {
       const result = await daemon.call<RecallResponse>(
         '/recall',
