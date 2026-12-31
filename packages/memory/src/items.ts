@@ -846,8 +846,11 @@ export class Items {
    */
   history(id: number) {
     const item = this.require(id);
+    // A 'topic' entry keeps where the topic maker put the note, not the note (0.38.1): read as one, a push failed on it.
     const rows = this.db
-      .prepare('SELECT at, undone, before, after FROM journal WHERE item = ? ORDER BY id')
+      .prepare(
+        "SELECT at, undone, before, after FROM journal WHERE item = ? AND op != 'topic' ORDER BY id",
+      )
       .all(id) as Row[];
     const states = rows.map((row) => ({
       at: Number(row.at),
