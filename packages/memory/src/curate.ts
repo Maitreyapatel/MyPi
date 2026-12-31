@@ -168,7 +168,7 @@ export async function curateScope(
     !options.force &&
     now - Number(state?.experts_at ?? 0) >= 3 * HOUR &&
     callsToday(db, 'curate-repair') + 2 <= half(cap) &&
-    callsToday(db, spentBy(scope)) + 2 <= half(cap) &&
+    spentOf(db, scope) + 2 <= half(cap) &&
     callsToday(db, 'curate') + 2 <= cap
   ) {
     const due = expertsDue(db, scope, now);
@@ -176,14 +176,16 @@ export async function curateScope(
   }
   const rested =
     now - Math.max(Number(state?.curated_at ?? 0), Number(state?.tried_at ?? 0)) >= 3 * HOUR &&
-    callsToday(db, spentBy(scope)) + 2 <= half(cap) &&
+    spentOf(db, scope) + 2 <= half(cap) &&
+    callsToday(db, 'curate-failed') + 2 <= half(cap) &&
     callsToday(db, 'curate') + 2 <= limit;
   if (!options.force) {
     if (state?.digest === digest) return skip('unchanged');
     if (notes.length < 6) return skip('too few notes');
     if (state?.curated_at && now - Number(state.curated_at) < 20 * HOUR)
       return skip('curated recently');
-    // After a try that gave nothing, the next waits 3 hours, and for room in what this project may spend (spentBy).
+    // After a try that gave nothing, the next waits 3 hours, and for room in what this project may spend (spentOf), and in
+    // what failed tries of all projects may.
     if (Number(state?.tried_at ?? 0) > Number(state?.curated_at ?? 0) && !rested)
       return skip('tried recently');
   }
@@ -515,11 +517,18 @@ async function askModel(
 }
 /**
  * What one project spent today on experts' summaries and on tries that gave nothing: at most half of the day's calls, so
- * that one project cannot spend them all. Experts' summaries of all projects together also take at most half.
+ * that one project cannot spend them all. It counts over every id merged into the project, so a merge starts nothing
+ * again. Experts' summaries of all projects together take at most half too, and so do failed tries, each apart: failures
+ * hold back no expert.
  */
 const spentBy = (scope: string) => `curate-spent:${scope}`;
+const spentOf = (db: Db, scope: string) =>
+  [...projectsOf(db, scope)].reduce((sum, id) => sum + callsToday(db, spentBy(id)), 0);
 const failedTry = (db: Db, scope: string, made: number) => {
-  for (let i = 0; i < made; i++) countBudget(db, spentBy(scope), {});
+  for (let i = 0; i < made; i++) {
+    countBudget(db, spentBy(scope), {});
+    countBudget(db, 'curate-failed', {});
+  }
 };
 const half = (cap: number) => Math.max(2, cap / 2);
 

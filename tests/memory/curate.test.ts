@@ -376,7 +376,7 @@ test("one project's retries and experts' summaries take half of the day's calls,
       expect((await run()).mode).toBe('skip');
     }
     expect(calls()).toEqual([before + 6, 6]);
-    expect(callsToday(db, 'curate-repair')).toBe(4);
+    expect([callsToday(db, 'curate-repair'), callsToday(db, 'curate-failed')]).toEqual([4, 2]);
     // What another project spent in vain holds back none of this one's experts.
     db.prepare(
       `UPDATE budget SET calls = 0 WHERE purpose IN ('curate', 'curate-repair', 'curate-spent:p1')`,
@@ -384,9 +384,24 @@ test("one project's retries and experts' summaries take half of the day's calls,
     db.prepare(
       `INSERT INTO budget(day, purpose, calls) SELECT day, 'curate-spent:p2', 6 FROM budget WHERE purpose = 'curate'`,
     ).run();
+    db.prepare(`UPDATE budget SET calls = 6 WHERE purpose = 'curate-failed'`).run();
     now += 3 * hour;
     await expect(run()).rejects.toThrow();
     expect(callsToday(db, 'curate-repair')).toBe(2);
+    // Failed tries of all projects take at most half too: this project's next retry waits.
+    db.prepare(`UPDATE budget SET calls = 0 WHERE purpose LIKE 'curate-spent:%'`).run();
+    now += 3 * hour;
+    db.prepare(`UPDATE curation SET experts_at = ?`).run(now);
+    expect((await run()).reason).toBe('tried recently');
+    // A project merged into this one brings what it spent along.
+    db.prepare(`UPDATE budget SET calls = 0 WHERE purpose = 'curate-failed'`).run();
+    db.prepare(
+      `INSERT INTO projects(id, name, root, created, last_seen, merged_into) VALUES ('p0', 'old', '/code/old', 1, 2, 'p1')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO budget(day, purpose, calls) SELECT day, 'curate-spent:p0', 6 FROM budget WHERE purpose = 'curate'`,
+    ).run();
+    expect((await run()).reason).toBe('tried recently');
   } finally {
     await dir.cleanup();
   }

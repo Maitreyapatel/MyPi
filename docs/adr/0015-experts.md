@@ -52,8 +52,9 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
   limit), and ordinary passes leave it the last two. A topic with no note left to read wants none.
 - Every call of the topic maker's model counts against its daily limit, also a second try for an answer of no use, and
   none goes past it. After a try that gave nothing, the next waits 3 hours. A project's retries and experts' summaries
-  take at most half of the day's calls, counted for each project: another project's failures hold back none of them.
-  Its first try after a pass that worked is an ordinary pass, as before 0.38, and may go 2 calls past that half.
+  take at most half of the day's calls, counted for each project and every id merged into it. Failed tries of all
+  projects take at most half too, counted apart: another project's failures hold back none of its experts. Its first
+  try after a pass that worked is an ordinary pass, as before 0.38, and may go 2 calls past that half.
 - Names are covered too: a name that stays keeps what it came from in the record. A name the person wrote stays, and so
   does one agents may read; a model's name they may not read gets a new one, also under a lock the person set for
   summary words alone. That lock has a value of its own (3); a lock of 1 is a name the person wrote, as every release
