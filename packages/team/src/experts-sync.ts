@@ -17,6 +17,7 @@ import {
   CHOSEN_KEYS,
   WRITTEN_KEYS,
   type ExpertRecordData,
+  type Expert,
   type ExpertWritten,
   type Row,
 } from '@mypi/memory';
@@ -43,6 +44,19 @@ const ahead = (
   time: 'writtenAt' | 'chosenAt',
   keys: readonly string[],
 ) => laterPart(at, part, Number(shadow[time] ?? 0), shadow, keys);
+
+/** Its reason as it goes: one that stays here is "another expert" there (`listExperts` names it by its `@name`). */
+function sentReason(e: Expert, all: Expert[]): string | null {
+  let reason = e.reason ?? null;
+  for (const other of all)
+    if (reason && other.here && other.scope === e.scope && other.id !== e.id)
+      reason = reason.replace(
+        new RegExp(`@${escape(other.slug)}(?![\\w-])`, 'g'),
+        'another expert',
+      );
+  return reason;
+}
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Whether your experts go to your other computers: the server keeps them, and you let notes about you go. */
 export const expertsTravel = (sync: TeamSync) => sync.features.has('experts') && meOn(sync);
@@ -164,7 +178,7 @@ export function sweepExperts(sync: TeamSync): number {
         last: e.last,
         used: counts.get(e.id) ?? 0,
       },
-      reason: e.reason?.slice(0, 300) ?? null,
+      reason: sentReason(e, all)?.slice(0, 300) ?? null,
       lost: parts.lost,
       read: parts.read,
       named: parts.named,

@@ -302,3 +302,68 @@ it('an expert taken back leaves no words on the laptop’s disk', async () => {
     { deleted: 1, data: '{}' },
   ]);
 });
+
+it('a reason never names an expert that stays here, whichever way two topics merge', async () => {
+  for (const into of ['kept', 'open'] as const) {
+    w = await world();
+    const { desk, lap } = w;
+    const kept = [
+      addNote(desk, 0, 'Zorblax vault rotates on Fridays'),
+      addNote(desk, 1),
+      addNote(desk, 1),
+    ];
+    const zorblax = writeTopic(desk, kept, 'Zorblax vault rotation');
+    await desk.c.route('/memory/here', { id: kept[0] });
+    const releases = writeTopic(
+      desk,
+      [addNote(desk, 0), addNote(desk, 1), addNote(desk, 1)],
+      'Releases',
+    );
+    expect(proposeExperts(db(desk))).toBe(2);
+    // The older expert keeps its topic when two meet.
+    db(desk)
+      .prepare('UPDATE experts SET created = 1 WHERE topic = ?')
+      .run(into === 'kept' ? zorblax : releases);
+    db(desk)
+      .prepare('UPDATE experts SET created = 2 WHERE topic = ?')
+      .run(into === 'kept' ? releases : zorblax);
+    if (into === 'open') {
+      const x = listExperts(db(desk)).find((e) => e.topic === zorblax)!;
+      await choose(desk, x.id, { state: 'aside' });
+    }
+    await syncs(desk, lap, desk, lap);
+    const [from, to] = into === 'kept' ? [releases, zorblax] : [zorblax, releases];
+    db(desk).prepare('UPDATE topics SET archived = 1, merged_into = ? WHERE id = ?').run(to, from);
+    db(desk).prepare('UPDATE items SET topic = ? WHERE topic = ?').run(to, from);
+    proposeExperts(db(desk));
+    await syncs(desk, lap, desk, lap);
+    // On the desk its person still reads which one; nothing else does.
+    expect(JSON.stringify(listExperts(db(desk)).map((e) => e.reason))).toMatch(/zorblax/i);
+    expect(JSON.stringify(w.ann.server.records()), into).not.toMatch(/zorblax/i);
+    expect(
+      JSON.stringify(db(lap).prepare('SELECT data FROM expert_records').all()),
+      into,
+    ).not.toMatch(/zorblax/i);
+    await w.ann.close();
+    w = null;
+  }
+});
+
+it('an expert that rests on a note held back for a secret stays here, with no trace of that note', async () => {
+  w = await world();
+  const { desk, lap } = w;
+  const ids = [
+    addNote(desk, 0, 'The staging box: password is hunter2hunter2'),
+    addNote(desk, 1, 'Staging deploys at noon'),
+    addNote(desk, 1, 'Staging runs node 24'),
+  ];
+  await syncs(desk, lap);
+  const secret = db(desk).prepare('SELECT share, uid FROM items WHERE id = ?').get(ids[0]!) as Row;
+  expect(secret.share).toBe('blocked');
+  writeTopic(desk, ids, 'Staging box');
+  expect(proposeExperts(db(desk))).toBe(1);
+  await syncs(desk, lap, desk, lap);
+  expect(listExperts(db(desk))[0]!.here).toBe(true);
+  expect(JSON.stringify(w.ann.server.records())).not.toContain(String(secret.uid));
+  expect(receivedHere(lap).size).toBe(0);
+});

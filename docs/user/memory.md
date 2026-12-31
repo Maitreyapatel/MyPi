@@ -173,8 +173,8 @@ teammates do not see them. Your other computers bring each one in the same proje
 computers**. Agents there get its summary only while each note it came from is there too, with the same words. **Use it**, **Set aside**, a
 new name or your own words work on any of your computers, and in **Agents** on MyPi Cloud, also with every computer off.
 
-- An expert that rests on a note you kept to one computer stays on that computer, and its page says so. So does
-  one whose name has words of such a note.
+- An expert stays on its computer when it rests on a note kept there, or one held back for a secret. Its page says
+  so. So does one whose name has words of such a note.
 - Only the computer that made an expert writes its summary again. **Take out** works there.
 - A computer proposes nothing that another of yours proposed already, when half of the topic's notes are the same.
 - With `mypi cloud me off` your experts stay on each computer, as notes about you do.

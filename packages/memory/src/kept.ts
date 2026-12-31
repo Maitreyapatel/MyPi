@@ -245,25 +245,25 @@ export const keptNote = (id: number) =>
 /**
  * Whether a name has words of a note kept on this computer, in its project (0.34.2): a model made the name from a topic's
  * notes. Since 0.39 every note kept here in the project counts, not only those in the topic now: the name may be older than
- * a move out of the topic. Then it stays here too.
+ * a move out of the topic. Then it stays here too. A note held back for a secret counts as one kept here.
  */
 export function namedFromKept(db: Db, scope: string, topic: number, name: string): boolean {
   const projects = JSON.stringify([...projectsOf(db, scope)]);
   const here = (
     db
       .prepare(
-        `SELECT * FROM items WHERE author IS NULL AND share = 'private' AND project IN (SELECT value FROM json_each(?))`,
+        `SELECT * FROM items WHERE author IS NULL AND share IN ('private', 'blocked') AND project IN (SELECT value FROM json_each(?))`,
       )
       .all(projects) as Row[]
   )
     .map(toItem)
-    .filter((note) => keptOf(note) === 'here');
+    .filter((note) => keptOf(note) === 'here' || note.share === 'blocked');
   if (!here.length) return false;
   const others = (
     db.prepare('SELECT * FROM items WHERE topic = ? AND author IS NULL').all(topic) as Row[]
   )
     .map(toItem)
-    .filter((note) => keptOf(note) !== 'here')
+    .filter((note) => keptOf(note) !== 'here' && note.share !== 'blocked')
     .map((note) => note.text);
   const transcript = `user: ${others.join(' ').replace(/\s+/g, ' ')}`;
   return fromKept(name, here, { transcript }) !== null;

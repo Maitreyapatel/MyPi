@@ -263,7 +263,7 @@ function placedExperts(db: Db, only?: string): { experts: Expert[]; slugs: Map<n
         scope,
         !!db
           .prepare(
-            `SELECT 1 FROM items WHERE share = 'private' AND private_to IS NULL AND author IS NULL
+            `SELECT 1 FROM items WHERE ((share = 'private' AND private_to IS NULL) OR share = 'blocked') AND author IS NULL
                AND project IN (SELECT value FROM json_each(?)) LIMIT 1`,
           )
           .get(JSON.stringify([...mineOf(scope)])),
@@ -283,7 +283,7 @@ function placedExperts(db: Db, only?: string): { experts: Expert[]; slugs: Map<n
     const unnamed =
       ((row.state === 'used' && !row.slug) || row.state === 'proposed') &&
       !(topic && nameReadable(db, topic, mineOf(scope)));
-    // It rests on a note kept to this computer: it stays here (0.39, T70). So does one whose topic's name, own name or
+    // It rests on a note kept to this computer, or held back for a secret: it stays here (0.39, T70). So does one whose topic's name, own name or
     // `@name` has words of a note kept here in its project: a yes copies the topic's name of that day into both.
     const named = (text: unknown) =>
       typeof text === 'string' && !!text && namedFromKept(db, scope, Number(row.topic), text);
@@ -293,7 +293,7 @@ function placedExperts(db: Db, only?: string): { experts: Expert[]; slugs: Map<n
       (Number(row.topic) > 0 &&
         !!db
           .prepare(
-            `SELECT 1 FROM items WHERE share = 'private' AND private_to IS NULL
+            `SELECT 1 FROM items WHERE ((share = 'private' AND private_to IS NULL) OR share = 'blocked')
              AND ((topic = ? AND project IN (SELECT value FROM json_each(?))) OR id IN (SELECT value FROM json_each(?))) LIMIT 1`,
           )
           .get(
