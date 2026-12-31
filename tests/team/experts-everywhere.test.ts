@@ -31,6 +31,7 @@ function proposed(
   who: Computer,
   folder: string,
   words = ['Smoke test first', 'Tag from main', 'Mac build last'],
+  summary = SUMMARY,
 ) {
   const db = who.memory.db;
   const scope = who.memory.project(folder).id;
@@ -52,7 +53,7 @@ function proposed(
       .prepare(
         `INSERT INTO topics(scope, name, summary, read, created, updated) VALUES (?, 'Releases', ?, ?, 1, 1)`,
       )
-      .run(scope, SUMMARY, readText(db, SUMMARY, ids)).lastInsertRowid,
+      .run(scope, summary, readText(db, summary, ids)).lastInsertRowid,
   );
   for (const id of ids) db.prepare('UPDATE items SET topic = ? WHERE id = ?').run(topic, id);
   expect(proposeExperts(db)).toBe(1);
@@ -166,4 +167,39 @@ it('nothing goes with cloud me off, nor to a server that does not keep experts',
   }
   await settle(desk);
   expect(records()).toHaveLength(1);
+});
+
+it('a secret never goes: masked in a summary, and one in a topic name keeps the expert on its computer', async () => {
+  await work(desk, at);
+  await work(lap, copy);
+  const token = `ghp_${'a1B2c3D4e5'.repeat(4)}`;
+  const { expert } = proposed(desk, at, undefined, `Releases need ${token} to tag.`);
+  changeExpert(desk.memory.db, expert.id, { state: 'used' });
+  await settle(desk, lap);
+  expect(records()).toHaveLength(1);
+  expect(on(lap, copy)[0]!.summary).toBe('Releases need [REDACTED] to tag.');
+  // A topic's name is not masked: with one, the expert stays on the desk, and leaves the server and the laptop.
+  const name = (text: string) =>
+    desk.memory.db.prepare('UPDATE topics SET name = ? WHERE id = ?').run(text, expert.topic);
+  name(`Tag with ${token}`);
+  await settle(desk, lap);
+  expect(records()).toHaveLength(0);
+  expect(on(lap, copy)).toEqual([]);
+  name('Releases');
+  await settle(desk, lap);
+  expect(on(lap, copy)).toHaveLength(1);
+  expect(JSON.stringify(ann.server.records())).not.toContain(token);
+});
+
+it('a proposal whose topic went leaves your other computers', async () => {
+  await work(desk, at);
+  await work(lap, copy);
+  const { expert } = proposed(desk, at);
+  await settle(desk, lap);
+  expect(on(lap, copy)).toHaveLength(1);
+  desk.memory.db.prepare('UPDATE topics SET archived = 1 WHERE id = ?').run(expert.topic);
+  expect(on(desk, at)).toEqual([]);
+  await settle(desk, lap);
+  expect(records()).toHaveLength(0);
+  expect(on(lap, copy)).toEqual([]);
 });

@@ -18,7 +18,14 @@ import {
   type ExpertWritten,
   type Row,
 } from '@mypi/memory';
-import { getMeta, setMeta, type PushOp, type PushResult, type TeamRecord } from '@mypi/shared';
+import {
+  findSecret,
+  getMeta,
+  setMeta,
+  type PushOp,
+  type PushResult,
+  type TeamRecord,
+} from '@mypi/shared';
 import { keyOf, meOn, meRow } from './me.js';
 import { offHere } from './switched-off.js';
 import type { TeamSync } from './sync.js';
@@ -36,6 +43,21 @@ const shadowOf = (sync: TeamSync, uid: string) =>
   sync.db.prepare("SELECT * FROM team_records WHERE kind = 'expert' AND uid = ?").get(uid) as
     | Row
     | undefined;
+
+/**
+ * Whether one made here stays on this computer whatever happens to its project: it rests on a note kept here (T70), or its
+ * words look like a secret, as a topic's name with one stays (topics.ts). One that went before leaves the server then.
+ */
+function keptHere(
+  db: TeamSync['db'],
+  e: { id: number; here?: true; scope: string },
+  parts = expertParts(db, e.id),
+): boolean {
+  if (e.here) return true;
+  if (!parts) return false;
+  const words = [parts.topicName, parts.summary, parts.chosen.name, parts.chosen.own];
+  return !!findSecret([projectName(db, e.scope), ...words].filter(Boolean).join('\n'));
+}
 
 /** Once a server keeps experts: all of yours it has, also those made before this computer asked for them. */
 export async function loadExperts(sync: TeamSync): Promise<void> {
@@ -73,17 +95,19 @@ export function sweepExperts(sync: TeamSync): number {
     sync.queue('expert', uid, String(me.id), 0);
     queued++;
   };
-  for (const e of listExperts(db)) {
+  const all = listExperts(db);
+  for (const e of all) {
     if (e.received) continue;
     const row = db.prepare('SELECT * FROM experts WHERE id = ?').get(e.id) as Row;
     const key = keyOf(sync, e.scope);
     const parts = expertParts(db, e.id);
-    // Its project syncs nowhere, or is off: it stays here, as its notes do.
-    const stays = e.here || !key || !sync.teamOf(e.scope) || off.has(e.scope);
+    const here = keptHere(db, e, parts);
+    // Its project syncs nowhere, or is off: it stays here, as its notes do. What went before stays there.
+    const stays = here || !key || !sync.teamOf(e.scope) || off.has(e.scope);
     const shadow = row.uid ? shadowData(shadowOf(sync, String(row.uid))) : null;
     if (stays || !parts) {
-      // It went once, and rests on a note kept here now: it goes from your other computers too.
-      if (e.here && shadow) queue(String(row.uid));
+      // It went once, and is kept here now: it goes from the server and your other computers too.
+      if (here && shadow) queue(String(row.uid));
       continue;
     }
     const written: ExpertWritten = {
@@ -129,6 +153,11 @@ export function sweepExperts(sync: TeamSync): number {
     )
       queue(uid);
   }
+  // One made here that is listed no more, as a proposal whose topic went: it leaves your other computers.
+  const listed = new Set(all.map((e) => e.id));
+  for (const row of db.prepare('SELECT id, uid FROM experts WHERE uid IS NOT NULL').all() as Row[])
+    if (!listed.has(Number(row.id)) && shadowData(shadowOf(sync, String(row.uid))))
+      queue(String(row.uid));
   // Your choices about those of your other computers, made here.
   for (const row of db
     .prepare('SELECT uid, chosen_at FROM expert_records WHERE deleted = 0')
@@ -151,8 +180,8 @@ export function buildExpertOp(
   const local = db.prepare('SELECT * FROM experts WHERE uid = ?').get(base.uid) as Row | undefined;
   if (local) {
     const e = listExperts(db).find((x) => x.id === Number(local.id));
-    // It rests on a note kept here now: it leaves your other computers.
-    if (!e || e.here) return shadow ? { ...base, deleted: true } : null;
+    // It is kept here now: it leaves your other computers.
+    if (!e || keptHere(db, e)) return shadow ? { ...base, deleted: true } : null;
     if (local.written == null || local.chosen == null) return null;
     const written = JSON.parse(String(local.written)) as Record<string, unknown>;
     const chosen = JSON.parse(String(local.chosen)) as Record<string, unknown>;
