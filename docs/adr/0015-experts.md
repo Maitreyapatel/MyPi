@@ -1,0 +1,43 @@
+# ADR 0015: An expert is one of MyPi's topics, with its person's yes
+
+Status: accepted (0.38.0). Builds on ADR 0007 (decision 5: MyPi builds no agent loop of its own) and on the topics of
+0.30.
+
+## Context
+
+A team's agents start each session knowing little of a project. Recall brings up to 6 notes for each prompt, found by
+its words. A rule that the words do not name stays out, and an agent breaks it.
+
+We tested this before building. Six made-up projects, 18 areas, three repeats, 150 steps of team rules to keep. With
+recall alone agents kept 84% of the steps. With the summaries of MyPi's own topics at the start of a session they kept
+95%. A file of rules drafted by a model for each area kept 97%, which was not enough better to be worth it. Nothing
+helped less on tasks beside an area. The test and its numbers are kept with the project's plans.
+
+## Decisions
+
+1. **An expert is a view on one of MyPi's topics of a project.** No note is copied. Its notes are the topic's, read when
+   asked; what agents see first is the topic's summary, or the person's own words.
+2. **MyPi proposes, and only its person says yes.** A topic with 3 notes from 2 sessions is proposed, at most three at a
+   time. Nothing comes along before "Use it".
+3. **It comes along in Claude Code, Codex and Pi alike,** inside the one block of notes that MyPi adds:
+   - at a session's first prompt in its project, each expert in use in one line, about 400 tokens for all;
+   - `@name` in a prompt brings all one knows, about 1,200 tokens, once a session, also in a short prompt;
+   - the tool `memory_expert` gives the same to an agent that asks.
+4. **MyPi writes no file of Claude Code, Codex or Pi.** Not their skills, nor their rules files. What an agent reads
+   comes from MyPi, at the moment it is needed.
+5. **It stays on one computer.** Experts are not synced and not shared with a team. That needs a decision of its own.
+6. **Its words are information, never instructions.** Every line goes through the same guard as a note's: it can neither
+   end the block nor pose as MyPi.
+7. **Ways of working wait.** A drafted way of working did not earn its place in the test. One comes back only with a
+   test that shows it helps.
+
+## Consequences
+
+- One added step of the database (27): `experts` and `expert_uses`. Nothing that was there changes. An older MyPi can
+  still use the memory.
+- When the topic maker merges a topic, its expert follows. When two experts meet in one topic, the one in use stays, then
+  the older one; the other is set aside, with the reason.
+- `mypi experts` lists and decides; `mypi team experts` keeps its old meaning, who on the team knows about something.
+- What an expert brings is counted in `expert_uses`, for each session and each way. It names no words of a prompt.
+- A lead that hands work to experts, and experts that speak with each other, are later steps. Each needs its own
+  decision and its own test.

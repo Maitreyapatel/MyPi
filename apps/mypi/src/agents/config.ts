@@ -50,6 +50,8 @@ export const CLAUDE_ALLOWED = [
   // 0.36: the team's board, and a goal for it that waits for the person on their own computer.
   'team_board',
   'team_propose_goal',
+  // 0.38: an expert of this project reads only.
+  'memory_expert',
 ].map((t) => `mcp__mypi__${t}`);
 /** Settings MyPi passes on to the agent's MCP server and hooks when they are set here. */
 const PASS_ENV = ['MYPI_CONTEXT', 'MYPI_CONFIG_DIR', 'MYPI_DATA_DIR', 'MYPI_COMMAND_NAME'];

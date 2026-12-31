@@ -1,6 +1,7 @@
 export * from './consolidate.js';
 export * from './cluster.js';
 export * from './curate.js';
+export * from './experts.js';
 export * from './map.js';
 export * from './db.js';
 export * from './embeddings.js';

@@ -29,6 +29,8 @@ const PAGES = ['home', 'knowledge', 'memories', 'handbook', 'project', 'project-
   .concat(['people', 'your-mypi'])
   // 0.36: the board of the person's teams.
   .concat(['board'])
+  // 0.38: Agents, with the experts of the person's projects.
+  .concat(['agents'])
   .map((p) => Type.Literal(p));
 /** A run's four tabs (0.29). */
 const TABS = ['overview', 'attempts', 'agents', 'report'];
@@ -81,6 +83,8 @@ const OTHERS: Record<string, string> = {
   'your-mypi': 'Your MyPi, the page about them and what it may do in their teams',
   board: "the board of their team's goals",
   goal: "a goal on their team's board",
+  agents: 'Agents, with Your MyPi and the experts MyPi made from their projects',
+  expert: 'an expert of one of their projects',
 };
 /** One line for the model about the owner's page; a selection is quoted as data. */
 export function describePage(db: DatabaseSync, p: PageContext): string {

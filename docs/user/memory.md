@@ -136,6 +136,27 @@ You stay in charge: rename a topic (MyPi will not rename it again), move a note 
 `mypi memory map` lists the map and `mypi memory organize` organizes it now. (`mypi memory tidy` is
 different: it uses the model to merge duplicate notes and drop weak ones.)
 
+## Experts
+
+An expert is one of a project's topics that comes along when an agent works there. MyPi proposes one when a topic
+has 3 notes from 2 sessions. Nothing comes along before you say yes.
+
+`mypi ui` → **Agents** shows **Your MyPi** on top, then **Proposed** and **Your experts**. Open one to see **What agents
+see first** and **What it knows**, with each note and where it came from. **Use it** lets it come along. **Change** the
+words agents see first; MyPi no longer rewrites them then. **Take out** moves a note out of the expert; the note stays
+in your memory. **Rename** gives it another `@name`.
+
+When an expert is in use, Claude Code, Codex and Pi get it the same way:
+
+- At the first prompt of a session in its project, each expert in use comes in one line: its `@name` and what agents see
+  first.
+- `@name` in a prompt brings all it knows, once a session. A short prompt works too.
+- Agents can ask for one with the tool `memory_expert`.
+
+It all comes inside the block of notes that MyPi adds, and MyPi writes none of the agents' own files. Experts stay on
+this computer. From a terminal: `mypi experts`, then `mypi experts show NAME`, `use`, `set-aside` and `rename`.
+(`mypi team experts` is different: it says who on your team knows about something.)
+
 ## Fixing memory
 
 | Do this                         | Inside Pi                         | Terminal                  |

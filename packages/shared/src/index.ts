@@ -27,3 +27,4 @@ export * from './checks.js';
 export * from './goals.js';
 export * from './goal-text.js';
 export * from './heads-up.js';
+export * from './expert-text.js';

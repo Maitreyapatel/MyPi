@@ -495,6 +495,23 @@ const BOARD = [
      PRIMARY KEY(project, path, day))`,
   `ALTER TABLE session_checks ADD COLUMN codes TEXT`,
 ];
+/**
+ * 0.38, experts (vision/agents/STEP2.md in the plans):
+ * - `experts`: one of MyPi's topics of a project, once it was proposed as an expert, and what its person decided. `name` and
+ *   `summary` are set when the person changed them, and `name` when they first used it, so that `@name` stays; else the
+ *   topic's own count. `state`: proposed, used, or aside. `reason`: why MyPi set one aside itself. `seen`: how many notes
+ *   it had when its person last looked. No note is copied.
+ * - `expert_uses`: which expert came along in which session, and how: at the start, by `@name`, or through the tool.
+ */
+const EXPERTS = [
+  `CREATE TABLE experts(id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, topic INTEGER NOT NULL,
+     name TEXT, summary TEXT, state TEXT NOT NULL DEFAULT 'proposed' CHECK(state IN ('proposed','used','aside')),
+     reason TEXT, seen INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, decided INTEGER, updated INTEGER NOT NULL)`,
+  `CREATE UNIQUE INDEX experts_topic ON experts(topic)`,
+  `CREATE INDEX experts_scope ON experts(scope, state)`,
+  `CREATE TABLE expert_uses(expert INTEGER NOT NULL, session TEXT NOT NULL,
+     how TEXT NOT NULL CHECK(how IN ('start','name','tool')), at INTEGER NOT NULL, PRIMARY KEY(expert, session, how))`,
+];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -522,6 +539,7 @@ const MIGRATIONS: string[][] = [
   BY_NOTE,
   AGENT_PAGE,
   BOARD,
+  EXPERTS,
 ];
 
 /** The schema this code reads and writes: one step per entry of MIGRATIONS. */

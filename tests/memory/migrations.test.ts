@@ -331,7 +331,7 @@ describe('a memory made by MyPi 0.32.1 (the release before 0.33)', () => {
     before.close();
     const db = openDb(copy, { backups, release: 'MyPi test' });
     expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(26);
+    expect(SCHEMA_VERSION).toBe(27);
     expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
     expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
     expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
@@ -435,7 +435,7 @@ describe('a memory made by MyPi 0.33.0 (the release before 0.34)', () => {
     before.close();
     const db = openDb(copy, { backups, release: 'MyPi test' });
     expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(26);
+    expect(SCHEMA_VERSION).toBe(27);
     expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
     expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
     expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
@@ -538,7 +538,7 @@ describe('a memory made by MyPi 0.34.0 (the release before 0.35)', () => {
     before.close();
     const db = openDb(copy, { backups, release: 'MyPi test' });
     expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(26);
+    expect(SCHEMA_VERSION).toBe(27);
     expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
     expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
     expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
@@ -647,7 +647,11 @@ describe('a memory made by MyPi 0.35.8 (the release before 0.36)', () => {
     const now = shape(db);
     const added = [...now.keys()].filter((name) => !was.has(name)).sort();
     expect(added).toEqual([
+      'index experts_scope',
+      'index experts_topic',
       'index goals_project',
+      'table expert_uses',
+      'table experts',
       'table file_names',
       'table goal_proposals',
       'table goal_runs',
@@ -668,6 +672,57 @@ describe('a memory made by MyPi 0.35.8 (the release before 0.36)', () => {
     expect(SCHEMA_COMPAT).toBe(14);
     db.close();
     expect(readdirSync(backups)).toEqual([expect.stringMatching(/^mypi-before-v25-.*\.sqlite$/)]);
+  });
+});
+
+describe('a memory made by MyPi 0.37.1 (the release before 0.38)', () => {
+  it('opens with every note, its run and attempts; the tables of experts exist, and are empty', () => {
+    const copy = join(dir.path, 'mypi-0.37.1.sqlite');
+    copyFileSync(
+      fileURLToPath(new URL('../fixtures/vault/mypi-0.37.1.sqlite', import.meta.url)),
+      copy,
+    );
+    // The fixture is as 0.37.1 left it (tests/fixtures/vault/make-fixture.mjs).
+    const before = raw(copy);
+    expect(one(before, 'PRAGMA user_version')).toBe(26);
+    expect(meta(before, 'schema_by')).toEqual({ release: 'MyPi 0.37.1', schema: 26 });
+    const shape = (db: DatabaseSync) =>
+      new Map(
+        (
+          db
+            .prepare(
+              "SELECT type || ' ' || name AS name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
+            )
+            .all() as { name: string; sql: string }[]
+        ).map((row) => [row.name, row.sql]),
+      );
+    const was = shape(before);
+    before.close();
+    const db = openDb(copy, { backups, release: 'MyPi test' });
+    expect(one(db, 'PRAGMA user_version')).toBe(SCHEMA_VERSION);
+    expect(SCHEMA_VERSION).toBe(27);
+    expect(one(db, 'SELECT COUNT(*) FROM items')).toBe(3);
+    expect(one(db, "SELECT COUNT(*) FROM tasks WHERE state = 'done'")).toBe(1);
+    expect(one(db, 'SELECT COUNT(*) FROM experiments')).toBe(2);
+    const now = shape(db);
+    const added = [...now.keys()].filter((name) => !was.has(name)).sort();
+    expect(added).toEqual([
+      'index experts_scope',
+      'index experts_topic',
+      'table expert_uses',
+      'table experts',
+    ]);
+    // Nothing that was there changed.
+    for (const [name, sql] of was) expect(now.get(name), name).toBe(sql);
+    expect(one(db, 'SELECT COUNT(*) FROM experts')).toBe(0);
+    expect(one(db, 'SELECT COUNT(*) FROM expert_uses')).toBe(0);
+    expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    // An additive step: 0.37.1 (schema 26) can still use this memory. It was copied first.
+    expect(meta(db, 'compat')).toBe(SCHEMA_COMPAT);
+    expect(SCHEMA_COMPAT).toBe(14);
+    db.close();
+    expect(readdirSync(backups)).toEqual([expect.stringMatching(/^mypi-before-v26-.*\.sqlite$/)]);
   });
 });
 

@@ -390,6 +390,9 @@ export type PageTarget =
   | { page: 'person'; person: string }
   | { page: 'thread'; thread: string }
   | { page: 'your-mypi'; tab?: MyPiTab }
+  // 0.38 (experts, STEP2 in the plans): Agents, with Your MyPi on top and the experts of one project or of all; and one expert.
+  | { page: 'agents'; project?: string }
+  | { page: 'expert'; id: number }
   | { page: 'help'; doc?: string; anchor?: string }
   // 0.18: a coding session on this computer, and the form that starts one.
   | { page: 'new-session' }

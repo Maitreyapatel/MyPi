@@ -67,6 +67,9 @@ test('every page has one address that leads back to it', () => {
     { page: 'your-mypi', tab: 'team' },
     { page: 'your-mypi', tab: 'projects' },
     { page: 'your-mypi', tab: 'did' },
+    { page: 'agents' },
+    { page: 'agents', project: 'git:26e8e863 x/y' },
+    { page: 'expert', id: 12 },
     { page: 'settings' },
     { page: 'help', doc: 'memory', anchor: 'projects-and-topics' },
     { page: 'kit' },
@@ -386,6 +389,7 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
     person: 'u 1',
     thread: 'th_1',
     goal: 'g_1',
+    expert: 3,
   };
   for (const entry of PAGES) {
     // Every `:name` is one of the ids, so nothing is left to fill in.
@@ -439,6 +443,8 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
     session: true,
     watch: true,
     start: true,
+    agents: true,
+    expert: true,
     kit: true,
   };
   expect([...new Set(PAGES.map((e) => e.page))].sort()).toEqual(Object.keys(kinds).sort());

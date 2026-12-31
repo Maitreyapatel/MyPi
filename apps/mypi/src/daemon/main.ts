@@ -68,6 +68,7 @@ import { contextLlm } from '../models.js';
 import { quietPi } from '../pi.js';
 import { BUILD, COMMAND, VERSION } from '../version.js';
 import { goalsFor } from './agents.js';
+import { expertsForPrompt } from './experts.js';
 import { bool, int, optStr, str, strList } from './body.js';
 import { snapshotChecks } from './evidence.js';
 import { Jobs } from './jobs.js';
@@ -198,13 +199,26 @@ export function memoryRoutes(d: DaemonContext) {
     // 0.36: in Pi, whose extension asks here, the goals its person has come with the notes. The hooks say them in Claude Code
     // and Codex (agents.ts), and a tool that asks for the notes gets the notes.
     const goals = isOtherAgent(b.agent) ? [] : goalsFor(d, session, cwd, exclude);
-    if (!goals.length) return recall;
+    // 0.38: so do its project's experts, at the start and by `@name`.
+    const experts = isOtherAgent(b.agent)
+      ? { text: [], lines: [] }
+      : expertsForPrompt(
+          d,
+          session,
+          cwd,
+          typeof b.prompt === 'string' ? b.prompt : '',
+          bool(b, 'first'),
+        );
+    if (!goals.length && !experts.lines.length) return recall;
     return {
       ...recall,
-      text: [recall.text, goalsAtWork(goals)].filter(Boolean).join('\n'),
+      text: [recall.text, goals.length ? goalsAtWork(goals) : '', ...experts.text]
+        .filter(Boolean)
+        .join('\n'),
       lines: [
         ...recall.lines,
         ...goals.map((goal) => ({ ref: goalRef(goal), label: 'goal', text: goalAtWorkLine(goal) })),
+        ...experts.lines,
       ],
     };
   });
