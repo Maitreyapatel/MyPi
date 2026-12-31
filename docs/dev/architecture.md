@@ -114,6 +114,15 @@ judged by this clock or the server's time on the records, whichever is later). O
 this clock was ahead holds (`here`), waits in the outbox, and is dated anew once the clock is right;
 `unsentProblem` says so. A rule that opens more and came from another computer is on Today once
 (`openedElsewhere`), at this computer only: `TodayItem.here` keeps it from a paired browser. `useOf` and `rulesFor` read the rules, and take a value they do not know as "no".
+
+**Experts on all your computers** (0.39, ADR 0016, `packages/team/src/experts-sync.ts`). One made here gets a
+uid when it may first travel, and goes to the `me:` project as a record of kind `expert`, only where the server
+offers `experts`. Its two parts each have a time: what this computer wrote (`experts.written`) and what its person
+chose (`experts.chosen`); `mergeExpert` on the server and `applyExpertRecord` here keep the newer one of each.
+`sweepExperts` takes in what came, and queues what changed. One whose topic rests on a note kept here, or whose
+words look like a secret, stays here (`keptHere`), and leaves the server if it went. One from another computer
+lives in `expert_records` (`packages/memory/src/expert-records.ts`): `listExperts` gives it a number below zero,
+finds its notes by uid, and gives agents its summary only while each of them may be read here.
 **`opens` says which private notes and summaries a "who gets more" rule opens. It is part of the
 privacy boundary:** its table of `share` and `privateTo` is held by `tests/team/agent-opens.test.ts`.
 `sharedBy` gives the shared notes that go with them. `printOf` stands for every rule here
@@ -440,35 +449,37 @@ the real one too, in its repository.
 
 `mypi.sqlite` tables:
 
-| Table                  | Holds                                    |
-| ---------------------- | ---------------------------------------- |
-| `items`                | Notes, with an FTS5 index (`items_fts`)  |
-| `episodes`             | Session summaries, with FTS5             |
-| `archive`              | Archived messages, with FTS5             |
-| `vectors`              | Embeddings                               |
-| `journal`              | Every change to a note, for undo         |
-| `sessions`             | Agent, index and learning offsets        |
-| `recalls`              | What was recalled, searched for and used |
-| `budget`               | Model calls per day                      |
-| `meta`                 | Settings and import state                |
-| `topics`, `curation`   | Topics per project and their summaries   |
-| `chats`, `actions`     | Browser chats and their undoable changes |
-| `tasks`, `experiments` | Research runs and their experiments      |
-| `events`               | The research bus (replayable by `seq`)   |
-| `agents`, `notes`      | Live agents and owner/lead directions    |
-| `questions`, `nodes`   | The inbox and the idea tree              |
-| `findings`             | Cited findings from investigations       |
-| `watches`              | Results measured again on a schedule     |
-| `team_projects`        | Team projects this memory belongs to     |
-| `team_records`         | Mirror of the server's records           |
-| `team_outbox`          | Changes waiting to go to the server      |
-| `team_users`           | Teammates' names                         |
-| `goals`, `goal_work`   | A team's board, and what is said of it   |
-| `goal_runs`            | Which goal a run was for                 |
-| `goal_proposals`       | Goals an agent proposed, only here       |
-| `file_names`           | Names of files on their way to a team    |
-| `teammate_files`       | Names of files from teammates            |
-| `heads_ups`            | Which file an agent heard of on a day    |
+| Table                    | Holds                                    |
+| ------------------------ | ---------------------------------------- |
+| `items`                  | Notes, with an FTS5 index (`items_fts`)  |
+| `episodes`               | Session summaries, with FTS5             |
+| `archive`                | Archived messages, with FTS5             |
+| `vectors`                | Embeddings                               |
+| `journal`                | Every change to a note, for undo         |
+| `sessions`               | Agent, index and learning offsets        |
+| `recalls`                | What was recalled, searched for and used |
+| `budget`                 | Model calls per day                      |
+| `meta`                   | Settings and import state                |
+| `topics`, `curation`     | Topics per project and their summaries   |
+| `chats`, `actions`       | Browser chats and their undoable changes |
+| `tasks`, `experiments`   | Research runs and their experiments      |
+| `events`                 | The research bus (replayable by `seq`)   |
+| `agents`, `notes`        | Live agents and owner/lead directions    |
+| `questions`, `nodes`     | The inbox and the idea tree              |
+| `findings`               | Cited findings from investigations       |
+| `watches`                | Results measured again on a schedule     |
+| `team_projects`          | Team projects this memory belongs to     |
+| `team_records`           | Mirror of the server's records           |
+| `team_outbox`            | Changes waiting to go to the server      |
+| `team_users`             | Teammates' names                         |
+| `goals`, `goal_work`     | A team's board, and what is said of it   |
+| `goal_runs`              | Which goal a run was for                 |
+| `goal_proposals`         | Goals an agent proposed, only here       |
+| `file_names`             | Names of files on their way to a team    |
+| `teammate_files`         | Names of files from teammates            |
+| `heads_ups`              | Which file an agent heard of on a day    |
+| `experts`, `expert_uses` | Experts and the sessions they came in    |
+| `expert_records`         | Experts from your other computers        |
 
 Schema changes go in `MIGRATIONS` in `packages/memory/src/db.ts`.
 
