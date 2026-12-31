@@ -293,6 +293,16 @@ export function changeReceived(
   ).run(JSON.stringify(next), Number(next.chosenAt), seen, now, Number(row.id));
 }
 
+/** The uid of an expert's record on the server, once it has one: made here, or from another computer. */
+export function expertUid(db: Db, e: Pick<Expert, 'id'>): string | null {
+  const row = (
+    e.id < 0
+      ? db.prepare('SELECT uid FROM expert_records WHERE id = ?').get(-e.id)
+      : db.prepare('SELECT uid FROM experts WHERE id = ?').get(e.id)
+  ) as Row | undefined;
+  return typeof row?.uid === 'string' ? row.uid : null;
+}
+
 /** The uids of the experts of these projects, made here or on another computer: what goes when they are switched off. */
 export function expertUidsIn(db: Db, ids: readonly string[]): string[] {
   const wanted = new Set(ids.flatMap((id) => [...projectsOf(db, resolveProject(db, id))]));

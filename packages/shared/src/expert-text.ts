@@ -64,6 +64,8 @@ export type ExpertView = Expert & {
   shown?: boolean;
   /** For its person only: MyPi's summary of the topic, also while agents get none (0.38). */
   topicSummary?: string;
+  /** Its record in your own project on the server, once it went or came (0.39): MyPi Cloud lists it once. */
+  uid?: string;
 };
 /** What `/experts` answers: `waiting`, the proposals behind the three shown. */
 export interface ExpertsView {

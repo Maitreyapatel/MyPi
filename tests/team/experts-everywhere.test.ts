@@ -3,6 +3,7 @@ import {
   changeExpert,
   expertByName,
   expertNotes,
+  expertUid,
   listExperts,
   proposeExperts,
   readText,
@@ -75,6 +76,9 @@ it('a yes on the desk brings the expert along on the laptop, by @name and at the
     id: string;
   };
   expect(records()[0]!.project).toBe(me.id);
+  // Both computers name it by the uid of its record, so MyPi Cloud lists it once.
+  expect(expertUid(lap.memory.db, on(lap, copy)[0]!)).toBe(records()[0]!.uid);
+  expect(expertUid(desk.memory.db, expert)).toBe(records()[0]!.uid);
   const there = on(lap, copy);
   expect(there).toEqual([
     expect.objectContaining({ received: true, state: 'used', slug: 'releases', summary: SUMMARY }),

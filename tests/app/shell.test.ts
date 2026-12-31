@@ -265,7 +265,7 @@ test('People is at the foot for a person in a team, and marked on each of its pa
 });
 
 test('Agents opens where the page around MyPi keeps your experts, else here (0.39)', () => {
-  const agents = (change: Partial<LocalParts>) => localModel(parts(change)).places.more[0];
+  const agents = (change: Partial<LocalParts>) => localModel(parts(change)).places.more?.[0];
   expect(agents({ route: { page: 'agents' } })).toEqual({
     label: 'Agents',
     href: '#/agents',

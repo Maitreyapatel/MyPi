@@ -21,6 +21,7 @@ import {
   expertById,
   expertByName,
   expertNotes,
+  expertUid,
   expertUseCounts,
   expertUsesIn,
   lastReset,
@@ -119,11 +120,13 @@ const forPage = (d: DaemonContext, { from: _from, ...e }: Expert, counts: Map<nu
   const topic = d.memory.db
     .prepare('SELECT summary FROM topics WHERE id = ? AND archived IS NULL')
     .get(e.topic) as { summary: string | null } | undefined;
+  const uid = expertUid(d.memory.db, e);
   return {
     ...e,
     projectName: projectName(d.memory.db, e.scope) ?? e.scope,
     sessionsUsed: counts.get(e.id) ?? 0,
     ...(topic?.summary?.trim() ? { topicSummary: topic.summary.trim() } : {}),
+    ...(uid ? { uid } : {}),
   };
 };
 
