@@ -17,11 +17,11 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
 
 1. **An expert is a view on one of MyPi's topics of a project.** No note is copied. Its notes are the topic's that recall
    may show, read when asked. What agents see first is the person's own words, or the topic's summary. The topic maker
-   reads no held or hidden note. With each summary it keeps every note it was shown, with a fingerprint of their words as
-   shown: any of them may be in it. Agents get a summary only while all of those are still in the project, active or
-   pinned, neither held nor hidden, with the same words. A sentence that cites a note the expert lacks goes. Secrets are
-   taken out of both. When a summary goes this way, the topic maker writes it again within 3 hours, or the next day once
-   it has used half of its calls for the day.
+   reads no held or hidden note. The summary of an expert in use is written apart, from its topic's own notes alone. With
+   each summary MyPi keeps every note the model was shown, with a fingerprint of their words as shown: any of them may be
+   in it. Agents get a summary only while all of those are still in the project, active or pinned, neither held nor
+   hidden, with the same words. A sentence that cites a note the expert lacks goes. Secrets are taken out of both. When a
+   summary goes this way, it is written again within 3 hours, or the next day once half of the day's calls are used.
 2. **MyPi proposes, and only its person says yes.** A topic with 3 notes from 2 sessions is proposed, at most three at a
    time. Nothing comes along before "Use it", also not by `@name` or the tool.
 3. **It comes along in Claude Code, Codex and Pi alike,** inside the one block of notes that MyPi adds:
@@ -43,18 +43,18 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
   changes. An older MyPi can still use the memory; a summary it writes again has no record, and is read as an old one.
 - A summary from before 0.38 has no record, and the journal cannot say what it holds: an update pass carried old words
   along. Agents get none of it. Once an expert of its project is in use, the topic maker writes it again.
-- Where an expert is in use, the topic maker's model is shown no topic summary or name that agents may not read. Such a
-  topic is shown by its number, and gets a new name and summary from its notes. Elsewhere it is shown all, as before;
-  what it writes then waits too.
-- One note that goes takes along every summary of its project that it was shown with, until it is written again. That
-  costs one call of the model: at most one every 3 hours for a project. Repairs take at most half of the day's calls
-  (one at a small limit), and ordinary passes leave them the last two. A repair asks for a new name and summary only for
-  the topics of experts in use, and for none without a note left to read; other topics keep their names.
+- The topic maker's passes stay as before 0.38: they show every topic, and write no expert's name or summary. Those
+  are written in a call of their own, which shows the model only the topics' own notes, and a name agents may read. So
+  a change elsewhere in the project takes no expert's summary away. A summary from a pass that was shown words agents
+  may not read keeps that in its record, and the topic waits like an old one if it becomes an expert.
+- That call comes within 3 hours of a change agents may not read, and once a day for new notes, or a cited note that
+  went to another topic. It takes at most half of the day's calls (one at a small limit), and ordinary passes leave it
+  the last two. A topic with no note left to read wants none.
 - Every call of the topic maker's model counts against its daily limit, also a second try for an answer of no use, and
-  none goes past it. After a try that gave nothing, the next waits as a repair does.
-- Names are covered too: a pass keeps what the names it showed came from, and new words for a summary under the model's
-  name keep what that name came from. A name the person wrote stays; a model's name that agents may not read gets a new
-  one, also under a lock the person set for summary words alone.
+  none goes past it. After a try that gave nothing, the next waits 3 hours.
+- Names are covered too: a name that stays keeps what it came from in the record. A name the person wrote stays, and so
+  does one agents may read; a model's name they may not read gets a new one, also under a lock the person set for
+  summary words alone.
 - An expert keeps the name it had at its yes, which may come from a note that goes later: its person sees it and can
   rename it. Words the person wrote for an expert stay as written.
 - When the topic maker merges a topic, its expert follows, and so it does into the project that two projects merge into.

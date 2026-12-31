@@ -153,9 +153,10 @@ When an expert is in use, Claude Code, Codex and Pi get it the same way:
 - `@name` in a prompt brings all it knows, once a session. A short prompt works too. One prompt brings two at most.
 - Agents can ask for one with the tool `memory_expert`.
 
-Only experts in use come along, also by name. MyPi keeps which notes a topic's summary was written from. Agents get the
-summary only while all of those are still there and unchanged, and none is hidden or waits for your OK. Otherwise the
-topic maker writes it again within 3 hours, or the next day when it has used half of its calls for the day. Summaries from before 0.38 wait for that too. Words you write for an expert
+Only experts in use come along, also by name. The summary of an expert in use is written from its topic's own notes,
+and MyPi keeps which notes those were. Agents get the summary only while all of them are still there and unchanged, and
+none is hidden or waits for your OK. Otherwise it is written again within 3 hours, or the next day when half of the
+day's calls for organizing are used. New notes come into it once a day. Summaries from before 0.38 wait for that too. Words you write for an expert
 stay as you wrote them, also when a note goes. When the topic maker merges two
 topics, the expert in use keeps them; the other is set aside and says where its notes went. If those are notes you set
 aside, the expert waits for a new **Use it**.

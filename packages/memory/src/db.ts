@@ -516,6 +516,8 @@ const EXPERTS = [
   `ALTER TABLE topics ADD COLUMN read TEXT`,
   // When the topic maker last asked its model, also in vain: a summary it writes again waits at least 3 hours after it.
   `ALTER TABLE curation ADD COLUMN tried_at INTEGER`,
+  // When the summaries of experts in use were last written apart, or tried.
+  `ALTER TABLE curation ADD COLUMN experts_at INTEGER`,
   // A lock from before 0.38 came from a rename on the page: the name is the person's (2). Older releases read any lock.
   `UPDATE topics SET locked = 2 WHERE locked = 1`,
 ];

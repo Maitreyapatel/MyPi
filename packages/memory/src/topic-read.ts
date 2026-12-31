@@ -129,18 +129,41 @@ export function expertTopics(db: Db, scope?: string): number[] {
 }
 export const hasExpertInUse = (db: Db, scope?: string): boolean =>
   expertTopics(db, scope).length > 0;
-/** Whether an expert in use waits for a summary agents may read: then the topic maker writes its topic again. */
-export function summaryWanted(db: Db, scope: string): boolean {
+const HOUR = 3_600_000;
+/**
+ * The topics of experts in use whose summary is written again (0.38), apart from the topic maker's passes: one agents may no
+ * longer read, or none; and once a day, one with notes it was not written from, or citing a note that went to another topic.
+ * A topic with no note left that may be read wants nothing: there is nothing to write it from.
+ */
+export function expertsDue(db: Db, scope: string, now = Date.now()): Row[] {
   const topics = db
     .prepare(
       `SELECT t.* FROM experts e JOIN topics t ON t.id = e.topic
-       WHERE e.state = 'used' AND e.summary IS NULL AND e.scope = ? AND t.archived IS NULL AND t.summary != ''
-       -- With no note left that may be read, there is nothing to write it again from.
-       AND EXISTS (SELECT 1 FROM items i WHERE i.topic = t.id AND i.status IN ('active','pinned')
-                   AND i.held = 0 AND i.hidden = 0)`,
+       WHERE e.state = 'used' AND e.summary IS NULL AND e.scope = ? AND t.archived IS NULL`,
     )
     .all(scope) as Row[];
-  if (!topics.length) return false;
+  if (!topics.length) return [];
   const mine = projectsOf(db, scope);
-  return topics.some((t) => !readable(db, readOf(t), mine));
+  const notesOf = db.prepare(
+    `SELECT id FROM items WHERE topic = ? AND kind = 'project' AND status IN ('active','pinned') AND held = 0 AND hidden = 0`,
+  );
+  return topics.filter((t) => {
+    const notes = (notesOf.all(Number(t.id)) as Row[]).map((r) => Number(r.id));
+    if (!notes.length) return false;
+    const read = readOf(t);
+    if (!String(t.summary).trim() || !readable(db, read, mine)) return true;
+    let cites: number[] = [];
+    try {
+      cites = (JSON.parse(String(t.cites ?? '[]')) as unknown[]).map(Number);
+    } catch {
+      // No citations kept.
+    }
+    return (
+      now - Number(t.updated) >= 20 * HOUR &&
+      (notes.some((id) => !read.ids.includes(id)) || cites.some((id) => !notes.includes(id)))
+    );
+  });
 }
+/** Whether an expert in use waits for its summary to be written again. */
+export const summaryWanted = (db: Db, scope: string, now = Date.now()): boolean =>
+  expertsDue(db, scope, now).length > 0;

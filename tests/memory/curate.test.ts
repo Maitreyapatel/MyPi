@@ -171,113 +171,133 @@ test('the topic maker never reads a held or hidden note, and keeps what each sum
   }
 });
 
-test('an expert in use whose summary agents may no longer read gets a new one within 3 hours, from nothing they may not read', async () => {
+test('an expert in use whose summary agents may no longer read gets a new one within 3 hours, from its own notes alone', async () => {
   const { dir, db, items, ids } = await fixture();
   try {
     const hour = 3_600_000;
     let now = 100 * hour;
     let broken = false;
-    let topics: number[] = [];
-    // An update answers for the topics that need a new name and summary.
+    // The writer answers for each topic it is shown, and names one shown without a name.
     const llm = fakeLlm([
       full(ids),
-      (_, user) => {
-        if (broken) return 'not json';
-        return JSON.stringify({
-          summary: [],
-          topics: topics
-            .filter((id) => user.includes(`t:${id}: needs a new name and summary`))
-            .map((id, i) => ({
-              id,
-              name: i ? 'Deploys' : 'Tests',
-              summary: i ? `How to deploy [m:${ids[0]}].` : `How to test [m:${ids[1]}].`,
-            })),
-        });
-      },
+      (_, user) =>
+        broken
+          ? 'not json'
+          : JSON.stringify({
+              topics: [...user.matchAll(/^t:(\d+)$/gm)].map((m) => ({
+                id: Number(m[1]),
+                name: 'Tests',
+                summary: `How to test [m:${ids[1]}].`,
+              })),
+            }),
     ]);
     const run = () => curateScope({ db, items, llm, now: () => now }, 'p1');
     await run();
-    topics = projectHub(db, 'p1').topics.map((t) => t.id);
+    const [testing] = projectHub(db, 'p1').topics.map((t) => t.id) as [number];
     // As "Use it" leaves it: with the name and `@name` it had then.
     db.prepare(
       `INSERT INTO experts(topic, scope, state, name, slug, created, decided, updated) VALUES (?, 'p1', 'used', 'Testing', 'testing', 1, 1, 1)`,
-    ).run(topics[0]!);
+    ).run(testing);
     const summary = () => listExperts(db, 'p1')[0]!.summary;
     expect(summary()).toBe('How to test.');
     expect((await run()).reason).toBe('unchanged');
-    // Each way: the summary goes at once, and an update writes it again within 3 hours. It is shown no summary or name
-    // that agents may not read; the topic gets a new name with its new summary.
+    // Each way: the summary goes at once, and is written again within 3 hours, from its topic's notes and nothing else.
     const ways: [string, () => void][] = [
       [
         'reworded by a teammate',
-        () => db.prepare(`UPDATE items SET text = 'New words' WHERE id = ?`).run(ids[2]!),
+        () => db.prepare(`UPDATE items SET text = 'New words' WHERE id = ?`).run(ids[7]!),
       ],
       [
         'corrected',
-        () => db.prepare(`UPDATE items SET status = 'superseded' WHERE id = ?`).run(ids[4]!),
+        () => db.prepare(`UPDATE items SET status = 'superseded' WHERE id = ?`).run(ids[5]!),
       ],
-      ['forgotten', () => items.forget(ids[6]!, 'test')],
+      ['forgotten', () => items.forget(ids[3]!, 'test')],
       ['written before 0.38', () => db.prepare('UPDATE topics SET read = NULL').run()],
-      // Fewer than 6 notes are left: the summary still comes back.
-      ['forgotten, 4 left', () => [ids[3]!, ids[5]!].forEach((id) => items.forget(id, 'test'))],
     ];
+    let last = -Infinity;
     for (const [way, change] of ways) {
       // The day's calls are tested below.
       db.prepare(`UPDATE budget SET calls = 0 WHERE purpose LIKE 'curate%'`).run();
       change();
       expect(summary(), way).toBe('');
-      expect(summaryWanted(db, 'p1'), way).toBe(true);
-      now += 2 * hour;
-      expect((await run()).mode, way).toBe('skip');
-      now += hour;
+      expect(summaryWanted(db, 'p1', now), way).toBe(true);
+      if (now - last < 3 * hour) {
+        expect((await run()).mode, way).toBe('skip');
+        now = last + 3 * hour;
+      }
       const calls = llm.calls.length;
-      expect((await run()).mode, way).toBe('incremental');
+      expect((await run()).mode, way).toBe('experts');
+      last = now;
       const user = llm.calls[calls]!.user;
-      expect(user, way).not.toMatch(/How to test|Testing|How to deploy|Deployment/);
+      expect(user, way).toContain(`m:${ids[1]} `);
+      expect(user, way).not.toMatch(/How to test|Testing|How to deploy|Deployment|Deploy with/);
       expect(summary(), way).toBe('How to test.');
       expect(listExperts(db, 'p1')[0]!.name, way).toBe('Testing');
-      expect(summaryWanted(db, 'p1'), way).toBe(false);
+      expect(summaryWanted(db, 'p1', now), way).toBe(false);
+      now += 2 * hour;
     }
+    // Now it is written from its own notes: a note of another topic changes nothing.
+    db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[2]!);
+    expect(summary()).toBe('How to test.');
+    // A note it was not written from comes: it is written again once a day.
+    db.prepare('UPDATE items SET topic = ? WHERE id = ?').run(testing, ids[2]!);
+    expect(summaryWanted(db, 'p1', now)).toBe(false);
+    expect(summaryWanted(db, 'p1', last + 20 * hour)).toBe(true);
     // An answer of no use counts as a call, and the next try waits 3 hours too.
     db.prepare(`UPDATE budget SET calls = 0 WHERE purpose LIKE 'curate%'`).run();
-    const before = callsToday(db, 'curate');
-    db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[0]!);
+    db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[1]!);
     broken = true;
-    now += 3 * hour;
+    now = last + 3 * hour;
     await expect(run()).rejects.toThrow();
     // Both calls count: the answer, and the try again for one object.
-    expect(callsToday(db, 'curate')).toBe(before + 2);
+    expect([callsToday(db, 'curate'), callsToday(db, 'curate-repair')]).toEqual([2, 2]);
+    // Ordinary passes stay away here.
+    db.prepare('UPDATE curation SET curated_at = ?').run(now);
     now += hour;
     expect((await run()).mode).toBe('skip');
-    // Repairs take at most half of the day's calls, with room for a try's two calls.
+    // It takes at most half of the day's calls, with room for a try's two calls.
     broken = false;
     now += 3 * hour;
     db.prepare(`UPDATE budget SET calls = 5 WHERE purpose = 'curate-repair'`).run();
     expect((await run()).mode).toBe('skip');
     db.prepare(`UPDATE budget SET calls = 4 WHERE purpose = 'curate-repair'`).run();
-    expect((await run()).mode).toBe('incremental');
+    expect((await run()).mode).toBe('experts');
   } finally {
     await dir.cleanup();
   }
 });
 
-test('where no expert is in use, the topic maker is shown all as before; what it writes then waits', async () => {
+test('an ordinary pass shows every topic as before 0.38, keeps what each came from, and writes no expert', async () => {
   const { dir, db, items, ids } = await fixture();
   try {
     const now = () => 1000;
     await curateScope({ db, items, llm: fakeLlm([full(ids)]), now }, 'p1');
     const [testing, deploying] = projectHub(db, 'p1').topics.map((t) => t.id) as [number, number];
-    // A note of Deploys changes: its summary may no longer be read, and an update shows it all the same.
-    db.prepare(`UPDATE items SET text = 'New words', updated = 2000 WHERE id = ?`).run(ids[2]!);
-    const update = fakeLlm([
-      JSON.stringify({ summary: [], topics: [{ id: testing, summary: `Tests [m:${ids[1]}].` }] }),
-    ]);
-    await curateScope({ db, items, llm: update, now }, 'p1', { force: true });
-    expect(update.calls[0]!.user).toContain('How to deploy');
+    db.prepare(
+      `INSERT INTO experts(topic, scope, state, name, slug, created, decided, updated) VALUES (?, 'p1', 'used', 'Deploys', 'deploys', 1, 1, 1)`,
+    ).run(deploying);
     const row = (id: number) =>
       db.prepare('SELECT * FROM topics WHERE id = ?').get(id) as Record<string, unknown>;
-    expect(readOf(row(testing)).stale).toBe(true);
-    expect(readOf(row(deploying)).stale).toBeUndefined();
+    const before = row(deploying);
+    // A note of Deployment changes: its summary may no longer be read, and an update shows it all the same.
+    db.prepare(`UPDATE items SET text = 'New words', updated = 2000 WHERE id = ?`).run(ids[2]!);
+    const update = fakeLlm([
+      JSON.stringify({
+        summary: [],
+        topics: [
+          { id: testing, summary: `Tests [m:${ids[1]}].` },
+          { id: deploying, summary: `Deploys [m:${ids[0]}].` },
+        ],
+      }),
+    ]);
+    await curateScope({ db, items, llm: update, now }, 'p1', { force: true });
+    const user = update.calls[0]!.user;
+    expect(user).toContain(`t:${deploying} Deployment: How to deploy`);
+    expect(user).toContain(`t:${testing} Testing: How to test`);
+    // What it wrote may hold the old words: agents may not read it. The expert's topic is written apart.
+    expect(row(testing).summary).toBe(`Tests [m:${ids[1]}].`);
+    expect(readable(db, readOf(row(testing)), new Set(['p1']))).toBe(false);
+    expect(row(deploying)).toEqual(before);
   } finally {
     await dir.cleanup();
   }
@@ -324,7 +344,7 @@ test('the model is never called past the daily limit, and a project whose answer
   }
 });
 
-test('a full pass shows the names of topics, and keeps what those were written from too', async () => {
+test('a full pass shows the names of topics, keeps what those were written from too, and leaves an expert as it is', async () => {
   // More notes than a full pass shows: the newest is never in its prompt.
   const { dir, db, items, ids } = await fixture(125);
   try {
@@ -342,31 +362,37 @@ test('a full pass shows the names of topics, and keeps what those were written f
     db.prepare(
       `INSERT INTO experts(topic, scope, state, name, slug, created, decided, updated) VALUES (?, 'p1', 'used', 'Testing', 'testing', 1, 1, 1)`,
     ).run(testing);
-    const again = fakeLlm([full(ids)]);
+    const row = (id: number) =>
+      db.prepare('SELECT * FROM topics WHERE id = ?').get(id) as Record<string, unknown>;
+    const expert = row(testing);
+    const again = fakeLlm([full(ids, ['Tests', 'Shipping'])]);
     await curateScope({ db, items, llm: again, now }, 'p1', { force: true, full: true });
-    expect(again.calls[0]!.user).toContain('Pin 4711');
+    expect(again.calls[0]!.user).toContain(`t:${deploying} Pin 4711`);
     expect(again.calls[0]!.user).not.toContain(`m:${newest} `);
-    const row = db.prepare('SELECT * FROM topics WHERE id = ?').get(testing) as Record<
-      string,
-      unknown
-    >;
-    expect(readOf(row).ids).toContain(newest);
+    // The topic of the name it was shown keeps what that came from.
+    expect(row(deploying).name).toBe('Shipping');
+    expect(readOf(row(deploying)).ids).toContain(newest);
+    // The expert's topic keeps its name, its summary and their record.
+    expect(row(testing)).toMatchObject({
+      name: expert.name,
+      summary: expert.summary,
+      read: expert.read,
+    });
     items.forget(newest, 'test');
-    expect(listExperts(db, 'p1')[0]!.summary).toBe('');
+    expect(listExperts(db, 'p1')[0]!.summary).toBe('How to test.');
   } finally {
     await dir.cleanup();
   }
 });
 
-test('a repair asks only for the topics of experts in use, never for one without a note to read, and has calls kept for it', async () => {
+test('experts are written from their own notes alone, never one without a note to read, and have calls kept for them', async () => {
   const { dir, db, items, ids } = await fixture();
   try {
     const hour = 3_600_000;
     let now = 100 * hour;
     const answer = (_: string, user: string) =>
       JSON.stringify({
-        summary: [],
-        topics: [...user.matchAll(/t:(\d+): needs a new/g)].map((m) => ({
+        topics: [...user.matchAll(/^t:(\d+)/gm)].map((m) => ({
           id: Number(m[1]),
           name: 'New name',
           summary: `Tests [m:${ids[1]}].`,
@@ -381,45 +407,48 @@ test('a repair asks only for the topics of experts in use, never for one without
     ).run(testing);
     const name = (id: number) =>
       (db.prepare('SELECT name FROM topics WHERE id = ?').get(id) as { name: string }).name;
-    // One note changes: both summaries may no longer be read, but only the expert's topic is asked for and renamed.
-    db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[2]!);
+    // One of its notes changes: only its own notes are shown, and only its topic gets a new name and summary.
+    db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[3]!);
     now += 3 * hour;
-    expect((await run()).mode).toBe('incremental');
+    expect((await run()).mode).toBe('experts');
     const user = llm.calls.at(-1)!.user;
-    expect(user).toContain(`t:${testing}: needs a new name and summary`);
-    expect(user).toMatch(new RegExp(`^t:${deploying}$`, 'm'));
+    expect(user).toMatch(new RegExp(`^t:${testing}$`, 'm'));
+    expect(user).not.toContain(`t:${deploying}`);
+    expect(user).not.toContain('Deploy with');
     expect([name(testing), name(deploying)]).toEqual(['New name', 'Deployment']);
-    // Ordinary passes leave the last two calls of the day for repairs.
+    // Ordinary passes leave the last two calls of the day for it.
     db.prepare(`UPDATE budget SET calls = 10 WHERE purpose = 'curate'`).run();
     await expect(
       curateScope({ db, items, llm, now: () => now }, 'p1', { force: true, full: true }),
     ).resolves.toMatchObject({ reason: 'daily limit for organizing reached' });
-    db.prepare(`UPDATE items SET text = 'More words' WHERE id = ?`).run(ids[1]!);
+    db.prepare(`UPDATE items SET text = 'More words' WHERE id = ?`).run(ids[3]!);
     now += 3 * hour;
-    expect((await run()).mode).toBe('incremental');
-    // At a small limit one repair still runs.
+    expect((await run()).mode).toBe('experts');
+    // At a small limit it still runs once.
     db.prepare(`UPDATE budget SET calls = 0 WHERE purpose LIKE 'curate%'`).run();
-    db.prepare(`UPDATE items SET text = 'Words again' WHERE id = ?`).run(ids[1]!);
+    db.prepare(`UPDATE items SET text = 'Words again' WHERE id = ?`).run(ids[3]!);
     now += 3 * hour;
-    expect((await run(3)).mode).toBe('incremental');
+    expect((await run(3)).mode).toBe('experts');
     // A topic with no note left that may be read wants nothing.
     db.prepare(`UPDATE items SET status = 'retired' WHERE topic = ?`).run(testing);
-    expect(summaryWanted(db, 'p1')).toBe(false);
+    expect(summaryWanted(db, 'p1', now + 99 * hour)).toBe(false);
   } finally {
     await dir.cleanup();
   }
 });
 
-test('a repair keeps only a name its person wrote; a model name kept by a lock on new summary words gets a new one', async () => {
+test('the writer keeps a name its person wrote, and one agents may read; a model name they may not read gets a new one', async () => {
   const { dir, db, items, ids } = await fixture();
   try {
     const hour = 3_600_000;
     let now = 100 * hour;
+    let named = 0;
     const answer = (_: string, user: string) => {
-      const m = /t:(\d+)( \(locked\))?: needs a new/.exec(user);
+      const m = /^t:(\d+)/m.exec(user);
       return JSON.stringify({
-        summary: [],
-        topics: m ? [{ id: Number(m[1]), name: 'New name', summary: `Tests [m:${ids[1]}].` }] : [],
+        topics: m
+          ? [{ id: Number(m[1]), name: `Name ${++named}`, summary: `Tests [m:${ids[1]}].` }]
+          : [],
       });
     };
     const llm = fakeLlm([full(ids), answer]);
@@ -434,23 +463,42 @@ test('a repair keeps only a name its person wrote; a model name kept by a lock o
         name: string;
         locked: number;
       };
+    const last = () => llm.calls.at(-1)!.user;
     // New words for the summary alone: the name stays the model's, under a lock.
     editTopic(db, testing, { summary: 'How we test.' });
     expect(topic()).toEqual({ name: 'Testing', locked: 1 });
-    db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[1]!);
+    db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[3]!);
     now += 3 * hour;
-    await run();
-    expect(llm.calls.at(-1)!.user).toContain(`t:${testing}: needs a new name and summary`);
-    expect(topic()).toEqual({ name: 'New name', locked: 1 });
+    expect((await run()).mode).toBe('experts');
+    expect(last()).toMatch(new RegExp(`^t:${testing}$`, 'm'));
+    expect(topic()).toEqual({ name: 'Name 1', locked: 1 });
+    // A note comes that it was not written from: a day later it is written again, under the name it has, which agents may read.
+    // One it was written from goes to the other topic.
+    db.prepare('UPDATE items SET topic = ? WHERE id = ?').run(testing, ids[2]!);
+    db.prepare('UPDATE items SET topic = (SELECT topic FROM items WHERE id = ?) WHERE id = ?').run(
+      ids[0]!,
+      ids[5]!,
+    );
+    now += 20 * hour;
+    expect((await run()).mode).toBe('experts');
+    expect(last()).toMatch(new RegExp(`^t:${testing} Name 1$`, 'm'));
+    expect(topic().name).toBe('Name 1');
+    // What that name came from stays in the record.
+    const row = db.prepare('SELECT * FROM topics WHERE id = ?').get(testing) as Record<
+      string,
+      unknown
+    >;
+    expect(last()).not.toContain(`m:${ids[5]} `);
+    expect(readOf(row).ids).toContain(ids[5]);
     // A name its person wrote stays.
     editTopic(db, testing, { name: 'Our tests' });
     expect(topic()).toEqual({ name: 'Our tests', locked: 2 });
     editTopic(db, testing, { summary: 'How we test now.' });
     expect(topic().locked).toBe(2);
-    db.prepare(`UPDATE items SET text = 'More words' WHERE id = ?`).run(ids[1]!);
+    db.prepare(`UPDATE items SET text = 'More words' WHERE id = ?`).run(ids[3]!);
     now += 3 * hour;
-    await run();
-    expect(llm.calls.at(-1)!.user).toContain(`t:${testing} (locked): needs a new summary`);
+    expect((await run()).mode).toBe('experts');
+    expect(last()).toMatch(new RegExp(`^t:${testing} \\(locked\\) Our tests$`, 'm'));
     expect(topic()).toEqual({ name: 'Our tests', locked: 2 });
   } finally {
     await dir.cleanup();

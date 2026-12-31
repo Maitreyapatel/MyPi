@@ -4,13 +4,13 @@ import { callsToday, countBudget, newBatch, today, transaction, type Db, type Ro
 import type { Items } from './items.js';
 import { completeJson, type Llm } from './llm.js';
 import {
+  expertsDue,
   expertTopics,
   hasExpertInUse,
   projectsOf,
   readable,
   readOf,
   recordOf,
-  summaryWanted,
 } from './topic-read.js';
 
 export interface CurateDeps {
@@ -24,7 +24,8 @@ export interface CurateDeps {
 }
 export interface CurateResult {
   scope: string;
-  mode: 'skip' | 'assigned' | 'incremental' | 'full';
+  /** `experts`: the summaries of experts in use were written apart (0.38). */
+  mode: 'skip' | 'assigned' | 'incremental' | 'full' | 'experts';
   reason?: string;
   calls: number;
   topics: number;
@@ -152,87 +153,54 @@ export async function curateScope(
     calls: 0,
     topics: topicsIn(db, scope).length,
   });
-  // Where an expert is in use, the model is shown no topic name or summary that agents may not read: such a topic is shown by
-  // its number. One whose summary agents can no longer read (a note it was written from went, or changed) gets a new name
-  // and summary within 3 hours. Repairs take at most half of the day's calls (one, at a small limit), and ordinary passes
-  // leave them the last two.
-  const inUse = scope !== 'profile' && hasExpertInUse(db, scope);
-  const wanted = inUse && summaryWanted(db, scope);
+  // 0.38: the summaries of experts in use are written apart, from their topics' own notes (writeExperts): within 3 hours of
+  // a change agents may not read, and with new notes once a day. That takes at most half of the day's calls (one, at a small
+  // limit), and ordinary passes leave it the last two. They are as before 0.38, and write no expert's name or summary.
   const cap = deps.dailyCap ?? 12;
   const reserve = cap >= 6 && hasExpertInUse(db) ? 2 : 0;
-  const waited =
-    now - Math.max(Number(state?.curated_at ?? 0), Number(state?.tried_at ?? 0)) >= 3 * HOUR;
+  const limit = cap - reserve;
+  const experts = new Set(scope === 'profile' ? [] : expertTopics(db, scope));
   // A try may take two calls: there must be room for both.
-  const repair =
-    wanted &&
-    waited &&
+  if (
+    experts.size &&
+    deps.llm &&
+    !options.force &&
+    now - Number(state?.experts_at ?? 0) >= 3 * HOUR &&
     callsToday(db, 'curate-repair') + 2 <= Math.max(2, cap / 2) &&
-    callsToday(db, 'curate') + 2 <= cap;
-  const rested = waited && callsToday(db, 'curate') + 2 <= cap / 2;
-  if (!options.force && !repair) {
+    callsToday(db, 'curate') + 2 <= cap
+  ) {
+    const due = expertsDue(db, scope, now);
+    if (due.length) return writeExperts(deps, scope, now, notes, due, cap, options.signal);
+  }
+  const rested =
+    now - Math.max(Number(state?.curated_at ?? 0), Number(state?.tried_at ?? 0)) >= 3 * HOUR &&
+    callsToday(db, 'curate') + 2 <= cap / 2;
+  if (!options.force) {
     if (state?.digest === digest) return skip('unchanged');
     if (notes.length < 6) return skip('too few notes');
     if (state?.curated_at && now - Number(state.curated_at) < 20 * HOUR)
       return skip('curated recently');
-    // After a try that gave nothing, the next waits as a repair does: one project cannot spend the day's calls.
+    // After a try that gave nothing, the next waits 3 hours, while half of the day's calls are left: one project cannot
+    // spend them all.
     if (Number(state?.tried_at ?? 0) > Number(state?.curated_at ?? 0) && !rested)
       return skip('tried recently');
   }
   const topics = topicsIn(db, scope);
-  const mine = projectsOf(db, scope);
   const reads = new Map(
     (
       db.prepare('SELECT * FROM topics WHERE scope = ? AND archived IS NULL').all(scope) as Row[]
     ).map((r) => [Number(r.id), readOf(r)]),
   );
-  const clear = new Set(
-    [...reads].filter(([, read]) => readable(db, read, mine)).map(([id]) => id),
-  );
-  const unclear = topics.filter((t) => !clear.has(t.id));
-  /** Shown by its number only: agents may not read its summary, and its name may come from the same notes. */
-  const hiddenId = (id: number) => inUse && !clear.has(id);
-  const hidden = (t: Topic) => hiddenId(t.id);
-  /** Elsewhere the model is shown all, as before 0.38; what it writes then waits like a summary from before 0.38. */
-  const stale = !inUse && unclear.length > 0;
-  const record = (summary: string, shown: Note[], summaries: number[] = []) =>
+  // Any summary the model writes may hold words of all it is shown: the notes, and each topic's name and summary, so also
+  // what those were written from. A record that agents may not read makes the new one such a record too.
+  const record = (summary: string, shown: Note[]) =>
     recordOf(
       summary,
       shown,
-      summaries
-        .filter((id) => !hiddenId(id))
-        .map((id) => reads.get(id))
-        .filter((read) => read !== undefined),
-      stale,
+      topics.map((t) => reads.get(t.id)).filter((read) => read !== undefined),
     );
-  // Every call of the model counts against the day's limit, also a second try for an answer of no use; none goes past it.
-  const ask = async (user: string) => {
-    db.prepare('INSERT OR IGNORE INTO curation(scope) VALUES (?)').run(scope);
-    db.prepare('UPDATE curation SET tried_at = ? WHERE scope = ?').run(now, scope);
-    const llm = deps.llm!;
-    const counted: Llm = {
-      label: llm.label,
-      async complete(system, user, signal) {
-        if (callsToday(db, 'curate') >= limit)
-          throw new Error('daily limit for organizing reached');
-        // Counted before it is made: one that fails with an error may be billed too.
-        countBudget(db, 'curate', {});
-        if (repair) countBudget(db, 'curate-repair', {});
-        const response = await llm.complete(system, user, signal);
-        db.prepare(
-          'UPDATE budget SET input = input + ?, output = output + ?, cost = cost + ? WHERE day = ? AND purpose = ?',
-        ).run(response.usage.input, response.usage.output, response.usage.cost, today(), 'curate');
-        return response;
-      },
-    };
-    const { value } = await completeJson(
-      counted,
-      system(),
-      user,
-      (raw) => raw as Record<string, unknown>,
-      options.signal,
-    );
-    return value;
-  };
+  const ask = (user: string) =>
+    askModel(deps, scope, now, user, { column: 'tried_at', limit, signal: options.signal });
   const full =
     Boolean(options.full) ||
     !topics.length ||
@@ -248,7 +216,6 @@ export async function curateScope(
          summary = coalesce(?, summary), full_at = coalesce(?, full_at) WHERE scope = ?`,
     ).run(digest, now, batch, summary ? JSON.stringify(summary) : null, fullAt, scope);
   };
-  const limit = repair ? cap : cap - reserve;
   const canCall = () => deps.llm && callsToday(db, 'curate') < limit;
   if (!full) {
     // Incremental: place new notes by their nearest topic, and only ask the model when much changed.
@@ -278,7 +245,7 @@ export async function curateScope(
         members.length && members.filter((n) => n.updated > since).length / members.length >= 0.2
       );
     });
-    if (remaining.length < 5 && !churned && !wanted) {
+    if (remaining.length < 5 && !churned) {
       transaction(db, () => {
         deps.items.setTopics(placed, batch, 'placed by similarity');
         save(null, null);
@@ -287,62 +254,30 @@ export async function curateScope(
     }
     if (!canCall()) return skip('daily limit for organizing reached');
     const changed = notes.filter((n) => remaining.includes(n) || n.updated > since).slice(0, 80);
-    // Only the topics of experts in use are asked for a new name and summary, their notes first; other topics agents may not
-    // read are shown by number and keep theirs.
-    const needs = new Set(expertTopics(db, scope).filter((id) => hiddenId(id)));
-    const others = [
-      ...notes.filter((n) => n.topic !== null && needs.has(n.topic)),
-      ...notes.filter((n) => n.topic === null || !needs.has(n.topic)),
-    ]
-      .filter((n) => !changed.includes(n))
-      .slice(0, 60);
-    // Any summary it writes may hold words of all it is shown: these notes, and each topic's summary, so also what those
-    // were written from.
-    const read = (summary: string) =>
-      record(
-        summary,
-        [...changed, ...others],
-        topics.map((t) => t.id),
-      );
+    const others = notes.filter((n) => !changed.includes(n)).slice(0, 60);
+    const read = (summary: string) => record(summary, [...changed, ...others]);
     const topicLine = (t: Topic) =>
-      !hidden(t)
-        ? `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}: ${t.summary.slice(0, 200)}`
-        : needs.has(t.id)
-          ? `t:${t.id}${t.own ? ' (locked)' : ''}: needs a new ${t.own ? '' : 'name and '}summary, from its notes below`
-          : `t:${t.id}${t.own ? ' (locked)' : ''}`;
+      `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}: ${t.summary.slice(0, 200)}`;
     const user = [
       'Mode: update. Place the notes below into existing topics (or new ones), refresh summaries that changed, and rewrite the overall summary.',
       `Existing topics:\n${topics.map(topicLine).join('\n')}`,
       `Notes to place or that changed:\n${changed.map(line).join('\n')}`,
       `Other notes in this scope (for the overall summary):\n${others.map(line).join('\n')}`,
-      needs.size
-        ? 'JSON: {"summary": ["bullet [m:ID]"], "topics": [{"id": 3, "summary": "... [m:ID]"}, {"id": 4, "name": "... (for a topic that needs one)", "summary": "..."}], "assign": [{"note": 12, "topic": 3}], "new": [{"name": "...", "summary": "...", "notes": [12]}]}'
-        : 'JSON: {"summary": ["bullet [m:ID]"], "topics": [{"id": 3, "summary": "... [m:ID]"}], "assign": [{"note": 12, "topic": 3}], "new": [{"name": "...", "summary": "...", "notes": [12]}]}',
+      'JSON: {"summary": ["bullet [m:ID]"], "topics": [{"id": 3, "summary": "... [m:ID]"}], "assign": [{"note": 12, "topic": 3}], "new": [{"name": "...", "summary": "...", "notes": [12]}]}',
     ].join('\n\n');
     const value = await ask(user);
     transaction(db, () => {
       const summary = bullets(value.summary, allowed);
       for (const t of Array.isArray(value.topics)
-        ? (value.topics as { id?: number; name?: string; summary?: string }[])
+        ? (value.topics as { id?: number; summary?: string }[])
         : []) {
         const topic = topics.find((x) => x.id === t.id);
-        if (!topic || typeof t.summary !== 'string') continue;
-        // A topic shown by its number keeps no name the model did not see written again.
-        const name = String(t.name ?? '')
-          .trim()
-          .slice(0, 80);
-        if (hidden(topic) && !topic.own && !name) continue;
+        // An expert's summary is written apart, from its own notes.
+        if (!topic || experts.has(topic.id) || typeof t.summary !== 'string') continue;
         const c = cite(t.summary.slice(0, 600), allowed);
         db.prepare(
-          'UPDATE topics SET name = ?, summary = ?, cites = ?, read = ?, updated = ? WHERE id = ?',
-        ).run(
-          hidden(topic) && !topic.own ? name : topic.name,
-          c.text,
-          JSON.stringify(c.cites),
-          read(c.text),
-          now,
-          topic.id,
-        );
+          'UPDATE topics SET summary = ?, cites = ?, read = ?, updated = ? WHERE id = ?',
+        ).run(c.text, JSON.stringify(c.cites), read(c.text), now, topic.id);
       }
       const assignments = [...placed];
       for (const a of Array.isArray(value.assign)
@@ -379,8 +314,7 @@ export async function curateScope(
   let user: string;
   // The notes the model is shown: any summary it writes may hold words of each of them.
   const shown = new Map<number, Note>();
-  // A locked name may be the model's too, when its person rewrote only the summary: none is shown that agents may not read.
-  const header = `Existing topics:\n${topics.map((t) => (hidden(t) ? `t:${t.id}${t.own ? ' (locked)' : ''}` : `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}`)).join('\n') || 'none'}`;
+  const header = `Existing topics:\n${topics.map((t) => `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}`).join('\n') || 'none'}`;
   if (clustered) {
     const k = Math.max(5, Math.min(14, Math.ceil(withVectors.length / 25)));
     const assign = kmeans(
@@ -466,30 +400,19 @@ export async function curateScope(
       }
     const assignments: { id: number; topic: number | null; by: 'auto' }[] = [];
     // The names it is shown came from what those topics' summaries were written from.
-    const read = (c: Cited) =>
-      record(
-        c.text,
-        [...shown.values()],
-        topics.map((t) => t.id),
-      );
+    const read = (c: Cited) => record(c.text, [...shown.values()]);
     groups.forEach((g, gi) => {
       const members = new Set(g.members);
       const c = cite(g.summary.slice(0, 600), members.size ? members : allowed);
       let id = groupTopic.get(gi);
-      if (id !== undefined) {
+      // An expert's topic keeps its name and summary, which are written apart.
+      if (id !== undefined && experts.has(id))
+        db.prepare('UPDATE topics SET position = ? WHERE id = ?').run(gi, id);
+      else if (id !== undefined) {
         const t = topics.find((x) => x.id === id)!;
         db.prepare(
           'UPDATE topics SET name = ?, summary = ?, cites = ?, read = ?, position = ?, updated = ? WHERE id = ?',
-          // A locked name stays, but not one of the model's that agents may not read.
-        ).run(
-          t.own || (t.locked && !hidden(t)) ? t.name : g.name,
-          c.text,
-          JSON.stringify(c.cites),
-          read(c),
-          gi,
-          now,
-          id,
-        );
+        ).run(t.locked ? t.name : g.name, c.text, JSON.stringify(c.cites), read(c), gi, now, id);
       } else id = insertTopic(db, scope, g.name, c, gi, now, read(c));
       for (const note of g.members) assignments.push({ id: note, topic: id, by: 'auto' });
     });
@@ -529,6 +452,123 @@ export async function curateScope(
     save(bullets(value.summary, allowed), now);
   });
   return { scope, mode: 'full', calls: 1, topics: topicsIn(db, scope).length, batch };
+}
+/**
+ * One call of the model for the topic maker. Every call counts against the day's limit, also a second try for an answer of
+ * no use, and none goes past it; `column` keeps when it was tried.
+ */
+async function askModel(
+  deps: CurateDeps,
+  scope: string,
+  now: number,
+  user: string,
+  options: {
+    column: 'tried_at' | 'experts_at';
+    limit: number;
+    repair?: boolean;
+    signal?: AbortSignal | undefined;
+  },
+): Promise<Record<string, unknown>> {
+  const { db } = deps;
+  const llm = deps.llm!;
+  db.prepare('INSERT OR IGNORE INTO curation(scope) VALUES (?)').run(scope);
+  db.prepare(`UPDATE curation SET ${options.column} = ? WHERE scope = ?`).run(now, scope);
+  const counted: Llm = {
+    label: llm.label,
+    async complete(system, user, signal) {
+      if (callsToday(db, 'curate') >= options.limit)
+        throw new Error('daily limit for organizing reached');
+      // Counted before it is made: one that fails with an error may be billed too.
+      countBudget(db, 'curate', {});
+      if (options.repair) countBudget(db, 'curate-repair', {});
+      const response = await llm.complete(system, user, signal);
+      db.prepare(
+        'UPDATE budget SET input = input + ?, output = output + ?, cost = cost + ? WHERE day = ? AND purpose = ?',
+      ).run(response.usage.input, response.usage.output, response.usage.cost, today(), 'curate');
+      return response;
+    },
+  };
+  const { value } = await completeJson(
+    counted,
+    system(),
+    user,
+    (raw) => raw as Record<string, unknown>,
+    options.signal,
+  );
+  return value;
+}
+
+/**
+ * The summaries of experts in use, written apart (0.38): the model is shown each topic's own notes and nothing else, but for
+ * a name agents may read, which stays. Each summary keeps that as its record, so only a change of those notes takes it from
+ * agents. A topic with a name agents may not read gets a new one; its person's own name stays.
+ */
+async function writeExperts(
+  deps: CurateDeps,
+  scope: string,
+  now: number,
+  notes: Note[],
+  due: Row[],
+  cap: number,
+  signal?: AbortSignal,
+): Promise<CurateResult> {
+  const { db } = deps;
+  const mine = projectsOf(db, scope);
+  const picked = due.slice(0, 6).map((t) => ({
+    row: t,
+    own: Number(t.locked) === 2,
+    clear: readable(db, readOf(t), mine),
+    members: notes.filter((n) => n.topic === Number(t.id)).slice(0, 40),
+  }));
+  const shown = picked.flatMap((t) => t.members);
+  const user = [
+    'Mode: experts. Agents who work in this project get each topic below as an expert. Write the summary of each again, from its own notes alone. Name each topic shown without a name.',
+    picked
+      .map((t) =>
+        [
+          t.own
+            ? `t:${t.row.id} (locked) ${String(t.row.name)}`
+            : t.clear
+              ? `t:${t.row.id} ${String(t.row.name)}`
+              : `t:${t.row.id}`,
+          ...t.members.map(line),
+        ].join('\n'),
+      )
+      .join('\n\n'),
+    'JSON: {"topics": [{"id": 3, "name": "... (for a topic shown without one)", "summary": "... [m:ID]"}]}',
+  ].join('\n\n');
+  const value = await askModel(deps, scope, now, user, {
+    column: 'experts_at',
+    limit: cap,
+    repair: true,
+    signal,
+  });
+  transaction(db, () => {
+    for (const a of Array.isArray(value.topics)
+      ? (value.topics as { id?: number; name?: string; summary?: string }[])
+      : []) {
+      const t = picked.find((x) => Number(x.row.id) === a.id);
+      if (!t || typeof a.summary !== 'string') continue;
+      const given = String(a.name ?? '')
+        .trim()
+        .slice(0, 80);
+      // A name shown stays, and so does what it came from; a topic shown without one keeps none the model did not give.
+      const kept = t.own || t.clear;
+      if (!kept && !given) continue;
+      const c = cite(a.summary.slice(0, 600), new Set(t.members.map((n) => n.id)));
+      db.prepare(
+        'UPDATE topics SET name = ?, summary = ?, cites = ?, read = ?, updated = ? WHERE id = ?',
+      ).run(
+        kept ? String(t.row.name) : given,
+        c.text,
+        JSON.stringify(c.cites),
+        recordOf(c.text, shown, t.clear && !t.own ? [readOf(t.row)] : []),
+        now,
+        Number(t.row.id),
+      );
+    }
+  });
+  return { scope, mode: 'experts', calls: 1, topics: topicsIn(db, scope).length };
 }
 function insertTopic(
   db: Db,
