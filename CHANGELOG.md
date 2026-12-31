@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.1 (2026-12-31)
+
+- **Search by meaning keeps working while the background service runs.** Before, it stopped 15 minutes after the service started; its model now runs in a process of its own.
+
 ## 0.38.0 (2026-12-31)
 
 - **Experts: a project's topics that come along when an agent works there.** MyPi proposes them from your notes, and nothing comes along before you say yes, in **Agents** or with `mypi experts`.
