@@ -32,6 +32,7 @@ import {
   recordExpertUse,
   sessionPaused,
   shownProposals,
+  type Db,
   type Expert,
   type ExpertState,
   type Row,
@@ -52,6 +53,14 @@ const NONE: ExpertsAtPrompt = { text: [], lines: [] };
  * a compaction), at most two a prompt. Nothing in MyPi's own runs, nothing in a session its person paused, and nothing of
  * an expert its person has not said yes to.
  */
+/** Keeps the names agents may call experts by; a busy memory leaves that to the next pass, and the agent gets its answer. */
+const keepNames = (db: Db, scope: string) => {
+  try {
+    pinNames(db, scope);
+  } catch {
+    // The topic maker's next pass keeps them.
+  }
+};
 export function expertsForPrompt(
   d: DaemonContext,
   session: string,
@@ -64,7 +73,7 @@ export function expertsForPrompt(
   try {
     const scope = d.memory.project(cwd).id;
     // The first time agents may call one by its name, that name is kept.
-    pinNames(db, scope);
+    keepNames(db, scope);
     const used = listExperts(db, scope).filter(comesAlong);
     if (!used.length) return NONE;
     const reset = lastReset(db, session) ?? 0;
@@ -202,7 +211,7 @@ export function expertsPlugin(d: DaemonContext) {
     const cwd = str(b, 'cwd', 4000);
     const name = str(b, 'name', 200);
     const scope = memory.project(cwd).id;
-    pinNames(memory.db, scope);
+    keepNames(memory.db, scope);
     const found = expertByName(memory.db, scope, name);
     const expert = found && comesAlong(found) ? found : null;
     if (!expert) {
