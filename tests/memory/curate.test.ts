@@ -345,7 +345,7 @@ test('the model is never called past the daily limit, and a project whose answer
   }
 });
 
-test("failed tries and experts' summaries share half of the day's calls", async () => {
+test("one project's retries and experts' summaries take half of the day's calls, and other projects' failures none of it", async () => {
   const { dir, db, items, ids } = await fixture();
   try {
     const hour = 3_600_000;
@@ -360,7 +360,7 @@ test("failed tries and experts' summaries share half of the day's calls", async 
     db.prepare(`UPDATE items SET text = 'Other words', updated = updated + 1 WHERE id = ?`).run(
       ids[3]!,
     );
-    const calls = () => [callsToday(db, 'curate'), callsToday(db, 'curate-repair')];
+    const calls = () => [callsToday(db, 'curate'), callsToday(db, 'curate-spent:p1')];
     const before = callsToday(db, 'curate');
     // Its summary, then an ordinary pass, then its summary again: each answer is of no use.
     now += 21 * hour;
@@ -376,6 +376,17 @@ test("failed tries and experts' summaries share half of the day's calls", async 
       expect((await run()).mode).toBe('skip');
     }
     expect(calls()).toEqual([before + 6, 6]);
+    expect(callsToday(db, 'curate-repair')).toBe(4);
+    // What another project spent in vain holds back none of this one's experts.
+    db.prepare(
+      `UPDATE budget SET calls = 0 WHERE purpose IN ('curate', 'curate-repair', 'curate-spent:p1')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO budget(day, purpose, calls) SELECT day, 'curate-spent:p2', 6 FROM budget WHERE purpose = 'curate'`,
+    ).run();
+    now += 3 * hour;
+    await expect(run()).rejects.toThrow();
+    expect(callsToday(db, 'curate-repair')).toBe(2);
   } finally {
     await dir.cleanup();
   }

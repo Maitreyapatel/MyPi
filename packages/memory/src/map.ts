@@ -12,6 +12,7 @@ import {
   type TopicView,
 } from '@mypi/shared';
 import { newBatch, type Db, type Row } from './db.js';
+import { pinNames } from './experts.js';
 import { readOf, recordOf, sumOf, SUMMARY_LOCK } from './topic-read.js';
 import { toEpisode } from './search.js';
 import { toItem, type Items } from './items.js';
@@ -255,6 +256,8 @@ export function editTopic(db: Db, id: number, patch: { name?: string; summary?: 
     `UPDATE topics SET name = ?, summary = ?, read = ?, updated = ?,
        locked = CASE WHEN ? THEN 1 WHEN locked = 0 THEN ${SUMMARY_LOCK} ELSE locked END WHERE id = ?`,
   ).run(name, summary, read, Date.now(), name !== String(row.name) ? 1 : 0, id);
+  // An expert that waited for a name agents may read takes the one its person gave the topic.
+  pinNames(db, String(row.scope));
 }
 /** The owner moves a note to a topic of its project (or to Unsorted with null); curation keeps it there. */
 export function moveNote(

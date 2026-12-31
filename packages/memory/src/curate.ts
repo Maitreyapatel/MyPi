@@ -153,8 +153,9 @@ export async function curateScope(
     topics: topicsIn(db, scope).length,
   });
   // 0.38: the summaries of experts in use are written apart, from their topics' own notes (writeExperts): within 3 hours of
-  // a change agents may not read, and with new notes once a day. That takes at most half of the day's calls (one, at a small
-  // limit), and ordinary passes leave it the last two. They are as before 0.38, and write no expert's name or summary.
+  // a change agents may not read, and with new notes once a day. For all projects that takes at most half of the day's calls
+  // (one try, at a small limit), and for one project, with its retries, too; ordinary passes leave it the last two. They are
+  // as before 0.38, and write no expert's name or summary.
   const cap = deps.dailyCap ?? 12;
   const reserve = cap >= 6 && hasExpertInUse(db) ? 2 : 0;
   const limit = cap - reserve;
@@ -166,7 +167,8 @@ export async function curateScope(
     deps.llm &&
     !options.force &&
     now - Number(state?.experts_at ?? 0) >= 3 * HOUR &&
-    callsToday(db, 'curate-repair') + 2 <= Math.max(2, cap / 2) &&
+    callsToday(db, 'curate-repair') + 2 <= half(cap) &&
+    callsToday(db, spentBy(scope)) + 2 <= half(cap) &&
     callsToday(db, 'curate') + 2 <= cap
   ) {
     const due = expertsDue(db, scope, now);
@@ -174,15 +176,14 @@ export async function curateScope(
   }
   const rested =
     now - Math.max(Number(state?.curated_at ?? 0), Number(state?.tried_at ?? 0)) >= 3 * HOUR &&
-    callsToday(db, 'curate-repair') + 2 <= Math.max(2, cap / 2) &&
+    callsToday(db, spentBy(scope)) + 2 <= half(cap) &&
     callsToday(db, 'curate') + 2 <= limit;
   if (!options.force) {
     if (state?.digest === digest) return skip('unchanged');
     if (notes.length < 6) return skip('too few notes');
     if (state?.curated_at && now - Number(state.curated_at) < 20 * HOUR)
       return skip('curated recently');
-    // After a try that gave nothing, the next waits 3 hours, and for room in the half of the day's calls that failed tries
-    // and experts' summaries share.
+    // After a try that gave nothing, the next waits 3 hours, and for room in what this project may spend (spentBy).
     if (Number(state?.tried_at ?? 0) > Number(state?.curated_at ?? 0) && !rested)
       return skip('tried recently');
   }
@@ -377,7 +378,7 @@ export async function curateScope(
     db.prepare(
       `INSERT INTO curation(scope, error) VALUES (?, ?) ON CONFLICT(scope) DO UPDATE SET error = excluded.error`,
     ).run(scope, 'the model returned no topics');
-    failedTry(db, tally.made);
+    failedTry(db, scope, tally.made);
     return skip('the model returned no topics');
   }
   transaction(db, () => {
@@ -486,7 +487,10 @@ async function askModel(
         throw new Error('daily limit for organizing reached');
       // Counted before it is made: one that fails with an error may be billed too.
       countBudget(db, 'curate', {});
-      if (options.repair) countBudget(db, 'curate-repair', {});
+      if (options.repair) {
+        countBudget(db, 'curate-repair', {});
+        countBudget(db, spentBy(scope), {});
+      }
       tally.made++;
       const response = await llm.complete(system, user, signal);
       db.prepare(
@@ -505,14 +509,19 @@ async function askModel(
     );
     return value;
   } catch (error) {
-    if (!options.repair) failedTry(db, tally.made);
+    if (!options.repair) failedTry(db, scope, tally.made);
     throw error;
   }
 }
-/** A try that gave nothing shares the half of the day's calls that experts' summaries take: one project cannot spend more. */
-const failedTry = (db: Db, made: number) => {
-  for (let i = 0; i < made; i++) countBudget(db, 'curate-repair', {});
+/**
+ * What one project spent today on experts' summaries and on tries that gave nothing: at most half of the day's calls, so
+ * that one project cannot spend them all. Experts' summaries of all projects together also take at most half.
+ */
+const spentBy = (scope: string) => `curate-spent:${scope}`;
+const failedTry = (db: Db, scope: string, made: number) => {
+  for (let i = 0; i < made; i++) countBudget(db, spentBy(scope), {});
 };
+const half = (cap: number) => Math.max(2, cap / 2);
 
 /**
  * The summaries of experts in use, written apart (0.38): the model is shown each topic's own notes and nothing else, but for

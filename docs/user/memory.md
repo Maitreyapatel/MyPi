@@ -156,8 +156,9 @@ When an expert is in use, Claude Code, Codex and Pi get it the same way:
 Only experts in use come along, also by name. The summary of an expert in use is written from its topic's own notes,
 and MyPi keeps which notes those were. Agents get the summary only while all of them are still there and unchanged, and
 none is hidden or waits for your OK. Otherwise it is written again within 3 hours, or the next day when half of the
-day's calls for organizing are used. New notes come into it once a day. Summaries from before 0.38 wait for that too. An expert whose topic's name
-may hold words of a note that went waits for a new name, and comes along once it has one, or when you rename it. Words you write for an expert
+day's calls for organizing are used. New notes come into it once a day. Summaries from before 0.38 wait for that too. When MyPi cannot vouch for
+a topic's name, its expert waits: MyPi names it again from its notes first. Choose **Keep this name**, or rename it, to
+bring it at once. Words you write for an expert
 stay as you wrote them, also when a note goes. When the topic maker merges two
 topics, the expert in use keeps them; the other is set aside and says where its notes went. If those are notes you set
 aside, the expert waits for a new **Use it**.

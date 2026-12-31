@@ -31,7 +31,7 @@ const expertLines = (e: ExpertView, places: boolean): string[] => [
   ...(e.reason ? [`      ${e.reason}`] : []),
   ...(e.unnamed
     ? [
-        '      Its name may hold words of a note that went. It comes along once MyPi has written its topic again, or when you rename it.',
+        '      MyPi names it again from its notes first, usually within 3 hours. It comes along then, or when you rename it.',
       ]
     : []),
 ];

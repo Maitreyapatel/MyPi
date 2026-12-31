@@ -236,6 +236,32 @@ test('said yes to under a name agents may not read, an expert waits for one, and
   expect(listExperts(db, 'p1')[0]!.slug).toBe('deploy-steps');
 });
 
+test('a waiting expert comes along once its person keeps its name, or names its topic', async () => {
+  const { db, topic, note } = await fixture();
+  const [one, two] = ['Release train', 'Vendor portal'].map((name) => {
+    const t = topic('p1', name, '');
+    ['a', 'b', 'c'].forEach((s) => note('p1', t, `${name} note ${s}.`, `${name}${s}`));
+    // From before 0.38: no record.
+    db.prepare(`UPDATE topics SET summary = 'Old words.', read = NULL WHERE id = ?`).run(t);
+    return t;
+  }) as [number, number];
+  proposeExperts(db, 10);
+  const expert = (t: number) => listExperts(db, 'p1').find((e) => e.topic === t)!;
+  for (const t of [one, two]) changeExpert(db, expert(t).id, { state: 'used' });
+  expect([expert(one).unnamed, expert(two).unnamed]).toEqual([true, true]);
+  // "Keep this name": the name is its person's now.
+  expect(changeExpert(db, expert(one).id, { name: expert(one).name })).toMatchObject({
+    slug: 'release-train',
+  });
+  expect(comesAlong(expert(one))).toBe(true);
+  // A name its person gives the topic on Knowledge: the expert takes it at once, and keeps it.
+  editTopic(db, two, { name: 'Vendors' });
+  expect(expert(two)).toMatchObject({ slug: 'vendors', name: 'Vendors' });
+  expect(comesAlong(expert(two))).toBe(true);
+  editTopic(db, two, { name: 'Suppliers' });
+  expect(expert(two).slug).toBe('vendors');
+});
+
 test('a summary keeps no sentence that cites a note the expert does not know, and no secret', async () => {
   const { db, items, topic, note } = await fixture();
   const t = topic('p1', 'Deploys', '');

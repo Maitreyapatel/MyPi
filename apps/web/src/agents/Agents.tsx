@@ -34,11 +34,13 @@ async function decide(e: Pick<ExpertView, 'id'>, state: ExpertState, done: () =>
   try {
     const { expert } = await api<{ expert: ExpertView }>('experts/change', { id: e.id, state });
     toast(
-      state === 'used'
-        ? `@${expert.slug} comes along in ${expert.projectName} now.`
-        : state === 'aside'
-          ? `@${expert.slug} is set aside. It no longer comes along.`
-          : `@${expert.slug} no longer comes along by itself.`,
+      state === 'used' && expert.unnamed
+        ? 'It comes along once MyPi has named it again, or once you keep or change its name.'
+        : state === 'used'
+          ? `@${expert.slug} comes along in ${expert.projectName} now.`
+          : state === 'aside'
+            ? `@${expert.slug} is set aside. It no longer comes along.`
+            : `@${expert.slug} no longer comes along by itself.`,
     );
     done();
   } catch (err) {
@@ -80,9 +82,22 @@ function ExpertCard({ e, all, reload }: { e: ExpertView; all: boolean; reload: (
 }
 
 /** `#/agents`: Your MyPi on top, then for the project chosen its proposals, its experts and those set aside. */
+/** The person keeps the name an expert waits with: it is theirs now, and comes along. */
+async function keepName(e: Pick<ExpertView, 'id' | 'name'>, done: () => void) {
+  try {
+    const { expert } = await api<{ expert: ExpertView }>('experts/change', {
+      id: e.id,
+      name: e.name,
+    });
+    toast(`@${expert.slug} comes along in ${expert.projectName} now.`);
+    done();
+  } catch (err) {
+    toast((err as Error).message);
+  }
+}
 /** An expert in use that waits for a name agents may read (0.38). */
 const UNNAMED =
-  'Its name may hold words of a note that went. It comes along once MyPi has written its topic again, or when you rename it.';
+  'MyPi names it again from its notes first, usually within 3 hours. It comes along then, or now if you keep or change its name.';
 export function AgentsPage({ project }: { project?: string | undefined }) {
   const [view, setView] = useState<ExpertsView | null>(null);
   const [error, setError] = useState('');
@@ -403,7 +418,12 @@ export function ExpertPage({ id }: { id: number }) {
         </p>
       )}
       {e.reason && <p className="notice small">{e.reason}</p>}
-      {e.unnamed && <p className="notice small">{UNNAMED}</p>}
+      {e.unnamed && (
+        <div className="notice small">
+          <p>{UNNAMED}</p>
+          <button onClick={() => void keepName(e, load)}>Keep this name</button>
+        </div>
+      )}
       {fresh > 0 && (
         <p className="notice small" role="status">
           {fresh === 1 ? '1 note came' : `${fresh} notes came`} since you last looked.
