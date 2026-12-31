@@ -48,13 +48,14 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
   a change elsewhere in the project takes no expert's summary away. A summary from a pass that was shown words agents
   may not read keeps that in its record, and the topic waits like an old one if it becomes an expert.
 - That call comes within 3 hours of a change agents may not read, and once a day for new notes, or a cited note that
-  went to another topic. It takes at most half of the day's calls (one at a small limit), and ordinary passes leave it
-  the last two. A topic with no note left to read wants none.
+  went to another topic. It shares half of the day's calls with tries that gave nothing (one call, at a small limit),
+  and ordinary passes leave it the last two. A topic with no note left to read wants none.
 - Every call of the topic maker's model counts against its daily limit, also a second try for an answer of no use, and
-  none goes past it. After a try that gave nothing, the next waits 3 hours.
+  none goes past it. After a try that gave nothing, the next waits 3 hours, and for room in that half.
 - Names are covered too: a name that stays keeps what it came from in the record. A name the person wrote stays, and so
   does one agents may read; a model's name they may not read gets a new one, also under a lock the person set for
-  summary words alone.
+  summary words alone. That lock has a value of its own (3); a lock of 1 is a name the person wrote, as every release
+  writes it.
 - An expert keeps the name it had at its yes, which may come from a note that goes later: its person sees it and can
   rename it. A topic's name that agents may not read already is not taken: the expert waits, and takes its topic's name
   once MyPi has written that again, or once its person names it. Until then it does not come along. A call that writes

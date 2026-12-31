@@ -1,5 +1,5 @@
 import { resolveProject } from './projects.js';
-import { projectsOf, readable, readOf } from './topic-read.js';
+import { ownName, projectsOf, readable, readOf } from './topic-read.js';
 import {
   EXPERT_STATES,
   redact,
@@ -373,7 +373,7 @@ export interface ExpertChange {
 }
 /** Whether agents may read a topic's name: its person wrote it, or it came with a summary they may read. */
 const nameReadable = (db: Db, topic: Row, mine: Set<string>): boolean =>
-  Number(topic.locked) === 2 || readable(db, readOf(topic), mine);
+  ownName(topic.locked) || readable(db, readOf(topic), mine);
 
 /**
  * An expert in use that waits for a name agents may read takes its topic's, once they may read that (0.38): when MyPi has

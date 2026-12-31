@@ -15,6 +15,7 @@ import {
   readOf,
   readText,
   sumOf,
+  SUMMARY_LOCK,
   summaryWanted,
 } from '@mypi/memory';
 import { fakeLlm } from '../helpers/fake-llm.js';
@@ -344,6 +345,42 @@ test('the model is never called past the daily limit, and a project whose answer
   }
 });
 
+test("failed tries and experts' summaries share half of the day's calls", async () => {
+  const { dir, db, items, ids } = await fixture();
+  try {
+    const hour = 3_600_000;
+    let now = 100 * hour;
+    const llm = fakeLlm([full(ids), 'not json']);
+    const run = () => curateScope({ db, items, llm, now: () => now }, 'p1');
+    await run();
+    const [testing] = projectHub(db, 'p1').topics.map((t) => t.id) as [number];
+    db.prepare(
+      `INSERT INTO experts(topic, scope, state, name, slug, created, decided, updated) VALUES (?, 'p1', 'used', 'Testing', 'testing', 1, 1, 1)`,
+    ).run(testing);
+    db.prepare(`UPDATE items SET text = 'Other words', updated = updated + 1 WHERE id = ?`).run(
+      ids[3]!,
+    );
+    const calls = () => [callsToday(db, 'curate'), callsToday(db, 'curate-repair')];
+    const before = callsToday(db, 'curate');
+    // Its summary, then an ordinary pass, then its summary again: each answer is of no use.
+    now += 21 * hour;
+    await expect(run()).rejects.toThrow();
+    now += hour;
+    await expect(run()).rejects.toThrow();
+    expect(calls()).toEqual([before + 4, 4]);
+    now += 2 * hour;
+    await expect(run()).rejects.toThrow();
+    // Half of the day's 12 are used: nothing more of this project today.
+    for (const step of [1, 3, 3]) {
+      now += step * hour;
+      expect((await run()).mode).toBe('skip');
+    }
+    expect(calls()).toEqual([before + 6, 6]);
+  } finally {
+    await dir.cleanup();
+  }
+});
+
 test('a full pass shows the names of topics, keeps what those were written from too, and leaves an expert as it is', async () => {
   // More notes than a full pass shows: the newest is never in its prompt.
   const { dir, db, items, ids } = await fixture(125);
@@ -523,12 +560,12 @@ test('the writer keeps a name its person wrote, and one agents may read; a model
     const last = () => llm.calls.at(-1)!.user;
     // New words for the summary alone: the name stays the model's, under a lock.
     editTopic(db, testing, { summary: 'How we test.' });
-    expect(topic()).toEqual({ name: 'Testing', locked: 1 });
+    expect(topic()).toEqual({ name: 'Testing', locked: SUMMARY_LOCK });
     db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[3]!);
     now += 3 * hour;
     expect((await run()).mode).toBe('experts');
     expect(last()).toMatch(new RegExp(`^t:${testing}$`, 'm'));
-    expect(topic()).toEqual({ name: 'Name 1', locked: 1 });
+    expect(topic()).toEqual({ name: 'Name 1', locked: SUMMARY_LOCK });
     // A note comes that it was not written from: a day later it is written again, under the name it has, which agents may read.
     // One it was written from goes to the other topic.
     db.prepare('UPDATE items SET topic = ? WHERE id = ?').run(testing, ids[2]!);
@@ -549,14 +586,14 @@ test('the writer keeps a name its person wrote, and one agents may read; a model
     expect(readOf(row).ids).toContain(ids[5]);
     // A name its person wrote stays.
     editTopic(db, testing, { name: 'Our tests' });
-    expect(topic()).toEqual({ name: 'Our tests', locked: 2 });
+    expect(topic()).toEqual({ name: 'Our tests', locked: 1 });
     editTopic(db, testing, { summary: 'How we test now.' });
-    expect(topic().locked).toBe(2);
+    expect(topic().locked).toBe(1);
     db.prepare(`UPDATE items SET text = 'More words' WHERE id = ?`).run(ids[3]!);
     now += 3 * hour;
     expect((await run()).mode).toBe('experts');
     expect(last()).toMatch(new RegExp(`^t:${testing} \\(locked\\) Our tests$`, 'm'));
-    expect(topic()).toEqual({ name: 'Our tests', locked: 2 });
+    expect(topic()).toEqual({ name: 'Our tests', locked: 1 });
   } finally {
     await dir.cleanup();
   }

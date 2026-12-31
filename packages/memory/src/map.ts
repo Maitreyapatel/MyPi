@@ -12,7 +12,7 @@ import {
   type TopicView,
 } from '@mypi/shared';
 import { newBatch, type Db, type Row } from './db.js';
-import { readOf, recordOf, sumOf } from './topic-read.js';
+import { readOf, recordOf, sumOf, SUMMARY_LOCK } from './topic-read.js';
 import { toEpisode } from './search.js';
 import { toItem, type Items } from './items.js';
 import { withRuleUse } from './note-use.js';
@@ -249,10 +249,12 @@ export function editTopic(db: Db, id: number, patch: { name?: string; summary?: 
       : name !== String(row.name)
         ? recordOf(summary, [])
         : recordOf(summary, [], [before]);
-  // A name the person wrote is locked as theirs (2): a lock for new summary words alone (1) keeps the model's name.
+  // A name the person wrote is locked as theirs (1, as older releases lock it too); new summary words alone lock it as
+  // SUMMARY_LOCK, which keeps the model's name.
   db.prepare(
-    'UPDATE topics SET name = ?, summary = ?, locked = max(locked, ?), read = ?, updated = ? WHERE id = ?',
-  ).run(name, summary, name !== String(row.name) ? 2 : 1, read, Date.now(), id);
+    `UPDATE topics SET name = ?, summary = ?, read = ?, updated = ?,
+       locked = CASE WHEN ? THEN 1 WHEN locked = 0 THEN ${SUMMARY_LOCK} ELSE locked END WHERE id = ?`,
+  ).run(name, summary, read, Date.now(), name !== String(row.name) ? 1 : 0, id);
 }
 /** The owner moves a note to a topic of its project (or to Unsorted with null); curation keeps it there. */
 export function moveNote(

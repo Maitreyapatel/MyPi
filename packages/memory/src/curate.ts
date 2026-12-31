@@ -8,6 +8,7 @@ import {
   expertsDue,
   expertTopics,
   hasExpertInUse,
+  ownName,
   projectsOf,
   readable,
   readOf,
@@ -45,8 +46,6 @@ interface Topic {
   name: string;
   summary: string;
   locked: boolean;
-  /** Its name is its person's (locked 2, 0.38); under a lock 1 the name may still be the model's. */
-  own: boolean;
   position: number;
 }
 const HOUR = 3_600_000;
@@ -97,7 +96,6 @@ function topicsIn(db: Db, scope: string): Topic[] {
     name: String(r.name),
     summary: String(r.summary),
     locked: Boolean(r.locked),
-    own: Number(r.locked) === 2,
     position: Number(r.position),
   }));
 }
@@ -176,14 +174,15 @@ export async function curateScope(
   }
   const rested =
     now - Math.max(Number(state?.curated_at ?? 0), Number(state?.tried_at ?? 0)) >= 3 * HOUR &&
-    callsToday(db, 'curate') + 2 <= cap / 2;
+    callsToday(db, 'curate-repair') + 2 <= Math.max(2, cap / 2) &&
+    callsToday(db, 'curate') + 2 <= limit;
   if (!options.force) {
     if (state?.digest === digest) return skip('unchanged');
     if (notes.length < 6) return skip('too few notes');
     if (state?.curated_at && now - Number(state.curated_at) < 20 * HOUR)
       return skip('curated recently');
-    // After a try that gave nothing, the next waits 3 hours, while half of the day's calls are left: one project cannot
-    // spend them all.
+    // After a try that gave nothing, the next waits 3 hours, and for room in the half of the day's calls that failed tries
+    // and experts' summaries share.
     if (Number(state?.tried_at ?? 0) > Number(state?.curated_at ?? 0) && !rested)
       return skip('tried recently');
   }
@@ -201,8 +200,9 @@ export async function curateScope(
       shown,
       topics.map((t) => reads.get(t.id)).filter((read) => read !== undefined),
     );
+  const tally = { made: 0 };
   const ask = (user: string) =>
-    askModel(deps, scope, now, user, { column: 'tried_at', limit, signal: options.signal });
+    askModel(deps, scope, now, user, { column: 'tried_at', limit, signal: options.signal, tally });
   const full =
     Boolean(options.full) ||
     !topics.length ||
@@ -377,6 +377,7 @@ export async function curateScope(
     db.prepare(
       `INSERT INTO curation(scope, error) VALUES (?, ?) ON CONFLICT(scope) DO UPDATE SET error = excluded.error`,
     ).run(scope, 'the model returned no topics');
+    failedTry(db, tally.made);
     return skip('the model returned no topics');
   }
   transaction(db, () => {
@@ -469,10 +470,13 @@ async function askModel(
     limit: number;
     repair?: boolean;
     signal?: AbortSignal | undefined;
+    /** Calls this try made, for a pass that finds the answer of no use itself. */
+    tally?: { made: number };
   },
 ): Promise<Record<string, unknown>> {
   const { db } = deps;
   const llm = deps.llm!;
+  const tally = options.tally ?? { made: 0 };
   db.prepare('INSERT OR IGNORE INTO curation(scope) VALUES (?)').run(scope);
   db.prepare(`UPDATE curation SET ${options.column} = ? WHERE scope = ?`).run(now, scope);
   const counted: Llm = {
@@ -483,6 +487,7 @@ async function askModel(
       // Counted before it is made: one that fails with an error may be billed too.
       countBudget(db, 'curate', {});
       if (options.repair) countBudget(db, 'curate-repair', {});
+      tally.made++;
       const response = await llm.complete(system, user, signal);
       db.prepare(
         'UPDATE budget SET input = input + ?, output = output + ?, cost = cost + ? WHERE day = ? AND purpose = ?',
@@ -490,15 +495,24 @@ async function askModel(
       return response;
     },
   };
-  const { value } = await completeJson(
-    counted,
-    system(),
-    user,
-    (raw) => raw as Record<string, unknown>,
-    options.signal,
-  );
-  return value;
+  try {
+    const { value } = await completeJson(
+      counted,
+      system(),
+      user,
+      (raw) => raw as Record<string, unknown>,
+      options.signal,
+    );
+    return value;
+  } catch (error) {
+    if (!options.repair) failedTry(db, tally.made);
+    throw error;
+  }
 }
+/** A try that gave nothing shares the half of the day's calls that experts' summaries take: one project cannot spend more. */
+const failedTry = (db: Db, made: number) => {
+  for (let i = 0; i < made; i++) countBudget(db, 'curate-repair', {});
+};
 
 /**
  * The summaries of experts in use, written apart (0.38): the model is shown each topic's own notes and nothing else, but for
@@ -518,7 +532,7 @@ async function writeExperts(
   const mine = projectsOf(db, scope);
   const picked = due.slice(0, 6).map((t) => ({
     row: t,
-    own: Number(t.locked) === 2,
+    own: ownName(t.locked),
     clear: readable(db, readOf(t), mine),
     members: notes.filter((n) => n.topic === Number(t.id)).slice(0, 40),
   }));

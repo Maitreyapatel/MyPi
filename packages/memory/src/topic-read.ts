@@ -15,6 +15,16 @@ export interface TopicRead {
   stale?: true;
 }
 export const sumOf = (summary: string): string => sha256(summary).slice(0, 16);
+/**
+ * A topic's lock (`topics.locked`): any lock keeps its name in the topic maker's passes. 1, as every release writes it: its
+ * person named it. 3 (0.38): its person wrote only its summary, so the name may still be the model's.
+ */
+export const SUMMARY_LOCK = 3;
+/** Whether a topic's name is its person's. */
+export const ownName = (locked: unknown): boolean => {
+  const lock = Number(locked);
+  return lock > 0 && lock !== SUMMARY_LOCK;
+};
 const wordsOf = (text: string): string => sha256(text).slice(0, 12);
 /** Two passes that were shown one note with other words leave this: it matches no words. */
 const MIXED = '-';
