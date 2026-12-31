@@ -514,6 +514,8 @@ const EXPERTS = [
      how TEXT NOT NULL CHECK(how IN ('start','name','tool')), at INTEGER NOT NULL, PRIMARY KEY(expert, session, how))`,
   // What a topic's summary was written from (topic-read.ts): an expert gives it to agents only while all of it may be read.
   `ALTER TABLE topics ADD COLUMN read TEXT`,
+  // When the topic maker last asked its model, also in vain: a summary it writes again waits at least 3 hours after it.
+  `ALTER TABLE curation ADD COLUMN tried_at INTEGER`,
 ];
 const MIGRATIONS: string[][] = [
   SCHEMA,

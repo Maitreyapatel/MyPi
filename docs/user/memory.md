@@ -155,7 +155,8 @@ When an expert is in use, Claude Code, Codex and Pi get it the same way:
 
 Only experts in use come along, also by name. MyPi keeps which notes a topic's summary was written from. Agents get the
 summary only while all of those are still there and unchanged, and none is hidden or waits for your OK. Otherwise the
-topic maker writes it again within the hour. Summaries from before 0.38 wait for that too. When the topic maker merges two
+topic maker writes it again within 3 hours. Summaries from before 0.38 wait for that too. Words you write for an expert
+stay as you wrote them, also when a note goes. When the topic maker merges two
 topics, the expert in use keeps them; the other is set aside and says where its notes went. If those are notes you set
 aside, the expert waits for a new **Use it**.
 

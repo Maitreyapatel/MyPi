@@ -3,37 +3,23 @@ import type { Db, Row } from './db.js';
 import { resolveProject } from './projects.js';
 
 /**
- * What a topic's summary was written from (0.38): every note the topic maker was shown, and in an update also what the
- * summaries it was shown were written from. `texts` fingerprints those notes' words, so that a note changed in place counts.
- * `sum` is of the summary itself: when an older MyPi writes it again, the record no longer counts. `since` marks a summary
- * that carries words from one written before 0.38, which kept no record.
+ * What a topic's summary was written from (0.38): each note the topic maker was shown, with a fingerprint of its words as
+ * shown, and in an update also what the summaries it was shown were written from. `sum` is of the summary itself: when an
+ * older MyPi writes it again, the record no longer counts. `stale` marks a summary that may hold words agents may not read:
+ * one from before 0.38, which kept no record, or one written while the model was shown such a summary.
  */
 export interface TopicRead {
   ids: number[];
+  words: string[];
   sum: string;
-  texts: string;
-  since?: number;
+  stale?: true;
 }
 export const sumOf = (summary: string): string => sha256(summary).slice(0, 16);
+const wordsOf = (text: string): string => sha256(text).slice(0, 12);
+/** Two passes that were shown one note with other words leave this: it matches no words. */
+const MIXED = '-';
 
-/** The words of these notes, as one fingerprint. A note that is gone counts as words of its own. */
-function textsOf(db: Db, ids: number[]): string {
-  const texts = new Map(
-    (
-      db
-        .prepare('SELECT id, text FROM items WHERE id IN (SELECT value FROM json_each(?))')
-        .all(JSON.stringify(ids)) as Row[]
-    ).map((r) => [Number(r.id), String(r.text)]),
-  );
-  return sha256(
-    [...ids]
-      .sort((a, b) => a - b)
-      .map((id) => `${id}\u0000${texts.get(id) ?? '\u0001'}`)
-      .join('\u0000'),
-  ).slice(0, 16);
-}
-
-/** A topic's record, or one marked as from before 0.38 when it has none, or when an older MyPi wrote the summary since. */
+/** A topic's record, or a stale one when it has none, or when an older MyPi wrote the summary since. */
 export function readOf(topic: Row): TopicRead {
   const summary = String(topic.summary ?? '');
   try {
@@ -41,42 +27,55 @@ export function readOf(topic: Row): TopicRead {
     if (
       read &&
       Array.isArray(read.ids) &&
-      read.sum === sumOf(summary) &&
-      typeof read.texts === 'string'
+      Array.isArray(read.words) &&
+      read.words.length === read.ids.length &&
+      read.sum === sumOf(summary)
     )
       return {
-        ids: read.ids.map(Number).filter(Number.isInteger),
+        ids: read.ids.map(Number),
+        words: read.words.map(String),
         sum: read.sum,
-        texts: read.texts,
-        ...(typeof read.since === 'number' ? { since: read.since } : {}),
+        ...(read.stale ? { stale: true as const } : {}),
       };
   } catch {
     // No record: the summary is older than 0.38.
   }
-  return { ids: [], sum: sumOf(summary), texts: '', since: Number(topic.updated) };
+  return { ids: [], words: [], sum: sumOf(summary), stale: true };
 }
 
-/** The record to keep with a summary, written from these notes and, in an update, from what these topics' summaries were. */
-export function readText(
-  db: Db,
+/**
+ * The record to keep with a summary: the notes the model was shown, with their words as they were in the prompt, and what
+ * the summaries it was shown were written from.
+ */
+export function recordOf(
   summary: string,
-  notes: Iterable<number>,
-  shown: Row[] = [],
+  notes: { id: number; text: string }[],
+  shown: TopicRead[] = [],
+  stale = false,
 ): string {
-  const ids = new Set(notes);
-  let since: number | undefined;
-  for (const topic of shown) {
-    const read = readOf(topic);
-    for (const id of read.ids) ids.add(id);
-    if (read.since !== undefined) since = Math.min(since ?? read.since, read.since);
-  }
-  const sorted = [...ids].sort((a, b) => a - b);
+  const words = new Map<number, string>();
+  const add = (id: number, w: string) =>
+    words.set(id, words.has(id) && words.get(id) !== w ? MIXED : w);
+  for (const n of notes) add(n.id, wordsOf(n.text));
+  for (const read of shown) read.ids.forEach((id, i) => add(id, read.words[i]!));
+  const ids = [...words.keys()].sort((a, b) => a - b);
   return JSON.stringify({
-    ids: sorted,
+    ids,
+    words: ids.map((id) => words.get(id)!),
     sum: sumOf(summary),
-    texts: textsOf(db, sorted),
-    ...(since === undefined ? {} : { since }),
+    ...(stale || shown.some((r) => r.stale) ? { stale: true } : {}),
   });
+}
+
+/** The record of a summary written from these notes as they are now. */
+export function readText(db: Db, summary: string, ids: Iterable<number>): string {
+  const notes = db
+    .prepare('SELECT id, text FROM items WHERE id IN (SELECT value FROM json_each(?))')
+    .all(JSON.stringify([...ids])) as Row[];
+  return recordOf(
+    summary,
+    notes.map((n) => ({ id: Number(n.id), text: String(n.text) })),
+  );
 }
 
 /** A project, and those merged into it: notes may still name one of those. */
@@ -89,32 +88,46 @@ export function projectsOf(db: Db, scope: string): Set<string> {
 }
 
 /**
- * Whether agents may read a summary with this record: one written by 0.38 from notes that are all still there, in this
- * project, active or pinned, neither held nor hidden, with the same words. Words from before 0.38 wait for a full pass.
+ * Whether agents may read a summary with this record: none that is stale, and otherwise only while every note it was written
+ * from is still there, in this project, active or pinned, neither held nor hidden, with the words the model was shown.
  */
 export function readable(db: Db, read: TopicRead, mine: Set<string>): boolean {
-  if (read.since !== undefined) return false;
+  if (read.stale) return false;
   if (!read.ids.length) return true;
-  const rows = db
-    .prepare(
-      'SELECT kind, project, status, held, hidden FROM items WHERE id IN (SELECT value FROM json_each(?))',
-    )
-    .all(JSON.stringify(read.ids)) as Row[];
-  return (
-    rows.length === read.ids.length &&
-    rows.every(
-      (r) =>
-        r.kind === 'project' &&
-        mine.has(String(r.project)) &&
-        (r.status === 'active' || r.status === 'pinned') &&
-        !Number(r.held) &&
-        !Number(r.hidden),
-    ) &&
-    textsOf(db, read.ids) === read.texts
+  const rows = new Map(
+    (
+      db
+        .prepare(
+          'SELECT id, kind, project, status, held, hidden, text FROM items WHERE id IN (SELECT value FROM json_each(?))',
+        )
+        .all(JSON.stringify(read.ids)) as Row[]
+    ).map((r) => [Number(r.id), r]),
   );
+  return read.ids.every((id, i) => {
+    const r = rows.get(id);
+    return (
+      r !== undefined &&
+      r.kind === 'project' &&
+      mine.has(String(r.project)) &&
+      (r.status === 'active' || r.status === 'pinned') &&
+      !Number(r.held) &&
+      !Number(r.hidden) &&
+      wordsOf(String(r.text)) === read.words[i]
+    );
+  });
 }
 
-/** Whether an expert in use waits for a summary agents may read: then the topic maker writes the project's topics again. */
+/** Whether agents get the summary of a topic of this project: an expert in use without words of its own. */
+export function hasExpertInUse(db: Db, scope: string): boolean {
+  return Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM experts WHERE state = 'used' AND summary IS NULL AND scope = ? AND topic > 0 LIMIT 1`,
+      )
+      .get(scope),
+  );
+}
+/** Whether an expert in use waits for a summary agents may read: then the topic maker writes its topic again. */
 export function summaryWanted(db: Db, scope: string): boolean {
   const topics = db
     .prepare(
