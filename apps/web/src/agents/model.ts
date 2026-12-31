@@ -62,6 +62,16 @@ export function partsOf(experts: ExpertView[], project?: string) {
   };
 }
 
+/**
+ * Where an expert lives (0.39): one from another of your computers, or one that stays on this computer because it rests on
+ * a note kept here. Null for one made here that goes to your other computers.
+ */
+export function whereWords(e: Pick<ExpertView, 'received' | 'here'>): string | null {
+  if (e.received) return 'From another of your computers';
+  if (e.here) return 'Only on this computer: it rests on a note you kept here';
+  return null;
+}
+
 /** What the start of a session in its project gets from one used expert, as the agent reads it. */
 export const startLine = (e: Pick<ExpertView, 'slug' | 'name' | 'summary'>) =>
   `@${e.slug} (${e.name}): ${e.summary}`;

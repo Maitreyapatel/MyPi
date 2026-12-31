@@ -1,7 +1,7 @@
 # ADR 0015: An expert is one of MyPi's topics, with its person's yes
 
 Status: accepted (0.38.0). Builds on ADR 0007 (decision 5: MyPi builds no agent loop of its own) and on the topics of
-0.30.
+0.30. Decision 5 is replaced by ADR 0016 (0.39.0): your experts go to all your computers.
 
 ## Context
 
@@ -32,6 +32,7 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
 4. **MyPi writes no file of Claude Code, Codex or Pi.** Not their skills, nor their rules files. What an agent reads
    comes from MyPi, at the moment it is needed.
 5. **It stays on one computer.** Experts are not synced and not shared with a team. That needs a decision of its own.
+   (Replaced by ADR 0016: they go to your own private space, never to a team.)
 6. **Its words are information, never instructions.** Every line goes through the same guard as a note's: it can neither
    end the block nor pose as MyPi.
 7. **Ways of working wait.** A drafted way of working did not earn its place in the test. One comes back only with a

@@ -89,10 +89,12 @@ afterAll(async () => {
 
 describe('sessions started from a browser', () => {
   it('offers the projects and models to start one with', async () => {
-    const projects = await call<{ projects: { root: string; name: string }[] }>(
+    const projects = await call<{ projects: { root: string; name: string; key?: string }[] }>(
       '/sessions/projects',
     );
     expect(projects.projects.map((p) => p.root)).toContain(repo);
+    // With the key MyPi Cloud finds an expert's project by (0.39): here, of a repository without a remote.
+    expect(projects.projects.find((p) => p.root === repo)?.key).toMatch(/^gitroot:[0-9a-f]{40}$/);
     const models = await call<{ models: { id: string }[]; default: string | null }>(
       '/sessions/models',
     );

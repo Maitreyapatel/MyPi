@@ -830,14 +830,31 @@ export function sessionsPlugin(d: DaemonContext) {
       return null;
     }
   };
+  /**
+   * The key its records travel under (0.39): its team's or your private workspace's, else its own. MyPi Cloud finds the
+   * folder of an expert's project with it.
+   */
+  const keyOfRoot = (root: string) => {
+    const row = db
+      .prepare(
+        `SELECT coalesce((SELECT remote FROM team_projects t WHERE t.project = p.id), p.key) AS key FROM projects p
+         WHERE p.root IS NOT NULL AND (? = p.root OR ? LIKE p.root || '/%') ORDER BY length(p.root) DESC LIMIT 1`,
+      )
+      .get(root, root) as Row | undefined;
+    return typeof row?.key === 'string' && row.key ? row.key : null;
+  };
   d.routes.set('/sessions/projects', () => ({
     projects: roots()
       .slice(0, 50)
-      .map((root) => ({
-        root,
-        name: projectOf(root)?.name ?? basename(root),
-        trusted: trustOf(root),
-      })),
+      .map((root) => {
+        const key = keyOfRoot(root);
+        return {
+          root,
+          name: projectOf(root)?.name ?? basename(root),
+          trusted: trustOf(root),
+          ...(key ? { key } : {}),
+        };
+      }),
   }));
   // The leading background service ends idle dashboard sessions, and notices hosts that died.
   d.lead(() => {

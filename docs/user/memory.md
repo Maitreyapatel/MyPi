@@ -163,9 +163,22 @@ stay as you wrote them, also when a note goes. When the topic maker merges two
 topics, the expert in use keeps them; the other is set aside and says where its notes went. If those are notes you set
 aside, the expert waits for a new **Use it**.
 
-It all comes inside the block of notes that MyPi adds, and MyPi writes none of the agents' own files. Experts stay on
-this computer. From a terminal: `mypi experts`, then `mypi experts show NAME`, `use`, `set-aside` and `rename`.
+It all comes inside the block of notes that MyPi adds, and MyPi writes none of the agents' own files. From a terminal: `mypi experts`, then `mypi experts show NAME`, `use`, `set-aside` and `rename`.
 (`mypi team experts` is different: it says who on your team knows about something.)
+
+### On all your computers
+
+Since 0.39 your experts go to your own private space on the server, as your session summaries do. Never to a team:
+teammates do not see them. Your other computers bring each one in the same project, and say **From another of your
+computers**. Agents there get its summary only while each note it came from is there too. **Use it**, **Set aside**, a
+new name or your own words work on any of your computers, and in **Agents** on MyPi Cloud, also with every computer off.
+
+- An expert that rests on a note you kept to one computer stays on that computer, and its page says so.
+- Only the computer that made an expert writes its summary again. **Take out** works there.
+- A computer proposes nothing that another of yours proposed already, when half of the topic's notes are the same.
+- With `mypi cloud me off` your experts stay on each computer, as notes about you do.
+- Your server says from when it keeps experts. MyPi Cloud names the day on its privacy page; until then they stay on
+  each computer.
 
 ## Fixing memory
 
