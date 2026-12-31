@@ -186,3 +186,16 @@ test('replacing an imported note twice works: the replacement says where its tex
   // Without a source, the cause stands in for the imported one (which must stay unique).
   expect(items.supersede(old2.id, 'Node 24.', 'tidy').source).toBe('tidy');
 });
+
+test('a note gone by undo is seen as it was, not as the topic it was moved to (0.38.3)', () => {
+  const old = items.add(
+    { kind: 'project', type: 'fact', project: 'p1', text: 'The port is 8080', source: 'user' },
+    'user',
+  );
+  items.supersede(old.id, 'The port is 9443', 'user');
+  items.setTopics([{ id: old.id, topic: 5, by: 'user' }], 'move:a', 'moved by you');
+  const added = db.prepare("SELECT batch FROM journal WHERE item = ? AND op = 'add'").get(old.id);
+  items.undo(String((added as { batch: string }).batch));
+  expect(items.get(old.id)).toBeUndefined();
+  expect(items.lastSeen(old.id)?.text).toBe('The port is 8080');
+});

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A note taken back by undo, after it was moved to a topic, is seen again as it was. Before, a team's sync could stop on it.
+
 ## 0.38.2 (2026-12-31)
 
 - **Sync goes on after the topic maker placed a note that changed later.** Since 0.35.8 such a note stopped every change of that computer from reaching MyPi Cloud.
