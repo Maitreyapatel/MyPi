@@ -1,4 +1,4 @@
-import { isMoreRules, RULES_NOTE, type RecallLine } from '@mypi/shared';
+import type { RecallLine } from '@mypi/shared';
 
 /** A recall block bound to the user message (by timestamp) it was computed for. */
 export interface RecallBlock {
@@ -28,19 +28,23 @@ export const headsUpBlock = (text: string): Omit<RecallBlock, 'anchor'> => ({
   refs: [],
 });
 
+/** A line goes when its note is forgotten or corrected, or one of the notes it was written from (0.38). */
+const gone = (line: RecallLine, dropped: Set<string>) =>
+  dropped.has(line.ref) || !!line.from?.some((ref) => dropped.has(ref));
 /**
- * Rebuild block text without lines the user has since forgotten or corrected. The line that says
- * how many more team rules there are, or what an edit's rules are for (0.34), stays at the end.
+ * Rebuild block text without lines the user has since forgotten or corrected. Every other line stays where it was: the
+ * headers that say the notes are information, the line that says how many more team rules there are, what an edit's rules
+ * are for (0.34), and the line under teammates' notes (0.38).
  */
 export function liveText(block: RecallBlock, dropped: Set<string>): string {
-  if (!block.refs.some((ref) => dropped.has(ref))) return block.text;
-  const lines = block.lines.filter((line) => !dropped.has(line.ref));
-  if (!lines.length) return '';
-  const all = block.text.split('\n');
-  const header = all[0] ?? '';
-  const last = all.length > 1 ? all.at(-1)! : '';
-  const end = isMoreRules(last) || last === RULES_NOTE ? `\n${last}` : '';
-  return `${header}\n${lines.map((line) => `- ${line.text}`).join('\n')}${end}`;
+  if (!block.lines.some((line) => gone(line, dropped))) return block.text;
+  const left = block.lines.filter((line) => !gone(line, dropped));
+  if (!left.length) return '';
+  const out = new Set(block.lines.filter((line) => gone(line, dropped)).map((l) => `- ${l.text}`));
+  const kept = new Set(left.map((l) => `- ${l.text}`));
+  const lines = block.text.split('\n').filter((line) => kept.has(line) || !out.has(line));
+  // A block that was only headers and those lines keeps its first line, as before.
+  return lines.join('\n') || (block.text.split('\n')[0] ?? '');
 }
 /**
  * Insert every known recall block right after the user message it belongs to, then the team rules

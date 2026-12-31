@@ -1,4 +1,5 @@
 import { resolveProject } from './projects.js';
+import { readOf } from './topic-read.js';
 import {
   EXPERT_STATES,
   redact,
@@ -51,68 +52,131 @@ function sized(db: Db, scope: string, topic: number) {
 }
 /** Where a summary's sentences part: after `.`, `!` or `?` and the citations that follow it. */
 const SENTENCE = /(?<=[.!?](?:\s*\[m:\d+\])*)\s+(?!\[m:)/;
-/**
- * Whether the topic maker could have read nothing that recall keeps out now. It reads a project's held and hidden notes too,
- * and a summary is not written again when a note leaves: then only sentences that cite notes the expert knows are safe.
- */
-function clean(db: Db, scope: string, since: number): boolean {
-  const kept = db
+/** A project, and those merged into it: notes may still name one of those. */
+function projectsOf(db: Db, scope: string): Set<string> {
+  const merged = db.prepare('SELECT id FROM projects WHERE merged_into IS NOT NULL').all() as Row[];
+  return new Set([
+    scope,
+    ...merged.map((r) => String(r.id)).filter((id) => resolveProject(db, id) === scope),
+  ]);
+}
+/** Whether each note a summary was written from is still there, in this project, and neither held nor hidden. */
+function readable(db: Db, ids: number[], mine: Set<string>): boolean {
+  if (!ids.length) return true;
+  const rows = db
     .prepare(
-      `SELECT 1 FROM items WHERE kind = 'project' AND project = ?
-       AND (held = 1 OR hidden = 1 OR (status NOT IN ('active','pinned') AND updated >= ?)) LIMIT 1`,
+      'SELECT kind, project, held, hidden FROM items WHERE id IN (SELECT value FROM json_each(?))',
     )
-    .get(scope, since);
-  if (kept) return false;
-  // A forgotten note leaves no row, only its line in the journal (without a copy when it was purged). Its project may have
-  // merged into this one since.
-  const gone = db
-    .prepare(
-      `SELECT json_extract(before, '$.project') AS project, before IS NULL AS purged FROM journal
-       WHERE op = 'forget' AND at >= ?1
-       AND id > coalesce((SELECT id FROM journal WHERE at < ?1 ORDER BY id DESC LIMIT 1), 0) LIMIT 201`,
-    )
-    .all(since) as Row[];
+    .all(JSON.stringify(ids)) as Row[];
   return (
-    gone.length <= 200 &&
-    gone.every(
+    rows.length === ids.length &&
+    rows.every(
       (r) =>
-        !Number(r.purged) && (r.project == null || resolveProject(db, String(r.project)) !== scope),
+        r.kind === 'project' && mine.has(String(r.project)) && !Number(r.held) && !Number(r.hidden),
     )
   );
 }
 /**
- * What agents may read of an expert: the person's own words, or the sentences of the topic's summary they may know. A
- * sentence that cites is kept when all it cites are the expert's notes. One that cites nothing is kept when the person wrote
- * the topic's summary, or when the topic maker read nothing that recall keeps out now. Secrets are taken out of all.
+ * A summary written before 0.38 keeps no record of its notes, and the topic maker read held and hidden notes then. It may be
+ * read only while nothing of its project is held or hidden, and no note of it went, moved away or was undone since.
  */
-function agentSummary(db: Db, row: Row, topic: Row | undefined, scope: string): string {
-  if (row.summary != null) return plainSummary(redact(String(row.summary)));
-  if (!topic || topic.archived != null) return '';
+function oldSummaryReadable(db: Db, mine: Set<string>, since: number): boolean {
+  const list = JSON.stringify([...mine]);
+  const kept = db
+    .prepare(
+      `SELECT 1 FROM items WHERE kind = 'project' AND (held = 1 OR hidden = 1)
+       AND project IN (SELECT value FROM json_each(?)) LIMIT 1`,
+    )
+    .get(list);
+  if (kept) return false;
+  const lines = db
+    .prepare(
+      `SELECT before IS NULL AS none, after IS NULL AS gone, json_extract(before, '$.project') AS was,
+         json_extract(after, '$.project') AS now FROM journal WHERE at >= ?1
+       AND id > coalesce((SELECT id FROM journal WHERE at < ?1 ORDER BY id DESC LIMIT 1), 0) LIMIT 2001`,
+    )
+    .all(since) as Row[];
+  if (lines.length > 2000) return false;
+  for (const line of lines) {
+    // Words wiped from the journal: a teammate took notes back, or a note was forgotten for good.
+    if (Number(line.none) && Number(line.gone)) return false;
+    const ours = line.was != null && mine.has(String(line.was));
+    if (ours && (Number(line.gone) || !mine.has(String(line.now)))) return false;
+  }
+  // An undone note leaves no line of its own: its first one says when (or 1, before 0.35.8).
+  const undone = db
+    .prepare(
+      `SELECT 1 FROM journal WHERE op = 'add' AND undone != 0 AND (undone = 1 OR undone >= ?)
+       AND json_extract(after, '$.project') IN (SELECT value FROM json_each(?)) LIMIT 1`,
+    )
+    .get(since, list);
+  return !undone;
+}
+/**
+ * What agents may read of an expert: the person's own words, or the topic's summary while every note it was written from may
+ * be read (topic-read.ts). Of that, a sentence that cites a note which is not the expert's goes. Secrets are taken out.
+ */
+function agentSummary(
+  db: Db,
+  row: Row,
+  topic: Row | undefined,
+  scope: string,
+  mine: Set<string>,
+): { text: string; from: number[] } {
+  const none = { text: '', from: [] };
+  if (row.summary != null) return { text: plainSummary(redact(String(row.summary))), from: [] };
+  if (!topic || topic.archived != null) return none;
+  const read = readOf(topic);
+  if (!readable(db, read.ids, mine)) return none;
+  if (read.since !== undefined && !oldSummaryReadable(db, mine, read.since)) return none;
   const known = new Set(
     (db.prepare(`SELECT id FROM items WHERE ${NOTES}`).all(scope, Number(topic.id)) as Row[]).map(
       (r) => Number(r.id),
     ),
   );
-  let free: boolean | undefined;
   const kept = String(topic.summary ?? '')
     .split(SENTENCE)
-    .filter((sentence) => {
-      const cites = [...sentence.matchAll(/\[m:(\d+)\]/g)].map((m) => Number(m[1]));
-      if (cites.length) return cites.every((id) => known.has(id));
-      free ??= Number(topic.locked) === 1 || clean(db, scope, Number(topic.updated));
-      return free;
-    });
-  return plainSummary(redact(kept.join(' ')));
+    .filter((sentence) =>
+      [...sentence.matchAll(/\[m:(\d+)\]/g)].every((m) => known.has(Number(m[1]))),
+    );
+  const cited = kept.flatMap((t) => [...t.matchAll(/\[m:(\d+)\]/g)].map((m) => Number(m[1])));
+  return {
+    text: plainSummary(redact(kept.join(' '))),
+    from: [...new Set([...read.ids, ...cited])].sort((a, b) => a - b),
+  };
 }
 const RANK = { used: 0, proposed: 1, aside: 2 } as const;
 /** Its own `@name`, or `expert-ID` for a name of no letters or digits. */
 const baseSlug = (name: string, id: number) => slugOf(name) || `expert-${id}`;
+/** A twin's `@name`: short enough that a prompt can still call it (60 characters). */
+const twin = (base: string, n: number) =>
+  `${base.slice(0, 60 - String(n).length - 1).replace(/-+$/, '')}-${n}`;
+/** Why MyPi set an expert aside, or asks for a look, with the `@name` the other one has now. */
+function reasonOf(reason: unknown, slugs: Map<number, string>): string | null {
+  if (reason == null) return null;
+  const [kind, id] = String(reason).split(':');
+  const other = slugs.get(Number(id));
+  const who = other ? `@${other}` : 'another expert';
+  if (kind === 'went') return `Its notes went to ${who}.`;
+  if (kind === 'took')
+    return `It now has the notes of ${who}, which you set aside. Look again before it comes along.`;
+  return String(reason);
+}
 /**
  * Every expert, with its project read from its topic: projects that merge take their topics, and the topics their experts.
  * Two experts of a project never share an `@name`: the one in use keeps it, then the older; the other gets `-2`.
  */
-function allExperts(db: Db): Expert[] {
-  const rows = db.prepare('SELECT * FROM experts ORDER BY id').all() as Row[];
+function allExperts(db: Db, only?: string): Expert[] {
+  const rows = (
+    only === undefined
+      ? db.prepare('SELECT * FROM experts ORDER BY id').all()
+      : db
+          .prepare(
+            `SELECT e.* FROM experts e LEFT JOIN topics t ON t.id = e.topic
+             WHERE coalesce(t.scope, e.scope) IN (SELECT value FROM json_each(?)) ORDER BY e.id`,
+          )
+          .all(JSON.stringify([...projectsOf(db, only)]))
+  ) as Row[];
   const placed = rows.map((row) => {
     const topic =
       Number(row.topic) > 0
@@ -120,39 +184,49 @@ function allExperts(db: Db): Expert[] {
             | Row
             | undefined)
         : undefined;
-    const scope = topic ? String(topic.scope) : String(row.scope);
+    const scope = topic ? String(topic.scope) : resolveProject(db, String(row.scope));
     const name = (row.name as string | null) ?? String(topic?.name ?? 'An expert');
     return { row, topic, scope, name };
   });
   const taken = new Map<string, Set<string>>();
   const slugs = new Map<number, string>();
+  // The one in use longest keeps its `@name`, so that a name agents and the person use never moves to another expert.
+  const since = (r: Row) => (r.state === 'used' ? Number(r.decided ?? r.created) : 0);
   for (const p of [...placed].sort(
     (a, b) =>
       RANK[a.row.state as ExpertState] - RANK[b.row.state as ExpertState] ||
+      since(a.row) - since(b.row) ||
       Number(a.row.id) - Number(b.row.id),
   )) {
     const mine = taken.get(p.scope) ?? new Set<string>();
     taken.set(p.scope, mine);
     const base = baseSlug(p.name, Number(p.row.id));
     let slug = base;
-    for (let n = 2; mine.has(slug); n++) slug = `${base}-${n}`;
+    for (let n = 2; mine.has(slug); n++) slug = twin(base, n);
     mine.add(slug);
     slugs.set(Number(p.row.id), slug);
   }
+  const projects = new Map<string, Set<string>>();
+  const mineOf = (scope: string) => {
+    if (!projects.has(scope)) projects.set(scope, projectsOf(db, scope));
+    return projects.get(scope)!;
+  };
   return placed.map(({ row, topic, scope, name }) => {
     const size =
       Number(row.topic) > 0
         ? sized(db, scope, Number(row.topic))
         : { notes: 0, sessions: 0, first: null, last: null };
+    const summary = agentSummary(db, row, topic, scope, mineOf(scope));
     return {
       id: Number(row.id),
       scope,
       topic: Number(row.topic),
       name,
       slug: slugs.get(Number(row.id))!,
-      summary: agentSummary(db, row, topic, scope),
+      summary: summary.text,
+      from: summary.from,
       state: row.state as ExpertState,
-      reason: (row.reason as string | null) ?? null,
+      reason: reasonOf(row.reason, slugs),
       ...size,
       // New only after a first look: a proposal nobody opened has nothing "since you looked".
       fresh: Number(row.seen) > 0 ? Math.max(0, size.notes - Number(row.seen)) : 0,
@@ -175,10 +249,20 @@ export function followTopics(db: Db, now = Date.now()) {
     `UPDATE experts SET scope = (SELECT scope FROM topics WHERE id = experts.topic), updated = ?
      WHERE topic > 0 AND scope != coalesce((SELECT scope FROM topics WHERE id = experts.topic), scope)`,
   ).run(now);
+  // One that has no topic any more goes with its project, too.
+  for (const row of db.prepare('SELECT id, scope FROM experts WHERE topic <= 0').all() as Row[]) {
+    const scope = resolveProject(db, String(row.scope));
+    if (scope !== String(row.scope))
+      db.prepare('UPDATE experts SET scope = ?, updated = ? WHERE id = ?').run(
+        scope,
+        now,
+        Number(row.id),
+      );
+  }
   const moved = db
     .prepare(
-      `SELECT e.id, e.topic, e.state, e.created, e.name FROM experts e JOIN topics t ON t.id = e.topic
-       WHERE t.archived IS NOT NULL AND t.merged_into IS NOT NULL`,
+      `SELECT e.id, e.topic, e.state, e.reason, e.created, e.name, t.name AS topic_name FROM experts e
+       JOIN topics t ON t.id = e.topic WHERE t.archived IS NOT NULL AND t.merged_into IS NOT NULL`,
     )
     .all() as Row[];
   for (const row of moved) {
@@ -193,7 +277,10 @@ export function followTopics(db: Db, now = Date.now()) {
     const live = db.prepare('SELECT * FROM topics WHERE id = ?').get(topic) as Row | undefined;
     if (!live || live.archived != null || topic === Number(row.topic)) continue;
     const there = db
-      .prepare('SELECT id, state, created, name FROM experts WHERE topic = ?')
+      .prepare(
+        `SELECT e.id, e.topic, e.state, e.reason, e.created, e.name, t.name AS topic_name FROM experts e
+         JOIN topics t ON t.id = e.topic WHERE e.topic = ?`,
+      )
       .get(topic) as Row | undefined;
     if (!there) {
       db.prepare('UPDATE experts SET topic = ?, scope = ?, updated = ? WHERE id = ?').run(
@@ -208,11 +295,22 @@ export function followTopics(db: Db, now = Date.now()) {
     const [a, b] = [rank(row), rank(there)];
     const stays = a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]) ? row : there;
     const goes = stays === row ? there : row;
-    const to = baseSlug((stays.name as string | null) ?? String(live.name), Number(stays.id));
-    // The one that goes keeps a topic of its own that no longer counts, and so never follows again.
+    // The one that goes keeps its name, and a topic of its own that no longer counts, so it never follows again. Its reason
+    // names the other by id, so that it shows the `@name` that one has now.
     db.prepare(
-      `UPDATE experts SET state = 'aside', reason = ?, topic = ?, updated = ? WHERE id = ?`,
-    ).run(`Its notes went to @${to}.`, -Number(goes.id), now, Number(goes.id));
+      `UPDATE experts SET state = 'aside', reason = ?, name = coalesce(name, ?), topic = ?, updated = ? WHERE id = ?`,
+    ).run(
+      `went:${Number(stays.id)}`,
+      String(goes.topic_name ?? 'An expert'),
+      -Number(goes.id),
+      now,
+      Number(goes.id),
+    );
+    // Notes its person set aside come along only after a new yes: the one that has them now waits for a look.
+    if (goes.state === 'aside' && goes.reason == null)
+      db.prepare(
+        `UPDATE experts SET state = 'proposed', decided = NULL, reason = ?, updated = ? WHERE id = ?`,
+      ).run(`took:${Number(goes.id)}`, now, Number(stays.id));
     if (stays === row)
       db.prepare('UPDATE experts SET topic = ?, scope = ?, updated = ? WHERE id = ?').run(
         topic,
@@ -246,12 +344,11 @@ export function proposeExperts(db: Db, now = Date.now()): number {
 
 /**
  * The experts of one project, or of all: the used first, then the proposals by size, then those set aside. A proposal whose
- * topic is gone leaves; one in use stays, for its person to look at; one MyPi set aside stays with its reason.
+ * topic is gone leaves. One in use or set aside stays, for its person to look at; one MyPi set aside stays with its reason.
  */
 export function listExperts(db: Db, scope?: string): Expert[] {
-  return allExperts(db)
-    .filter((e) => scope === undefined || e.scope === scope)
-    .filter((e) => (e.topic > 0 ? e.state === 'used' || !e.lost : e.reason !== null))
+  return allExperts(db, scope)
+    .filter((e) => (e.topic > 0 ? e.state !== 'proposed' || !e.lost : e.reason !== null))
     .sort((a, b) => RANK[a.state] - RANK[b.state] || b.notes - a.notes || a.id - b.id);
 }
 /** The proposals a person is shown now: at most three for each project, the largest first. */
@@ -265,7 +362,12 @@ export const shownProposals = (experts: Expert[]): Expert[] => {
   });
 };
 export function expertById(db: Db, id: number): Expert {
-  const e = allExperts(db).find((x) => x.id === id);
+  const row = db
+    .prepare(
+      'SELECT coalesce(t.scope, e.scope) AS scope FROM experts e LEFT JOIN topics t ON t.id = e.topic WHERE e.id = ?',
+    )
+    .get(id) as Row | undefined;
+  const e = row && allExperts(db, String(row.scope)).find((x) => x.id === id);
   if (!e) throw new UserError(`No expert ${id}.`, 'List them with `mypi experts`.', 'NOT_FOUND');
   return e;
 }
@@ -320,16 +422,25 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
     );
   if (change.state !== undefined && !EXPERT_STATES.includes(change.state))
     throw new UserError('Say used, proposed or aside.', undefined, 'BAD_REQUEST');
+  // Given back its topic's name, one in use keeps that name: a later rename of the topic does not move its `@name`.
+  const inUse = (change.state ?? before.state) === 'used';
+  const topicName = () =>
+    String(
+      (db.prepare('SELECT name FROM topics WHERE id = ?').get(before.topic) as Row | undefined)
+        ?.name ?? before.name,
+    );
   const name =
     change.name === undefined
       ? undefined
       : change.name === null
-        ? null
+        ? inUse
+          ? topicName()
+          : null
         : redact(change.name).replace(/\s+/g, ' ').trim().slice(0, 80);
   if (name === '') throw new UserError('Give the expert a name.', undefined, 'BAD_REQUEST');
   if (name) {
     const slug = baseSlug(name, id);
-    const clash = allExperts(db).find(
+    const clash = allExperts(db, before.scope).find(
       (e) => e.id !== id && e.scope === before.scope && e.slug === slug,
     );
     if (clash)

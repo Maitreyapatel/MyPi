@@ -3,6 +3,7 @@ export * from './cluster.js';
 export * from './curate.js';
 export * from './experts.js';
 export * from './map.js';
+export * from './topic-read.js';
 export * from './db.js';
 export * from './embeddings.js';
 export * from './episodes.js';

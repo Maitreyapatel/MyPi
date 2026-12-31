@@ -3,6 +3,7 @@ import { centroid, kmeans } from './cluster.js';
 import { callsToday, countBudget, newBatch, transaction, type Db, type Row } from './db.js';
 import type { Items } from './items.js';
 import { completeJson, type Llm } from './llm.js';
+import { readText } from './topic-read.js';
 
 export interface CurateDeps {
   db: Db;
@@ -55,12 +56,13 @@ function notesIn(db: Db, scope: string): Note[] {
     scope === 'profile'
       ? db
           .prepare(
-            `SELECT * FROM items WHERE status IN ('active','pinned') AND kind = 'profile' ORDER BY id`,
+            `SELECT * FROM items WHERE status IN ('active','pinned') AND kind = 'profile' AND held = 0 AND hidden = 0 ORDER BY id`,
           )
           .all()
-      : db
+      : // Not a teammate's note that waits for an OK, nor one hidden (0.38): what the topic maker writes reaches agents.
+        db
           .prepare(
-            `SELECT * FROM items WHERE status IN ('active','pinned') AND project = ? ORDER BY id`,
+            `SELECT * FROM items WHERE status IN ('active','pinned') AND project = ? AND held = 0 AND hidden = 0 ORDER BY id`,
           )
           .all(scope)
   ) as Row[];
@@ -199,15 +201,22 @@ export async function curateScope(
     }
     if (!canCall()) return skip('daily limit for organizing reached');
     const changed = notes.filter((n) => remaining.includes(n) || n.updated > since).slice(0, 80);
+    const others = notes.filter((n) => !changed.includes(n)).slice(0, 60);
+    // What the model is shown: these notes, and each topic's summary, so also what those were written from.
+    const shownRows = db
+      .prepare('SELECT * FROM topics WHERE scope = ? AND archived IS NULL')
+      .all(scope) as Row[];
+    const read = (summary: string) =>
+      readText(
+        summary,
+        [...changed, ...others].map((n) => n.id),
+        shownRows,
+      );
     const user = [
       'Mode: update. Place the notes below into existing topics (or new ones), refresh summaries that changed, and rewrite the overall summary.',
       `Existing topics:\n${topics.map((t) => `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}: ${t.summary.slice(0, 200)}`).join('\n')}`,
       `Notes to place or that changed:\n${changed.map(line).join('\n')}`,
-      `Other notes in this scope (for the overall summary):\n${notes
-        .filter((n) => !changed.includes(n))
-        .slice(0, 60)
-        .map(line)
-        .join('\n')}`,
+      `Other notes in this scope (for the overall summary):\n${others.map(line).join('\n')}`,
       'JSON: {"summary": ["bullet [m:ID]"], "topics": [{"id": 3, "summary": "... [m:ID]"}], "assign": [{"note": 12, "topic": 3}], "new": [{"name": "...", "summary": "...", "notes": [12]}]}',
     ].join('\n\n');
     const { value, usage } = await completeJson(
@@ -226,12 +235,9 @@ export async function curateScope(
         const topic = topics.find((x) => x.id === t.id);
         if (!topic || typeof t.summary !== 'string') continue;
         const c = cite(t.summary.slice(0, 600), allowed);
-        db.prepare('UPDATE topics SET summary = ?, cites = ?, updated = ? WHERE id = ?').run(
-          c.text,
-          JSON.stringify(c.cites),
-          now,
-          topic.id,
-        );
+        db.prepare(
+          'UPDATE topics SET summary = ?, cites = ?, read = ?, updated = ? WHERE id = ?',
+        ).run(c.text, JSON.stringify(c.cites), read(c.text), now, topic.id);
       }
       const assignments = [...placed];
       for (const a of Array.isArray(value.assign)
@@ -251,14 +257,8 @@ export async function curateScope(
           (id) => allowed.has(id) && notes.find((n) => n.id === id)?.by !== 'user',
         );
         if (!g.name || !ids.length || topics.length + position - topics.length >= 12) continue;
-        const id = insertTopic(
-          db,
-          scope,
-          g.name,
-          cite(String(g.summary ?? ''), allowed),
-          position++,
-          now,
-        );
+        const c = cite(String(g.summary ?? ''), allowed);
+        const id = insertTopic(db, scope, g.name, c, position++, now, read(c.text));
         for (const note of ids) assignments.push({ id: note, topic: id, by: 'auto' });
       }
       deps.items.setTopics(assignments, batch, 'organized by the model');
@@ -272,6 +272,8 @@ export async function curateScope(
   const clustered = notes.length > 120 && withVectors.length >= notes.length * 0.8;
   let groupsFromClusters: Note[][] = [];
   let user: string;
+  // The notes the model is shown, and so what each summary it writes was written from.
+  const shown = new Set<number>();
   const header = `Existing topics:\n${topics.map((t) => `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}`).join('\n') || 'none'}`;
   if (clustered) {
     const k = Math.max(5, Math.min(14, Math.ceil(withVectors.length / 25)));
@@ -287,6 +289,7 @@ export async function curateScope(
       const central = [...g]
         .sort((a, b) => dot(vectors!.get(b.id)!, c) - dot(vectors!.get(a.id)!, c))
         .slice(0, 8);
+      for (const n of central) shown.add(n.id);
       return `c:${j} (${g.length} notes)\n${central.map(line).join('\n')}`;
     });
     user = [
@@ -296,6 +299,7 @@ export async function curateScope(
       'JSON: {"summary": ["bullet [m:ID]"], "topics": [{"id": 3, "name": "...", "summary": "... [m:ID]", "clusters": [0, 2]}]}',
     ].join('\n\n');
   } else {
+    for (const n of notes.slice(0, 120)) shown.add(n.id);
     user = [
       `Mode: full, ${Math.min(notes.length, 120)} notes. Group all of them into topics.`,
       header,
@@ -369,9 +373,17 @@ export async function curateScope(
       if (id !== undefined) {
         const t = topics.find((x) => x.id === id)!;
         db.prepare(
-          'UPDATE topics SET name = ?, summary = ?, cites = ?, position = ?, updated = ? WHERE id = ?',
-        ).run(t.locked ? t.name : g.name, c.text, JSON.stringify(c.cites), gi, now, id);
-      } else id = insertTopic(db, scope, g.name, c, gi, now);
+          'UPDATE topics SET name = ?, summary = ?, cites = ?, read = ?, position = ?, updated = ? WHERE id = ?',
+        ).run(
+          t.locked ? t.name : g.name,
+          c.text,
+          JSON.stringify(c.cites),
+          readText(c.text, shown),
+          gi,
+          now,
+          id,
+        );
+      } else id = insertTopic(db, scope, g.name, c, gi, now, readText(c.text, shown));
       for (const note of g.members) assignments.push({ id: note, topic: id, by: 'auto' });
     });
     const kept = new Set([...groupTopic.values(), ...fixed.values()]);
@@ -403,16 +415,18 @@ function insertTopic(
   summary: Cited,
   position: number,
   now: number,
+  read: string,
 ): number {
   const row = db
     .prepare(
-      'INSERT INTO topics(scope, name, summary, cites, position, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id',
+      'INSERT INTO topics(scope, name, summary, cites, read, position, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
     )
     .get(
       scope,
       name.slice(0, 80),
       summary.text,
       JSON.stringify(summary.cites),
+      read,
       position,
       now,
       now,

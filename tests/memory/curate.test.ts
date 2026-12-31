@@ -10,6 +10,8 @@ import {
   moveNote,
   openDb,
   projectHub,
+  readOf,
+  sumOf,
 } from '@mypi/memory';
 import { fakeLlm } from '../helpers/fake-llm.js';
 import { tempDir } from '../helpers/tmp.js';
@@ -97,6 +99,63 @@ test('a full curation groups notes into cited topics, keeps ids stable, and undo
     expect(projectHub(db, 'p1').groups.at(-1)!.topic).toBeNull();
     expect(callsToday(db, 'curate')).toBe(2);
     db.close();
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('the topic maker never reads a held or hidden note, and keeps what each summary was written from (0.38)', async () => {
+  const { dir, db, items, ids } = await fixture();
+  try {
+    const [held, hidden] = [ids[6]!, ids[7]!];
+    db.prepare(`UPDATE items SET text = 'HELD words', held = 1, author = 'u_ann' WHERE id = ?`).run(
+      held,
+    );
+    db.prepare(`UPDATE items SET text = 'HIDDEN words', hidden = 1 WHERE id = ?`).run(hidden);
+    const shown = ids.slice(0, 6);
+    const llm = fakeLlm([full(ids)]);
+    await curateScope({ db, items, llm }, 'p1');
+    expect(llm.calls[0]!.user).not.toMatch(/HELD|HIDDEN/);
+    const topics = db.prepare('SELECT * FROM topics ORDER BY id').all() as Record<
+      string,
+      unknown
+    >[];
+    for (const t of topics)
+      expect(readOf(t)).toEqual({ ids: shown, sum: sumOf(String(t.summary)) });
+    expect(db.prepare('SELECT topic FROM items WHERE id IN (?, ?)').all(held, hidden)).toEqual([
+      { topic: null },
+      { topic: null },
+    ]);
+    // An update shows the model every topic's summary: what those were written from goes into the new one. One from
+    // before 0.38 brings the time it was written.
+    const [testing, deploying] = topics.map((t) => Number(t.id)) as [number, number];
+    db.prepare('UPDATE topics SET read = NULL, updated = 77 WHERE id = ?').run(deploying);
+    const added = [1, 2, 3, 4, 5].map(
+      (i) =>
+        items.add(
+          { kind: 'project', type: 'fact', project: 'p1', text: `New fact ${i}`, source: 'user' },
+          'test',
+        ).id,
+    );
+    const update = fakeLlm([
+      JSON.stringify({
+        summary: [],
+        topics: [{ id: testing, summary: `Tests changed [m:${added[0]}].` }],
+        assign: added.map((note) => ({ note, topic: testing })),
+      }),
+    ]);
+    await curateScope({ db, items, llm: update }, 'p1', { force: true });
+    expect(update.calls[0]!.user).toContain('Mode: update');
+    const row = db.prepare('SELECT * FROM topics WHERE id = ?').get(testing) as Record<
+      string,
+      unknown
+    >;
+    expect(row.summary).toBe(`Tests changed [m:${added[0]}].`);
+    expect(readOf(row)).toEqual({
+      ids: [...shown, ...added].sort((x, y) => x - y),
+      sum: sumOf(String(row.summary)),
+      since: 77,
+    });
   } finally {
     await dir.cleanup();
   }

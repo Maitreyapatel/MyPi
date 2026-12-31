@@ -660,9 +660,15 @@ describe('a memory made by MyPi 0.35.8 (the release before 0.36)', () => {
       'table heads_ups',
       'table teammate_files',
     ]);
-    // Nothing that was there is another one now, but for one column more.
+    // Nothing that was there is another one now, but for one column more (and topics' `read`, 0.38).
     for (const [name, sql] of was)
-      expect(now.get(name)?.replace(/, codes TEXT\)$/, ')'), name).toBe(sql);
+      expect(
+        now
+          .get(name)
+          ?.replace(/, codes TEXT\)$/, ')')
+          .replace(name === 'table topics' ? /, read TEXT\)$/ : /^$/, ')'),
+        name,
+      ).toBe(sql);
     for (const name of added.filter((one) => one.startsWith('table ')))
       expect(one(db, `SELECT COUNT(*) FROM ${name.slice(6)}`), name).toBe(0);
     expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
@@ -712,8 +718,14 @@ describe('a memory made by MyPi 0.37.1 (the release before 0.38)', () => {
       'table expert_uses',
       'table experts',
     ]);
-    // Nothing that was there changed.
-    for (const [name, sql] of was) expect(now.get(name), name).toBe(sql);
+    // Nothing that was there changed, but topics have one column more: what a summary was written from.
+    expect(now.get('table topics')).toMatch(/, read TEXT\)$/);
+    for (const [name, sql] of was)
+      expect(
+        name === 'table topics' ? now.get(name)?.replace(/, read TEXT\)$/, ')') : now.get(name),
+        name,
+      ).toBe(sql);
+    expect(one(db, 'SELECT COUNT(*) FROM topics WHERE read IS NOT NULL')).toBe(0);
     expect(one(db, 'SELECT COUNT(*) FROM experts')).toBe(0);
     expect(one(db, 'SELECT COUNT(*) FROM expert_uses')).toBe(0);
     expect(one(db, 'PRAGMA integrity_check')).toBe('ok');

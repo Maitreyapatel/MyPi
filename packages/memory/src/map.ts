@@ -12,6 +12,7 @@ import {
   type TopicView,
 } from '@mypi/shared';
 import { newBatch, type Db, type Row } from './db.js';
+import { readOf, readText, sumOf } from './topic-read.js';
 import { toEpisode } from './search.js';
 import { toItem, type Items } from './items.js';
 import { withRuleUse } from './note-use.js';
@@ -238,12 +239,16 @@ export function editTopic(db: Db, id: number, patch: { name?: string; summary?: 
   const row = db.prepare('SELECT * FROM topics WHERE id = ?').get(id) as Row | undefined;
   if (!row) throw new UserError(`No topic ${id}.`, undefined, 'NOT_FOUND');
   const name = patch.name?.trim().slice(0, 80) || String(row.name);
-  db.prepare('UPDATE topics SET name = ?, summary = ?, locked = 1, updated = ? WHERE id = ?').run(
-    name,
-    patch.summary !== undefined ? patch.summary.slice(0, 600) : String(row.summary),
-    Date.now(),
-    id,
-  );
+  const summary = patch.summary !== undefined ? patch.summary.slice(0, 600) : String(row.summary);
+  // The person's own words come from no note. A rename keeps what the summary was written from, and when.
+  const before = readOf(row);
+  const read =
+    summary !== String(row.summary)
+      ? readText(summary, [])
+      : JSON.stringify({ ...before, sum: sumOf(summary) });
+  db.prepare(
+    'UPDATE topics SET name = ?, summary = ?, locked = 1, read = ?, updated = ? WHERE id = ?',
+  ).run(name, summary, read, Date.now(), id);
 }
 /** The owner moves a note to a topic of its project (or to Unsorted with null); curation keeps it there. */
 export function moveNote(

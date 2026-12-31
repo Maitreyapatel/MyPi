@@ -250,6 +250,8 @@ export interface RecallLine {
   ref: string;
   label: string;
   text: string;
+  /** The notes a line was written from (0.38, an expert's summary): when one is forgotten, the line goes too. */
+  from?: string[];
 }
 export interface RecallResponse {
   text: string;

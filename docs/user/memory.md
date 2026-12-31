@@ -153,9 +153,10 @@ When an expert is in use, Claude Code, Codex and Pi get it the same way:
 - `@name` in a prompt brings all it knows, once a session. A short prompt works too. One prompt brings two at most.
 - Agents can ask for one with the tool `memory_expert`.
 
-Only experts in use come along, also by name. What agents see first holds only sentences that cite its notes, unless you
-wrote the words. A note you hid or held back never comes along. When the topic maker merges two topics, the expert in
-use keeps them; the other is set aside and says where its notes went.
+Only experts in use come along, also by name. MyPi keeps which notes a topic's summary was written from. Agents get the
+summary only while all of those are still there, and none is hidden or waits for your OK. When the topic maker merges two
+topics, the expert in use keeps them; the other is set aside and says where its notes went. If those are notes you set
+aside, the expert waits for a new **Use it**.
 
 It all comes inside the block of notes that MyPi adds, and MyPi writes none of the agents' own files. Experts stay on
 this computer. From a terminal: `mypi experts`, then `mypi experts show NAME`, `use`, `set-aside` and `rename`.

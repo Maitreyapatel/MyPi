@@ -16,9 +16,10 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
 ## Decisions
 
 1. **An expert is a view on one of MyPi's topics of a project.** No note is copied. Its notes are the topic's that recall
-   may show, read when asked. What agents see first is the person's own words, or the topic's summary. A sentence that
-   cites stays when it cites only the expert's notes. One that cites nothing stays only when the topic maker read no note
-   that recall keeps out now. Secrets are taken out of both.
+   may show, read when asked. What agents see first is the person's own words, or the topic's summary. The topic maker
+   reads no held or hidden note, and keeps which notes each summary was written from. Agents get a summary only while all
+   of those are still in the project, neither held nor hidden; a sentence that cites a note the expert lacks goes.
+   Secrets are taken out of both.
 2. **MyPi proposes, and only its person says yes.** A topic with 3 notes from 2 sessions is proposed, at most three at a
    time. Nothing comes along before "Use it", also not by `@name` or the tool.
 3. **It comes along in Claude Code, Codex and Pi alike,** inside the one block of notes that MyPi adds:
@@ -36,12 +37,15 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
 
 ## Consequences
 
-- One added step of the database (27): `experts` and `expert_uses`. Nothing that was there changes. An older MyPi can
-  still use the memory.
+- One added step of the database (27): `experts`, `expert_uses`, and a column `read` of topics. Nothing that was there
+  changes. An older MyPi can still use the memory; a summary it writes again has no record, and is read as an old one.
+- A summary from before 0.38 has no record. Agents get it only while nothing of its project is held or hidden, and the
+  journal shows no note of it gone, moved away or undone since it was written.
 - When the topic maker merges a topic, its expert follows, and so it does into the project that two projects merge into.
   When two experts meet in one topic, the one in use stays, then the older one; the other is set aside, with the reason,
-  and can only be looked at.
-- Two experts of a project never share an `@name`: the one in use keeps it, then the older one, and the other gets `-2`.
+  and can only be looked at. When the notes of one its person set aside come to another, that one waits for a new yes.
+  A proposal's notes that come to one in use come along, as any new note of its topic does.
+- Two experts of a project never share an `@name`: the one in use longest keeps it, and the other gets `-2`.
 - `mypi experts` lists and decides; `mypi team experts` keeps its old meaning, who on the team knows about something.
 - What an expert brings is counted in `expert_uses`, for each session and each way. It names no words of a prompt.
 - A lead that hands work to experts, and experts that speak with each other, are later steps. Each needs its own

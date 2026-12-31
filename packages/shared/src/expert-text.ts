@@ -16,6 +16,8 @@ export interface Expert {
   slug: string;
   /** What agents see first: the person's words when they changed it, else the topic's summary. */
   summary: string;
+  /** The notes that summary was written from: when one is forgotten in a Pi session, Pi drops its line. */
+  from?: number[];
   state: ExpertState;
   /** Why MyPi set it aside itself. */
   reason: string | null;
@@ -58,6 +60,7 @@ export interface ExpertForAgent {
   slug: string;
   name: string;
   summary: string;
+  from?: number[];
 }
 export interface ExpertNoteForAgent {
   id: number;
@@ -87,6 +90,7 @@ export const expertRef = (id: number) => `x:${id}`;
 export const slugOf = (name: string): string =>
   [
     ...name
+      .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
       .toLowerCase()
       .normalize('NFKD')
       .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
@@ -113,6 +117,8 @@ export const namesCalled = (prompt: string): string[] => [
   ),
 ];
 
+const fromOf = (e: ExpertForAgent) =>
+  e.from?.length ? { from: e.from.map((id) => `m:${id}`) } : {};
 const startLine = (e: ExpertForAgent) =>
   `@${e.slug}${e.slug === e.name.toLowerCase() ? '' : ` (${agentLine(e.name)})`}: ${agentLine(e.summary) || 'No summary yet.'}`;
 /** The experts at a session's start, as long as they fit; those that do not are named only. */
@@ -126,7 +132,7 @@ export function expertsAtStart(experts: ExpertForAgent[], room = EXPERTS_ROOM): 
         ? full
         : `@${e.slug}: too long to show here; call memory_expert for it.`;
     used += text.length + 3;
-    lines.push({ ref: expertRef(e.id), label: 'expert', text });
+    lines.push({ ref: expertRef(e.id), label: 'expert', text, ...fromOf(e) });
   }
   return lines;
 }
@@ -143,7 +149,12 @@ export function expertWhole(
   const lines: RecallLine[] = [];
   const summary = agentLine(e.summary);
   if (summary)
-    lines.push({ ref: expertRef(e.id), label: 'expert', text: `Its summary: ${summary}` });
+    lines.push({
+      ref: expertRef(e.id),
+      label: 'expert',
+      text: `Its summary: ${summary}`,
+      ...fromOf(e),
+    });
   let used = header.length + (summary.length + 20);
   let teammates = false;
   for (const n of notes) {

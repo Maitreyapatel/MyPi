@@ -101,7 +101,7 @@ export function expertsForPrompt(
 }
 
 /** An expert as the page and the command read it, with its project's name and in how many sessions it came along. */
-const forPage = (d: DaemonContext, e: Expert, counts: Map<number, number>) => ({
+const forPage = (d: DaemonContext, { from: _from, ...e }: Expert, counts: Map<number, number>) => ({
   ...e,
   projectName: projectName(d.memory.db, e.scope) ?? e.scope,
   sessionsUsed: counts.get(e.id) ?? 0,

@@ -511,6 +511,8 @@ const EXPERTS = [
   `CREATE INDEX experts_scope ON experts(scope, state)`,
   `CREATE TABLE expert_uses(expert INTEGER NOT NULL, session TEXT NOT NULL,
      how TEXT NOT NULL CHECK(how IN ('start','name','tool')), at INTEGER NOT NULL, PRIMARY KEY(expert, session, how))`,
+  // What a topic's summary was written from (topic-read.ts): an expert gives it to agents only while all of it may be read.
+  `ALTER TABLE topics ADD COLUMN read TEXT`,
 ];
 const MIGRATIONS: string[][] = [
   SCHEMA,

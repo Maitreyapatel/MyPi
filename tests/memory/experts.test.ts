@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { join } from 'node:path';
 import {
   changeExpert,
+  editTopic,
   expertByName,
   expertNotes,
   expertUsesIn,
@@ -11,6 +12,7 @@ import {
   moveNote,
   openDb,
   proposeExperts,
+  readText,
   recordExpertUse,
   shownProposals,
   type Db,
@@ -100,78 +102,137 @@ test('a topic with 3 notes from 2 sessions is proposed once; a smaller one, a pr
   expect(e!.summary).toBe('Read device files as latin1. The first key counts.');
 });
 
-test('a sentence that cites nothing stays only while the topic maker read nothing that is kept out now', async () => {
+test('a summary comes to agents only while every note it was written from may still be read', async () => {
+  const { db, items, topic, note } = await fixture();
+  const t = topic('p1', 'Deploys', '');
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'].map((s) => note('p1', t, `Deploy note ${s}.`, s));
+  const [a, b] = ids;
+  const extra = note('p1', null, 'Read too, in no topic.', 'g');
+  const text = `Deploys run from main [m:${a}]. Each needs a tag. [m:${b}] Nobody wrote this down.`;
+  // As the topic maker writes it (0.38): with the notes it was shown.
+  const write = () =>
+    db
+      .prepare('UPDATE topics SET summary = ?, read = ?, updated = ? WHERE id = ?')
+      .run(text, readText(text, [...ids, extra]), 10, t);
+  write();
+  proposeExperts(db, 10);
+  const summary = () => listExperts(db, 'p1').find((e) => e.topic === t)!.summary;
+  const whole = 'Deploys run from main. Each needs a tag. Nobody wrote this down.';
+  expect(summary()).toBe(whole);
+  expect(listExperts(db, 'p1')[0]!.from).toEqual([...ids, extra].sort((x, y) => x - y));
+  // A rename keeps it as it is.
+  editTopic(db, t, { name: 'Deploys and tags' });
+  expect(summary()).toBe(whole);
+  // Each way a note it was written from goes away takes the summary along, until the topic maker writes it again.
+  const ways: [string, () => void][] = [
+    ['held', () => db.prepare('UPDATE items SET held = 1 WHERE id = ?').run(ids[2]!)],
+    ['hidden', () => db.prepare('UPDATE items SET hidden = 1 WHERE id = ?').run(ids[3]!)],
+    ['moved', () => db.prepare(`UPDATE items SET project = 'p2' WHERE id = ?`).run(ids[4]!)],
+    ['forgotten', () => items.forget(extra, 'test')],
+    ['deleted by sync', () => db.prepare('DELETE FROM items WHERE id = ?').run(ids[5]!)],
+  ];
+  for (const [way, change] of ways) {
+    const saved = db.prepare('SELECT * FROM items').all();
+    change();
+    expect(summary(), way).toBe('');
+    // Back as it was, for the next way.
+    db.prepare('DELETE FROM items').run();
+    for (const row of saved as Record<string, unknown>[]) {
+      const keys = Object.keys(row);
+      db.prepare(
+        `INSERT INTO items(${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`,
+      ).run(...(Object.values(row) as never[]));
+    }
+    expect(summary(), `${way}, back`).toBe(whole);
+  }
+  // Retired by MyPi, a note's words are no secret: the summary stays.
+  db.prepare(`UPDATE items SET status = 'retired' WHERE id = ?`).run(ids[5]!);
+  expect(summary()).toBe(whole);
+  // The person's own words come from no note.
+  editTopic(db, t, { summary: 'Ask before a deploy.' });
+  db.prepare('UPDATE items SET held = 1 WHERE id = ?').run(ids[2]!);
+  expect(summary()).toBe('Ask before a deploy.');
+  // Written again by an older MyPi, the summary has no record that counts: it is read as one from before 0.38.
+  db.prepare(`UPDATE topics SET summary = 'Old words [m:${a}].' WHERE id = ?`).run(t);
+  expect(summary()).toBe('');
+  db.prepare('UPDATE items SET held = 0').run();
+  expect(summary()).toBe('Old words.');
+});
+
+test('a summary from before 0.38 comes only while nothing of its project is kept out, and no note left since', async () => {
+  const { db, items, topic, note } = await fixture();
+  const t = topic('p1', 'Deploys', '');
+  const [a] = ['a', 'b', 'c'].map((s) => note('p1', t, `Deploy note ${s}.`, s));
+  const other = note('p1', null, 'A note of no topic.', 'd');
+  db.prepare('UPDATE topics SET summary = ?, updated = 10 WHERE id = ?').run(
+    `Deploys run from main [m:${a}]. Nobody wrote this down.`,
+    t,
+  );
+  proposeExperts(db, 10);
+  const summary = () => listExperts(db, 'p1').find((e) => e.topic === t)?.summary;
+  const whole = 'Deploys run from main. Nobody wrote this down.';
+  expect(summary()).toBe(whole);
+  // The topic maker read held and hidden notes then.
+  db.prepare('UPDATE items SET held = 1 WHERE id = ?').run(other);
+  expect(summary()).toBe('');
+  db.prepare('UPDATE items SET held = 0 WHERE id = ?').run(other);
+  // A note forgotten before the summary was written was not read; one forgotten after may be in it.
+  items.forget(other, 'test');
+  db.prepare("UPDATE journal SET at = 5 WHERE op = 'forget'").run();
+  expect(summary()).toBe(whole);
+  db.prepare("UPDATE journal SET at = 20 WHERE op = 'forget'").run();
+  expect(summary()).toBe('');
+  db.prepare("UPDATE journal SET at = 5 WHERE op = 'forget'").run();
+  // Deleted by sync, wiped from the journal when a teammate takes notes back, or undone: all after the summary.
+  const line = (op: string, before: unknown, after: unknown, undone = 0) =>
+    db
+      .prepare(
+        `INSERT INTO journal(batch, at, op, item, before, after, cause, undone) VALUES ('b', 20, ?, 999, ?, ?, 'test', ?)`,
+      )
+      .run(
+        op,
+        before ? JSON.stringify(before) : null,
+        after ? JSON.stringify(after) : null,
+        undone,
+      );
+  for (const [way, add] of [
+    ['deleted by sync', () => line('sync', { project: 'p1' }, null)],
+    ['wiped', () => line('sync', null, null, 1)],
+    ['moved away', () => line('sync', { project: 'p1' }, { project: 'p2' })],
+    ['undone', () => line('add', null, { project: 'p1' }, 30)],
+  ] as const) {
+    add();
+    expect(summary(), way).toBe('');
+    db.prepare('DELETE FROM journal WHERE item = 999').run();
+    expect(summary(), `${way}, gone`).toBe(whole);
+  }
+  // Lines of another project change nothing.
+  line('sync', { project: 'p2' }, null);
+  expect(summary()).toBe(whole);
+});
+
+test('a summary keeps no sentence that cites a note the expert does not know, and no secret', async () => {
   const { db, items, topic, note } = await fixture();
   const t = topic('p1', 'Deploys', '');
   const [a, b, c] = ['a', 'b', 'c'].map((s) => note('p1', t, `Deploy note ${s}.`, s));
-  const other = note('p1', null, 'A note of no topic.', 'd');
-  db.prepare('UPDATE topics SET summary = ? WHERE id = ?').run(
-    `Deploys run from main. [m:${a}] Each needs a tag [m:${b}]. Nobody wrote this down. Keep it short [m:${c}].`,
+  const out = note('p1', t, 'Taken out later.', 'd');
+  const text =
+    `Deploys run from main [m:${a}]. Old host was h1 [m:${out}] [m:${b}]. ` +
+    `Use token=abc123secret to deploy [m:${c}].`;
+  db.prepare('UPDATE topics SET summary = ?, read = ?, updated = 10 WHERE id = ?').run(
+    text,
+    readText(text, [a!, b!, c!, out]),
     t,
   );
   proposeExperts(db, 10);
-  const summary = () => listExperts(db, 'p1').find((e) => e.topic === t)!.summary;
-  expect(summary()).toBe(
-    'Deploys run from main. Each needs a tag. Nobody wrote this down. Keep it short.',
-  );
-  // A note of the project forgotten after the summary was written: its words may be in it.
-  items.forget(other, 'test');
-  db.prepare("UPDATE journal SET at = 5 WHERE op = 'forget' AND item = ?").run(other);
-  expect(summary()).toBe('Deploys run from main. Each needs a tag. Keep it short.');
-  // Written again after that, it is whole again.
-  db.prepare('UPDATE topics SET updated = 10 WHERE id = ?').run(t);
-  expect(summary()).toBe(
-    'Deploys run from main. Each needs a tag. Nobody wrote this down. Keep it short.',
-  );
-  // A note forgotten in a project that merged into this one later counts as of this one.
-  const site = topic('p2', 'Site', '');
-  const [x] = ['x', 'y', 'z'].map((k) => note('p2', site, `Site ${k}.`, k));
-  const lost = note('p2', null, 'Lost.', 'w');
-  db.prepare('UPDATE topics SET summary = ?, updated = 10 WHERE id = ?').run(
-    `Site cites [m:${x}]. Plain words.`,
-    site,
-  );
-  proposeExperts(db, 20);
-  const siteSummary = (scope: string) =>
-    listExperts(db, scope).find((e) => e.topic === site)!.summary;
-  expect(siteSummary('p2')).toBe('Site cites. Plain words.');
-  items.forget(lost, 'test');
-  expect(siteSummary('p2')).toBe('Site cites.');
-  mergeProjects(db, 'p2', 'p1', 'test');
-  expect(siteSummary('p1')).toBe('Site cites.');
-  // A held note anywhere in the project: only what cites the expert's notes.
-  db.prepare('UPDATE items SET held = 1 WHERE id = ?').run(c!);
-  const deploys = () => listExperts(db, 'p1').find((e) => e.topic === t)!.summary;
-  expect(deploys()).toBe('Deploys run from main. Each needs a tag.');
-});
-
-test('a summary keeps only what its notes say: not a held, hidden or forgotten note, nor a secret; the person’s own words stay', async () => {
-  const { db, topic, note } = await fixture();
-  const t = topic('p1', 'Deploys', '');
-  const [a, b, c, held, hidden, gone] = ['a', 'b', 'c', 'd', 'e', 'f'].map((s) =>
-    note('p1', t, `Deploy note ${s}.`, s),
-  );
-  db.prepare('UPDATE items SET held = 1 WHERE id = ?').run(held!);
-  db.prepare('UPDATE items SET hidden = 1 WHERE id = ?').run(hidden!);
-  db.prepare(`UPDATE items SET status = 'retired' WHERE id = ?`).run(gone!);
-  db.prepare('UPDATE topics SET summary = ? WHERE id = ?').run(
-    `Deploys run from main [m:${a}]. The stage key is kv/stage [m:${held}]. Ann leaves in May [m:${hidden}]! ` +
-      `Old host was h1 [m:${gone}] [m:${b}]. Use token=abc123secret to deploy [m:${c}]. A guess with no note.`,
-    t,
-  );
-  proposeExperts(db, 10);
+  moveNote(db, items, out, null);
   const [e] = listExperts(db, 'p1');
   expect(e!.summary).toBe('Deploys run from main. Use token=[REDACTED] to deploy.');
-  // A topic summary its person wrote keeps its sentences without a citation.
-  db.prepare('UPDATE topics SET locked = 1 WHERE id = ?').run(t);
-  expect(listExperts(db, 'p1')[0]!.summary).toBe(
-    'Deploys run from main. Use token=[REDACTED] to deploy. A guess with no note.',
-  );
   // The person's words for the expert: what they typed, without a secret.
   expect(changeExpert(db, e!.id, { summary: 'Ask before token=zz9 deploys.' }).summary).toBe(
     'Ask before token=[REDACTED] deploys.',
   );
-  // A topic gone from Knowledge leaves nothing for agents.
+  // A topic gone from Knowledge leaves nothing for agents, and its proposal leaves.
   db.prepare('UPDATE experts SET summary = NULL').run();
   db.prepare('UPDATE topics SET archived = 50 WHERE id = ?').run(t);
   expect(listExperts(db)).toEqual([]);
@@ -197,41 +258,63 @@ test('used, an expert keeps its @name when the topic maker renames the topic; th
   expect(() => changeExpert(db, e!.id, { name: '   ' })).toThrow(/name/);
 });
 
-test('two experts of a project never share an @name, however they came by it; experts of two projects can', async () => {
+test('two experts of a project never share an @name, and the one in use longest keeps it; experts of two projects can', async () => {
   const { db, topic, note } = await fixture();
   const a = topic('p1', 'Tests', 'A.');
   const b = topic('p1', 'Releases', 'B.');
   const c = topic('p2', 'Tests', 'C.');
   const d = topic('p1', 'Build', 'D.');
-  for (const t of [a, b, d]) for (const s of ['x', 'y', 'z']) note('p1', t, `${t}${s}`, s);
+  const [e, f] = [topic('p1', 'Lint', 'E.'), topic('p1', 'Lint!', 'F.')];
+  for (const t of [a, b, d, e, f]) for (const s of ['x', 'y', 'z']) note('p1', t, `${t}${s}`, s);
   for (const s of ['x', 'y', 'z']) note('p2', c, `c${s}`, s);
   proposeExperts(db, 10);
-  const by = (slug: string) => listExperts(db, 'p1').find((e) => e.slug === slug)!;
-  const [tests, releases, build] = [by('tests'), by('releases'), by('build')];
+  const all = () => new Map(listExperts(db, 'p1').map((x) => [x.id, x.slug]));
+  const by = (t: number) => listExperts(db, 'p1').find((x) => x.topic === t)!;
+  const [tests, releases, build, lint, lint2] = [by(a), by(b), by(d), by(e), by(f)];
+  expect([lint.slug, lint2.slug]).toEqual(['lint', 'lint-2']);
   expect(() => changeExpert(db, releases.id, { name: 'tests' })).toThrow(/@tests/);
   expect(expertByName(db, 'p2', '@Tests')?.scope).toBe('p2');
   // Set aside, it still holds its name: using it again must not meet a twin.
   changeExpert(db, tests.id, { state: 'aside' });
   expect(() => changeExpert(db, releases.id, { name: 'Tests!' })).toThrow(/@tests/);
   // The topic maker renames a topic to a name in use: the one in use keeps it, the other gets `-2`.
-  changeExpert(db, build.id, { state: 'used' });
-  changeExpert(db, tests.id, { state: 'proposed' });
+  changeExpert(db, tests.id, { state: 'used' }, 20);
   db.prepare(`UPDATE topics SET name = 'Tests' WHERE id = ?`).run(d);
-  changeExpert(db, build.id, { name: null });
-  expect(listExperts(db, 'p1').map((e) => [e.id, e.slug])).toEqual(
-    expect.arrayContaining([
-      [build.id, 'tests'],
-      [tests.id, 'tests-2'],
-    ]),
-  );
-  expect(expertByName(db, 'p1', 'tests')!.id).toBe(build.id);
-  // Names in other scripts keep their letters; a name of no letter gets its number.
+  expect(all().get(tests.id)).toBe('tests');
+  expect(all().get(build.id)).toBe('tests-2');
+  // Used later, the twin keeps its `-2`; and given back its topic's name, it would be a twin of one in use.
+  changeExpert(db, build.id, { state: 'used', name: 'Build' }, 30);
+  expect(() => changeExpert(db, build.id, { name: null })).toThrow(/@tests/);
+  // Of two twins, the one used first keeps the plain `@name`, also when the older is used after it.
+  changeExpert(db, lint2.id, { state: 'used' }, 40);
+  expect([all().get(lint2.id), all().get(lint.id)]).toEqual(['lint', 'lint-2']);
+  changeExpert(db, lint.id, { state: 'used' }, 50);
+  expect([all().get(lint2.id), all().get(lint.id)]).toEqual(['lint', 'lint-2']);
+  expect(expertByName(db, 'p1', 'lint')!.id).toBe(lint2.id);
+  // Given back its topic's name, one in use keeps that name when the topic is renamed later.
+  changeExpert(db, releases.id, { state: 'used', name: 'Shipping' }, 60);
+  expect(changeExpert(db, releases.id, { name: null }).slug).toBe('releases');
+  db.prepare(`UPDATE topics SET name = 'Ship it' WHERE id = ?`).run(b);
+  expect(all().get(releases.id)).toBe('releases');
+  // Names in other scripts keep their letters; invisible marks go; a name of no letter gets its number.
   expect(changeExpert(db, releases.id, { name: 'Сборка' }).slug).toBe('сборка');
   expect(changeExpert(db, releases.id, { name: '設定' }).slug).toBe('設定');
+  expect(changeExpert(db, releases.id, { name: 'v2\u034f api' }).slug).toBe('v2-api');
   expect(changeExpert(db, releases.id, { name: '***' }).slug).toBe(`expert-${releases.id}`);
   expect(changeExpert(db, releases.id, { name: 'key token=zz9' }).name).toBe(
     'key token=[REDACTED]',
   );
+  // A long name's twin is still one a prompt can call, and the tool finds that one.
+  const long = 'configuration of device files '.repeat(2).padEnd(70, 'x');
+  changeExpert(db, lint.id, { name: `${long}a` });
+  const g = topic('p1', `${long}b`, 'G.');
+  for (const s of ['x', 'y', 'z']) note('p1', g, `${g}${s}`, s);
+  proposeExperts(db, 70);
+  const second = by(g);
+  expect(second.slug).toHaveLength(60);
+  expect(second.slug).toMatch(/-2$/);
+  expect(namesCalled(`@${second.slug} why?`)).toEqual([second.slug]);
+  expect(expertByName(db, 'p1', second.slug)!.id).toBe(second.id);
 });
 
 test('when two projects merge, their experts come along and know only notes of the merged project', async () => {
@@ -327,6 +410,76 @@ test('a used expert that meets a proposal in a merged topic stays, and the propo
     state: 'aside',
     reason: 'Its notes went to @fixes.',
   });
+});
+
+test('notes the person set aside come along only after a new yes; what MyPi set aside keeps its name and says where its notes are now', async () => {
+  const { db, topic, note } = await fixture();
+  const [a, b, c, d] = ['Payroll', 'Deploys', 'Old cache', 'Cache'].map((n) =>
+    topic('p1', n, ''),
+  ) as [number, number, number, number];
+  for (const t of [a, b, c, d]) for (const s of ['x', 'y', 'z']) note('p1', t, `${t}${s}`, s);
+  proposeExperts(db, 10);
+  const byTopic = (t: number) => listExperts(db, 'p1').find((e) => e.topic === t)!;
+  const [payroll, deploys, old, cache] = [byTopic(a), byTopic(b), byTopic(c), byTopic(d)];
+  changeExpert(db, payroll.id, { state: 'aside' }, 11);
+  changeExpert(db, deploys.id, { state: 'used' }, 12);
+  // The topic maker merges Payroll into Deploys, and Old cache into Cache.
+  for (const [from, into] of [
+    [a, b],
+    [c, d],
+  ] as const) {
+    db.prepare('UPDATE topics SET archived = 30, merged_into = ? WHERE id = ?').run(into, from);
+    db.prepare('UPDATE items SET topic = ? WHERE topic = ?').run(into, from);
+  }
+  proposeExperts(db, 40);
+  const now = (id: number) => listExperts(db, 'p1').find((e) => e.id === id)!;
+  expect(now(deploys.id)).toMatchObject({
+    state: 'proposed',
+    reason:
+      'It now has the notes of @payroll, which you set aside. Look again before it comes along.',
+  });
+  expect(now(payroll.id)).toMatchObject({ state: 'aside', name: 'Payroll', lost: true });
+  // A proposal set aside by MyPi keeps its name, and its reason follows the other's `@name`.
+  expect(now(old.id)).toMatchObject({ name: 'Old cache', reason: 'Its notes went to @cache.' });
+  changeExpert(db, cache.id, { state: 'used', name: 'Caching' });
+  expect(now(old.id).reason).toBe('Its notes went to @caching.');
+  // A yes again, and it comes along with all its notes.
+  expect(changeExpert(db, deploys.id, { state: 'used' })).toMatchObject({
+    state: 'used',
+    reason: null,
+    notes: 6,
+  });
+  // Its project merged into another, one set aside by MyPi goes along.
+  mergeProjects(db, 'p1', 'p2', 'test');
+  proposeExperts(db, 50);
+  expect(listExperts(db, 'p2').map((e) => e.id)).toEqual(
+    expect.arrayContaining([deploys.id, cache.id, payroll.id, old.id]),
+  );
+  expect(listExperts(db, 'p1')).toEqual([]);
+});
+
+test('one set aside stays listed when its topic goes, and so does one in use; a proposal leaves', async () => {
+  const { db, topic, note } = await fixture();
+  const [a, b, c] = ['Parsing', 'Releases', 'Build'].map((n) => topic('p1', n, '')) as [
+    number,
+    number,
+    number,
+  ];
+  for (const t of [a, b, c]) for (const s of ['x', 'y', 'z']) note('p1', t, `${t}${s}`, s);
+  proposeExperts(db, 10);
+  const byTopic = (t: number) => listExperts(db, 'p1').find((e) => e.topic === t)!;
+  const [parsing, releases, build] = [byTopic(a), byTopic(b), byTopic(c)];
+  changeExpert(db, releases.id, { state: 'aside' });
+  changeExpert(db, build.id, { state: 'used' });
+  db.prepare('UPDATE topics SET archived = 30 WHERE id IN (?, ?, ?)').run(a, b, c);
+  const listed = () => new Map(listExperts(db, 'p1').map((e) => [e.id, e]));
+  expect(listed().has(parsing.id)).toBe(false);
+  expect(listed().get(releases.id)).toMatchObject({ state: 'aside', lost: true });
+  expect(listed().get(build.id)).toMatchObject({ state: 'used', lost: true, summary: '' });
+  // Its person sets it aside: it stays under "Set aside".
+  changeExpert(db, build.id, { state: 'aside' });
+  expect(listed().get(build.id)).toMatchObject({ state: 'aside', lost: true });
+  expect(() => changeExpert(db, build.id, { state: 'used' })).toThrow();
 });
 
 test('an expert knows the notes recall may show: pinned first, never a held or hidden one; a note taken out stays in memory', async () => {

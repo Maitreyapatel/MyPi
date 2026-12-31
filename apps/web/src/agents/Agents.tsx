@@ -392,8 +392,9 @@ export function ExpertPage({ id }: { id: number }) {
       </header>
       {e.lost && e.topic > 0 && (
         <p className="notice warn">
-          Its topic is gone from Knowledge, so it no longer comes along. Stop using it, or set it
-          aside.
+          {e.state === 'used'
+            ? 'Its topic is gone from Knowledge, so it no longer comes along. Stop using it, or set it aside.'
+            : 'Its topic is gone from Knowledge.'}
         </p>
       )}
       {e.reason && <p className="notice small">{e.reason}</p>}
