@@ -16,7 +16,9 @@ also with every computer off. A second computer of theirs proposed the same topi
    - What the computer that made it wrote: the project's key, the topic's name, the summary, the uids of its notes, and
      how many notes and sessions it rests on.
    - What its person chose: in use, proposed or set aside, its name, its `@name` and their own words.
-   - Of each part the newer one counts, on the server as on each computer.
+   - Of each part the newer one counts, on the server as on each computer. At the same time, the one whose words sort
+     later counts, everywhere.
+   - A choice counts from when it was made, not from when it was sent.
 3. **Only the computer that made it writes the first part.** Only it has the topic. Any of your computers may change
    the second, and MyPi Cloud too.
 4. **An expert that rests on a note kept to one computer stays there.** Its summary may repeat that note's words. One
@@ -35,5 +37,10 @@ also with every computer off. A second computer of theirs proposed the same topi
 - One from another computer has no topic here. The page and `mypi experts` find it by its `@name`; inside, its number is
   below zero. **Take out** works only on the computer that made it.
 - Two computers that proposed the same topic before 0.39 keep both. Set one aside.
-- When two of them have the same `@name` in a project, the one made here keeps it, and the other gets `-2`.
+- When two of them have the same `@name` in a project, one in use keeps it, then one on all your computers before one
+  on this computer only. The other gets `-2`. Every computer gives the same `@name` to the same expert.
+- Its name and `@name` stay here like its topic's name: when they have words of a note kept here, the expert stays.
+- The first part also says which notes its summary was read from, with a hash of their words. Another computer gives
+  agents the summary only while those words are the same there.
+- A record that is taken back keeps no words on your other computers.
 - The server keeps the newer part as the app does. A part from more than a day ahead of its clock is refused.

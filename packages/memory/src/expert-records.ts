@@ -8,7 +8,7 @@ import {
 } from '@mypi/shared';
 import type { Db, Row } from './db.js';
 import { resolveProject } from './projects.js';
-import { projectsOf } from './topic-read.js';
+import { noteWords, projectsOf } from './topic-read.js';
 
 /**
  * Your experts on all your computers (0.39, STEP2B in the plans, ADR 0016). One made here keeps its record's uid and the two
@@ -30,6 +30,12 @@ export interface ExpertWritten {
     used: number;
   };
   reason: string | null;
+  /** Its topic is gone on the computer that made it: it comes along nowhere. */
+  lost: boolean;
+  /** The notes its summary was written from, each `uid:words` (the protocol's `ExpertRecord.read`). */
+  read: string[];
+  /** Agents may read its topic's name on the computer that made it. */
+  named: boolean;
 }
 export interface ExpertChosen {
   state: Expert['state'];
@@ -48,6 +54,9 @@ export const WRITTEN_KEYS = [
   'notes',
   'size',
   'reason',
+  'lost',
+  'read',
+  'named',
 ] as const satisfies readonly (keyof ExpertWritten)[];
 export const CHOSEN_KEYS = [
   'state',
@@ -68,6 +77,40 @@ export const partsOfRecord = (data: object) => ({
   written: JSON.stringify(pick(data, WRITTEN_KEYS)),
   chosen: JSON.stringify(pick(data, CHOSEN_KEYS)),
 });
+/**
+ * Whether a part replaces the one kept: it is newer, or as new and its fields sort later. The protocol's `laterPart`, word for
+ * word, with its field order: the server and every computer must keep the same of two parts with one time.
+ */
+export function laterPart(
+  at: number,
+  data: object,
+  oldAt: number,
+  old: object,
+  keys: readonly string[],
+): boolean {
+  if (at !== oldAt) return at > oldAt;
+  const text = (d: object) =>
+    JSON.stringify(keys.map((key) => (d as Record<string, unknown>)[key] ?? null));
+  return text(data) > text(old);
+}
+/** The part its person chose of one made here, as its row has it now, cut as the protocol keeps it. */
+export const chosenOfRow = (row: Row): ExpertChosen => ({
+  state: row.state as ExpertChosen['state'],
+  decided: row.decided == null ? null : Number(row.decided),
+  name: row.name == null ? null : String(row.name).slice(0, 80),
+  slug: row.slug == null ? null : String(row.slug),
+  own: row.summary == null ? null : String(row.summary).slice(0, 600),
+});
+/**
+ * When its person last chose about one made here: the time its record says, or, when the row has changed since it was last
+ * said, when the row changed. A choice counts from when it was made, not from the next sync (0.39).
+ */
+export function choiceAt(row: Row): number {
+  const said = Number(row.chosen_at ?? 0);
+  if (row.chosen != null && partsOfRecord(chosenOfRow(row)).chosen === String(row.chosen))
+    return said;
+  return Math.max(Number(row.updated ?? 0), said + 1);
+}
 
 /** The project here that a key names, if this memory knows it. */
 export function projectOfKey(db: Db, key: string): string | null {
@@ -93,6 +136,37 @@ function notesHere(db: Db, uids: string[], mine: Set<string>): Row[] {
   ).filter((r) => mine.has(String(r.project)));
 }
 const dataOf = (row: Row) => JSON.parse(String(row.data)) as ExpertRecordData;
+/**
+ * Whether agents here may read what a record's summary and topic name were written from: each note it names is here, in its
+ * project, may be read, and has the words it had then (`read`, 0.39). A record without `read` names all its notes instead.
+ */
+export function sourcesHere(
+  db: Db,
+  data: Partial<ExpertRecordData>,
+  scope: string | null,
+): boolean {
+  if (!scope) return false;
+  const mine = projectsOf(db, scope);
+  if (!Array.isArray(data.read)) {
+    const uids = Array.isArray(data.notes) ? data.notes.map(String) : [];
+    return notesHere(db, uids, mine).length === uids.length;
+  }
+  const wanted = data.read.map((entry) => {
+    const at = String(entry).lastIndexOf(':');
+    return { uid: String(entry).slice(0, at), words: String(entry).slice(at + 1) };
+  });
+  const rows = new Map(
+    notesHere(
+      db,
+      wanted.map((w) => w.uid),
+      mine,
+    ).map((r) => [String(r.uid), r]),
+  );
+  return wanted.every((w) => {
+    const r = rows.get(w.uid);
+    return !!r && noteWords(String(r.text)) === w.words;
+  });
+}
 
 /** The experts that came from your other computers, of one project here or of all. */
 export function receivedExperts(db: Db, only?: string): Expert[] {
@@ -109,8 +183,8 @@ export function receivedExperts(db: Db, only?: string): Expert[] {
     const name = data.name ?? data.topicName ?? 'An expert';
     const uids = Array.isArray(data.notes) ? data.notes.map(String) : [];
     const here = scope ? notesHere(db, uids, projectsOf(db, scope)) : [];
-    // Its summary was written from these notes: agents read it only while each of them is here and may be read.
-    const all = here.length === uids.length;
+    // Agents read its summary only while each note it was written from is here, may be read, and says what it said then.
+    const all = sourcesHere(db, data, scope);
     const words = data.own ?? (all ? data.summary : null) ?? '';
     const size = data.size ?? { notes: 0, sessions: 0, first: null, last: null, used: 0 };
     const seen = Number(row.seen);
@@ -131,7 +205,7 @@ export function receivedExperts(db: Db, only?: string): Expert[] {
         last: size.last,
         fresh: seen > 0 ? Math.max(0, size.notes - seen) : 0,
         changed: { name: data.name != null, summary: data.own != null },
-        lost: false,
+        lost: data.lost === true,
         ...(data.state === 'used' && data.slug == null ? { unnamed: true as const } : {}),
         created: Number(row.written_at),
         decided: data.decided ?? null,
@@ -177,7 +251,8 @@ export function applyExpertRecord(
     | undefined;
   if (r.deleted) {
     if (!there || Number(there.deleted)) return false;
-    db.prepare('UPDATE expert_records SET deleted = 1, updated = ? WHERE id = ?').run(
+    // Taken back: its words go from this computer too (0.39); its uid and project stay, to know it again.
+    db.prepare("UPDATE expert_records SET deleted = 1, data = '{}', updated = ? WHERE id = ?").run(
       now,
       Number(there.id),
     );
@@ -192,7 +267,7 @@ export function applyExpertRecord(
     ['chosenAt', CHOSEN_KEYS],
   ] as const) {
     const at = Number(incoming[time] ?? 0);
-    if (!at || (old && at <= Number(old[time] ?? 0))) continue;
+    if (!at || (old && !laterPart(at, incoming, Number(old[time] ?? 0), old, keys))) continue;
     for (const key of [time, ...keys])
       data[key] = (incoming as Record<string, unknown>)[key] ?? null;
     changed = true;
@@ -212,10 +287,13 @@ export function applyExpertRecord(
   );
   return true;
 }
-/** One made here: its person chose on another computer, or on the dashboard, later than here. */
+/**
+ * One made here: its person chose on another computer, or on the dashboard, later than here. A choice made here that has not
+ * gone yet counts from when it was made (`choiceAt`).
+ */
 function takeChoice(db: Db, row: Row, data: Record<string, unknown>, now: number): boolean {
   const at = Number(data.chosenAt ?? 0);
-  if (!at || at <= Number(row.chosen_at ?? 0)) return false;
+  if (!at || !laterPart(at, data, choiceAt(row), chosenOfRow(row), CHOSEN_KEYS)) return false;
   const chosen = pick(data, CHOSEN_KEYS) as unknown as ExpertChosen;
   if (!['proposed', 'used', 'aside'].includes(String(chosen.state))) return false;
   db.prepare(
@@ -236,7 +314,11 @@ function takeChoice(db: Db, row: Row, data: Record<string, unknown>, now: number
   return true;
 }
 
-/** The person decides about one from another computer, here: its part of the record changes, and goes at the next sync. */
+/**
+ * The person decides about one from another computer, here: its part of the record changes, and goes at the next sync. The
+ * `@name` follows the rules of the computer that made it (`changeExpert`): kept only in use, from a name of their own or the
+ * topic's, and the topic's only while agents here may read what it was written from.
+ */
 export function changeReceived(
   db: Db,
   expert: Expert,
@@ -254,32 +336,57 @@ export function changeReceived(
     | undefined;
   if (!row) throw new UserError(`No expert ${expert.id}.`, undefined, 'NOT_FOUND');
   const data = dataOf(row);
+  if (data.lost && change.state === 'proposed' && data.state !== 'proposed')
+    throw new UserError(
+      'Its topic is gone from Knowledge, so it cannot wait as a proposal.',
+      'Set it aside.',
+      'CONFLICT',
+    );
+  if (data.lost && change.state === 'used')
+    throw new UserError(
+      'Its topic is gone from Knowledge.',
+      'Use the expert that has its notes now.',
+      'CONFLICT',
+    );
   const next = { ...data };
+  const inUse = (change.state ?? data.state) === 'used';
+  // Its topic's name, as agents may read it there, and here only while what it was written from is here too.
+  const readable = data.named !== false && sourcesHere(db, data, projectOfKey(db, data.scope));
+  const topicName = data.topicName ?? '';
+  const named =
+    change.name === undefined
+      ? undefined
+      : change.name === null
+        ? null
+        : redact(change.name).replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (named === '') throw new UserError('Give the expert a name.', undefined, 'BAD_REQUEST');
+  // Without a name of its own, one in use takes its topic's, and waits while agents here may not read that.
+  const own = named === undefined ? data.name : named;
+  const waits = inUse && own == null && !readable;
+  if (named !== undefined)
+    next.name = named === null && inUse && !waits ? topicName || null : named;
   if (change.state !== undefined && change.state !== data.state) {
     next.state = change.state;
     next.decided = change.state === 'proposed' ? null : now;
-    if (change.state === 'used' && !next.slug)
-      next.slug = slugOf(data.name ?? data.topicName ?? '') || `expert-${row.id}`;
-  }
-  if (change.name !== undefined) {
-    const name =
-      change.name === null ? null : redact(change.name).replace(/\s+/g, ' ').trim().slice(0, 80);
-    if (name === '') throw new UserError('Give the expert a name.', undefined, 'BAD_REQUEST');
-    const slug = name
-      ? slugOf(name) || `expert-${row.id}`
-      : next.state === 'used'
-        ? slugOf(data.topicName ?? '') || `expert-${row.id}`
+    // Taken into use, it keeps the `@name` it has now.
+    next.slug =
+      change.state === 'used' && !waits
+        ? named
+          ? slugOf(named) || `expert-${row.id}`
+          : expert.slug
         : null;
-    const clash = slug && others.find((e) => e.id !== expert.id && e.slug === slug);
-    if (clash)
-      throw new UserError(
-        `Another expert of this project is called @${clash.slug}.`,
-        'Pick another name.',
-        'CONFLICT',
-      );
-    next.name = name;
-    next.slug = slug;
-  }
+  } else if (named !== undefined && inUse)
+    next.slug = waits ? null : slugOf(String(next.name ?? '')) || `expert-${row.id}`;
+  const clash =
+    next.slug &&
+    next.slug !== data.slug &&
+    others.find((e) => e.id !== expert.id && e.slug === next.slug);
+  if (clash)
+    throw new UserError(
+      `Another expert of this project is called @${clash.slug}.`,
+      'Pick another name.',
+      'CONFLICT',
+    );
   if (change.summary !== undefined)
     next.own =
       change.summary === null

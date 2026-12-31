@@ -7,7 +7,7 @@ import {
   type DaemonEvent,
   type TopicsResult,
 } from '@mypi/shared';
-import { fromKept, keptOf, toItem, type Row } from '@mypi/memory';
+import { fromKept, keptOf, projectsOf, toItem, type Row } from '@mypi/memory';
 import { meOn } from './me.js';
 import type { TeamSync } from './sync.js';
 
@@ -53,19 +53,44 @@ function wanted(sync: TeamSync, team: string): Map<string, Wanted> {
   return out;
 }
 /**
- * Whether a topic's name has words of a note that is kept on this computer (0.34.2): a model made the name
- * from all its notes. Then it stays here too, and the topic shows as unsorted elsewhere.
+ * Whether a name has words of a note kept on this computer, in its project (0.34.2): a model made the name from a topic's
+ * notes. Since 0.39 every note kept here in the project counts, not only those in the topic now: the name may be older than
+ * a move out of the topic. Then it stays here too.
  */
+export function namedFromKept(
+  db: TeamSync['db'],
+  scope: string,
+  topic: number,
+  name: string,
+): boolean {
+  const projects = JSON.stringify([...projectsOf(db, scope)]);
+  const here = (
+    db
+      .prepare(
+        `SELECT * FROM items WHERE author IS NULL AND share = 'private' AND project IN (SELECT value FROM json_each(?))`,
+      )
+      .all(projects) as Row[]
+  )
+    .map(toItem)
+    .filter((note) => keptOf(note) === 'here');
+  if (!here.length) return false;
+  const others = (
+    db.prepare('SELECT * FROM items WHERE topic = ? AND author IS NULL').all(topic) as Row[]
+  )
+    .map(toItem)
+    .filter((note) => keptOf(note) !== 'here')
+    .map((note) => note.text);
+  const transcript = `user: ${others.join(' ').replace(/\s+/g, ' ')}`;
+  return fromKept(name, here, { transcript }) !== null;
+}
+/** Whether a topic's name stays on this computer (`namedFromKept`), asked once a topic. */
 function namesHere(sync: TeamSync) {
   const known = new Map<number, boolean>();
-  const notes = sync.db.prepare('SELECT * FROM items WHERE topic = ? AND author IS NULL');
+  const scopeOf = sync.db.prepare('SELECT scope FROM topics WHERE id = ?');
   return (topic: number, name: string) => {
     if (!known.has(topic)) {
-      const all = (notes.all(topic) as Row[]).map(toItem);
-      const here = all.filter((note) => keptOf(note) === 'here');
-      const others = all.filter((note) => keptOf(note) !== 'here').map((note) => note.text);
-      const transcript = `user: ${others.join(' ').replace(/\s+/g, ' ')}`;
-      known.set(topic, fromKept(name, here, { transcript }) !== null);
+      const scope = (scopeOf.get(topic) as Row | undefined)?.scope;
+      known.set(topic, scope != null && namedFromKept(sync.db, String(scope), topic, name));
     }
     return known.get(topic)!;
   };

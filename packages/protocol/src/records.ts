@@ -148,6 +148,8 @@ export interface PushResult {
 }
 
 export const UID = /^[\w:.@-]{1,200}$/;
+/** A note an expert's summary was written from (0.39): its uid, and a fingerprint of its words then. */
+const EXPERT_READ = /^[\w:.@-]{1,200}:[0-9a-f]{12}$/;
 
 /**
  * What identifies a project on every computer (stored as the project's `remote`):
@@ -459,6 +461,9 @@ export const FIELDS: Record<RecordKind, Record<string, Check>> = {
       ) &&
       ['first', 'last'].every((k) => numberOrNull((v as Record<string, unknown>)[k] ?? null)),
     reason: textOrNull(300),
+    lost: flag,
+    named: flag,
+    read: list(LIMITS.expertNotes, (v) => typeof v === 'string' && EXPERT_READ.test(v)),
     writtenAt: (v) => isExpertTime(v),
     state: oneOf(...EXPERT_RECORD_STATES),
     decided: numberOrNull,

@@ -1,0 +1,302 @@
+// Experts on all your computers (0.39, ADR 0016): what two reviews of Ann's desk and laptop found, each as the shortest
+// story that showed it. A clock ahead (`skew`) says which choice is newer, so no test waits.
+import { afterEach, expect, it } from 'vitest';
+import {
+  changeExpert,
+  expertParts,
+  listExperts,
+  moveNote,
+  proposeExperts,
+  type Row,
+} from '@mypi/memory';
+import { comesAlong } from '@mypi/shared';
+import {
+  addNote,
+  agentText,
+  as,
+  db,
+  idThere,
+  madeHere,
+  receivedHere,
+  syncs,
+  uidOf,
+  world,
+  writeTopic,
+  type Box,
+} from '../helpers/expert-world.js';
+
+let w: Awaited<ReturnType<typeof world>> | null = null;
+afterEach(async () => {
+  await w?.ann.close();
+  w = null;
+});
+/** An expert on the desk of three or more notes from two sessions, proposed and synced to the laptop. */
+async function deskExpert(notes = 3, name = 'Area one') {
+  w = await world();
+  const { desk, lap } = w;
+  const ids = Array.from({ length: notes }, (_, i) => addNote(desk, i === 0 ? 0 : 1));
+  const topic = writeTopic(desk, ids, name);
+  expect(proposeExperts(db(desk))).toBe(1);
+  const id = listExperts(db(desk))[0]!.id;
+  await syncs(desk, lap, desk, lap);
+  const uid = String((db(desk).prepare('SELECT uid FROM experts WHERE id = ?').get(id) as Row).uid);
+  expect(receivedHere(lap).get(uid)).toBeTruthy();
+  return { ...w, ids, topic, id, uid };
+}
+const record = (uid: string) =>
+  w!.ann.server.records().find((x) => x.kind === 'expert' && x.uid === uid);
+const choose = (b: Box, id: number, change: Parameters<typeof changeExpert>[2]) =>
+  as(b, () => changeExpert(db(b), id, change));
+const markerOf = (b: Box, id: number) =>
+  String((db(b).prepare('SELECT text FROM items WHERE id = ?').get(id) as Row).text).match(
+    /w\d+x/,
+  )![0];
+
+it('a note kept from teams but to all your computers leaves its expert on the laptop', async () => {
+  const { desk, lap, ids, id, uid } = await deskExpert();
+  await choose(desk, id, { state: 'used' });
+  await syncs(desk, lap);
+  await desk.c.route('/memory/private', { id: ids[0] });
+  await syncs(desk, lap, desk, lap);
+  expect(receivedHere(lap).get(uid)?.state).toBe('used');
+});
+
+it('after a note of its summary is forgotten, choices on the desk still reach the laptop', async () => {
+  const { desk, lap, ids, id, uid } = await deskExpert(4);
+  desk.c.memory.items.forget(ids[3]!, 'user');
+  await syncs(desk, lap, desk, lap);
+  expect(expertParts(db(desk), id)).toBeTruthy();
+  await choose(desk, id, { state: 'used', name: 'Release steps' });
+  await syncs(desk, lap, desk, lap);
+  const [on, there] = [madeHere(desk).get(uid)!, receivedHere(lap).get(uid)!];
+  expect([there.state, there.name]).toEqual([on.state, on.name]);
+});
+
+it('a newer choice on the desk, made before it syncs, beats an older one from the laptop', async () => {
+  const { desk, lap, uid, id } = await deskExpert();
+  await choose(lap, receivedHere(lap).get(uid)!.id, { state: 'aside' });
+  await syncs(lap);
+  desk.skew = 5_000;
+  await choose(desk, id, { state: 'used', name: 'Release steps' });
+  await syncs(desk, lap, desk, lap);
+  expect(madeHere(desk).get(uid)!.state).toBe('used');
+  expect(receivedHere(lap).get(uid)!.state).toBe('used');
+});
+
+it('the desk stamps its choice when it is made, not when it syncs', async () => {
+  const { desk, lap, uid, id } = await deskExpert();
+  await choose(desk, id, { state: 'used' });
+  lap.skew = 5_000;
+  await choose(lap, receivedHere(lap).get(uid)!.id, { state: 'aside' });
+  await syncs(desk, lap, desk, lap);
+  expect(madeHere(desk).get(uid)!.state).toBe('aside');
+  expect(receivedHere(lap).get(uid)!.state).toBe('aside');
+});
+
+it('two choices stamped alike, after a clock ahead was set right, still end the same on both', async () => {
+  const { desk, lap, uid, id } = await deskExpert();
+  desk.skew = 600_000;
+  await choose(desk, id, { state: 'used' });
+  await syncs(desk, lap);
+  desk.skew = 0;
+  await choose(desk, id, { name: 'Desk name' });
+  await choose(lap, receivedHere(lap).get(uid)!.id, { name: 'Laptop name' });
+  await syncs(desk, lap, desk, lap, desk, lap);
+  expect(receivedHere(lap).get(uid)!.name).toBe(madeHere(desk).get(uid)!.name);
+});
+
+it('a topic named from a note kept here keeps that name here, also after the note left the topic', async () => {
+  const { desk, lap, ids, topic, uid } = await deskExpert(4);
+  const marker = markerOf(desk, ids[3]!);
+  await desk.c.route('/memory/here', { id: ids[3] });
+  db(desk).prepare('UPDATE topics SET name = ? WHERE id = ?').run(`About ${marker}`, topic);
+  await syncs(desk, lap);
+  expect(JSON.stringify(record(uid) ?? {})).not.toContain(marker);
+  moveNote(db(desk), desk.c.memory.items, ids[3]!, null);
+  writeTopic(desk, ids.slice(0, 3), `About ${marker}`, topic);
+  await syncs(desk, lap);
+  expect(JSON.stringify(record(uid) ?? {})).not.toContain(marker);
+  expect(JSON.stringify([...receivedHere(lap).values()])).not.toContain(marker);
+  // Nor in the names of topics each computer gives the server (0.38.2 sent this one).
+  const names = [...w!.ann.server.fake!.topics.values()].map((m) => [...m.values()]);
+  expect(JSON.stringify(names)).not.toContain(marker);
+});
+
+it('an @name made from a topic name of a note kept here stays here', async () => {
+  const { desk, lap, ids, topic, id, uid } = await deskExpert(4);
+  const marker = markerOf(desk, ids[3]!);
+  db(desk).prepare('UPDATE topics SET name = ? WHERE id = ?').run(`About ${marker}`, topic);
+  await choose(desk, id, { state: 'used' });
+  expect(madeHere(desk).get(uid)?.slug ?? listExperts(db(desk))[0]!.slug).toBe(`about-${marker}`);
+  // The topic is named anew; the note is kept here and leaves the topic; the summary is written again.
+  db(desk).prepare('UPDATE topics SET name = ? WHERE id = ?').run('Release steps', topic);
+  await desk.c.route('/memory/here', { id: ids[3] });
+  moveNote(db(desk), desk.c.memory.items, ids[3]!, null);
+  writeTopic(desk, ids.slice(0, 3), 'Release steps', topic);
+  await syncs(desk, lap, desk, lap);
+  expect(JSON.stringify(record(uid) ?? {})).not.toContain(marker);
+  expect(JSON.stringify(db(lap).prepare('SELECT data FROM expert_records').all())).not.toContain(
+    marker,
+  );
+});
+
+it('a note the laptop corrects hides the summary from agents there at once', async () => {
+  const { desk, lap, ids, id } = await deskExpert();
+  await choose(desk, id, { state: 'used' });
+  await syncs(desk, lap);
+  const there = idThere(lap, uidOf(desk, ids[0]!));
+  lap.c.memory.items.update(there, { text: 'Rule corrected: never from main' }, 'edit', 'user');
+  await syncs(lap);
+  const e = listExperts(db(lap)).find((x) => x.received)!;
+  expect(agentText(lap, e)).not.toMatch(/S\d+q covers/);
+});
+
+it('a yes on the laptop waits for a name agents may read, as on the desk', async () => {
+  const { desk, lap, ids, uid, id } = await deskExpert();
+  const note = uidOf(desk, ids[0]!);
+  db(desk).prepare('UPDATE items SET held = 1 WHERE id = ?').run(ids[0]!);
+  db(lap).prepare('UPDATE items SET held = 1 WHERE uid = ?').run(note);
+  await syncs(desk, lap);
+  const theirs = receivedHere(lap).get(uid)!;
+  await choose(lap, theirs.id, { state: 'used' });
+  const lapE = listExperts(db(lap)).find((x) => x.id === theirs.id)!;
+  const deskE = await choose(desk, id, { state: 'used' });
+  expect(!!lapE.unnamed).toBe(!!deskE.unnamed);
+});
+
+it('the same new name given to two experts, one on each computer, names the same one on both', async () => {
+  w = await world();
+  const { desk, lap } = w;
+  for (const name of ['Area one', 'Area two'])
+    writeTopic(desk, [addNote(desk, 0), addNote(desk, 1), addNote(desk, 1)], name);
+  expect(proposeExperts(db(desk))).toBe(2);
+  await syncs(desk, lap, desk, lap);
+  const [x, y] = [...madeHere(desk).entries()].sort((a, b) => a[1].id - b[1].id);
+  await choose(desk, y![1].id, { state: 'used', name: 'Foo' });
+  lap.skew = 5_000;
+  await choose(lap, receivedHere(lap).get(x![0])!.id, { state: 'used', name: 'Foo' });
+  await syncs(desk, lap, desk, lap, desk, lap);
+  const slugs = (m: Map<string, { slug: string }>) =>
+    Object.fromEntries([...m].map(([uid, e]) => [uid === x![0] ? 'X' : 'Y', e.slug]));
+  expect(slugs(receivedHere(lap))).toEqual(slugs(madeHere(desk)));
+});
+
+it('an expert on all your computers takes its @name before one on this computer only', async () => {
+  w = await world();
+  const { desk, lap } = w;
+  writeTopic(lap, [addNote(lap, 0), addNote(lap, 1), addNote(lap, 1)], 'Area one');
+  expect(proposeExperts(db(lap))).toBe(1);
+  await syncs(lap, desk, lap, desk);
+  // The desk has its own "Area one", kept here, whose uid sorts first.
+  const kept = [addNote(desk, 0), addNote(desk, 1), addNote(desk, 1)];
+  writeTopic(desk, kept, 'Area one');
+  await desk.c.route('/memory/here', { id: kept[0] });
+  expect(proposeExperts(db(desk))).toBe(1);
+  db(desk).prepare("UPDATE experts SET uid = 'x_0000000000000000' WHERE uid IS NOT NULL").run();
+  await syncs(desk, lap, desk, lap);
+  const [shared] = [...madeHere(lap).entries()];
+  expect(receivedHere(desk).get(shared![0])?.slug).toBe(shared![1].slug);
+});
+
+it('the laptop checks every note of a topic over 300 before its agents read the summary', async () => {
+  w = await world();
+  const { desk, lap } = w;
+  const ids = Array.from({ length: 305 }, (_, i) => addNote(desk, i === 0 ? 0 : 1));
+  writeTopic(desk, ids, 'Big area');
+  expect(proposeExperts(db(desk))).toBe(1);
+  await choose(desk, listExperts(db(desk))[0]!.id, { state: 'used' });
+  await syncs(desk, lap, desk, lap);
+  const last = String(
+    (
+      db(desk)
+        .prepare(
+          'SELECT uid FROM items WHERE id IN (SELECT value FROM json_each(?)) ORDER BY uid DESC LIMIT 1',
+        )
+        .get(JSON.stringify(ids)) as Row
+    ).uid,
+  );
+  lap.c.memory.items.forget(idThere(lap, last), 'user');
+  const e = listExperts(db(lap)).find((x) => x.received)!;
+  expect(agentText(lap, e)).not.toMatch(/S\d+q covers/);
+});
+
+it('renamed on the laptop, then on the desk: the @name is the same on both, and a yes keeps the newer', async () => {
+  const { desk, lap, uid, id } = await deskExpert();
+  await choose(lap, receivedHere(lap).get(uid)!.id, { name: 'First name' });
+  await syncs(lap, desk);
+  desk.skew = 5_000;
+  await choose(desk, id, { name: 'Second name' });
+  await syncs(desk, lap, desk, lap);
+  expect(receivedHere(lap).get(uid)!.slug).toBe(madeHere(desk).get(uid)!.slug);
+  lap.skew = 10_000;
+  await choose(lap, receivedHere(lap).get(uid)!.id, { state: 'used' });
+  await syncs(lap, desk, lap);
+  expect(madeHere(desk).get(uid)!.slug).toBe('second-name');
+});
+
+it('an expert in use whose topic went comes along on neither computer', async () => {
+  const { desk, lap, id, topic } = await deskExpert();
+  await choose(desk, id, { state: 'used' });
+  await syncs(desk, lap);
+  db(desk).prepare('UPDATE topics SET archived = ? WHERE id = ?').run(Date.now(), topic);
+  await syncs(desk, lap, desk, lap);
+  const deskE = listExperts(db(desk)).find((e) => e.id === id)!;
+  const lapE = listExperts(db(lap)).find((e) => e.received)!;
+  expect(comesAlong(lapE)).toBe(comesAlong(deskE));
+});
+
+it('an expert the server refuses is not sent again until it changes', async () => {
+  const { desk, lap } = await deskExpert();
+  db(desk).prepare('UPDATE projects SET label = ? WHERE id = ?').run('x'.repeat(201), desk.scope());
+  await choose(desk, listExperts(db(desk))[0]!.id, { state: 'used' });
+  await syncs(desk, lap, desk, lap);
+  const before = desk.expertOps;
+  await syncs(desk, desk, desk);
+  expect(desk.expertOps - before).toBe(0);
+});
+
+it('with cloud me off, an expert whose note is kept here later still leaves the server', async () => {
+  const { desk, lap, ids, id } = await deskExpert();
+  await choose(desk, id, { state: 'used' });
+  await syncs(desk, lap);
+  desk.c.memory.updateSettings({ cloudSyncMe: false } as never);
+  await desk.c.route('/memory/here', { id: ids[0] });
+  await syncs(desk, lap, desk, lap);
+  expect(w!.ann.server.records().filter((r) => r.kind === 'expert' && !r.deleted)).toEqual([]);
+  expect(receivedHere(lap).size).toBe(0);
+});
+
+it('a topic merge never sends the name of a topic that has words of a note kept here', async () => {
+  w = await world();
+  const { desk, lap } = w;
+  const kept = [
+    addNote(desk, 0, 'Zorblax vault rotates on Fridays'),
+    addNote(desk, 1),
+    addNote(desk, 1),
+  ];
+  const from = writeTopic(desk, kept, 'Zorblax vault rotation');
+  await desk.c.route('/memory/here', { id: kept[0] });
+  const into = writeTopic(desk, [addNote(desk, 0), addNote(desk, 1), addNote(desk, 1)], 'Releases');
+  expect(proposeExperts(db(desk))).toBe(2);
+  await syncs(desk, lap);
+  // The topic maker merges the first topic into the second.
+  db(desk).prepare('UPDATE topics SET archived = 1, merged_into = ? WHERE id = ?').run(into, from);
+  db(desk).prepare('UPDATE items SET topic = ? WHERE topic = ?').run(into, from);
+  proposeExperts(db(desk));
+  await syncs(desk, lap, desk, lap);
+  expect(JSON.stringify(w.ann.server.records())).not.toContain('Zorblax');
+  expect(JSON.stringify(db(lap).prepare('SELECT data FROM expert_records').all())).not.toContain(
+    'Zorblax',
+  );
+});
+
+it('an expert taken back leaves no words on the laptop’s disk', async () => {
+  const { desk, lap, ids, id } = await deskExpert();
+  await choose(desk, id, { state: 'used' });
+  await syncs(desk, lap);
+  await desk.c.route('/memory/here', { id: ids[0] });
+  await syncs(desk, lap, desk, lap);
+  expect(db(lap).prepare('SELECT deleted, data FROM expert_records').all()).toEqual([
+    { deleted: 1, data: '{}' },
+  ]);
+});

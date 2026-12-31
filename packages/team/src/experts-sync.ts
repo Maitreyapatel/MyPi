@@ -7,8 +7,10 @@
 import { randomBytes } from 'node:crypto';
 import {
   applyExpertRecord,
+  choiceAt,
   expertParts,
   expertUseCounts,
+  laterPart,
   listExperts,
   partsOfRecord,
   projectName,
@@ -28,12 +30,32 @@ import {
 } from '@mypi/shared';
 import { keyOf, meOn, meRow } from './me.js';
 import { offHere } from './switched-off.js';
+import { namedFromKept } from './topics.js';
 import type { TeamSync } from './sync.js';
+
+/**
+ * Whether this part goes to the server: it is newer than the one the server has, or as new and its fields sort later. Both
+ * sides keep such a part (`laterPart`), so it must reach the other side too.
+ */
+const ahead = (
+  at: number,
+  part: Record<string, unknown>,
+  shadow: Record<string, unknown>,
+  time: 'writtenAt' | 'chosenAt',
+  keys: readonly string[],
+) => laterPart(at, part, Number(shadow[time] ?? 0), shadow, keys);
 
 /** Whether your experts go to your other computers: the server keeps them, and you let notes about you go. */
 export const expertsTravel = (sync: TeamSync) => sync.features.has('experts') && meOn(sync);
 /** The server whose experts this computer has had all of, once (`GET /v1/experts`). */
 const LOADED = 'team.experts.loaded';
+/**
+ * Records the server refused, by uid, with the times of what was refused: they go again only once something changed here.
+ * Else one the server cannot take would go at every sync.
+ */
+const REFUSED = 'team.experts.refused';
+const refusedOf = (sync: TeamSync) => getMeta<Record<string, string>>(sync.db, REFUSED) ?? {};
+const timesOf = (row: Row) => `${Number(row.written_at ?? 0)}:${Number(row.chosen_at ?? 0)}`;
 const newUid = () => `x_${randomBytes(8).toString('hex')}`;
 const shadowData = (row: Row | undefined) =>
   row && Number(row.version) > 0 && !Number(row.deleted)
@@ -45,16 +67,23 @@ const shadowOf = (sync: TeamSync, uid: string) =>
     | undefined;
 
 /**
- * Whether one made here stays on this computer whatever happens to its project: it rests on a note kept here (T70), or its
- * words look like a secret, as a topic's name with one stays (topics.ts). One that went before leaves the server then.
+ * Whether one made here stays on this computer whatever happens to its project: it rests on a note kept here (T70), its
+ * topic's name has words of a note kept here in the project, which a model may have named it from before that note left the
+ * topic, or its words look like a secret, as a topic's name with one stays (topics.ts). One that went before leaves the
+ * server then.
  */
 function keptHere(
   db: TeamSync['db'],
-  e: { id: number; here?: true; scope: string },
+  e: { id: number; here?: true; scope: string; topic: number },
   parts = expertParts(db, e.id),
 ): boolean {
   if (e.here) return true;
   if (!parts) return false;
+  if (parts.topicName && namedFromKept(db, e.scope, e.topic, parts.topicName)) return true;
+  // A yes copies the topic's name of that day into the expert's name and `@name`: it may have been one kept here.
+  const slug = parts.chosen.slug?.replace(/-\d+$/, '').replace(/-/g, ' ');
+  for (const name of [parts.chosen.name, slug])
+    if (name && namedFromKept(db, e.scope, e.topic, name)) return true;
   const words = [parts.topicName, parts.summary, parts.chosen.name, parts.chosen.own];
   return !!findSecret([projectName(db, e.scope), ...words].filter(Boolean).join('\n'));
 }
@@ -86,12 +115,24 @@ export function sweepExperts(sync: TeamSync): number {
       deleted: !!Number(row.deleted),
       data: JSON.parse(String(row.data)) as Record<string, unknown>,
     });
-  if (!expertsTravel(sync)) return 0;
+  const travel = expertsTravel(sync);
+  // Not travelling, one that went before and is kept here now still leaves the server (with `cloud me off`, say).
+  if (
+    !travel &&
+    !db
+      .prepare(
+        "SELECT 1 FROM team_records WHERE kind = 'expert' AND deleted = 0 AND version > 0 LIMIT 1",
+      )
+      .get()
+  )
+    return 0;
   const now = Date.now();
   const off = offHere(sync);
   const counts = expertUseCounts(db);
+  const refused = refusedOf(sync);
   let queued = 0;
-  const queue = (uid: string) => {
+  const queue = (uid: string, row?: Row) => {
+    if (row && refused[uid] === timesOf(row)) return;
     sync.queue('expert', uid, String(me.id), 0);
     queued++;
   };
@@ -102,6 +143,10 @@ export function sweepExperts(sync: TeamSync): number {
     const key = keyOf(sync, e.scope);
     const parts = expertParts(db, e.id);
     const here = keptHere(db, e, parts);
+    if (!travel) {
+      if (here && row.uid && shadowData(shadowOf(sync, String(row.uid)))) queue(String(row.uid));
+      continue;
+    }
     // Its project syncs nowhere, or is off: it stays here, as its notes do. What went before stays there.
     const stays = here || !key || !sync.teamOf(e.scope) || off.has(e.scope);
     const shadow = row.uid ? shadowData(shadowOf(sync, String(row.uid))) : null;
@@ -110,12 +155,13 @@ export function sweepExperts(sync: TeamSync): number {
       if (here && shadow) queue(String(row.uid));
       continue;
     }
+    // Cut as the protocol keeps them: a field it refuses would keep the whole record here.
     const written: ExpertWritten = {
       scope: key,
-      scopeName: projectName(db, e.scope),
+      scopeName: projectName(db, e.scope)?.slice(0, 200) ?? null,
       topicName: parts.topicName,
       summary: parts.summary,
-      notes: parts.notes.slice(0, 300),
+      notes: parts.notes,
       size: {
         notes: e.notes,
         sessions: e.sessions,
@@ -123,7 +169,10 @@ export function sweepExperts(sync: TeamSync): number {
         last: e.last,
         used: counts.get(e.id) ?? 0,
       },
-      reason: e.reason,
+      reason: e.reason?.slice(0, 300) ?? null,
+      lost: parts.lost,
+      read: parts.read,
+      named: parts.named,
     };
     const said = { ...written, ...parts.chosen };
     const now_ = partsOfRecord(said);
@@ -139,19 +188,32 @@ export function sweepExperts(sync: TeamSync): number {
       sets.push('written = ?', 'written_at = ?');
       values.push(now_.written, Math.max(now, Number(row.written_at ?? 0) + 1));
     }
+    // A choice counts from when it was made here, not from this sync (`choiceAt`).
     if (now_.chosen !== row.chosen) {
       sets.push('chosen = ?', 'chosen_at = ?');
-      values.push(now_.chosen, Math.max(now, Number(row.chosen_at ?? 0) + 1));
+      values.push(now_.chosen, choiceAt(row));
     }
     if (sets.length)
       db.prepare(`UPDATE experts SET ${sets.join(', ')} WHERE id = ?`).run(...values, e.id);
     const after = db.prepare('SELECT * FROM experts WHERE id = ?').get(e.id) as Row;
     if (
       !shadow ||
-      Number(shadow.writtenAt ?? 0) < Number(after.written_at) ||
-      Number(shadow.chosenAt ?? 0) < Number(after.chosen_at)
+      ahead(
+        Number(after.written_at),
+        JSON.parse(String(after.written)) as Record<string, unknown>,
+        shadow,
+        'writtenAt',
+        WRITTEN_KEYS,
+      ) ||
+      ahead(
+        Number(after.chosen_at),
+        JSON.parse(String(after.chosen)) as Record<string, unknown>,
+        shadow,
+        'chosenAt',
+        CHOSEN_KEYS,
+      )
     )
-      queue(uid);
+      queue(uid, after);
   }
   // One made here that is listed no more, as a proposal whose topic went: it leaves your other computers.
   const listed = new Set(all.map((e) => e.id));
@@ -160,10 +222,12 @@ export function sweepExperts(sync: TeamSync): number {
       queue(String(row.uid));
   // Your choices about those of your other computers, made here.
   for (const row of db
-    .prepare('SELECT uid, chosen_at FROM expert_records WHERE deleted = 0')
+    .prepare('SELECT uid, written_at, chosen_at, data FROM expert_records WHERE deleted = 0')
     .all() as Row[]) {
     const shadow = shadowData(shadowOf(sync, String(row.uid)));
-    if (shadow && Number(shadow.chosenAt ?? 0) < Number(row.chosen_at)) queue(String(row.uid));
+    const data = JSON.parse(String(row.data)) as Record<string, unknown>;
+    if (shadow && ahead(Number(row.chosen_at), data, shadow, 'chosenAt', CHOSEN_KEYS))
+      queue(String(row.uid), row);
   }
   return queued;
 }
@@ -174,19 +238,23 @@ export function buildExpertOp(
   base: Omit<PushOp, 'patch'>,
   shadowRow: Row | undefined,
 ): PushOp | null {
-  if (!expertsTravel(sync)) return null;
+  const travel = expertsTravel(sync);
   const db = sync.db;
   const shadow = shadowData(shadowRow);
   const local = db.prepare('SELECT * FROM experts WHERE uid = ?').get(base.uid) as Row | undefined;
+  if (!travel && !(local && shadow)) return null;
   if (local) {
     const e = listExperts(db).find((x) => x.id === Number(local.id));
-    // It is kept here now: it leaves your other computers.
+    // It is kept here now: it leaves your other computers, also when experts travel no more.
     if (!e || keptHere(db, e)) return shadow ? { ...base, deleted: true } : null;
+    if (!travel) return null;
     if (local.written == null || local.chosen == null) return null;
     const written = JSON.parse(String(local.written)) as Record<string, unknown>;
     const chosen = JSON.parse(String(local.chosen)) as Record<string, unknown>;
-    const sendWritten = !shadow || Number(shadow.writtenAt ?? 0) < Number(local.written_at);
-    const sendChosen = !shadow || Number(shadow.chosenAt ?? 0) < Number(local.chosen_at);
+    const sendWritten =
+      !shadow || ahead(Number(local.written_at), written, shadow, 'writtenAt', WRITTEN_KEYS);
+    const sendChosen =
+      !shadow || ahead(Number(local.chosen_at), chosen, shadow, 'chosenAt', CHOSEN_KEYS);
     if (!sendWritten && !sendChosen) return null;
     return {
       ...base,
@@ -199,8 +267,9 @@ export function buildExpertOp(
   const there = db
     .prepare('SELECT * FROM expert_records WHERE uid = ? AND deleted = 0')
     .get(base.uid) as Row | undefined;
-  if (!there || !shadow || Number(shadow.chosenAt ?? 0) >= Number(there.chosen_at)) return null;
+  if (!there || !shadow) return null;
   const data = JSON.parse(String(there.data)) as Record<string, unknown>;
+  if (!ahead(Number(there.chosen_at), data, shadow, 'chosenAt', CHOSEN_KEYS)) return null;
   return {
     ...base,
     patch: {
@@ -219,6 +288,27 @@ export function expertPushed(sync: TeamSync, op: PushOp, result: PushResult): vo
       data: result.record.data,
     });
   if (!result.ok) sync.options.log(`team: an expert not synced: ${result.error ?? 'refused'}`);
+  // Refused for what it says: it goes again once it says something else. A clock ahead, a gone record, or a server that
+  // keeps no experts (yet), is tried again.
+  const row = (sync.db
+    .prepare('SELECT written_at, chosen_at FROM experts WHERE uid = ?')
+    .get(op.uid) ??
+    sync.db
+      .prepare('SELECT written_at, chosen_at FROM expert_records WHERE uid = ?')
+      .get(op.uid)) as Row | undefined;
+  const refused = refusedOf(sync);
+  if (
+    !result.ok &&
+    !result.record &&
+    row &&
+    result.code === undefined &&
+    !/both of its parts|Unknown record kind|keeps experts from/.test(result.error ?? '')
+  )
+    setMeta(sync.db, REFUSED, { ...refused, [op.uid]: timesOf(row) });
+  else if (result.ok && op.uid in refused) {
+    delete refused[op.uid];
+    setMeta(sync.db, REFUSED, refused);
+  }
   // The server has it no more (its project was switched off, say): it goes whole next time.
   if (!result.ok && !result.record && /both of its parts/.test(result.error ?? ''))
     sync.db.prepare("DELETE FROM team_records WHERE kind = 'expert' AND uid = ?").run(op.uid);

@@ -7,8 +7,9 @@
  * - **What its person chose** (`chosenAt`): used, proposed or set aside, a name and `@name` of their own, their own words.
  *   Any of their computers, and the dashboard, may write this part.
  *
- * Of each part the newer one counts, whichever arrives first. A server lists the feature `experts` from the day on which it
- * keeps them; before, a computer sends none (T73, T75).
+ * Of each part the newer one counts, whichever arrives first; of two with the same time, the one whose fields sort later
+ * (`laterPart`), so that every computer and the server keep the same. A server lists the feature `experts` from the day on
+ * which it keeps them; before, a computer sends none (T73, T75).
  */
 import { isAgentTime } from './agent.js';
 
@@ -24,8 +25,27 @@ export const EXPERT_WRITTEN = [
   'size',
   'reason',
 ] as const;
+/** Fields that travel with the written part when its computer has them: older records lack them. */
+export const EXPERT_WRITTEN_MORE = ['lost', 'read', 'named'] as const;
 /** The fields of the part its person chooses. */
 export const EXPERT_CHOSEN = ['state', 'decided', 'name', 'slug', 'own'] as const;
+/** One part's fields in a fixed order: what two parts with the same time are compared by. */
+export const partText = (data: Record<string, unknown>, keys: readonly string[]): string =>
+  JSON.stringify(keys.map((key) => data[key] ?? null));
+/**
+ * Whether a part with time `at` and fields `data` replaces the one kept (`oldAt`, `old`): it is newer, or as new and its
+ * fields sort later. Every computer and the server decide alike, so two that chose at the same moment still agree.
+ */
+export function laterPart(
+  at: number,
+  data: Record<string, unknown>,
+  oldAt: number,
+  old: Record<string, unknown>,
+  keys: readonly string[],
+): boolean {
+  if (at !== oldAt) return at > oldAt;
+  return partText(data, keys) > partText(old, keys);
+}
 /** The size an expert's page shows: its notes, the sessions they came from, the first and last, the sessions it came along in. */
 export interface ExpertSize {
   notes: number;
@@ -44,6 +64,15 @@ export interface ExpertRecord {
   notes: string[];
   size: ExpertSize;
   reason: string | null;
+  /** Its topic is gone on the computer that made it: it comes along nowhere (0.39). */
+  lost?: boolean;
+  /**
+   * The notes its summary was written from, each `uid:words` with a fingerprint of their words then: another computer's agents
+   * get the summary only while each is there with those words (0.39).
+   */
+  read?: string[];
+  /** Agents may read its topic's name on the computer that made it: its person gave it, or it came with a summary they may read. */
+  named?: boolean;
   writtenAt: number;
   state: ExpertRecordState;
   decided: number | null;
@@ -61,7 +90,7 @@ export const isExpertTime = isAgentTime;
  * and all of its fields.
  */
 export function expertShapeProblem(patch: Record<string, unknown>): string | null {
-  const written = EXPERT_WRITTEN.some((key) => key in patch);
+  const written = [...EXPERT_WRITTEN, ...EXPERT_WRITTEN_MORE].some((key) => key in patch);
   const chosen = EXPERT_CHOSEN.some((key) => key in patch);
   if (written !== 'writtenAt' in patch || chosen !== 'chosenAt' in patch)
     return 'An expert record sends each of its parts with its time.';

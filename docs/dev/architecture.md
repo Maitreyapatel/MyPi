@@ -119,10 +119,17 @@ this clock was ahead holds (`here`), waits in the outbox, and is dated anew once
 uid when it may first travel, and goes to the `me:` project as a record of kind `expert`, only where the server
 offers `experts`. Its two parts each have a time: what this computer wrote (`experts.written`) and what its person
 chose (`experts.chosen`); `mergeExpert` on the server and `applyExpertRecord` here keep the newer one of each.
+At the same time the part whose fields sort later counts (`laterPart`, the same in protocol and memory), and such a
+part is sent too. A choice counts from when it was made here (`choiceAt`), not from the next sync.
 `sweepExperts` takes in what came, and queues what changed. One whose topic rests on a note kept here, or whose
-words look like a secret, stays here (`keptHere`), and leaves the server if it went. One from another computer
-lives in `expert_records` (`packages/memory/src/expert-records.ts`): `listExperts` gives it a number below zero,
-finds its notes by uid, and gives agents its summary only while each of them may be read here.
+words look like a secret, stays here (`keptHere`), and leaves the server if it went. So does one whose topic's
+name, own name or `@name` has words of a note kept here in its project (`namedFromKept`, the rule of topic
+names). One from another computer lives in `expert_records` (`packages/memory/src/expert-records.ts`):
+`listExperts` gives it a number below zero, finds its notes by uid, and gives agents its summary only while each
+note it was read from (`read`, uid and the hash of its words) is here and may be read. `named` says whether its
+topic's name may be read, `lost` that its topic went. One plan gives each `@name` (`placedExperts`): one in use
+first, then one on all your computers before one here only, then by rank and the record's uid, so every computer
+gives the same `@name` to the same expert. A record taken back keeps no words (`data = '{}'`).
 **`opens` says which private notes and summaries a "who gets more" rule opens. It is part of the
 privacy boundary:** its table of `share` and `privateTo` is held by `tests/team/agent-opens.test.ts`.
 `sharedBy` gives the shared notes that go with them. `printOf` stands for every rule here

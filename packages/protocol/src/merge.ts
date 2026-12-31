@@ -6,7 +6,7 @@ import {
   isAhead,
   type AgentRecord,
 } from './agent.js';
-import { EXPERT_CHOSEN, EXPERT_WRITTEN } from './expert.js';
+import { EXPERT_CHOSEN, EXPERT_WRITTEN, EXPERT_WRITTEN_MORE, laterPart } from './expert.js';
 import {
   keyKind,
   LIMITS,
@@ -331,11 +331,14 @@ function mergeExpert(
   const data = { ...old.data };
   let changed = false;
   for (const [time, keys] of [
-    ['writtenAt', EXPERT_WRITTEN],
+    ['writtenAt', [...EXPERT_WRITTEN, ...EXPERT_WRITTEN_MORE]],
     ['chosenAt', EXPERT_CHOSEN],
   ] as const) {
-    if (!(time in patch) || at(patch, time) <= at(old.data, time)) continue;
-    for (const key of [time, ...keys]) data[key] = patch[key];
+    if (!(time in patch) || !laterPart(at(patch, time), patch, at(old.data, time), old.data, keys))
+      continue;
+    for (const key of [time, ...keys])
+      if (key in patch) data[key] = patch[key];
+      else delete data[key];
     changed = true;
   }
   if (!changed) return { ok: true, action: 'none' };

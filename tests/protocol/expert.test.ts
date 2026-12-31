@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   EXPERT_CHOSEN,
   EXPERT_WRITTEN,
+  EXPERT_WRITTEN_MORE,
   FIELDS,
   mergeOp,
   patchProblem,
@@ -74,7 +75,7 @@ describe('an expert record', () => {
   it('is offered as a feature, and its fields are its two parts and their times', () => {
     expect(SYNC_FEATURES).toContain('experts');
     expect(Object.keys(FIELDS.expert).sort()).toEqual(
-      [...EXPERT_WRITTEN, 'writtenAt', ...EXPERT_CHOSEN, 'chosenAt'].sort(),
+      [...EXPERT_WRITTEN, ...EXPERT_WRITTEN_MORE, 'writtenAt', ...EXPERT_CHOSEN, 'chosenAt'].sort(),
     );
   });
   it('is kept in your own project only, never in a team', () => {
@@ -120,9 +121,15 @@ describe('an expert record', () => {
       writtenAt: 6,
       chosenAt: 7,
     });
-    // An older part changes nothing.
+    // An older part changes nothing; at the same time, the one whose words sort later counts, wherever it arrives first.
     expect(merged(start, chosen(4, 'aside')).action).toBe('none');
-    expect(merged(start, written(5, 'Same time.')).action).toBe('none');
+    const same = written(5, 'Same time.');
+    const later = String(same.summary) > String(start.data.summary);
+    expect(merged(start, same).action).toBe(later ? 'update' : 'none');
+    expect(
+      merged(stored({ ...same, ...chosen(5) }), written(5, String(start.data.summary))).action,
+    ).toBe(later ? 'none' : 'update');
+    expect(merged(start, written(5, String(start.data.summary))).action).toBe('none');
   });
   it('refuses a time far ahead of the clock, and a secret in its words', () => {
     expect(
