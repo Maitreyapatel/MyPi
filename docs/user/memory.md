@@ -170,10 +170,11 @@ It all comes inside the block of notes that MyPi adds, and MyPi writes none of t
 
 Since 0.39 your experts go to your own private space on the server, as your session summaries do. Never to a team:
 teammates do not see them. Your other computers bring each one in the same project, and say **From another of your
-computers**. Agents there get its summary only while each note it came from is there too. **Use it**, **Set aside**, a
+computers**. Agents there get its summary only while each note it came from is there too, with the same words. **Use it**, **Set aside**, a
 new name or your own words work on any of your computers, and in **Agents** on MyPi Cloud, also with every computer off.
 
-- An expert that rests on a note you kept to one computer stays on that computer, and its page says so.
+- An expert that rests on a note you kept to one computer stays on that computer, and its page says so. So does
+  one whose name has words of such a note.
 - Only the computer that made an expert writes its summary again. **Take out** works there.
 - A computer proposes nothing that another of yours proposed already, when half of the topic's notes are the same.
 - With `mypi cloud me off` your experts stay on each computer, as notes about you do.
