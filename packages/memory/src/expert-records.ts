@@ -102,11 +102,14 @@ export const chosenOfRow = (row: Row): ExpertChosen => ({
   own: row.summary == null ? null : String(row.summary).slice(0, 600),
 });
 /**
- * When its person last chose about one made here: the time its record says, or, when the row has changed since it was last
- * said, when the row changed. A choice counts from when it was made, not from the next sync (0.39).
+ * When its person last chose about one made here: when they chose here since it was last said (`chose_at`), also when that
+ * put back what was said; else the time its record says; else, when MyPi changed the row since, when the row changed. A
+ * choice counts from when it was made, not from the next sync, nor from a later look at it (0.39).
  */
 export function choiceAt(row: Row): number {
   const said = Number(row.chosen_at ?? 0);
+  const chose = Number(row.chose_at ?? 0);
+  if (chose > said) return Math.max(chose, said + 1);
   if (row.chosen != null && partsOfRecord(chosenOfRow(row)).chosen === String(row.chosen))
     return said;
   return Math.max(Number(row.updated ?? 0), said + 1);

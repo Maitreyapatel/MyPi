@@ -73,8 +73,11 @@ export const LIMITS = {
   agentPage: 4000,
   /** Records of kind `agent` a person may have, those taken back too. One that is there may change. */
   agentRecords: 1000,
-  /** One of your experts (0.39), in JSON characters, and the notes it may name. */
-  expert: 12_000,
+  /**
+   * One of your experts (0.39), in JSON characters, and the notes it may name. Its fields at their longest, 300 notes and as
+   * many read, fit (about 29,000).
+   */
+  expert: 32_000,
   expertNotes: 300,
   /** Topic assignments in one `PUT /v1/topics/:project` (0.22). */
   topicsPerCall: 500,

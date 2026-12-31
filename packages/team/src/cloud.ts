@@ -443,7 +443,7 @@ export async function cloudCli(sub: string, cli: Cli) {
     return cli.out(
       result.on
         ? 'Notes about you and session summaries sync to your other computers.'
-        : 'Notes about you and session summaries stay on this computer. What is on the server already stays there until you forget those notes.',
+        : 'Notes about you, session summaries and your experts stay on this computer. What is on the server already stays there until you forget those notes.',
     );
   }
   if (sub === 'link') {
@@ -554,7 +554,7 @@ export async function cloudCli(sub: string, cli: Cli) {
       lines.push(
         status.me.on
           ? 'Notes about you and session summaries sync to your other computers.'
-          : `Notes about you and session summaries stay on this computer (\`${cli.command} cloud me on\`).`,
+          : `Notes about you, session summaries and your experts stay on this computer (\`${cli.command} cloud me on\`).`,
       );
     const where = (p: CloudStatus['projects'][number]) =>
       p.personal

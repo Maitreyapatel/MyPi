@@ -9,7 +9,7 @@ import {
   type ExpertChosen,
   type ExpertRecordData,
 } from './expert-records.js';
-import { namedFromKept } from './kept.js';
+import { keptMemo, namedFromKept } from './kept.js';
 import { resolveProject } from './projects.js';
 import { noteWords, ownName, projectsOf, readable, readOf } from './topic-read.js';
 import {
@@ -99,7 +99,9 @@ function agentSummary(
 }
 const RANK = { used: 0, proposed: 1, aside: 2 } as const;
 /** Its own `@name`, or `expert-ID` for a name of no letters or digits. */
-const baseSlug = (name: string, id: number) => slugOf(name) || `expert-${id}`;
+/** Its `@name` from its name; for a name without letters, one from its record, the same on all your computers once it has one. */
+const baseSlug = (name: string, id: number, uid?: unknown) =>
+  slugOf(name) || (uid ? `expert-${String(uid).slice(2, 8)}` : `expert-${id}`);
 /** A twin's `@name`: short enough that a prompt can still call it (60 characters). */
 const twin = (base: string, n: number) =>
   `${base.slice(0, 60 - String(n).length - 1).replace(/-+$/, '')}-${n}`;
@@ -173,7 +175,7 @@ function receivedClaims(db: Db, only?: string): Claim[] {
         id: -Number(row.id),
         scope: scope ?? data.scope,
         pinned: used && data.slug ? data.slug : null,
-        base: slugOf(name) || `expert-${row.id}`,
+        base: baseSlug(name, Number(row.id), row.uid),
         rank: RANK[data.state] ?? 1,
         since: used ? Number(data.decided ?? 0) : 0,
         only: false,
@@ -245,7 +247,7 @@ function placedExperts(db: Db, only?: string): { experts: Expert[]; slugs: Map<n
         id: Number(p.row.id),
         scope: p.scope,
         pinned: p.row.state === 'used' && p.row.slug ? String(p.row.slug) : null,
-        base: baseSlug(p.name, Number(p.row.id)),
+        base: baseSlug(p.name, Number(p.row.id), p.row.uid),
         rank: RANK[p.row.state as ExpertState],
         since: p.row.state === 'used' ? Number(p.row.decided ?? p.row.created) : 0,
         only: p.row.uid == null || !went.get(String(p.row.uid)),
@@ -254,7 +256,7 @@ function placedExperts(db: Db, only?: string): { experts: Expert[]; slugs: Map<n
     ...receivedClaims(db, only),
   ]);
   for (const p of placed.filter(lostProposal))
-    slugs.set(Number(p.row.id), baseSlug(p.name, Number(p.row.id)));
+    slugs.set(Number(p.row.id), baseSlug(p.name, Number(p.row.id), p.row.uid));
   // A reason names only an expert of the same project, not itself; notes went only to one that still has its topic.
   const gone = new Set(
     placed
@@ -278,6 +280,7 @@ function placedExperts(db: Db, only?: string): { experts: Expert[]; slugs: Map<n
       ?.name;
   // Whether the project has a note kept to this computer at all: only then can a name have its words.
   const kept = new Map<string, boolean>();
+  const names = keptMemo();
   const keptInProject = (scope: string) => {
     if (!kept.has(scope))
       kept.set(
@@ -307,7 +310,9 @@ function placedExperts(db: Db, only?: string): { experts: Expert[]; slugs: Map<n
     // It rests on a note kept to this computer, or held back for a secret: it stays here (0.39, T70). So does one whose topic's name, own name or
     // `@name` has words of a note kept here in its project: a yes copies the topic's name of that day into both.
     const named = (text: unknown) =>
-      typeof text === 'string' && !!text && namedFromKept(db, scope, Number(row.topic), text);
+      typeof text === 'string' &&
+      !!text &&
+      namedFromKept(db, scope, Number(row.topic), text, names);
     const slugWords =
       row.slug == null ? null : String(row.slug).replace(/-\d+$/, '').replace(/-/g, ' ');
     const here =
@@ -642,6 +647,11 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
         : redact(change.summary).replace(/\s+/g, ' ').trim().slice(0, 600) || null;
   const sets: string[] = ['updated = ?'];
   const values: (string | number | null)[] = [now];
+  // A choice, also one that puts back what your other computers have: it counts from now (`choiceAt`).
+  if (deciding) {
+    sets.push('chose_at = ?');
+    values.push(now);
+  }
   // Said again, a state changes nothing: not when it was decided, and so not which twin keeps an `@name`.
   if (change.state !== undefined && change.state !== before.state) {
     sets.push('state = ?', 'decided = ?', 'reason = NULL', 'slug = ?');

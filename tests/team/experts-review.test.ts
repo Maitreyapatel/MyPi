@@ -481,3 +481,99 @@ it('a secret corrected before it went keeps its expert here no longer', async ()
   expect(receivedHere(lap).size).toBe(1);
   expect(JSON.stringify(w.ann.server.records())).not.toMatch(/hunter2/);
 });
+
+it('after `cloud on` said again, an expert kept here since still leaves the server and the laptop', async () => {
+  const { desk, lap, ids, id, uid } = await deskExpert();
+  await choose(desk, id, { state: 'used' });
+  // The desk syncs on, so it has pulled its own record too: nothing brings its copy back.
+  await syncs(desk, lap, desk, desk);
+  const copy = () =>
+    db(desk).prepare("SELECT 1 FROM team_records WHERE kind = 'expert' AND uid = ?").get(uid);
+  expect(copy()).toBeTruthy();
+  // A note kept here, then the person says again that the project syncs, as the real try did.
+  await desk.c.route('/memory/here', { id: ids[0] });
+  db(desk).prepare("DELETE FROM team_outbox WHERE kind = 'expert'").run();
+  await desk.c.route('/cloud/on', { cwd: desk.folder });
+  // This computer let go of its copy of the record: the moment that matters.
+  expect(copy()).toBeFalsy();
+  await syncs(desk, lap, desk, lap);
+  expect(record(uid)?.deleted).toBe(true);
+  expect(receivedHere(lap).size).toBe(0);
+  // And nothing goes again.
+  const before = desk.expertOps;
+  await syncs(desk, desk);
+  expect(desk.expertOps - before).toBe(0);
+});
+
+it('a note kept here takes its expert back in the same push, not with the next full sync', async () => {
+  const { desk, ids, uid } = await deskExpert();
+  await desk.c.route('/memory/here', { id: ids[0] });
+  expect(
+    db(desk).prepare("SELECT 1 FROM team_outbox WHERE kind = 'expert' AND uid = ?").get(uid),
+  ).toBeTruthy();
+  await desk.c.sync.push();
+  expect(record(uid)?.deleted).toBe(true);
+});
+
+it('an expert of a large topic, its summary read from all its notes, fits the server and reaches the laptop', async () => {
+  w = await world();
+  const { desk, lap } = w;
+  const ids = Array.from({ length: 230 }, (_, i) => addNote(desk, i % 2));
+  writeTopic(desk, ids, 'Large area');
+  expect(proposeExperts(db(desk))).toBe(1);
+  await syncs(desk, lap, desk, lap);
+  const sent = w.ann.server.records().find((r) => r.kind === 'expert')!;
+  expect((sent.data.read as string[]).length).toBe(230);
+  expect(JSON.stringify(sent.data).length).toBeGreaterThan(12_000);
+  expect(receivedHere(lap).size).toBe(1);
+  expect(desk.c.logged.filter((l) => /too large/.test(l))).toEqual([]);
+});
+
+it('a choice that puts back what your computers have counts from when it was made', async () => {
+  const { desk, lap, uid, id } = await deskExpert();
+  await choose(desk, id, { state: 'used' });
+  await syncs(desk, lap, desk, lap);
+  const said = madeHere(desk).get(uid)!.name;
+  // The laptop names it, and does not sync yet.
+  await choose(lap, receivedHere(lap).get(uid)!.id, { name: 'Laptop name' });
+  // Later the desk names it, then gives it back the name it had.
+  desk.skew = 5_000;
+  await choose(desk, id, { name: 'Desk name' });
+  await choose(desk, id, { name: null });
+  await syncs(lap, desk, lap, desk);
+  expect(madeHere(desk).get(uid)!.name).toBe(said);
+  expect(receivedHere(lap).get(uid)!.name).toBe(said);
+});
+
+it('a look at an expert does not move the time of a choice made before it', async () => {
+  const { desk, lap, uid, id } = await deskExpert();
+  // The desk takes it into use, and does not sync yet.
+  await choose(desk, id, { state: 'used' });
+  // Later the laptop sets it aside, and syncs.
+  lap.skew = 5_000;
+  await choose(lap, receivedHere(lap).get(uid)!.id, { state: 'aside' });
+  await syncs(lap);
+  // Later still, the person looks at it on the desk.
+  desk.skew = 10_000;
+  await choose(desk, id, { seen: true });
+  await syncs(desk, lap, desk, lap);
+  expect(madeHere(desk).get(uid)!.state).toBe('aside');
+  expect(receivedHere(lap).get(uid)!.state).toBe('aside');
+});
+
+it('a name without letters gets the same @name on both computers', async () => {
+  w = await world();
+  const { desk, lap } = w;
+  // One kept to the desk first, so that the two computers count their experts differently.
+  const kept = [addNote(desk, 0), addNote(desk, 1), addNote(desk, 1)];
+  db(desk)
+    .prepare("UPDATE items SET share = 'private', private_to = NULL WHERE id = ?")
+    .run(kept[0]!);
+  writeTopic(desk, kept, 'Kept area');
+  writeTopic(desk, [addNote(desk, 0), addNote(desk, 1), addNote(desk, 1)], '— · —');
+  expect(proposeExperts(db(desk))).toBe(2);
+  await syncs(desk, lap, desk, lap);
+  const [uid] = [...receivedHere(lap).keys()];
+  expect(receivedHere(lap).size).toBe(1);
+  expect(receivedHere(lap).get(uid!)!.slug).toBe(madeHere(desk).get(uid!)!.slug);
+});

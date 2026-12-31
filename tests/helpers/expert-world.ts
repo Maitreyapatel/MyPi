@@ -74,11 +74,12 @@ function wrapApi(b: Box) {
 
 /** Runs `fn` with this computer's clock. */
 export async function as<T>(b: Box, fn: () => T | Promise<T>): Promise<T> {
+  const before = skew;
   skew = b.skew;
   try {
     return await fn();
   } finally {
-    skew = 0;
+    skew = before;
   }
 }
 

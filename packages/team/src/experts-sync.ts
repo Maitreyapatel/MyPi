@@ -24,13 +24,14 @@ import {
 import {
   findSecret,
   getMeta,
+  LIMITS,
   setMeta,
   type PushOp,
   type PushResult,
   type TeamRecord,
 } from '@mypi/shared';
 import { keyOf, meOn, meRow } from './me.js';
-import { offHere } from './switched-off.js';
+import { EXPERTS_UNSURE, offHere } from './switched-off.js';
 import type { TeamSync } from './sync.js';
 
 /**
@@ -134,9 +135,11 @@ export function sweepExperts(sync: TeamSync): number {
   const travel = expertsTravel(sync);
   // A server that keeps no experts (gone back to 0.38, say) gets none, not even a take-back: it comes once it keeps them.
   if (!sync.features.has('experts')) return 0;
+  const unsure = new Set(getMeta<string[]>(db, EXPERTS_UNSURE) ?? []);
   // Not travelling, one that went before and is kept here now still leaves the server (with `cloud me off`, say).
   if (
     !travel &&
+    !unsure.size &&
     !db
       .prepare(
         "SELECT 1 FROM team_records WHERE kind = 'expert' AND deleted = 0 AND version > 0 LIMIT 1",
@@ -176,14 +179,16 @@ export function sweepExperts(sync: TeamSync): number {
     if (e.received) continue;
     const row = db.prepare('SELECT * FROM experts WHERE id = ?').get(e.id) as Row;
     const shadow = row.uid ? shadowData(shadowOf(sync, String(row.uid))) : null;
+    // It went once, and may be there still.
+    const went = !!shadow || unsure.has(String(row.uid));
     if (!travel) {
-      if (shadow && isHere(e)) queue(String(row.uid));
+      if (went && isHere(e)) queue(String(row.uid));
       continue;
     }
     // Its project syncs nowhere, or is off: it stays here, as its notes do. What went before stays there.
     if (!travels(e.scope)) {
       // It went once, and is kept here now: it goes from the server and your other computers too.
-      if (shadow && isHere(e)) queue(String(row.uid));
+      if (went && isHere(e)) queue(String(row.uid));
       continue;
     }
     const key = keyOf(sync, e.scope)!;
@@ -191,7 +196,7 @@ export function sweepExperts(sync: TeamSync): number {
     const here = isHere(e);
     if (here || !parts) {
       // It went once, and is kept here now: it goes from the server and your other computers too.
-      if (here && shadow) queue(String(row.uid));
+      if (here && went) queue(String(row.uid));
       continue;
     }
     // Cut as the protocol keeps them: a field it refuses would keep the whole record here.
@@ -213,6 +218,14 @@ export function sweepExperts(sync: TeamSync): number {
       read: parts.read,
       named: parts.named,
     };
+    // Too large for the server all the same (its words full of quotes, say): it goes without its summary, as a large one does.
+    if (
+      JSON.stringify({ ...written, ...parts.chosen, writtenAt: 0, chosenAt: 0 }).length >
+      LIMITS.expert
+    ) {
+      written.summary = null;
+      written.read = [];
+    }
     const said = { ...written, ...parts.chosen };
     const now_ = partsOfRecord(said);
     const sets: string[] = [];
@@ -227,8 +240,8 @@ export function sweepExperts(sync: TeamSync): number {
       sets.push('written = ?', 'written_at = ?');
       values.push(now_.written, Math.max(now, Number(row.written_at ?? 0) + 1));
     }
-    // A choice counts from when it was made here, not from this sync (`choiceAt`).
-    if (now_.chosen !== row.chosen) {
+    // A choice counts from when it was made here, not from this sync (`choiceAt`); one that put back what was said too.
+    if (now_.chosen !== row.chosen || choiceAt(row) > Number(row.chosen_at ?? 0)) {
       sets.push('chosen = ?', 'chosen_at = ?');
       values.push(now_.chosen, choiceAt(row));
     }
@@ -257,7 +270,10 @@ export function sweepExperts(sync: TeamSync): number {
   // One made here that is listed no more, as a proposal whose topic went: it leaves your other computers.
   const listed = new Set(all.map((e) => e.id));
   for (const row of db.prepare('SELECT id, uid FROM experts WHERE uid IS NOT NULL').all() as Row[])
-    if (!listed.has(Number(row.id)) && shadowData(shadowOf(sync, String(row.uid))))
+    if (
+      !listed.has(Number(row.id)) &&
+      (shadowData(shadowOf(sync, String(row.uid))) || unsure.has(String(row.uid)))
+    )
       queue(String(row.uid));
   // Your choices about those of your other computers, made here.
   for (const row of db
@@ -282,11 +298,13 @@ export function buildExpertOp(
   if (!sync.features.has('experts')) return null;
   const shadow = shadowData(shadowRow);
   const local = db.prepare('SELECT * FROM experts WHERE uid = ?').get(base.uid) as Row | undefined;
-  if (!travel && !(local && shadow)) return null;
+  // It went once, and may be there still (`EXPERTS_UNSURE`).
+  const went = !!shadow || (getMeta<string[]>(db, EXPERTS_UNSURE) ?? []).includes(base.uid);
+  if (!travel && !(local && went)) return null;
   if (local) {
     const e = listExperts(db).find((x) => x.id === Number(local.id));
     // It is kept here now: it leaves your other computers, also when experts travel no more.
-    if (!e || keptHere(db, e)) return shadow ? { ...base, deleted: true } : null;
+    if (!e || keptHere(db, e)) return went ? { ...base, deleted: true } : null;
     if (!travel) return null;
     if (local.written == null || local.chosen == null) return null;
     const written = JSON.parse(String(local.written)) as Record<string, unknown>;
@@ -349,6 +367,14 @@ export function expertPushed(sync: TeamSync, op: PushOp, result: PushResult): vo
     delete refused[op.uid];
     setMeta(sync.db, REFUSED, refused);
   }
+  // The server has it as sent, or had it not: it is sure now.
+  const unsure = getMeta<string[]>(sync.db, EXPERTS_UNSURE) ?? [];
+  if (result.ok && unsure.includes(op.uid))
+    setMeta(
+      sync.db,
+      EXPERTS_UNSURE,
+      unsure.filter((uid) => uid !== op.uid),
+    );
   // The server has it no more (its project was switched off, say): it goes whole next time.
   if (!result.ok && !result.record && /both of its parts/.test(result.error ?? ''))
     sync.db.prepare("DELETE FROM team_records WHERE kind = 'expert' AND uid = ?").run(op.uid);

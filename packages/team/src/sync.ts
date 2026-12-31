@@ -1171,8 +1171,16 @@ export class TeamSync {
         return this.rebase('note', item.uid, LAST_STATE);
       }
     // You kept it here: until a record says so, no other computer can know.
-    if (before && after && !keptOf(before) !== !keptOf(after))
+    if (before && after && !keptOf(before) !== !keptOf(after)) {
       this.tell(item.uid, !!keptOf(after) && !heard);
+      // An expert that rests on it leaves your other computers in the same push, not with the next full sync (0.39).
+      if (!heard && item.kind === 'project')
+        try {
+          sweepExperts(this);
+        } catch (error) {
+          this.options.log(`team: experts not looked at: ${errorMessage(error)}`);
+        }
+    }
     if (!this.teamOf(item.project)) {
       const stands = at && !at.deleted && at.version > 0 && at.author === this.me;
       // It came here from a project of a server (you moved it, or took a merge back): it leaves there.

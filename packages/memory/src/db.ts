@@ -535,6 +535,8 @@ const EXPERTS_EVERYWHERE = [
      data TEXT NOT NULL, written_at INTEGER NOT NULL, chosen_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0,
      seen INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL)`,
   `CREATE INDEX expert_records_scope ON expert_records(scope, deleted)`,
+  // When its person last chose about one made here (`changeExpert`): a choice counts from then (`choiceAt`).
+  `ALTER TABLE experts ADD COLUMN chose_at INTEGER`,
 ];
 const MIGRATIONS: string[][] = [
   SCHEMA,

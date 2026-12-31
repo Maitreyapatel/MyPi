@@ -336,13 +336,31 @@ function notInMe(sync: TeamSync, ids: readonly string[]) {
     .all(list(ids)) as Row[];
   sync.fromBefore(notes.map((row) => String(row.uid)));
   sync.db.prepare(`DELETE FROM team_records WHERE kind = 'summary' AND (${IN_ME})`).run(list(ids));
-  // Its experts are not there either: once on again, one made here goes whole.
+  // Its experts are not there either: once on again, one made here goes whole. When the project was on all along (`cloud on`
+  // said again), they are there still: one kept here since is taken back all the same (`EXPERTS_UNSURE`).
+  const experts = list(expertUidsIn(sync.db, ids));
+  const went = (
+    sync.db
+      .prepare(
+        "SELECT uid FROM team_records WHERE kind = 'expert' AND deleted = 0 AND version > 0 AND uid IN (SELECT value FROM json_each(?))",
+      )
+      .all(experts) as Row[]
+  ).map((row) => String(row.uid));
+  if (went.length)
+    setMeta(sync.db, EXPERTS_UNSURE, [
+      ...new Set([...(getMeta<string[]>(sync.db, EXPERTS_UNSURE) ?? []), ...went]),
+    ]);
   sync.db
     .prepare(
       "DELETE FROM team_records WHERE kind = 'expert' AND uid IN (SELECT value FROM json_each(?))",
     )
-    .run(list(expertUidsIn(sync.db, ids)));
+    .run(experts);
 }
+/**
+ * Experts made here whose record this computer let go of, though the server may have it still: one kept here is taken back
+ * once more, which a server without it takes as done. Each leaves the list with the server's ok.
+ */
+export const EXPERTS_UNSURE = 'team.experts.unsure';
 /** They may sync again: their summaries go once more, and what stayed here only since they were off. */
 function goesAgain(sync: TeamSync, ids: readonly string[]) {
   notInMe(sync, ids);
