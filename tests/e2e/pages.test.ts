@@ -254,11 +254,11 @@ pages(() => {
     await chrome.evaluate(`document.querySelector('nav.shell-tabs button').click()`);
     await chrome.waitFor(`!!document.querySelector('dialog.shell-sheet')?.open`);
     const sheet = 'dialog.shell-sheet a';
-    // Work's two lists, the projects (most recent first), then the foot of the rail.
+    // Work's two lists, Agents (0.38), the projects (most recent first), then the foot of the rail.
     const links = await texts(sheet);
-    expect(links.slice(0, 2)).toEqual(['Research runs', 'Sessions']);
+    expect(links.slice(0, 3)).toEqual(['Research runs', 'Sessions', 'Agents']);
     // The first project needs you: its watch got worse (0.31).
-    expect(links.slice(2, -3).sort()).toEqual(['site', 'toy\n, needs you']);
+    expect(links.slice(3, -3).sort()).toEqual(['site', 'toy\n, needs you']);
     expect(links.slice(-3)).toEqual(['Team', 'Settings', 'Help']);
     expect(
       await chrome.evaluate<string[]>(
