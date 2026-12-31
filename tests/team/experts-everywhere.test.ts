@@ -203,3 +203,27 @@ it('a proposal whose topic went leaves your other computers', async () => {
   expect(records()).toHaveLength(0);
   expect(on(lap, copy)).toEqual([]);
 });
+
+it('switched off, its experts go from the server; on again, one made here goes whole', async () => {
+  await work(desk, at);
+  await work(lap, copy);
+  const { expert } = proposed(desk, at);
+  changeExpert(desk.memory.db, expert.id, { state: 'used' });
+  await settle(desk, lap);
+  expect(records()).toHaveLength(1);
+  await desk.route('/cloud/off', { cwd: at });
+  await settle(desk, lap);
+  expect(ann.server.records().filter((r) => r.kind === 'expert')).toEqual([]);
+  // Your computers keep what they have.
+  expect(on(lap, copy)).toHaveLength(1);
+  await desk.route('/cloud/on', { cwd: at });
+  await settle(desk, lap, desk, lap);
+  expect(records()).toHaveLength(1);
+  // A choice after that reaches the laptop again.
+  changeExpert(desk.memory.db, expert.id, { state: 'aside' });
+  await settle(desk, lap);
+  expect(on(lap, copy)[0]).toMatchObject({ received: true, state: 'aside' });
+  expect(
+    desk.memory.db.prepare("SELECT count(*) AS n FROM team_outbox WHERE kind = 'expert'").get(),
+  ).toEqual({ n: 0 });
+});

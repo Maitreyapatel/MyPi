@@ -293,6 +293,19 @@ export function changeReceived(
   ).run(JSON.stringify(next), Number(next.chosenAt), seen, now, Number(row.id));
 }
 
+/** The uids of the experts of these projects, made here or on another computer: what goes when they are switched off. */
+export function expertUidsIn(db: Db, ids: readonly string[]): string[] {
+  const wanted = new Set(ids.flatMap((id) => [...projectsOf(db, resolveProject(db, id))]));
+  const made = (
+    db.prepare('SELECT uid, scope FROM experts WHERE uid IS NOT NULL').all() as Row[]
+  ).filter((r) => wanted.has(resolveProject(db, String(r.scope))));
+  const came = (db.prepare('SELECT uid, scope FROM expert_records').all() as Row[]).filter((r) => {
+    const scope = projectOfKey(db, String(r.scope));
+    return !!scope && wanted.has(scope);
+  });
+  return [...made, ...came].map((r) => String(r.uid));
+}
+
 /**
  * A3 (T71): a topic another of your computers proposed already, when half its notes are that one's. Its notes by uid; the
  * records' notes too.

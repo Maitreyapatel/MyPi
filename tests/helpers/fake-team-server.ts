@@ -618,7 +618,9 @@ export class FakeTeamServer {
     const goes = there.filter((one) => going.has(projectMark(user, one.remote)));
     const me = going.size || records.length ? own().find((p) => p.remote === 'me:') : undefined;
     const inMe = [...this.records].filter(([, r]) => {
-      if (r.project !== me?.id || !['note', 'summary'].includes(r.kind) || r.deleted) return false;
+      // Your experts of it go too (0.39), as the server's `inMe` takes them.
+      if (r.project !== me?.id || !['note', 'summary', 'expert'].includes(r.kind) || r.deleted)
+        return false;
       const mark = r.data.scope ? projectMark(user, String(r.data.scope)) : null;
       if (mark && this.aTeamHas(user, mark)) return false;
       return (

@@ -219,6 +219,9 @@ export function expertPushed(sync: TeamSync, op: PushOp, result: PushResult): vo
       data: result.record.data,
     });
   if (!result.ok) sync.options.log(`team: an expert not synced: ${result.error ?? 'refused'}`);
+  // The server has it no more (its project was switched off, say): it goes whole next time.
+  if (!result.ok && !result.record && /both of its parts/.test(result.error ?? ''))
+    sync.db.prepare("DELETE FROM team_records WHERE kind = 'expert' AND uid = ?").run(op.uid);
 }
 /** The fields of each part, for tests and readers. */
 export const EXPERT_PART_KEYS = { written: WRITTEN_KEYS, chosen: CHOSEN_KEYS } as const;

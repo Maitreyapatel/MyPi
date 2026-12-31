@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import {
   cloudWords,
+  expertUidsIn,
   firstKey,
   getMeta,
   keptOf,
@@ -309,6 +310,12 @@ const IN_ME = `(kind = 'summary' AND uid IN (SELECT uid FROM episodes
 /** Nothing of these projects is on its way to `me:` any more. */
 function stopInMe(sync: TeamSync, ids: readonly string[]) {
   sync.db.prepare(`DELETE FROM team_outbox WHERE ${IN_ME}`).run(list(ids));
+  // Their experts too (0.39).
+  sync.db
+    .prepare(
+      "DELETE FROM team_outbox WHERE kind = 'expert' AND uid IN (SELECT value FROM json_each(?))",
+    )
+    .run(list(expertUidsIn(sync.db, ids)));
   sync.db
     .prepare(
       `UPDATE episodes SET share = 'local'
@@ -329,6 +336,12 @@ function notInMe(sync: TeamSync, ids: readonly string[]) {
     .all(list(ids)) as Row[];
   sync.fromBefore(notes.map((row) => String(row.uid)));
   sync.db.prepare(`DELETE FROM team_records WHERE kind = 'summary' AND (${IN_ME})`).run(list(ids));
+  // Its experts are not there either: once on again, one made here goes whole.
+  sync.db
+    .prepare(
+      "DELETE FROM team_records WHERE kind = 'expert' AND uid IN (SELECT value FROM json_each(?))",
+    )
+    .run(list(expertUidsIn(sync.db, ids)));
 }
 /** They may sync again: their summaries go once more, and what stayed here only since they were off. */
 function goesAgain(sync: TeamSync, ids: readonly string[]) {
