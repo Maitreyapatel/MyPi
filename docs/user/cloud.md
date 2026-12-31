@@ -60,8 +60,9 @@ Your things live in three places:
 | Notes that contain a key or token    | Your session summaries                      | Research summaries and live runs |
 | Your model keys and logins           | Notes you keep from a team                  | Your votes and comments          |
 | Notes you mark "this computer only"  | Research results of your projects           |                                  |
+|                                      | Your experts, from the day the server names |                                  |
 
-The server also stores your name, your email address and a label for each signed-in computer. It
+The server also stores your name, your email address, a label for each signed-in computer and which one is your default. It
 knows each project that syncs by its name and its git address, or an id.
 
 Research results carry their run's evidence. Where you said yes for a project, the server also
@@ -170,6 +171,20 @@ dashboard and in one desktop alert. Notes you kept on this computer before 0.20 
 Topic names and computer names are shown only to you, never to teammates. The people who run the
 server can read them, as they can read your notes. Topics show once a computer runs MyPi 0.22.
 
+## Agents and your default computer
+
+**Agents** in the dashboard lists your experts from all your computers, also with every one of them off. **Use it**,
+**Not now**, a new name and your own words work there. Your computers take the change when they next sync. An expert
+that rests on a note kept to one computer is listed only while that computer is on, and says so.
+
+Work starts on your **default computer**: a session with an expert, a session from **Work**, a run from the board, and
+the goal of **Get started**. The menu beside each start offers your other computers that are on. The first start asks
+which one is your default; **Computers** changes it.
+
+- Starting needs [remote use](remote.md) with sessions on that computer, and a browser you paired.
+- MyPi Cloud names on its privacy page the day it starts keeping your experts. Until then, Agents lists those of your
+  computers that are on.
+
 ## How a project is matched on your other computers
 
 | The project                         | Matched on another computer by                                       |
@@ -226,7 +241,7 @@ More in [Teams](team.md).
 
 ## On your organisation's server
 
-The team edition has no private workspace. Notes about you and session summaries stay on this
+The team edition has no private workspace. Notes about you, session summaries and experts stay on this
 computer there. Projects you share with a team still go to the team.
 
 ## If something is wrong

@@ -177,8 +177,8 @@ new name or your own words work on any of your computers, and in **Agents** on M
 - Only the computer that made an expert writes its summary again. **Take out** works there.
 - A computer proposes nothing that another of yours proposed already, when half of the topic's notes are the same.
 - With `mypi cloud me off` your experts stay on each computer, as notes about you do.
-- Your server says from when it keeps experts. MyPi Cloud names the day on its privacy page; until then they stay on
-  each computer.
+- MyPi Cloud names on its privacy page the day it starts keeping experts; until then they stay on each computer. A
+  team's own server keeps none: there they stay on each computer too.
 
 ## Fixing memory
 
