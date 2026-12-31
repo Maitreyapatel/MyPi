@@ -31,7 +31,10 @@ describe.skipIf(!ready)('the board of a team', () => {
     expect(await chrome.evaluate(has("main [aria-label='Whose work']"))).toBe(false);
     await open('#/work?who=team&kind=runs', has('main .board-columns'));
     expect(await chrome.evaluate('location.hash')).toBe('#/board');
-    expect(await texts('.shell-places a[aria-current="page"]')).toEqual(['Board']);
+    // The rail's Board link comes when the team's server has answered, which can be after the columns.
+    await chrome.waitFor(
+      `[...document.querySelectorAll('.shell-places a[aria-current="page"]')].map((a) => a.innerText).join() === 'Board'`,
+    );
     expect((await texts('main .board-column h2')).map((h) => h.replace(/\s+/g, ' '))).toEqual([
       'To take 0',
       'At work 0',
