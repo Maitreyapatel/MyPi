@@ -96,8 +96,35 @@ test('a topic with 3 notes from 2 sessions is proposed once; a smaller one, a pr
     notes: 3,
     sessions: 2,
   });
-  // What agents see first leaves out the numbers of the notes, and a sentence that cites none of its notes.
-  expect(e!.summary).toBe('Read device files as latin1.');
+  // What agents see first leaves out the numbers of the notes.
+  expect(e!.summary).toBe('Read device files as latin1. The first key counts.');
+});
+
+test('a sentence that cites nothing stays only while the topic maker read nothing that is kept out now', async () => {
+  const { db, items, topic, note } = await fixture();
+  const t = topic('p1', 'Deploys', '');
+  const [a, b, c] = ['a', 'b', 'c'].map((s) => note('p1', t, `Deploy note ${s}.`, s));
+  const other = note('p1', null, 'A note of no topic.', 'd');
+  db.prepare('UPDATE topics SET summary = ? WHERE id = ?').run(
+    `Deploys run from main. [m:${a}] Each needs a tag [m:${b}]. Nobody wrote this down. Keep it short [m:${c}].`,
+    t,
+  );
+  proposeExperts(db, 10);
+  const summary = () => listExperts(db, 'p1')[0]!.summary;
+  expect(summary()).toBe(
+    'Deploys run from main. Each needs a tag. Nobody wrote this down. Keep it short.',
+  );
+  // A note of the project forgotten after the summary was written: its words may be in it.
+  items.forget(other, 'test');
+  expect(summary()).toBe('Deploys run from main. Each needs a tag. Keep it short.');
+  // Written again after that, it is whole again.
+  db.prepare('UPDATE topics SET updated = ? WHERE id = ?').run(Date.now() + 1000, t);
+  expect(summary()).toBe(
+    'Deploys run from main. Each needs a tag. Nobody wrote this down. Keep it short.',
+  );
+  // A held note anywhere in the project: only what cites the expert's notes.
+  db.prepare('UPDATE items SET held = 1 WHERE id = ?').run(c!);
+  expect(summary()).toBe('Deploys run from main. Each needs a tag.');
 });
 
 test('a summary keeps only what its notes say: not a held, hidden or forgotten note, nor a secret; the person’s own words stay', async () => {

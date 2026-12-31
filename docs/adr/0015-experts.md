@@ -16,8 +16,9 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
 ## Decisions
 
 1. **An expert is a view on one of MyPi's topics of a project.** No note is copied. Its notes are the topic's that recall
-   may show, read when asked. What agents see first is the person's own words, or those sentences of the topic's summary
-   that cite only its notes; secrets are taken out of both.
+   may show, read when asked. What agents see first is the person's own words, or the topic's summary. A sentence that
+   cites stays when it cites only the expert's notes. One that cites nothing stays only when the topic maker read no note
+   that recall keeps out now. Secrets are taken out of both.
 2. **MyPi proposes, and only its person says yes.** A topic with 3 notes from 2 sessions is proposed, at most three at a
    time. Nothing comes along before "Use it", also not by `@name` or the tool.
 3. **It comes along in Claude Code, Codex and Pi alike,** inside the one block of notes that MyPi adds:

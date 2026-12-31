@@ -48,12 +48,34 @@ function sized(db: Db, scope: string, topic: number) {
     last: row.last == null ? null : Number(row.last),
   };
 }
-/** A sentence of a summary, with the numbers of the notes it cites. */
-const SENTENCE = /(?<=[.!?](?:\s*\[m:\d+\])*)\s+/;
+/** Where a summary's sentences part: after `.`, `!` or `?` and the citations that follow it. */
+const SENTENCE = /(?<=[.!?](?:\s*\[m:\d+\])*)\s+(?!\[m:)/;
 /**
- * What agents may read of an expert: the person's own words, or those sentences of the topic's summary that cite only notes
- * the expert knows. The topic maker reads held and hidden notes too, and a summary is not written again when a note goes.
- * A sentence without a citation stays only where the person wrote the topic's summary themselves.
+ * Whether the topic maker could have read nothing that recall keeps out now. It reads a project's held and hidden notes too,
+ * and a summary is not written again when a note leaves: then only sentences that cite notes the expert knows are safe.
+ */
+function clean(db: Db, scope: string, since: number): boolean {
+  const kept = db
+    .prepare(
+      `SELECT 1 FROM items WHERE kind = 'project' AND project = ?
+       AND (held = 1 OR hidden = 1 OR (status NOT IN ('active','pinned') AND updated >= ?)) LIMIT 1`,
+    )
+    .get(scope, since);
+  if (kept) return false;
+  // A forgotten note leaves no row, only its line in the journal (without a copy when it was purged).
+  const gone = db
+    .prepare(
+      `SELECT 1 FROM journal WHERE op = 'forget' AND at >= ?1
+       AND id > coalesce((SELECT id FROM journal WHERE at < ?1 ORDER BY id DESC LIMIT 1), 0)
+       AND (before IS NULL OR json_extract(before, '$.project') = ?2) LIMIT 1`,
+    )
+    .get(since, scope);
+  return !gone;
+}
+/**
+ * What agents may read of an expert: the person's own words, or the sentences of the topic's summary they may know. A
+ * sentence that cites is kept when all it cites are the expert's notes. One that cites nothing is kept when the person wrote
+ * the topic's summary, or when the topic maker read nothing that recall keeps out now. Secrets are taken out of all.
  */
 function agentSummary(db: Db, row: Row, topic: Row | undefined, scope: string): string {
   if (row.summary != null) return plainSummary(redact(String(row.summary)));
@@ -63,11 +85,14 @@ function agentSummary(db: Db, row: Row, topic: Row | undefined, scope: string): 
       (r) => Number(r.id),
     ),
   );
+  let free: boolean | undefined;
   const kept = String(topic.summary ?? '')
     .split(SENTENCE)
     .filter((sentence) => {
       const cites = [...sentence.matchAll(/\[m:(\d+)\]/g)].map((m) => Number(m[1]));
-      return cites.length ? cites.every((id) => known.has(id)) : Number(topic.locked) === 1;
+      if (cites.length) return cites.every((id) => known.has(id));
+      free ??= Number(topic.locked) === 1 || clean(db, scope, Number(topic.updated));
+      return free;
     });
   return plainSummary(redact(kept.join(' ')));
 }
