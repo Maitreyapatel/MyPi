@@ -1,5 +1,5 @@
 import { resolveProject } from './projects.js';
-import { readOf } from './topic-read.js';
+import { projectsOf, readable, readOf } from './topic-read.js';
 import {
   EXPERT_STATES,
   redact,
@@ -52,66 +52,6 @@ function sized(db: Db, scope: string, topic: number) {
 }
 /** Where a summary's sentences part: after `.`, `!` or `?` and the citations that follow it. */
 const SENTENCE = /(?<=[.!?](?:\s*\[m:\d+\])*)\s+(?!\[m:)/;
-/** A project, and those merged into it: notes may still name one of those. */
-function projectsOf(db: Db, scope: string): Set<string> {
-  const merged = db.prepare('SELECT id FROM projects WHERE merged_into IS NOT NULL').all() as Row[];
-  return new Set([
-    scope,
-    ...merged.map((r) => String(r.id)).filter((id) => resolveProject(db, id) === scope),
-  ]);
-}
-/** Whether each note a summary was written from is still there, in this project, and neither held nor hidden. */
-function readable(db: Db, ids: number[], mine: Set<string>): boolean {
-  if (!ids.length) return true;
-  const rows = db
-    .prepare(
-      'SELECT kind, project, held, hidden FROM items WHERE id IN (SELECT value FROM json_each(?))',
-    )
-    .all(JSON.stringify(ids)) as Row[];
-  return (
-    rows.length === ids.length &&
-    rows.every(
-      (r) =>
-        r.kind === 'project' && mine.has(String(r.project)) && !Number(r.held) && !Number(r.hidden),
-    )
-  );
-}
-/**
- * A summary written before 0.38 keeps no record of its notes, and the topic maker read held and hidden notes then. It may be
- * read only while nothing of its project is held or hidden, and no note of it went, moved away or was undone since.
- */
-function oldSummaryReadable(db: Db, mine: Set<string>, since: number): boolean {
-  const list = JSON.stringify([...mine]);
-  const kept = db
-    .prepare(
-      `SELECT 1 FROM items WHERE kind = 'project' AND (held = 1 OR hidden = 1)
-       AND project IN (SELECT value FROM json_each(?)) LIMIT 1`,
-    )
-    .get(list);
-  if (kept) return false;
-  const lines = db
-    .prepare(
-      `SELECT before IS NULL AS none, after IS NULL AS gone, json_extract(before, '$.project') AS was,
-         json_extract(after, '$.project') AS now FROM journal WHERE at >= ?1
-       AND id > coalesce((SELECT id FROM journal WHERE at < ?1 ORDER BY id DESC LIMIT 1), 0) LIMIT 2001`,
-    )
-    .all(since) as Row[];
-  if (lines.length > 2000) return false;
-  for (const line of lines) {
-    // Words wiped from the journal: a teammate took notes back, or a note was forgotten for good.
-    if (Number(line.none) && Number(line.gone)) return false;
-    const ours = line.was != null && mine.has(String(line.was));
-    if (ours && (Number(line.gone) || !mine.has(String(line.now)))) return false;
-  }
-  // An undone note leaves no line of its own: its first one says when (or 1, before 0.35.8).
-  const undone = db
-    .prepare(
-      `SELECT 1 FROM journal WHERE op = 'add' AND undone != 0 AND (undone = 1 OR undone >= ?)
-       AND json_extract(after, '$.project') IN (SELECT value FROM json_each(?)) LIMIT 1`,
-    )
-    .get(since, list);
-  return !undone;
-}
 /**
  * What agents may read of an expert: the person's own words, or the topic's summary while every note it was written from may
  * be read (topic-read.ts). Of that, a sentence that cites a note which is not the expert's goes. Secrets are taken out.
@@ -127,8 +67,7 @@ function agentSummary(
   if (row.summary != null) return { text: plainSummary(redact(String(row.summary))), from: [] };
   if (!topic || topic.archived != null) return none;
   const read = readOf(topic);
-  if (!readable(db, read.ids, mine)) return none;
-  if (read.since !== undefined && !oldSummaryReadable(db, mine, read.since)) return none;
+  if (!readable(db, read, mine)) return none;
   const known = new Set(
     (db.prepare(`SELECT id FROM items WHERE ${NOTES}`).all(scope, Number(topic.id)) as Row[]).map(
       (r) => Number(r.id),
@@ -152,12 +91,13 @@ const baseSlug = (name: string, id: number) => slugOf(name) || `expert-${id}`;
 const twin = (base: string, n: number) =>
   `${base.slice(0, 60 - String(n).length - 1).replace(/-+$/, '')}-${n}`;
 /** Why MyPi set an expert aside, or asks for a look, with the `@name` the other one has now. */
-function reasonOf(reason: unknown, slugs: Map<number, string>): string | null {
+function reasonOf(reason: unknown, slugs: Map<number, string>, gone: Set<number>): string | null {
   if (reason == null) return null;
   const [kind, id] = String(reason).split(':');
-  const other = slugs.get(Number(id));
+  const other = gone.has(Number(id)) ? undefined : slugs.get(Number(id));
   const who = other ? `@${other}` : 'another expert';
-  if (kind === 'went') return `Its notes went to ${who}.`;
+  if (kind === 'went')
+    return other ? `Its notes went to ${who}.` : 'Its notes went to a topic that is gone now.';
   if (kind === 'took')
     return `It now has the notes of ${who}, which you set aside. Look again before it comes along.`;
   return String(reason);
@@ -190,10 +130,14 @@ function allExperts(db: Db, only?: string): Expert[] {
   });
   const taken = new Map<string, Set<string>>();
   const slugs = new Map<number, string>();
-  // The one in use longest keeps its `@name`, so that a name agents and the person use never moves to another expert.
+  // An expert in use keeps the `@name` it had when it was taken into use, or that its person gave it: a name that agents and
+  // the person use never moves to another expert. Only two of them that meet when projects merge can share one: the one in
+  // use longest keeps it.
   const since = (r: Row) => (r.state === 'used' ? Number(r.decided ?? r.created) : 0);
+  const pinned = (r: Row) => (r.state === 'used' && r.slug ? String(r.slug) : null);
   for (const p of [...placed].sort(
     (a, b) =>
+      Number(!pinned(a.row)) - Number(!pinned(b.row)) ||
       RANK[a.row.state as ExpertState] - RANK[b.row.state as ExpertState] ||
       since(a.row) - since(b.row) ||
       Number(a.row.id) - Number(b.row.id),
@@ -201,11 +145,22 @@ function allExperts(db: Db, only?: string): Expert[] {
     const mine = taken.get(p.scope) ?? new Set<string>();
     taken.set(p.scope, mine);
     const base = baseSlug(p.name, Number(p.row.id));
-    let slug = base;
+    let slug = pinned(p.row) ?? base;
     for (let n = 2; mine.has(slug); n++) slug = twin(base, n);
     mine.add(slug);
     slugs.set(Number(p.row.id), slug);
   }
+  // A proposal whose topic is gone is listed nowhere: a reason does not name it.
+  const gone = new Set(
+    placed
+      .filter(
+        (p) =>
+          p.row.state === 'proposed' &&
+          Number(p.row.topic) > 0 &&
+          (!p.topic || p.topic.archived != null),
+      )
+      .map((p) => Number(p.row.id)),
+  );
   const projects = new Map<string, Set<string>>();
   const mineOf = (scope: string) => {
     if (!projects.has(scope)) projects.set(scope, projectsOf(db, scope));
@@ -226,7 +181,7 @@ function allExperts(db: Db, only?: string): Expert[] {
       summary: summary.text,
       from: summary.from,
       state: row.state as ExpertState,
-      reason: reasonOf(row.reason, slugs),
+      reason: reasonOf(row.reason, slugs, gone),
       ...size,
       // New only after a first look: a proposal nobody opened has nothing "since you looked".
       fresh: Number(row.seen) > 0 ? Math.max(0, size.notes - Number(row.seen)) : 0,
@@ -414,6 +369,12 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
   const before = expertById(db, id);
   const deciding =
     change.state !== undefined || change.name !== undefined || change.summary !== undefined;
+  if (before.lost && change.state === 'proposed' && before.state !== 'proposed')
+    throw new UserError(
+      'Its topic is gone from Knowledge, so it cannot wait as a proposal.',
+      'Set it aside.',
+      'CONFLICT',
+    );
   if ((before.topic <= 0 && deciding) || (before.lost && change.state === 'used'))
     throw new UserError(
       before.reason ?? 'Its topic is gone from Knowledge.',
@@ -458,18 +419,31 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
         : redact(change.summary).replace(/\s+/g, ' ').trim().slice(0, 600) || null;
   const sets: string[] = ['updated = ?'];
   const values: (string | number | null)[] = [now];
-  if (change.state !== undefined) {
-    sets.push('state = ?', 'decided = ?', 'reason = NULL');
-    values.push(change.state, change.state === 'proposed' ? null : now);
-    // Its `@name` stays when the topic maker renames the topic.
+  // Said again, a state changes nothing: not when it was decided, and so not which twin keeps an `@name`.
+  if (change.state !== undefined && change.state !== before.state) {
+    sets.push('state = ?', 'decided = ?', 'reason = NULL', 'slug = ?');
+    values.push(
+      change.state,
+      change.state === 'proposed' ? null : now,
+      // Taken into use, it keeps the `@name` it has now.
+      change.state === 'used' ? (name ? baseSlug(name, id) : before.slug) : null,
+    );
+    // Its name stays when the topic maker renames the topic.
     if (change.state === 'used' && name === undefined && !before.changed.name) {
       sets.push('name = ?');
       values.push(before.name);
     }
+  } else if (change.state !== undefined && before.reason) {
+    // Said again after MyPi asked for a look: the person looked.
+    sets.push('reason = NULL');
   }
   if (name !== undefined) {
     sets.push('name = ?');
     values.push(name);
+    if (inUse && name && change.state === undefined) {
+      sets.push('slug = ?');
+      values.push(baseSlug(name, id));
+    }
   }
   if (summary !== undefined) {
     sets.push('summary = ?');

@@ -244,7 +244,7 @@ export function editTopic(db: Db, id: number, patch: { name?: string; summary?: 
   const before = readOf(row);
   const read =
     summary !== String(row.summary)
-      ? readText(summary, [])
+      ? readText(db, summary, [])
       : JSON.stringify({ ...before, sum: sumOf(summary) });
   db.prepare(
     'UPDATE topics SET name = ?, summary = ?, locked = 1, read = ?, updated = ? WHERE id = ?',

@@ -3,7 +3,7 @@ import { centroid, kmeans } from './cluster.js';
 import { callsToday, countBudget, newBatch, transaction, type Db, type Row } from './db.js';
 import type { Items } from './items.js';
 import { completeJson, type Llm } from './llm.js';
-import { readText } from './topic-read.js';
+import { readText, summaryWanted } from './topic-read.js';
 
 export interface CurateDeps {
   db: Db;
@@ -141,14 +141,18 @@ export async function curateScope(
     calls: 0,
     topics: topicsIn(db, scope).length,
   });
+  // An expert in use whose summary agents may no longer read (a note it was written from went, or changed) gets a new one
+  // from a full pass within the hour, which shows no old summary.
+  const wanted = scope !== 'profile' && summaryWanted(db, scope);
   if (!options.force) {
-    if (state?.digest === digest) return skip('unchanged');
+    if (state?.digest === digest && !wanted) return skip('unchanged');
     if (notes.length < 6) return skip('too few notes');
-    if (state?.curated_at && now - Number(state.curated_at) < 20 * HOUR)
+    if (state?.curated_at && now - Number(state.curated_at) < (wanted ? HOUR : 20 * HOUR))
       return skip('curated recently');
   }
   const topics = topicsIn(db, scope);
   const full =
+    wanted ||
     Boolean(options.full) ||
     !topics.length ||
     !state?.full_at ||
@@ -202,12 +206,14 @@ export async function curateScope(
     if (!canCall()) return skip('daily limit for organizing reached');
     const changed = notes.filter((n) => remaining.includes(n) || n.updated > since).slice(0, 80);
     const others = notes.filter((n) => !changed.includes(n)).slice(0, 60);
-    // What the model is shown: these notes, and each topic's summary, so also what those were written from.
+    // Any summary it writes may hold words of all it is shown: these notes, and each topic's summary, so also what those
+    // were written from.
     const shownRows = db
       .prepare('SELECT * FROM topics WHERE scope = ? AND archived IS NULL')
       .all(scope) as Row[];
     const read = (summary: string) =>
       readText(
+        db,
         summary,
         [...changed, ...others].map((n) => n.id),
         shownRows,
@@ -272,7 +278,7 @@ export async function curateScope(
   const clustered = notes.length > 120 && withVectors.length >= notes.length * 0.8;
   let groupsFromClusters: Note[][] = [];
   let user: string;
-  // The notes the model is shown, and so what each summary it writes was written from.
+  // The notes the model is shown: any summary it writes may hold words of each of them.
   const shown = new Set<number>();
   const header = `Existing topics:\n${topics.map((t) => `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}`).join('\n') || 'none'}`;
   if (clustered) {
@@ -366,6 +372,7 @@ export async function curateScope(
         usedTopics.add(tid);
       }
     const assignments: { id: number; topic: number | null; by: 'auto' }[] = [];
+    const read = (c: Cited) => readText(db, c.text, shown);
     groups.forEach((g, gi) => {
       const members = new Set(g.members);
       const c = cite(g.summary.slice(0, 600), members.size ? members : allowed);
@@ -374,25 +381,32 @@ export async function curateScope(
         const t = topics.find((x) => x.id === id)!;
         db.prepare(
           'UPDATE topics SET name = ?, summary = ?, cites = ?, read = ?, position = ?, updated = ? WHERE id = ?',
-        ).run(
-          t.locked ? t.name : g.name,
-          c.text,
-          JSON.stringify(c.cites),
-          readText(c.text, shown),
-          gi,
-          now,
-          id,
-        );
-      } else id = insertTopic(db, scope, g.name, c, gi, now, readText(c.text, shown));
+        ).run(t.locked ? t.name : g.name, c.text, JSON.stringify(c.cites), read(c), gi, now, id);
+      } else id = insertTopic(db, scope, g.name, c, gi, now, read(c));
       for (const note of g.members) assignments.push({ id: note, topic: id, by: 'auto' });
     });
-    const kept = new Set([...groupTopic.values(), ...fixed.values()]);
+    // Held and hidden notes are not the model's to read (0.38). One its person placed keeps its topic; the others go
+    // where their topic goes.
+    const outside = db
+      .prepare(
+        `SELECT id, topic, topic_by FROM items WHERE project = ? AND status IN ('active','pinned')
+         AND (held = 1 OR hidden = 1) AND topic IS NOT NULL`,
+      )
+      .all(scope) as Row[];
+    const kept = new Set([
+      ...groupTopic.values(),
+      ...fixed.values(),
+      ...outside.filter((n) => n.topic_by === 'user').map((n) => Number(n.topic)),
+    ]);
     for (const t of topics.filter((x) => !kept.has(x.id))) {
       const counts = new Map<number, number>();
       for (const a of assignments)
         if (oldMembers.get(t.id)!.has(a.id) && a.topic)
           counts.set(a.topic, (counts.get(a.topic) ?? 0) + 1);
       const into = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+      for (const n of outside)
+        if (Number(n.topic) === t.id)
+          assignments.push({ id: Number(n.id), topic: into, by: 'auto' });
       db.prepare('UPDATE topics SET archived = ?, merged_into = ? WHERE id = ?').run(
         now,
         into,

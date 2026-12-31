@@ -374,15 +374,16 @@ export function ExpertPage({ id }: { id: number }) {
         {/* One whose notes went to another expert can only be looked at. */}
         {e.topic > 0 && (
           <div className="row expert-acts">
-            {e.state === 'used' ? (
-              <button onClick={() => void decide(e, 'proposed', load)}>Stop using it</button>
-            ) : (
-              !e.lost && (
-                <button className="primary" onClick={() => void decide(e, 'used', load)}>
-                  Use it
-                </button>
-              )
-            )}
+            {e.state === 'used'
+              ? // Without its topic it cannot wait as a proposal: it can only be set aside.
+                !e.lost && (
+                  <button onClick={() => void decide(e, 'proposed', load)}>Stop using it</button>
+                )
+              : !e.lost && (
+                  <button className="primary" onClick={() => void decide(e, 'used', load)}>
+                    Use it
+                  </button>
+                )}
             {(e.state === 'proposed' || (e.state === 'used' && e.lost)) && (
               <button onClick={() => void decide(e, 'aside', load)}>Set aside</button>
             )}
@@ -393,7 +394,7 @@ export function ExpertPage({ id }: { id: number }) {
       {e.lost && e.topic > 0 && (
         <p className="notice warn">
           {e.state === 'used'
-            ? 'Its topic is gone from Knowledge, so it no longer comes along. Stop using it, or set it aside.'
+            ? 'Its topic is gone from Knowledge, so it no longer comes along. Set it aside.'
             : 'Its topic is gone from Knowledge.'}
         </p>
       )}

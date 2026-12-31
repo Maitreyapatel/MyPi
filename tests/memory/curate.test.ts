@@ -6,12 +6,14 @@ import {
   curateScope,
   editTopic,
   Items,
+  listExperts,
   memoryMap,
   moveNote,
   openDb,
   projectHub,
   readOf,
   sumOf,
+  summaryWanted,
 } from '@mypi/memory';
 import { fakeLlm } from '../helpers/fake-llm.js';
 import { tempDir } from '../helpers/tmp.js';
@@ -121,7 +123,11 @@ test('the topic maker never reads a held or hidden note, and keeps what each sum
       unknown
     >[];
     for (const t of topics)
-      expect(readOf(t)).toEqual({ ids: shown, sum: sumOf(String(t.summary)) });
+      expect(readOf(t)).toEqual({
+        ids: shown,
+        sum: sumOf(String(t.summary)),
+        texts: expect.any(String),
+      });
     expect(db.prepare('SELECT topic FROM items WHERE id IN (?, ?)').all(held, hidden)).toEqual([
       { topic: null },
       { topic: null },
@@ -154,10 +160,90 @@ test('the topic maker never reads a held or hidden note, and keeps what each sum
     expect(readOf(row)).toEqual({
       ids: [...shown, ...added].sort((x, y) => x - y),
       sum: sumOf(String(row.summary)),
+      texts: expect.any(String),
       since: 77,
     });
   } finally {
     await dir.cleanup();
+  }
+});
+
+test('an expert in use whose summary agents may no longer read gets a new one from a full pass within the hour', async () => {
+  const { dir, db, items, ids } = await fixture();
+  try {
+    const hour = 3_600_000;
+    let now = 100 * hour;
+    const llm = fakeLlm([full(ids)]);
+    const run = () => curateScope({ db, items, llm, now: () => now }, 'p1');
+    await run();
+    const [testing] = projectHub(db, 'p1').topics;
+    db.prepare(
+      `INSERT INTO experts(topic, scope, state, created, decided, updated) VALUES (?, 'p1', 'used', 1, 1, 1)`,
+    ).run(testing!.id);
+    const summary = () => listExperts(db, 'p1')[0]!.summary;
+    expect(summary()).toBe('How to test.');
+    expect((await run()).reason).toBe('unchanged');
+    // Each way: the summary goes at once, and a full pass writes it again within the hour, from what may be read.
+    const ways: [string, () => void][] = [
+      [
+        'reworded by a teammate',
+        () => db.prepare(`UPDATE items SET text = 'New words' WHERE id = ?`).run(ids[2]!),
+      ],
+      [
+        'corrected',
+        () => db.prepare(`UPDATE items SET status = 'superseded' WHERE id = ?`).run(ids[4]!),
+      ],
+      ['forgotten', () => items.forget(ids[6]!, 'test')],
+      ['written before 0.38', () => db.prepare('UPDATE topics SET read = NULL').run()],
+    ];
+    for (const [way, change] of ways) {
+      change();
+      expect(summary(), way).toBe('');
+      expect(summaryWanted(db, 'p1'), way).toBe(true);
+      now += hour / 2;
+      expect((await run()).reason, way).toBe('curated recently');
+      now += hour;
+      const calls = llm.calls.length;
+      expect((await run()).mode, way).toBe('full');
+      // A full pass shows no summary from before.
+      expect(llm.calls[calls]!.user, way).not.toContain('How to test');
+      expect(summary(), way).toBe('How to test.');
+      expect(summaryWanted(db, 'p1'), way).toBe(false);
+    }
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('a held note, which the topic maker does not read, goes where its topic goes; one its person placed keeps its topic', async () => {
+  for (const placed of [false, true]) {
+    const { dir, db, items, ids } = await fixture();
+    try {
+      await curateScope({ db, items, llm: fakeLlm([full(ids)]) }, 'p1');
+      const [testing, deploying] = projectHub(db, 'p1').topics.map((t) => t.id) as [number, number];
+      if (placed) moveNote(db, items, ids[1]!, testing);
+      db.prepare(`UPDATE items SET held = 1, author = 'u_ann' WHERE id = ?`).run(ids[1]!);
+      // The model folds all it reads into one topic.
+      const all = JSON.stringify({
+        summary: [],
+        topics: [{ name: 'Shop', summary: 'All of it.', notes: ids }],
+      });
+      await curateScope({ db, items, llm: fakeLlm([all]) }, 'p1', { force: true, full: true });
+      const archived = (id: number) =>
+        (db.prepare('SELECT archived FROM topics WHERE id = ?').get(id) as { archived: unknown })
+          .archived;
+      const topicOf = (id: number) =>
+        (db.prepare('SELECT topic FROM items WHERE id = ?').get(id) as { topic: number }).topic;
+      if (placed) {
+        expect(archived(testing)).toBeNull();
+        expect(topicOf(ids[1]!)).toBe(testing);
+      } else {
+        expect(archived(testing)).not.toBeNull();
+        expect(topicOf(ids[1]!)).toBe(deploying);
+      }
+    } finally {
+      await dir.cleanup();
+    }
   }
 });
 

@@ -58,7 +58,7 @@ const summary = (t: number, text: string) => {
   ).map((r) => r.id);
   memory.db
     .prepare('UPDATE topics SET summary = ?, read = ? WHERE id = ?')
-    .run(text, readText(text, read), t);
+    .run(text, readText(memory.db, text, read), t);
 };
 
 beforeAll(async () => {

@@ -506,7 +506,8 @@ const BOARD = [
 const EXPERTS = [
   `CREATE TABLE experts(id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, topic INTEGER NOT NULL,
      name TEXT, summary TEXT, state TEXT NOT NULL DEFAULT 'proposed' CHECK(state IN ('proposed','used','aside')),
-     reason TEXT, seen INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, decided INTEGER, updated INTEGER NOT NULL)`,
+     reason TEXT, seen INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, decided INTEGER, updated INTEGER NOT NULL,
+     slug TEXT)`,
   `CREATE UNIQUE INDEX experts_topic ON experts(topic)`,
   `CREATE INDEX experts_scope ON experts(scope, state)`,
   `CREATE TABLE expert_uses(expert INTEGER NOT NULL, session TEXT NOT NULL,

@@ -17,9 +17,10 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
 
 1. **An expert is a view on one of MyPi's topics of a project.** No note is copied. Its notes are the topic's that recall
    may show, read when asked. What agents see first is the person's own words, or the topic's summary. The topic maker
-   reads no held or hidden note, and keeps which notes each summary was written from. Agents get a summary only while all
-   of those are still in the project, neither held nor hidden; a sentence that cites a note the expert lacks goes.
-   Secrets are taken out of both.
+   reads no held or hidden note. With each summary it keeps every note it was shown, with a fingerprint of their words:
+   any of them may be in it. Agents get a summary only while all of those are still in the project, active or pinned,
+   neither held nor hidden, with the same words. A sentence that cites a note the expert lacks goes. Secrets are taken
+   out of both. When a summary goes this way, a full pass writes it again within the hour.
 2. **MyPi proposes, and only its person says yes.** A topic with 3 notes from 2 sessions is proposed, at most three at a
    time. Nothing comes along before "Use it", also not by `@name` or the tool.
 3. **It comes along in Claude Code, Codex and Pi alike,** inside the one block of notes that MyPi adds:
@@ -39,13 +40,18 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
 
 - One added step of the database (27): `experts`, `expert_uses`, and a column `read` of topics. Nothing that was there
   changes. An older MyPi can still use the memory; a summary it writes again has no record, and is read as an old one.
-- A summary from before 0.38 has no record. Agents get it only while nothing of its project is held or hidden, and the
-  journal shows no note of it gone, moved away or undone since it was written.
+- A summary from before 0.38 has no record, and the journal cannot say what it holds: an update pass carried old words
+  along. Agents get none of it. Once an expert of its project is in use, a full pass writes it again within the hour.
+- One note that goes takes along every summary of its project that it was shown with, until that pass. That costs one
+  call of the model, within its daily limit.
+- A topic's name is not checked so: the person sees it on the expert and can rename it.
 - When the topic maker merges a topic, its expert follows, and so it does into the project that two projects merge into.
   When two experts meet in one topic, the one in use stays, then the older one; the other is set aside, with the reason,
   and can only be looked at. When the notes of one its person set aside come to another, that one waits for a new yes.
   A proposal's notes that come to one in use come along, as any new note of its topic does.
-- Two experts of a project never share an `@name`: the one in use longest keeps it, and the other gets `-2`.
+- An expert in use keeps the `@name` it had when its person said yes, until they rename it. Two experts of a project never
+  share one: a proposal gets `-2`; when two projects merge, the one in use longest keeps it.
+- When the topic maker moves some notes of an expert set aside into one in use, they come along, as any note of its topic.
 - `mypi experts` lists and decides; `mypi team experts` keeps its old meaning, who on the team knows about something.
 - What an expert brings is counted in `expert_uses`, for each session and each way. It names no words of a prompt.
 - A lead that hands work to experts, and experts that speak with each other, are later steps. Each needs its own
