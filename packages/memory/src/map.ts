@@ -249,9 +249,10 @@ export function editTopic(db: Db, id: number, patch: { name?: string; summary?: 
       : name !== String(row.name)
         ? recordOf(summary, [])
         : recordOf(summary, [], [before]);
+  // A name the person wrote is locked as theirs (2): a lock for new summary words alone (1) keeps the model's name.
   db.prepare(
-    'UPDATE topics SET name = ?, summary = ?, locked = 1, read = ?, updated = ? WHERE id = ?',
-  ).run(name, summary, read, Date.now(), id);
+    'UPDATE topics SET name = ?, summary = ?, locked = max(locked, ?), read = ?, updated = ? WHERE id = ?',
+  ).run(name, summary, name !== String(row.name) ? 2 : 1, read, Date.now(), id);
 }
 /** The owner moves a note to a topic of its project (or to Unsorted with null); curation keeps it there. */
 export function moveNote(

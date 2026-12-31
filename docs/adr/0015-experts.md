@@ -51,7 +51,8 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
 - Every call of the topic maker's model counts against its daily limit, also a second try for an answer of no use, and
   none goes past it. After a try that gave nothing, the next waits as a repair does.
 - Names are covered too: a pass keeps what the names it showed came from, and new words for a summary under the model's
-  name keep what that name came from.
+  name keep what that name came from. A name the person wrote stays; a model's name that agents may not read gets a new
+  one, also under a lock the person set for summary words alone.
 - An expert keeps the name it had at its yes, which may come from a note that goes later: its person sees it and can
   rename it. Words the person wrote for an expert stay as written.
 - When the topic maker merges a topic, its expert follows, and so it does into the project that two projects merge into.

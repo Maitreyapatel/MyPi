@@ -91,10 +91,14 @@ const baseSlug = (name: string, id: number) => slugOf(name) || `expert-${id}`;
 const twin = (base: string, n: number) =>
   `${base.slice(0, 60 - String(n).length - 1).replace(/-+$/, '')}-${n}`;
 /** Why MyPi set an expert aside, or asks for a look, with the `@name` the other one has now. */
-function reasonOf(reason: unknown, slugs: Map<number, string>, gone: Set<number>): string | null {
+function reasonOf(
+  reason: unknown,
+  slugOf: (id: number, live: boolean) => string | undefined,
+): string | null {
   if (reason == null) return null;
   const [kind, id] = String(reason).split(':');
-  const other = gone.has(Number(id)) ? undefined : slugs.get(Number(id));
+  // Notes went to one that still has its topic; they came from one set aside, which stays listed without it.
+  const other = slugOf(Number(id), kind === 'went');
   const who = other ? `@${other}` : 'another expert';
   if (kind === 'went')
     return other ? `Its notes went to ${who}.` : 'Its notes went to a topic that is gone now.';
@@ -150,17 +154,13 @@ function allExperts(db: Db, only?: string): Expert[] {
     mine.add(slug);
     slugs.set(Number(p.row.id), slug);
   }
-  // A proposal whose topic is gone is listed nowhere: a reason does not name it.
+  // A reason names only an expert of the same project, not itself; notes went only to one that still has its topic.
   const gone = new Set(
     placed
-      .filter(
-        (p) =>
-          p.row.state === 'proposed' &&
-          Number(p.row.topic) > 0 &&
-          (!p.topic || p.topic.archived != null),
-      )
+      .filter((p) => Number(p.row.topic) <= 0 || !p.topic || p.topic.archived != null)
       .map((p) => Number(p.row.id)),
   );
+  const scopes = new Map(placed.map((p) => [Number(p.row.id), p.scope]));
   const projects = new Map<string, Set<string>>();
   const mineOf = (scope: string) => {
     if (!projects.has(scope)) projects.set(scope, projectsOf(db, scope));
@@ -181,7 +181,11 @@ function allExperts(db: Db, only?: string): Expert[] {
       summary: summary.text,
       from: summary.from,
       state: row.state as ExpertState,
-      reason: reasonOf(row.reason, slugs, gone),
+      reason: reasonOf(row.reason, (other, live) =>
+        (live && gone.has(other)) || other === Number(row.id) || scopes.get(other) !== scope
+          ? undefined
+          : slugs.get(other),
+      ),
       ...size,
       // New only after a first look: a proposal nobody opened has nothing "since you looked".
       fresh: Number(row.seen) > 0 ? Math.max(0, size.notes - Number(row.seen)) : 0,

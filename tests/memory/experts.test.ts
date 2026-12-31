@@ -468,9 +468,11 @@ test('one set aside stays listed when its topic goes, and so does one in use; a 
   expect(() => changeExpert(db, build.id, { state: 'proposed' })).toThrow(
     /cannot wait as a proposal/,
   );
-  // A reason never names an expert the person cannot see.
-  db.prepare('UPDATE experts SET reason = ? WHERE id = ?').run(`went:${parsing.id}`, releases.id);
-  expect(listed().get(releases.id)!.reason).toBe('Its notes went to a topic that is gone now.');
+  // A reason names no expert the person cannot see, nor one whose topic is gone too, nor itself.
+  for (const other of [parsing.id, build.id, releases.id]) {
+    db.prepare('UPDATE experts SET reason = ? WHERE id = ?').run(`went:${other}`, releases.id);
+    expect(listed().get(releases.id)!.reason).toBe('Its notes went to a topic that is gone now.');
+  }
   // Its person sets it aside: it stays under "Set aside".
   changeExpert(db, build.id, { state: 'aside' });
   expect(listed().get(build.id)).toMatchObject({ state: 'aside', lost: true });

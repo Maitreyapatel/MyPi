@@ -222,6 +222,8 @@ test('an expert in use whose summary agents may no longer read gets a new one wi
       ['forgotten, 4 left', () => [ids[3]!, ids[5]!].forEach((id) => items.forget(id, 'test'))],
     ];
     for (const [way, change] of ways) {
+      // The day's calls are tested below.
+      db.prepare(`UPDATE budget SET calls = 0 WHERE purpose = 'curate'`).run();
       change();
       expect(summary(), way).toBe('');
       expect(summaryWanted(db, 'p1'), way).toBe(true);
@@ -236,7 +238,7 @@ test('an expert in use whose summary agents may no longer read gets a new one wi
       expect(listExperts(db, 'p1')[0]!.name, way).toBe('Testing');
       expect(summaryWanted(db, 'p1'), way).toBe(false);
     }
-    // An answer of no use counts as a call, and the next try waits 3 hours too. (Five repairs used half the day's calls.)
+    // An answer of no use counts as a call, and the next try waits 3 hours too.
     db.prepare(`UPDATE budget SET calls = 0 WHERE purpose = 'curate'`).run();
     const before = callsToday(db, 'curate');
     db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[0]!);
@@ -247,12 +249,12 @@ test('an expert in use whose summary agents may no longer read gets a new one wi
     expect(callsToday(db, 'curate')).toBe(before + 2);
     now += hour;
     expect((await run()).mode).toBe('skip');
-    // Half of the day's calls stay for other projects.
+    // Half of the day's calls stay for other projects, with room for a try's two calls.
     broken = false;
     now += 3 * hour;
-    db.prepare(`UPDATE budget SET calls = 6 WHERE purpose = 'curate'`).run();
-    expect((await run()).mode).toBe('skip');
     db.prepare(`UPDATE budget SET calls = 5 WHERE purpose = 'curate'`).run();
+    expect((await run()).mode).toBe('skip');
+    db.prepare(`UPDATE budget SET calls = 4 WHERE purpose = 'curate'`).run();
     expect((await run()).mode).toBe('incremental');
   } finally {
     await dir.cleanup();
@@ -307,6 +309,16 @@ test('the model is never called past the daily limit, and a project whose answer
     expect(callsToday(db, 'curate')).toBe(3);
     expect((await force()).reason).toBe('daily limit for organizing reached');
     expect(llm.calls.length).toBe(3);
+    // A call that fails with an error counts too: it may be billed.
+    db.prepare(`UPDATE budget SET calls = 0 WHERE purpose = 'curate'`).run();
+    const failing = {
+      label: 'fake/failing',
+      complete: () => Promise.reject(new Error('timed out')),
+    };
+    await expect(
+      curateScope({ db, items, llm: failing, now: () => now, dailyCap: 3 }, 'p1', { force: true }),
+    ).rejects.toThrow(/timed out/);
+    expect(callsToday(db, 'curate')).toBe(1);
   } finally {
     await dir.cleanup();
   }
@@ -341,6 +353,53 @@ test('a full pass shows the names of topics, and keeps what those were written f
     expect(readOf(row).ids).toContain(newest);
     items.forget(newest, 'test');
     expect(listExperts(db, 'p1')[0]!.summary).toBe('');
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('a repair keeps only a name its person wrote; a model name kept by a lock on new summary words gets a new one', async () => {
+  const { dir, db, items, ids } = await fixture();
+  try {
+    const hour = 3_600_000;
+    let now = 100 * hour;
+    const answer = (_: string, user: string) => {
+      const m = /t:(\d+)( \(locked\))?: needs a new/.exec(user);
+      return JSON.stringify({
+        summary: [],
+        topics: m ? [{ id: Number(m[1]), name: 'New name', summary: `Tests [m:${ids[1]}].` }] : [],
+      });
+    };
+    const llm = fakeLlm([full(ids), answer]);
+    const run = () => curateScope({ db, items, llm, now: () => now }, 'p1');
+    await run();
+    const [testing] = projectHub(db, 'p1').topics.map((t) => t.id) as [number];
+    db.prepare(
+      `INSERT INTO experts(topic, scope, state, name, slug, created, decided, updated) VALUES (?, 'p1', 'used', 'Testing', 'testing', 1, 1, 1)`,
+    ).run(testing);
+    const topic = () =>
+      db.prepare('SELECT name, locked FROM topics WHERE id = ?').get(testing) as {
+        name: string;
+        locked: number;
+      };
+    // New words for the summary alone: the name stays the model's, under a lock.
+    editTopic(db, testing, { summary: 'How we test.' });
+    expect(topic()).toEqual({ name: 'Testing', locked: 1 });
+    db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[1]!);
+    now += 3 * hour;
+    await run();
+    expect(llm.calls.at(-1)!.user).toContain(`t:${testing}: needs a new name and summary`);
+    expect(topic()).toEqual({ name: 'New name', locked: 1 });
+    // A name its person wrote stays.
+    editTopic(db, testing, { name: 'Our tests' });
+    expect(topic()).toEqual({ name: 'Our tests', locked: 2 });
+    editTopic(db, testing, { summary: 'How we test now.' });
+    expect(topic().locked).toBe(2);
+    db.prepare(`UPDATE items SET text = 'More words' WHERE id = ?`).run(ids[1]!);
+    now += 3 * hour;
+    await run();
+    expect(llm.calls.at(-1)!.user).toContain(`t:${testing} (locked): needs a new summary`);
+    expect(topic()).toEqual({ name: 'Our tests', locked: 2 });
   } finally {
     await dir.cleanup();
   }

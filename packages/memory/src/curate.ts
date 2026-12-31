@@ -1,6 +1,6 @@
 import { agentLine, sha256, type Cited, promptFile } from '@mypi/shared';
 import { centroid, kmeans } from './cluster.js';
-import { callsToday, countBudget, newBatch, transaction, type Db, type Row } from './db.js';
+import { callsToday, countBudget, newBatch, today, transaction, type Db, type Row } from './db.js';
 import type { Items } from './items.js';
 import { completeJson, type Llm } from './llm.js';
 import {
@@ -42,6 +42,8 @@ interface Topic {
   name: string;
   summary: string;
   locked: boolean;
+  /** Its name is its person's (locked 2, 0.38); under a lock 1 the name may still be the model's. */
+  own: boolean;
   position: number;
 }
 const HOUR = 3_600_000;
@@ -92,6 +94,7 @@ function topicsIn(db: Db, scope: string): Topic[] {
     name: String(r.name),
     summary: String(r.summary),
     locked: Boolean(r.locked),
+    own: Number(r.locked) === 2,
     position: Number(r.position),
   }));
 }
@@ -154,9 +157,10 @@ export async function curateScope(
   const inUse = scope !== 'profile' && hasExpertInUse(db, scope);
   const wanted = inUse && summaryWanted(db, scope);
   const cap = deps.dailyCap ?? 12;
+  // A try may take two calls: there must be room for both within half of the day's.
   const rested =
     now - Math.max(Number(state?.curated_at ?? 0), Number(state?.tried_at ?? 0)) >= 3 * HOUR &&
-    callsToday(db, 'curate') < cap / 2;
+    callsToday(db, 'curate') + 2 <= cap / 2;
   const repair = wanted && rested;
   if (!options.force && !repair) {
     if (state?.digest === digest) return skip('unchanged');
@@ -202,8 +206,12 @@ export async function curateScope(
       label: llm.label,
       async complete(system, user, signal) {
         if (callsToday(db, 'curate') >= cap) throw new Error('daily limit for organizing reached');
+        // Counted before it is made: one that fails with an error may be billed too.
+        countBudget(db, 'curate', {});
         const response = await llm.complete(system, user, signal);
-        countBudget(db, 'curate', response.usage);
+        db.prepare(
+          'UPDATE budget SET input = input + ?, output = output + ?, cost = cost + ? WHERE day = ? AND purpose = ?',
+        ).run(response.usage.input, response.usage.output, response.usage.cost, today(), 'curate');
         return response;
       },
     };
@@ -287,7 +295,7 @@ export async function curateScope(
       );
     const topicLine = (t: Topic) =>
       hidden(t)
-        ? `t:${t.id}${t.locked ? ' (locked)' : ''}: needs a new ${t.locked ? '' : 'name and '}summary, from its notes below`
+        ? `t:${t.id}${t.own ? ' (locked)' : ''}: needs a new ${t.own ? '' : 'name and '}summary, from its notes below`
         : `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}: ${t.summary.slice(0, 200)}`;
     const user = [
       'Mode: update. Place the notes below into existing topics (or new ones), refresh summaries that changed, and rewrite the overall summary.',
@@ -310,12 +318,12 @@ export async function curateScope(
         const name = String(t.name ?? '')
           .trim()
           .slice(0, 80);
-        if (hidden(topic) && !topic.locked && !name) continue;
+        if (hidden(topic) && !topic.own && !name) continue;
         const c = cite(t.summary.slice(0, 600), allowed);
         db.prepare(
           'UPDATE topics SET name = ?, summary = ?, cites = ?, read = ?, updated = ? WHERE id = ?',
         ).run(
-          hidden(topic) && !topic.locked ? name : topic.name,
+          hidden(topic) && !topic.own ? name : topic.name,
           c.text,
           JSON.stringify(c.cites),
           read(c.text),
@@ -359,7 +367,7 @@ export async function curateScope(
   // The notes the model is shown: any summary it writes may hold words of each of them.
   const shown = new Map<number, Note>();
   // A locked name may be the model's too, when its person rewrote only the summary: none is shown that agents may not read.
-  const header = `Existing topics:\n${topics.map((t) => (hidden(t) ? `t:${t.id}${t.locked ? ' (locked)' : ''}` : `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}`)).join('\n') || 'none'}`;
+  const header = `Existing topics:\n${topics.map((t) => (hidden(t) ? `t:${t.id}${t.own ? ' (locked)' : ''}` : `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}`)).join('\n') || 'none'}`;
   if (clustered) {
     const k = Math.max(5, Math.min(14, Math.ceil(withVectors.length / 25)));
     const assign = kmeans(
@@ -459,7 +467,16 @@ export async function curateScope(
         const t = topics.find((x) => x.id === id)!;
         db.prepare(
           'UPDATE topics SET name = ?, summary = ?, cites = ?, read = ?, position = ?, updated = ? WHERE id = ?',
-        ).run(t.locked ? t.name : g.name, c.text, JSON.stringify(c.cites), read(c), gi, now, id);
+          // A locked name stays, but not one of the model's that agents may not read.
+        ).run(
+          t.own || (t.locked && !hidden(t)) ? t.name : g.name,
+          c.text,
+          JSON.stringify(c.cites),
+          read(c),
+          gi,
+          now,
+          id,
+        );
       } else id = insertTopic(db, scope, g.name, c, gi, now, read(c));
       for (const note of g.members) assignments.push({ id: note, topic: id, by: 'auto' });
     });
