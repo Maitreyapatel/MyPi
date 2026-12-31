@@ -30,7 +30,6 @@ import {
 } from '@mypi/shared';
 import { keyOf, meOn, meRow } from './me.js';
 import { offHere } from './switched-off.js';
-import { namedFromKept } from './topics.js';
 import type { TeamSync } from './sync.js';
 
 /**
@@ -79,11 +78,7 @@ function keptHere(
 ): boolean {
   if (e.here) return true;
   if (!parts) return false;
-  if (parts.topicName && namedFromKept(db, e.scope, e.topic, parts.topicName)) return true;
-  // A yes copies the topic's name of that day into the expert's name and `@name`: it may have been one kept here.
-  const slug = parts.chosen.slug?.replace(/-\d+$/, '').replace(/-/g, ' ');
-  for (const name of [parts.chosen.name, slug])
-    if (name && namedFromKept(db, e.scope, e.topic, name)) return true;
+  // `here` holds the names too: a topic's name, own name or `@name` with words of a note kept here (`listExperts`).
   const words = [parts.topicName, parts.summary, parts.chosen.name, parts.chosen.own];
   return !!findSecret([projectName(db, e.scope), ...words].filter(Boolean).join('\n'));
 }

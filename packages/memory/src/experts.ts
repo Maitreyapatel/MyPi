@@ -9,6 +9,7 @@ import {
   type ExpertChosen,
   type ExpertRecordData,
 } from './expert-records.js';
+import { namedFromKept } from './kept.js';
 import { resolveProject } from './projects.js';
 import { noteWords, ownName, projectsOf, readable, readOf } from './topic-read.js';
 import {
@@ -250,6 +251,25 @@ function placedExperts(db: Db, only?: string): { experts: Expert[]; slugs: Map<n
   );
   const scopes = new Map(placed.map((p) => [Number(p.row.id), p.scope]));
   const projects = new Map<string, Set<string>>();
+  // The name of its topic as its record sends it, also once the topic is gone or merged.
+  const topicNameOf = (row: Row) =>
+    (db.prepare('SELECT name FROM topics WHERE id = ?').get(Number(row.topic)) as Row | undefined)
+      ?.name;
+  // Whether the project has a note kept to this computer at all: only then can a name have its words.
+  const kept = new Map<string, boolean>();
+  const keptInProject = (scope: string) => {
+    if (!kept.has(scope))
+      kept.set(
+        scope,
+        !!db
+          .prepare(
+            `SELECT 1 FROM items WHERE share = 'private' AND private_to IS NULL AND author IS NULL
+               AND project IN (SELECT value FROM json_each(?)) LIMIT 1`,
+          )
+          .get(JSON.stringify([...mineOf(scope)])),
+      );
+    return kept.get(scope)!;
+  };
   const mineOf = (scope: string) => {
     if (!projects.has(scope)) projects.set(scope, projectsOf(db, scope));
     return projects.get(scope)!;
@@ -263,19 +283,26 @@ function placedExperts(db: Db, only?: string): { experts: Expert[]; slugs: Map<n
     const unnamed =
       ((row.state === 'used' && !row.slug) || row.state === 'proposed') &&
       !(topic && nameReadable(db, topic, mineOf(scope)));
-    // It rests on a note kept to this computer: it stays here (0.39, T70).
+    // It rests on a note kept to this computer: it stays here (0.39, T70). So does one whose topic's name, own name or
+    // `@name` has words of a note kept here in its project: a yes copies the topic's name of that day into both.
+    const named = (text: unknown) =>
+      typeof text === 'string' && !!text && namedFromKept(db, scope, Number(row.topic), text);
+    const slugWords =
+      row.slug == null ? null : String(row.slug).replace(/-\d+$/, '').replace(/-/g, ' ');
     const here =
-      Number(row.topic) > 0 &&
-      !!db
-        .prepare(
-          `SELECT 1 FROM items WHERE share = 'private' AND private_to IS NULL
+      (Number(row.topic) > 0 &&
+        !!db
+          .prepare(
+            `SELECT 1 FROM items WHERE share = 'private' AND private_to IS NULL
              AND ((topic = ? AND project IN (SELECT value FROM json_each(?))) OR id IN (SELECT value FROM json_each(?))) LIMIT 1`,
-        )
-        .get(
-          Number(row.topic),
-          JSON.stringify([...mineOf(scope)]),
-          JSON.stringify(readOf(topic ?? {}).ids),
-        );
+          )
+          .get(
+            Number(row.topic),
+            JSON.stringify([...mineOf(scope)]),
+            JSON.stringify(readOf(topic ?? {}).ids),
+          )) ||
+      // Also one whose topic merged into another: its row keeps the old topic's name.
+      (keptInProject(scope) && [topicNameOf(row), row.name, slugWords].some(named));
     return {
       id: Number(row.id),
       scope,

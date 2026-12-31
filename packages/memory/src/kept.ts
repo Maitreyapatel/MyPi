@@ -10,7 +10,8 @@ import {
   type MemoryItem,
 } from '@mypi/shared';
 import type { Db, Row } from './db.js';
-import { keptOf, type Items, type Kept } from './items.js';
+import { keptOf, toItem, type Items, type Kept } from './items.js';
+import { projectsOf } from './topic-read.js';
 import { handbookFor } from './search.js';
 import { tellingWords } from './terms.js';
 
@@ -240,3 +241,30 @@ export const waitsNote = () =>
 /** What the answer says of such a note. */
 export const keptNote = (id: number) =>
   `It has words of a note that is only yours, so it stays yours. To share it: \`${commandName()} memory share ${id}\`.`;
+
+/**
+ * Whether a name has words of a note kept on this computer, in its project (0.34.2): a model made the name from a topic's
+ * notes. Since 0.39 every note kept here in the project counts, not only those in the topic now: the name may be older than
+ * a move out of the topic. Then it stays here too.
+ */
+export function namedFromKept(db: Db, scope: string, topic: number, name: string): boolean {
+  const projects = JSON.stringify([...projectsOf(db, scope)]);
+  const here = (
+    db
+      .prepare(
+        `SELECT * FROM items WHERE author IS NULL AND share = 'private' AND project IN (SELECT value FROM json_each(?))`,
+      )
+      .all(projects) as Row[]
+  )
+    .map(toItem)
+    .filter((note) => keptOf(note) === 'here');
+  if (!here.length) return false;
+  const others = (
+    db.prepare('SELECT * FROM items WHERE topic = ? AND author IS NULL').all(topic) as Row[]
+  )
+    .map(toItem)
+    .filter((note) => keptOf(note) !== 'here')
+    .map((note) => note.text);
+  const transcript = `user: ${others.join(' ').replace(/\s+/g, ' ')}`;
+  return fromKept(name, here, { transcript }) !== null;
+}

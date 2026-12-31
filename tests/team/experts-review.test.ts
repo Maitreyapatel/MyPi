@@ -138,6 +138,8 @@ it('an @name made from a topic name of a note kept here stays here', async () =>
   expect(JSON.stringify(db(lap).prepare('SELECT data FROM expert_records').all())).not.toContain(
     marker,
   );
+  // The desk's page says it stays there.
+  expect(listExperts(db(desk)).find((e) => e.id === id)?.here).toBe(true);
 });
 
 it('a note the laptop corrects hides the summary from agents there at once', async () => {
