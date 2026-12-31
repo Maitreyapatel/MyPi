@@ -94,6 +94,8 @@ export const ANN_NOTE = 'pnpm bench runs the speed checks';
 export const ANN_TRIED = 'Logging slows the loop';
 /** A second project, so Work and the list of projects have two: a note makes it one. */
 export const SITE_NOTE = 'The site is built with make html';
+/** The second project's expert (0.38). */
+export const EXPERT_NAME = 'Site builds';
 /** Its run, stopped days ago: of another kind than the first project's, and in another state. */
 export const SITE_RUN = 'slow builds';
 /** Its session: a recorded Claude Code transcript, as tests/sessions/agents.test.ts reads one. */
@@ -356,6 +358,8 @@ export let ids: PageIds;
 /** Whether Today's question was answered yet: pages.test.ts does it on the page, the others as they begin. */
 export const today = { answered: false };
 let question = 0;
+/** The second project's expert, seeded in use (0.38). */
+let expert = 0;
 /** Answer it as the page does, for tests of what comes after. */
 export async function answerQuestion() {
   await post('research/answer', { question, answer: 'Yes', via: 'web' });
@@ -543,6 +547,7 @@ export async function seed(): Promise<PageIds> {
          950, 1003, 1000, 'discarded', -3, 'claude-code', 'claude-code/opus', ?, 'u_ann:run-ann-1')`,
     ).run(note.project, ANN_TRIED, days(2));
     seedWatches(db, note.project!);
+    expert = seedExpert(db, siteProject);
   } finally {
     db.close();
   }
@@ -566,7 +571,34 @@ export async function seed(): Promise<PageIds> {
     thread: 'th_example0000000001',
     // Nor is there a board (0.36).
     goal: GOAL,
+    expert,
   };
+}
+/**
+ * An expert in use (0.38): a topic of the second project with its note, as the topic maker leaves one, and the person's
+ * yes. Set straight in the memory: the first project's pages stay as they were.
+ */
+function seedExpert(db: ReturnType<typeof openDb>, project: string): number {
+  const now = Date.now();
+  const topic = Number(
+    db
+      .prepare('INSERT INTO topics(scope, name, summary, created, updated) VALUES (?, ?, ?, ?, ?)')
+      .run(
+        project,
+        EXPERT_NAME,
+        'The site is built with make html; the output goes to _build.',
+        now,
+        now,
+      ).lastInsertRowid,
+  );
+  db.prepare('UPDATE items SET topic = ? WHERE text = ?').run(topic, SITE_NOTE);
+  return Number(
+    db
+      .prepare(
+        `INSERT INTO experts(scope, topic, state, created, decided, updated) VALUES (?, ?, 'used', ?, ?, ?)`,
+      )
+      .run(project, topic, now, now, now).lastInsertRowid,
+  );
 }
 /**
  * The three watches of the first project, as their ticks would have left them, with what they
@@ -1141,6 +1173,19 @@ export function shows(name: string): string | undefined {
     'board-older': both(h1('Set aside, and done before'), has('main .board-older a.board-card')),
     'board-results': both(h1('Results from before'), workRowsOf(3)),
     goal: both(h1('A smaller first page'), has('main .board-ideas li')),
+    // 0.38: Agents with Your MyPi on top and the second project's expert in use; and that expert, with its note.
+    agents: both(
+      h1('Agents'),
+      has('main a.agents-mypi'),
+      has(`main #expert-${ids.expert}`),
+      says('Nothing proposed now.'),
+    ),
+    expert: both(
+      h1(EXPERT_NAME),
+      has('main .expert-line .badge.good'),
+      says(SITE_NOTE),
+      has('main ul.expert-notes li'),
+    ),
     'your-mypi': both(h1('Your MyPi'), says('You are not in a team yet.')),
     'your-mypi-team': both(h1('Your MyPi'), says('You are not in a team yet.')),
     'your-mypi-projects': both(h1('Your MyPi'), says('You are not in a team yet.')),

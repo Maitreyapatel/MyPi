@@ -109,6 +109,8 @@ export interface LocalParts {
   /** That team's server has a board (0.36). */
   hasBoard?: boolean;
 }
+/** The pages of Agents (0.38). Your MyPi stays in People too, where it was. */
+const AGENTS: readonly PageTarget['page'][] = ['agents', 'expert'];
 /** The pages about people: their place in the rail is People. */
 const PEOPLE: readonly PageTarget['page'][] = ['people', 'person', 'thread', 'your-mypi'];
 /** The shell's model from what this app knows. Pure: the store's parts come in as they are. */
@@ -165,7 +167,11 @@ export function localModel({
         sessions: href({ page: 'work', kind: 'sessions' }),
       },
       knowledge: { href: href({ page: 'knowledge' }) },
-      ...(frame.places ? { more: frame.places } : {}),
+      // 0.38: Agents, with Your MyPi on top and the experts below; then the places of the page around MyPi.
+      more: [
+        link('Agents', href({ page: 'agents' }), AGENTS.includes(page)),
+        ...(frame.places ?? []),
+      ],
     },
     projects: shown,
     // The list of every project, where the rail does not show them all.

@@ -25,6 +25,7 @@ import { NewSession } from './sessions/NewSession.js';
 import { SessionPage } from './sessions/Session.js';
 import { WorkPage } from './work/Work.js';
 import { WatchPage } from './watch/Watch.js';
+import { AgentsPage, ExpertPage } from './agents/Agents.js';
 import { Rail } from './chat/Rail.js';
 import { Shell, type ShellFrame } from './shell/Shell.js';
 import { pageFrame, setFrame, useLocalModel } from './shell/local.js';
@@ -47,6 +48,7 @@ import './watch/watch.css';
 import './team/team.css';
 import './people/people.css';
 import './board/board.css';
+import './agents/agents.css';
 import './chat/chat.css';
 import './sessions/sessions.css';
 import './evidence/evidence.css';
@@ -114,6 +116,11 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
       );
     case 'watch':
       return <WatchPage key={route.watch} id={route.watch} />;
+    // 0.38: Agents, and one expert.
+    case 'agents':
+      return <AgentsPage key={route.project ?? ''} project={route.project} />;
+    case 'expert':
+      return <ExpertPage key={route.id} id={route.id} />;
     case 'team':
       return <TeamPage />;
     case 'team-run':

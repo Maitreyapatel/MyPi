@@ -28,6 +28,8 @@ import {
   type SavedNote,
   type TaskView,
   type ThreadView,
+  EXPERT_ARGS,
+  EXPERT_TOOL,
 } from '@mypi/shared';
 import { ToolError, type Tool } from './server.js';
 
@@ -37,6 +39,8 @@ export const ROUTES = new Set([
   '/evidence/get',
   '/memory/search',
   '/recall',
+  // 0.38: all that an expert of this project knows (it reads only).
+  '/memory/expert',
   '/memory/episodes',
   '/memory/save',
   '/memory/edit',
@@ -162,6 +166,22 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
           { signal: ctx.signal },
         );
         return recall.text || 'MyPi has no notes for this project yet.';
+      },
+    },
+    {
+      // 0.38: all that an expert of this project knows. Its line at a session's start names it.
+      name: 'memory_expert',
+      title: 'An expert of this project',
+      description: EXPERT_TOOL,
+      inputSchema: object({ name: { type: 'string', description: EXPERT_ARGS.name } }, ['name']),
+      annotations: read,
+      async run(args, ctx) {
+        const result = await call<{ text: string }>(
+          '/memory/expert',
+          { agent, session, cwd: ctx.cwd(), name: str(args.name, 'name', 200) },
+          { signal: ctx.signal },
+        );
+        return result.text;
       },
     },
     {

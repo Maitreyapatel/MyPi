@@ -161,6 +161,7 @@ test('memory_search and memory_brief name their agent and send their session as 
     '/goals/read',
     '/memory/edit',
     '/memory/episodes',
+    '/memory/expert',
     '/memory/forget',
     '/memory/save',
     '/memory/search',

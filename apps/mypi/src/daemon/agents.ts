@@ -49,6 +49,9 @@ import { connection, HOOK_EVENTS, HOOK_EVENTS_BEFORE_034 } from '../agents/confi
 import { addNewHooks, applySteps, planConnect } from '../agents/connect.js';
 import { optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
+import { expertsForPrompt } from './experts.js';
+
+const NO_NOTES = { text: '', lines: [], tokens: 0 } as unknown as RecallResponse;
 
 /**
  * Claude Code and Codex as the pages list them (0.23): whether each can run here, its one fix and
@@ -87,8 +90,9 @@ export function frameRecall(
   recall: RecallResponse,
   agent: OtherAgent,
   goals: GoalAtWork[] = [],
+  experts: string[] = [],
 ): string {
-  if (!recall.lines.length && !goals.length) return '';
+  if (!recall.lines.length && !goals.length && !experts.length) return '';
   return [
     RECALL_OPEN,
     ...(recall.lines.length
@@ -98,6 +102,8 @@ export function frameRecall(
         ]
       : []),
     ...(goals.length ? [goalsAtWork(goals)] : []),
+    // 0.38: experts, inside the same block, so that the transcript drops them with the notes.
+    ...experts,
     RECALL_CLOSE,
   ].join('\n');
 }
@@ -253,7 +259,10 @@ export function agentRoutes(d: DaemonContext) {
     // 0.36: which goals its person has here, once a session, so that it knows what done means and how to check it.
     const goals = goalsFor(d, session, cwd, [...seen.refs]);
     for (const goal of goals) seen.refs.add(goalRef(goal));
-    return { context: frameRecall(result, agent, goals) };
+    // 0.38: its project's experts at the start, and the whole of one called by `@name`.
+    const experts = expertsForPrompt(d, session, cwd, prompt, first);
+    for (const line of experts.lines) seen.refs.add(line.ref);
+    return { context: frameRecall(result, agent, goals, experts.text) };
   };
   /**
    * What a hook said, for the Sessions page (0.23): a terminal session is listed live with its
@@ -291,7 +300,12 @@ export function agentRoutes(d: DaemonContext) {
     memory.workIn(cwd);
     const prompt = optStr(b, 'prompt', 4000) ?? '';
     const first = !state(session).briefed;
-    if (!first && contentWords(prompt) < 3) return { context: '' };
+    if (!first && contentWords(prompt) < 3) {
+      // 0.38: a short prompt brings no notes, but `@name` brings its expert.
+      const experts = expertsForPrompt(d, session, cwd, prompt, false);
+      for (const line of experts.lines) state(session).refs.add(line.ref);
+      return { context: frameRecall(NO_NOTES, agent, [], experts.text) };
+    }
     return recall(agent, session, cwd, prompt, first);
   });
   /** The heads-up for an edit (0.36). Whatever goes wrong with it, the rules still reach the agent. */

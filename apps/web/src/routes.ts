@@ -178,6 +178,12 @@ export function parse(hash: string): PageTarget {
       page: 'your-mypi',
       ...(MYPI_TABS.includes(c ?? '') && { tab: c as MyPiTab }),
     };
+  // 0.38: Agents, and one expert by its number.
+  if (a === 'agents' && b && /^\d+$/.test(b)) return { page: 'expert', id: Number(b) };
+  if (a === 'agents') {
+    const project = query.get('project');
+    return { page: 'agents', ...(project && { project }) };
+  }
   if (a === 'sessions' && b === 'new') return { page: 'new-session' };
   if (a === 'sessions' && b) return { page: 'session', id: b };
   // Until 0.29 the runs and the sessions each had a list: both are in Work.
@@ -262,6 +268,10 @@ export function href(t: PageTarget): string {
       return `#/threads/${enc(t.thread)}`;
     case 'your-mypi':
       return `#/you/agent${t.tab ? `/${t.tab}` : ''}`;
+    case 'agents':
+      return `#/agents${t.project ? `?project=${enc(t.project)}` : ''}`;
+    case 'expert':
+      return `#/agents/${t.id}`;
     case 'help':
       return `#/help${t.doc ? `/${t.doc}${t.anchor ? `/${t.anchor}` : ''}` : ''}`;
     case 'new-session':
@@ -320,6 +330,8 @@ export interface PageIds {
   thread: string;
   /** A goal on a team's board (0.36). */
   goal: string;
+  /** An expert of a project (0.38). */
+  expert: number;
 }
 export interface PageEntry {
   /** A short name of its own, fit for a file name. */
@@ -407,6 +419,9 @@ export const PAGES: readonly PageEntry[] = [
   { name: 'your-mypi-team', page: 'your-mypi', hash: '#/you/agent/team' },
   { name: 'your-mypi-projects', page: 'your-mypi', hash: '#/you/agent/projects' },
   { name: 'your-mypi-did', page: 'your-mypi', hash: '#/you/agent/did' },
+  // 0.38: Agents, and one expert.
+  { name: 'agents', page: 'agents', hash: '#/agents' },
+  { name: 'expert', page: 'expert', hash: '#/agents/:expert' },
   { name: 'settings', page: 'settings', hash: '#/settings' },
   { name: 'help', page: 'help', hash: '#/help' },
   { name: 'help-guide', page: 'help', hash: '#/help/commands' },

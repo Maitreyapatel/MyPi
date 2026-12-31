@@ -12,6 +12,8 @@ import {
   type TopicView,
 } from '@mypi/shared';
 import { newBatch, type Db, type Row } from './db.js';
+import { pinNames } from './experts.js';
+import { readOf, recordOf, sumOf, SUMMARY_LOCK } from './topic-read.js';
 import { toEpisode } from './search.js';
 import { toItem, type Items } from './items.js';
 import { withRuleUse } from './note-use.js';
@@ -237,13 +239,27 @@ export function projectHub(db: Db, requested: string): ProjectHub {
 export function editTopic(db: Db, id: number, patch: { name?: string; summary?: string }) {
   const row = db.prepare('SELECT * FROM topics WHERE id = ?').get(id) as Row | undefined;
   if (!row) throw new UserError(`No topic ${id}.`, undefined, 'NOT_FOUND');
+  // An expert that agents may already call by its topic's name keeps it: a rename does not move its `@name`.
+  pinNames(db, String(row.scope));
   const name = patch.name?.trim().slice(0, 80) || String(row.name);
-  db.prepare('UPDATE topics SET name = ?, summary = ?, locked = 1, updated = ? WHERE id = ?').run(
-    name,
-    patch.summary !== undefined ? patch.summary.slice(0, 600) : String(row.summary),
-    Date.now(),
-    id,
-  );
+  const summary = patch.summary !== undefined ? patch.summary.slice(0, 600) : String(row.summary);
+  // The person's own words come from no note. A rename keeps what the summary was written from; new words for the summary
+  // keep it too while the name is the model's, which came from the same notes.
+  const before = readOf(row);
+  const read =
+    summary === String(row.summary)
+      ? JSON.stringify({ ...before, sum: sumOf(summary) })
+      : name !== String(row.name)
+        ? recordOf(summary, [])
+        : recordOf(summary, [], [before]);
+  // A name the person wrote is locked as theirs (1, as older releases lock it too); new summary words alone lock it as
+  // SUMMARY_LOCK, which keeps the model's name.
+  db.prepare(
+    `UPDATE topics SET name = ?, summary = ?, read = ?, updated = ?,
+       locked = CASE WHEN ? THEN 1 WHEN locked = 0 THEN ${SUMMARY_LOCK} ELSE locked END WHERE id = ?`,
+  ).run(name, summary, read, Date.now(), name !== String(row.name) ? 1 : 0, id);
+  // An expert that waited for a name agents may read takes the one its person gave the topic.
+  pinNames(db, String(row.scope));
 }
 /** The owner moves a note to a topic of its project (or to Unsorted with null); curation keeps it there. */
 export function moveNote(

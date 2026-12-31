@@ -10,6 +10,8 @@ import {
   proposedText,
   breakEdges,
   cardText,
+  EXPERT_ARGS,
+  EXPERT_TOOL,
   noteLine,
   pastLines,
   staysYours,
@@ -63,6 +65,21 @@ export function registerMemoryTools(
       const lines = result.items.map(noteLine);
       for (const hit of result.archive) lines.push(...pastLines(hit));
       return text(lines.length ? lines.join('\n') : 'No matching memories.');
+    },
+  });
+  // 0.38: all that an expert of this project knows, as Claude Code and Codex get it.
+  pi.registerTool({
+    name: 'memory_expert',
+    label: 'An expert',
+    description: EXPERT_TOOL,
+    parameters: Type.Object({ name: Type.String({ description: EXPERT_ARGS.name }) }),
+    async execute(_id, params) {
+      const result = await daemon.call<{ text: string }>('/memory/expert', {
+        name: params.name,
+        cwd: getCwd(),
+        session: getSession(),
+      });
+      return text(result.text);
     },
   });
   pi.registerTool({
