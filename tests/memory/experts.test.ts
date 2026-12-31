@@ -110,21 +110,39 @@ test('a sentence that cites nothing stays only while the topic maker read nothin
     t,
   );
   proposeExperts(db, 10);
-  const summary = () => listExperts(db, 'p1')[0]!.summary;
+  const summary = () => listExperts(db, 'p1').find((e) => e.topic === t)!.summary;
   expect(summary()).toBe(
     'Deploys run from main. Each needs a tag. Nobody wrote this down. Keep it short.',
   );
   // A note of the project forgotten after the summary was written: its words may be in it.
   items.forget(other, 'test');
+  db.prepare("UPDATE journal SET at = 5 WHERE op = 'forget' AND item = ?").run(other);
   expect(summary()).toBe('Deploys run from main. Each needs a tag. Keep it short.');
   // Written again after that, it is whole again.
-  db.prepare('UPDATE topics SET updated = ? WHERE id = ?').run(Date.now() + 1000, t);
+  db.prepare('UPDATE topics SET updated = 10 WHERE id = ?').run(t);
   expect(summary()).toBe(
     'Deploys run from main. Each needs a tag. Nobody wrote this down. Keep it short.',
   );
+  // A note forgotten in a project that merged into this one later counts as of this one.
+  const site = topic('p2', 'Site', '');
+  const [x] = ['x', 'y', 'z'].map((k) => note('p2', site, `Site ${k}.`, k));
+  const lost = note('p2', null, 'Lost.', 'w');
+  db.prepare('UPDATE topics SET summary = ?, updated = 10 WHERE id = ?').run(
+    `Site cites [m:${x}]. Plain words.`,
+    site,
+  );
+  proposeExperts(db, 20);
+  const siteSummary = (scope: string) =>
+    listExperts(db, scope).find((e) => e.topic === site)!.summary;
+  expect(siteSummary('p2')).toBe('Site cites. Plain words.');
+  items.forget(lost, 'test');
+  expect(siteSummary('p2')).toBe('Site cites.');
+  mergeProjects(db, 'p2', 'p1', 'test');
+  expect(siteSummary('p1')).toBe('Site cites.');
   // A held note anywhere in the project: only what cites the expert's notes.
   db.prepare('UPDATE items SET held = 1 WHERE id = ?').run(c!);
-  expect(summary()).toBe('Deploys run from main. Each needs a tag.');
+  const deploys = () => listExperts(db, 'p1').find((e) => e.topic === t)!.summary;
+  expect(deploys()).toBe('Deploys run from main. Each needs a tag.');
 });
 
 test('a summary keeps only what its notes say: not a held, hidden or forgotten note, nor a secret; the person’s own words stay', async () => {

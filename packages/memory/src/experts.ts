@@ -1,3 +1,4 @@
+import { resolveProject } from './projects.js';
 import {
   EXPERT_STATES,
   redact,
@@ -62,15 +63,22 @@ function clean(db: Db, scope: string, since: number): boolean {
     )
     .get(scope, since);
   if (kept) return false;
-  // A forgotten note leaves no row, only its line in the journal (without a copy when it was purged).
+  // A forgotten note leaves no row, only its line in the journal (without a copy when it was purged). Its project may have
+  // merged into this one since.
   const gone = db
     .prepare(
-      `SELECT 1 FROM journal WHERE op = 'forget' AND at >= ?1
-       AND id > coalesce((SELECT id FROM journal WHERE at < ?1 ORDER BY id DESC LIMIT 1), 0)
-       AND (before IS NULL OR json_extract(before, '$.project') = ?2) LIMIT 1`,
+      `SELECT json_extract(before, '$.project') AS project, before IS NULL AS purged FROM journal
+       WHERE op = 'forget' AND at >= ?1
+       AND id > coalesce((SELECT id FROM journal WHERE at < ?1 ORDER BY id DESC LIMIT 1), 0) LIMIT 201`,
     )
-    .get(since, scope);
-  return !gone;
+    .all(since) as Row[];
+  return (
+    gone.length <= 200 &&
+    gone.every(
+      (r) =>
+        !Number(r.purged) && (r.project == null || resolveProject(db, String(r.project)) !== scope),
+    )
+  );
 }
 /**
  * What agents may read of an expert: the person's own words, or the sentences of the topic's summary they may know. A
