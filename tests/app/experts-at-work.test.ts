@@ -233,6 +233,12 @@ it('the tool brings an expert in use by name, and keeps the use; not a proposal,
 it('the page reads and writes nothing; set aside, an expert no longer comes along, also by name', async () => {
   const ready = topic('Later');
   for (const s of ['x', 'y', 'z']) note(ready, `Later ${s}.`, s);
+  // One whose name was not kept yet keeps it the first time agents may call it so.
+  memory.db.prepare('UPDATE experts SET name = NULL, slug = NULL WHERE id = ?').run(id['parsing']!);
+  await prompt('s6', 'Parse the file.');
+  expect(
+    memory.db.prepare('SELECT name, slug FROM experts WHERE id = ?').get(id['parsing']!),
+  ).toEqual({ name: 'Parsing', slug: 'parsing' });
   const before = memory.db.prepare('SELECT count(*) AS n FROM experts').get();
   memory.db.prepare(`UPDATE topics SET summary = 'Repairs go first.' WHERE name = 'Repairs'`).run();
   const list = await call('/experts', { cwd: repo });

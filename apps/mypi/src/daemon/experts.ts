@@ -26,6 +26,7 @@ import {
   lastReset,
   listExperts,
   moveNote,
+  pinNames,
   projectName,
   proposeExperts,
   recordExpertUse,
@@ -62,6 +63,8 @@ export function expertsForPrompt(
   if (isRunSession(session) || sessionPaused(db, session)) return NONE;
   try {
     const scope = d.memory.project(cwd).id;
+    // The first time agents may call one by its name, that name is kept.
+    pinNames(db, scope);
     const used = listExperts(db, scope).filter(comesAlong);
     if (!used.length) return NONE;
     const reset = lastReset(db, session) ?? 0;
@@ -199,6 +202,7 @@ export function expertsPlugin(d: DaemonContext) {
     const cwd = str(b, 'cwd', 4000);
     const name = str(b, 'name', 200);
     const scope = memory.project(cwd).id;
+    pinNames(memory.db, scope);
     const found = expertByName(memory.db, scope, name);
     const expert = found && comesAlong(found) ? found : null;
     if (!expert) {

@@ -381,6 +381,9 @@ const nameReadable = (db: Db, topic: Row, mine: Set<string>): boolean =>
  * written the topic again, or its person named the topic.
  */
 export function pinNames(db: Db, scope: string): void {
+  // Cheap when every expert in use has its name: agents' paths call this before each look.
+  if (!db.prepare(`SELECT 1 FROM experts WHERE state = 'used' AND slug IS NULL LIMIT 1`).get())
+    return;
   for (const e of allExperts(db, scope))
     if (e.state === 'used' && !e.lost && !e.unnamed && !e.changed.name)
       db.prepare('UPDATE experts SET name = ?, slug = ? WHERE id = ? AND slug IS NULL').run(

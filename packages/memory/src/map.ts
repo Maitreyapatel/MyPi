@@ -239,6 +239,8 @@ export function projectHub(db: Db, requested: string): ProjectHub {
 export function editTopic(db: Db, id: number, patch: { name?: string; summary?: string }) {
   const row = db.prepare('SELECT * FROM topics WHERE id = ?').get(id) as Row | undefined;
   if (!row) throw new UserError(`No topic ${id}.`, undefined, 'NOT_FOUND');
+  // An expert that agents may already call by its topic's name keeps it: a rename does not move its `@name`.
+  pinNames(db, String(row.scope));
   const name = patch.name?.trim().slice(0, 80) || String(row.name);
   const summary = patch.summary !== undefined ? patch.summary.slice(0, 600) : String(row.summary);
   // The person's own words come from no note. A rename keeps what the summary was written from; new words for the summary

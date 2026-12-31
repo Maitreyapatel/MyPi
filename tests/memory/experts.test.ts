@@ -240,6 +240,27 @@ test('said yes to under a name agents may not read, an expert waits for one, and
   expect(listExperts(db, 'p1')[0]!.slug).toBe('deploy-steps');
 });
 
+test('an expert that waited keeps the name agents may call it by, also when its person renames the topic', async () => {
+  const { db, topic, note } = await fixture();
+  const t = topic('p1', 'Releases', '');
+  const [a] = ['a', 'b', 'c', 'd'].map((s) => note('p1', t, `Release note ${s}.`, s));
+  const text = `Releases leave on Mondays [m:${a}].`;
+  db.prepare('UPDATE topics SET summary = ?, read = ? WHERE id = ?').run(
+    text,
+    readText(db, text, [a!]),
+    t,
+  );
+  db.prepare('UPDATE items SET held = 1 WHERE id = ?').run(a!);
+  proposeExperts(db, 10);
+  const [e] = listExperts(db, 'p1');
+  expect(changeExpert(db, e!.id, { state: 'used' })).toMatchObject({ unnamed: true });
+  // The note is let go: agents may call it @releases now, before any pass.
+  db.prepare('UPDATE items SET held = 0 WHERE id = ?').run(a!);
+  expect(comesAlong(listExperts(db, 'p1')[0]!)).toBe(true);
+  editTopic(db, t, { name: 'Shipping' });
+  expect(listExperts(db, 'p1')[0]).toMatchObject({ slug: 'releases', name: 'Releases' });
+});
+
 test('a waiting expert comes along once its person keeps its name, or names its topic', async () => {
   const { db, topic, note } = await fixture();
   const [one, two] = ['Release train', 'Vendor portal'].map((name) => {

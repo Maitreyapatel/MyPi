@@ -76,7 +76,8 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
   When two experts meet in one topic, the one in use stays, then the older one; the other is set aside, with the reason,
   and can only be looked at. When the notes of one its person set aside come to another, that one waits for a new yes.
   A proposal's notes that come to one in use come along, as any new note of its topic does.
-- An expert in use keeps the `@name` it had when its person said yes, until they rename it. Two experts of a project never
+- An expert in use keeps the `@name` it had when its person said yes, until they rename it; one that waited keeps the
+  one agents could first call it by. Set aside and taken back, it may find its old one taken, and get `-2`. Two experts of a project never
   share one: a proposal gets `-2`; when two projects merge, the one in use longest keeps it.
 - When the topic maker moves some notes of an expert set aside into one in use, they come along, as any note of its topic.
 - `mypi experts` lists and decides; `mypi team experts` keeps its old meaning, who on the team knows about something.
