@@ -577,3 +577,11 @@ it('a name without letters gets the same @name on both computers', async () => {
   expect(receivedHere(lap).size).toBe(1);
   expect(receivedHere(lap).get(uid!)!.slug).toBe(madeHere(desk).get(uid!)!.slug);
 });
+
+it('`cloud me on` says that experts go along where the server keeps them', async () => {
+  w = await world();
+  const { desk } = w;
+  expect(await desk.c.route('/cloud/me', { on: true })).toMatchObject({ on: true, experts: true });
+  desk.c.sync.features.delete('experts');
+  expect(await desk.c.route('/cloud/me', { on: true })).toMatchObject({ on: true, experts: false });
+});

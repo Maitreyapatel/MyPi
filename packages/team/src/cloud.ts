@@ -24,6 +24,7 @@ import {
   type SyncScreen,
 } from './everywhere.js';
 import { meOn, meRow } from './me.js';
+import { expertsTravel } from './experts-sync.js';
 import type { TeamHost } from './routes.js';
 import type { TeamSync } from './sync.js';
 import {
@@ -79,7 +80,8 @@ export interface CloudStatus {
     why?: string | null;
   };
   /** Notes about you and session summaries reach your other computers (0.20). */
-  me?: { on: boolean; available: boolean };
+  /** `experts` (0.39): your experts go along too, where the server keeps them. */
+  me?: { on: boolean; available: boolean; experts?: boolean };
   /** Projects with notes that do not sync, and why. */
   cantSync?: { id: string; name: string; why: string }[];
   /** Folders here that may be projects from your other computer. */
@@ -182,7 +184,11 @@ export function cloudRoutes(
         workspace,
         scope: project,
       })),
-      me: { on: meOn(sync), available: sync.features.has('me') && hasPrivate(sync) },
+      me: {
+        on: meOn(sync),
+        available: sync.features.has('me') && hasPrivate(sync),
+        experts: expertsTravel(sync),
+      },
       cantSync: sync.link ? every.cantSync() : [],
       links: sync.link ? pendingLinksOf(host) : [],
       notice: every.notice(b.mark === true),
@@ -202,7 +208,8 @@ export function cloudRoutes(
   routes.set('/cloud/me', async (b) => {
     memory.updateSettings({ cloudSyncMe: b.on !== false } as never);
     await sync.sync().catch(() => {});
-    return { on: meOn(sync) };
+    // Whether your experts go along too: where the server keeps them (0.39).
+    return { on: meOn(sync), experts: expertsTravel(sync) };
   });
   /** Answer a folder's question: it is (or is not) a project from your other computer. */
   routes.set('/cloud/link', (b) => {
@@ -439,10 +446,16 @@ export async function cloudCli(sub: string, cli: Cli) {
     const choice = cli.flags.positionals[0];
     if (choice !== 'on' && choice !== 'off')
       throw new UserError(`Usage: ${cli.command} cloud me on|off`);
-    const result = await cli.call<{ on: boolean }>('/cloud/me', { on: choice === 'on' }, 60_000);
+    const result = await cli.call<{ on: boolean; experts?: boolean }>(
+      '/cloud/me',
+      { on: choice === 'on' },
+      60_000,
+    );
     return cli.out(
       result.on
-        ? 'Notes about you and session summaries sync to your other computers.'
+        ? result.experts
+          ? 'Notes about you, session summaries and your experts sync to your other computers.'
+          : 'Notes about you and session summaries sync to your other computers.'
         : 'Notes about you, session summaries and your experts stay on this computer. What is on the server already stays there until you forget those notes.',
     );
   }
@@ -553,7 +566,9 @@ export async function cloudCli(sub: string, cli: Cli) {
     if (status.me?.available)
       lines.push(
         status.me.on
-          ? 'Notes about you and session summaries sync to your other computers.'
+          ? status.me.experts
+            ? 'Notes about you, session summaries and your experts sync to your other computers.'
+            : 'Notes about you and session summaries sync to your other computers.'
           : `Notes about you, session summaries and your experts stay on this computer (\`${cli.command} cloud me on\`).`,
       );
     const where = (p: CloudStatus['projects'][number]) =>
