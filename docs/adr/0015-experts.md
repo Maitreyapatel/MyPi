@@ -64,8 +64,8 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
   does one agents may read; a model's name they may not read gets a new one, also under a lock the person set for
   summary words alone. That lock has a value of its own (3); a lock of 1 is a name the person wrote, as every release
   writes it.
-- An expert keeps the name it had at its yes, which may come from a note that goes later: its person sees it and can
-  rename it. A topic's name that agents may not read already is not taken: the expert waits, and takes its topic's name
+- An expert keeps the name it had at its yes, or when agents could first call it, which may come from a note that goes
+  later: its person sees it and can rename it. A topic's name that agents may not read already is not taken: the expert waits, and takes its topic's name
   once MyPi has written that again, or once its person keeps that name or gives another. Until then it does not come
   along. So do the experts of topics from before 0.38, which have no record. A name its person saved in an older release
   counts as theirs, also one saved unchanged: with a note forgotten later, it can carry that note's words. A call that writes
