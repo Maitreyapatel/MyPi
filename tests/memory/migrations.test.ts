@@ -733,6 +733,8 @@ describe('a memory made by MyPi 0.37.1 (the release before 0.38)', () => {
         name,
       ).toBe(sql);
     expect(one(db, 'SELECT COUNT(*) FROM topics WHERE read IS NOT NULL')).toBe(0);
+    // Locks from before 0.38 are the person's names.
+    expect(one(db, 'SELECT COUNT(*) FROM topics WHERE locked = 1')).toBe(0);
     expect(one(db, 'SELECT COUNT(*) FROM experts')).toBe(0);
     expect(one(db, 'SELECT COUNT(*) FROM expert_uses')).toBe(0);
     expect(one(db, 'PRAGMA integrity_check')).toBe('ok');
