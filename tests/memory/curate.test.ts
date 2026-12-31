@@ -13,6 +13,7 @@ import {
   projectHub,
   readable,
   readOf,
+  readText,
   sumOf,
   summaryWanted,
 } from '@mypi/memory';
@@ -242,7 +243,8 @@ test('an expert in use whose summary agents may no longer read gets a new one wi
     broken = true;
     now += 3 * hour;
     await expect(run()).rejects.toThrow();
-    expect(callsToday(db, 'curate')).toBe(before + 1);
+    // Both calls count: the answer, and the try again for one object.
+    expect(callsToday(db, 'curate')).toBe(before + 2);
     now += hour;
     expect((await run()).mode).toBe('skip');
     // Half of the day's calls stay for other projects.
@@ -274,6 +276,71 @@ test('where no expert is in use, the topic maker is shown all as before; what it
       db.prepare('SELECT * FROM topics WHERE id = ?').get(id) as Record<string, unknown>;
     expect(readOf(row(testing)).stale).toBe(true);
     expect(readOf(row(deploying)).stale).toBeUndefined();
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('the model is never called past the daily limit, and a project whose answers are of no use waits 3 hours', async () => {
+  const { dir, db, items } = await fixture();
+  try {
+    const hour = 3_600_000;
+    let now = 100 * hour;
+    const llm = fakeLlm(['not json']);
+    const run = () => curateScope({ db, items, llm, now: () => now, dailyCap: 3 }, 'p1');
+    await expect(run()).rejects.toThrow();
+    expect(llm.calls.length).toBe(2);
+    now += hour;
+    expect((await run()).reason).toBe('tried recently');
+    // Half of the day's calls are used: the next try waits for another day.
+    now += 3 * hour;
+    expect((await run()).reason).toBe('tried recently');
+    // Asked anyway, it stops at the limit: one call is left, and the try again for one object is refused.
+    db.prepare(`UPDATE budget SET calls = 2 WHERE purpose = 'curate'`).run();
+    const force = () =>
+      curateScope({ db, items, llm, now: () => now, dailyCap: 3 }, 'p1', {
+        force: true,
+        full: true,
+      });
+    await expect(force()).rejects.toThrow(/daily limit/);
+    expect(llm.calls.length).toBe(3);
+    expect(callsToday(db, 'curate')).toBe(3);
+    expect((await force()).reason).toBe('daily limit for organizing reached');
+    expect(llm.calls.length).toBe(3);
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('a full pass shows the names of topics, and keeps what those were written from too', async () => {
+  // More notes than a full pass shows: the newest is never in its prompt.
+  const { dir, db, items, ids } = await fixture(125);
+  try {
+    const now = () => 1000;
+    await curateScope({ db, items, llm: fakeLlm([full(ids)]), now }, 'p1');
+    const [testing, deploying] = projectHub(db, 'p1').topics.map((t) => t.id) as [number, number];
+    const newest = ids[124]!;
+    // As an update pass leaves it: a name and summary from the newest note.
+    db.prepare('UPDATE topics SET name = ?, summary = ?, read = ? WHERE id = ?').run(
+      'Pin 4711',
+      'The pin.',
+      readText(db, 'The pin.', [newest]),
+      deploying,
+    );
+    db.prepare(
+      `INSERT INTO experts(topic, scope, state, name, slug, created, decided, updated) VALUES (?, 'p1', 'used', 'Testing', 'testing', 1, 1, 1)`,
+    ).run(testing);
+    const again = fakeLlm([full(ids)]);
+    await curateScope({ db, items, llm: again, now }, 'p1', { force: true, full: true });
+    expect(again.calls[0]!.user).toContain('Pin 4711');
+    expect(again.calls[0]!.user).not.toContain(`m:${newest} `);
+    const row = db.prepare('SELECT * FROM topics WHERE id = ?').get(testing) as Record<
+      string,
+      unknown
+    >;
+    expect(readOf(row).ids).toContain(newest);
+    items.forget(newest, 'test');
+    expect(listExperts(db, 'p1')[0]!.summary).toBe('');
   } finally {
     await dir.cleanup();
   }

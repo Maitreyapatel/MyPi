@@ -156,10 +156,13 @@ test('a summary comes to agents only while every note it was written from may st
     }
     expect(summary(), `${way}, back`).toBe(whole);
   }
-  // The person's own words come from no note.
+  // New words for the summary under the model's name keep what the name came from; a new name too, and nothing does.
   editTopic(db, t, { summary: 'Ask before a deploy.' });
-  db.prepare('UPDATE items SET held = 1 WHERE id = ?').run(ids[2]!);
   expect(summary()).toBe('Ask before a deploy.');
+  db.prepare('UPDATE items SET held = 1 WHERE id = ?').run(ids[2]!);
+  expect(summary()).toBe('');
+  editTopic(db, t, { name: 'Deploy rules', summary: 'Ask Ann before a deploy.' });
+  expect(summary()).toBe('Ask Ann before a deploy.');
   // Written again by an older MyPi, the summary has no record that counts: it waits for the topic maker, as one from
   // before 0.38 does.
   db.prepare(`UPDATE topics SET summary = 'Old words [m:${a}].' WHERE id = ?`).run(t);

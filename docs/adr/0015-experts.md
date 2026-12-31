@@ -20,7 +20,8 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
    reads no held or hidden note. With each summary it keeps every note it was shown, with a fingerprint of their words as
    shown: any of them may be in it. Agents get a summary only while all of those are still in the project, active or
    pinned, neither held nor hidden, with the same words. A sentence that cites a note the expert lacks goes. Secrets are
-   taken out of both. When a summary goes this way, the topic maker writes it again within 3 hours.
+   taken out of both. When a summary goes this way, the topic maker writes it again within 3 hours, or the next day once
+   it has used half of its calls for the day.
 2. **MyPi proposes, and only its person says yes.** A topic with 3 notes from 2 sessions is proposed, at most three at a
    time. Nothing comes along before "Use it", also not by `@name` or the tool.
 3. **It comes along in Claude Code, Codex and Pi alike,** inside the one block of notes that MyPi adds:
@@ -46,8 +47,11 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
   topic is shown by its number, and gets a new name and summary from its notes. Elsewhere it is shown all, as before;
   what it writes then waits too.
 - One note that goes takes along every summary of its project that it was shown with, until it is written again. That
-  costs one call of the model: at most one every 3 hours for a project, while half of the day's calls are left. A call
-  whose answer is of no use counts too.
+  costs one call of the model: at most one every 3 hours for a project, while half of the day's calls are left.
+- Every call of the topic maker's model counts against its daily limit, also a second try for an answer of no use, and
+  none goes past it. After a try that gave nothing, the next waits as a repair does.
+- Names are covered too: a pass keeps what the names it showed came from, and new words for a summary under the model's
+  name keep what that name came from.
 - An expert keeps the name it had at its yes, which may come from a note that goes later: its person sees it and can
   rename it. Words the person wrote for an expert stay as written.
 - When the topic maker merges a topic, its expert follows, and so it does into the project that two projects merge into.

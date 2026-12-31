@@ -153,14 +153,19 @@ export async function curateScope(
   // or changed) gets a new one within 3 hours, while half of the day's calls are left for other projects.
   const inUse = scope !== 'profile' && hasExpertInUse(db, scope);
   const wanted = inUse && summaryWanted(db, scope);
-  const last = Math.max(Number(state?.curated_at ?? 0), Number(state?.tried_at ?? 0));
-  const repair =
-    wanted && now - last >= 3 * HOUR && callsToday(db, 'curate') < (deps.dailyCap ?? 12) / 2;
+  const cap = deps.dailyCap ?? 12;
+  const rested =
+    now - Math.max(Number(state?.curated_at ?? 0), Number(state?.tried_at ?? 0)) >= 3 * HOUR &&
+    callsToday(db, 'curate') < cap / 2;
+  const repair = wanted && rested;
   if (!options.force && !repair) {
     if (state?.digest === digest) return skip('unchanged');
     if (notes.length < 6) return skip('too few notes');
     if (state?.curated_at && now - Number(state.curated_at) < 20 * HOUR)
       return skip('curated recently');
+    // After a try that gave nothing, the next waits as a repair does: one project cannot spend the day's calls.
+    if (Number(state?.tried_at ?? 0) > Number(state?.curated_at ?? 0) && !rested)
+      return skip('tried recently');
   }
   const topics = topicsIn(db, scope);
   const mine = projectsOf(db, scope);
@@ -177,7 +182,7 @@ export async function curateScope(
   const hiddenId = (id: number) => inUse && !clear.has(id);
   const hidden = (t: Topic) => hiddenId(t.id);
   /** Elsewhere the model is shown all, as before 0.38; what it writes then waits like a summary from before 0.38. */
-  const stale = !inUse && unclear.some((t) => !t.locked);
+  const stale = !inUse && unclear.length > 0;
   const record = (summary: string, shown: Note[], summaries: number[] = []) =>
     recordOf(
       summary,
@@ -188,24 +193,28 @@ export async function curateScope(
         .filter((read) => read !== undefined),
       stale,
     );
-  // Every call counts against the day's limit, also one whose answer is of no use.
+  // Every call of the model counts against the day's limit, also a second try for an answer of no use; none goes past it.
   const ask = async (user: string) => {
     db.prepare('INSERT OR IGNORE INTO curation(scope) VALUES (?)').run(scope);
     db.prepare('UPDATE curation SET tried_at = ? WHERE scope = ?').run(now, scope);
-    try {
-      const { value, usage } = await completeJson(
-        deps.llm!,
-        system(),
-        user,
-        (raw) => raw as Record<string, unknown>,
-        options.signal,
-      );
-      countBudget(db, 'curate', usage);
-      return value;
-    } catch (error) {
-      countBudget(db, 'curate', {});
-      throw error;
-    }
+    const llm = deps.llm!;
+    const counted: Llm = {
+      label: llm.label,
+      async complete(system, user, signal) {
+        if (callsToday(db, 'curate') >= cap) throw new Error('daily limit for organizing reached');
+        const response = await llm.complete(system, user, signal);
+        countBudget(db, 'curate', response.usage);
+        return response;
+      },
+    };
+    const { value } = await completeJson(
+      counted,
+      system(),
+      user,
+      (raw) => raw as Record<string, unknown>,
+      options.signal,
+    );
+    return value;
   };
   const full =
     Boolean(options.full) ||
@@ -278,7 +287,7 @@ export async function curateScope(
       );
     const topicLine = (t: Topic) =>
       hidden(t)
-        ? `t:${t.id}${t.locked ? ` ${t.name} (locked)` : ''}: needs a new ${t.locked ? '' : 'name and '}summary, from its notes below`
+        ? `t:${t.id}${t.locked ? ' (locked)' : ''}: needs a new ${t.locked ? '' : 'name and '}summary, from its notes below`
         : `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}: ${t.summary.slice(0, 200)}`;
     const user = [
       'Mode: update. Place the notes below into existing topics (or new ones), refresh summaries that changed, and rewrite the overall summary.',
@@ -349,7 +358,8 @@ export async function curateScope(
   let user: string;
   // The notes the model is shown: any summary it writes may hold words of each of them.
   const shown = new Map<number, Note>();
-  const header = `Existing topics:\n${topics.map((t) => (hidden(t) && !t.locked ? `t:${t.id}` : `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}`)).join('\n') || 'none'}`;
+  // A locked name may be the model's too, when its person rewrote only the summary: none is shown that agents may not read.
+  const header = `Existing topics:\n${topics.map((t) => (hidden(t) ? `t:${t.id}${t.locked ? ' (locked)' : ''}` : `t:${t.id} ${t.name}${t.locked ? ' (locked)' : ''}`)).join('\n') || 'none'}`;
   if (clustered) {
     const k = Math.max(5, Math.min(14, Math.ceil(withVectors.length / 25)));
     const assign = kmeans(
@@ -434,7 +444,13 @@ export async function curateScope(
         usedTopics.add(tid);
       }
     const assignments: { id: number; topic: number | null; by: 'auto' }[] = [];
-    const read = (c: Cited) => record(c.text, [...shown.values()]);
+    // The names it is shown came from what those topics' summaries were written from.
+    const read = (c: Cited) =>
+      record(
+        c.text,
+        [...shown.values()],
+        topics.map((t) => t.id),
+      );
     groups.forEach((g, gi) => {
       const members = new Set(g.members);
       const c = cite(g.summary.slice(0, 600), members.size ? members : allowed);

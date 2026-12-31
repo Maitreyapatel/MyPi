@@ -12,7 +12,7 @@ import {
   type TopicView,
 } from '@mypi/shared';
 import { newBatch, type Db, type Row } from './db.js';
-import { readOf, readText, sumOf } from './topic-read.js';
+import { readOf, recordOf, sumOf } from './topic-read.js';
 import { toEpisode } from './search.js';
 import { toItem, type Items } from './items.js';
 import { withRuleUse } from './note-use.js';
@@ -240,12 +240,15 @@ export function editTopic(db: Db, id: number, patch: { name?: string; summary?: 
   if (!row) throw new UserError(`No topic ${id}.`, undefined, 'NOT_FOUND');
   const name = patch.name?.trim().slice(0, 80) || String(row.name);
   const summary = patch.summary !== undefined ? patch.summary.slice(0, 600) : String(row.summary);
-  // The person's own words come from no note. A rename keeps what the summary was written from, and when.
+  // The person's own words come from no note. A rename keeps what the summary was written from; new words for the summary
+  // keep it too while the name is the model's, which came from the same notes.
   const before = readOf(row);
   const read =
-    summary !== String(row.summary)
-      ? readText(db, summary, [])
-      : JSON.stringify({ ...before, sum: sumOf(summary) });
+    summary === String(row.summary)
+      ? JSON.stringify({ ...before, sum: sumOf(summary) })
+      : name !== String(row.name)
+        ? recordOf(summary, [])
+        : recordOf(summary, [], [before]);
   db.prepare(
     'UPDATE topics SET name = ?, summary = ?, locked = 1, read = ?, updated = ? WHERE id = ?',
   ).run(name, summary, read, Date.now(), id);
