@@ -57,16 +57,23 @@ function ExpertCard({ e, all, reload }: { e: ExpertView; all: boolean; reload: (
         <a className="expert-name" href={href({ page: 'expert', id: e.id })}>
           {e.name}
         </a>
-        <code className="expert-slug">@{e.slug}</code>
+        {!e.unnamed && <code className="expert-slug">@{e.slug}</code>}
       </div>
       <p className="small muted">{facts}</p>
       {e.summary ? (
         <p className="expert-summary">{e.summary}</p>
+      ) : e.topicSummary ? (
+        <>
+          <p className="expert-summary">{e.topicSummary}</p>
+          <p className="small muted">{REWRITTEN}</p>
+        </>
       ) : (
         <p className="small muted">No summary yet.</p>
       )}
       {e.reason && <p className="small muted">{e.reason}</p>}
-      {e.unnamed && <p className="small muted">{UNNAMED}</p>}
+      {e.unnamed && (
+        <p className="small muted">{e.state === 'used' ? UNNAMED : UNNAMED_PROPOSAL}</p>
+      )}
       {e.state !== 'used' && !e.lost && (
         <div className="row expert-acts">
           <button className="primary" onClick={() => void decide(e, 'used', reload)}>
@@ -81,7 +88,6 @@ function ExpertCard({ e, all, reload }: { e: ExpertView; all: boolean; reload: (
   );
 }
 
-/** `#/agents`: Your MyPi on top, then for the project chosen its proposals, its experts and those set aside. */
 /** The person keeps the name an expert waits with: it is theirs now, and comes along. */
 async function keepName(e: Pick<ExpertView, 'id' | 'name'>, done: () => void) {
   try {
@@ -98,6 +104,12 @@ async function keepName(e: Pick<ExpertView, 'id' | 'name'>, done: () => void) {
 /** An expert in use that waits for a name agents may read (0.38). */
 const UNNAMED =
   'MyPi names it again from its notes first, usually within 3 hours. It comes along then, or now if you keep or change its name.';
+/** A proposal under such a name. */
+const UNNAMED_PROPOSAL =
+  'After your yes, MyPi names it again from its notes first. Keep or change the name to bring it at once.';
+/** MyPi's summary of the topic, while agents get none. */
+const REWRITTEN = 'Agents get a summary once MyPi has written it again from these notes.';
+/** `#/agents`: Your MyPi on top, then for the project chosen its proposals, its experts and those set aside. */
 export function AgentsPage({ project }: { project?: string | undefined }) {
   const [view, setView] = useState<ExpertsView | null>(null);
   const [error, setError] = useState('');
@@ -271,6 +283,11 @@ function Summary({ e, reload }: { e: ExpertView; reload: () => void }) {
       {text === null ? (
         <>
           <p className="expert-summary">{e.summary || 'Nothing yet.'}</p>
+          {!e.summary && e.topicSummary && (
+            <p className="small muted">
+              MyPi&apos;s summary of its topic, before it is written again: {e.topicSummary}
+            </p>
+          )}
           <p className="small muted">
             {e.state === 'used'
               ? 'At the start of each session in the project, agents read this line:'
@@ -384,7 +401,7 @@ export function ExpertPage({ id }: { id: number }) {
           )}
           <p className="expert-line">
             <StateBadge state={e.state} />
-            <code>@{e.slug}</code>
+            {!e.unnamed && <code>@{e.slug}</code>}
             <span className="muted small">
               {[restsOn(e), ...sinceWords({ ...e, fresh: 0 })].join(' · ')}
             </span>
@@ -418,12 +435,13 @@ export function ExpertPage({ id }: { id: number }) {
         </p>
       )}
       {e.reason && <p className="notice small">{e.reason}</p>}
-      {e.unnamed && (
+      {e.unnamed && e.state === 'used' && (
         <div className="notice small">
           <p>{UNNAMED}</p>
           <button onClick={() => void keepName(e, load)}>Keep this name</button>
         </div>
       )}
+      {e.unnamed && e.state === 'proposed' && <p className="notice small">{UNNAMED_PROPOSAL}</p>}
       {fresh > 0 && (
         <p className="notice small" role="status">
           {fresh === 1 ? '1 note came' : `${fresh} notes came`} since you last looked.

@@ -32,8 +32,8 @@ export interface Expert {
   /** Its topic was taken away, and merged into none: the person should look. */
   lost: boolean;
   /**
-   * In use, but its topic's name may hold words agents may not read (0.38): it comes along once MyPi has written its topic
-   * again and it has taken that name, or once its person names it.
+   * In use or proposed, and its topic's name may hold words agents may not read (0.38): in use, it comes along once MyPi has
+   * written its topic again and it has taken that name, or once its person names it.
    */
   unnamed?: true;
   created: number;
@@ -51,7 +51,13 @@ export interface ExpertNote {
   author: string | null;
 }
 /** An expert as the page and `mypi experts` get it: with its project's name, and in how many sessions it came along. */
-export type ExpertView = Expert & { projectName: string; sessionsUsed: number; shown?: boolean };
+export type ExpertView = Expert & {
+  projectName: string;
+  sessionsUsed: number;
+  shown?: boolean;
+  /** For its person only: MyPi's summary of the topic, also while agents get none (0.38). */
+  topicSummary?: string;
+};
 /** What `/experts` answers: `waiting`, the proposals behind the three shown. */
 export interface ExpertsView {
   experts: ExpertView[];

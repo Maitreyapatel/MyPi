@@ -102,11 +102,18 @@ export function expertsForPrompt(
 }
 
 /** An expert as the page and the command read it, with its project's name and in how many sessions it came along. */
-const forPage = (d: DaemonContext, { from: _from, ...e }: Expert, counts: Map<number, number>) => ({
-  ...e,
-  projectName: projectName(d.memory.db, e.scope) ?? e.scope,
-  sessionsUsed: counts.get(e.id) ?? 0,
-});
+const forPage = (d: DaemonContext, { from: _from, ...e }: Expert, counts: Map<number, number>) => {
+  // The person's own page shows MyPi's summary of the topic, as Knowledge does, also while agents get none.
+  const topic = d.memory.db.prepare('SELECT summary FROM topics WHERE id = ?').get(e.topic) as
+    | { summary: string | null }
+    | undefined;
+  return {
+    ...e,
+    projectName: projectName(d.memory.db, e.scope) ?? e.scope,
+    sessionsUsed: counts.get(e.id) ?? 0,
+    ...(topic?.summary?.trim() ? { topicSummary: topic.summary.trim() } : {}),
+  };
+};
 
 export function expertsPlugin(d: DaemonContext) {
   const { memory, routes, events } = d;

@@ -5,6 +5,7 @@ import type { Items } from './items.js';
 import { pinNames } from './experts.js';
 import { completeJson, type Llm } from './llm.js';
 import {
+  EXPERT_NOTES,
   expertsDue,
   expertTopics,
   hasExpertInUse,
@@ -40,6 +41,7 @@ interface Note {
   topic: number | null;
   by: string | null;
   updated: number;
+  pinned: boolean;
 }
 interface Topic {
   id: number;
@@ -84,6 +86,7 @@ function notesIn(db: Db, scope: string): Note[] {
     topic: r.topic == null ? null : Number(r.topic),
     by: (r.topic_by as string | null) ?? null,
     updated: Number(r.updated),
+    pinned: r.status === 'pinned',
   }));
 }
 function topicsIn(db: Db, scope: string): Topic[] {
@@ -178,14 +181,14 @@ export async function curateScope(
     now - Math.max(Number(state?.curated_at ?? 0), Number(state?.tried_at ?? 0)) >= 3 * HOUR &&
     spentOf(db, scope) + 2 <= half(cap) &&
     callsToday(db, 'curate-failed') + 2 <= half(cap) &&
-    callsToday(db, 'curate') + 2 <= limit;
+    callsToday(db, 'curate') + 2 <= Math.min(limit, half(cap));
   if (!options.force) {
     if (state?.digest === digest) return skip('unchanged');
     if (notes.length < 6) return skip('too few notes');
     if (state?.curated_at && now - Number(state.curated_at) < 20 * HOUR)
       return skip('curated recently');
-    // After a try that gave nothing, the next waits 3 hours, and for room in what this project may spend (spentOf), and in
-    // what failed tries of all projects may.
+    // After a try that gave nothing, the next waits 3 hours, and for room in what this project may spend (spentOf), in what
+    // failed tries of all projects may, and in the first half of the day's calls.
     if (Number(state?.tried_at ?? 0) > Number(state?.curated_at ?? 0) && !rested)
       return skip('tried recently');
   }
@@ -552,7 +555,10 @@ async function writeExperts(
     row: t,
     own: ownName(t.locked),
     clear: readable(db, readOf(t), mine),
-    members: notes.filter((n) => n.topic === Number(t.id)).slice(0, 40),
+    members: notes
+      .filter((n) => n.topic === Number(t.id))
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated - a.updated || b.id - a.id)
+      .slice(0, EXPERT_NOTES),
   }));
   const shown = picked.flatMap((t) => t.members);
   // Any summary it writes may hold words of each name it is shown: what those came from goes into every record.

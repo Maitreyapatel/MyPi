@@ -47,14 +47,19 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
   are written in a call of their own, which shows the model only the topics' own notes, and a name agents may read. So
   a change elsewhere in the project takes no expert's summary away. A summary from a pass that was shown words agents
   may not read keeps that in its record, and the topic waits like an old one if it becomes an expert.
-- That call comes within 3 hours of a change agents may not read, and once a day for new notes, or a cited note that
-  went to another topic. For all projects together it takes at most half of the day's calls (one try, at a small
-  limit), and ordinary passes leave it the last two. A topic with no note left to read wants none.
+- That call comes within 3 hours of a change agents may not read, or of a cited note that went to another topic, and
+  once a day for new notes. It shows each topic's pinned notes, then its newest, 40 at most, as its page lists them; the
+  others want no call. It writes six topics at most; a seventh waits 3 hours more. For all projects together it takes
+  at most half of the day's calls (one try, at a small limit), and ordinary passes leave it the last two. A topic with
+  no note left to read wants none. Its topic's name on Knowledge changes with it when the old name may hold words
+  agents may not read; the expert keeps its own.
 - Every call of the topic maker's model counts against its daily limit, also a second try for an answer of no use, and
   none goes past it. After a try that gave nothing, the next waits 3 hours. A project's retries and experts' summaries
   take at most half of the day's calls, counted for each project and every id merged into it. Failed tries of all
-  projects take at most half too, counted apart: another project's failures hold back none of its experts. Its first
-  try after a pass that worked is an ordinary pass, as before 0.38, and may go 2 calls past that half.
+  projects take at most half too, counted apart: another project's failures hold back none of its experts. A retry runs
+  only while half of the day's calls are unused. Its first try after a pass that worked is an ordinary pass, as before
+  0.38, and may go 2 calls past that half. The day's calls stay shared, as before 0.38: on a day when experts are
+  written and several projects fail, work that comes late may wait for the next day.
 - Names are covered too: a name that stays keeps what it came from in the record. A name the person wrote stays, and so
   does one agents may read; a model's name they may not read gets a new one, also under a lock the person set for
   summary words alone. That lock has a value of its own (3); a lock of 1 is a name the person wrote, as every release
@@ -65,6 +70,8 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
   along. So do the experts of topics from before 0.38, which have no record. A name its person saved in an older release
   counts as theirs, also one saved unchanged: with a note forgotten later, it can carry that note's words. A call that writes
   several experts keeps, with each summary, what every name it showed came from. Words the person wrote for an expert stay as written.
+  A proposal under a name MyPi cannot vouch for says so, and shows no `@name`. Its card shows MyPi's summary of the
+  topic, as Knowledge does, also while agents get none.
 - When the topic maker merges a topic, its expert follows, and so it does into the project that two projects merge into.
   When two experts meet in one topic, the one in use stays, then the older one; the other is set aside, with the reason,
   and can only be looked at. When the notes of one its person set aside come to another, that one waits for a new yes.

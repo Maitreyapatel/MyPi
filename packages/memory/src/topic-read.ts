@@ -149,6 +149,8 @@ const HOUR = 3_600_000;
  * longer read, or none; and once a day, one with notes it was not written from, or citing a note that went to another topic.
  * A topic with no note left that may be read wants nothing: there is nothing to write it from.
  */
+/** How many of its topic's notes an expert's summary is written from: pinned first, then the newest, as its page lists them. */
+export const EXPERT_NOTES = 40;
 export function expertsDue(db: Db, scope: string, now = Date.now()): Row[] {
   const topics = db
     .prepare(
@@ -159,7 +161,8 @@ export function expertsDue(db: Db, scope: string, now = Date.now()): Row[] {
   if (!topics.length) return [];
   const mine = projectsOf(db, scope);
   const notesOf = db.prepare(
-    `SELECT id FROM items WHERE topic = ? AND kind = 'project' AND status IN ('active','pinned') AND held = 0 AND hidden = 0`,
+    `SELECT id FROM items WHERE topic = ? AND kind = 'project' AND status IN ('active','pinned') AND held = 0 AND hidden = 0
+     ORDER BY status = 'pinned' DESC, updated DESC, id DESC`,
   );
   return topics.filter((t) => {
     const notes = (notesOf.all(Number(t.id)) as Row[]).map((r) => Number(r.id));
@@ -172,9 +175,11 @@ export function expertsDue(db: Db, scope: string, now = Date.now()): Row[] {
     } catch {
       // No citations kept.
     }
+    // Agents drop a sentence whose note left the topic: that is written again at once, new notes once a day.
+    if (cites.some((id) => !notes.includes(id))) return true;
     return (
       now - Number(t.updated) >= 20 * HOUR &&
-      (notes.some((id) => !read.ids.includes(id)) || cites.some((id) => !notes.includes(id)))
+      notes.slice(0, EXPERT_NOTES).some((id) => !read.ids.includes(id))
     );
   });
 }

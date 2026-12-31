@@ -173,7 +173,8 @@ function allExperts(db: Db, only?: string): Expert[] {
         : { notes: 0, sessions: 0, first: null, last: null };
     const summary = agentSummary(db, row, topic, scope, mineOf(scope));
     const unnamed =
-      row.state === 'used' && !row.slug && !(topic && nameReadable(db, topic, mineOf(scope)));
+      ((row.state === 'used' && !row.slug) || row.state === 'proposed') &&
+      !(topic && nameReadable(db, topic, mineOf(scope)));
     return {
       id: Number(row.id),
       scope,

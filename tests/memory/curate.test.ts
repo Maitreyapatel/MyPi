@@ -402,6 +402,50 @@ test("one project's retries and experts' summaries take half of the day's calls,
       `INSERT INTO budget(day, purpose, calls) SELECT day, 'curate-spent:p0', 6 FROM budget WHERE purpose = 'curate'`,
     ).run();
     expect((await run()).reason).toBe('tried recently');
+    // A retry also waits for room in the first half of the day's calls.
+    db.prepare(`UPDATE budget SET calls = 0 WHERE purpose = 'curate-spent:p0'`).run();
+    db.prepare(`UPDATE budget SET calls = 5 WHERE purpose = 'curate'`).run();
+    expect((await run()).reason).toBe('tried recently');
+    db.prepare(`UPDATE budget SET calls = 4 WHERE purpose = 'curate'`).run();
+    await expect(run()).rejects.toThrow();
+  } finally {
+    await dir.cleanup();
+  }
+});
+
+test('an expert of more than 40 notes is written from its pinned and newest, and again at once when a cited note leaves', async () => {
+  const { dir, db, items, ids } = await fixture(110);
+  try {
+    const hour = 3_600_000;
+    let now = 100 * hour;
+    const answer = (_: string, user: string) =>
+      JSON.stringify({
+        topics: [...user.matchAll(/^t:(\d+)/gm)].map((m) => ({
+          id: Number(m[1]),
+          name: 'Tests',
+          summary: `Tests run with pnpm [m:${ids[1]}].`,
+        })),
+      });
+    const llm = fakeLlm([full(ids), answer]);
+    await curateScope({ db, items, llm, now: () => now }, 'p1');
+    const [testing, deploying] = projectHub(db, 'p1').topics.map((t) => t.id) as [number, number];
+    db.prepare('UPDATE items SET updated = id').run();
+    db.prepare(`UPDATE items SET status = 'pinned' WHERE id = ?`).run(ids[1]!);
+    db.prepare(
+      `INSERT INTO experts(topic, scope, state, name, slug, created, decided, updated) VALUES (?, 'p1', 'used', 'Testing', 'testing', 1, 1, 1)`,
+    ).run(testing);
+    db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[3]!);
+    now += 3 * hour;
+    expect((await curateScope({ db, items, llm, now: () => now }, 'p1')).mode).toBe('experts');
+    // Of its 55 notes: the pinned one first, then the 39 newest, as its page lists them.
+    const shown = [...llm.calls.at(-1)!.user.matchAll(/^m:(\d+) /gm)].map((m) => Number(m[1]));
+    const testingIds = ids.filter((_, i) => i % 2);
+    expect(shown).toEqual([ids[1], ...testingIds.slice(-39).reverse()]);
+    // The 15 older ones never come into it: they want no call the next day.
+    expect(summaryWanted(db, 'p1', now + 21 * hour)).toBe(false);
+    // Agents drop its sentence once the note it cites goes to another topic: it is written again within 3 hours.
+    db.prepare('UPDATE items SET topic = ? WHERE id = ?').run(deploying, ids[1]!);
+    expect(summaryWanted(db, 'p1', now + hour)).toBe(true);
   } finally {
     await dir.cleanup();
   }

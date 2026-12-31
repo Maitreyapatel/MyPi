@@ -209,8 +209,12 @@ test('said yes to under a name agents may not read, an expert waits for one, and
   items.forget(c!, 'test');
   proposeExperts(db, 10);
   const [e] = listExperts(db, 'p1');
-  // The person sees the proposal as it is; at the yes nothing of it reaches agents.
-  expect(e).toMatchObject({ name: 'Deploy admin PIN 4711', slug: 'deploy-admin-pin-4711' });
+  // The person sees the proposal as it is, marked: at the yes nothing of it reaches agents.
+  expect(e).toMatchObject({
+    name: 'Deploy admin PIN 4711',
+    slug: 'deploy-admin-pin-4711',
+    unnamed: true,
+  });
   const used = changeExpert(db, e!.id, { state: 'used' });
   expect(used).toMatchObject({ state: 'used', unnamed: true, summary: '' });
   expect(comesAlong(used)).toBe(false);

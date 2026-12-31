@@ -234,7 +234,14 @@ it('the page reads and writes nothing; set aside, an expert no longer comes alon
   const ready = topic('Later');
   for (const s of ['x', 'y', 'z']) note(ready, `Later ${s}.`, s);
   const before = memory.db.prepare('SELECT count(*) AS n FROM experts').get();
+  memory.db.prepare(`UPDATE topics SET summary = 'Repairs go first.' WHERE name = 'Repairs'`).run();
   const list = await call('/experts', { cwd: repo });
+  // Its person sees MyPi's summary of the topic, also while agents get none.
+  expect(
+    (list.experts as { slug: string; summary: string; topicSummary?: string }[]).find(
+      (e) => e.slug === 'repairs',
+    ),
+  ).toMatchObject({ summary: '', topicSummary: 'Repairs go first.' });
   expect(memory.db.prepare('SELECT count(*) AS n FROM experts').get()).toEqual(before);
   const experts = list.experts as { slug: string; state: string }[];
   expect(experts.map((e) => [e.slug, e.state])).toEqual([

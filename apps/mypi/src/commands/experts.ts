@@ -29,11 +29,13 @@ const expertLines = (e: ExpertView, places: boolean): string[] => [
     ? [`      ${e.summary.length > 160 ? `${e.summary.slice(0, 157)}...` : e.summary}`]
     : []),
   ...(e.reason ? [`      ${e.reason}`] : []),
-  ...(e.unnamed
+  ...(e.unnamed && e.state === 'used'
     ? [
         '      MyPi names it again from its notes first, usually within 3 hours. It comes along then, or when you rename it.',
       ]
-    : []),
+    : e.unnamed && e.state === 'proposed'
+      ? ['      After a yes, MyPi names it again from its notes first, unless you rename it.']
+      : []),
 ];
 export function listLines(list: ExpertList, all: boolean): string[] {
   if (!list.experts.length)
