@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.38.1 (2026-12-31)
 
 - **Search by meaning keeps working while the background service runs.** Before, it stopped 15 minutes after the service started; its model now runs in a process of its own.
 
