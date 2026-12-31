@@ -172,6 +172,8 @@ function allExperts(db: Db, only?: string): Expert[] {
         ? sized(db, scope, Number(row.topic))
         : { notes: 0, sessions: 0, first: null, last: null };
     const summary = agentSummary(db, row, topic, scope, mineOf(scope));
+    const unnamed =
+      row.state === 'used' && !row.slug && !(topic && nameReadable(db, topic, mineOf(scope)));
     return {
       id: Number(row.id),
       scope,
@@ -192,6 +194,7 @@ function allExperts(db: Db, only?: string): Expert[] {
       changed: { name: row.name != null, summary: row.summary != null },
       // Its topic is gone, or its notes went to another expert.
       lost: !topic || topic.archived != null,
+      ...(unnamed ? { unnamed: true as const } : {}),
       created: Number(row.created),
       decided: row.decided == null ? null : Number(row.decided),
     };
@@ -368,6 +371,24 @@ export interface ExpertChange {
   /** The person looked at its notes. */
   seen?: boolean;
 }
+/** Whether agents may read a topic's name: its person wrote it, or it came with a summary they may read. */
+const nameReadable = (db: Db, topic: Row, mine: Set<string>): boolean =>
+  Number(topic.locked) === 2 || readable(db, readOf(topic), mine);
+
+/**
+ * An expert in use that waits for a name agents may read takes its topic's, once they may read that (0.38): when MyPi has
+ * written the topic again, or its person named the topic.
+ */
+export function pinNames(db: Db, scope: string): void {
+  for (const e of allExperts(db, scope))
+    if (e.state === 'used' && !e.lost && !e.unnamed && !e.changed.name)
+      db.prepare('UPDATE experts SET name = ?, slug = ? WHERE id = ? AND slug IS NULL').run(
+        e.name,
+        e.slug,
+        e.id,
+      );
+}
+
 /** The person decides about an expert. A used expert keeps its name, so that `@name` keeps working. */
 export function changeExpert(db: Db, id: number, change: ExpertChange, now = Date.now()): Expert {
   const before = expertById(db, id);
@@ -394,11 +415,24 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
       (db.prepare('SELECT name FROM topics WHERE id = ?').get(before.topic) as Row | undefined)
         ?.name ?? before.name,
     );
+  // Its topic's name, taken at the yes or given back, is kept only while agents may read it; else the expert waits for one.
+  const topicRow =
+    before.topic > 0
+      ? (db.prepare('SELECT * FROM topics WHERE id = ?').get(before.topic) as Row | undefined)
+      : undefined;
+  const waits =
+    inUse &&
+    !(topicRow && nameReadable(db, topicRow, projectsOf(db, before.scope))) &&
+    (change.name === null ||
+      (change.name === undefined &&
+        change.state === 'used' &&
+        before.state !== 'used' &&
+        !before.changed.name));
   const name =
     change.name === undefined
       ? undefined
       : change.name === null
-        ? inUse
+        ? inUse && !waits
           ? topicName()
           : null
         : redact(change.name).replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -430,10 +464,10 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
       change.state,
       change.state === 'proposed' ? null : now,
       // Taken into use, it keeps the `@name` it has now.
-      change.state === 'used' ? (name ? baseSlug(name, id) : before.slug) : null,
+      change.state === 'used' && !waits ? (name ? baseSlug(name, id) : before.slug) : null,
     );
     // Its name stays when the topic maker renames the topic.
-    if (change.state === 'used' && name === undefined && !before.changed.name) {
+    if (change.state === 'used' && name === undefined && !before.changed.name && !waits) {
       sets.push('name = ?');
       values.push(before.name);
     }
@@ -444,9 +478,9 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
   if (name !== undefined) {
     sets.push('name = ?');
     values.push(name);
-    if (inUse && name && change.state === undefined) {
+    if (inUse && change.state === undefined && (name || waits)) {
       sets.push('slug = ?');
-      values.push(baseSlug(name, id));
+      values.push(name ? baseSlug(name, id) : null);
     }
   }
   if (summary !== undefined) {

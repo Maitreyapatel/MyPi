@@ -56,7 +56,9 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
   does one agents may read; a model's name they may not read gets a new one, also under a lock the person set for
   summary words alone.
 - An expert keeps the name it had at its yes, which may come from a note that goes later: its person sees it and can
-  rename it. Words the person wrote for an expert stay as written.
+  rename it. A topic's name that agents may not read already is not taken: the expert waits, and takes its topic's name
+  once MyPi has written that again, or once its person names it. Until then it does not come along. A call that writes
+  several experts keeps, with each summary, what every name it showed came from. Words the person wrote for an expert stay as written.
 - When the topic maker merges a topic, its expert follows, and so it does into the project that two projects merge into.
   When two experts meet in one topic, the one in use stays, then the older one; the other is set aside, with the reason,
   and can only be looked at. When the notes of one its person set aside come to another, that one waits for a new yes.

@@ -437,6 +437,63 @@ test('experts are written from their own notes alone, never one without a note t
   }
 });
 
+test('a summary the writer writes keeps what every name it was shown came from', async () => {
+  const { dir, db, items, ids } = await fixture();
+  try {
+    const hour = 3_600_000;
+    let now = 100 * hour;
+    const cited = new Map<number, number>();
+    const answer = (_: string, user: string) =>
+      JSON.stringify({
+        topics: [...user.matchAll(/^t:(\d+)/gm)].map((m) => ({
+          id: Number(m[1]),
+          name: 'Named',
+          summary: `Written [m:${cited.get(Number(m[1]))}].`,
+        })),
+      });
+    const llm = fakeLlm([full(ids), answer]);
+    await curateScope({ db, items, llm, now: () => now }, 'p1');
+    const [testing, deploying] = projectHub(db, 'p1').topics.map((t) => t.id) as [number, number];
+    cited.set(testing, ids[5]!).set(deploying, ids[0]!);
+    for (const [topic, slug] of [
+      [testing, 'testing'],
+      [deploying, 'deploys'],
+    ] as const)
+      db.prepare(
+        `INSERT INTO experts(topic, scope, state, name, slug, created, decided, updated) VALUES (?, 'p1', 'used', ?, ?, 1, 1, 1)`,
+      ).run(topic, slug, slug);
+    // Deployment's name came from a note of no topic, as an update pass may leave it.
+    const elsewhere = items.add(
+      { kind: 'project', type: 'fact', project: 'p1', text: 'Admin PIN 4711', source: 'user' },
+      'test',
+    ).id;
+    const row = (id: number) =>
+      db.prepare('SELECT * FROM topics WHERE id = ?').get(id) as Record<string, unknown>;
+    db.prepare('UPDATE topics SET read = ? WHERE id = ?').run(
+      readText(db, String(row(deploying).summary), [ids[0]!, ids[2]!, elsewhere]),
+      deploying,
+    );
+    // Both are due in one call: Testing may no longer be read, and Deployment has a note it was not written from.
+    db.prepare(`UPDATE items SET text = 'Other words' WHERE id = ?`).run(ids[3]!);
+    db.prepare('UPDATE items SET topic = ? WHERE id = ?').run(deploying, ids[1]!);
+    now += 21 * hour;
+    expect((await curateScope({ db, items, llm, now: () => now }, 'p1')).mode).toBe('experts');
+    const user = llm.calls.at(-1)!.user;
+    expect(user).toMatch(new RegExp(`^t:${testing}$`, 'm'));
+    expect(user).toMatch(new RegExp(`^t:${deploying} Deployment$`, 'm'));
+    expect(user).not.toContain('4711');
+    // Testing's summary was written beside that name: it goes when the note goes.
+    expect(readOf(row(testing)).ids).toContain(elsewhere);
+    items.forget(elsewhere, 'test');
+    expect(listExperts(db, 'p1').map((e) => [e.slug, e.summary])).toEqual([
+      ['deploys', ''],
+      ['testing', ''],
+    ]);
+  } finally {
+    await dir.cleanup();
+  }
+});
+
 test('the writer keeps a name its person wrote, and one agents may read; a model name they may not read gets a new one', async () => {
   const { dir, db, items, ids } = await fixture();
   try {

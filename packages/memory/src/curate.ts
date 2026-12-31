@@ -2,6 +2,7 @@ import { agentLine, sha256, type Cited, promptFile } from '@mypi/shared';
 import { centroid, kmeans } from './cluster.js';
 import { callsToday, countBudget, newBatch, today, transaction, type Db, type Row } from './db.js';
 import type { Items } from './items.js';
+import { pinNames } from './experts.js';
 import { completeJson, type Llm } from './llm.js';
 import {
   expertsDue,
@@ -160,6 +161,7 @@ export async function curateScope(
   const reserve = cap >= 6 && hasExpertInUse(db) ? 2 : 0;
   const limit = cap - reserve;
   const experts = new Set(scope === 'profile' ? [] : expertTopics(db, scope));
+  if (experts.size) pinNames(db, scope);
   // A try may take two calls: there must be room for both.
   if (
     experts.size &&
@@ -521,6 +523,8 @@ async function writeExperts(
     members: notes.filter((n) => n.topic === Number(t.id)).slice(0, 40),
   }));
   const shown = picked.flatMap((t) => t.members);
+  // Any summary it writes may hold words of each name it is shown: what those came from goes into every record.
+  const names = picked.filter((t) => t.clear && !t.own).map((t) => readOf(t.row));
   const user = [
     'Mode: experts. Agents who work in this project get each topic below as an expert. Write the summary of each again, from its own notes alone. Name each topic shown without a name.',
     picked
@@ -562,12 +566,14 @@ async function writeExperts(
         kept ? String(t.row.name) : given,
         c.text,
         JSON.stringify(c.cites),
-        recordOf(c.text, shown, t.clear && !t.own ? [readOf(t.row)] : []),
+        recordOf(c.text, shown, names),
         now,
         Number(t.row.id),
       );
     }
   });
+  // An expert that waited for a name agents may read takes its topic's new one.
+  pinNames(db, scope);
   return { scope, mode: 'experts', calls: 1, topics: topicsIn(db, scope).length };
 }
 function insertTopic(

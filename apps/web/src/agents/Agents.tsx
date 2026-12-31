@@ -64,6 +64,7 @@ function ExpertCard({ e, all, reload }: { e: ExpertView; all: boolean; reload: (
         <p className="small muted">No summary yet.</p>
       )}
       {e.reason && <p className="small muted">{e.reason}</p>}
+      {e.unnamed && <p className="small muted">{UNNAMED}</p>}
       {e.state !== 'used' && !e.lost && (
         <div className="row expert-acts">
           <button className="primary" onClick={() => void decide(e, 'used', reload)}>
@@ -79,6 +80,9 @@ function ExpertCard({ e, all, reload }: { e: ExpertView; all: boolean; reload: (
 }
 
 /** `#/agents`: Your MyPi on top, then for the project chosen its proposals, its experts and those set aside. */
+/** An expert in use that waits for a name agents may read (0.38). */
+const UNNAMED =
+  'Its name may hold words of a note that went. It comes along once MyPi has written its topic again, or when you rename it.';
 export function AgentsPage({ project }: { project?: string | undefined }) {
   const [view, setView] = useState<ExpertsView | null>(null);
   const [error, setError] = useState('');
@@ -399,6 +403,7 @@ export function ExpertPage({ id }: { id: number }) {
         </p>
       )}
       {e.reason && <p className="notice small">{e.reason}</p>}
+      {e.unnamed && <p className="notice small">{UNNAMED}</p>}
       {fresh > 0 && (
         <p className="notice small" role="status">
           {fresh === 1 ? '1 note came' : `${fresh} notes came`} since you last looked.

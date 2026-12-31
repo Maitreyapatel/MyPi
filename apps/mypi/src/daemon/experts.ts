@@ -3,6 +3,7 @@
 // when the agent calls `memory_expert`. The same for Pi (`/recall`) as for Claude Code and Codex (`/agent/prompt`).
 import {
   agentLine,
+  comesAlong,
   EXPERTS_HEADER,
   expertBlock,
   expertsAtStart,
@@ -61,7 +62,7 @@ export function expertsForPrompt(
   if (isRunSession(session) || sessionPaused(db, session)) return NONE;
   try {
     const scope = d.memory.project(cwd).id;
-    const used = listExperts(db, scope).filter((e) => e.state === 'used' && !e.lost);
+    const used = listExperts(db, scope).filter(comesAlong);
     if (!used.length) return NONE;
     const reset = lastReset(db, session) ?? 0;
     const since = expertUsesIn(db, session, reset);
@@ -192,9 +193,9 @@ export function expertsPlugin(d: DaemonContext) {
     const name = str(b, 'name', 200);
     const scope = memory.project(cwd).id;
     const found = expertByName(memory.db, scope, name);
-    const expert = found?.state === 'used' && !found.lost ? found : null;
+    const expert = found && comesAlong(found) ? found : null;
     if (!expert) {
-      const known = listExperts(memory.db, scope).filter((e) => e.state === 'used' && !e.lost);
+      const known = listExperts(memory.db, scope).filter(comesAlong);
       const asked = agentLine(slugOf(name.replace(/^@/, '')) || name);
       return {
         found: false,

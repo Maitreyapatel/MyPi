@@ -117,12 +117,16 @@ export function readable(db: Db, read: TopicRead, mine: Set<string>): boolean {
   });
 }
 
-/** The topics whose summaries agents get, of one project or of all: those of experts in use without words of their own. */
+/**
+ * The topics MyPi writes for agents, of one project or of all: those of experts in use without words of their own, and of
+ * those that wait for a name agents may read (no `@name` yet).
+ */
 export function expertTopics(db: Db, scope?: string): number[] {
   return (
     db
       .prepare(
-        `SELECT topic FROM experts WHERE state = 'used' AND summary IS NULL AND topic > 0 AND (?1 IS NULL OR scope = ?1)`,
+        `SELECT topic FROM experts WHERE state = 'used' AND (summary IS NULL OR slug IS NULL) AND topic > 0
+         AND (?1 IS NULL OR scope = ?1)`,
       )
       .all(scope ?? null) as Row[]
   ).map((r) => Number(r.topic));
@@ -139,7 +143,7 @@ export function expertsDue(db: Db, scope: string, now = Date.now()): Row[] {
   const topics = db
     .prepare(
       `SELECT t.* FROM experts e JOIN topics t ON t.id = e.topic
-       WHERE e.state = 'used' AND e.summary IS NULL AND e.scope = ? AND t.archived IS NULL`,
+       WHERE e.state = 'used' AND (e.summary IS NULL OR e.slug IS NULL) AND e.scope = ? AND t.archived IS NULL`,
     )
     .all(scope) as Row[];
   if (!topics.length) return [];

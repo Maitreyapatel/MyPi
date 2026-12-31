@@ -31,6 +31,11 @@ export interface Expert {
   changed: { name: boolean; summary: boolean };
   /** Its topic was taken away, and merged into none: the person should look. */
   lost: boolean;
+  /**
+   * In use, but its topic's name may hold words agents may not read (0.38): it comes along once MyPi has written its topic
+   * again and it has taken that name, or once its person names it.
+   */
+  unnamed?: true;
   created: number;
   decided: number | null;
 }
@@ -54,6 +59,9 @@ export interface ExpertsView {
   project: string | null;
 }
 
+/** Whether an expert comes along to agents: in use, with its topic, and with a name they may read. */
+export const comesAlong = (e: Pick<Expert, 'state' | 'lost' | 'unnamed'>): boolean =>
+  e.state === 'used' && !e.lost && !e.unnamed;
 /** What the start and the tool need of an expert. */
 export interface ExpertForAgent {
   id: number;

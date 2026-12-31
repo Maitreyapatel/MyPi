@@ -11,6 +11,7 @@ import {
   mergeProjects,
   moveNote,
   openDb,
+  pinNames,
   proposeExperts,
   readText,
   recordExpertUse,
@@ -19,6 +20,7 @@ import {
   type Db,
 } from '@mypi/memory';
 import {
+  comesAlong,
   expertBlock,
   expertsAtStart,
   expertWhole,
@@ -184,11 +186,54 @@ test('a summary from before 0.38 comes to no agent until the topic maker writes 
   expect(e!.summary).toBe('');
   expect(changeExpert(db, e!.id, { state: 'used' }).summary).toBe('');
   expect(summaryWanted(db, 'p1')).toBe(true);
-  // The person's own words come from no note.
+  // The person's own words come from no note; the name still waits for MyPi, or for its person.
   expect(changeExpert(db, e!.id, { summary: 'Ask before a deploy.' }).summary).toBe(
     'Ask before a deploy.',
   );
+  expect(summaryWanted(db, 'p1')).toBe(true);
+  expect(changeExpert(db, e!.id, { name: 'Deploys' })).toMatchObject({ slug: 'deploys' });
   expect(summaryWanted(db, 'p1')).toBe(false);
+});
+
+test('said yes to under a name agents may not read, an expert waits for one, and comes along only then', async () => {
+  const { db, items, topic, note } = await fixture();
+  const t = topic('p1', 'Deploy admin PIN 4711', '');
+  const [a, b, c] = ['a', 'b', 'c', 'd'].map((s) => note('p1', t, `Deploy note ${s}.`, s));
+  // As a pass leaves it that was shown a note forgotten since.
+  const text = `Deploys run from main [m:${a}].`;
+  db.prepare('UPDATE topics SET summary = ?, read = ?, updated = 10 WHERE id = ?').run(
+    text,
+    readText(db, text, [a!, c!]),
+    t,
+  );
+  items.forget(c!, 'test');
+  proposeExperts(db, 10);
+  const [e] = listExperts(db, 'p1');
+  // The person sees the proposal as it is; at the yes nothing of it reaches agents.
+  expect(e).toMatchObject({ name: 'Deploy admin PIN 4711', slug: 'deploy-admin-pin-4711' });
+  const used = changeExpert(db, e!.id, { state: 'used' });
+  expect(used).toMatchObject({ state: 'used', unnamed: true, summary: '' });
+  expect(comesAlong(used)).toBe(false);
+  expect(summaryWanted(db, 'p1')).toBe(true);
+  // Given back its topic's name, it waits too.
+  changeExpert(db, e!.id, { name: 'Ours' });
+  expect(comesAlong(listExperts(db, 'p1')[0]!)).toBe(true);
+  expect(changeExpert(db, e!.id, { name: null })).toMatchObject({ unnamed: true });
+  // MyPi writes the topic again, from its notes: the expert takes that name, which then stays.
+  const again = `Deploys run from main [m:${b}].`;
+  db.prepare('UPDATE topics SET name = ?, summary = ?, read = ? WHERE id = ?').run(
+    'Deploy steps',
+    again,
+    readText(db, again, [a!, b!]),
+    t,
+  );
+  pinNames(db, 'p1');
+  const named = listExperts(db, 'p1')[0]!;
+  expect(named).toMatchObject({ name: 'Deploy steps', slug: 'deploy-steps' });
+  expect(named.unnamed).toBeUndefined();
+  expect(comesAlong(named)).toBe(true);
+  db.prepare(`UPDATE topics SET name = 'Shipping' WHERE id = ?`).run(t);
+  expect(listExperts(db, 'p1')[0]!.slug).toBe('deploy-steps');
 });
 
 test('a summary keeps no sentence that cites a note the expert does not know, and no secret', async () => {
