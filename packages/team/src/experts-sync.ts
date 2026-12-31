@@ -45,11 +45,11 @@ const ahead = (
   keys: readonly string[],
 ) => laterPart(at, part, Number(shadow[time] ?? 0), shadow, keys);
 
-/** Its reason as it goes: one that stays here is "another expert" there (`listExperts` names it by its `@name`). */
-function sentReason(e: Expert, all: Expert[]): string | null {
+/** Its reason as it goes: one that stays here, for any reason, is "another expert" there (here it keeps its `@name`). */
+function sentReason(e: Expert, all: Expert[], staying: Set<number>): string | null {
   let reason = e.reason ?? null;
   for (const other of all)
-    if (reason && other.here && other.scope === e.scope && other.id !== e.id)
+    if (reason && staying.has(other.id) && other.scope === e.scope && other.id !== e.id)
       reason = reason.replace(
         new RegExp(`@${escape(other.slug)}(?![\\w-])`, 'g'),
         'another expert',
@@ -125,6 +125,8 @@ export function sweepExperts(sync: TeamSync): number {
       data: JSON.parse(String(row.data)) as Record<string, unknown>,
     });
   const travel = expertsTravel(sync);
+  // A server that keeps no experts (gone back to 0.38, say) gets none, not even a take-back: it comes once it keeps them.
+  if (!sync.features.has('experts')) return 0;
   // Not travelling, one that went before and is kept here now still leaves the server (with `cloud me off`, say).
   if (
     !travel &&
@@ -146,6 +148,8 @@ export function sweepExperts(sync: TeamSync): number {
     queued++;
   };
   const all = listExperts(db);
+  // Those that stay here, for any reason (`keptHere`): a reason that goes never names one.
+  const staying = new Set(all.filter((x) => !x.received && keptHere(db, x)).map((x) => x.id));
   for (const e of all) {
     if (e.received) continue;
     const row = db.prepare('SELECT * FROM experts WHERE id = ?').get(e.id) as Row;
@@ -178,7 +182,7 @@ export function sweepExperts(sync: TeamSync): number {
         last: e.last,
         used: counts.get(e.id) ?? 0,
       },
-      reason: sentReason(e, all)?.slice(0, 300) ?? null,
+      reason: sentReason(e, all, staying)?.slice(0, 300) ?? null,
       lost: parts.lost,
       read: parts.read,
       named: parts.named,
@@ -249,6 +253,7 @@ export function buildExpertOp(
 ): PushOp | null {
   const travel = expertsTravel(sync);
   const db = sync.db;
+  if (!sync.features.has('experts')) return null;
   const shadow = shadowData(shadowRow);
   const local = db.prepare('SELECT * FROM experts WHERE uid = ?').get(base.uid) as Row | undefined;
   if (!travel && !(local && shadow)) return null;

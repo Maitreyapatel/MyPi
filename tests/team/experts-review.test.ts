@@ -367,3 +367,85 @@ it('an expert that rests on a note held back for a secret stays here, with no tr
   expect(JSON.stringify(w.ann.server.records())).not.toContain(String(secret.uid));
   expect(receivedHere(lap).size).toBe(0);
 });
+
+it('a reason never names an expert that stays for a secret in its name', async () => {
+  w = await world();
+  const { desk, lap } = w;
+  const stays = writeTopic(
+    desk,
+    [addNote(desk, 0), addNote(desk, 1), addNote(desk, 1)],
+    'Staging password: hunter2hunter2',
+  );
+  const releases = writeTopic(
+    desk,
+    [addNote(desk, 0), addNote(desk, 1), addNote(desk, 1)],
+    'Releases',
+  );
+  expect(proposeExperts(db(desk))).toBe(2);
+  db(desk).prepare('UPDATE experts SET created = 1 WHERE topic = ?').run(stays);
+  db(desk).prepare('UPDATE experts SET created = 2 WHERE topic = ?').run(releases);
+  await syncs(desk, lap, desk, lap);
+  db(desk)
+    .prepare('UPDATE topics SET archived = 1, merged_into = ? WHERE id = ?')
+    .run(stays, releases);
+  db(desk).prepare('UPDATE items SET topic = ? WHERE topic = ?').run(stays, releases);
+  proposeExperts(db(desk));
+  await syncs(desk, lap, desk, lap);
+  expect(JSON.stringify(w.ann.server.records())).not.toMatch(/hunter2/);
+  expect(JSON.stringify(db(lap).prepare('SELECT data FROM expert_records').all())).not.toMatch(
+    /hunter2/,
+  );
+});
+
+it('an expert waits for the server to try a team note for secrets: no trace goes before', async () => {
+  w = await world();
+  const { desk, lap } = w;
+  // A note that no server has tried yet, as a team's note in its 10 minutes.
+  const ids = [
+    addNote(desk, 0, 'The staging box: password is hunter2hunter2'),
+    addNote(desk, 1, 'Staging deploys at noon'),
+    addNote(desk, 1, 'Staging runs node 24'),
+  ];
+  db(desk).prepare("UPDATE items SET share = 'pending' WHERE id = ?").run(ids[0]!);
+  db(desk).prepare("DELETE FROM team_outbox WHERE kind = 'note'").run();
+  writeTopic(desk, ids, 'Staging box');
+  expect(proposeExperts(db(desk))).toBe(1);
+  db(desk).prepare("DELETE FROM team_outbox WHERE kind = 'note'").run();
+  expect(listExperts(db(desk))[0]!.here).toBe(true);
+  await syncs(desk, lap, desk, lap);
+  const uid = uidOf(desk, ids[0]!);
+  expect(JSON.stringify(w.ann.server.records().filter((r) => r.kind === 'expert'))).not.toContain(
+    uid,
+  );
+  expect(receivedHere(lap).size).toBe(0);
+});
+
+it('a server that keeps no experts gets none, not even a take-back, until it keeps them again', async () => {
+  const { desk, lap, ids, id, uid } = await deskExpert();
+  await choose(desk, id, { state: 'used' });
+  await syncs(desk, lap);
+  // MyPi Cloud goes back to a release before experts; the desk hears of it.
+  w!.ann.server.fake!.noExperts = true;
+  desk.c.sync.features.delete('experts');
+  await desk.c.route('/memory/here', { id: ids[0] });
+  const before = desk.expertOps;
+  await syncs(desk, desk, desk);
+  expect(desk.expertOps - before).toBe(0);
+  expect(desk.c.logged.filter((l) => /expert/.test(l))).toEqual([]);
+  // Forward again: the take-back goes.
+  w!.ann.server.fake!.noExperts = false;
+  desk.c.sync.features.add('experts');
+  await syncs(desk, lap);
+  expect(record(uid)?.deleted).toBe(true);
+  expect(receivedHere(lap).size).toBe(0);
+});
+
+it('learns that its server keeps experts from now on, with the daily look at it, without a new start', async () => {
+  w = await world();
+  const { desk } = w;
+  desk.c.sync.features.delete('experts');
+  // A day later.
+  (desk.c.sync as unknown as { releaseAt: number }).releaseAt = 0;
+  await desk.c.sync.checkRelease();
+  expect(desk.c.sync.features.has('experts')).toBe(true);
+});

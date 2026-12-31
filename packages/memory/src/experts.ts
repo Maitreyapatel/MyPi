@@ -14,6 +14,7 @@ import { resolveProject } from './projects.js';
 import { noteWords, ownName, projectsOf, readable, readOf } from './topic-read.js';
 import {
   EXPERT_STATES,
+  findSecret,
   redact,
   slugOf,
   UserError,
@@ -251,6 +252,15 @@ function placedExperts(db: Db, only?: string): { experts: Expert[]; slugs: Map<n
   );
   const scopes = new Map(placed.map((p) => [Number(p.row.id), p.scope]));
   const projects = new Map<string, Set<string>>();
+  // A note that keeps its expert here: kept to this computer, held back for a secret, or with one in its words that no
+  // server has tried yet (a team's note waits 10 minutes before it goes).
+  const secret = new Map<number, boolean>();
+  const stays = (n: Row) => {
+    if ((n.share === 'private' && n.private_to == null) || n.share === 'blocked') return true;
+    if (n.share === 'shared') return false;
+    if (!secret.has(Number(n.id))) secret.set(Number(n.id), !!findSecret(String(n.text)));
+    return secret.get(Number(n.id))!;
+  };
   // The name of its topic as its record sends it, also once the topic is gone or merged.
   const topicNameOf = (row: Row) =>
     (db.prepare('SELECT name FROM topics WHERE id = ?').get(Number(row.topic)) as Row | undefined)
@@ -291,16 +301,18 @@ function placedExperts(db: Db, only?: string): { experts: Expert[]; slugs: Map<n
       row.slug == null ? null : String(row.slug).replace(/-\d+$/, '').replace(/-/g, ' ');
     const here =
       (Number(row.topic) > 0 &&
-        !!db
-          .prepare(
-            `SELECT 1 FROM items WHERE ((share = 'private' AND private_to IS NULL) OR share = 'blocked')
-             AND ((topic = ? AND project IN (SELECT value FROM json_each(?))) OR id IN (SELECT value FROM json_each(?))) LIMIT 1`,
-          )
-          .get(
-            Number(row.topic),
-            JSON.stringify([...mineOf(scope)]),
-            JSON.stringify(readOf(topic ?? {}).ids),
-          )) ||
+        (
+          db
+            .prepare(
+              `SELECT id, share, private_to, text FROM items
+               WHERE (topic = ? AND project IN (SELECT value FROM json_each(?))) OR id IN (SELECT value FROM json_each(?))`,
+            )
+            .all(
+              Number(row.topic),
+              JSON.stringify([...mineOf(scope)]),
+              JSON.stringify(readOf(topic ?? {}).ids),
+            ) as Row[]
+        ).some(stays)) ||
       // Also one whose topic merged into another: its row keeps the old topic's name.
       (keptInProject(scope) && [topicNameOf(row), row.name, slugWords].some(named));
     return {

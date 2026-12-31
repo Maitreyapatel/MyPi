@@ -457,6 +457,12 @@ export class TeamSync {
     const info = await this.api.get<InfoResponse>('info').catch(() => null);
     this.release = info?.client ?? null;
     setMeta(this.db, `team.client:${this.link.server}`, this.release);
+    // What it can do may change on a day it named (experts, 0.39), without a new start: learn it here too.
+    if (info?.features && info.features.join() !== [...this.features].join()) {
+      this.features = new Set(info.features);
+      setMeta(this.db, 'team.features', [...this.features]);
+      setMeta(this.db, 'team.featuresOf', this.link.server);
+    }
   }
   /** Whether a newer MyPi than this one is out, by the server's list (null: no news). */
   newerRelease(): { latest: string; minimum: string; behind: boolean; download: string } | null {
