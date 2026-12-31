@@ -34,7 +34,9 @@ const expertLines = (e: ExpertView, places: boolean): string[] => [
         '      MyPi names it again from its notes first, usually within 3 hours. It comes along then, or when you rename it.',
       ]
     : e.unnamed && e.state === 'proposed'
-      ? ['      After a yes, MyPi names it again from its notes first, unless you rename it.']
+      ? [
+          '      After a yes, MyPi names it again from its notes first, unless you rename it. Its @name may change.',
+        ]
       : []),
 ];
 export function listLines(list: ExpertList, all: boolean): string[] {
@@ -113,8 +115,10 @@ export async function expertsCommand(contexts: Contexts, args: string[]) {
     state,
   });
   emit(flags, changed, () =>
-    state === 'used'
-      ? `@${changed.expert.slug} comes along at the start of each session in ${changed.expert.projectName} now.`
-      : `@${changed.expert.slug} is set aside. It no longer comes along.`,
+    state === 'used' && changed.expert.unnamed
+      ? `MyPi names it again from its notes first, usually within 3 hours. It comes along then, or when you rename it: ${COMMAND} experts rename ${changed.expert.slug} "NEW NAME".`
+      : state === 'used'
+        ? `@${changed.expert.slug} comes along at the start of each session in ${changed.expert.projectName} now.`
+        : `@${changed.expert.slug} is set aside. It no longer comes along.`,
   );
 }

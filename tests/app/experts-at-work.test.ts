@@ -255,4 +255,11 @@ it('the page reads and writes nothing; set aside, an expert no longer comes alon
   const text = await prompt('s5', 'Add a tool that shows a device file.');
   expect(text).not.toContain('@device-files');
   expect(await prompt('s5', '@device-files ok')).toBe('');
+  // Its topic gone from Knowledge, the page shows no summary of it either.
+  memory.db
+    .prepare(`UPDATE topics SET summary = 'Old words.', archived = 1 WHERE name = 'Device files'`)
+    .run();
+  const lost = (await call('/experts/one', { id: id['device-files'] })).expert;
+  expect(lost).toMatchObject({ lost: true });
+  expect(lost).not.toHaveProperty('topicSummary');
 });

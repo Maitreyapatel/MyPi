@@ -97,4 +97,19 @@ test('mypi experts lists each in two lines, and says how a topic becomes one whe
   );
   expect(lines[1]).toBe('      Device files are latin1.');
   expect(lines).toContain('  2 more proposals after these.');
+  // One that waits for a name says so, in use and proposed.
+  const waiting = listLines(
+    {
+      experts: [
+        expert({ state: 'used', summary: '', unnamed: true }),
+        expert({ id: 2, slug: 'tests', name: 'Tests', summary: '', unnamed: true }),
+      ],
+      waiting: 0,
+    },
+    false,
+  );
+  expect(waiting.filter((l) => l.startsWith('      '))).toEqual([
+    '      MyPi names it again from its notes first, usually within 3 hours. It comes along then, or when you rename it.',
+    '      After a yes, MyPi names it again from its notes first, unless you rename it. Its @name may change.',
+  ]);
 });
