@@ -7,6 +7,7 @@ import {
   expertUsesIn,
   Items,
   listExperts,
+  mergeProjects,
   moveNote,
   openDb,
   proposeExperts,
@@ -95,14 +96,47 @@ test('a topic with 3 notes from 2 sessions is proposed once; a smaller one, a pr
     notes: 3,
     sessions: 2,
   });
-  // What agents see first leaves out the numbers of the notes.
-  expect(e!.summary).toBe('Read device files as latin1. The first key counts.');
+  // What agents see first leaves out the numbers of the notes, and a sentence that cites none of its notes.
+  expect(e!.summary).toBe('Read device files as latin1.');
+});
+
+test('a summary keeps only what its notes say: not a held, hidden or forgotten note, nor a secret; the person’s own words stay', async () => {
+  const { db, topic, note } = await fixture();
+  const t = topic('p1', 'Deploys', '');
+  const [a, b, c, held, hidden, gone] = ['a', 'b', 'c', 'd', 'e', 'f'].map((s) =>
+    note('p1', t, `Deploy note ${s}.`, s),
+  );
+  db.prepare('UPDATE items SET held = 1 WHERE id = ?').run(held!);
+  db.prepare('UPDATE items SET hidden = 1 WHERE id = ?').run(hidden!);
+  db.prepare(`UPDATE items SET status = 'retired' WHERE id = ?`).run(gone!);
+  db.prepare('UPDATE topics SET summary = ? WHERE id = ?').run(
+    `Deploys run from main [m:${a}]. The stage key is kv/stage [m:${held}]. Ann leaves in May [m:${hidden}]! ` +
+      `Old host was h1 [m:${gone}] [m:${b}]. Use token=abc123secret to deploy [m:${c}]. A guess with no note.`,
+    t,
+  );
+  proposeExperts(db, 10);
+  const [e] = listExperts(db, 'p1');
+  expect(e!.summary).toBe('Deploys run from main. Use token=[REDACTED] to deploy.');
+  // A topic summary its person wrote keeps its sentences without a citation.
+  db.prepare('UPDATE topics SET locked = 1 WHERE id = ?').run(t);
+  expect(listExperts(db, 'p1')[0]!.summary).toBe(
+    'Deploys run from main. Use token=[REDACTED] to deploy. A guess with no note.',
+  );
+  // The person's words for the expert: what they typed, without a secret.
+  expect(changeExpert(db, e!.id, { summary: 'Ask before token=zz9 deploys.' }).summary).toBe(
+    'Ask before token=[REDACTED] deploys.',
+  );
+  // A topic gone from Knowledge leaves nothing for agents.
+  db.prepare('UPDATE experts SET summary = NULL').run();
+  db.prepare('UPDATE topics SET archived = 50 WHERE id = ?').run(t);
+  expect(listExperts(db)).toEqual([]);
 });
 
 test('used, an expert keeps its @name when the topic maker renames the topic; the person can rename it and give back the summary', async () => {
   const { db, topic, note } = await fixture();
-  const t = topic('p1', 'Device files', 'Latin1.');
-  for (const s of ['a', 'b', 'c']) note('p1', t, `Note ${s}.`, s);
+  const t = topic('p1', 'Device files', '');
+  const [first] = ['a', 'b', 'c'].map((s) => note('p1', t, `Note ${s}.`, s));
+  db.prepare('UPDATE topics SET summary = ? WHERE id = ?').run(`Latin1 [m:${first}].`, t);
   proposeExperts(db, 10);
   const [e] = listExperts(db, 'p1');
   expect(changeExpert(db, e!.id, { state: 'used' }, 20)).toMatchObject({
@@ -118,17 +152,77 @@ test('used, an expert keeps its @name when the topic maker renames the topic; th
   expect(() => changeExpert(db, e!.id, { name: '   ' })).toThrow(/name/);
 });
 
-test('two experts of a project cannot share a name; experts of two projects can', async () => {
+test('two experts of a project never share an @name, however they came by it; experts of two projects can', async () => {
   const { db, topic, note } = await fixture();
   const a = topic('p1', 'Tests', 'A.');
   const b = topic('p1', 'Releases', 'B.');
   const c = topic('p2', 'Tests', 'C.');
-  for (const t of [a, b]) for (const s of ['x', 'y', 'z']) note('p1', t, `${t}${s}`, s);
+  const d = topic('p1', 'Build', 'D.');
+  for (const t of [a, b, d]) for (const s of ['x', 'y', 'z']) note('p1', t, `${t}${s}`, s);
   for (const s of ['x', 'y', 'z']) note('p2', c, `c${s}`, s);
   proposeExperts(db, 10);
-  const releases = listExperts(db, 'p1').find((e) => e.slug === 'releases')!;
+  const by = (slug: string) => listExperts(db, 'p1').find((e) => e.slug === slug)!;
+  const [tests, releases, build] = [by('tests'), by('releases'), by('build')];
   expect(() => changeExpert(db, releases.id, { name: 'tests' })).toThrow(/@tests/);
   expect(expertByName(db, 'p2', '@Tests')?.scope).toBe('p2');
+  // Set aside, it still holds its name: using it again must not meet a twin.
+  changeExpert(db, tests.id, { state: 'aside' });
+  expect(() => changeExpert(db, releases.id, { name: 'Tests!' })).toThrow(/@tests/);
+  // The topic maker renames a topic to a name in use: the one in use keeps it, the other gets `-2`.
+  changeExpert(db, build.id, { state: 'used' });
+  changeExpert(db, tests.id, { state: 'proposed' });
+  db.prepare(`UPDATE topics SET name = 'Tests' WHERE id = ?`).run(d);
+  changeExpert(db, build.id, { name: null });
+  expect(listExperts(db, 'p1').map((e) => [e.id, e.slug])).toEqual(
+    expect.arrayContaining([
+      [build.id, 'tests'],
+      [tests.id, 'tests-2'],
+    ]),
+  );
+  expect(expertByName(db, 'p1', 'tests')!.id).toBe(build.id);
+  // Names in other scripts keep their letters; a name of no letter gets its number.
+  expect(changeExpert(db, releases.id, { name: 'Сборка' }).slug).toBe('сборка');
+  expect(changeExpert(db, releases.id, { name: '設定' }).slug).toBe('設定');
+  expect(changeExpert(db, releases.id, { name: '***' }).slug).toBe(`expert-${releases.id}`);
+  expect(changeExpert(db, releases.id, { name: 'key token=zz9' }).name).toBe(
+    'key token=[REDACTED]',
+  );
+});
+
+test('when two projects merge, their experts come along and know only notes of the merged project', async () => {
+  const { db, topic, note, items } = await fixture();
+  const t = topic('p2', 'Site builds', '');
+  const ids = ['x', 'y', 'z'].map((s) => note('p2', t, `Build ${s}.`, s));
+  db.prepare('UPDATE topics SET summary = ? WHERE id = ?').run(`Builds use make [m:${ids[0]}].`, t);
+  proposeExperts(db, 10);
+  const [e] = listExperts(db, 'p2');
+  changeExpert(db, e!.id, { state: 'used' });
+  mergeProjects(db, 'p2', 'p1', 'test');
+  expect(listExperts(db, 'p2')).toEqual([]);
+  expect(listExperts(db, 'p1')).toMatchObject([{ id: e!.id, scope: 'p1', notes: 3 }]);
+  expect(expertByName(db, 'p1', 'site-builds')?.id).toBe(e!.id);
+  proposeExperts(db, 20);
+  expect(db.prepare('SELECT scope FROM experts WHERE id = ?').get(e!.id)).toEqual({ scope: 'p1' });
+  // A note of another project in the same topic never counts.
+  db.prepare(
+    `INSERT INTO projects(id, name, root, created, last_seen) VALUES ('p3', 'docs', '/code/docs', 1, 2)`,
+  ).run();
+  const other = items.add(
+    {
+      kind: 'project',
+      type: 'fact',
+      project: 'p3',
+      text: 'Elsewhere.',
+      source: 'session:claude:q',
+    },
+    'test',
+  ).id;
+  db.prepare('UPDATE items SET topic = ? WHERE id = ?').run(t, other);
+  expect(db.prepare('SELECT project FROM items WHERE id = ?').get(other)).toEqual({
+    project: 'p3',
+  });
+  expect(expertNotes(db, listExperts(db, 'p1')[0]!).map((n) => n.id)).not.toContain(other);
+  expect(listExperts(db, 'p1')[0]!.notes).toBe(3);
 });
 
 test('an expert follows its topic into the topic it was merged with; when two meet, the used one stays', async () => {
@@ -151,9 +245,43 @@ test('an expert follows its topic into the topic it was merged with; when two me
   const all = listExperts(db, 'p1');
   expect(all.find((e) => e.id === eb.id)).toMatchObject({ topic: b, state: 'used', notes: 6 });
   expect(all.find((e) => e.id === ec.id)).toMatchObject({ topic: d, state: 'proposed' });
-  // The proposal whose notes went to the used one is set aside, with the reason, and is no longer listed.
-  expect(all.find((e) => e.id === ea.id)).toBeUndefined();
-  expect(() => changeExpert(db, ea.id, { state: 'used' })).toThrow(/another expert/);
+  // The proposal whose notes went to the used one is set aside, listed with its reason, and can only be looked at.
+  expect(all.find((e) => e.id === ea.id)).toMatchObject({
+    state: 'aside',
+    reason: 'Its notes went to @regress-tests.',
+    lost: true,
+    notes: 0,
+  });
+  expect(() => changeExpert(db, ea.id, { state: 'used' })).toThrow(/@regress-tests/);
+  expect(() => changeExpert(db, ea.id, { name: 'Again' })).toThrow(/@regress-tests/);
+  // It never takes the topic back, however often MyPi looks again.
+  proposeExperts(db, 50);
+  proposeExperts(db, 60);
+  expect(listExperts(db, 'p1').find((e) => e.topic === b)!.id).toBe(eb.id);
+});
+
+test('a used expert that meets a proposal in a merged topic stays, and the proposal says where its notes went', async () => {
+  const { db, topic, note } = await fixture();
+  const a = topic('p1', 'Repairs', 'A.');
+  const b = topic('p1', 'Regress tests', 'B.');
+  for (const t of [a, b]) for (const s of ['x', 'y', 'z']) note('p1', t, `${t}${s}`, s);
+  proposeExperts(db, 10);
+  const byTopic = (t: number) => listExperts(db, 'p1').find((e) => e.topic === t)!;
+  const [ea, eb] = [byTopic(a), byTopic(b)];
+  changeExpert(db, ea.id, { state: 'used', name: 'Fixes' }, 11);
+  db.prepare('UPDATE topics SET archived = 30, merged_into = ? WHERE id = ?').run(b, a);
+  db.prepare('UPDATE items SET topic = ? WHERE topic = ?').run(b, a);
+  proposeExperts(db, 40);
+  expect(listExperts(db, 'p1').find((e) => e.id === ea.id)).toMatchObject({
+    topic: b,
+    state: 'used',
+    notes: 6,
+    lost: false,
+  });
+  expect(listExperts(db, 'p1').find((e) => e.id === eb.id)).toMatchObject({
+    state: 'aside',
+    reason: 'Its notes went to @fixes.',
+  });
 });
 
 test('an expert knows the notes recall may show: pinned first, never a held or hidden one; a note taken out stays in memory', async () => {
@@ -183,6 +311,8 @@ test('at most three proposals of a project are shown, the largest first; new not
   proposeExperts(db, 10);
   expect(shownProposals(listExperts(db, 'p1')).map((e) => e.notes)).toEqual([6, 5, 4]);
   const big = listExperts(db, 'p1').find((e) => e.topic === topics[1])!;
+  // Nobody looked yet: nothing is new.
+  expect(big.fresh).toBe(0);
   expect(changeExpert(db, big.id, { seen: true }).fresh).toBe(0);
   note('p1', topics[1]!, 'One more.', 'c');
   expect(listExperts(db, 'p1').find((e) => e.id === big.id)!.fresh).toBe(1);
@@ -200,13 +330,23 @@ test('uses are kept once a session for each way', async () => {
   expect([...expertUsesIn(db, 's1').get(e!.id)!].sort()).toEqual(['name', 'start']);
   // After a compaction at 125 the start counts again; `@name` was after it.
   expect([...expertUsesIn(db, 's1', 125).get(e!.id)!]).toEqual(['name']);
+  // After one at 140, `@name` once more is kept as from then, so it does not come a third time.
+  expect(expertUsesIn(db, 's1', 140).get(e!.id)).toBeUndefined();
+  recordExpertUse(db, e!.id, 's1', 'name', 150);
+  expect([...expertUsesIn(db, 's1', 140).get(e!.id)!]).toEqual(['name']);
 });
 
 test('@name is read at the start of a prompt, after a space or a bracket, and not inside an address', () => {
   expect(namesCalled('@device-files why does it fail?')).toEqual(['device-files']);
   expect(namesCalled('ask (@Lab-Devices) and @tests.')).toEqual(['lab-devices', 'tests']);
   expect(namesCalled('mail me at a@b.com, or @tests @tests')).toEqual(['tests']);
+  expect(namesCalled('see @tests, then @сборка and @設定!')).toEqual(['tests', 'сборка', '設定']);
+  // Code and packages are no names: a decorator, a scope, a path.
+  expect(
+    namesCalled('add @app.route and @types/node, edit @device-files/core and @my_tests'),
+  ).toEqual([]);
   expect(slugOf('Ünïcode  & Co!')).toBe('unicode-co');
+  expect(slugOf('***')).toBe('');
 });
 
 test('what an agent reads stays inside the block that the transcript drops, and fits its room', () => {
@@ -231,6 +371,7 @@ test('what an agent reads stays inside the block that the transcript drops, and 
     4800,
   );
   expect(whole.left).toBeGreaterThan(0);
+  expect(whole.lines[0]).toMatchObject({ ref: 'x:1', text: 'Its summary: Latin1.' });
   const block = `<mypi-recall>\n${expertBlock(whole.header, whole.lines, whole.left)}\n</mypi-recall>`;
   expect(block.length).toBeLessThan(5200);
   expect(stripRecall(`Fix it.\n${block}\nThanks`)).toBe('Fix it.\nThanks');

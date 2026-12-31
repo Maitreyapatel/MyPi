@@ -2,12 +2,15 @@
 // At a session's start an agent sees each used expert of its project in one line; the whole of one comes with `@name`, or
 // when the agent calls `memory_expert`. The same for Pi (`/recall`) as for Claude Code and Codex (`/agent/prompt`).
 import {
+  agentLine,
   EXPERTS_HEADER,
   expertBlock,
   expertsAtStart,
   expertWhole,
   isRunSession,
+  NAMED_AT_ONCE,
   namesCalled,
+  slugOf,
   UserError,
   type RecallLine,
 } from '@mypi/shared';
@@ -42,9 +45,10 @@ export interface ExpertsAtPrompt {
 const NONE: ExpertsAtPrompt = { text: [], lines: [] };
 
 /**
- * The experts a prompt of a session gets. At its first prompt (also again after compaction or /clear), each used expert of
- * the project in one line. For each `@name` the whole of that expert, once a session. Nothing in MyPi's own runs, and nothing
- * in a session its person paused.
+ * The experts a prompt of a session gets. At its first prompt, and again at the first after a compaction or /clear, each
+ * used expert of the project in one line. For each `@name` of an expert in use the whole of it, once a session (again after
+ * a compaction), at most two a prompt. Nothing in MyPi's own runs, nothing in a session its person paused, and nothing of
+ * an expert its person has not said yes to.
  */
 export function expertsForPrompt(
   d: DaemonContext,
@@ -55,28 +59,40 @@ export function expertsForPrompt(
 ): ExpertsAtPrompt {
   const db = d.memory.db;
   if (isRunSession(session) || sessionPaused(db, session)) return NONE;
-  const called = namesCalled(prompt);
-  if (!first && !called.length) return NONE;
   try {
     const scope = d.memory.project(cwd).id;
-    const experts = listExperts(db, scope);
-    const uses = expertUsesIn(db, session, lastReset(db, session) ?? 0);
+    const used = listExperts(db, scope).filter((e) => e.state === 'used' && !e.lost);
+    if (!used.length) return NONE;
+    const reset = lastReset(db, session) ?? 0;
+    const since = expertUsesIn(db, session, reset);
+    const ever = reset ? expertUsesIn(db, session, 0) : since;
     const out: ExpertsAtPrompt = { text: [], lines: [] };
-    const used = experts.filter((e) => e.state === 'used' && !uses.get(e.id)?.has('start'));
-    if (first && used.length) {
-      const start = expertsAtStart(used);
+    // Pi says `first` only once: after a compaction the start comes again because it came before.
+    const due = used.filter(
+      (e) => !since.get(e.id)?.has('start') && (first || ever.get(e.id)?.has('start')),
+    );
+    if (due.length) {
+      const start = expertsAtStart(due);
       out.text.push(expertBlock(EXPERTS_HEADER, start));
       out.lines.push(...start);
-      for (const e of used) recordExpertUse(db, e.id, session, 'start');
+      for (const e of due) recordExpertUse(db, e.id, session, 'start');
     }
-    for (const slug of called) {
-      const e = experts.find((x) => x.slug === slug);
-      if (!e || uses.get(e.id)?.has('name')) continue;
+    const named = namesCalled(prompt)
+      .map((slug) => used.find((e) => e.slug === slug))
+      .filter((e): e is Expert => !!e && !since.get(e.id)?.has('name'));
+    for (const e of named.slice(0, NAMED_AT_ONCE)) {
       const whole = expertWhole(e, expertNotes(db, e));
-      out.text.push(expertBlock(whole.header, whole.lines, whole.left));
+      out.text.push(expertBlock(whole.header, whole.lines, whole.left, whole.footer));
       out.lines.push(...whole.lines);
       recordExpertUse(db, e.id, session, 'name');
     }
+    if (named.length > NAMED_AT_ONCE)
+      out.text.push(
+        `Also named: ${named
+          .slice(NAMED_AT_ONCE)
+          .map((e) => `@${e.slug}`)
+          .join(', ')}. For each, call memory_expert with its name.`,
+      );
     return out;
   } catch (error) {
     d.log(`experts: ${String(error)}`);
@@ -112,8 +128,8 @@ export function expertsPlugin(d: DaemonContext) {
 
   /** Every project with experts, each with its used ones, the proposals shown now, and those set aside. */
   // `project` or `cwd` picks one project; `every` adds the proposals that wait behind the three shown.
+  // It only reads: MyPi proposes after each pass of the topic maker, and a while after it starts.
   routes.set('/experts', (b) => {
-    propose();
     const cwd = optStr(b, 'cwd', 4000);
     const project = optStr(b, 'project', 200) ?? (cwd ? memory.project(cwd).id : undefined);
     const all = listExperts(memory.db, project);
@@ -168,21 +184,23 @@ export function expertsPlugin(d: DaemonContext) {
     return { expert: forPage(d, expertById(memory.db, expert.id), expertUseCounts(memory.db)) };
   });
   /**
-   * The tool `memory_expert` of Pi, Claude Code and Codex: all that an expert of the folder's project knows, by name. Also
-   * one that is proposed or set aside: the agent asked for it by name.
+   * The tool `memory_expert` of Pi, Claude Code and Codex: all that an expert in use of the folder's project knows, by name.
+   * A paused session or one of MyPi's own runs gets the answer, as from a search, and its use is not kept.
    */
   routes.set('/memory/expert', (b) => {
     const cwd = str(b, 'cwd', 4000);
     const name = str(b, 'name', 200);
     const scope = memory.project(cwd).id;
-    const expert = expertByName(memory.db, scope, name);
+    const found = expertByName(memory.db, scope, name);
+    const expert = found?.state === 'used' && !found.lost ? found : null;
     if (!expert) {
-      const known = listExperts(memory.db, scope).filter((e) => e.state === 'used');
+      const known = listExperts(memory.db, scope).filter((e) => e.state === 'used' && !e.lost);
+      const asked = agentLine(slugOf(name.replace(/^@/, '')) || name);
       return {
         found: false,
         text: known.length
-          ? `No expert @${name.replace(/^@/, '')} in this project. Its experts: ${known.map((e) => `@${e.slug}`).join(', ')}.`
-          : 'This project has no experts yet. Its person makes them in Agents.',
+          ? `No expert @${asked} in use in this project. Its experts: ${known.map((e) => `@${e.slug}`).join(', ')}.`
+          : 'This project has no experts in use. Its person says yes to them in Agents.',
       };
     }
     const session = optStr(b, 'session', 200);
@@ -190,12 +208,13 @@ export function expertsPlugin(d: DaemonContext) {
       session && typeof b.agent === 'string'
         ? (d.resolveSession?.(b.agent as never, cwd, session) ?? session)
         : session;
-    if (hinted) recordExpertUse(memory.db, expert.id, hinted, 'tool');
+    if (hinted && !isRunSession(hinted) && !sessionPaused(memory.db, hinted))
+      recordExpertUse(memory.db, expert.id, hinted, 'tool');
     const whole = expertWhole(expert, expertNotes(memory.db, expert));
     return {
       found: true,
       name: expert.slug,
-      text: expertBlock(whole.header, whole.lines, whole.left),
+      text: expertBlock(whole.header, whole.lines, whole.left, whole.footer),
     };
   });
 }

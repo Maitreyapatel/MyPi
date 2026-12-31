@@ -149,9 +149,13 @@ in your memory. **Rename** gives it another `@name`.
 When an expert is in use, Claude Code, Codex and Pi get it the same way:
 
 - At the first prompt of a session in its project, each expert in use comes in one line: its `@name` and what agents see
-  first.
-- `@name` in a prompt brings all it knows, once a session. A short prompt works too.
+  first. After a compaction or `/clear` the line comes again.
+- `@name` in a prompt brings all it knows, once a session. A short prompt works too. One prompt brings two at most.
 - Agents can ask for one with the tool `memory_expert`.
+
+Only experts in use come along, also by name. What agents see first holds only sentences that cite its notes, unless you
+wrote the words. A note you hid or held back never comes along. When the topic maker merges two topics, the expert in
+use keeps them; the other is set aside and says where its notes went.
 
 It all comes inside the block of notes that MyPi adds, and MyPi writes none of the agents' own files. Experts stay on
 this computer. From a terminal: `mypi experts`, then `mypi experts show NAME`, `use`, `set-aside` and `rename`.

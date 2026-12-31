@@ -15,13 +15,15 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
 
 ## Decisions
 
-1. **An expert is a view on one of MyPi's topics of a project.** No note is copied. Its notes are the topic's, read when
-   asked; what agents see first is the topic's summary, or the person's own words.
+1. **An expert is a view on one of MyPi's topics of a project.** No note is copied. Its notes are the topic's that recall
+   may show, read when asked. What agents see first is the person's own words, or those sentences of the topic's summary
+   that cite only its notes; secrets are taken out of both.
 2. **MyPi proposes, and only its person says yes.** A topic with 3 notes from 2 sessions is proposed, at most three at a
-   time. Nothing comes along before "Use it".
+   time. Nothing comes along before "Use it", also not by `@name` or the tool.
 3. **It comes along in Claude Code, Codex and Pi alike,** inside the one block of notes that MyPi adds:
    - at a session's first prompt in its project, each expert in use in one line, about 400 tokens for all;
-   - `@name` in a prompt brings all one knows, about 1,200 tokens, once a session, also in a short prompt;
+   - `@name` in a prompt brings all one knows, about 1,200 tokens, once a session, also in a short prompt; two at most a
+     prompt, and the line and `@name` come again after a compaction;
    - the tool `memory_expert` gives the same to an agent that asks.
 4. **MyPi writes no file of Claude Code, Codex or Pi.** Not their skills, nor their rules files. What an agent reads
    comes from MyPi, at the moment it is needed.
@@ -35,8 +37,10 @@ helped less on tasks beside an area. The test and its numbers are kept with the 
 
 - One added step of the database (27): `experts` and `expert_uses`. Nothing that was there changes. An older MyPi can
   still use the memory.
-- When the topic maker merges a topic, its expert follows. When two experts meet in one topic, the one in use stays, then
-  the older one; the other is set aside, with the reason.
+- When the topic maker merges a topic, its expert follows, and so it does into the project that two projects merge into.
+  When two experts meet in one topic, the one in use stays, then the older one; the other is set aside, with the reason,
+  and can only be looked at.
+- Two experts of a project never share an `@name`: the one in use keeps it, then the older one, and the other gets `-2`.
 - `mypi experts` lists and decides; `mypi team experts` keeps its old meaning, who on the team knows about something.
 - What an expert brings is counted in `expert_uses`, for each session and each way. It names no words of a prompt.
 - A lead that hands work to experts, and experts that speak with each other, are later steps. Each needs its own

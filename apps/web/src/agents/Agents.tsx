@@ -37,7 +37,7 @@ async function decide(e: Pick<ExpertView, 'id'>, state: ExpertState, done: () =>
       state === 'used'
         ? `@${expert.slug} comes along in ${expert.projectName} now.`
         : state === 'aside'
-          ? `@${expert.slug} is set aside. @${expert.slug} in a prompt still brings it.`
+          ? `@${expert.slug} is set aside. It no longer comes along.`
           : `@${expert.slug} no longer comes along by itself.`,
     );
     done();
@@ -63,7 +63,8 @@ function ExpertCard({ e, all, reload }: { e: ExpertView; all: boolean; reload: (
       ) : (
         <p className="small muted">No summary yet.</p>
       )}
-      {e.state !== 'used' && (
+      {e.reason && <p className="small muted">{e.reason}</p>}
+      {e.state !== 'used' && !e.lost && (
         <div className="row expert-acts">
           <button className="primary" onClick={() => void decide(e, 'used', reload)}>
             Use it
@@ -276,7 +277,7 @@ function Summary({ e, reload }: { e: ExpertView; reload: () => void }) {
           <textarea
             id="expert-summary"
             rows={5}
-            maxLength={1200}
+            maxLength={600}
             value={text}
             onChange={(ev) => setText(ev.target.value)}
           />
@@ -370,24 +371,29 @@ export function ExpertPage({ id }: { id: number }) {
             </span>
           </p>
         </div>
-        <div className="row expert-acts">
-          {e.state === 'used' ? (
-            <button onClick={() => void decide(e, 'proposed', load)}>Stop using it</button>
-          ) : (
-            <button className="primary" onClick={() => void decide(e, 'used', load)}>
-              Use it
-            </button>
-          )}
-          {e.state === 'proposed' && (
-            <button onClick={() => void decide(e, 'aside', load)}>Set aside</button>
-          )}
-          {!renaming && <button onClick={() => setRenaming(true)}>Rename</button>}
-        </div>
+        {/* One whose notes went to another expert can only be looked at. */}
+        {e.topic > 0 && (
+          <div className="row expert-acts">
+            {e.state === 'used' ? (
+              <button onClick={() => void decide(e, 'proposed', load)}>Stop using it</button>
+            ) : (
+              !e.lost && (
+                <button className="primary" onClick={() => void decide(e, 'used', load)}>
+                  Use it
+                </button>
+              )
+            )}
+            {(e.state === 'proposed' || (e.state === 'used' && e.lost)) && (
+              <button onClick={() => void decide(e, 'aside', load)}>Set aside</button>
+            )}
+            {!renaming && <button onClick={() => setRenaming(true)}>Rename</button>}
+          </div>
+        )}
       </header>
-      {e.lost && (
+      {e.lost && e.topic > 0 && (
         <p className="notice warn">
-          Its topic is gone from Knowledge. It still knows its notes; look at them, then keep it or
-          set it aside.
+          Its topic is gone from Knowledge, so it no longer comes along. Stop using it, or set it
+          aside.
         </p>
       )}
       {e.reason && <p className="notice small">{e.reason}</p>}
@@ -411,6 +417,7 @@ export function ExpertPage({ id }: { id: number }) {
                   {n.text}
                 </a>
                 <span className="small muted">
+                  {n.author ? `from ${n.author}, ` : ''}
                   {sourceOf(n.source)}, {ago(n.created)}
                   {n.pinned && ' · pinned'}
                 </span>

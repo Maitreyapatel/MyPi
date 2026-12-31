@@ -108,6 +108,6 @@ export async function expertsCommand(contexts: Contexts, args: string[]) {
   emit(flags, changed, () =>
     state === 'used'
       ? `@${changed.expert.slug} comes along at the start of each session in ${changed.expert.projectName} now.`
-      : `@${changed.expert.slug} is set aside. It no longer comes along by itself; @${changed.expert.slug} still brings it.`,
+      : `@${changed.expert.slug} is set aside. It no longer comes along.`,
   );
 }

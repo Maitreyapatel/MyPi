@@ -160,8 +160,38 @@ export function stripRecall(text: string): string {
  * An opening or closing tag an agent reads as the edge of what a program added, in any case and
  * spacing: MyPi's own marker, and the reminder Claude Code writes into a turn.
  */
-const EDGE = /<(?=[\s/]*(?:mypi[\s_-]*recall|system[\s_-]*reminder))/gi;
-/** The text with such tags broken: `</mypi-recall>` becomes `(/mypi-recall>`. */
+/** Letters that look like those of the two tags (0.38): a Cyrillic `і` in `mypі` reads the same to a model. */
+const LOOK: Record<string, string> = {
+  m: 'mм',
+  y: 'yуү',
+  p: 'pр',
+  i: 'iіı',
+  r: 'r',
+  e: 'eеё',
+  c: 'cс',
+  a: 'aа',
+  l: 'lӏ',
+  s: 'sѕ',
+  t: 'tт',
+  o: 'oо',
+  n: 'n',
+  d: 'dԁ',
+};
+/** Each letter, its look-alikes and its full-width form (`ｍ`). */
+const looks = (word: string) =>
+  [...word]
+    .map((c) => `[${LOOK[c] ?? c}${String.fromCharCode(c.charCodeAt(0) - 0x61 + 0xff41)}]`)
+    .join('');
+/** What may stand unseen inside a tag: spaces, `_` and `-`, and marks and characters that show nothing. */
+const UNSEEN = '[\\s_\\-\uFF3F\uFF0D\\p{M}\\p{Default_Ignorable_Code_Point}]*';
+const EDGE = new RegExp(
+  `[<\uFF1C\uFE64](?=[\\s/\uFF0F\\p{M}\\p{Default_Ignorable_Code_Point}]*(?:${looks('mypi')}${UNSEEN}${looks('recall')}|${looks('system')}${UNSEEN}${looks('reminder')}))`,
+  'giu',
+);
+/**
+ * The text with such tags broken: `</mypi-recall>` becomes `(/mypi-recall>`. Also with full-width letters, an unseen mark
+ * after `<`, or letters of another script that look the same (0.38).
+ */
 export const breakEdges = (text: string): string => text.replace(EDGE, '(');
 /**
  * Text from a note, a person's or project's name, or a file's path, as MyPi writes it for an agent

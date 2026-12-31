@@ -1,5 +1,6 @@
 import {
   EXPERT_STATES,
+  redact,
   slugOf,
   UserError,
   type Expert,
@@ -30,16 +31,16 @@ export const plainSummary = (text: string): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/** Notes an expert knows: those of its topic that recall may show. */
-const NOTES = `status IN ('active','pinned') AND held = 0 AND hidden = 0 AND topic = ?`;
+/** Notes an expert knows: those of its topic, in its project, that recall may show. */
+const NOTES = `kind = 'project' AND project = ? AND status IN ('active','pinned') AND held = 0 AND hidden = 0 AND topic = ?`;
 
-function sized(db: Db, topic: number) {
+function sized(db: Db, scope: string, topic: number) {
   const row = db
     .prepare(
       `SELECT count(*) AS notes, count(DISTINCT CASE WHEN source LIKE 'session:%' THEN source END) AS sessions,
          min(created) AS first, max(created) AS last FROM items WHERE ${NOTES}`,
     )
-    .get(topic) as Row;
+    .get(scope, topic) as Row;
   return {
     notes: Number(row.notes),
     sessions: Number(row.sessions),
@@ -47,38 +48,103 @@ function sized(db: Db, topic: number) {
     last: row.last == null ? null : Number(row.last),
   };
 }
-function toExpert(db: Db, row: Row): Expert {
-  const topic = db.prepare('SELECT * FROM topics WHERE id = ?').get(Number(row.topic)) as
-    | Row
-    | undefined;
-  const size = sized(db, Number(row.topic));
-  const name = (row.name as string | null) ?? String(topic?.name ?? 'An expert');
-  return {
-    id: Number(row.id),
-    scope: String(row.scope),
-    topic: Number(row.topic),
-    name,
-    slug: slugOf(name),
-    summary: plainSummary((row.summary as string | null) ?? String(topic?.summary ?? '')),
-    state: row.state as ExpertState,
-    reason: (row.reason as string | null) ?? null,
-    ...size,
-    fresh: Math.max(0, size.notes - Number(row.seen)),
-    changed: { name: row.name != null, summary: row.summary != null },
-    lost: !topic || topic.archived != null,
-    created: Number(row.created),
-    decided: row.decided == null ? null : Number(row.decided),
-  };
+/** A sentence of a summary, with the numbers of the notes it cites. */
+const SENTENCE = /(?<=[.!?](?:\s*\[m:\d+\])*)\s+/;
+/**
+ * What agents may read of an expert: the person's own words, or those sentences of the topic's summary that cite only notes
+ * the expert knows. The topic maker reads held and hidden notes too, and a summary is not written again when a note goes.
+ * A sentence without a citation stays only where the person wrote the topic's summary themselves.
+ */
+function agentSummary(db: Db, row: Row, topic: Row | undefined, scope: string): string {
+  if (row.summary != null) return plainSummary(redact(String(row.summary)));
+  if (!topic || topic.archived != null) return '';
+  const known = new Set(
+    (db.prepare(`SELECT id FROM items WHERE ${NOTES}`).all(scope, Number(topic.id)) as Row[]).map(
+      (r) => Number(r.id),
+    ),
+  );
+  const kept = String(topic.summary ?? '')
+    .split(SENTENCE)
+    .filter((sentence) => {
+      const cites = [...sentence.matchAll(/\[m:(\d+)\]/g)].map((m) => Number(m[1]));
+      return cites.length ? cites.every((id) => known.has(id)) : Number(topic.locked) === 1;
+    });
+  return plainSummary(redact(kept.join(' ')));
+}
+const RANK = { used: 0, proposed: 1, aside: 2 } as const;
+/** Its own `@name`, or `expert-ID` for a name of no letters or digits. */
+const baseSlug = (name: string, id: number) => slugOf(name) || `expert-${id}`;
+/**
+ * Every expert, with its project read from its topic: projects that merge take their topics, and the topics their experts.
+ * Two experts of a project never share an `@name`: the one in use keeps it, then the older; the other gets `-2`.
+ */
+function allExperts(db: Db): Expert[] {
+  const rows = db.prepare('SELECT * FROM experts ORDER BY id').all() as Row[];
+  const placed = rows.map((row) => {
+    const topic =
+      Number(row.topic) > 0
+        ? (db.prepare('SELECT * FROM topics WHERE id = ?').get(Number(row.topic)) as
+            | Row
+            | undefined)
+        : undefined;
+    const scope = topic ? String(topic.scope) : String(row.scope);
+    const name = (row.name as string | null) ?? String(topic?.name ?? 'An expert');
+    return { row, topic, scope, name };
+  });
+  const taken = new Map<string, Set<string>>();
+  const slugs = new Map<number, string>();
+  for (const p of [...placed].sort(
+    (a, b) =>
+      RANK[a.row.state as ExpertState] - RANK[b.row.state as ExpertState] ||
+      Number(a.row.id) - Number(b.row.id),
+  )) {
+    const mine = taken.get(p.scope) ?? new Set<string>();
+    taken.set(p.scope, mine);
+    const base = baseSlug(p.name, Number(p.row.id));
+    let slug = base;
+    for (let n = 2; mine.has(slug); n++) slug = `${base}-${n}`;
+    mine.add(slug);
+    slugs.set(Number(p.row.id), slug);
+  }
+  return placed.map(({ row, topic, scope, name }) => {
+    const size =
+      Number(row.topic) > 0
+        ? sized(db, scope, Number(row.topic))
+        : { notes: 0, sessions: 0, first: null, last: null };
+    return {
+      id: Number(row.id),
+      scope,
+      topic: Number(row.topic),
+      name,
+      slug: slugs.get(Number(row.id))!,
+      summary: agentSummary(db, row, topic, scope),
+      state: row.state as ExpertState,
+      reason: (row.reason as string | null) ?? null,
+      ...size,
+      // New only after a first look: a proposal nobody opened has nothing "since you looked".
+      fresh: Number(row.seen) > 0 ? Math.max(0, size.notes - Number(row.seen)) : 0,
+      changed: { name: row.name != null, summary: row.summary != null },
+      // Its topic is gone, or its notes went to another expert.
+      lost: !topic || topic.archived != null,
+      created: Number(row.created),
+      decided: row.decided == null ? null : Number(row.decided),
+    };
+  });
 }
 
 /**
- * An expert follows its topic when the topic maker merges that into another. When the other already is an expert, the one
- * in use stays (the older, if both are), and the other is set aside, with the reason.
+ * An expert follows its topic: into another project when projects merge, and into another topic when the topic maker merges
+ * it. When that topic already is an expert, the one in use stays (the older, if both are). The other is set aside with the
+ * reason, and stays listed under "Set aside".
  */
 export function followTopics(db: Db, now = Date.now()) {
+  db.prepare(
+    `UPDATE experts SET scope = (SELECT scope FROM topics WHERE id = experts.topic), updated = ?
+     WHERE topic > 0 AND scope != coalesce((SELECT scope FROM topics WHERE id = experts.topic), scope)`,
+  ).run(now);
   const moved = db
     .prepare(
-      `SELECT e.id, e.topic, e.state, e.created FROM experts e JOIN topics t ON t.id = e.topic
+      `SELECT e.id, e.topic, e.state, e.created, e.name FROM experts e JOIN topics t ON t.id = e.topic
        WHERE t.archived IS NOT NULL AND t.merged_into IS NOT NULL`,
     )
     .all() as Row[];
@@ -91,44 +157,36 @@ export function followTopics(db: Db, now = Date.now()) {
       if (!t || t.archived == null || t.merged_into == null) break;
       topic = Number(t.merged_into);
     }
-    const live = db.prepare('SELECT archived FROM topics WHERE id = ?').get(topic) as
-      | Row
-      | undefined;
+    const live = db.prepare('SELECT * FROM topics WHERE id = ?').get(topic) as Row | undefined;
     if (!live || live.archived != null || topic === Number(row.topic)) continue;
     const there = db
-      .prepare('SELECT id, state, created FROM experts WHERE topic = ?')
+      .prepare('SELECT id, state, created, name FROM experts WHERE topic = ?')
       .get(topic) as Row | undefined;
     if (!there) {
-      db.prepare('UPDATE experts SET topic = ?, updated = ? WHERE id = ?').run(
+      db.prepare('UPDATE experts SET topic = ?, scope = ?, updated = ? WHERE id = ?').run(
         topic,
+        String(live.scope),
         now,
         Number(row.id),
       );
       continue;
     }
-    const rank = (r: Row) =>
-      [r.state === 'used' ? 0 : r.state === 'proposed' ? 1 : 2, Number(r.created)] as const;
+    const rank = (r: Row) => [RANK[r.state as ExpertState], Number(r.created)] as const;
     const [a, b] = [rank(row), rank(there)];
     const stays = a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]) ? row : there;
     const goes = stays === row ? there : row;
-    if (goes.state !== 'aside')
-      db.prepare(`UPDATE experts SET state = 'aside', reason = ?, updated = ? WHERE id = ?`).run(
-        'Its notes now belong to another expert.',
-        now,
-        Number(goes.id),
-      );
-    if (stays === row) {
-      // The one that went keeps a topic of its own that no longer counts, so that the stayer can take this one.
-      db.prepare('UPDATE experts SET topic = ? WHERE id = ?').run(
-        -Number(goes.id),
-        Number(goes.id),
-      );
-      db.prepare('UPDATE experts SET topic = ?, updated = ? WHERE id = ?').run(
+    const to = baseSlug((stays.name as string | null) ?? String(live.name), Number(stays.id));
+    // The one that goes keeps a topic of its own that no longer counts, and so never follows again.
+    db.prepare(
+      `UPDATE experts SET state = 'aside', reason = ?, topic = ?, updated = ? WHERE id = ?`,
+    ).run(`Its notes went to @${to}.`, -Number(goes.id), now, Number(goes.id));
+    if (stays === row)
+      db.prepare('UPDATE experts SET topic = ?, scope = ?, updated = ? WHERE id = ?').run(
         topic,
+        String(live.scope),
         now,
         Number(row.id),
       );
-    }
   }
 }
 
@@ -143,7 +201,7 @@ export function proposeExperts(db: Db, now = Date.now()): number {
     .all() as Row[];
   let added = 0;
   for (const t of topics) {
-    const size = sized(db, Number(t.id));
+    const size = sized(db, String(t.scope), Number(t.id));
     if (size.notes < READY_NOTES || size.sessions < READY_SESSIONS) continue;
     db.prepare(
       `INSERT INTO experts(scope, topic, state, created, updated) VALUES (?, ?, 'proposed', ?, ?)`,
@@ -153,21 +211,15 @@ export function proposeExperts(db: Db, now = Date.now()): number {
   return added;
 }
 
-/** The experts of one project, or of all, the used first, then the proposals by size, then those set aside. */
+/**
+ * The experts of one project, or of all: the used first, then the proposals by size, then those set aside. A proposal whose
+ * topic is gone leaves; one in use stays, for its person to look at; one MyPi set aside stays with its reason.
+ */
 export function listExperts(db: Db, scope?: string): Expert[] {
-  const rows = (
-    scope === undefined
-      ? db.prepare('SELECT * FROM experts WHERE topic > 0').all()
-      : db.prepare('SELECT * FROM experts WHERE topic > 0 AND scope = ?').all(scope)
-  ) as Row[];
-  const order = { used: 0, proposed: 1, aside: 2 } as const;
-  return (
-    rows
-      .map((row) => toExpert(db, row))
-      // A topic that went away takes its expert along, unless that is in use: then its person should look.
-      .filter((e) => e.state === 'used' || !e.lost)
-      .sort((a, b) => order[a.state] - order[b.state] || b.notes - a.notes || a.id - b.id)
-  );
+  return allExperts(db)
+    .filter((e) => scope === undefined || e.scope === scope)
+    .filter((e) => (e.topic > 0 ? e.state === 'used' || !e.lost : e.reason !== null))
+    .sort((a, b) => RANK[a.state] - RANK[b.state] || b.notes - a.notes || a.id - b.id);
 }
 /** The proposals a person is shown now: at most three for each project, the largest first. */
 export const shownProposals = (experts: Expert[]): Expert[] => {
@@ -180,24 +232,27 @@ export const shownProposals = (experts: Expert[]): Expert[] => {
   });
 };
 export function expertById(db: Db, id: number): Expert {
-  const row = db.prepare('SELECT * FROM experts WHERE id = ?').get(id) as Row | undefined;
-  if (!row) throw new UserError(`No expert ${id}.`, 'List them with `mypi experts`.', 'NOT_FOUND');
-  return toExpert(db, row);
+  const e = allExperts(db).find((x) => x.id === id);
+  if (!e) throw new UserError(`No expert ${id}.`, 'List them with `mypi experts`.', 'NOT_FOUND');
+  return e;
 }
-/** The expert of a project that `@name` names, also one that is not used. */
+/** The expert of a project that `@name` names, in any state: what may come along is the caller's to say. */
 export function expertByName(db: Db, scope: string, name: string): Expert | null {
   const slug = slugOf(name.replace(/^@/, ''));
   return listExperts(db, scope).find((e) => e.slug === slug) ?? null;
 }
-/** What an expert knows: its notes, pinned first, then the newest. */
+/** What an expert knows: its notes, pinned first, then the newest, each with the name of a teammate who wrote it. */
 export function expertNotes(db: Db, expert: Expert): ExpertNote[] {
   if (expert.topic <= 0) return [];
   return (
     db
       .prepare(
-        `SELECT * FROM items WHERE ${NOTES} ORDER BY status = 'pinned' DESC, updated DESC, id DESC`,
+        `SELECT i.*, u.name AS author_name FROM items i LEFT JOIN team_users u ON u.id = i.author
+         WHERE i.kind = 'project' AND i.project = ? AND i.status IN ('active','pinned') AND i.held = 0
+           AND i.hidden = 0 AND i.topic = ?
+         ORDER BY i.status = 'pinned' DESC, i.updated DESC, i.id DESC`,
       )
-      .all(expert.topic) as Row[]
+      .all(expert.scope, expert.topic) as Row[]
   ).map((r) => ({
     id: Number(r.id),
     type: String(r.type),
@@ -206,6 +261,7 @@ export function expertNotes(db: Db, expert: Expert): ExpertNote[] {
     created: Number(r.created),
     updated: Number(r.updated),
     pinned: r.status === 'pinned',
+    author: r.author ? String(r.author_name ?? '') || 'a teammate' : null,
   }));
 }
 
@@ -221,10 +277,12 @@ export interface ExpertChange {
 /** The person decides about an expert. A used expert keeps its name, so that `@name` keeps working. */
 export function changeExpert(db: Db, id: number, change: ExpertChange, now = Date.now()): Expert {
   const before = expertById(db, id);
-  if (before.topic <= 0 || (before.lost && change.state === 'used'))
+  const deciding =
+    change.state !== undefined || change.name !== undefined || change.summary !== undefined;
+  if ((before.topic <= 0 && deciding) || (before.lost && change.state === 'used'))
     throw new UserError(
-      'Its notes now belong to another expert.',
-      'Use that one instead.',
+      before.reason ?? 'Its topic is gone from Knowledge.',
+      'Use the expert that has its notes now.',
       'CONFLICT',
     );
   if (change.state !== undefined && !EXPERT_STATES.includes(change.state))
@@ -234,11 +292,12 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
       ? undefined
       : change.name === null
         ? null
-        : change.name.replace(/\s+/g, ' ').trim().slice(0, 80);
+        : redact(change.name).replace(/\s+/g, ' ').trim().slice(0, 80);
   if (name === '') throw new UserError('Give the expert a name.', undefined, 'BAD_REQUEST');
   if (name) {
-    const clash = listExperts(db, before.scope).find(
-      (e) => e.id !== id && e.slug === slugOf(name) && e.state !== 'aside',
+    const slug = baseSlug(name, id);
+    const clash = allExperts(db).find(
+      (e) => e.id !== id && e.scope === before.scope && e.slug === slug,
     );
     if (clash)
       throw new UserError(
@@ -252,7 +311,7 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
       ? undefined
       : change.summary === null
         ? null
-        : change.summary.replace(/\s+/g, ' ').trim().slice(0, 600) || null;
+        : redact(change.summary).replace(/\s+/g, ' ').trim().slice(0, 600) || null;
   const sets: string[] = ['updated = ?'];
   const values: (string | number | null)[] = [now];
   if (change.state !== undefined) {
@@ -272,7 +331,8 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
     sets.push('summary = ?');
     values.push(summary);
   }
-  if (change.seen) {
+  // A decision is made on what the list showed: its notes count as seen.
+  if (change.seen || (change.state !== undefined && change.state !== before.state)) {
     sets.push('seen = ?');
     values.push(before.notes);
   }
@@ -288,12 +348,11 @@ export function recordExpertUse(
   how: ExpertUse,
   now = Date.now(),
 ) {
-  db.prepare('INSERT OR IGNORE INTO expert_uses(expert, session, how, at) VALUES (?, ?, ?, ?)').run(
-    expert,
-    session,
-    how,
-    now,
-  );
+  // After a compaction or /clear it counts from then: what came before is no longer in the agent's context.
+  db.prepare(
+    `INSERT INTO expert_uses(expert, session, how, at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(expert, session, how) DO UPDATE SET at = excluded.at`,
+  ).run(expert, session, how, now);
 }
 /** How each expert came along in a session since a time: `start`, `name` or `tool`, by expert. */
 export function expertUsesIn(db: Db, session: string, since = 0): Map<number, Set<ExpertUse>> {
