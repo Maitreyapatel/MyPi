@@ -9,7 +9,7 @@ import {
   proposeExperts,
   type Row,
 } from '@mypi/memory';
-import { comesAlong } from '@mypi/shared';
+import { comesAlong, getMeta } from '@mypi/shared';
 import {
   addNote,
   agentText,
@@ -584,4 +584,60 @@ it('`cloud me on` says that experts go along where the server keeps them', async
   expect(await desk.c.route('/cloud/me', { on: true })).toMatchObject({ on: true, experts: true });
   desk.c.sync.features.delete('experts');
   expect(await desk.c.route('/cloud/me', { on: true })).toMatchObject({ on: true, experts: false });
+});
+
+it('`cloud on` said again on the laptop keeps its copies of the records: a choice there still goes', async () => {
+  const { desk, lap, uid } = await deskExpert();
+  await syncs(lap, lap);
+  await lap.c.route('/cloud/on', { cwd: lap.folder });
+  await choose(lap, receivedHere(lap).get(uid)!.id, { state: 'aside' });
+  await syncs(lap, desk, lap, desk);
+  expect(record(uid)?.data.state).toBe('aside');
+  expect(madeHere(desk).get(uid)!.state).toBe('aside');
+  expect(getMeta<string[]>(db(lap), 'team.experts.unsure') ?? []).toEqual([]);
+});
+
+it('a note kept to all your computers, then to this one, takes its expert back at once', async () => {
+  const { desk, ids, uid } = await deskExpert();
+  await desk.c.route('/memory/private', { id: ids[0] });
+  await syncs(desk);
+  expect(record(uid)?.deleted).toBe(false);
+  db(desk).prepare("DELETE FROM team_outbox WHERE kind = 'expert'").run();
+  await desk.c.route('/memory/here', { id: ids[0] });
+  expect(
+    db(desk).prepare("SELECT 1 FROM team_outbox WHERE kind = 'expert' AND uid = ?").get(uid),
+  ).toBeTruthy();
+});
+
+it('a state said again counts as a choice on the other computer too, as on the one that made it', async () => {
+  const { desk, lap, id, uid } = await deskExpert();
+  await choose(desk, id, { state: 'aside' });
+  await syncs(desk);
+  // Later the laptop, which has not heard, says "proposed" again.
+  lap.skew = 5_000;
+  await choose(lap, receivedHere(lap).get(uid)!.id, { state: 'proposed' });
+  await syncs(lap, desk, lap, desk);
+  expect(madeHere(desk).get(uid)!.state).toBe('proposed');
+  expect(receivedHere(lap).get(uid)!.state).toBe('proposed');
+});
+
+it('a name without letters, given at the yes, takes the @name from its record', async () => {
+  const { desk, lap, id, uid } = await deskExpert();
+  await choose(desk, id, { state: 'used', name: '🚀🚀' });
+  await syncs(desk, lap);
+  expect(madeHere(desk).get(uid)!.slug).toBe(`expert-${uid.slice(2, 8)}`);
+  expect(receivedHere(lap).get(uid)!.slug).toBe(madeHere(desk).get(uid)!.slug);
+});
+
+it('a choice stamped by a clock two days ahead goes once that clock is right, and only once', async () => {
+  const { desk, lap, id, uid } = await deskExpert();
+  desk.skew = 2 * 86_400_000;
+  await choose(desk, id, { state: 'used' });
+  await syncs(desk);
+  desk.skew = 0;
+  const before = desk.expertOps;
+  await syncs(desk, desk, desk);
+  expect(desk.expertOps - before).toBe(1);
+  await syncs(lap);
+  expect(receivedHere(lap).get(uid)!.state).toBe('used');
 });

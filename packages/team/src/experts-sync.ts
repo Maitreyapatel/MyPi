@@ -22,6 +22,7 @@ import {
   type Row,
 } from '@mypi/memory';
 import {
+  AGENT_AHEAD,
   findSecret,
   getMeta,
   LIMITS,
@@ -175,6 +176,14 @@ export function sweepExperts(sync: TeamSync): number {
   // Those that stay here, for any reason (`keptHere`): a reason that goes never names one.
   const byId = new Map(all.map((x) => [x.id, x]));
   const staying = { has: (id: number) => isHere(byId.get(id)!) };
+  // A time stamped by a clock more than a day ahead, set right since: it counts from now, or the server refuses it for good.
+  const soonest = now + AGENT_AHEAD;
+  for (const column of ['chose_at', 'chosen_at', 'written_at'])
+    db.prepare(`UPDATE experts SET ${column} = ? WHERE ${column} > ?`).run(now, soonest);
+  db.prepare('UPDATE expert_records SET chosen_at = ? WHERE chosen_at > ? AND deleted = 0').run(
+    now,
+    soonest,
+  );
   for (const e of all) {
     if (e.received) continue;
     const row = db.prepare('SELECT * FROM experts WHERE id = ?').get(e.id) as Row;
@@ -219,9 +228,11 @@ export function sweepExperts(sync: TeamSync): number {
       named: parts.named,
     };
     // Too large for the server all the same (its words full of quotes, say): it goes without its summary, as a large one does.
+    // Measured with the longest times a record can have.
+    const longest = Number.MAX_SAFE_INTEGER;
     if (
-      JSON.stringify({ ...written, ...parts.chosen, writtenAt: 0, chosenAt: 0 }).length >
-      LIMITS.expert
+      JSON.stringify({ ...written, ...parts.chosen, writtenAt: longest, chosenAt: longest })
+        .length > LIMITS.expert
     ) {
       written.summary = null;
       written.read = [];

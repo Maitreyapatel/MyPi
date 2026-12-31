@@ -6,6 +6,7 @@ import {
   proposedElsewhere,
   receivedExperts,
   receivedNotes,
+  uidSlug,
   type ExpertChosen,
   type ExpertRecordData,
 } from './expert-records.js';
@@ -101,7 +102,7 @@ const RANK = { used: 0, proposed: 1, aside: 2 } as const;
 /** Its own `@name`, or `expert-ID` for a name of no letters or digits. */
 /** Its `@name` from its name; for a name without letters, one from its record, the same on all your computers once it has one. */
 const baseSlug = (name: string, id: number, uid?: unknown) =>
-  slugOf(name) || (uid ? `expert-${String(uid).slice(2, 8)}` : `expert-${id}`);
+  slugOf(name) || (uid ? uidSlug(uid) : `expert-${id}`);
 /** A twin's `@name`: short enough that a prompt can still call it (60 characters). */
 const twin = (base: string, n: number) =>
   `${base.slice(0, 60 - String(n).length - 1).replace(/-+$/, '')}-${n}`;
@@ -584,6 +585,9 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
   }
   const deciding =
     change.state !== undefined || change.name !== undefined || change.summary !== undefined;
+  // Its record's uid, for an `@name` of a name without letters (`baseSlug`).
+  const uidOf = () =>
+    (db.prepare('SELECT uid FROM experts WHERE id = ?').get(id) as Row | undefined)?.uid;
   if (before.lost && change.state === 'proposed' && before.state !== 'proposed')
     throw new UserError(
       'Its topic is gone from Knowledge, so it cannot wait as a proposal.',
@@ -628,7 +632,7 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
         : redact(change.name).replace(/\s+/g, ' ').trim().slice(0, 80);
   if (name === '') throw new UserError('Give the expert a name.', undefined, 'BAD_REQUEST');
   if (name) {
-    const slug = baseSlug(name, id);
+    const slug = baseSlug(name, id, uidOf());
     const clash = allExperts(db, before.scope).find(
       (e) => e.id !== id && e.scope === before.scope && e.slug === slug,
     );
@@ -659,7 +663,7 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
       change.state,
       change.state === 'proposed' ? null : now,
       // Taken into use, it keeps the `@name` it has now.
-      change.state === 'used' && !waits ? (name ? baseSlug(name, id) : before.slug) : null,
+      change.state === 'used' && !waits ? (name ? baseSlug(name, id, uidOf()) : before.slug) : null,
     );
     // Its name stays when the topic maker renames the topic.
     if (change.state === 'used' && name === undefined && !before.changed.name && !waits) {
@@ -675,7 +679,7 @@ export function changeExpert(db: Db, id: number, change: ExpertChange, now = Dat
     values.push(name);
     if (inUse && change.state === undefined && (name || waits)) {
       sets.push('slug = ?');
-      values.push(name ? baseSlug(name, id) : null);
+      values.push(name ? baseSlug(name, id, uidOf()) : null);
     }
   }
   if (summary !== undefined) {

@@ -327,7 +327,12 @@ function stopInMe(sync: TeamSync, ids: readonly string[]) {
  * And the server has nothing of them there any more: it said so. What this computer knew of their notes is from before
  * (`TeamSync.was`): what was changed since can still be told by it when a note goes again.
  */
-function notInMe(sync: TeamSync, ids: readonly string[]) {
+function notInMe(
+  sync: TeamSync,
+  ids: readonly string[],
+  /** Also the records of your other computers' experts: not when the projects are on again (`goesAgain`). */
+  { received = true } = {},
+) {
   stopInMe(sync, ids);
   const notes = sync.db
     .prepare(
@@ -338,14 +343,23 @@ function notInMe(sync: TeamSync, ids: readonly string[]) {
   sync.db.prepare(`DELETE FROM team_records WHERE kind = 'summary' AND (${IN_ME})`).run(list(ids));
   // Its experts are not there either: once on again, one made here goes whole. When the project was on all along (`cloud on`
   // said again), they are there still: one kept here since is taken back all the same (`EXPERTS_UNSURE`).
-  const experts = list(expertUidsIn(sync.db, ids));
+  // Switched on, the records your other computers made are there still, or come again from them: this computer keeps its
+  // copies, so a choice it makes about one still goes.
+  const made = new Set(
+    (sync.db.prepare('SELECT uid FROM experts WHERE uid IS NOT NULL').all() as Row[]).map((row) =>
+      String(row.uid),
+    ),
+  );
+  const experts = list(expertUidsIn(sync.db, ids).filter((uid) => received || made.has(uid)));
   const went = (
     sync.db
       .prepare(
         "SELECT uid FROM team_records WHERE kind = 'expert' AND deleted = 0 AND version > 0 AND uid IN (SELECT value FROM json_each(?))",
       )
       .all(experts) as Row[]
-  ).map((row) => String(row.uid));
+  )
+    .map((row) => String(row.uid))
+    .filter((uid) => made.has(uid));
   if (went.length)
     setMeta(sync.db, EXPERTS_UNSURE, [
       ...new Set([...(getMeta<string[]>(sync.db, EXPERTS_UNSURE) ?? []), ...went]),
@@ -363,7 +377,7 @@ function notInMe(sync: TeamSync, ids: readonly string[]) {
 export const EXPERTS_UNSURE = 'team.experts.unsure';
 /** They may sync again: their summaries go once more, and what stayed here only since they were off. */
 function goesAgain(sync: TeamSync, ids: readonly string[]) {
-  notInMe(sync, ids);
+  notInMe(sync, ids, { received: false });
   const uids = new Set(
     (
       sync.db

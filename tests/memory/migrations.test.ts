@@ -793,7 +793,8 @@ describe('a memory of MyPi 0.38.2 (schema 27), opened by this release', () => {
       'table expert_records',
     ]);
     // Nothing that was there changed, but experts have five columns more: the uid of its record, and each part with its time.
-    const more = /, uid TEXT, written TEXT, written_at INTEGER, chosen TEXT, chosen_at INTEGER, chose_at INTEGER\)$/;
+    const more =
+      /, uid TEXT, written TEXT, written_at INTEGER, chosen TEXT, chosen_at INTEGER, chose_at INTEGER\)$/;
     expect(now.get('table experts')).toMatch(more);
     for (const [name, sql] of was)
       expect(now.get(name)?.replace(name === 'table experts' ? more : /^$/, ')'), name).toBe(sql);

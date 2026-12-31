@@ -1171,9 +1171,10 @@ export class TeamSync {
         return this.rebase('note', item.uid, LAST_STATE);
       }
     // You kept it here: until a record says so, no other computer can know.
-    if (before && after && !keptOf(before) !== !keptOf(after)) {
+    if (before && after && !keptOf(before) !== !keptOf(after))
       this.tell(item.uid, !!keptOf(after) && !heard);
-      // An expert that rests on it leaves your other computers in the same push, not with the next full sync (0.39).
+    // Kept another way: an expert that rests on it leaves your other computers at once, not with the next full sync (0.39).
+    if (before && after && keptOf(before) !== keptOf(after)) {
       if (!heard && item.kind === 'project')
         try {
           sweepExperts(this);

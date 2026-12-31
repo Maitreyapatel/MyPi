@@ -115,6 +115,8 @@ export function choiceAt(row: Row): number {
   return Math.max(Number(row.updated ?? 0), said + 1);
 }
 
+/** The `@name` of an expert whose name has no letters: from its record, the same on all your computers. */
+export const uidSlug = (uid: unknown) => `expert-${String(uid).slice(2, 8)}`;
 /** The project here that a key names, if this memory knows it. */
 export function projectOfKey(db: Db, key: string): string | null {
   if (!key) return null;
@@ -197,7 +199,7 @@ export function receivedExperts(db: Db, only?: string): Expert[] {
         scope: scope ?? data.scope,
         topic: 0,
         name,
-        slug: data.slug ?? (slugOf(name) || `expert-${row.id}`),
+        slug: data.slug ?? (slugOf(name) || uidSlug(row.uid)),
         summary: redact(String(words)).replace(/\s+/g, ' ').trim(),
         from: here.map((r) => Number(r.id)),
         state: data.state,
@@ -375,11 +377,11 @@ export function changeReceived(
     next.slug =
       change.state === 'used' && !waits
         ? named
-          ? slugOf(named) || `expert-${row.id}`
+          ? slugOf(named) || uidSlug(row.uid)
           : expert.slug
         : null;
   } else if (named !== undefined && inUse)
-    next.slug = waits ? null : slugOf(String(next.name ?? '')) || `expert-${row.id}`;
+    next.slug = waits ? null : slugOf(String(next.name ?? '')) || uidSlug(row.uid);
   const clash =
     next.slug &&
     next.slug !== data.slug &&
@@ -396,7 +398,10 @@ export function changeReceived(
         ? null
         : redact(change.summary).replace(/\s+/g, ' ').trim().slice(0, 600) || null;
   const chosenChanged = partsOfRecord(next).chosen !== partsOfRecord(data).chosen;
-  if (chosenChanged) next.chosenAt = Math.max(now, Number(data.chosenAt) + 1);
+  // A choice, also one said again: it counts from now, as on the computer that made it (`chose_at`).
+  const said =
+    change.state !== undefined || change.name !== undefined || change.summary !== undefined;
+  if (chosenChanged || said) next.chosenAt = Math.max(now, Number(data.chosenAt) + 1);
   const seen = change.seen || chosenChanged ? (data.size?.notes ?? 0) : Number(row.seen);
   db.prepare(
     'UPDATE expert_records SET data = ?, chosen_at = ?, seen = ?, updated = ? WHERE id = ?',
