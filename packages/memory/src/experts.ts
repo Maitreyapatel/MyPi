@@ -1,3 +1,10 @@
+import {
+  changeReceived,
+  proposedElsewhere,
+  receivedExperts,
+  receivedNotes,
+  type ExpertChosen,
+} from './expert-records.js';
 import { resolveProject } from './projects.js';
 import { ownName, projectsOf, readable, readOf } from './topic-read.js';
 import {
@@ -175,6 +182,19 @@ function allExperts(db: Db, only?: string): Expert[] {
     const unnamed =
       ((row.state === 'used' && !row.slug) || row.state === 'proposed') &&
       !(topic && nameReadable(db, topic, mineOf(scope)));
+    // It rests on a note kept to this computer: it stays here (0.39, T70).
+    const here =
+      Number(row.topic) > 0 &&
+      !!db
+        .prepare(
+          `SELECT 1 FROM items WHERE share = 'private' AND ((topic = ? AND project IN (SELECT value FROM json_each(?)))
+             OR id IN (SELECT value FROM json_each(?))) LIMIT 1`,
+        )
+        .get(
+          Number(row.topic),
+          JSON.stringify([...mineOf(scope)]),
+          JSON.stringify(readOf(topic ?? {}).ids),
+        );
     return {
       id: Number(row.id),
       scope,
@@ -196,6 +216,7 @@ function allExperts(db: Db, only?: string): Expert[] {
       // Its topic is gone, or its notes went to another expert.
       lost: !topic || topic.archived != null,
       ...(unnamed ? { unnamed: true as const } : {}),
+      ...(here ? { here: true as const } : {}),
       created: Number(row.created),
       decided: row.decided == null ? null : Number(row.decided),
     };
@@ -297,6 +318,13 @@ export function proposeExperts(db: Db, now = Date.now()): number {
   for (const t of topics) {
     const size = sized(db, String(t.scope), Number(t.id));
     if (size.notes < READY_NOTES || size.sessions < READY_SESSIONS) continue;
+    // Another of your computers proposed it already (0.39, T71): half its notes are that one's.
+    const uids = (
+      db
+        .prepare(`SELECT uid FROM items WHERE ${NOTES} AND uid IS NOT NULL`)
+        .all(String(t.scope), Number(t.id)) as Row[]
+    ).map((r) => String(r.uid));
+    if (proposedElsewhere(db, uids)) continue;
     db.prepare(
       `INSERT INTO experts(scope, topic, state, created, updated) VALUES (?, ?, 'proposed', ?, ?)`,
     ).run(String(t.scope), Number(t.id), now, now);
@@ -310,9 +338,23 @@ export function proposeExperts(db: Db, now = Date.now()): number {
  * topic is gone leaves. One in use or set aside stays, for its person to look at; one MyPi set aside stays with its reason.
  */
 export function listExperts(db: Db, scope?: string): Expert[] {
-  return allExperts(db, scope)
-    .filter((e) => (e.topic > 0 ? e.state !== 'proposed' || !e.lost : e.reason !== null))
-    .sort((a, b) => RANK[a.state] - RANK[b.state] || b.notes - a.notes || a.id - b.id);
+  const here = allExperts(db, scope).filter((e) =>
+    e.topic > 0 ? e.state !== 'proposed' || !e.lost : e.reason !== null,
+  );
+  // Those of your other computers (0.39): an `@name` that one made here has goes to that one, and theirs gets `-2`.
+  const taken = new Map<string, Set<string>>();
+  for (const e of here) taken.set(e.scope, (taken.get(e.scope) ?? new Set()).add(e.slug));
+  const received = receivedExperts(db, scope).map((e) => {
+    const mine = taken.get(e.scope) ?? new Set<string>();
+    taken.set(e.scope, mine);
+    let slug = e.slug;
+    for (let n = 2; mine.has(slug); n++) slug = twin(e.slug, n);
+    mine.add(slug);
+    return slug === e.slug ? e : { ...e, slug };
+  });
+  return [...here, ...received].sort(
+    (a, b) => RANK[a.state] - RANK[b.state] || b.notes - a.notes || a.id - b.id,
+  );
 }
 /** The proposals a person is shown now: at most three for each project, the largest first. */
 export const shownProposals = (experts: Expert[]): Expert[] => {
@@ -325,6 +367,11 @@ export const shownProposals = (experts: Expert[]): Expert[] => {
   });
 };
 export function expertById(db: Db, id: number): Expert {
+  if (id < 0) {
+    const e = listExperts(db).find((x) => x.id === id);
+    if (!e) throw new UserError(`No expert ${id}.`, 'List them with `mypi experts`.', 'NOT_FOUND');
+    return e;
+  }
   const row = db
     .prepare(
       'SELECT coalesce(t.scope, e.scope) AS scope FROM experts e LEFT JOIN topics t ON t.id = e.topic WHERE e.id = ?',
@@ -341,6 +388,7 @@ export function expertByName(db: Db, scope: string, name: string): Expert | null
 }
 /** What an expert knows: its notes, pinned first, then the newest, each with the name of a teammate who wrote it. */
 export function expertNotes(db: Db, expert: Expert): ExpertNote[] {
+  if (expert.received) return receivedNotes(db, expert);
   if (expert.topic <= 0) return [];
   return (
     db
@@ -396,6 +444,12 @@ export function pinNames(db: Db, scope: string): void {
 /** The person decides about an expert. A used expert keeps its name, so that `@name` keeps working. */
 export function changeExpert(db: Db, id: number, change: ExpertChange, now = Date.now()): Expert {
   const before = expertById(db, id);
+  if (before.received) {
+    if (change.state !== undefined && !EXPERT_STATES.includes(change.state))
+      throw new UserError('Say used, proposed or aside.', undefined, 'BAD_REQUEST');
+    changeReceived(db, before, change, listExperts(db, before.scope), now);
+    return expertById(db, id);
+  }
   const deciding =
     change.state !== undefined || change.name !== undefined || change.summary !== undefined;
   if (before.lost && change.state === 'proposed' && before.state !== 'proposed')
@@ -535,4 +589,57 @@ export function expertUseCounts(db: Db): Map<number, number> {
         .all() as Row[]
     ).map((r) => [Number(r.expert), Number(r.n)]),
   );
+}
+
+/**
+ * What this computer says of an expert made here, for its record on your other computers (0.39): the topic's summary as
+ * agents may read it now (not its person's own words, which are their choice), the uids of its notes and of those the summary
+ * was written from, and its person's choices. Null when one of those notes has no uid yet: it goes once they all have.
+ */
+export function expertParts(
+  db: Db,
+  id: number,
+): {
+  topicName: string | null;
+  summary: string | null;
+  notes: string[];
+  chosen: ExpertChosen;
+} | null {
+  const row = db.prepare('SELECT * FROM experts WHERE id = ?').get(id) as Row | undefined;
+  const e = row && allExperts(db, String(row.scope)).find((x) => x.id === id);
+  if (!row || !e) return null;
+  const topic =
+    e.topic > 0
+      ? (db.prepare('SELECT * FROM topics WHERE id = ?').get(e.topic) as Row | undefined)
+      : undefined;
+  const written = agentSummary(
+    db,
+    { ...row, summary: null },
+    topic,
+    e.scope,
+    projectsOf(db, e.scope),
+  );
+  const ids = new Set(written.from);
+  if (e.topic > 0)
+    for (const r of db
+      .prepare(`SELECT id FROM items WHERE ${NOTES}`)
+      .all(e.scope, e.topic) as Row[])
+      ids.add(Number(r.id));
+  const rows = db
+    .prepare('SELECT id, uid FROM items WHERE id IN (SELECT value FROM json_each(?))')
+    .all(JSON.stringify([...ids])) as Row[];
+  if (rows.length !== ids.size || rows.some((r) => !r.uid)) return null;
+  return {
+    // For its person only: agents get a name only once its `@name` is kept (`slug`).
+    topicName: topic ? String(topic.name) : row.name == null ? null : String(row.name),
+    summary: written.text || null,
+    notes: rows.map((r) => String(r.uid)).sort(),
+    chosen: {
+      state: e.state,
+      decided: e.decided,
+      name: row.name == null ? null : String(row.name),
+      slug: row.slug == null ? null : String(row.slug),
+      own: row.summary == null ? null : String(row.summary),
+    },
+  };
 }

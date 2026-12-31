@@ -211,6 +211,8 @@ export class FakeTeamServer {
    * Like such a server, it refuses records of kind `agent`.
    */
   noAgentPage = false;
+  /** A server from before 0.39, or MyPi Cloud before the day it keeps experts: no `experts`, and it refuses them. */
+  noExperts = false;
   /**
    * A server from before 0.35.8: it holds no switches (no `switches`, no route), so whoever works in a project
    * that another computer switched off brings it back.
@@ -684,6 +686,8 @@ export class FakeTeamServer {
         return { opId, ok: false, error: 'A note has no field "paths".' };
       if (this.noAgentPage && op.kind === 'agent')
         return { opId, ok: false, error: 'Unknown record kind.' };
+      if (this.noExperts && op.kind === 'expert')
+        return { opId, ok: false, error: 'Unknown record kind.' };
       // The newest rule wins, so none is from the future.
       if (op.kind === 'agent' && isAhead(op.patch?.at, this.now()))
         return { opId, ok: false, error: AHEAD_SAID, code: CLOCK_AHEAD };
@@ -769,6 +773,8 @@ export class FakeTeamServer {
     limit: number,
     api: number,
     dated = false,
+    /** Also your experts (0.39, `experts=1`): an app before 0.39 gets none. */
+    experts = false,
   ) {
     const projects = this.mine(user, api, true);
     const removed = Object.keys(since).filter((p) => !projects.includes(p));
@@ -777,6 +783,7 @@ export class FakeTeamServer {
     const rows = [...this.records.values()]
       .filter((r) => r.project in at && r.seq > at[r.project]!)
       .filter((r) => api >= 3 || LEGACY_KINDS.includes(r.kind))
+      .filter((r) => experts || r.kind !== 'expert')
       .sort((a, b) => a.seq - b.seq);
     const page = rows.slice(0, size);
     const more = rows.length > size;
@@ -1314,6 +1321,7 @@ export class FakeTeamServer {
                 ...(this.noGoals ? [] : ['goals']),
                 ...(this.noGoals || this.noFiles ? [] : ['files']),
                 ...(this.noGoals ? [] : ['results']),
+                ...(this.options.privateWorkspaces && !this.noExperts ? ['experts'] : []),
               ]),
         ],
         ...(this.legacy ? { api: 2 } : {}),
@@ -1431,8 +1439,16 @@ export class FakeTeamServer {
           Number(url.searchParams.get('limit') ?? 500),
           this.api,
           url.searchParams.get('times') === '1',
+          url.searchParams.get('experts') === '1',
         ),
       );
+    // Your experts, all at once (0.39): those of your own `me:` project, taken back ones too.
+    if (route === 'GET experts')
+      return answer(200, {
+        records: [...this.records.values()]
+          .filter((r) => r.kind === 'expert' && r.author === me)
+          .map(({ times: _times, ...r }) => r),
+      });
     if (route === 'GET events') {
       if (this.holdEvents) return void req.on('close', () => res.end());
       res.writeHead(200, { 'content-type': 'text/event-stream' });

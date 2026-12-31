@@ -193,6 +193,13 @@ export function expertsPlugin(d: DaemonContext) {
   /** A note leaves an expert: it goes to no topic, and stays in memory. */
   routes.set('/experts/take-out', (b) => {
     const expert = expertById(memory.db, int(b, 'id'));
+    // One from another of your computers: its notes are in its topic there (0.39).
+    if (expert.received)
+      throw new UserError(
+        'This expert was made on another of your computers.',
+        'Take the note out there.',
+        'CONFLICT',
+      );
     const note = int(b, 'note');
     const row = memory.db.prepare('SELECT topic FROM items WHERE id = ?').get(note) as
       | Row

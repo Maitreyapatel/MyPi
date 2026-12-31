@@ -38,6 +38,13 @@ export interface Expert {
   unnamed?: true;
   created: number;
   decided: number | null;
+  /**
+   * From another of your computers (0.39, STEP2B). Its id here is below zero; its notes are found by their uids, and its
+   * summary is what that computer wrote. Its person may still say yes, set it aside or rename it here.
+   */
+  received?: true;
+  /** It rests on a note kept to this computer, so it stays here and goes to none of your other computers (0.39). */
+  here?: true;
 }
 export interface ExpertNote {
   id: number;

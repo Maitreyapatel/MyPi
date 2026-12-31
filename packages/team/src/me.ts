@@ -2,6 +2,7 @@
 // keep to your own computers, and your session summaries. It lives in your private workspace, the
 // server never lets it move to a team, and older clients never receive it.
 import {
+  applyExpertRecord,
   applyRemoteEpisode,
   keptOf,
   pendingEpisodes,
@@ -276,6 +277,9 @@ export function applyMe(
   }
   // Your MyPi's page and rules (0.35): the newest wins, whatever waits to go.
   if (r.kind === 'agent') return (applyAgent(sync, r), 0);
+  // Your experts (0.39): of each part the newer one, here as there.
+  if (r.kind === 'expert')
+    return (applyExpertRecord(sync.db, { uid: r.uid, deleted: r.deleted, data: r.data }), 0);
   if (r.kind !== 'note') return 0;
   const uid = unkeptUid(r.uid);
   const item = sync.itemOf(uid);

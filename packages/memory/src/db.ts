@@ -519,6 +519,23 @@ const EXPERTS = [
   // When the summaries of experts in use were last written apart, or tried.
   `ALTER TABLE curation ADD COLUMN experts_at INTEGER`,
 ];
+/**
+ * 28 (0.39, STEP2B in the plans): your experts on all your computers. Each made here gets its record's uid, and what was last
+ * said of each part with its time, so a sync sees what changed. Those from your other computers are kept apart: they have no
+ * topic here. Additive.
+ */
+const EXPERTS_EVERYWHERE = [
+  `ALTER TABLE experts ADD COLUMN uid TEXT`,
+  `ALTER TABLE experts ADD COLUMN written TEXT`,
+  `ALTER TABLE experts ADD COLUMN written_at INTEGER`,
+  `ALTER TABLE experts ADD COLUMN chosen TEXT`,
+  `ALTER TABLE experts ADD COLUMN chosen_at INTEGER`,
+  `CREATE UNIQUE INDEX experts_uid ON experts(uid) WHERE uid IS NOT NULL`,
+  `CREATE TABLE expert_records(id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL UNIQUE, scope TEXT NOT NULL,
+     data TEXT NOT NULL, written_at INTEGER NOT NULL, chosen_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0,
+     seen INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL)`,
+  `CREATE INDEX expert_records_scope ON expert_records(scope, deleted)`,
+];
 const MIGRATIONS: string[][] = [
   SCHEMA,
   RESEARCH_TEAMS,
@@ -547,6 +564,7 @@ const MIGRATIONS: string[][] = [
   AGENT_PAGE,
   BOARD,
   EXPERTS,
+  EXPERTS_EVERYWHERE,
 ];
 
 /** The schema this code reads and writes: one step per entry of MIGRATIONS. */

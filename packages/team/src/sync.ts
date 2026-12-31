@@ -64,6 +64,7 @@ import { forgetTopics, sendTopics, topicsFor } from './topics.js';
 import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
 import { applyAgent, buildAgentOp, clockOf, keepTeams, noteRefused, sweepAgent } from './agent.js';
+import { buildExpertOp, expertPushed, loadExperts, sweepExperts } from './experts-sync.js';
 import type { Files } from './files.js';
 import type { Goals } from './goals.js';
 import type { Threads } from './threads.js';
@@ -486,6 +487,8 @@ export class TeamSync {
     await this.guard(async () => {
       await this.refresh();
       await this.pull();
+      // Your experts on all your computers (0.39): all of them once, then each change with the pull.
+      await loadExperts(this);
       // Notes that came into a project of your private workspace after it joined (a folder you
       // linked, a second copy of a repository): they go now. A team's project only takes notes
       // from before you joined through `mypi team share` (`goes`).
@@ -494,6 +497,7 @@ export class TeamSync {
       this.sweepTeams();
       sweepMe(this);
       sweepAgent(this);
+      sweepExperts(this);
       this.sweepPaths();
       this.sweepBeside();
       this.sweepStatus();
@@ -1625,6 +1629,8 @@ export class TeamSync {
       return this.buildMeOp(row, base, moved ? undefined : shadow, ops);
     // Your MyPi's page and rules (0.35): from their own table, never from the copy of the server's.
     if (kind === 'agent') return buildAgentOp(this, base, shadow);
+    // Your experts (0.39): from their own tables, never from the copy of the server's.
+    if (kind === 'expert') return buildExpertOp(this, base, shadow);
     const old =
       shadow && !moved ? (JSON.parse(String(shadow.data)) as Record<string, unknown>) : null;
     const live = shadow && !moved && !shadow.deleted && Number(shadow.version) > 0;
@@ -2072,6 +2078,10 @@ export class TeamSync {
             summaryPushed(this, op.uid, result);
             continue;
           }
+          if (op.kind === 'expert') {
+            expertPushed(this, op, result);
+            continue;
+          }
           if (op.kind === 'agent') {
             // The server answers with what it has: a newer one made elsewhere stays, there and here.
             if (result.record) applyAgent(this, result.record);
@@ -2200,7 +2210,7 @@ export class TeamSync {
           projects: TeamProjectInfo[];
           epoch?: string;
         }>(
-          `pull?since=${encodeURIComponent(since)}${this.features.has('switches') ? '&times=1' : ''}`,
+          `pull?since=${encodeURIComponent(since)}${this.features.has('switches') ? '&times=1' : ''}${this.features.has('experts') ? '&experts=1' : ''}`,
         );
         // A project was switched off or on meanwhile, here or on another computer: this lists the projects from before
         // that (0.35.8). Not for ever, where one look follows the other.
