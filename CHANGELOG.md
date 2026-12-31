@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.2 (2026-12-31)
+
+- **Sync goes on after the topic maker placed a note that changed later.** Since 0.35.8 such a note stopped every change of that computer from reaching MyPi Cloud.
+
 ## 0.38.1 (2026-12-31)
 
 - **Search by meaning keeps working while the background service runs.** Before, it stopped 15 minutes after the service started; its model now runs in a process of its own.
