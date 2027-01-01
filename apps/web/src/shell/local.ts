@@ -169,7 +169,11 @@ export function localModel({
       knowledge: { href: href({ page: 'knowledge' }) },
       // 0.38: Agents, with Your MyPi on top and the experts below; then the places of the page around MyPi.
       more: [
-        link('Agents', href({ page: 'agents' }), AGENTS.includes(page)),
+        link(
+          'Agents',
+          frame.agents ?? href({ page: 'agents' }),
+          !frame.agents && AGENTS.includes(page),
+        ),
         ...(frame.places ?? []),
       ],
     },

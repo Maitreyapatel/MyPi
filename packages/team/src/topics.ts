@@ -7,7 +7,7 @@ import {
   type DaemonEvent,
   type TopicsResult,
 } from '@mypi/shared';
-import { fromKept, keptOf, toItem, type Row } from '@mypi/memory';
+import { namedFromKept, type Row } from '@mypi/memory';
 import { meOn } from './me.js';
 import type { TeamSync } from './sync.js';
 
@@ -52,20 +52,14 @@ function wanted(sync: TeamSync, team: string): Map<string, Wanted> {
   }
   return out;
 }
-/**
- * Whether a topic's name has words of a note that is kept on this computer (0.34.2): a model made the name
- * from all its notes. Then it stays here too, and the topic shows as unsorted elsewhere.
- */
+/** Whether a topic's name stays on this computer (`namedFromKept`), asked once a topic. */
 function namesHere(sync: TeamSync) {
   const known = new Map<number, boolean>();
-  const notes = sync.db.prepare('SELECT * FROM items WHERE topic = ? AND author IS NULL');
+  const scopeOf = sync.db.prepare('SELECT scope FROM topics WHERE id = ?');
   return (topic: number, name: string) => {
     if (!known.has(topic)) {
-      const all = (notes.all(topic) as Row[]).map(toItem);
-      const here = all.filter((note) => keptOf(note) === 'here');
-      const others = all.filter((note) => keptOf(note) !== 'here').map((note) => note.text);
-      const transcript = `user: ${others.join(' ').replace(/\s+/g, ' ')}`;
-      known.set(topic, fromKept(name, here, { transcript }) !== null);
+      const scope = (scopeOf.get(topic) as Row | undefined)?.scope;
+      known.set(topic, scope != null && namedFromKept(sync.db, String(scope), topic, name));
     }
     return known.get(topic)!;
   };

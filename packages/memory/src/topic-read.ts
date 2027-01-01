@@ -25,7 +25,9 @@ export const ownName = (locked: unknown): boolean => {
   const lock = Number(locked);
   return lock > 0 && lock !== SUMMARY_LOCK;
 };
-const wordsOf = (text: string): string => sha256(text).slice(0, 12);
+/** A fingerprint of a note's words, as a summary's record keeps it. */
+export const noteWords = (text: string): string => sha256(text).slice(0, 12);
+const wordsOf = noteWords;
 /** Two passes that were shown one note with other words leave this: it matches no words. */
 const MIXED = '-';
 

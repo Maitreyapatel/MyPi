@@ -264,6 +264,20 @@ test('People is at the foot for a person in a team, and marked on each of its pa
   });
 });
 
+test('Agents opens where the page around MyPi keeps your experts, else here (0.39)', () => {
+  const agents = (change: Partial<LocalParts>) => localModel(parts(change)).places.more?.[0];
+  expect(agents({ route: { page: 'agents' } })).toEqual({
+    label: 'Agents',
+    href: '#/agents',
+    current: true,
+  });
+  // MyPi Cloud keeps them in the middle: a computer's page leads there, and is never the place you are in.
+  expect(agents({ frame: { agents: '/app#/agents' }, route: { page: 'agents' } })).toEqual({
+    label: 'Agents',
+    href: '/app#/agents',
+  });
+});
+
 test('the board is under Work for a person in a team whose server has one (0.36)', () => {
   const work = (change: Partial<LocalParts>) => localModel(parts(change)).places.work.board;
   expect(work({})).toBeUndefined();
