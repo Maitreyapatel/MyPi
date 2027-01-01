@@ -1,19 +1,16 @@
 import { resolve } from 'node:path';
-import type { ImportInfo, ImportPreview, PreviewNote } from '@mypi/memory';
-import { UserError } from '@mypi/shared';
+import {
+  sourceLabel,
+  UserError,
+  type ImportInfo,
+  type ImportPreview,
+  type PreviewNote,
+} from '@mypi/shared';
 import type { Contexts } from '../context.js';
 import { call } from '../daemon/client.js';
 import { confirm, emit, flag, parseFlags, takeRepeated } from '../output.js';
 import { COMMAND } from '../version.js';
 
-const LABEL: Record<string, string> = {
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-  pi: 'Pi',
-  opencode: 'OpenCode',
-  chatgpt: 'ChatGPT',
-  claudeai: 'Claude.ai',
-};
 const many = (n: number, one: string, more = `${one}s`) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : more}`;
 const day = (at: number) =>
@@ -34,7 +31,7 @@ export function statusLines(run: ImportInfo | null): string[] {
   );
   for (const [agent, count] of Object.entries(found.byAgent))
     lines.push(
-      `  ${(LABEL[agent] ?? agent).padEnd(12)} ${many(count.sessions, 'session')}${count.projects ? `, ${many(count.projects, 'project')}` : ''}${count.since ? `, since ${day(count.since)}` : ''}`,
+      `  ${sourceLabel(agent).padEnd(12)} ${many(count.sessions, 'session')}${count.projects ? `, ${many(count.projects, 'project')}` : ''}${count.since ? `, since ${day(count.since)}` : ''}`,
     );
   if (found.empty || found.subagents || found.unreadable)
     lines.push(
@@ -75,7 +72,7 @@ export function statusLines(run: ImportInfo | null): string[] {
   return lines;
 }
 const noteLine = (n: PreviewNote) =>
-  `    ${n.text}  (${LABEL[n.agent] ?? n.agent}${n.at ? `, ${day(n.at)}` : ''})`;
+  `    ${n.text}  (${sourceLabel(n.agent)}${n.at ? `, ${day(n.at)}` : ''})`;
 /** What Keep would bring, by project. */
 export function previewLines(preview: ImportPreview): string[] {
   const lines: string[] = [];

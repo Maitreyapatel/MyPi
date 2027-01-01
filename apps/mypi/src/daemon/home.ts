@@ -9,7 +9,7 @@ import {
   WatchStore,
   type TaskRecord,
 } from '@mypi/research';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ACTIVE_STATES,
@@ -260,6 +260,14 @@ export async function getStarted(d: DaemonContext): Promise<GetStarted> {
         done: false,
         label: 'Use this computer from any browser',
         command: `${c} remote on`,
+      },
+      // 0.40: past sessions of other agents, or of another computer, into a draft first.
+      {
+        id: 'import',
+        done: existsSync(join(d.memory.options.vault, 'imports')),
+        label: 'Import past conversations',
+        command: `${c} import`,
+        href: '#/memories/import',
       },
     ],
   };

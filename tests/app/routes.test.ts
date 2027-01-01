@@ -418,6 +418,7 @@ test('PAGES lists every kind of page, and each entry is the address of the page 
     home: true,
     knowledge: true,
     handbook: true,
+    import: true,
     all: true,
     project: true,
     note: true,

@@ -1,7 +1,7 @@
-import type { Agent } from '@mypi/shared';
+import type { SourceAgent } from '@mypi/shared';
 
 /** Whose sessions MyPi reads: the agents it works with, and what an import reads (0.40). */
-export type SourceAgent = Agent | 'opencode' | 'chatgpt' | 'claudeai';
+export type { SourceAgent };
 
 /** One thing that happened in a session, in the form learning and the archive use. */
 export interface SourceEntry {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { host } from './host.js';
+import { href } from './routes.js';
 import { withCode } from './today/GetStarted.js';
 import { toast } from './ui/Toast.js';
 import { ago } from './util.js';
@@ -189,6 +190,11 @@ export function OtherAgents() {
           </div>
         );
       })}
+      <p className="small muted">
+        Sessions from before, of any age, from another computer, or from OpenCode, ChatGPT or
+        Claude.ai: <a href={href({ page: 'import' })}>import them</a>. You see what MyPi would learn
+        before anything joins your memory.
+      </p>
     </div>
   );
 }

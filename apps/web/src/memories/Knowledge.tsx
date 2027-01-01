@@ -162,6 +162,7 @@ export function KnowledgePage() {
         <a href={href({ page: 'all' })}>All notes</a>
         <a href={href({ page: 'all', review: true })}>Needs a look</a>
         <a href={href({ page: 'history' })}>History</a>
+        <a href={href({ page: 'import' })}>Import past conversations</a>
         {team && <a href={href({ page: 'handbook' })}>Team handbook</a>}
       </nav>
       <div className="knowledge-grid">

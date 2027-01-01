@@ -30,6 +30,8 @@ import {
   type ThreadView,
   EXPERT_ARGS,
   EXPERT_TOOL,
+  sourceLabel,
+  sourceOf,
 } from '@mypi/shared';
 import { ToolError, type Tool } from './server.js';
 
@@ -201,7 +203,7 @@ export function memoryTools(agent: OtherAgent, call: Call, session: string): Too
         if (!episodes.length) return 'No earlier sessions recorded for this project.';
         return episodes
           .map((e) => {
-            const where = AGENT_LABEL[agentOf(e.session) ?? 'pi'];
+            const where = sourceLabel(sourceOf(e.session) ?? 'pi');
             const parts = [
               e.goal && `Goal: ${e.goal}`,
               e.decisions.length && `Decided: ${e.decisions.slice(0, 3).join('; ')}`,

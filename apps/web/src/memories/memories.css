@@ -275,3 +275,47 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Import (0.40): the draft's notes by project, ticked to keep. */
+.import .import-folder {
+  align-items: end;
+  margin-block: 12px;
+}
+.import .import-folder label {
+  display: grid;
+  gap: 4px;
+}
+.import .import-found {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.import .import-group {
+  border-top: 1px solid var(--line);
+  padding-block: 12px;
+}
+.import .import-group h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.import .import-notes {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: grid;
+  gap: 6px;
+}
+.import .import-notes label {
+  align-items: baseline;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .import .import-notes label {
+    flex-wrap: wrap;
+  }
+  .import .import-notes label .small {
+    flex-basis: 100%;
+    padding-left: 24px;
+  }
+}

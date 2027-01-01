@@ -1,9 +1,9 @@
 // Importing past conversations (0.40, vision/import/PLAN.md). Look is free; learning starts when the person says so, and
 // goes through every conversation with no daily cap, one model call at a time. Daily learning goes first, and a model's
 // limit makes it wait, not stop. Nothing joins the memory before Keep. These routes are never for MyPi Cloud (ops.ts).
-import { callsToday, computerFolders, ImportRun, type ImportFolder } from '@mypi/memory';
+import { callsToday, computerFolders, ImportRun } from '@mypi/memory';
 import { providerLimit } from '@mypi/research';
-import { errorMessage, UserError } from '@mypi/shared';
+import { errorMessage, UserError, type ImportFolder } from '@mypi/shared';
 import { int, optStr, str } from './body.js';
 import type { DaemonContext } from './main.js';
 

@@ -1,6 +1,6 @@
 // What `mypi import` prints (0.40): the counts, where learning is, and what keeping would bring.
 import { expect, test } from 'vitest';
-import type { ImportInfo } from '@mypi/memory';
+import type { ImportInfo } from '@mypi/shared';
 import { previewLines, statusLines } from '../../apps/mypi/src/commands/import.js';
 
 const T = Date.UTC(2026, 2, 3, 12);
@@ -80,4 +80,25 @@ test('what keeping would bring, by project', () => {
     'About you · 1 note',
     '    Prefers short answers.  (ChatGPT)',
   ]);
+});
+
+test('who a session came from, by its id, in words', async () => {
+  const { sourceLabel, sourceOf } = await import('@mypi/shared');
+  const { viaAgent } = await import('../../apps/web/src/util.js');
+  expect(sourceOf('session:opencode:ses_a')).toBe('opencode');
+  expect(sourceOf('chatgpt:c1')).toBe('chatgpt');
+  expect(sourceOf('session:claudeai:u1')).toBe('claudeai');
+  expect(sourceOf('session:claude:abc')).toBe('claude-code');
+  expect(sourceOf('session:pi-1')).toBe('pi');
+  expect(sourceOf(null)).toBeNull();
+  expect(['opencode', 'chatgpt', 'claudeai', 'codex', 'pi'].map(sourceLabel)).toEqual([
+    'OpenCode',
+    'ChatGPT',
+    'Claude.ai',
+    'Codex',
+    'Pi',
+  ]);
+  expect(viaAgent('session:chatgpt:c1')).toBe('ChatGPT');
+  expect(viaAgent('session:codex:x')).toBe('Codex');
+  expect(viaAgent('session:pi-1')).toBeNull();
 });

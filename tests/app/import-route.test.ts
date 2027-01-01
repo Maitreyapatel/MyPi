@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { Memory, type Db, type ImportInfo, type ImportPreview, type Llm } from '@mypi/memory';
+import { Memory, type Db, type Llm } from '@mypi/memory';
+import type { ImportInfo, ImportPreview } from '@mypi/shared';
 import { importRoutes } from '../../apps/mypi/src/daemon/imports.js';
 import type { DaemonContext } from '../../apps/mypi/src/daemon/main.js';
 import { fakeLlm } from '../helpers/fake-llm.js';
