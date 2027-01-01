@@ -7,7 +7,8 @@ import { TeamError } from '@mypi/team';
 import { annsComputers, asleep, work, type Computer } from './two-computers.js';
 
 const SITE = 'github.com/acme/site';
-// One clock for the file; each computer's skew holds while it acts. The server keeps the real time.
+// One clock for the file; each computer's skew holds while it acts. The server keeps the real time: a real server runs in
+// this process too, so the skew rests while a request is with it (`wrapApi`).
 const realNow = Date.now.bind(Date);
 let skew = 0;
 Date.now = () => realNow() + skew;
@@ -29,7 +30,7 @@ export interface Box {
 /** Ann with her desk and laptop, both asleep, a repository on each, synced twice. */
 export async function world() {
   const ann = await annsComputers();
-  ann.server.fake!.now = () => realNow();
+  if (ann.server.fake) ann.server.fake.now = () => realNow();
   const desk = await ann.computer('desk');
   const lap = await ann.computer('lap');
   asleep(desk);
@@ -61,13 +62,19 @@ function wrapApi(b: Box) {
   };
   if (!api || api.wrapped) return;
   const inner = api.request.bind(api);
-  api.request = (method: string, path: string, body?: unknown) => {
-    if (!b.online) return Promise.reject(new TeamError(0, 'offline'));
+  api.request = async (method: string, path: string, body?: unknown) => {
+    if (!b.online) throw new TeamError(0, 'offline');
     if (method === 'POST' && path === 'push')
       b.expertOps += (body as { ops: { kind: string }[] }).ops.filter(
         (o) => o.kind === 'expert',
       ).length;
-    return inner(method, path, body);
+    const before = skew;
+    skew = 0;
+    try {
+      return await inner(method, path, body);
+    } finally {
+      skew = before;
+    }
   };
   api.wrapped = true;
 }

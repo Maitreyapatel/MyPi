@@ -43,6 +43,8 @@ export async function annsComputers() {
     ann,
     computer,
     at,
+    /** The token each computer signed in with. */
+    tokens: () => [...tokens.values()],
     /** A plain folder. */
     folder: (...path: string[]) => {
       mkdirSync(at(...path), { recursive: true });

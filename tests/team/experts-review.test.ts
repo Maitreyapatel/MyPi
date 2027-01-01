@@ -118,7 +118,11 @@ it('a topic named from a note kept here keeps that name here, also after the not
   expect(JSON.stringify(record(uid) ?? {})).not.toContain(marker);
   expect(JSON.stringify([...receivedHere(lap).values()])).not.toContain(marker);
   // Nor in the names of topics each computer gives the server (0.38.2 sent this one).
-  const names = [...w!.ann.server.fake!.topics.values()].map((m) => [...m.values()]);
+  const { server } = w!.ann;
+  const projects = new Set(server.records().map((r) => String(r.project)));
+  const names = w!.ann
+    .tokens()
+    .flatMap((token) => [...projects].map((p) => server.topics?.(token, p) ?? {}));
   expect(JSON.stringify(names)).not.toContain(marker);
 });
 
@@ -420,25 +424,29 @@ it('an expert waits for the server to try a team note for secrets: no trace goes
   expect(receivedHere(lap).size).toBe(0);
 });
 
-it('a server that keeps no experts gets none, not even a take-back, until it keeps them again', async () => {
-  const { desk, lap, ids, id, uid } = await deskExpert();
-  await choose(desk, id, { state: 'used' });
-  await syncs(desk, lap);
-  // MyPi Cloud goes back to a release before experts; the desk hears of it.
-  w!.ann.server.fake!.noExperts = true;
-  desk.c.sync.features.delete('experts');
-  await desk.c.route('/memory/here', { id: ids[0] });
-  const before = desk.expertOps;
-  await syncs(desk, desk, desk);
-  expect(desk.expertOps - before).toBe(0);
-  expect(desk.c.logged.filter((l) => /expert/.test(l))).toEqual([]);
-  // Forward again: the take-back goes.
-  w!.ann.server.fake!.noExperts = false;
-  desk.c.sync.features.add('experts');
-  await syncs(desk, lap);
-  expect(record(uid)?.deleted).toBe(true);
-  expect(receivedHere(lap).size).toBe(0);
-});
+// It switches the stand-in's experts off; a real server's suite has nothing to check here.
+it.skipIf(!!process.env.MYPI_TEST_BACKEND)(
+  'a server that keeps no experts gets none, not even a take-back, until it keeps them again',
+  async () => {
+    const { desk, lap, ids, id, uid } = await deskExpert();
+    await choose(desk, id, { state: 'used' });
+    await syncs(desk, lap);
+    // MyPi Cloud goes back to a release before experts; the desk hears of it.
+    w!.ann.server.fake!.noExperts = true;
+    desk.c.sync.features.delete('experts');
+    await desk.c.route('/memory/here', { id: ids[0] });
+    const before = desk.expertOps;
+    await syncs(desk, desk, desk);
+    expect(desk.expertOps - before).toBe(0);
+    expect(desk.c.logged.filter((l) => /expert/.test(l))).toEqual([]);
+    // Forward again: the take-back goes.
+    w!.ann.server.fake!.noExperts = false;
+    desk.c.sync.features.add('experts');
+    await syncs(desk, lap);
+    expect(record(uid)?.deleted).toBe(true);
+    expect(receivedHere(lap).size).toBe(0);
+  },
+);
 
 it('learns that its server keeps experts from now on, with the daily look at it, without a new start', async () => {
   w = await world();
