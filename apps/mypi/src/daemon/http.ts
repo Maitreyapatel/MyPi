@@ -228,6 +228,10 @@ export const EXPOSED_ROUTES = [
   'agents/connect',
   'sources/preview',
   'sources/backfill',
+  // 0.40: an import's draft, on this computer's own page only.
+  ...['status', 'look', 'start', 'pause', 'preview', 'keep', 'drop', 'forget'].map(
+    (r) => `import/${r}`,
+  ),
   'notify/test',
 ];
 const EXPOSED = new Set(EXPOSED_ROUTES.map((route) => `/${route}`));

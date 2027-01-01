@@ -5,6 +5,7 @@ import { onRecordedChecks } from './evidence.js';
 import { evidenceRoutes } from './evidence-route.js';
 import { expertsPlugin } from './experts.js';
 import { homePlugin } from './home.js';
+import { importRoutes } from './imports.js';
 import { findSecret, UserError } from '@mypi/shared';
 import { int, optStr } from './body.js';
 import { forBrowser, webServer } from './http.js';
@@ -17,6 +18,8 @@ import { sessionsPlugin } from './sessions.js';
 import { VERSION } from '../version.js';
 
 registerDaemonPlugin((d) => agentRoutes(d));
+// 0.40: past conversations into a draft first.
+registerDaemonPlugin((d) => void importRoutes(d));
 /** What a teammate's request needs of research (0.35), of the service it is in. */
 const research = new WeakMap<DaemonContext, ReturnType<typeof researchPlugin>>();
 registerDaemonPlugin((d) => void research.set(d, researchPlugin(d)));

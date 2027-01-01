@@ -105,6 +105,10 @@ export interface ExtractContext {
   embedder?: Embedder | undefined;
   vectors?: VectorIndex | undefined;
   signal?: AbortSignal;
+  /** An import's draft (0.40): whether the person's own memory has this note already. Then it is not added. */
+  known?: (text: string, scope: { kind: string; project: string | null }) => Promise<boolean>;
+  /** An import's draft: a session's summary is dated by its last turn, since the session may be a year old. */
+  datedByTurns?: boolean;
 }
 export interface ExtractResult {
   session: string;
@@ -140,8 +144,8 @@ export function addsLeft(db: Db, session: string) {
     .get(`session:${session}`) as { n: number };
   return Math.max(0, Math.min(WINDOW_ADDS, SESSION_ADDS - Number(row.n)));
 }
-async function similarActive(
-  ctx: ExtractContext,
+export async function similarActive(
+  ctx: Pick<ExtractContext, 'items' | 'embedder' | 'vectors'>,
   text: string,
   scope: { kind: string; project: string | null },
   ignore: (item: MemoryItem) => boolean = () => false,
@@ -239,6 +243,10 @@ export async function applyExtraction(
         counts.skipped++;
         continue;
       }
+      if (await ctx.known?.(op.text, { kind: op.kind, project })) {
+        counts.skipped++;
+        continue;
+      }
       if (planned >= adds) {
         counts.skipped++;
         continue;
@@ -320,7 +328,7 @@ export async function applyExtraction(
         project: delta.project,
         session: delta.session,
         source: 'extract',
-        ended: Date.now(),
+        ended: (ctx.datedByTurns && delta.ended) || Date.now(),
         goal: output.episode.goal ?? null,
         summary: output.episode.summary,
         decisions: output.episode.decisions ?? [],
@@ -339,7 +347,7 @@ export async function applyExtraction(
 export async function extractSession(
   ctx: ExtractContext,
   session: string,
-  purpose: 'extract' | 'backfill' = 'extract',
+  purpose: 'extract' | 'backfill' | 'import' = 'extract',
 ): Promise<ExtractResult | null> {
   const delta = await sessionWindow(ctx.db, session);
   if (!delta) return null;

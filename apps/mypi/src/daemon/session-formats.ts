@@ -2,7 +2,7 @@
 // session-files.ts; Claude Code and Codex are here. Each format says which lines are entries
 // (with their parent, so the page shows the branch that ends at the last one) and turns entries
 // into items. Lines it does not know are skipped, never fatal: these formats change often.
-import { CLAUDE_INJECTED, cleanClaudeText } from '@mypi/memory';
+import { CLAUDE_INJECTED, cleanClaudeText, sniffLine } from '@mypi/memory';
 import {
   partsText,
   plainText,
@@ -88,14 +88,8 @@ function toolItem(id: string, entry: string, at: number, name: string, input: un
     ...(args.cut ? { argsCut: true } : {}),
   };
 }
-/** Which format a file is in, from one of its lines (null: this line does not say). */
-export function sniff(value: Json): FormatName | null {
-  if (value.type === 'session' && 'version' in value) return 'pi';
-  if (value.type === 'session_meta') return 'codex';
-  if ('sessionId' in value || 'parentUuid' in value) return 'claude';
-  if (typeof value.id === 'string' && 'parentId' in value) return 'pi';
-  return null;
-}
+/** Which format a file is in, from one of its lines (null: this line does not say). The import tells them apart alike. */
+export const sniff = (value: Json): FormatName | null => sniffLine(value);
 
 // Claude Code: ~/.claude/projects/<folder>/<session>.jsonl. Messages, attachments and system
 // lines form a tree (`parentUuid`); a compaction starts again from `logicalParentUuid`. One

@@ -133,4 +133,28 @@ describe('sessions by project', () => {
     // The folder it ran in is still what it was.
     expect(merged.recent.find((s) => s.id === `claude:${IN_API}`)!.cwd).toBe(api);
   }, 90_000);
+
+  it('a conversation an import brought (0.40) is for search, not in the list of sessions', async () => {
+    const paths = mypiPaths(env);
+    const vault = pickContext(paths)!.vault;
+    const file = join(dir.path, 'kept.jsonl');
+    writeFileSync(
+      file,
+      '{"type":"mypi-conversation","version":1,"id":"chatgpt:c1","agent":"chatgpt"}\n',
+    );
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(join(vault, 'mypi.sqlite'));
+    db.exec('PRAGMA busy_timeout=5000;');
+    db.prepare(
+      `INSERT INTO sessions(id, file, agent, indexed_offset, extracted_offset, started, last_activity)
+       VALUES ('chatgpt:c1', ?, 'chatgpt', 80, 80, ?, ?)`,
+    ).run(file, Date.now(), Date.now());
+    db.close();
+    const all = await list();
+    expect(ids(all)).not.toContain('chatgpt:c1');
+    expect(ids(all).length).toBeGreaterThan(0);
+    await expect(call('/sessions/get', { session: 'chatgpt:c1' })).rejects.toThrow(
+      'No such session on this computer.',
+    );
+  }, 30_000);
 });

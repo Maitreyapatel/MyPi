@@ -18,7 +18,7 @@ import { transaction, type Db, type Row } from './db.js';
 import { addEpisode, parseCompactionSummary } from './episodes.js';
 import { cachedProjectIdentity, normalizeRemote, upsertProject } from './projects.js';
 import { lastCheckBranch, recordCalls, recordResults } from './session-checks.js';
-import { SOURCES, type SessionSource } from './sources/index.js';
+import { SOURCES, type SessionSource, type SourceAgent } from './sources/index.js';
 
 export {
   CLAUDE_INJECTED,
@@ -199,19 +199,52 @@ export async function indexSessions(
   const result: IndexResult = { files: 0, messages: 0, episodes: 0, sessions: [] };
   for (const { agent, root, since } of roots) {
     const source = SOURCES[agent];
-    for (const file of await source.files(root, since)) {
-      const known = db.prepare('SELECT * FROM sessions WHERE file = ?').get(file) as
-        | Row
-        | undefined;
-      const size = (await stat(file).catch(() => null))?.size;
-      if (size === undefined || (known && Number(known.indexed_offset) === size)) continue;
-      const read = await readJsonl(file, known ? Number(known.indexed_offset) : 0, passBytes);
-      if (!read.lines.length && !read.reset && read.offset === Number(known?.indexed_offset ?? -1))
-        continue;
-      result.files++;
-      transaction(db, () => indexLines(db, source, file, known, read.lines, read.offset, result));
-    }
+    for (const file of await source.files(root, since))
+      await indexPass(db, source, file, passBytes, result);
   }
+  return result;
+}
+/** One pass over the next part of a file. Whether it read anything. */
+async function indexPass(
+  db: Db,
+  source: SessionSource,
+  file: string,
+  passBytes: number,
+  result: IndexResult,
+): Promise<boolean> {
+  const known = db.prepare('SELECT * FROM sessions WHERE file = ?').get(file) as Row | undefined;
+  const size = (await stat(file).catch(() => null))?.size;
+  if (size === undefined || (known && Number(known.indexed_offset) === size)) return false;
+  const read = await readJsonl(file, known ? Number(known.indexed_offset) : 0, passBytes);
+  if (!read.lines.length && !read.reset && read.offset === Number(known?.indexed_offset ?? -1))
+    return false;
+  result.files++;
+  transaction(db, () => indexLines(db, source, file, known, read.lines, read.offset, result));
+  return true;
+}
+/** Index a whole file, of any age, in passes (an import, 0.40). */
+export async function indexWhole(
+  db: Db,
+  agent: SourceAgent,
+  file: string,
+  passBytes = PASS_BYTES,
+): Promise<IndexResult> {
+  const result: IndexResult = { files: 0, messages: 0, episodes: 0, sessions: [] };
+  const before = () =>
+    Number(
+      (
+        db.prepare('SELECT indexed_offset FROM sessions WHERE file = ?').get(file) as
+          | Row
+          | undefined
+      )?.indexed_offset ?? -1,
+    );
+  for (let at = before(); await indexPass(db, SOURCES[agent], file, passBytes, result); ) {
+    const now = before();
+    // A pass that moved nothing (a line too long for one pass, or a file without a session) ends it.
+    if (now <= at) break;
+    at = now;
+  }
+  result.files = result.files ? 1 : 0;
   return result;
 }
 function indexLines(
@@ -307,6 +340,8 @@ export interface Delta {
   userTurns: number;
   /** When its first turn was, by the transcript. Left out when that says nothing. */
   began?: number;
+  /** When the window's last turn was, by the transcript. */
+  ended?: number;
   /** Byte offset after the last line this window covers. */
   endOffset: number;
   /** More of the session is waiting after this window. */
@@ -349,8 +384,7 @@ async function extractedOffset(db: Db, row: Row, source: SessionSource): Promise
 export async function typedIn(db: Db, sessionId: string, maxChars = 400_000): Promise<string[]> {
   const row = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) as Row | undefined;
   if (!row || row.paused || row.forgotten || !existsSync(String(row.file))) return [];
-  const source =
-    SOURCES[(String(row.agent ?? 'pi') as Agent) in SOURCES ? (row.agent as Agent) : 'pi'];
+  const source = SOURCES[String(row.agent ?? 'pi') in SOURCES ? (row.agent as SourceAgent) : 'pi'];
   // To the end of the file: what was typed a moment ago is not indexed yet.
   const { size } = statSync(String(row.file));
   const read = await readJsonl(String(row.file), Math.max(0, size - PASS_BYTES), PASS_BYTES);
@@ -376,8 +410,7 @@ export async function sessionWindow(
 ): Promise<Delta | undefined> {
   const row = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) as Row | undefined;
   if (!row || row.paused || row.forgotten) return undefined;
-  const source =
-    SOURCES[(String(row.agent ?? 'pi') as Agent) in SOURCES ? (row.agent as Agent) : 'pi'];
+  const source = SOURCES[String(row.agent ?? 'pi') in SOURCES ? (row.agent as SourceAgent) : 'pi'];
   const indexed = Number(row.indexed_offset);
   // The transcript is gone (deleted or archived by its agent): nothing more to learn from it.
   if (!existsSync(String(row.file))) {
@@ -394,6 +427,7 @@ export async function sessionWindow(
   let endOffset = from;
   let stopped = false;
   let began: number | undefined;
+  let ended: number | undefined;
   for (const line of read.lines) {
     const entries = source.parse(line.value).entries ?? [];
     if (chars >= maxChars && userTurns > 0 && entries.some((e) => e.kind === 'user')) {
@@ -413,7 +447,10 @@ export async function sessionWindow(
                 ? `  error: ${truncate(entry.text, 200)}`
                 : null;
       if (!text) continue;
-      if (entry.at > 0) began ??= entry.at;
+      if (entry.at > 0) {
+        began ??= entry.at;
+        ended = Math.max(ended ?? 0, entry.at);
+      }
       if (entry.kind === 'user') userTurns++;
       lines.push(text);
       chars += text.length + 1;
@@ -433,6 +470,7 @@ export async function sessionWindow(
     transcript,
     userTurns,
     ...(began === undefined ? {} : { began }),
+    ...(ended === undefined ? {} : { ended }),
     endOffset,
     more: stopped || endOffset < indexed,
   };

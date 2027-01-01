@@ -80,6 +80,7 @@ function Page({ route, status }: { route: PageTarget; status: MemoryStatus | nul
     case 'note':
     case 'search':
     case 'history':
+    case 'import':
       return <MemoriesPage route={route} />;
     case 'projects':
       return <ProjectsPage />;

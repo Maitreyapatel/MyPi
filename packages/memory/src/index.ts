@@ -6,6 +6,7 @@ export * from './expert-records.js';
 export * from './map.js';
 export * from './topic-read.js';
 export * from './db.js';
+export * from './import/index.js';
 export * from './embeddings.js';
 export * from './episodes.js';
 export * from './eval.js';

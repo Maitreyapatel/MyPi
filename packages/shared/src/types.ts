@@ -357,6 +357,8 @@ export type MyPiTab = 'team' | 'projects' | 'did';
  */
 export type PageTarget =
   | { page: 'home' | 'knowledge' | 'handbook' | 'team' | 'settings' | 'kit' }
+  // 0.40: past conversations into a draft first.
+  | { page: 'import' }
   // 0.28: only the notes flagged for a look; a new run of one kind (Today's start box), from 0.32
   // in a repository already chosen (a finished run's "Write your own goal").
   | { page: 'all'; review?: boolean }

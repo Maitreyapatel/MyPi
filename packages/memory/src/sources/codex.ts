@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { agentSessionId, stripRecall, truncate } from '@mypi/shared';
@@ -41,7 +42,25 @@ const folder = (value: unknown) => {
     return '';
   }
 };
-/** Codex: ~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl; only clean `item_completed` events are read. */
+/**
+ * What was said, as Codex wrote it until late 2025 (codex-rs/core/src/rollout/policy.rs and protocol.rs at
+ * rust-v0.46.0): `user_message` and `agent_message` events, the text in `message`. A user message of another `kind`
+ * is context Codex added itself. An import reads such old sessions (0.40); Codex today writes `item_completed` instead.
+ */
+function olderMessage(line: Record<string, unknown>, payload: Record<string, unknown>, at: number) {
+  const user = payload.type === 'user_message';
+  if (user && payload.kind !== undefined && payload.kind !== null && payload.kind !== 'plain')
+    return {};
+  const text = stripRecall(string(payload.message)).trim();
+  if (!text) return {};
+  // The line itself names the entry: the same on every reading.
+  const id = `m${createHash('sha256')
+    .update(`${string(line.timestamp)}\n${String(payload.type)}\n${text}`)
+    .digest('hex')
+    .slice(0, 16)}`;
+  return { entries: [{ id, at, kind: user ? ('user' as const) : ('assistant' as const), text }] };
+}
+/** Codex: ~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl; only clean `item_completed` events are read, and the older messages. */
 export const codexSource: SessionSource = {
   agent: 'codex',
   async files(root, since) {
@@ -89,6 +108,11 @@ export const codexSource: SessionSource = {
           },
         ],
       };
+    if (
+      line.type === 'event_msg' &&
+      (payload.type === 'user_message' || payload.type === 'agent_message')
+    )
+      return olderMessage(line, payload, at);
     if (line.type !== 'event_msg' || payload.type !== 'item_completed') return {};
     const item = record(payload.item);
     const id = string(item.id) || `o${String(line.ordinal ?? at)}`;

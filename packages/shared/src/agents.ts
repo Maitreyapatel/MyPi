@@ -257,6 +257,29 @@ export const moreRules = (n: number) =>
   `${n} more team rule${n === 1 ? '' : 's'}. Search memory when you work in a new area.`;
 export const isMoreRules = (line: string) =>
   /^\d+ more team rules?\. Search memory when you work in a new area\.$/.test(line);
-/** ", in Claude Code" for a hit from another agent's session; nothing for Pi's own. */
+/** ", in Claude Code" for a hit from another agent's session, or from one an import brought (0.40); nothing for Pi's own. */
 export const agentNote = (agent: string | undefined) =>
-  agent && agent !== 'pi' && agent in AGENT_LABEL ? `, in ${AGENT_LABEL[agent as Agent]}` : '';
+  agent && agent !== 'pi' && (agent in AGENT_LABEL || agent in IMPORTED_LABEL)
+    ? `, in ${sourceLabel(agent)}`
+    : '';
+
+/** What an import reads besides the agents MyPi works with. */
+export type ImportedAgent = 'opencode' | 'chatgpt' | 'claudeai';
+/** Whose session it is: an agent MyPi works with, or what an import read. */
+export type SourceAgent = Agent | ImportedAgent;
+export const IMPORTED_LABEL: Record<ImportedAgent, string> = {
+  opencode: 'OpenCode',
+  chatgpt: 'ChatGPT',
+  claudeai: 'Claude.ai',
+};
+export const sourceLabel = (source: string): string =>
+  source in IMPORTED_LABEL
+    ? IMPORTED_LABEL[source as ImportedAgent]
+    : (AGENT_LABEL[source as Agent] ?? source);
+/** Who a session or a note's source (`session:<id>`) came from, by its id's prefix. */
+export function sourceOf(ref: string | null | undefined): SourceAgent | null {
+  const id = (ref ?? '').replace(/^session:/, '');
+  for (const imported of Object.keys(IMPORTED_LABEL) as ImportedAgent[])
+    if (id.startsWith(`${imported}:`)) return imported;
+  return agentOf(ref);
+}
