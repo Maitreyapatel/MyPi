@@ -1,8 +1,10 @@
 // OpenCode keeps its sessions in one SQLite database, as its code at v2.7.0 writes it (github.com/anomalyco/opencode).
 // Current tables: `session_v2`, `session_message`, `session_part`. Older releases wrote `session`, `message` and `part`,
 // which stay in the same file; a session copied from those into the new tables is read once.
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { truncate } from '@mypi/shared';
 import { firstLine, record, string, type SourceEntry } from '../../sources/types.js';
@@ -55,6 +57,18 @@ const json = (value: unknown): Row => {
     return {};
   }
 };
+/**
+ * OpenCode's database, read-only, leaving nothing in its folder. A plain read-only open writes `-wal` and `-shm` files
+ * when none are there. With no write log and no journal beside it, nothing is writing the file: it is read as one that
+ * does not change. If OpenCode starts meanwhile, what breaks is this read alone.
+ */
+function open(path: string): DatabaseSync {
+  if (existsSync(`${path}-wal`) || existsSync(`${path}-journal`))
+    return new DatabaseSync(path, { readOnly: true });
+  const url = pathToFileURL(resolve(path));
+  url.searchParams.set('immutable', '1');
+  return new DatabaseSync(url, { readOnly: true });
+}
 const tables = (db: DatabaseSync) =>
   new Set(
     (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Row[]).map((r) =>
@@ -242,7 +256,7 @@ export const opencodeReader: ConversationReader = {
     if (!start?.equals(SQLITE)) return false;
     let db: DatabaseSync | null = null;
     try {
-      db = new DatabaseSync(path, { readOnly: true });
+      db = open(path);
       const names = tables(db);
       return (
         (names.has('session_v2') && names.has('session_message')) ||
@@ -255,7 +269,7 @@ export const opencodeReader: ConversationReader = {
     }
   },
   async *read(path, skipped = { count: 0 }) {
-    const db = new DatabaseSync(path, { readOnly: true });
+    const db = open(path);
     try {
       db.exec('PRAGMA busy_timeout=5000;');
       const names = tables(db);

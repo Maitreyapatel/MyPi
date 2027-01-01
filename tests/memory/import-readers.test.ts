@@ -408,6 +408,42 @@ describe('OpenCode', () => {
     expect(await open()).toBe(none);
   });
 
+  test('leaves nothing beside OpenCode’s database, and reads what OpenCode is writing', async () => {
+    const path = join(dir.path, 'opencode.db');
+    database(path, V2, fillCurrent);
+    const before = (await readdir(dir.path)).sort();
+    expect(before).toEqual(['opencode.db']);
+    expect(await opencodeReader.claims(path)).toBe(true);
+    const quiet = (await readAll(opencodeReader, path)).found.map((c) => c.id);
+    expect(quiet.length).toBeGreaterThan(0);
+    expect((await readdir(dir.path)).sort()).toEqual(before);
+    // OpenCode is running: its write log holds a session the database file does not have yet.
+    const running = new DatabaseSync(path);
+    running.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;');
+    insert(running, 'session_v2', { id: 'ses_new', directory: '/work/acme/web', time_created: T });
+    insert(running, 'session_message', {
+      id: 'msg_new',
+      session_id: 'ses_new',
+      type: 'user',
+      seq: 1,
+      time_created: T,
+      data: { text: 'Ann asks for the release notes' },
+    });
+    try {
+      const during = (await readdir(dir.path)).sort();
+      expect(during).toEqual(['opencode.db', 'opencode.db-shm', 'opencode.db-wal']);
+      expect(await opencodeReader.claims(path)).toBe(true);
+      const { found } = await readAll(opencodeReader, path);
+      expect(found.map((c) => c.id).sort()).toEqual([...quiet, 'opencode:ses_new'].sort());
+      expect(lines(found.find((c) => c.id === 'opencode:ses_new'))).toEqual([
+        'user: Ann asks for the release notes',
+      ]);
+      expect((await readdir(dir.path)).sort()).toEqual(during);
+    } finally {
+      running.close();
+    }
+  });
+
   test('its data folder', () => {
     expect(opencodeData({ XDG_DATA_HOME: '/data/ann', HOME: '/home/ann' })).toBe(
       '/data/ann/opencode',
