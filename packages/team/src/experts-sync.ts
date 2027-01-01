@@ -110,21 +110,54 @@ function keptHere(db: TeamSync['db'], e: Expert, parts = expertParts(db, e.id, e
  * latest; of one made here, its parts; of another's, its choice. While the clock is still ahead that changes nothing; once it
  * is set right, the next push goes. Times that came with records stay.
  */
-export function expertClockAhead(db: TeamSync['db'], uid: string, now = Date.now()) {
-  db.prepare(
-    `UPDATE experts SET chose_at = min(chose_at, ?1), chosen_at = min(chosen_at, ?1), written_at = min(written_at, ?1)
-     WHERE uid = ?2`,
-  ).run(now, uid);
-  const there = db
+export function expertClockAhead(db: TeamSync['db'], uid: string, now = Date.now()): boolean {
+  // Never below what the server has, plus one: as a choice made here counts (`choiceAt`).
+  const shadow = db
+    .prepare("SELECT data FROM team_records WHERE kind = 'expert' AND uid = ? AND deleted = 0")
+    .get(uid) as Row | undefined;
+  const there = shadow ? (JSON.parse(String(shadow.data)) as Record<string, unknown>) : {};
+  const floor = (key: string) => Number(there[key] ?? 0) + 1;
+  // No later than now, nor below that floor; never later than it was.
+  const lower = (at: number, least: number) => Math.min(at, Math.max(now, least));
+  let changed = false;
+  const made = db
+    .prepare('SELECT id, chose_at, chosen_at, written_at FROM experts WHERE uid = ?')
+    .get(uid) as Row | undefined;
+  if (made) {
+    const next = {
+      chose_at: made.chose_at == null ? null : lower(Number(made.chose_at), floor('chosenAt')),
+      chosen_at: made.chosen_at == null ? null : lower(Number(made.chosen_at), floor('chosenAt')),
+      written_at:
+        made.written_at == null ? null : lower(Number(made.written_at), floor('writtenAt')),
+    };
+    changed =
+      next.chose_at !== (made.chose_at == null ? null : Number(made.chose_at)) ||
+      next.chosen_at !== (made.chosen_at == null ? null : Number(made.chosen_at)) ||
+      next.written_at !== (made.written_at == null ? null : Number(made.written_at));
+    if (changed)
+      db.prepare('UPDATE experts SET chose_at = ?, chosen_at = ?, written_at = ? WHERE id = ?').run(
+        next.chose_at,
+        next.chosen_at,
+        next.written_at,
+        Number(made.id),
+      );
+  }
+  const row = db
     .prepare('SELECT id, data, chosen_at FROM expert_records WHERE uid = ? AND deleted = 0')
     .get(uid) as Row | undefined;
-  if (!there || Number(there.chosen_at) <= now) return;
-  const data = JSON.parse(String(there.data)) as Record<string, unknown>;
-  db.prepare('UPDATE expert_records SET chosen_at = ?, data = ? WHERE id = ?').run(
-    now,
-    JSON.stringify({ ...data, chosenAt: now }),
-    Number(there.id),
-  );
+  if (row) {
+    const at = lower(Number(row.chosen_at), floor('chosenAt'));
+    if (at !== Number(row.chosen_at)) {
+      const data = JSON.parse(String(row.data)) as Record<string, unknown>;
+      db.prepare('UPDATE expert_records SET chosen_at = ?, data = ? WHERE id = ?').run(
+        at,
+        JSON.stringify({ ...data, chosenAt: at }),
+        Number(row.id),
+      );
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 /** Once a server keeps experts: all of yours it has, also those made before this computer asked for them. */

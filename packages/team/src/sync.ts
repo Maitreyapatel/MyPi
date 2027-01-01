@@ -1997,6 +1997,13 @@ export class TeamSync {
   async push({ pulled = false } = {}) {
     if (this.pushing) return this.pushing;
     this.pushing = (async () => {
+      // An expert that waits longer than a clock ahead makes it wait was timed by that clock, set right since: it goes now,
+      // and the server says whether the clock still is ahead (0.39, `expertClockAhead`).
+      this.db
+        .prepare(
+          "UPDATE team_outbox SET due = ?1 WHERE kind = 'expert' AND error = ?2 AND due > ?1 + 300000",
+        )
+        .run(Date.now(), CLOCK_AHEAD);
       // Look first: a note that waits here may be kept on another computer since. When that fails, what may
       // have words of one waits, and the rest goes: a comment, a hand-off.
       let blind: { error: unknown } | null = null;
@@ -2070,14 +2077,15 @@ export class TeamSync {
               .run(Date.now() + 2000, opId(), op.kind, op.uid);
             continue;
           }
-          // The clock of this computer is ahead (0.35): it waits, and goes again with each sync.
+          // The clock of this computer is ahead (0.35): it waits, and goes again with each sync. An expert stamped anew from
+          // a clock set right since goes with the next push.
           if (!result.ok && result.code === CLOCK_AHEAD) {
+            const anew = op.kind === 'expert' && expertClockAhead(this.db, op.uid);
             this.db
               .prepare(
                 'UPDATE team_outbox SET attempts = attempts + 1, due = ?, op = ?, error = ? WHERE kind = ? AND uid = ?',
               )
-              .run(Date.now() + 300_000, opId(), CLOCK_AHEAD, op.kind, op.uid);
-            if (op.kind === 'expert') expertClockAhead(this.db, op.uid);
+              .run(anew ? Date.now() : Date.now() + 300_000, opId(), CLOCK_AHEAD, op.kind, op.uid);
             continue;
           }
           this.db

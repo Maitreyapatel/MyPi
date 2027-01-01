@@ -675,3 +675,36 @@ it('after its clock ahead is set right, the laptop takes a later choice from the
   expect(madeHere(desk).get(uid)!.state).toBe('used');
   expect(receivedHere(lap).get(uid)!.state).toBe('used');
 });
+
+/** A sync as the computer runs it: what waits goes only when it is due. */
+const plainSync = (b: Box) => as(b, () => b.c.sync.sync());
+
+it('a choice refused for a clock ahead goes once the clock is right, without waiting out that clock', async () => {
+  const { desk, lap, id, uid } = await deskExpert();
+  desk.skew = 2 * 86_400_000;
+  await choose(desk, id, { state: 'used' });
+  await syncs(desk);
+  expect(record(uid)?.data.state).toBe('proposed');
+  desk.skew = 0;
+  await plainSync(desk);
+  await plainSync(desk);
+  expect(record(uid)?.data.state).toBe('used');
+  expect(
+    db(desk).prepare("SELECT count(*) AS n FROM team_outbox WHERE kind = 'expert'").get(),
+  ).toEqual({ n: 0 });
+  await syncs(lap);
+  expect(receivedHere(lap).get(uid)!.state).toBe('used');
+});
+
+it('stamped anew after a clock ahead, a choice never falls below what the server has', async () => {
+  const { desk, id, uid } = await deskExpert();
+  desk.skew = 2 * 86_400_000;
+  await choose(desk, id, { state: 'used' });
+  await syncs(desk);
+  // The clock is set, too far: days behind now.
+  desk.skew = -3 * 86_400_000;
+  await plainSync(desk);
+  await plainSync(desk);
+  expect(record(uid)?.data.state).toBe('used');
+  expect(madeHere(desk).get(uid)!.state).toBe('used');
+});
