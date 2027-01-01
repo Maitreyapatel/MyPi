@@ -1,7 +1,7 @@
 // The import's routes and loop (0.40): nothing is learned before Start; then every session, one call at a time, after
 // daily learning; a model's limit makes it wait, not stop; Drop stops it. Made-up sessions only.
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Memory, type Db, type Llm } from '@mypi/memory';
 import type { ImportInfo, ImportPreview } from '@mypi/shared';
@@ -249,4 +249,17 @@ test('Keep and Drop at once take turns (random walks of 0.40, 4)', async () => {
     'Releases need the Mac build.',
   ]);
   expect((await status()).run).toBeNull();
+});
+
+test('Start and Drop at once take turns (random walks of 0.40, round 2, 1)', async () => {
+  for (const order of ['start first', 'drop first', 'start first', 'drop first']) {
+    await call('/import/look', { path: await folder() });
+    const both = [() => call('/import/start'), () => call('/import/drop')];
+    if (order === 'drop first') both.reverse();
+    const results = await Promise.allSettled(both.map((go) => go()));
+    const dropped = results[order === 'drop first' ? 0 : 1];
+    expect(dropped).toMatchObject({ status: 'fulfilled', value: { dropped: true } });
+    expect((await status()).run).toBeNull();
+    expect(await readdir(join(dir.path, 'vault', 'imports')).catch(() => [])).toEqual([]);
+  }
 });

@@ -418,7 +418,11 @@ export class ImportRun {
    */
   private kept(memory?: Db): Set<number> {
     const map = getMeta<Record<string, number>>(this.db, 'import_kept') ?? {};
-    const there = memory?.prepare("SELECT 1 FROM items WHERE id = ? AND status = 'active'");
+    // A note whose Keep was undone shows again. One the person forgot since, or the memory retired, stays kept: forget
+    // deletes a note too, so the journal tells them apart (its rows stay).
+    const there = memory?.prepare(
+      "SELECT 1 FROM journal WHERE item = ? AND op = 'add' AND undone = 0 LIMIT 1",
+    );
     return new Set(
       Object.entries(map)
         .filter(([, id]) => !there || id === 0 || there.get(id))
@@ -746,16 +750,19 @@ export class ImportRun {
       await readFile(join(ImportRun.home(vault), 'open'), 'utf8').catch(() => '')
     ).trim();
     if (open === id) throw new UserError('Drop the draft of this import first.');
-    // Each note Keep added, in one batch that undo takes back. One taken back already is passed; one changed since, or
-    // met again by the person's own learning (it touches the note), is theirs too now and stays.
+    // Each note Keep added, in one batch that undo takes back. One taken back already is passed; one changed since, met
+    // again by the person's own learning (it touches the note), or marked helpful, is theirs too now and stays.
     let notes = 0;
     let notesStayed = 0;
     const batch = newBatch(`import-forget:${id}`);
+    const marked = memory.db.prepare(
+      "SELECT 1 FROM journal WHERE item = ? AND op = 'feedback' AND undone = 0 LIMIT 1",
+    );
     transaction(memory.db, () => {
       for (const [item, updated] of Object.entries(record.items ?? {})) {
         const now = memory.items.get(Number(item));
         if (!now || now.status !== 'active') continue;
-        if (now.updated !== updated) {
+        if (now.updated !== updated || marked.get(Number(item))) {
           notesStayed++;
           continue;
         }

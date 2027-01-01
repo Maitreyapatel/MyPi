@@ -65,6 +65,7 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
     if (draft.info.waitUntil && draft.info.waitUntil > now()) return;
     if (d.jobs.running || dailyFirst()) return;
     const llm = await d.llm();
+    if (run !== draft) return; // dropped meanwhile
     if (!llm) {
       await draft.wait(now() + RETRY_MS, 'No learning model is set up.');
       return changed();
@@ -132,7 +133,10 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
     run?.close();
   });
 
-  /** Keep, Drop and Forget take turns: none begins while another runs (a Keep is not cut off by a Drop). */
+  /**
+   * What changes the draft takes turns: Look, Start, Pause, Keep, Drop and Forget. None begins while another runs, so a
+   * Keep is not cut off by a Drop, and a Start does not write the draft again as a Drop deletes it.
+   */
   let turn: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
     const next = turn.then(work, work);
@@ -162,40 +166,46 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
     };
   });
   // Look in a folder (searched to the bottom), or in each tool's own folder on this computer. Free: no model call.
-  routes.set('/import/look', async (b) => {
-    const path = optStr(b, 'path', 4096);
-    const folders: ImportFolder[] = path ? [{ path }] : computerFolders();
-    if (working) throw new UserError('The import is busy. Try again in a moment.');
-    const draft = (await current()) ?? (run = await ImportRun.create(vault));
-    const look = draft.look(folders, memory.db, stop.signal).catch((error: unknown) => {
-      log(`import: looking failed: ${errorMessage(error)}`);
-    });
-    working = look;
-    void look.finally(() => {
-      working = null;
+  routes.set('/import/look', (b) =>
+    inTurn(async () => {
+      const path = optStr(b, 'path', 4096);
+      const folders: ImportFolder[] = path ? [{ path }] : computerFolders();
+      if (working) throw new UserError('The import is busy. Try again in a moment.');
+      const draft = (await current()) ?? (run = await ImportRun.create(vault));
+      const look = draft.look(folders, memory.db, stop.signal).catch((error: unknown) => {
+        log(`import: looking failed: ${errorMessage(error)}`);
+      });
+      working = look;
+      void look.finally(() => {
+        working = null;
+        changed();
+      });
       changed();
-    });
-    changed();
-    // A look in a small folder is done at once; a large one goes on, and the status tells.
-    await Promise.race([look, new Promise((resolve) => setTimeout(resolve, 1500))]);
-    return draft.info;
-  });
-  routes.set('/import/start', async () => {
-    const draft = await need();
-    if (draft.info.state === 'looking')
-      throw new UserError('MyPi is still looking. Start when it is done.');
-    await draft.setState('learning');
-    delete draft.info.waitUntil;
-    await draft.save();
-    changed();
-    return draft.info;
-  });
-  routes.set('/import/pause', async () => {
-    const draft = await need();
-    if (draft.info.state === 'learning') await draft.setState('paused');
-    changed();
-    return draft.info;
-  });
+      // A look in a small folder is done at once; a large one goes on, and the status tells.
+      await Promise.race([look, new Promise((resolve) => setTimeout(resolve, 1500))]);
+      return draft.info;
+    }),
+  );
+  routes.set('/import/start', () =>
+    inTurn(async () => {
+      const draft = await need();
+      if (draft.info.state === 'looking')
+        throw new UserError('MyPi is still looking. Start when it is done.');
+      await draft.setState('learning');
+      delete draft.info.waitUntil;
+      await draft.save();
+      changed();
+      return draft.info;
+    }),
+  );
+  routes.set('/import/pause', () =>
+    inTurn(async () => {
+      const draft = await need();
+      if (draft.info.state === 'learning') await draft.setState('paused');
+      changed();
+      return draft.info;
+    }),
+  );
   routes.set('/import/preview', async () => (await need()).preview(memory.db));
   routes.set('/import/keep', (b) =>
     inTurn(async () => {
@@ -222,11 +232,17 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
   routes.set('/import/drop', () =>
     inTurn(async () => {
       const draft = await need();
+      // From here the loop sees no draft, and begins no step in it.
+      run = null;
       stop.abort();
       await working?.catch(() => undefined);
       stop = new AbortController();
-      await draft.drop(vault);
-      run = null;
+      try {
+        await draft.drop(vault);
+      } catch (error) {
+        opened = false; // read again from the folder, as it is now
+        throw error;
+      }
       changed();
       return { dropped: true };
     }),

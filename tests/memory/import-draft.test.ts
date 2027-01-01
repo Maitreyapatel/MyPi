@@ -418,6 +418,42 @@ describe('Keep', () => {
     run.close();
   });
 
+  test('a kept note the person forgot since is not offered again (random walks of 0.40, round 2, 3)', async () => {
+    const vault = join(dir.path, 'vault');
+    const run = await ImportRun.create(vault, T + 30 * day);
+    await run.look([{ path: await oldLaptop() }], memory.db);
+    await learnAll(run);
+    const about = run.preview(memory.db).about;
+    await run.keep(memory, { notes: about.map(({ id, v }) => ({ id, v })) }, vault);
+    const [kept] = memory.items.list({ limit: 50 });
+    memory.items.forget(kept!.id, 'user');
+    const after = run.preview(memory.db);
+    expect(after.about).toEqual([]);
+    expect(after.kept).toBe(1);
+    await expect(
+      run.keep(memory, { notes: about.map(({ id, v }) => ({ id, v })) }, vault),
+    ).rejects.toThrow();
+    expect(memory.items.list({ limit: 50 })).toEqual([]);
+    run.close();
+  });
+
+  test('a kept note the person marked helpful stays after Forget (random walks of 0.40, round 2)', async () => {
+    const vault = join(dir.path, 'vault');
+    const run = await ImportRun.create(vault, T + 30 * day);
+    await run.look([{ path: await oldLaptop() }], memory.db);
+    await learnAll(run);
+    const about = run.preview(memory.db).about;
+    await run.keep(memory, { notes: about.map(({ id, v }) => ({ id, v })) }, vault);
+    await run.drop(vault);
+    const [kept] = memory.items.list({ limit: 50 });
+    memory.items.feedback(kept!.id, true);
+    expect(await ImportRun.forget(vault, memory, run.info.id)).toMatchObject({
+      notes: 0,
+      notesStayed: 1,
+    });
+    expect(memory.items.get(kept!.id)?.status).toBe('active');
+  });
+
   test('notes of a team project stay on this computer, and nothing waits to be sent', async () => {
     const vault = join(dir.path, 'vault');
     const web = memory.project(repo).id;
