@@ -4,6 +4,7 @@
 
 - **Import past conversations into a draft first: Claude Code, Codex, Pi and OpenCode, any folder searched to the bottom, and ChatGPT and Claude.ai exports.** You see the notes, projects and topics it found, and keep what you want, in **Knowledge → Import** or with `mypi import`.
 - **An import learns every conversation in one go, with no daily limit, after your daily learning.** When your model says its limit is reached, it waits and goes on by itself.
+- **`mypi import forget` takes one import back: its notes, its sessions and their lines for search.** What you changed since stays, and `mypi memory undo` takes the Forget back.
 - **MyPi reads older Codex sessions too, as Codex wrote them until late 2025.** Before, such a session looked as if nobody had said anything in it.
 
 ## 0.39.0 (2026-12-31)
