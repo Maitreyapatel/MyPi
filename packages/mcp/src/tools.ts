@@ -8,7 +8,6 @@ import {
   PROPOSE_TOOL,
   proposedText,
   agentLine,
-  agentOf,
   ago,
   agentSessionId,
   breakEdges,
