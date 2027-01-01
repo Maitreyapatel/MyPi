@@ -1,0 +1,175 @@
+// The import's routes and loop (0.40): nothing is learned before Start; then every session, one call at a time, after
+// daily learning; a model's limit makes it wait, not stop; Drop stops it. Made-up sessions only.
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { Memory, type Db, type ImportInfo, type ImportPreview, type Llm } from '@mypi/memory';
+import { importRoutes } from '../../apps/mypi/src/daemon/imports.js';
+import type { DaemonContext } from '../../apps/mypi/src/daemon/main.js';
+import { fakeLlm } from '../helpers/fake-llm.js';
+import { gitRepo, tempDir } from '../helpers/tmp.js';
+
+let dir: Awaited<ReturnType<typeof tempDir>>;
+let memory: Memory;
+let repo: string;
+let routes: Map<string, (body: Record<string, unknown>) => unknown>;
+let llm: Llm | null;
+let clock: number;
+let tick: () => Promise<void>;
+let events: string[];
+const T = Date.UTC(2026, 2, 10, 9);
+
+beforeEach(async () => {
+  dir = await tempDir('mypi-import-route-');
+  repo = await gitRepo(join(dir.path, 'web'), { 'a.txt': 'a' });
+  await mkdir(join(dir.path, 'vault'));
+  memory = Memory.open({ vault: join(dir.path, 'vault'), sessions: join(dir.path, 'sessions') });
+  routes = new Map();
+  events = [];
+  clock = T + 100 * 86_400_000;
+  llm = fakeLlm([
+    (_s, user) =>
+      JSON.stringify({
+        ops: user.includes('Mac build')
+          ? [{ op: 'add', kind: 'project', type: 'fact', text: 'Releases need the Mac build.', quote: 'the Mac build' }]
+          : [],
+      }),
+  ]);
+  ({ tick } = importRoutes(
+    {
+      memory,
+      routes,
+      log: () => undefined,
+      events: { emit: (type: string) => void events.push(type) },
+      jobs: { running: false },
+      llm: async () => llm,
+      lead: () => undefined,
+      addAlive: () => undefined,
+      addBusy: () => undefined,
+      onStop: () => undefined,
+    } as unknown as DaemonContext,
+    { now: () => clock, idleMs: 0 },
+  ));
+});
+afterEach(async () => {
+  await (routes.get('/import/drop')?.({}) as Promise<unknown> | undefined)?.catch(() => undefined);
+  memory.close();
+  await dir.cleanup();
+});
+
+async function piSession(path: string, id: string, at: number, said: string[]) {
+  const lines: unknown[] = [{ type: 'session', version: 3, id, timestamp: new Date(at).toISOString(), cwd: repo }];
+  said.forEach((text, n) =>
+    lines.push({
+      type: 'message',
+      id: `${id}-${n}`,
+      parentId: n ? `${id}-${n - 1}` : null,
+      timestamp: new Date(at + n * 1000).toISOString(),
+      message: { role: n % 2 ? 'assistant' : 'user', content: text },
+    }),
+  );
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+}
+async function folder() {
+  const root = join(dir.path, 'old-laptop');
+  await piSession(join(root, 'a.jsonl'), 'old-1', T, ['The release needs the Mac build first.', 'Ok.']);
+  await piSession(join(root, 'b.jsonl'), 'old-2', T + 1000, ['Rename the button.', 'Done.']);
+  return root;
+}
+const call = async <T>(route: string, body: Record<string, unknown> = {}) =>
+  (await routes.get(route)!(body)) as T;
+const status = () => call<{ run: ImportInfo | null }>('/import/status');
+function dump(db: Db) {
+  const tables = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .all() as { name: string }[];
+  return Object.fromEntries(tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]));
+}
+
+test('nothing is learned before Start; then every session, and nothing joins the memory before Keep', async () => {
+  const before = dump(memory.db);
+  expect((await status()).run).toBeNull();
+  const looked = await call<ImportInfo>('/import/look', { path: await folder() });
+  expect(looked.found.sessions).toBe(2);
+  await tick();
+  expect((await status()).run!.learned.calls).toBe(0);
+  await call('/import/start');
+  await tick();
+  await tick();
+  await tick();
+  const run = (await status()).run!;
+  expect(run).toMatchObject({ state: 'done', learned: { sessions: 2, calls: 2, notes: 1 } });
+  expect(dump(memory.db)).toEqual(before);
+  const preview = await call<ImportPreview>('/import/preview');
+  const notes = preview.groups.flatMap((g) => g.notes).map(({ id, v }) => ({ id, v }));
+  const kept = await call<{ notes: number }>('/import/keep', { notes });
+  expect(kept.notes).toBe(1);
+  expect(memory.items.list({ limit: 10 }).map((i) => i.text)).toEqual(['Releases need the Mac build.']);
+  expect(events).toContain('memory.changed');
+});
+
+test('daily learning goes first', async () => {
+  await call('/import/look', { path: await folder() });
+  await call('/import/start');
+  // A session of the person's own waits to be learned today.
+  await piSession(join(dir.path, 'sessions', 'today.jsonl'), 'today', clock - 60_000, ['Fix the date bug.', 'Fixed.']);
+  await memory.index();
+  expect(memory.dueSessions(0).live).toEqual(['today']);
+  await tick();
+  expect((await status()).run!.learned.calls).toBe(0);
+  memory.updateSettings({ extraction: false });
+  await tick();
+  expect((await status()).run!.learned.calls).toBe(1);
+});
+
+test('a model’s limit makes it wait, then go on; another failure is tried again, then passed', async () => {
+  await call('/import/look', { path: await folder() });
+  await call('/import/start');
+  const real = llm!;
+  let refuse: string | null = 'Rate limit reached. Try again in 5 min.';
+  llm = {
+    label: 'fake',
+    complete: (s, u, signal) => (refuse ? Promise.reject(new Error(refuse)) : real.complete(s, u, signal)),
+  };
+  await tick();
+  let run = (await status()).run!;
+  expect(run.state).toBe('learning');
+  expect(run.waitUntil).toBe(clock + 5 * 60_000);
+  expect(run.why).toContain('Rate limit');
+  refuse = null;
+  await tick();
+  expect((await status()).run!.learned.calls).toBe(0);
+  clock += 5 * 60_000 + 1;
+  await tick();
+  run = (await status()).run!;
+  expect(run.learned.calls).toBe(1);
+  expect(run.waitUntil).toBeUndefined();
+  // A failure that is no limit: once more after a minute, then that window is passed.
+  refuse = 'The model returned nonsense.';
+  await tick();
+  expect((await status()).run!.waitUntil).toBe(clock + 60_000);
+  clock += 60_001;
+  await tick();
+  run = (await status()).run!;
+  expect(run).toMatchObject({ state: 'learning', learned: { sessions: 2 } });
+});
+
+test('no learning model: it waits and says why', async () => {
+  llm = null;
+  await call('/import/look', { path: await folder() });
+  await call('/import/start');
+  await tick();
+  expect((await status()).run).toMatchObject({ why: 'No learning model is set up.', waitUntil: clock + 60_000 });
+});
+
+test('pause and drop', async () => {
+  await call('/import/look', { path: await folder() });
+  await call('/import/start');
+  await call('/import/pause');
+  await tick();
+  expect((await status()).run).toMatchObject({ state: 'paused', learned: { calls: 0 } });
+  await call('/import/drop');
+  expect((await status()).run).toBeNull();
+  await expect(call('/import/preview')).rejects.toThrow('No import is open.');
+});

@@ -224,6 +224,14 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'agents/connect': 'never', // changes Claude Code and Codex on this computer
   'sources/preview': 'never', // reads other agents' transcripts here
   'sources/backfill': 'never',
+  // 0.40: an import reads transcripts of this computer and shows what they said: never from MyPi Cloud.
+  'import/status': 'never',
+  'import/look': 'never',
+  'import/start': 'never',
+  'import/pause': 'never',
+  'import/preview': 'never',
+  'import/keep': 'never',
+  'import/drop': 'never',
   'notify/test': 'never',
 };
 export { STANDING_POLICIES };
