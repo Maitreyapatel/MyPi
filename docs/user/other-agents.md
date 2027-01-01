@@ -53,7 +53,8 @@ with Connect and Disconnect buttons.
 
 MyPi learns from sessions after you connect under `learning-calls-per-day`, as for Pi. The 30 days
 before have their own limit, `backfill-calls-per-day` (20 by default). MyPi works through them newest
-first, a few each day. Older sessions are not read.
+first, a few each day. Older ones, and sessions from another computer, come in with
+[Import](import.md): a draft first, with no daily limit.
 
 A long session is learned in pieces of about 80,000 characters. Each piece costs one call.
 
