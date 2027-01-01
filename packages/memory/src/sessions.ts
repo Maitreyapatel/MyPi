@@ -337,6 +337,8 @@ export interface Delta {
   userTurns: number;
   /** When its first turn was, by the transcript. Left out when that says nothing. */
   began?: number;
+  /** When the window's last turn was, by the transcript. */
+  ended?: number;
   /** Byte offset after the last line this window covers. */
   endOffset: number;
   /** More of the session is waiting after this window. */
@@ -424,6 +426,7 @@ export async function sessionWindow(
   let endOffset = from;
   let stopped = false;
   let began: number | undefined;
+  let ended: number | undefined;
   for (const line of read.lines) {
     const entries = source.parse(line.value).entries ?? [];
     if (chars >= maxChars && userTurns > 0 && entries.some((e) => e.kind === 'user')) {
@@ -443,7 +446,10 @@ export async function sessionWindow(
                 ? `  error: ${truncate(entry.text, 200)}`
                 : null;
       if (!text) continue;
-      if (entry.at > 0) began ??= entry.at;
+      if (entry.at > 0) {
+        began ??= entry.at;
+        ended = Math.max(ended ?? 0, entry.at);
+      }
       if (entry.kind === 'user') userTurns++;
       lines.push(text);
       chars += text.length + 1;
@@ -463,6 +469,7 @@ export async function sessionWindow(
     transcript,
     userTurns,
     ...(began === undefined ? {} : { began }),
+    ...(ended === undefined ? {} : { ended }),
     endOffset,
     more: stopped || endOffset < indexed,
   };

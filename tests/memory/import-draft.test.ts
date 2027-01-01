@@ -1,0 +1,313 @@
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { existsSync } from 'node:fs';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { Memory, type Db } from '@mypi/memory';
+import { ImportRun } from '../../packages/memory/src/import/run.js';
+import { fakeLlm } from '../helpers/fake-llm.js';
+import { gitRepo, tempDir } from '../helpers/tmp.js';
+
+let dir: Awaited<ReturnType<typeof tempDir>>;
+let memory: Memory;
+let repo: string;
+let other: string;
+const day = 86_400_000;
+const T = Date.UTC(2026, 2, 10, 9);
+
+beforeEach(async () => {
+  dir = await tempDir();
+  repo = await gitRepo(join(dir.path, 'web'), { 'a.txt': 'a' });
+  other = await gitRepo(join(dir.path, 'api'), { 'b.txt': 'b' });
+  await mkdir(join(dir.path, 'vault'));
+  memory = Memory.open({ vault: join(dir.path, 'vault'), sessions: join(dir.path, 'sessions') });
+});
+afterEach(async () => {
+  memory.close();
+  await dir.cleanup();
+});
+
+/** A Pi session file: a header, then what Ann and the agent said, a minute apart from `at`. */
+async function piSession(path: string, id: string, cwd: string, at: number, said: string[]) {
+  const lines: unknown[] = [
+    { type: 'session', version: 3, id, timestamp: new Date(at).toISOString(), cwd },
+  ];
+  said.forEach((text, n) =>
+    lines.push({
+      type: 'message',
+      id: `${id}-${n}`,
+      parentId: n ? `${id}-${n - 1}` : null,
+      timestamp: new Date(at + n * 60_000).toISOString(),
+      message: { role: n % 2 ? 'assistant' : 'user', content: text },
+    }),
+  );
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  return path;
+}
+const chatgpt = (at: number) =>
+  JSON.stringify([
+    {
+      id: 'conv-1',
+      title: 'Answers',
+      create_time: at / 1000,
+      current_node: 'n2',
+      mapping: {
+        n1: {
+          id: 'n1',
+          parent: null,
+          children: ['n2'],
+          message: {
+            id: 'm1',
+            author: { role: 'user' },
+            create_time: at / 1000,
+            content: { content_type: 'text', parts: ['Please keep it short: I like short answers.'] },
+          },
+        },
+        n2: {
+          id: 'n2',
+          parent: 'n1',
+          children: [],
+          message: {
+            id: 'm2',
+            author: { role: 'assistant' },
+            create_time: at / 1000 + 5,
+            content: { content_type: 'text', parts: ['Will do.'] },
+          },
+        },
+      },
+    },
+  ]);
+
+/** The old laptop: two sessions in acme/web, one in acme/api, a copy of a session the memory has, and a chat export. */
+async function oldLaptop() {
+  const root = join(dir.path, 'old-laptop');
+  await piSession(join(root, '.pi/agent/sessions/--web--/a.jsonl'), 'web-old', repo, T, [
+    'In this repo we use pnpm, never npm.',
+    'Noted.',
+  ]);
+  await piSession(join(root, '.pi/agent/sessions/--web--/b.jsonl'), 'web-new', repo, T + 20 * day, [
+    'The release needs the Mac build before the tag.',
+    'Understood.',
+  ]);
+  await piSession(join(root, '.pi/agent/sessions/--api--/c.jsonl'), 'api-1', other, T + 10 * day, [
+    'Staging runs on port 4310.',
+    'Ok.',
+  ]);
+  await piSession(join(root, '.pi/agent/sessions/--api--/empty.jsonl'), 'api-empty', other, T, []);
+  await mkdir(join(root, 'chatgpt'), { recursive: true });
+  await writeFile(join(root, 'chatgpt', 'conversations.json'), chatgpt(T + 5 * day));
+  return root;
+}
+/** The stand-in model: notes for what each session says, and a summary. */
+const model = () =>
+  fakeLlm([
+    (_s, user) => {
+      const ops: unknown[] = [];
+      const add = (kind: string, type: string, text: string, quote: string) =>
+        user.includes(quote) && ops.push({ op: 'add', kind, type, text, quote, confidence: 0.9 });
+      add('project', 'convention', 'Use pnpm, never npm.', 'we use pnpm, never npm');
+      add('project', 'fact', 'The release needs the Mac build before the tag.', 'needs the Mac build');
+      add('project', 'fact', 'Staging runs on port 4310.', 'Staging runs on port 4310');
+      add('profile', 'preference', 'Prefers short answers.', 'I like short answers');
+      return JSON.stringify({ ops, episode: { summary: 'Talked about the project.' } });
+    },
+  ]);
+/** Every table of a database, row by row. */
+function dump(db: Db) {
+  const tables = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .all() as { name: string }[];
+  return Object.fromEntries(
+    tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]),
+  );
+}
+async function learnAll(run: ImportRun, llm = model()) {
+  const order: string[] = [];
+  await run.setState('learning');
+  for (let step = await run.learnNext(llm, memory); step; step = await run.learnNext(llm, memory))
+    order.push(step.session);
+  return order;
+}
+
+describe('the draft', () => {
+  test('looks, learns every session newest first, and leaves the memory as it was, row by row', async () => {
+    // The memory knows one of the sessions, and one note.
+    await piSession(join(dir.path, 'sessions', 'web-old.jsonl'), 'web-old', repo, T, [
+      'In this repo we use pnpm, never npm.',
+      'Noted.',
+    ]);
+    await memory.index();
+    memory.remember('Use pnpm, never npm.', { cwd: repo, type: 'convention', kind: 'project' });
+    const before = dump(memory.db);
+
+    const run = await ImportRun.create(join(dir.path, 'vault'), T + 30 * day);
+    const info = await run.look([{ path: await oldLaptop() }], memory.db);
+    expect(info.state).toBe('ready');
+    expect(info.found).toMatchObject({ sessions: 3, known: 1, empty: 1, projects: 2, since: T + 5 * day });
+    expect(info.found.byAgent).toEqual({
+      pi: { sessions: 2, projects: 2, since: T + 10 * day },
+      chatgpt: { sessions: 1, projects: 0, since: T + 5 * day },
+    });
+    expect(info.calls).toBe(3);
+    // Nothing is learned before Start.
+    expect(run.next()).toBe('web-new');
+
+    const order = await learnAll(run);
+    expect(order).toEqual(['web-new', 'api-1', 'chatgpt:conv-1']);
+    expect(run.info.state).toBe('done');
+    expect(run.info.learned).toMatchObject({ sessions: 3, calls: 3, notes: 3 });
+
+    const preview = run.preview(memory.db);
+    expect(preview.about.map((n) => n.text)).toEqual(['Prefers short answers.']);
+    expect(preview.about[0]).toMatchObject({ session: 'chatgpt:conv-1', agent: 'chatgpt' });
+    expect(
+      preview.groups.map((g) => ({
+        name: g.name,
+        isNew: g.isNew,
+        team: g.team,
+        sessions: g.sessions,
+        notes: g.notes.map((n) => n.text),
+      })),
+    ).toEqual([
+      { name: 'web', isNew: false, team: false, sessions: 1, notes: ['The release needs the Mac build before the tag.'] },
+      { name: 'api', isNew: true, team: false, sessions: 1, notes: ['Staging runs on port 4310.'] },
+    ]);
+    expect(dump(memory.db)).toEqual(before);
+    run.close();
+  });
+
+  test('a note the memory has is not learned again', async () => {
+    memory.remember('The release needs the Mac build before the tag.', {
+      cwd: repo,
+      type: 'fact',
+      kind: 'project',
+    });
+    const run = await ImportRun.create(join(dir.path, 'vault'), T + 30 * day);
+    await run.look([{ path: await oldLaptop() }], memory.db);
+    await learnAll(run);
+    const texts = run.preview(memory.db).groups.flatMap((g) => g.notes.map((n) => n.text));
+    expect(texts).toContain('Use pnpm, never npm.');
+    expect(texts).not.toContain('The release needs the Mac build before the tag.');
+    run.close();
+  });
+});
+
+describe('Keep', () => {
+  test('brings the notes shown and their sessions, in one batch that undo takes back', async () => {
+    const vault = join(dir.path, 'vault');
+    const run = await ImportRun.create(vault, T + 30 * day);
+    await run.look([{ path: await oldLaptop() }], memory.db);
+    await learnAll(run);
+    const preview = run.preview(memory.db);
+    const web = preview.groups.find((g) => g.name === 'web')!;
+    const chosen = [...web.notes, ...preview.about];
+    const kept = await run.keep(
+      memory,
+      { notes: chosen.map(({ id, v }) => ({ id, v })), projects: [web.project!] },
+      vault,
+    );
+    expect(kept).toMatchObject({ notes: 3, sessions: 3 });
+    const items = memory.items.list({ limit: 50 });
+    expect(items.map((i) => `${i.kind}: ${i.text} (${i.source})`).sort()).toEqual([
+      'profile: Prefers short answers. (session:chatgpt:conv-1)',
+      'project: The release needs the Mac build before the tag. (session:web-new)',
+      'project: Use pnpm, never npm. (session:web-old)',
+    ]);
+    const webProject = memory.project(repo).id;
+    expect(items.filter((i) => i.kind === 'project').every((i) => i.project === webProject)).toBe(true);
+    // The sessions join search in past sessions, learned: daily learning never takes them again.
+    const sessions = memory.db
+      .prepare('SELECT id, agent, project, indexed_offset = extracted_offset AS learned FROM sessions ORDER BY id')
+      .all()
+      .map((r) => ({ ...r }));
+    expect(sessions).toEqual([
+      { id: 'chatgpt:conv-1', agent: 'chatgpt', project: null, learned: 1 },
+      { id: 'web-new', agent: 'pi', project: webProject, learned: 1 },
+      { id: 'web-old', agent: 'pi', project: webProject, learned: 1 },
+    ]);
+    const chat = memory.db.prepare("SELECT file FROM sessions WHERE id = 'chatgpt:conv-1'").get() as {
+      file: string;
+    };
+    expect(chat.file.startsWith(join(vault, 'imports', 'kept'))).toBe(true);
+    expect(existsSync(chat.file)).toBe(true);
+    const said = memory.db
+      .prepare("SELECT role, text FROM archive WHERE session = 'web-new' ORDER BY at")
+      .all()
+      .map((r) => `${r.role}: ${r.text}`);
+    expect(said).toEqual(['user: The release needs the Mac build before the tag.', 'assistant: Understood.']);
+    // A summary is dated by its session, not by today.
+    const summary = memory.db
+      .prepare("SELECT ended FROM episodes WHERE session = 'web-new' AND source = 'extract'")
+      .get() as { ended: number };
+    expect(summary.ended).toBe(T + 20 * day + 60_000);
+    // What is kept leaves the preview.
+    const after = run.preview(memory.db);
+    expect(after.kept).toBe(3);
+    expect(after.about).toEqual([]);
+    expect(after.groups.map((g) => g.name)).toEqual(['api']);
+
+    const undone = memory.items.undo(kept.batch!);
+    expect(undone.changes).toBe(3);
+    expect(memory.items.list({ limit: 50 })).toEqual([]);
+    run.close();
+  });
+
+  test('refuses words it did not show', async () => {
+    const vault = join(dir.path, 'vault');
+    const run = await ImportRun.create(vault, T + 30 * day);
+    await run.look([{ path: await oldLaptop() }], memory.db);
+    await learnAll(run);
+    const before = dump(memory.db);
+    const note = run.preview(memory.db).about[0]!;
+    run.db.prepare('UPDATE items SET text = ? WHERE id = ?').run('Prefers long answers.', note.id);
+    await expect(run.keep(memory, { notes: [{ id: note.id, v: note.v }] }, vault)).rejects.toThrow(
+      'The draft changed since you looked.',
+    );
+    await expect(run.keep(memory, { notes: [{ id: 999, v: note.v }] }, vault)).rejects.toThrow(
+      'The draft changed since you looked.',
+    );
+    expect(dump(memory.db)).toEqual(before);
+    run.close();
+  });
+
+  test('notes of a team project stay on this computer, and nothing waits to be sent', async () => {
+    const vault = join(dir.path, 'vault');
+    const web = memory.project(repo).id;
+    memory.db
+      .prepare(
+        `INSERT INTO team_projects(id, project, name, remote, role, joined, personal, workspace)
+         VALUES ('tp1', ?, 'acme/web', 'github.com/acme/web', 'member', 0, 0, 'acme')`,
+      )
+      .run(web);
+    const run = await ImportRun.create(vault, T + 30 * day);
+    await run.look([{ path: await oldLaptop() }], memory.db);
+    await learnAll(run);
+    const group = run.preview(memory.db).groups.find((g) => g.name === 'web')!;
+    expect(group.team).toBe(true);
+    await run.keep(memory, { notes: group.notes.map(({ id, v }) => ({ id, v })) }, vault);
+    const items = memory.items.list({ limit: 50 });
+    expect(items.map((i) => [i.text, i.share]).sort()).toEqual([
+      ['The release needs the Mac build before the tag.', 'private'],
+      ['Use pnpm, never npm.', 'private'],
+    ]);
+    const waiting = memory.db.prepare('SELECT count(*) AS n FROM team_outbox').get() as { n: number };
+    expect(waiting.n).toBe(0);
+    run.close();
+  });
+});
+
+test('Drop deletes the draft and nothing else', async () => {
+  const vault = join(dir.path, 'vault');
+  const run = await ImportRun.create(vault, T + 30 * day);
+  await run.look([{ path: await oldLaptop() }], memory.db);
+  await learnAll(run);
+  const preview = run.preview(memory.db);
+  await run.keep(memory, { notes: preview.about.map(({ id, v }) => ({ id, v })) }, vault);
+  const before = dump(memory.db);
+  expect((await ImportRun.open(vault))?.info.id).toBe(run.info.id);
+  await run.drop(vault);
+  expect(existsSync(run.dir)).toBe(false);
+  expect(await ImportRun.open(vault)).toBeNull();
+  expect(await readdir(join(vault, 'imports'))).toEqual(['kept']);
+  expect(dump(memory.db)).toEqual(before);
+});

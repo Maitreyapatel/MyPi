@@ -3,3 +3,15 @@ export type { Conversation, ConversationReader, ImportAgent } from './conversati
 export { computerFolders, findFiles, kindOf, sniffLine, walkFiles, type Found } from './walk.js';
 export { IMPORTED_SOURCES, writeTranscript } from './transcript.js';
 export { READERS, opencodeData } from './readers/index.js';
+export {
+  ImportRun,
+  type ImportFolder,
+  type ImportInfo,
+  type ImportPreview,
+  type ImportState,
+  type KeepChoice,
+  type KeepResult,
+  type MemoryParts,
+  type PreviewGroup,
+  type PreviewNote,
+} from './run.js';
