@@ -1,5 +1,8 @@
 import type { Agent } from '@mypi/shared';
 
+/** Whose sessions MyPi reads: the agents it works with, and what an import reads (0.40). */
+export type SourceAgent = Agent | 'opencode' | 'chatgpt' | 'claudeai';
+
 /** One thing that happened in a session, in the form learning and the archive use. */
 export interface SourceEntry {
   /** Stable within the session (Pi's entry id, Claude's uuid, Codex's item id). */
@@ -60,7 +63,7 @@ export interface ParsedLine {
 }
 /** Reads one agent's session files. */
 export interface SessionSource {
-  agent: Agent;
+  agent: SourceAgent;
   /** Session files under `root` changed at or after `since` (ms). */
   files(root: string, since: number): Promise<string[]>;
   /** The session id for a file, when lines carry no header (Claude Code). */

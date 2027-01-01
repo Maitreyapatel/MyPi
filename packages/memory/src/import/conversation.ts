@@ -1,9 +1,10 @@
 // A conversation from a tool whose sessions MyPi reads no other way (0.40, vision/import/PLAN.md): OpenCode's database, and
 // the chat exports of ChatGPT and Claude.ai. A reader turns each into a `Conversation`; the import writes that as a transcript
 // of its own in the draft, so indexing and learning read it as they read any session file. The copy goes with the draft.
-import type { SourceEntry } from '../sources/types.js';
+import type { Agent } from '@mypi/shared';
+import type { SourceAgent, SourceEntry } from '../sources/types.js';
 
-export type ImportAgent = 'opencode' | 'chatgpt' | 'claudeai';
+export type ImportAgent = Exclude<SourceAgent, Agent>;
 
 export interface Conversation {
   /** `opencode:ID`, `chatgpt:ID` or `claudeai:ID`: the same on each read of the same file. */
