@@ -31,6 +31,7 @@ import type { SourceAgent } from '../sources/types.js';
 import { VectorIndex } from '../search.js';
 import type { ImportAgent } from './conversation.js';
 import { transcriptName, writeTranscript } from './transcript.js';
+import { openPlain, stillNames } from './plain.js';
 import { findFiles, type Found } from './walk.js';
 
 const empty = (): ImportInfo['found'] => ({
@@ -201,8 +202,30 @@ export class ImportRun {
     found.unreadable += skipped.count;
   }
   private async index(agent: SourceAgent, file: string, found: ImportInfo['found']) {
-    const result = await indexWhole(this.db, agent, file).catch(() => null);
-    if (!result?.sessions.length) found.unreadable++;
+    // Held open while it is read: when its name points elsewhere after, what was read leaves the draft. A link or a pipe
+    // is refused at once.
+    const held = await openPlain(file).catch(() => null);
+    if (!held) {
+      found.unreadable++;
+      return;
+    }
+    try {
+      const result = await indexWhole(this.db, agent, file).catch(() => null);
+      if (result?.sessions.length && !(await stillNames(file, held))) {
+        transaction(this.db, () => {
+          for (const session of result.sessions) {
+            this.db.prepare('DELETE FROM archive WHERE session = ?').run(session);
+            this.db.prepare('DELETE FROM episodes WHERE session = ?').run(session);
+            this.db.prepare('DELETE FROM sessions WHERE id = ?').run(session);
+          }
+        });
+        found.unreadable++;
+        return;
+      }
+      if (!result?.sessions.length) found.unreadable++;
+    } finally {
+      await held.close();
+    }
   }
   /** The counts, from the draft as it is. */
   private count() {

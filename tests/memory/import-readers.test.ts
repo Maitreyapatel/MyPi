@@ -16,6 +16,7 @@ import {
   opencodeReader,
   readJsonArray,
 } from '../../packages/memory/src/import/readers/index.js';
+import { copyPlain } from '../../packages/memory/src/import/plain.js';
 import { tempDir } from '../helpers/tmp.js';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
@@ -400,7 +401,8 @@ describe('OpenCode', () => {
       const targets = await Promise.all(
         fds.map((fd) => readlink(`/proc/self/fd/${fd}`).catch(() => '')),
       );
-      return targets.filter((target) => target === path).length;
+      // The file itself, or the copy that is read (the reader reads a copy).
+      return targets.filter((t) => t === path || /opencode-[^/]+\/copy\.db$/.test(t)).length;
     };
     const none = await open();
     expect(await opencodeReader.claims(path)).toBe(true);
@@ -545,6 +547,24 @@ describe('OpenCode', () => {
     expect(await readdir(scratch).catch(() => [])).toEqual([]);
   });
 
+  test('a database or log that became a link or a pipe after its check is not copied, and nothing waits (review of 0.40, round 3, N1 to N3)', async () => {
+    const outside = join(dir.path, 'outside');
+    await mkdir(outside);
+    database(join(outside, 'opencode.db'), V2, fillCurrent);
+    await mkdir(join(dir.path, 'inside'));
+    const linked = join(dir.path, 'inside', 'opencode.db');
+    await symlink(join(outside, 'opencode.db'), linked);
+    await expect(readAll(opencodeReader, linked, join(dir.path, 'scratch'))).rejects.toThrow();
+    // A log is copied the same way: a link or a pipe there is refused at once.
+    const to = join(dir.path, 'copy');
+    await mkdir(to);
+    await expect(copyPlain(linked, join(to, 'a'))).rejects.toThrow();
+    const piped = join(dir.path, 'inside', 'opencode.db-wal');
+    execFileSync('mkfifo', [piped]);
+    await expect(copyPlain(piped, join(to, 'b'))).rejects.toThrow();
+    expect(await readdir(to)).toEqual([]);
+  });
+
   test('its data folder', () => {
     expect(opencodeData({ XDG_DATA_HOME: '/data/ann', HOME: '/home/ann' })).toBe(
       '/data/ann/opencode',
@@ -674,6 +694,19 @@ describe('ChatGPT export', () => {
       ['n4', 'n2', [], message('n4', 'assistant', ['second try'])],
     ]),
   };
+
+  test('an export that became a link or a pipe after the walk is not read, and nothing waits (review of 0.40, round 3, N1, N3)', async () => {
+    const outside = join(dir.path, 'outside', 'conversations.json');
+    await mkdir(join(dir.path, 'outside'));
+    await writeFile(outside, `[${JSON.stringify(launch)}]`);
+    await mkdir(join(dir.path, 'inside'));
+    const linked = join(dir.path, 'inside', 'conversations.json');
+    await symlink(outside, linked);
+    await expect(readAll(chatgptReader, linked)).rejects.toThrow();
+    const piped = join(dir.path, 'inside', 'conversations-2.json');
+    execFileSync('mkfifo', [piped]);
+    await expect(readAll(chatgptReader, piped)).rejects.toThrow();
+  });
 
   test('reads the branch the person saw, with pictures and tools noted and nothing hidden', async () => {
     const path = join(dir.path, 'conversations.json');

@@ -1,7 +1,6 @@
 // Chat exports are one JSON array, often hundreds of MB: more than one `JSON.parse` of a string can take. This reads
 // the file in pieces and parses one element at a time.
-import { createReadStream } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { openPlain } from '../plain.js';
 
 const QUOTE = 34;
 const BACKSLASH = 92;
@@ -21,9 +20,10 @@ export async function* readJsonArray(
   skipped: { count: number } = { count: 0 },
   options: { highWaterMark?: number } = {},
 ): AsyncIterable<unknown> {
-  const stream = createReadStream(path, {
+  const stream = (await openPlain(path)).createReadStream({
     encoding: 'utf8',
     highWaterMark: options.highWaterMark ?? 1 << 20,
+    start: 0,
   });
   let where: 'before' | 'inside' | 'after' = 'before';
   // Within the element being read: its pieces so far, how deep it is, and whether a string is open.
@@ -107,7 +107,7 @@ export async function* readJsonArray(
 
 /** The first bytes of a file, at most `size`. */
 export async function head(path: string, size: number): Promise<Buffer> {
-  const file = await open(path, 'r');
+  const file = await openPlain(path);
   try {
     const buffer = Buffer.alloc(size);
     const { bytesRead } = await file.read(buffer, 0, size, 0);

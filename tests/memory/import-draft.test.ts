@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
 import { Memory, type Db } from '@mypi/memory';
@@ -530,6 +530,31 @@ test('a file that fails while read ends no look: it counts as unreadable (review
     expect(info.found.unreadable).toBe(1);
   } finally {
     opencodeReader.read = read;
+    run.close();
+  }
+});
+
+test('a session file that became a link after the walk is not read (review of 0.40, round 3, N1)', async () => {
+  const root = join(dir.path, 'copies');
+  const inside = join(root, 'sessions', 'a.jsonl');
+  await piSession(inside, 'pi-inside', repo, T, ['Inside the folder.', 'Ok.']);
+  const outside = join(dir.path, 'outside.jsonl');
+  await piSession(outside, 'pi-outside', repo, T, ['Outside the folder.', 'Ok.']);
+  const run = await ImportRun.create(join(dir.path, 'vault'), T + 30 * day);
+  // Another program swaps the file for a link between the walk and its reading.
+  const draft = run as unknown as { index: (...args: unknown[]) => Promise<void> };
+  const index = draft.index.bind(run);
+  draft.index = async (...args: unknown[]) => {
+    await rm(inside);
+    await symlink(outside, inside);
+    return index(...args);
+  };
+  try {
+    const info = await run.look([{ path: root }], memory.db);
+    const ids = run.db.prepare('SELECT id FROM sessions').all() as { id: string }[];
+    expect(ids.map((r) => r.id)).toEqual([]);
+    expect(info.found.unreadable).toBe(1);
+  } finally {
     run.close();
   }
 });

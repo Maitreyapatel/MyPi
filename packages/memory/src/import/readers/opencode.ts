@@ -1,7 +1,7 @@
 // OpenCode keeps its sessions in one SQLite database, as its code at v2.7.0 writes it (github.com/anomalyco/opencode).
 // Current tables: `session_v2`, `session_message`, `session_part`. Older releases wrote `session`, `message` and `part`,
 // which stay in the same file; a session copied from those into the new tables is read once.
-import { copyFile, lstat, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { truncate } from '@mypi/shared';
 import { firstLine, record, string, type SourceEntry } from '../../sources/types.js';
 import type { Conversation, ConversationReader } from '../conversation.js';
+import { copyPlain } from '../plain.js';
 import { head } from './json-array.js';
 
 type Row = Record<string, unknown>;
@@ -78,23 +79,26 @@ async function logsOf(path: string) {
   return found.filter((f) => f.info !== null);
 }
 /**
- * OpenCode's database, to read it whole while leaving its folder as it was. Alone, it is read in place. With a write log
- * or a journal beside it (OpenCode is running, or this is a copy of a running one), the file and its log are copied to a
- * private folder, and the copy is read. A log that is no plain file (a link, a pipe, a folder) is not copied, nor
- * opened: a link leads out of the folder, a pipe never ends. Then the file is read alone.
+ * OpenCode's database, to read it whole while leaving its folder as it was: the file and its logs are copied to a private
+ * folder, and the copy is read. Each is copied only as a plain file (`copyPlain`), so a link there is not followed and a
+ * pipe never waits. A log that is no plain file, or that went meanwhile, is left out: then the file is read alone.
  */
 async function open(path: string, scratch: string | undefined) {
   const logs = await logsOf(path);
-  if (!logs.length) return { db: fixed(path), done: async () => undefined };
   const plain = logs.every((f) => f.info!.isFile()) ? logs.map((f) => f.end) : [];
   if (scratch) await mkdir(scratch, { recursive: true, mode: 0o700 });
   const dir = await mkdtemp(join(scratch ?? tmpdir(), 'opencode-'));
   const done = () => rm(dir, { recursive: true, force: true });
   try {
     const copy = join(dir, 'copy.db');
-    await copyFile(path, copy);
-    for (const end of plain) await copyFile(`${path}${end}`, `${copy}${end}`);
-    return { db: plain.length ? new DatabaseSync(copy) : fixed(copy), done };
+    await copyPlain(path, copy);
+    let copied = 0;
+    for (const end of plain)
+      copied += await copyPlain(`${path}${end}`, `${copy}${end}`).then(
+        () => 1,
+        () => 0,
+      );
+    return { db: copied ? new DatabaseSync(copy) : fixed(copy), done };
   } catch (error) {
     await done();
     throw error;
