@@ -7,6 +7,7 @@ import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   UserError,
+  type ForgetResult,
   type ImportFolder,
   type ImportInfo,
   type ImportPreview,
@@ -58,7 +59,8 @@ const RUN_FILE = 'run.json';
 interface KeptRecord {
   id: string;
   at: number;
-  batches: string[];
+  /** The memory's notes Keep added, with when each was last changed then: one changed or seen again since stays. */
+  items?: Record<string, number>;
   sessions: string[];
   /** How far into each session's transcript the import had read: daily learning may go on from there. */
   offsets?: Record<string, number>;
@@ -124,10 +126,17 @@ export class ImportRun {
     await writeFile(join(home, 'open'), id, { mode: 0o600 });
     return run;
   }
-  async save() {
-    const path = join(this.dir, RUN_FILE);
-    await writeFile(`${path}.tmp`, JSON.stringify(this.info, null, 2), { mode: 0o600 });
-    await rename(`${path}.tmp`, path);
+  /** Saves take turns: a Keep and a learning step may save at once. */
+  private saving: Promise<void> = Promise.resolve();
+  save(): Promise<void> {
+    const next = this.saving.then(async () => {
+      const path = join(this.dir, RUN_FILE);
+      const tmp = `${path}.${randomUUID().slice(0, 8)}.tmp`;
+      await writeFile(tmp, JSON.stringify(this.info, null, 2), { mode: 0o600 });
+      await rename(tmp, path);
+    });
+    this.saving = next.catch(() => undefined);
+    return next;
   }
   close() {
     this.db.close();
@@ -396,9 +405,22 @@ export class ImportRun {
     return null;
   }
 
+  /**
+   * Draft notes kept, each with the memory's note it became (0: the memory had one like it). With the memory at hand, a
+   * note whose copy is gone (undo) counts as kept no more, so the draft shows it again.
+   */
+  private kept(memory?: Db): Set<number> {
+    const map = getMeta<Record<string, number>>(this.db, 'import_kept') ?? {};
+    const there = memory?.prepare("SELECT 1 FROM items WHERE id = ? AND status = 'active'");
+    return new Set(
+      Object.entries(map)
+        .filter(([, id]) => !there || id === 0 || there.get(id))
+        .map(([draft]) => Number(draft)),
+    );
+  }
   /** The draft's notes that are not kept yet, oldest first. */
-  private notes() {
-    const kept = new Set(getMeta<number[]>(this.db, 'import_kept') ?? []);
+  private notes(memory?: Db) {
+    const kept = this.kept(memory);
     return (
       this.db
         .prepare(
@@ -426,7 +448,7 @@ export class ImportRun {
   preview(memory: Db): ImportPreview {
     const groups = new Map<string | null, PreviewGroup>();
     const about: PreviewNote[] = [];
-    for (const row of this.notes()) {
+    for (const row of this.notes(memory)) {
       const note: PreviewNote = {
         id: Number(row.id),
         v: shownV(
@@ -469,7 +491,7 @@ export class ImportRun {
       }
       group.notes.push(note);
     }
-    const kept = new Set(getMeta<number[]>(this.db, 'import_kept') ?? []);
+    const kept = this.kept(memory);
     for (const group of groups.values()) {
       if (!group.project) continue;
       for (const topic of this.db
@@ -492,7 +514,7 @@ export class ImportRun {
     return {
       groups: [...groups.values()].sort((a, b) => b.notes.length - a.notes.length),
       about,
-      kept: (getMeta<number[]>(this.db, 'import_kept') ?? []).length,
+      kept: kept.size,
     };
   }
 
@@ -502,7 +524,7 @@ export class ImportRun {
    * a project that syncs with a team stay on this computer until shared (T79).
    */
   async keep(memory: MemoryParts, choice: KeepChoice, vault: string): Promise<KeepResult> {
-    const shown = new Map(this.notes().map((row) => [Number(row.id), row]));
+    const shown = new Map(this.notes(memory.db).map((row) => [Number(row.id), row]));
     const changed = () =>
       new UserError(
         'The draft changed since you looked.',
@@ -537,6 +559,14 @@ export class ImportRun {
       await copyFile(from, to);
       files.set(id, to);
     }
+    // A note the memory gained since the draft learned it (the person said it, or daily learning found it) is not
+    // added twice: it counts as kept.
+    const had = new Set<number>();
+    for (const row of notes) {
+      const scope = { kind: String(row.kind), project: (row.project as string | null) ?? null };
+      if (row.kind === 'profile') scope.project = null;
+      if (await this.known(memory, String(row.text), scope)) had.add(Number(row.id));
+    }
     const batch = newBatch(`import:${this.info.id}`);
     const projects = new Map<string, string | null>();
     const projectFor = (draft: string | null): string | null => {
@@ -546,13 +576,19 @@ export class ImportRun {
     };
     let added = 0;
     const copied: string[] = [];
+    const became: Record<string, number> = {};
+    const items: Record<string, number> = {};
     transaction(memory.db, () => {
       for (const id of sessions)
         if (this.copySession(memory.db, id, projectFor, files.get(id))) copied.push(id);
       for (const row of notes) {
+        if (had.has(Number(row.id))) {
+          became[String(row.id)] = 0;
+          continue;
+        }
         const project = row.kind === 'profile' ? null : projectFor(row.project as string | null);
         if (row.kind === 'project' && !project) continue;
-        memory.items.add(
+        const item = memory.items.add(
           {
             kind: row.kind as 'profile' | 'project',
             type: row.type as never,
@@ -566,19 +602,21 @@ export class ImportRun {
           'import',
           batch,
         );
+        became[String(row.id)] = item.id;
+        items[String(item.id)] = item.updated;
         added++;
       }
     });
-    const kept = getMeta<number[]>(this.db, 'import_kept') ?? [];
-    setMeta(this.db, 'import_kept', [...kept, ...notes.map((row) => Number(row.id))]);
+    const map = getMeta<Record<string, number>>(this.db, 'import_kept') ?? {};
+    setMeta(this.db, 'import_kept', { ...map, ...became });
     const record = (await keptRecord(vault, this.info.id)) ?? {
       id: this.info.id,
       at: Date.now(),
-      batches: [],
+      items: {},
       sessions: [],
       notes: 0,
     };
-    if (added) record.batches.push(batch);
+    record.items = { ...record.items, ...items };
     record.sessions.push(...copied);
     record.offsets ??= {};
     for (const id of copied)
@@ -593,7 +631,12 @@ export class ImportRun {
     });
     this.info.learned.notes = this.notes().length;
     await this.save();
-    return { notes: added, sessions: copied.length, batch: added ? batch : null };
+    return {
+      notes: added,
+      sessions: copied.length,
+      batch: added ? batch : null,
+      ...(had.size ? { had: had.size } : {}),
+    };
   }
   /** The memory's project for one of the draft's, made when it has none. */
   private projectToMemory(memory: Db, draft: string): string | null {
@@ -689,22 +732,30 @@ export class ImportRun {
    * copies of their transcripts. Sessions the memory had before stay, as do transcripts where the agents keep them. So
    * does a session the person went on with after Keep: daily learning read more of it, and what it found is theirs.
    */
-  static async forget(vault: string, memory: MemoryParts, id: string) {
+  static async forget(vault: string, memory: MemoryParts, id: string): Promise<ForgetResult> {
     const record = await keptRecord(vault, id);
     if (!record) throw new UserError('No such import.', undefined, 'NOT_FOUND');
     const open = (
       await readFile(join(ImportRun.home(vault), 'open'), 'utf8').catch(() => '')
     ).trim();
     if (open === id) throw new UserError('Drop the draft of this import first.');
+    // Each note Keep added, in one batch that undo takes back. One taken back already is passed; one changed since, or
+    // met again by the person's own learning (it touches the note), is theirs too now and stays.
     let notes = 0;
-    for (const batch of record.batches) {
-      try {
-        notes += memory.items.undo(batch).changes;
-      } catch (error) {
-        // Taken back already, with `mypi memory undo`.
-        if (!(error instanceof UserError)) throw error;
+    let notesStayed = 0;
+    const batch = newBatch(`import-forget:${id}`);
+    transaction(memory.db, () => {
+      for (const [item, updated] of Object.entries(record.items ?? {})) {
+        const now = memory.items.get(Number(item));
+        if (!now || now.status !== 'active') continue;
+        if (now.updated !== updated) {
+          notesStayed++;
+          continue;
+        }
+        memory.items.forget(Number(item), 'import', false, batch);
+        notes++;
       }
-    }
+    });
     const home = keptHome(vault);
     const files: string[] = [];
     let stayed = 0;
@@ -728,7 +779,13 @@ export class ImportRun {
       if (!memory.db.prepare('SELECT 1 FROM sessions WHERE file = ?').get(file))
         await rm(file, { force: true });
     await rm(join(home, `${id}.json`), { force: true });
-    return { notes, sessions: record.sessions.length - stayed, stayed };
+    return {
+      notes,
+      notesStayed,
+      sessions: record.sessions.length - stayed,
+      stayed,
+      batch: notes ? batch : null,
+    };
   }
 
   /** Throw the draft away: its folder, and nothing else. Kept notes and sessions stay. */

@@ -128,8 +128,17 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
     clearInterval(timer);
     stop.abort();
     await working?.catch(() => undefined);
+    await turn;
     run?.close();
   });
+
+  /** Keep, Drop and Forget take turns: none begins while another runs (a Keep is not cut off by a Drop). */
+  let turn: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = turn.then(work, work);
+    turn = next.catch(() => undefined);
+    return next;
+  };
 
   /** The draft, or an error that says how to begin one. */
   const need = async () => {
@@ -188,42 +197,48 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
     return draft.info;
   });
   routes.set('/import/preview', async () => (await need()).preview(memory.db));
-  routes.set('/import/keep', async (b) => {
-    const draft = await need();
-    const notes = Array.isArray(b.notes) ? b.notes : [];
-    const choice = {
-      notes: notes.slice(0, 20_000).map((n) => {
-        const note = (n ?? {}) as Record<string, unknown>;
-        return { id: int(note, 'id'), v: str(note, 'v', 64) };
-      }),
-      projects: (Array.isArray(b.projects) ? b.projects : []).slice(0, 1000).map((p) => {
-        const project = (p ?? {}) as Record<string, unknown>;
-        return { id: str(project, 'id', 200), v: str(project, 'v', 64) };
-      }),
-    };
-    if (!choice.notes.length && !choice.projects.length)
-      throw new UserError('Nothing to keep was chosen.');
-    const kept = await draft.keep(parts(), choice, vault);
-    d.events.emit('memory.changed', { op: 'import', batch: kept.batch });
-    changed();
-    return kept;
-  });
-  routes.set('/import/drop', async () => {
-    const draft = await need();
-    stop.abort();
-    await working?.catch(() => undefined);
-    stop = new AbortController();
-    await draft.drop(vault);
-    run = null;
-    changed();
-    return { dropped: true };
-  });
-  // Take one import back: its notes as undo does, its sessions, their lines for search and their summaries.
-  routes.set('/import/forget', async (b) => {
-    const forgot = await ImportRun.forget(vault, memory, str(b, 'id', 64));
-    d.events.emit('memory.changed', { op: 'import-forget' });
-    changed();
-    return forgot;
-  });
+  routes.set('/import/keep', (b) =>
+    inTurn(async () => {
+      const draft = await need();
+      const notes = Array.isArray(b.notes) ? b.notes : [];
+      const choice = {
+        notes: notes.slice(0, 20_000).map((n) => {
+          const note = (n ?? {}) as Record<string, unknown>;
+          return { id: int(note, 'id'), v: str(note, 'v', 64) };
+        }),
+        projects: (Array.isArray(b.projects) ? b.projects : []).slice(0, 1000).map((p) => {
+          const project = (p ?? {}) as Record<string, unknown>;
+          return { id: str(project, 'id', 200), v: str(project, 'v', 64) };
+        }),
+      };
+      if (!choice.notes.length && !choice.projects.length)
+        throw new UserError('Nothing to keep was chosen.');
+      const kept = await draft.keep(parts(), choice, vault);
+      d.events.emit('memory.changed', { op: 'import', batch: kept.batch });
+      changed();
+      return kept;
+    }),
+  );
+  routes.set('/import/drop', () =>
+    inTurn(async () => {
+      const draft = await need();
+      stop.abort();
+      await working?.catch(() => undefined);
+      stop = new AbortController();
+      await draft.drop(vault);
+      run = null;
+      changed();
+      return { dropped: true };
+    }),
+  );
+  // Take one import back: its notes in one batch that undo takes back, its sessions, their lines and summaries.
+  routes.set('/import/forget', (b) =>
+    inTurn(async () => {
+      const forgot = await ImportRun.forget(vault, memory, str(b, 'id', 64));
+      d.events.emit('memory.changed', { op: 'import-forget', batch: forgot.batch });
+      changed();
+      return forgot;
+    }),
+  );
   return { tick };
 }

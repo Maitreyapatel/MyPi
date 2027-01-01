@@ -93,4 +93,31 @@ export interface KeepResult {
   notes: number;
   sessions: number;
   batch: string | null;
+  /** Notes chosen that the memory had already, in other words: not added twice. */
+  had?: number;
+}
+/** What Forget took back, and what stays because the person changed it or went on with it since. */
+export interface ForgetResult {
+  notes: number;
+  notesStayed: number;
+  sessions: number;
+  stayed: number;
+  /** Undo takes the Forget back. */
+  batch: string | null;
+}
+
+const count = (n: number, one: string) =>
+  `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
+/** What Keep did, in words: the page and `mypi import keep` say the same. */
+export function keptWords(k: KeepResult): string {
+  const had = k.had ? ` ${count(k.had, 'note')} you had already.` : '';
+  return `Kept ${count(k.notes, 'note')} and ${count(k.sessions, 'session')} for search in past sessions.${had}`;
+}
+/** What Forget did, in words. */
+export function forgetWords(f: ForgetResult): string {
+  const stay = [
+    f.notesStayed ? count(f.notesStayed, 'note') : '',
+    f.stayed ? count(f.stayed, 'session') : '',
+  ].filter(Boolean);
+  return `Took back ${count(f.notes, 'note')} and ${count(f.sessions, 'session')}.${stay.length ? ` ${stay.join(' and ')} you changed or went on with since stay.` : ''}`;
 }

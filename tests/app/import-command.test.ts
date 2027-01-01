@@ -103,3 +103,19 @@ test('who a session came from, by its id, in words', async () => {
   expect(viaAgent('session:codex:x')).toBe('Codex');
   expect(viaAgent('session:pi-1')).toBeNull();
 });
+
+test('what Keep and Forget did, in the words the page and the command share', async () => {
+  const { forgetWords, keptWords } = await import('@mypi/shared');
+  expect(keptWords({ notes: 5, sessions: 6, batch: 'b' })).toBe(
+    'Kept 5 notes and 6 sessions for search in past sessions.',
+  );
+  expect(keptWords({ notes: 1, sessions: 1, batch: 'b', had: 1 })).toBe(
+    'Kept 1 note and 1 session for search in past sessions. 1 note you had already.',
+  );
+  expect(forgetWords({ notes: 3, notesStayed: 0, sessions: 2, stayed: 0, batch: 'b' })).toBe(
+    'Took back 3 notes and 2 sessions.',
+  );
+  expect(forgetWords({ notes: 2, notesStayed: 1, sessions: 2, stayed: 1, batch: 'b' })).toBe(
+    'Took back 2 notes and 2 sessions. 1 note and 1 session you changed or went on with since stay.',
+  );
+});

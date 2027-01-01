@@ -39,11 +39,13 @@ The same is in **Knowledge → Import**, on this computer's own page (`mypi ui -
 3. **Look at the draft.** Its notes stand by project, with the notes about you apart. Once all is learned, MyPi also
    groups each project's notes into topics and says which are big enough for an expert.
 4. **Keep** a whole project, the notes about you, or the notes you ticked. You can keep while it is still learning.
-   The sessions they came from join search in past sessions. `mypi memory undo` takes the kept notes back.
+   The sessions they came from join search in past sessions. A note your memory has already is not added twice.
+   `mypi memory undo` takes the kept notes back, and the draft shows them again.
 5. **Drop** the draft when you are done. What you kept stays.
 6. **Forget** takes one import back: its notes, its sessions, their lines for search and their summaries on this
-   computer. A session you went on with after Keep stays whole, with what MyPi learned from it since. `mypi import status` lists the imports that brought something in. Summaries your private space on MyPi
-   Cloud has already stay there.
+   computer. `mypi import status` lists the imports that brought something in. What you changed or went on with
+   after Keep stays: a note you edited, or one your own sessions said again, and a session you worked in. Forget is
+   one step that `mypi memory undo` takes back. Summaries your private space on MyPi Cloud has already stay there.
 
 ## What stays where
 

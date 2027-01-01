@@ -3,9 +3,13 @@
 // this computer's own page only: transcripts never leave it.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  forgetWords,
+  keptWords,
   sourceLabel,
   type ImportInfo,
+  type ForgetResult,
   type ImportPreview,
+  type KeepResult,
   type PastImport,
   type PreviewGroup,
   type PreviewNote,
@@ -88,11 +92,11 @@ export function ImportPage() {
   const keep = async (notes: PreviewNote[], projects: { id: string; v: string }[] = []) => {
     setBusy(true);
     try {
-      const kept = await api<{ notes: number; sessions: number; batch: string | null }>(
-        'import/keep',
-        { notes: notes.map(({ id, v }) => ({ id, v })), projects },
-      );
-      const words = `Kept ${many(kept.notes, 'note')} and ${many(kept.sessions, 'session')}.`;
+      const kept = await api<KeepResult>('import/keep', {
+        notes: notes.map(({ id, v }) => ({ id, v })),
+        projects,
+      });
+      const words = keptWords(kept);
       if (kept.batch) undoable(words, kept.batch);
       else toast(words);
       await load();
@@ -207,14 +211,9 @@ export function ImportPage() {
                       )
                     )
                       void act(async () => {
-                        const forgot = await api<{
-                          notes: number;
-                          sessions: number;
-                          stayed?: number;
-                        }>('import/forget', { id: p.id });
-                        toast(
-                          `Took back ${many(forgot.notes, 'note')} and ${many(forgot.sessions, 'session')}.${forgot.stayed ? ` ${many(forgot.stayed, 'session')} you went on with since stay${forgot.stayed === 1 ? 's' : ''}.` : ''}`,
-                        );
+                        const forgot = await api<ForgetResult>('import/forget', { id: p.id });
+                        if (forgot.batch) undoable(forgetWords(forgot), forgot.batch);
+                        else toast(forgetWords(forgot));
                       });
                   }}
                 >

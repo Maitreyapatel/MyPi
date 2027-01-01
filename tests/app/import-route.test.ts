@@ -221,12 +221,32 @@ test('keep, drop, then forget: the import is taken back, and only by its name', 
   events.length = 0;
   expect(await call('/import/forget', { id: run!.id })).toEqual({
     notes: 1,
+    notesStayed: 0,
     sessions: 1,
     stayed: 0,
+    batch: expect.any(String),
   });
   expect(events).toEqual(['memory.changed', 'import.changed']);
   expect(memory.items.list({ limit: 10 })).toEqual([]);
   expect((await call<{ past: unknown[] }>('/import/status')).past).toEqual([]);
   await expect(call('/import/forget', { id: 'nope' })).rejects.toThrow('No such import.');
   await expect(call('/import/forget', {})).rejects.toThrow();
+});
+
+test('Keep and Drop at once take turns (random walks of 0.40, 4)', async () => {
+  await call('/import/look', { path: await folder() });
+  await call('/import/start');
+  for (let n = 0; n < 4; n++) await tick();
+  const preview = await call<ImportPreview>('/import/preview');
+  const notes = preview.groups.flatMap((g) => g.notes).map(({ id, v }) => ({ id, v }));
+  const [kept, dropped] = await Promise.allSettled([
+    call('/import/keep', { notes }),
+    call('/import/drop'),
+  ]);
+  expect(kept).toMatchObject({ status: 'fulfilled', value: { notes: 1 } });
+  expect(dropped).toMatchObject({ status: 'fulfilled' });
+  expect(memory.items.list({ limit: 10 }).map((i) => i.text)).toEqual([
+    'Releases need the Mac build.',
+  ]);
+  expect((await status()).run).toBeNull();
 });

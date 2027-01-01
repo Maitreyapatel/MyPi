@@ -362,6 +362,60 @@ describe('Keep', () => {
     next.close();
   });
 
+  test('a note the memory gained since the draft learned it is not kept twice (random walks of 0.40, 1)', async () => {
+    const vault = join(dir.path, 'vault');
+    const run = await ImportRun.create(vault, T + 30 * day);
+    await run.look([{ path: await oldLaptop() }], memory.db);
+    await learnAll(run);
+    memory.items.add(
+      {
+        kind: 'project',
+        type: 'convention',
+        project: memory.project(repo).id,
+        text: 'Use pnpm, never npm.',
+        source: 'user',
+      },
+      'user',
+    );
+    const web = run.preview(memory.db).groups.find((g) => g.name === 'web')!;
+    const kept = await run.keep(
+      memory,
+      { notes: web.notes.map(({ id, v }) => ({ id, v })) },
+      vault,
+    );
+    expect(kept).toMatchObject({ notes: 1, had: 1 });
+    expect(
+      memory.items
+        .list({ limit: 50 })
+        .map((i) => i.text)
+        .sort(),
+    ).toEqual(['The release needs the Mac build before the tag.', 'Use pnpm, never npm.']);
+    expect(run.preview(memory.db).groups.map((g) => g.name)).toEqual(['api']);
+    run.close();
+  });
+
+  test('after undo of a Keep its notes show again, and can be kept again (random walks of 0.40, 3)', async () => {
+    const vault = join(dir.path, 'vault');
+    const run = await ImportRun.create(vault, T + 30 * day);
+    await run.look([{ path: await oldLaptop() }], memory.db);
+    await learnAll(run);
+    const about = run.preview(memory.db).about;
+    const first = await run.keep(memory, { notes: about.map(({ id, v }) => ({ id, v })) }, vault);
+    expect(run.preview(memory.db).about).toEqual([]);
+    memory.items.undo(first.batch!);
+    const again = run.preview(memory.db);
+    expect(again.about.map((n) => n.text)).toEqual(['Prefers short answers.']);
+    expect(again.kept).toBe(0);
+    const second = await run.keep(
+      memory,
+      { notes: again.about.map(({ id, v }) => ({ id, v })) },
+      vault,
+    );
+    expect(second).toMatchObject({ notes: 1 });
+    expect(memory.items.list({ limit: 50 }).map((i) => i.text)).toEqual(['Prefers short answers.']);
+    run.close();
+  });
+
   test('notes of a team project stay on this computer, and nothing waits to be sent', async () => {
     const vault = join(dir.path, 'vault');
     const web = memory.project(repo).id;
@@ -412,6 +466,12 @@ test('what the import writes is for the person alone', async () => {
   expect(loose).toEqual([]);
   expect(Object.keys(modes)).toContain('/open');
   expect(Object.keys(modes).some((p) => p.includes('/conversations/'))).toBe(true);
+  run.close();
+});
+
+test('saves at the same moment take turns (random walks of 0.40, 5)', async () => {
+  const run = await ImportRun.create(join(dir.path, 'vault'), T);
+  await expect(Promise.all([run.save(), run.save(), run.save()])).resolves.toBeDefined();
   run.close();
 });
 
@@ -555,12 +615,28 @@ test('Forget takes one import back after its draft is gone: notes, sessions, sea
     .prepare("SELECT count(*) AS n FROM archive WHERE session = 'web-new'")
     .get() as { n: number };
 
-  expect(await ImportRun.forget(vault, memory, run.info.id)).toEqual({
-    notes: 3,
+  // Ann's own learning met one kept note again since (random walks of 0.40, 2): it is hers now too.
+  memory.db
+    .prepare("UPDATE items SET updated = updated + 60000 WHERE text = 'Prefers short answers.'")
+    .run();
+
+  const forgot = await ImportRun.forget(vault, memory, run.info.id);
+  expect(forgot).toEqual({
+    notes: 2,
+    notesStayed: 1,
     sessions: 2,
     stayed: 1,
+    batch: expect.stringMatching(/^import-forget:/),
   });
-  expect(memory.items.list({ limit: 50 }).map((i) => i.id)).toEqual([own.id]);
+  expect(
+    memory.items
+      .list({ limit: 50 })
+      .map((i) => i.text)
+      .sort(),
+  ).toEqual(['Prefers short answers.', 'Works mornings.']);
+  // Forget is one batch that undo takes back.
+  expect(memory.items.undo(forgot.batch!).changes).toBe(2);
+  expect(memory.items.list({ limit: 50 })).toHaveLength(4);
   // The session Ann went on with stays whole; the others go, with their lines and summaries.
   expect(
     memory.db

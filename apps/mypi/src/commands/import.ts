@@ -4,6 +4,10 @@ import {
   UserError,
   type ImportInfo,
   type ImportPreview,
+  forgetWords,
+  keptWords,
+  type ForgetResult,
+  type KeepResult,
   type PastImport,
   type PreviewNote,
 } from '@mypi/shared';
@@ -98,10 +102,6 @@ export function previewLines(preview: ImportPreview): string[] {
   return lines;
 }
 
-/** What Forget did, in words: the page says the same. */
-export const forgetLine = (f: { notes: number; sessions: number; stayed?: number }) =>
-  `Took back ${many(f.notes, 'note')} and ${many(f.sessions, 'session')}.${f.stayed ? ` ${many(f.stayed, 'session')} you went on with since stay${f.stayed === 1 ? 's' : ''}.` : ''}`;
-
 /** Imports that brought something in, for `status` and `forget`. */
 export function pastLines(past: PastImport[]): string[] {
   if (!past.length) return [];
@@ -146,12 +146,11 @@ export async function importCommand(contexts: Contexts, args: string[]) {
         `Run ${COMMAND} import forget ${id} --yes.`,
       );
     }
-    const forgot = await call<{ notes: number; sessions: number; stayed?: number }>(
-      context,
-      '/import/forget',
-      { id },
-    );
-    return emit(flags, forgot, () => forgetLine(forgot));
+    const forgot = await call<ForgetResult>(context, '/import/forget', { id });
+    return emit(flags, forgot, () => [
+      forgetWords(forgot),
+      ...(forgot.batch ? [`Changed your mind? ${COMMAND} memory undo ${forgot.batch}`] : []),
+    ]);
   }
   if (!word || !['start', 'pause', 'show', 'keep', 'drop'].includes(word)) {
     // A folder, or nothing: each tool's own folder on this computer.
@@ -207,16 +206,12 @@ export async function importCommand(contexts: Contexts, args: string[]) {
     ...groups.flatMap((g) => g.notes),
     ...(about || !named.length ? preview.about : []),
   ].map(({ id, v }) => ({ id, v }));
-  const kept = await call<{ notes: number; sessions: number; batch: string | null }>(
-    context,
-    '/import/keep',
-    {
-      notes,
-      projects: groups.flatMap((g) => (g.project ? [{ id: g.project, v: g.v }] : [])),
-    },
-  );
+  const kept = await call<KeepResult>(context, '/import/keep', {
+    notes,
+    projects: groups.flatMap((g) => (g.project ? [{ id: g.project, v: g.v }] : [])),
+  });
   emit(flags, kept, () => [
-    `Kept ${many(kept.notes, 'note')} and ${many(kept.sessions, 'session')} for search in past sessions.`,
+    keptWords(kept),
     ...(kept.batch ? [`Changed your mind? ${COMMAND} memory undo ${kept.batch}`] : []),
   ]);
 }
