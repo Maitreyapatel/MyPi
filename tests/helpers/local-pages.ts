@@ -881,6 +881,8 @@ export function shows(name: string): string | undefined {
     'memories-all': both(h1('All notes'), has('main article.note')),
     // The team's handbook: here, in no team, it says where to start one.
     'memories-handbook': both(h1('Team handbook'), says('You are not in a team yet.')),
+    // Import (0.40): nothing looked at yet, so the first step.
+    'memories-import': both(h1('Import'), says('Look on this computer')),
     // The note's record: recalled, cited, acted on, confirmed, last used (0.30).
     'memories-note': both(
       has(`main #note-${ids.note}.kept`),

@@ -319,3 +319,16 @@
     padding-left: 24px;
   }
 }
+.import .import-group > .row {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+.import .import-group > .row > button {
+  flex-shrink: 0;
+}
+.import .import-group h3 .muted {
+  display: block;
+  font-weight: normal;
+  margin-top: 2px;
+}

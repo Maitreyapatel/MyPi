@@ -218,7 +218,27 @@ describe('Keep', () => {
   test('brings the notes shown and their sessions, in one batch that undo takes back', async () => {
     const vault = join(dir.path, 'vault');
     const run = await ImportRun.create(vault, T + 30 * day);
-    await run.look([{ path: await oldLaptop() }], memory.db);
+    const root = await oldLaptop();
+    // A session of web where nobody said anything.
+    await writeFile(
+      join(root, '.pi/agent/sessions/--web--/empty.jsonl'),
+      JSON.stringify({
+        type: 'session',
+        version: 3,
+        id: 'web-empty',
+        timestamp: new Date(T).toISOString(),
+        cwd: repo,
+      }) +
+        '\n' +
+        JSON.stringify({
+          type: 'model_change',
+          id: 'mc',
+          parentId: null,
+          timestamp: new Date(T).toISOString(),
+        }) +
+        '\n',
+    );
+    await run.look([{ path: root }], memory.db);
     await learnAll(run);
     const preview = run.preview(memory.db);
     const web = preview.groups.find((g) => g.name === 'web')!;
@@ -229,6 +249,8 @@ describe('Keep', () => {
       vault,
     );
     expect(kept).toMatchObject({ notes: 3, sessions: 3 });
+    // As many as the preview counted: a session where nobody said anything stays out.
+    expect(web.sessions).toBe(2);
     const items = memory.items.list({ limit: 50 });
     expect(items.map((i) => `${i.kind}: ${i.text} (${i.source})`).sort()).toEqual([
       'profile: Prefers short answers. (session:chatgpt:conv-1)',

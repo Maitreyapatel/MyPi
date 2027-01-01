@@ -230,6 +230,14 @@ export function ImportPage() {
 
 function Found({ run }: { run: ImportInfo }) {
   const { found } = run;
+  const left = [
+    found.known ? `Already in your memory: ${many(found.known, 'session')}` : '',
+    found.empty ? `${many(found.empty, 'session')} where nobody said anything` : '',
+    found.subagents ? many(found.subagents, 'sub-agent run') : '',
+    found.unreadable ? `${many(found.unreadable, 'file')} MyPi cannot read` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <section className="today-part" aria-labelledby="import-found">
       <h2 id="import-found">{run.state === 'looking' ? 'Looking…' : 'Found'}</h2>
@@ -246,16 +254,7 @@ function Found({ run }: { run: ImportInfo }) {
           ))}
         </ul>
       )}
-      <p className="small muted">
-        {[
-          found.known ? `Already in your memory: ${many(found.known, 'session')}` : '',
-          found.empty ? `${many(found.empty, 'session')} where nobody said anything` : '',
-          found.subagents ? many(found.subagents, 'sub-agent run') : '',
-          found.unreadable ? `${many(found.unreadable, 'file')} MyPi cannot read` : '',
-        ]
-          .filter(Boolean)
-          .join(' · ')}
-      </p>
+      {left && <p className="small muted">{left}</p>}
     </section>
   );
 }

@@ -491,9 +491,13 @@ export class ImportRun {
     const sessions = new Set(
       notes.map((row) => String(row.source ?? '').replace(/^session:/, '')).filter(Boolean),
     );
+    // A project kept whole brings the sessions its preview counted: those where something was said.
     for (const project of choice.projects ?? [])
       for (const row of this.db
-        .prepare('SELECT id FROM sessions WHERE project = ? AND paused = 0')
+        .prepare(
+          `SELECT id FROM sessions s WHERE project = ? AND paused = 0
+             AND EXISTS (SELECT 1 FROM archive a WHERE a.session = s.id AND a.role = 'user')`,
+        )
         .all(project) as Row[])
         sessions.add(String(row.id));
     // Transcripts of conversations read from a database or an export: a copy stays beside the memory.
