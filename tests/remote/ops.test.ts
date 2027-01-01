@@ -455,6 +455,11 @@ describe('0.18 groundwork', () => {
       });
       expect(redactLive(`cd '${root}' && mypi --session 019a8f3e-1c2b-7d4e`)).toContain(root);
     }
+    // Each project's key, by which MyPi Cloud finds the folder of an expert's project (0.39).
+    const keys = ['github.com/acme/web', `gitroot:${'9f2c4e1a7b3d'.repeat(3)}abcd`, 'home:'];
+    expect(maskResult('sessions/projects', { projects: keys.map((key) => ({ key })) })).toEqual({
+      projects: keys.map((key) => ({ key })),
+    });
     // A random folder name is still masked, and only it.
     const random = 'K7gN2pQ9xWv4Lm8RtY3zBc6Hd1Jf5Sa0';
     expect(redactLive(`/srv/reset/${random}/done`)).toBe('/srv/reset/[REDACTED]/done');

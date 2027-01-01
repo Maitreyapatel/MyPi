@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Your experts come along on all your computers.** They go to your own private space on the server, never to a team, and MyPi Cloud shows them in **Agents**.
+- **An expert that rests on a note kept to one computer stays there.** Two computers no longer propose the same topic twice.
+- **A topic named from a note kept to one computer keeps that name there, also after the note left the topic.** Since 0.34.2 such a name could reach your own space on MyPi Cloud; the next sync takes it away.
+
 ## 0.38.2 (2026-12-31)
 
 - **Sync goes on after the topic maker placed a note that changed later.** Since 0.35.8 such a note stopped every change of that computer from reaching MyPi Cloud.

@@ -21,6 +21,7 @@ import {
   expertById,
   expertByName,
   expertNotes,
+  expertUid,
   expertUseCounts,
   expertUsesIn,
   lastReset,
@@ -119,11 +120,13 @@ const forPage = (d: DaemonContext, { from: _from, ...e }: Expert, counts: Map<nu
   const topic = d.memory.db
     .prepare('SELECT summary FROM topics WHERE id = ? AND archived IS NULL')
     .get(e.topic) as { summary: string | null } | undefined;
+  const uid = expertUid(d.memory.db, e);
   return {
     ...e,
     projectName: projectName(d.memory.db, e.scope) ?? e.scope,
     sessionsUsed: counts.get(e.id) ?? 0,
     ...(topic?.summary?.trim() ? { topicSummary: topic.summary.trim() } : {}),
+    ...(uid ? { uid } : {}),
   };
 };
 
@@ -193,6 +196,13 @@ export function expertsPlugin(d: DaemonContext) {
   /** A note leaves an expert: it goes to no topic, and stays in memory. */
   routes.set('/experts/take-out', (b) => {
     const expert = expertById(memory.db, int(b, 'id'));
+    // One from another of your computers: its notes are in its topic there (0.39).
+    if (expert.received)
+      throw new UserError(
+        'This expert was made on another of your computers.',
+        'Take the note out there.',
+        'CONFLICT',
+      );
     const note = int(b, 'note');
     const row = memory.db.prepare('SELECT topic FROM items WHERE id = ?').get(note) as
       | Row

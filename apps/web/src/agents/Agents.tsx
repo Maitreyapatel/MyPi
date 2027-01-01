@@ -16,6 +16,7 @@ import {
   sourceOf,
   startLine,
   STATE_WORD,
+  whereWords,
 } from './model.js';
 
 const TONE: Record<ExpertState, string> = { used: 'good', proposed: '', aside: 'muted' };
@@ -50,7 +51,9 @@ async function decide(e: Pick<ExpertView, 'id'>, state: ExpertState, done: () =>
 
 /** One expert in the list: its name, what it rests on, and what agents see first. */
 function ExpertCard({ e, all, reload }: { e: ExpertView; all: boolean; reload: () => void }) {
-  const facts = [restsOn(e), ...sinceWords(e), all && e.projectName].filter(Boolean).join(' · ');
+  const facts = [restsOn(e), ...sinceWords(e), all && e.projectName, whereWords(e)]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <li className="card expert-card" id={`expert-${e.id}`}>
       <div className="expert-head">
@@ -407,8 +410,8 @@ export function ExpertPage({ id }: { id: number }) {
             </span>
           </p>
         </div>
-        {/* One whose notes went to another expert can only be looked at. */}
-        {e.topic > 0 && (
+        {/* One whose notes went to another expert can only be looked at. One from another computer is decided here too. */}
+        {(e.topic > 0 || e.received) && (
           <div className="row expert-acts">
             {e.state === 'used'
               ? // Without its topic it cannot wait as a proposal: it can only be set aside.
@@ -435,6 +438,18 @@ export function ExpertPage({ id }: { id: number }) {
         </p>
       )}
       {e.reason && <p className="notice small">{e.reason}</p>}
+      {e.received && (
+        <p className="notice small">
+          It was made on another of your computers, from its notes there. That computer writes its
+          summary again when they change. What you decide here reaches it.
+        </p>
+      )}
+      {e.here && (
+        <p className="notice small">
+          It stays on this computer, since it rests on a note you kept here. Your other computers do
+          not get it.
+        </p>
+      )}
       {e.unnamed && e.state === 'used' && (
         <div className="notice small">
           <p>{UNNAMED}</p>
@@ -466,19 +481,23 @@ export function ExpertPage({ id }: { id: number }) {
                   {sourceOf(n.source)}, {ago(n.created)}
                   {n.pinned && ' · pinned'}
                 </span>
-                <button className="link small" onClick={() => void takeOut(n.id)}>
-                  Take out
-                </button>
+                {!e.received && (
+                  <button className="link small" onClick={() => void takeOut(n.id)}>
+                    Take out
+                  </button>
+                )}
               </li>
             ))}
           </ul>
         ) : (
           <p className="empty">No notes now.</p>
         )}
-        <p className="small muted">
-          Take out moves a note out of this expert. It stays in your memory, and @{e.slug} no longer
-          brings it.
-        </p>
+        {!e.received && (
+          <p className="small muted">
+            Take out moves a note out of this expert. It stays in your memory, and @{e.slug} no
+            longer brings it.
+          </p>
+        )}
       </section>
     </section>
   );

@@ -10,7 +10,8 @@ import {
   type MemoryItem,
 } from '@mypi/shared';
 import type { Db, Row } from './db.js';
-import { keptOf, type Items, type Kept } from './items.js';
+import { keptOf, toItem, type Items, type Kept } from './items.js';
+import { projectsOf } from './topic-read.js';
 import { handbookFor } from './search.js';
 import { tellingWords } from './terms.js';
 
@@ -240,3 +241,51 @@ export const waitsNote = () =>
 /** What the answer says of such a note. */
 export const keptNote = (id: number) =>
   `It has words of a note that is only yours, so it stays yours. To share it: \`${commandName()} memory share ${id}\`.`;
+
+/**
+ * Whether a name has words of a note kept on this computer, in its project (0.34.2): a model made the name from a topic's
+ * notes. Since 0.39 every note kept here in the project counts, not only those in the topic now: the name may be older than
+ * a move out of the topic. Then it stays here too. A note held back for a secret counts as one kept here.
+ */
+export function namedFromKept(
+  db: Db,
+  scope: string,
+  topic: number,
+  name: string,
+  /** What one look already read, for the next name it asks about (`keptMemo`). */
+  memo: KeptMemo = keptMemo(),
+): boolean {
+  let here = memo.here.get(scope);
+  if (!here) {
+    const projects = JSON.stringify([...projectsOf(db, scope)]);
+    here = (
+      db
+        .prepare(
+          `SELECT * FROM items WHERE author IS NULL AND share IN ('private', 'blocked') AND project IN (SELECT value FROM json_each(?))`,
+        )
+        .all(projects) as Row[]
+    )
+      .map(toItem)
+      .filter((note) => keptOf(note) === 'here' || note.share === 'blocked');
+    memo.here.set(scope, here);
+  }
+  if (!here.length) return false;
+  let transcript = memo.transcript.get(topic);
+  if (transcript === undefined) {
+    const others = (
+      db.prepare('SELECT * FROM items WHERE topic = ? AND author IS NULL').all(topic) as Row[]
+    )
+      .map(toItem)
+      .filter((note) => keptOf(note) !== 'here' && note.share !== 'blocked')
+      .map((note) => note.text);
+    transcript = `user: ${others.join(' ').replace(/\s+/g, ' ')}`;
+    memo.transcript.set(topic, transcript);
+  }
+  return fromKept(name, here, { transcript }) !== null;
+}
+/** The notes kept here of each project, and the other notes' words of each topic, as one look read them. */
+export interface KeptMemo {
+  here: Map<string, MemoryItem[]>;
+  transcript: Map<number, string>;
+}
+export const keptMemo = (): KeptMemo => ({ here: new Map(), transcript: new Map() });

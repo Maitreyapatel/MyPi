@@ -1,4 +1,12 @@
-import { agentDeletionProblem, agentUid, agentUidWhat, type AgentRecord } from './agent.js';
+import {
+  agentDeletionProblem,
+  agentUid,
+  agentUidWhat,
+  CLOCK_AHEAD,
+  isAhead,
+  type AgentRecord,
+} from './agent.js';
+import { EXPERT_CHOSEN, EXPERT_WRITTEN, EXPERT_WRITTEN_MORE, laterPart } from './expert.js';
 import {
   keyKind,
   LIMITS,
@@ -87,6 +95,9 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
   // Your MyPi's page and rules (0.35): yours alone, wherever a project may be shared.
   if (op.kind === 'agent' && !own)
     return refuse("Your MyPi's page and rules are kept in your own project only.");
+  // Your experts (0.39): yours alone too, on all your computers, never in a team's project.
+  if (op.kind === 'expert' && !own)
+    return refuse('Your experts are kept in your own project only.');
   const patch = op.patch && typeof op.patch === 'object' ? { ...op.patch } : {};
   if (op.kind === 'note' && !own && ('scope' in patch || 'scopeName' in patch))
     return refuse('Only notes in your own project have a scope.');
@@ -99,7 +110,9 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
           ? LIMITS.handoff
           : op.kind === 'agent'
             ? LIMITS.agent
-            : LIMITS.patch;
+            : op.kind === 'expert'
+              ? LIMITS.expert
+              : LIMITS.patch;
   if (JSON.stringify(patch).length > limit) return refuse('The record is too large.');
   if (old && old.project !== op.project) return refuse('The record belongs to another project.');
   const mine = !old || old.author === ctx.user;
@@ -118,6 +131,10 @@ export function mergeOp(old: TeamRecord | null, op: PushOp, ctx: MergeContext): 
     if (!mine) return refuse('Only its author can change this agent record.');
     const problem = agentProblem(op, patch, ctx.user);
     return problem ? refuse(problem) : mergeAgent(old, op, patch, ctx);
+  }
+  if (op.kind === 'expert') {
+    if (!mine) return refuse('Only its person can change this expert.');
+    return mergeExpert(old, op, patch, ctx);
   }
   if (op.deleted) {
     if (!old || old.deleted) return { ok: true, action: 'none' };
@@ -270,6 +287,66 @@ function mergeAgent(
       deleted: !!op.deleted,
       data,
     },
+  };
+}
+/**
+ * One of your experts (0.39, expert.ts). Of each of its two parts the newer one stays, whichever computer sends first: a yes
+ * said on the dashboard and a summary that its computer wrote again both hold. What is not newer changes nothing.
+ */
+function mergeExpert(
+  old: TeamRecord | null,
+  op: PushOp,
+  patch: Record<string, unknown>,
+  ctx: MergeContext,
+): Merge {
+  const at = (data: Record<string, unknown> | undefined, key: string) => Number(data?.[key] ?? 0);
+  if (op.deleted) {
+    if (!old || old.deleted) return { ok: true, action: 'none' };
+    const { author, created, version } = old;
+    return {
+      ok: true,
+      action: 'delete',
+      next: { author, created, version: version + 1, deleted: true, data: {} },
+    };
+  }
+  const problem = patchProblem('expert', patch);
+  if (problem) return { ok: false, error: problem };
+  if (isAhead(patch.writtenAt, ctx.now) || isAhead(patch.chosenAt, ctx.now))
+    return { ok: false, error: 'The clock of this computer is ahead.', code: CLOCK_AHEAD };
+  if (!old || old.deleted) {
+    if (!('writtenAt' in patch) || !('chosenAt' in patch))
+      return { ok: false, error: 'A new expert record sends both of its parts.' };
+    return {
+      ok: true,
+      action: old ? 'restore' : 'create',
+      next: {
+        author: old?.author ?? ctx.user,
+        created: old?.created ?? ctx.now,
+        version: (old?.version ?? 0) + 1,
+        deleted: false,
+        data: patch,
+      },
+    };
+  }
+  const data = { ...old.data };
+  let changed = false;
+  for (const [time, keys] of [
+    ['writtenAt', [...EXPERT_WRITTEN, ...EXPERT_WRITTEN_MORE]],
+    ['chosenAt', EXPERT_CHOSEN],
+  ] as const) {
+    if (!(time in patch) || !laterPart(at(patch, time), patch, at(old.data, time), old.data, keys))
+      continue;
+    for (const key of [time, ...keys])
+      if (key in patch) data[key] = patch[key];
+      else delete data[key];
+    changed = true;
+  }
+  if (!changed) return { ok: true, action: 'none' };
+  const { author, created, version } = old;
+  return {
+    ok: true,
+    action: 'update',
+    next: { author, created, version: version + 1, deleted: false, data },
   };
 }
 /** After a private repository moves to a team: research and web notes wait for an OK again. */

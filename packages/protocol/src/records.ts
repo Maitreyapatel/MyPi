@@ -7,13 +7,22 @@ import {
   isPlainId,
   isRuleProject,
 } from './agent.js';
+import { EXPERT_RECORD_STATES, expertShapeProblem, isExpertSlug, isExpertTime } from './expert.js';
 import { evidenceProblem, hasHidden } from './evidence.js';
 import type { PartTimes } from './parts.js';
 import { PATTERN_WILDCARDS, patternWildcards } from './paths.js';
 import { findSecret, secretInPath } from './secrets.js';
 
 /** What syncs between a person's computers and between teammates. */
-export type RecordKind = 'note' | 'vote' | 'run' | 'comment' | 'summary' | 'handoff' | 'agent';
+export type RecordKind =
+  | 'note'
+  | 'vote'
+  | 'run'
+  | 'comment'
+  | 'summary'
+  | 'handoff'
+  | 'agent'
+  | 'expert';
 export const RECORD_KINDS: readonly RecordKind[] = [
   'note',
   'vote',
@@ -22,6 +31,7 @@ export const RECORD_KINDS: readonly RecordKind[] = [
   'summary',
   'handoff',
   'agent',
+  'expert',
 ];
 /** The kinds a client older than API 3 knows: it never receives the others. */
 export const LEGACY_KINDS: readonly RecordKind[] = ['note', 'vote', 'run', 'comment'];
@@ -63,6 +73,12 @@ export const LIMITS = {
   agentPage: 4000,
   /** Records of kind `agent` a person may have, those taken back too. One that is there may change. */
   agentRecords: 1000,
+  /**
+   * One of your experts (0.39), in JSON characters, and the notes it may name. Its fields at their longest, 300 notes and as
+   * many read, fit (about 29,000).
+   */
+  expert: 32_000,
+  expertNotes: 300,
   /** Topic assignments in one `PUT /v1/topics/:project` (0.22). */
   topicsPerCall: 500,
   /** A topic's name. */
@@ -135,6 +151,8 @@ export interface PushResult {
 }
 
 export const UID = /^[\w:.@-]{1,200}$/;
+/** A note an expert's summary was written from (0.39): its uid, and a fingerprint of its words then. */
+const EXPERT_READ = /^[\w:.@-]{1,200}:[0-9a-f]{12}$/;
 
 /**
  * What identifies a project on every computer (stored as the project's `remote`):
@@ -235,6 +253,9 @@ export const nameWords = (name: string) => name.split(/\s+/).filter((w) => /^[\p
  * the goal's project. `files` (0.36): names of files that agents are about to change, with each person's yes for a project.
  * A server lists it from the day on which it takes them.
  * `results` (0.37): its dashboard has a page of what a team finished (`/app#/results`). A computer only links to it.
+ * `experts` (0.39, STEP2B): records of kind `expert` in a person's own `me:` project (expert.ts), each part the newer one;
+ * `GET /v1/pull?experts=1` brings them, and `GET /v1/experts` all of a person's at once. A pull without `experts=1` never
+ * does: an app before 0.39 gets what it got. A server lists it from the day on which it keeps them.
  */
 export const SYNC_FEATURES = [
   'keys',
@@ -257,6 +278,7 @@ export const SYNC_FEATURES = [
   'goals',
   'files',
   'results',
+  'experts',
 ] as const;
 /** The kinds of run: `ResearchKind` in @mypi/shared, copied here so this package needs nothing. */
 export const RUN_KINDS = ['optimize', 'build', 'explore'] as const;
@@ -428,6 +450,31 @@ export const FIELDS: Record<RecordKind, Record<string, Check>> = {
     about: flag,
     at: (v) => isAgentTime(v),
   },
+  /** 0.39: one of your experts, in your `me:` project only (expert.ts). Which fields go together is `expertShapeProblem`'s to say. */
+  expert: {
+    scope: (v) => typeof v === 'string' && v.length <= 600 && ![null, 'me'].includes(keyKind(v)),
+    scopeName: textOrNull(200),
+    topicName: textOrNull(80),
+    summary: textOrNull(4000),
+    notes: list(LIMITS.expertNotes, (v) => typeof v === 'string' && UID.test(v)),
+    size: (v) =>
+      row(v) &&
+      ['notes', 'sessions', 'used'].every((k) =>
+        Number.isInteger((v as Record<string, unknown>)[k]),
+      ) &&
+      ['first', 'last'].every((k) => numberOrNull((v as Record<string, unknown>)[k] ?? null)),
+    reason: textOrNull(300),
+    lost: flag,
+    named: flag,
+    read: list(LIMITS.expertNotes, (v) => typeof v === 'string' && EXPERT_READ.test(v)),
+    writtenAt: (v) => isExpertTime(v),
+    state: oneOf(...EXPERT_RECORD_STATES),
+    decided: numberOrNull,
+    name: textOrNull(80),
+    slug: isExpertSlug,
+    own: textOrNull(600),
+    chosenAt: (v) => isExpertTime(v),
+  },
 };
 function strings(value: unknown, out: string[] = []): string[] {
   if (typeof value === 'string') out.push(value);
@@ -443,7 +490,12 @@ export function patchProblem(kind: RecordKind, patch: Record<string, unknown>): 
     if (!check) return `${kind === 'agent' ? 'An' : 'A'} ${kind} has no field "${key}".`;
     if (!check(value)) return `The ${kind} field "${key}" is not valid.`;
   }
-  const shape = kind === 'agent' ? agentShapeProblem(patch) : null;
+  const shape =
+    kind === 'agent'
+      ? agentShapeProblem(patch)
+      : kind === 'expert'
+        ? expertShapeProblem(patch)
+        : null;
   if (shape) return shape;
   // A run's evidence was judged by `evidenceProblem`, and a note's paths by `pathsProblem`: both
   // read paths one folder at a time. A rule's ids and project key are ones the server made or
@@ -455,7 +507,9 @@ export function patchProblem(kind: RecordKind, patch: Record<string, unknown>): 
         ? ['paths']
         : kind === 'agent'
           ? ['team', 'person', 'project']
-          : [];
+          : kind === 'expert'
+            ? ['notes', 'scope']
+            : [];
   const secret = strings(
     Object.entries(patch).flatMap(([key, v]) => (judged.includes(key) ? [] : [v])),
   )

@@ -64,6 +64,13 @@ import { forgetTopics, sendTopics, topicsFor } from './topics.js';
 import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
 import { applyAgent, buildAgentOp, clockOf, keepTeams, noteRefused, sweepAgent } from './agent.js';
+import {
+  buildExpertOp,
+  expertClockAhead,
+  expertPushed,
+  loadExperts,
+  sweepExperts,
+} from './experts-sync.js';
 import type { Files } from './files.js';
 import type { Goals } from './goals.js';
 import type { Threads } from './threads.js';
@@ -456,6 +463,12 @@ export class TeamSync {
     const info = await this.api.get<InfoResponse>('info').catch(() => null);
     this.release = info?.client ?? null;
     setMeta(this.db, `team.client:${this.link.server}`, this.release);
+    // What it can do may change on a day it named (experts, 0.39), without a new start: learn it here too.
+    if (info?.features && info.features.join() !== [...this.features].join()) {
+      this.features = new Set(info.features);
+      setMeta(this.db, 'team.features', [...this.features]);
+      setMeta(this.db, 'team.featuresOf', this.link.server);
+    }
   }
   /** Whether a newer MyPi than this one is out, by the server's list (null: no news). */
   newerRelease(): { latest: string; minimum: string; behind: boolean; download: string } | null {
@@ -486,6 +499,8 @@ export class TeamSync {
     await this.guard(async () => {
       await this.refresh();
       await this.pull();
+      // Your experts on all your computers (0.39): all of them once, then each change with the pull.
+      await loadExperts(this);
       // Notes that came into a project of your private workspace after it joined (a folder you
       // linked, a second copy of a repository): they go now. A team's project only takes notes
       // from before you joined through `mypi team share` (`goes`).
@@ -494,6 +509,7 @@ export class TeamSync {
       this.sweepTeams();
       sweepMe(this);
       sweepAgent(this);
+      sweepExperts(this);
       this.sweepPaths();
       this.sweepBeside();
       this.sweepStatus();
@@ -1163,6 +1179,15 @@ export class TeamSync {
     // You kept it here: until a record says so, no other computer can know.
     if (before && after && !keptOf(before) !== !keptOf(after))
       this.tell(item.uid, !!keptOf(after) && !heard);
+    // Kept another way: an expert that rests on it leaves your other computers at once, not with the next full sync (0.39).
+    if (before && after && keptOf(before) !== keptOf(after)) {
+      if (!heard && item.kind === 'project')
+        try {
+          sweepExperts(this);
+        } catch (error) {
+          this.options.log(`team: experts not looked at: ${errorMessage(error)}`);
+        }
+    }
     if (!this.teamOf(item.project)) {
       const stands = at && !at.deleted && at.version > 0 && at.author === this.me;
       // It came here from a project of a server (you moved it, or took a merge back): it leaves there.
@@ -1625,6 +1650,8 @@ export class TeamSync {
       return this.buildMeOp(row, base, moved ? undefined : shadow, ops);
     // Your MyPi's page and rules (0.35): from their own table, never from the copy of the server's.
     if (kind === 'agent') return buildAgentOp(this, base, shadow);
+    // Your experts (0.39): from their own tables, never from the copy of the server's.
+    if (kind === 'expert') return buildExpertOp(this, base, shadow);
     const old =
       shadow && !moved ? (JSON.parse(String(shadow.data)) as Record<string, unknown>) : null;
     const live = shadow && !moved && !shadow.deleted && Number(shadow.version) > 0;
@@ -1970,6 +1997,13 @@ export class TeamSync {
   async push({ pulled = false } = {}) {
     if (this.pushing) return this.pushing;
     this.pushing = (async () => {
+      // An expert that waits longer than a clock ahead makes it wait was timed by that clock, set right since: it goes now,
+      // and the server says whether the clock still is ahead (0.39, `expertClockAhead`).
+      this.db
+        .prepare(
+          "UPDATE team_outbox SET due = ?1 WHERE kind = 'expert' AND error = ?2 AND due > ?1 + 300000",
+        )
+        .run(Date.now(), CLOCK_AHEAD);
       // Look first: a note that waits here may be kept on another computer since. When that fails, what may
       // have words of one waits, and the rest goes: a comment, a hand-off.
       let blind: { error: unknown } | null = null;
@@ -2043,13 +2077,15 @@ export class TeamSync {
               .run(Date.now() + 2000, opId(), op.kind, op.uid);
             continue;
           }
-          // The clock of this computer is ahead (0.35): it waits, and goes again with each sync.
+          // The clock of this computer is ahead (0.35): it waits, and goes again with each sync. An expert stamped anew from
+          // a clock set right since goes with the next push.
           if (!result.ok && result.code === CLOCK_AHEAD) {
+            const anew = op.kind === 'expert' && expertClockAhead(this.db, op.uid);
             this.db
               .prepare(
                 'UPDATE team_outbox SET attempts = attempts + 1, due = ?, op = ?, error = ? WHERE kind = ? AND uid = ?',
               )
-              .run(Date.now() + 300_000, opId(), CLOCK_AHEAD, op.kind, op.uid);
+              .run(anew ? Date.now() : Date.now() + 300_000, opId(), CLOCK_AHEAD, op.kind, op.uid);
             continue;
           }
           this.db
@@ -2070,6 +2106,10 @@ export class TeamSync {
           if (result.record) this.saveRecord(result.record);
           if (op.kind === 'summary') {
             summaryPushed(this, op.uid, result);
+            continue;
+          }
+          if (op.kind === 'expert') {
+            expertPushed(this, op, result);
             continue;
           }
           if (op.kind === 'agent') {
@@ -2200,7 +2240,7 @@ export class TeamSync {
           projects: TeamProjectInfo[];
           epoch?: string;
         }>(
-          `pull?since=${encodeURIComponent(since)}${this.features.has('switches') ? '&times=1' : ''}`,
+          `pull?since=${encodeURIComponent(since)}${this.features.has('switches') ? '&times=1' : ''}${this.features.has('experts') ? '&experts=1' : ''}`,
         );
         // A project was switched off or on meanwhile, here or on another computer: this lists the projects from before
         // that (0.35.8). Not for ever, where one look follows the other.

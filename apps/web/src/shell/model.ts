@@ -93,6 +93,8 @@ export interface ShellFrame {
   people?: string;
   /** Where the host keeps the board of your teams (0.36). Left out, this computer's page has it. */
   board?: string;
+  /** Where the host keeps your experts, of all your computers (0.39). Left out, this computer's page has them. */
+  agents?: string;
   /** Where the host keeps the guides. The rail's Help links there, and `#/help` points there. */
   docs?: string;
 }

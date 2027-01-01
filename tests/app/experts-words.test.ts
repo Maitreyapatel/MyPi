@@ -8,6 +8,7 @@ import {
   sinceWords,
   sourceOf,
   startLine,
+  whereWords,
 } from '../../apps/web/src/agents/model.js';
 import { listLines } from '../../apps/mypi/src/commands/experts.js';
 
@@ -51,6 +52,14 @@ test('beside it: how often one in use came along, and the notes not seen yet', (
     'came along in 4 sessions',
     '1 new note since you looked',
   ]);
+});
+
+test('where an expert lives: another of your computers, only this one, or all of them (0.39)', () => {
+  expect(whereWords(expert())).toBeNull();
+  expect(whereWords(expert({ received: true }))).toBe('From another of your computers');
+  expect(whereWords(expert({ here: true }))).toBe(
+    'Only on this computer: it rests on a note you kept here',
+  );
 });
 
 test('where a note came from, without the session’s id', () => {
