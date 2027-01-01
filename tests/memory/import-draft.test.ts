@@ -311,3 +311,51 @@ test('Drop deletes the draft and nothing else', async () => {
   expect(await readdir(join(vault, 'imports'))).toEqual(['kept']);
   expect(dump(memory.db)).toEqual(before);
 });
+
+test('after learning, the draft groups a project’s notes into topics and proposes an expert', async () => {
+  const vault = join(dir.path, 'vault');
+  const root = join(dir.path, 'laptop');
+  const facts = [
+    ['Releases need the Mac build before the tag.', 'Tag after CI is green.', 'Release notes list each change.'],
+    ['Staging deploys from main.', 'Production deploys need a second reviewer.', 'Rollbacks use the last tag.'],
+  ];
+  for (const [n, said] of facts.entries())
+    await piSession(join(root, `s${n}.jsonl`), `web-${n}`, repo, T + n * day, [said.join(' '), 'Ok.']);
+  const llm = fakeLlm([
+    (_s, user) => {
+      if (user.includes('TRANSCRIPT:')) {
+        const ops = facts
+          .flat()
+          .filter((text) => user.includes(text))
+          .map((text) => ({ op: 'add', kind: 'project', type: 'fact', text, quote: text.slice(0, 20) }));
+        return JSON.stringify({ ops });
+      }
+      const ids = [...user.matchAll(/m:(\d+) \[/g)].map((m) => Number(m[1]));
+      return JSON.stringify({
+        summary: [`How web ships [m:${ids[0]}].`],
+        topics: [
+          { name: 'Releases', summary: `How releases go [m:${ids[0]}].`, notes: ids.slice(0, 4) },
+          { name: 'Deploys', summary: `How deploys go [m:${ids[4]}].`, notes: ids.slice(4) },
+        ],
+      });
+    },
+  ]);
+  const run = await ImportRun.create(vault, T + 30 * day);
+  await run.look([{ path: root }], memory.db);
+  await learnAll(run, llm);
+  expect(run.preview(memory.db).groups[0]).toMatchObject({ topics: [], experts: [] });
+  const calls = await run.organize(llm);
+  expect(calls).toBe(1);
+  expect(run.info.learned.calls).toBe(3);
+  const group = run.preview(memory.db).groups[0]!;
+  expect(group.topics).toEqual([
+    { name: 'Releases', notes: 4 },
+    { name: 'Deploys', notes: 2 },
+  ]);
+  // Releases has notes of both sessions; Deploys only of one.
+  expect(group.experts).toEqual(['Releases']);
+  // What is kept leaves the topics too.
+  await run.keep(memory, { notes: group.notes.slice(0, 1).map(({ id, v }) => ({ id, v })) }, vault);
+  expect(run.preview(memory.db).groups[0]!.topics[0]).toEqual({ name: 'Releases', notes: 3 });
+  run.close();
+});

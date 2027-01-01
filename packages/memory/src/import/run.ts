@@ -8,6 +8,8 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { UserError } from '@mypi/shared';
 import { getMeta, newBatch, openDb, setMeta, transaction, type Db, type Row } from '../db.js';
 import { addEpisode } from '../episodes.js';
+import { curateScope } from '../curate.js';
+import { proposeExperts } from '../experts.js';
 import { extractSession, similarActive, type ExtractResult } from '../extract.js';
 import { Items } from '../items.js';
 import type { Embedder } from '../embeddings.js';
@@ -54,6 +56,8 @@ export interface ImportInfo {
   calls: number;
   /** Learning so far: sessions learned to their end, calls made, notes in the draft. */
   learned: { sessions: number; calls: number; notes: number; ms: number };
+  /** When the draft's topics and experts were made, after learning ended. */
+  organized?: number;
   /** Learning waits until then: the model said its limit is reached, or it failed. */
   waitUntil?: number;
   /** Why it waits, in the model's words, short. */
@@ -98,6 +102,10 @@ export interface PreviewGroup {
   team: boolean;
   sessions: number;
   notes: PreviewNote[];
+  /** How the draft groups them, once learning ended: each topic's name and notes not kept. */
+  topics: { name: string; notes: number }[];
+  /** Topics big enough for an expert, in the draft. The memory makes its own from what is kept. */
+  experts: string[];
 }
 export interface ImportPreview {
   groups: PreviewGroup[];
@@ -354,6 +362,33 @@ export class ImportRun {
     if (!this.due(session)) this.info.learned.sessions++;
     await this.save();
   }
+  /**
+   * After learning: each project's notes into topics (model calls, counted as the import's), then experts for topics
+   * big enough (free). Once; again only when Look brought more.
+   */
+  async organize(llm: Llm, signal?: AbortSignal): Promise<number> {
+    const scopes = this.db
+      .prepare(
+        `SELECT project FROM items WHERE status = 'active' AND kind = 'project' AND project IS NOT NULL
+         GROUP BY project HAVING count(*) >= 6 ORDER BY count(*) DESC`,
+      )
+      .all() as Row[];
+    let calls = 0;
+    for (const { project } of scopes) {
+      signal?.throwIfAborted();
+      const result = await curateScope(
+        { db: this.db, items: this.items, llm, dailyCap: 1_000_000 },
+        String(project),
+        { force: true, full: true, ...(signal ? { signal } : {}) },
+      );
+      calls += result.calls;
+    }
+    proposeExperts(this.db);
+    this.info.learned.calls += calls;
+    this.info.organized = Date.now();
+    await this.save();
+    return calls;
+  }
   /** Wait before the next call: the model's limit, or a failure. */
   async wait(until: number, why: string) {
     this.info.waitUntil = until;
@@ -452,10 +487,31 @@ export class ImportRun {
           team: there !== null && isTeam(memory, there),
           sessions: Number((sessionsOf.get(project) as Row).n),
           notes: [],
+          topics: [],
+          experts: [],
         };
         groups.set(project, group);
       }
       group.notes.push(note);
+    }
+    const kept = new Set(getMeta<number[]>(this.db, 'import_kept') ?? []);
+    for (const group of groups.values()) {
+      if (!group.project) continue;
+      for (const topic of this.db
+        .prepare(
+          `SELECT t.id, t.name, e.id AS expert FROM topics t LEFT JOIN experts e ON e.topic = t.id
+           WHERE t.scope = ? AND t.archived IS NULL ORDER BY t.position, t.id`,
+        )
+        .all(group.project) as Row[]) {
+        const ids = (
+          this.db
+            .prepare("SELECT id FROM items WHERE topic = ? AND status = 'active'")
+            .all(Number(topic.id)) as Row[]
+        ).filter((row) => !kept.has(Number(row.id)));
+        if (!ids.length) continue;
+        group.topics.push({ name: String(topic.name), notes: ids.length });
+        if (topic.expert !== null && topic.expert !== undefined) group.experts.push(String(topic.name));
+      }
     }
     return {
       groups: [...groups.values()].sort((a, b) => b.notes.length - a.notes.length),
