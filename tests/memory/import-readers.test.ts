@@ -17,6 +17,7 @@ import {
   readJsonArray,
 } from '../../packages/memory/src/import/readers/index.js';
 import { copyPlain } from '../../packages/memory/src/import/plain.js';
+import { readJsonl } from '@mypi/shared';
 import { tempDir } from '../helpers/tmp.js';
 
 let dir: Awaited<ReturnType<typeof tempDir>>;
@@ -563,6 +564,25 @@ describe('OpenCode', () => {
     execFileSync('mkfifo', [piped]);
     await expect(copyPlain(piped, join(to, 'b'))).rejects.toThrow();
     expect(await readdir(to)).toEqual([]);
+  });
+
+  test('a pipe under a session file reads as empty, and a large database under another name is never opened (review of 0.40, round 4, F4-2, F4-3)', async () => {
+    const piped = join(dir.path, 'a.jsonl');
+    execFileSync('mkfifo', [piped]);
+    expect((await readJsonl(piped)).lines).toEqual([]);
+    // 17 MB under another name, with OpenCode's tables: left alone, not copied to look.
+    const big = join(dir.path, 'big.db');
+    database(big, V2, fillCurrent);
+    const db = new DatabaseSync(big);
+    db.exec(`CREATE TABLE pad(x BLOB); INSERT INTO pad VALUES (zeroblob(${17 * 1024 * 1024}));`);
+    db.close();
+    const scratch = join(dir.path, 'scratch');
+    expect(await opencodeReader.claims(big, scratch)).toBe(false);
+    expect(await readdir(scratch).catch(() => [])).toEqual([]);
+    // Under OpenCode's own name it is looked at, as a copy.
+    const named = join(dir.path, 'opencode.db');
+    await copyFile(big, named);
+    expect(await opencodeReader.claims(named, scratch)).toBe(true);
   });
 
   test('its data folder', () => {

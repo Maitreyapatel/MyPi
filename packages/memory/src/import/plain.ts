@@ -7,11 +7,27 @@ import { pipeline } from 'node:stream/promises';
 
 const FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 
-/** A plain file, opened to be read. A link, a pipe, a folder or a device is refused, at once. */
+/**
+ * The files a look found, by their identity on the disk when the walk saw them. A name opened later must still be that
+ * file: a folder on its way swapped for a link would otherwise lead out. One look runs at a time; it clears them after.
+ */
+const seen = new Map<string, { dev: number; ino: number }>();
+export const sawFile = (path: string, info: { dev: number; ino: number }) =>
+  void seen.set(path, { dev: info.dev, ino: info.ino });
+export const forgetSeen = () => seen.clear();
+
+/**
+ * A plain file, opened to be read. A link, a pipe, a folder or a device is refused, at once; so is a file that is not
+ * the one the walk saw under that name.
+ */
 export async function openPlain(path: string): Promise<FileHandle> {
   const file = await open(path, FLAGS);
   try {
-    if (!(await file.stat()).isFile()) throw new Error(`Not a plain file: ${path}`);
+    const info = await file.stat();
+    if (!info.isFile()) throw new Error(`Not a plain file: ${path}`);
+    const was = seen.get(path);
+    if (was && (was.dev !== info.dev || was.ino !== info.ino))
+      throw new Error(`The file changed since MyPi looked: ${path}`);
     return file;
   } catch (error) {
     await file.close();

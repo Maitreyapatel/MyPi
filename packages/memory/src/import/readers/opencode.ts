@@ -59,9 +59,8 @@ const json = (value: unknown): Row => {
   }
 };
 /**
- * A database with nothing beside it, opened as one that does not change: SQLite then writes nothing in its folder, not
- * even the shared memory file a read-only open makes. With a write log beside it, SQLite would read that too, and follow
- * a link to it: such a file is never opened in place.
+ * A copy with nothing beside it, opened as one that does not change: SQLite then writes nothing beside it, not even the
+ * shared memory file a read-only open makes. Only copies are opened: the person's own file never is.
  */
 function fixed(path: string): DatabaseSync {
   const url = pathToFileURL(resolve(path));
@@ -105,6 +104,8 @@ async function open(path: string, scratch: string | undefined) {
   }
 }
 /** OpenCode names its database so: `opencode.db`, or `opencode-CHANNEL.db`. */
+/** A database under another name is looked at only when it is this small: it is copied to look. */
+const SMALL = 16 * 1024 * 1024;
 const OPENCODE_NAME = /^opencode(-[\w.-]+)?\.db$/i;
 const tables = (db: DatabaseSync) =>
   new Set(
@@ -310,13 +311,11 @@ export const opencodeReader: ConversationReader = {
       }
     };
     try {
-      // In place first: opened so, SQLite reads neither a log beside it nor a link there.
-      if (await check(async () => ({ db: fixed(path), done: async () => undefined }))) return true;
-      // A new database of a running OpenCode may hold its tables in its write log alone: under OpenCode's own name,
-      // it is looked at as a copy. Another program's database is left alone.
-      return (await logsOf(path)).length > 0 && OPENCODE_NAME.test(basename(path))
-        ? await check(() => open(path, scratch))
-        : false;
+      // From a copy, never in place: a name swapped for a pipe would make the open wait, and everything with it. So
+      // only a database under OpenCode's own name, or a small one under another, is looked at; another program's large
+      // database is left alone.
+      if (!OPENCODE_NAME.test(basename(path)) && (await lstat(path)).size > SMALL) return false;
+      return await check(() => open(path, scratch));
     } catch {
       return false;
     }

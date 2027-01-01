@@ -1,6 +1,6 @@
 // Finding sessions for an import (0.40): in a folder, searched to the bottom, or in each tool's own folder on this computer.
 // A file's kind is told by its first lines, or by a reader's claim; its name only narrows what is opened.
-import { readdir, realpath, stat } from 'node:fs/promises';
+import { lstat, readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
 import { agentHomes, agentSessionId, readJsonl } from '@mypi/shared';
@@ -9,6 +9,7 @@ import { record, string, type SourceAgent } from '../sources/types.js';
 import type { ConversationReader } from './conversation.js';
 import { opencodeData, READERS } from './readers/index.js';
 import { TRANSCRIPT } from './transcript.js';
+import { sawFile } from './plain.js';
 
 /** Which agent wrote a JSONL session file, from one of its lines (null: this line does not say). */
 export function sniffLine(value: unknown): 'pi' | 'claude' | 'codex' | null {
@@ -54,8 +55,9 @@ export async function* walkFiles(root: string, signal?: AbortSignal): AsyncGener
 
 /** What a file is, or null when no reader reads it. Never reads more than the start of a file. */
 export async function kindOf(path: string, scratch?: string): Promise<Found | null> {
-  const info = await stat(path).catch(() => null);
+  const info = await lstat(path).catch(() => null);
   if (!info?.isFile() || info.size === 0) return null;
+  sawFile(path, info);
   const base = { file: path, size: info.size, at: info.mtimeMs };
   const name = basename(path).toLowerCase();
   if (name.endsWith('.jsonl')) {

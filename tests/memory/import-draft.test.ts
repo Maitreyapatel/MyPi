@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { Memory, type Db } from '@mypi/memory';
 import { ImportRun } from '../../packages/memory/src/import/run.js';
 import { opencodeReader } from '../../packages/memory/src/import/readers/index.js';
@@ -554,6 +554,46 @@ test('a session file that became a link after the walk is not read (review of 0.
     const ids = run.db.prepare('SELECT id FROM sessions').all() as { id: string }[];
     expect(ids.map((r) => r.id)).toEqual([]);
     expect(info.found.unreadable).toBe(1);
+  } finally {
+    run.close();
+  }
+});
+
+test('a folder on the way swapped for a link after the walk leads nowhere (review of 0.40, round 4, F4-1)', async () => {
+  const root = join(dir.path, 'copies');
+  await piSession(join(root, 'pi', 'a.jsonl'), 'pi-inside', repo, T, ['Inside.', 'Ok.']);
+  await mkdir(join(root, 'chat'), { recursive: true });
+  await writeFile(join(root, 'chat', 'conversations.json'), chatgpt(T + 5 * day));
+  const outside = join(dir.path, 'outside');
+  await piSession(join(outside, 'pi', 'a.jsonl'), 'pi-outside', repo, T, ['Outside.', 'Ok.']);
+  await mkdir(join(outside, 'chat'), { recursive: true });
+  await writeFile(
+    join(outside, 'chat', 'conversations.json'),
+    chatgpt(T + 5 * day).replaceAll('conv-1', 'conv-outside'),
+  );
+  const run = await ImportRun.create(join(dir.path, 'vault'), T + 30 * day);
+  // Another program swaps each folder for a link to one outside, between the walk and the reading.
+  const swap = async (file: unknown) => {
+    const folder = dirname(String((file as { file?: string }).file ?? file));
+    await rename(folder, `${folder}-was`);
+    await symlink(join(outside, basename(folder)), folder);
+  };
+  const draft = run as unknown as Record<
+    'index' | 'lookInFile',
+    (...a: unknown[]) => Promise<void>
+  >;
+  for (const name of ['index', 'lookInFile'] as const) {
+    const original = draft[name].bind(run);
+    draft[name] = async (...args: unknown[]) => {
+      await swap(name === 'index' ? args[1] : args[0]);
+      return original(...args);
+    };
+  }
+  try {
+    const info = await run.look([{ path: root }], memory.db);
+    const ids = run.db.prepare('SELECT id FROM sessions').all() as { id: string }[];
+    expect(ids.map((r) => r.id)).toEqual([]);
+    expect(info.found.unreadable).toBe(2);
   } finally {
     run.close();
   }

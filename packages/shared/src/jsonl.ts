@@ -1,3 +1,4 @@
+import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 
 /** One parsed JSONL line and the byte offset just after it. */
@@ -20,7 +21,8 @@ const CHUNK = 1024 * 1024;
  * (tool output, mostly) and lines that don't parse are skipped but still advance the offset.
  */
 export async function readJsonl(file: string, from = 0, maxBytes = 16 * CHUNK): Promise<JsonlRead> {
-  const handle = await open(file, 'r');
+  // Never waits: a pipe under the name of a session file reads as empty (plain files read as ever).
+  const handle = await open(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
     const { size } = await handle.stat();
     const reset = size < from;

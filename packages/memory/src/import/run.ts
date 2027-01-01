@@ -31,7 +31,7 @@ import type { SourceAgent } from '../sources/types.js';
 import { VectorIndex } from '../search.js';
 import type { ImportAgent } from './conversation.js';
 import { transcriptName, writeTranscript } from './transcript.js';
-import { openPlain, stillNames } from './plain.js';
+import { forgetSeen, openPlain, stillNames } from './plain.js';
 import { findFiles, type Found } from './walk.js';
 
 const empty = (): ImportInfo['found'] => ({
@@ -175,6 +175,7 @@ export class ImportRun {
         else if (!inDraft.get(file.session)) await this.index(file.agent, file.file, found);
       }
     } finally {
+      forgetSeen();
       this.count();
       this.info.state = before === 'looking' ? 'ready' : before;
       await this.save();
@@ -216,6 +217,7 @@ export class ImportRun {
           for (const session of result.sessions) {
             this.db.prepare('DELETE FROM archive WHERE session = ?').run(session);
             this.db.prepare('DELETE FROM episodes WHERE session = ?').run(session);
+            this.db.prepare('DELETE FROM session_checks WHERE session = ?').run(session);
             this.db.prepare('DELETE FROM sessions WHERE id = ?').run(session);
           }
         });
