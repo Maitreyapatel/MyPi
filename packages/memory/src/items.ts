@@ -757,9 +757,10 @@ export class Items {
   lastSeen(id: number): MemoryItem | undefined {
     const item = this.get(id);
     if (item) return item;
+    // A 'topic' entry keeps where the note was put, not the note (0.38.3).
     const row = this.db
       .prepare(
-        'SELECT id, coalesce(after, before) AS copy FROM journal WHERE item = ? ORDER BY id DESC LIMIT 1',
+        "SELECT id, coalesce(after, before) AS copy FROM journal WHERE item = ? AND op != 'topic' ORDER BY id DESC LIMIT 1",
       )
       .get(id) as Row | undefined;
     if (!row?.copy) return undefined;
