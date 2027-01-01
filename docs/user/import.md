@@ -7,10 +7,11 @@ notes, projects and topics it found, and keep what you want. Nothing joins your 
 
 - **Claude Code, Codex and Pi**, in the folders where they keep their sessions, of any age. Pi here is Pi on its own,
   outside MyPi: `~/.pi/agent/sessions`, or `$PI_CODING_AGENT_DIR`.
-- **OpenCode**: its database in `~/.local/share/opencode` (or `$XDG_DATA_HOME/opencode`). MyPi opens it read-only and
+- **OpenCode**: its database in `~/.local/share/opencode` (or `$XDG_DATA_HOME/opencode`). MyPi reads a copy of it and
   leaves its folder as it was.
 - **Any folder, searched to the bottom**: a copy of an old laptop's home, a backup, a shared drive. MyPi tells each
-  file's kind by what is in it, not by its name. A session it finds twice, under two names, comes once.
+  file's kind by what is in it, not by its name. An OpenCode database over 16 MB is found under its own name,
+  `opencode.db`. A session it finds twice, under two names, comes once. Links in the folder are not followed.
 - **A ChatGPT or Claude.ai export**: unpack it and name its folder. Its conversations have no project, so what MyPi
   learns from them is about you, or general.
 
