@@ -271,7 +271,9 @@ export class ImportRun {
       if (at && (mine.since === null || at < mine.since)) mine.since = at;
       if (at && (since === null || at < since)) since = at;
       if (row.project) {
-        (projects.get(agent) ?? projects.set(agent, new Set()).get(agent)!).add(String(row.project));
+        (projects.get(agent) ?? projects.set(agent, new Set()).get(agent)!).add(
+          String(row.project),
+        );
         all.add(String(row.project));
       }
       calls += Math.max(1, Math.ceil(Number(row.chars) / 80_000));
@@ -315,8 +317,11 @@ export class ImportRun {
     const began = Date.now();
     const calls = () =>
       Number(
-        (this.db.prepare("SELECT sum(calls) AS n FROM budget WHERE purpose = 'import'").get() as Row)
-          .n ?? 0,
+        (
+          this.db
+            .prepare("SELECT sum(calls) AS n FROM budget WHERE purpose = 'import'")
+            .get() as Row
+        ).n ?? 0,
       );
     const before = calls();
     try {
@@ -419,7 +424,9 @@ export class ImportRun {
   }
   /** The memory's project for one of the draft's, or null while it has none. Only reads it. */
   private projectInMemory(memory: Db, draft: string): string | null {
-    const row = this.db.prepare('SELECT * FROM projects WHERE id = ?').get(draft) as Row | undefined;
+    const row = this.db.prepare('SELECT * FROM projects WHERE id = ?').get(draft) as
+      | Row
+      | undefined;
     if (!row) return null;
     const same = memory.prepare('SELECT id FROM projects WHERE id = ?').get(String(row.id)) as
       | Row
@@ -510,7 +517,8 @@ export class ImportRun {
         ).filter((row) => !kept.has(Number(row.id)));
         if (!ids.length) continue;
         group.topics.push({ name: String(topic.name), notes: ids.length });
-        if (topic.expert !== null && topic.expert !== undefined) group.experts.push(String(topic.name));
+        if (topic.expert !== null && topic.expert !== undefined)
+          group.experts.push(String(topic.name));
       }
     }
     return {
@@ -569,7 +577,8 @@ export class ImportRun {
     let added = 0;
     let copied = 0;
     transaction(memory.db, () => {
-      for (const id of sessions) copied += this.copySession(memory.db, id, projectFor, files.get(id));
+      for (const id of sessions)
+        copied += this.copySession(memory.db, id, projectFor, files.get(id));
       for (const row of notes) {
         const project = row.kind === 'profile' ? null : projectFor(row.project as string | null);
         if (row.kind === 'project' && !project) continue;
@@ -600,7 +609,9 @@ export class ImportRun {
   private projectToMemory(memory: Db, draft: string): string | null {
     const there = this.projectInMemory(memory, draft);
     if (there) return there;
-    const row = this.db.prepare('SELECT * FROM projects WHERE id = ?').get(draft) as Row | undefined;
+    const row = this.db.prepare('SELECT * FROM projects WHERE id = ?').get(draft) as
+      | Row
+      | undefined;
     if (!row) return null;
     const root = (row.root as string | null) ?? null;
     // A folder that is here is known as the memory knows folders; one from another computer as the draft knew it.

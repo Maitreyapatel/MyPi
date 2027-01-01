@@ -88,7 +88,10 @@ export function previewLines(preview: ImportPreview): string[] {
       group.experts.length ? many(group.experts.length, 'expert') : '',
       group.team ? 'kept on this computer until you share' : '',
     ].filter(Boolean);
-    lines.push(`${group.name || 'Other notes'} · ${what.join(' · ')}`, ...group.notes.map(noteLine));
+    lines.push(
+      `${group.name || 'Other notes'} · ${what.join(' · ')}`,
+      ...group.notes.map(noteLine),
+    );
   }
   if (preview.about.length)
     lines.push(`About you · ${many(preview.about.length, 'note')}`, ...preview.about.map(noteLine));
@@ -138,7 +141,10 @@ export async function importCommand(contexts: Contexts, args: string[]) {
   if (word === 'drop') {
     if (!(await confirm('Throw the draft away? Notes you kept stay.', flags.values.has('yes')))) {
       if (process.stdin.isTTY) return;
-      throw new UserError('Throwing the draft away needs a yes.', `Run ${COMMAND} import drop --yes.`);
+      throw new UserError(
+        'Throwing the draft away needs a yes.',
+        `Run ${COMMAND} import drop --yes.`,
+      );
     }
     const done = await call(context, '/import/drop');
     return emit(flags, done, () => 'The draft is gone. Notes you kept stay in your memory.');
@@ -166,7 +172,7 @@ export async function importCommand(contexts: Contexts, args: string[]) {
     context,
     '/import/keep',
     {
-    notes,
+      notes,
       projects: groups.map((g) => g.project).filter((p): p is string => p !== null),
     },
   );

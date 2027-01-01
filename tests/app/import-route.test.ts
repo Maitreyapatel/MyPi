@@ -31,7 +31,15 @@ beforeEach(async () => {
     (_s, user) =>
       JSON.stringify({
         ops: user.includes('Mac build')
-          ? [{ op: 'add', kind: 'project', type: 'fact', text: 'Releases need the Mac build.', quote: 'the Mac build' }]
+          ? [
+              {
+                op: 'add',
+                kind: 'project',
+                type: 'fact',
+                text: 'Releases need the Mac build.',
+                quote: 'the Mac build',
+              },
+            ]
           : [],
       }),
   ]);
@@ -58,7 +66,9 @@ afterEach(async () => {
 });
 
 async function piSession(path: string, id: string, at: number, said: string[]) {
-  const lines: unknown[] = [{ type: 'session', version: 3, id, timestamp: new Date(at).toISOString(), cwd: repo }];
+  const lines: unknown[] = [
+    { type: 'session', version: 3, id, timestamp: new Date(at).toISOString(), cwd: repo },
+  ];
   said.forEach((text, n) =>
     lines.push({
       type: 'message',
@@ -73,7 +83,10 @@ async function piSession(path: string, id: string, at: number, said: string[]) {
 }
 async function folder() {
   const root = join(dir.path, 'old-laptop');
-  await piSession(join(root, 'a.jsonl'), 'old-1', T, ['The release needs the Mac build first.', 'Ok.']);
+  await piSession(join(root, 'a.jsonl'), 'old-1', T, [
+    'The release needs the Mac build first.',
+    'Ok.',
+  ]);
   await piSession(join(root, 'b.jsonl'), 'old-2', T + 1000, ['Rename the button.', 'Done.']);
   return root;
 }
@@ -82,9 +95,13 @@ const call = async <T>(route: string, body: Record<string, unknown> = {}) =>
 const status = () => call<{ run: ImportInfo | null }>('/import/status');
 function dump(db: Db) {
   const tables = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
     .all() as { name: string }[];
-  return Object.fromEntries(tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]));
+  return Object.fromEntries(
+    tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]),
+  );
 }
 
 test('nothing is learned before Start; then every session, and nothing joins the memory before Keep', async () => {
@@ -105,7 +122,9 @@ test('nothing is learned before Start; then every session, and nothing joins the
   const notes = preview.groups.flatMap((g) => g.notes).map(({ id, v }) => ({ id, v }));
   const kept = await call<{ notes: number }>('/import/keep', { notes });
   expect(kept.notes).toBe(1);
-  expect(memory.items.list({ limit: 10 }).map((i) => i.text)).toEqual(['Releases need the Mac build.']);
+  expect(memory.items.list({ limit: 10 }).map((i) => i.text)).toEqual([
+    'Releases need the Mac build.',
+  ]);
   expect(events).toContain('memory.changed');
 });
 
@@ -113,7 +132,10 @@ test('daily learning goes first', async () => {
   await call('/import/look', { path: await folder() });
   await call('/import/start');
   // A session of the person's own waits to be learned today.
-  await piSession(join(dir.path, 'sessions', 'today.jsonl'), 'today', clock - 60_000, ['Fix the date bug.', 'Fixed.']);
+  await piSession(join(dir.path, 'sessions', 'today.jsonl'), 'today', clock - 60_000, [
+    'Fix the date bug.',
+    'Fixed.',
+  ]);
   await memory.index();
   expect(memory.dueSessions(0).live).toEqual(['today']);
   await tick();
@@ -130,7 +152,8 @@ test('a model’s limit makes it wait, then go on; another failure is tried agai
   let refuse: string | null = 'Rate limit reached. Try again in 5 min.';
   llm = {
     label: 'fake',
-    complete: (s, u, signal) => (refuse ? Promise.reject(new Error(refuse)) : real.complete(s, u, signal)),
+    complete: (s, u, signal) =>
+      refuse ? Promise.reject(new Error(refuse)) : real.complete(s, u, signal),
   };
   await tick();
   let run = (await status()).run!;
@@ -160,7 +183,10 @@ test('no learning model: it waits and says why', async () => {
   await call('/import/look', { path: await folder() });
   await call('/import/start');
   await tick();
-  expect((await status()).run).toMatchObject({ why: 'No learning model is set up.', waitUntil: clock + 60_000 });
+  expect((await status()).run).toMatchObject({
+    why: 'No learning model is set up.',
+    waitUntil: clock + 60_000,
+  });
 });
 
 test('pause and drop', async () => {

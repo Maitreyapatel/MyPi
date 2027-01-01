@@ -232,8 +232,11 @@ export async function indexWhole(
   const result: IndexResult = { files: 0, messages: 0, episodes: 0, sessions: [] };
   const before = () =>
     Number(
-      (db.prepare('SELECT indexed_offset FROM sessions WHERE file = ?').get(file) as Row | undefined)
-        ?.indexed_offset ?? -1,
+      (
+        db.prepare('SELECT indexed_offset FROM sessions WHERE file = ?').get(file) as
+          | Row
+          | undefined
+      )?.indexed_offset ?? -1,
     );
   for (let at = before(); await indexPass(db, SOURCES[agent], file, passBytes, result); ) {
     const now = before();
@@ -381,8 +384,7 @@ async function extractedOffset(db: Db, row: Row, source: SessionSource): Promise
 export async function typedIn(db: Db, sessionId: string, maxChars = 400_000): Promise<string[]> {
   const row = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) as Row | undefined;
   if (!row || row.paused || row.forgotten || !existsSync(String(row.file))) return [];
-  const source =
-    SOURCES[String(row.agent ?? 'pi') in SOURCES ? (row.agent as SourceAgent) : 'pi'];
+  const source = SOURCES[String(row.agent ?? 'pi') in SOURCES ? (row.agent as SourceAgent) : 'pi'];
   // To the end of the file: what was typed a moment ago is not indexed yet.
   const { size } = statSync(String(row.file));
   const read = await readJsonl(String(row.file), Math.max(0, size - PASS_BYTES), PASS_BYTES);
@@ -408,8 +410,7 @@ export async function sessionWindow(
 ): Promise<Delta | undefined> {
   const row = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) as Row | undefined;
   if (!row || row.paused || row.forgotten) return undefined;
-  const source =
-    SOURCES[String(row.agent ?? 'pi') in SOURCES ? (row.agent as SourceAgent) : 'pi'];
+  const source = SOURCES[String(row.agent ?? 'pi') in SOURCES ? (row.agent as SourceAgent) : 'pi'];
   const indexed = Number(row.indexed_offset);
   // The transcript is gone (deleted or archived by its agent): nothing more to learn from it.
   if (!existsSync(String(row.file))) {

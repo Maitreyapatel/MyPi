@@ -126,16 +126,23 @@ describe('a folder searched to the bottom', () => {
     await place(CODEX, 'old-laptop', '.codex', 'sessions', '2026', '11', '21', 'rollout-1.jsonl');
     await place(PI, 'old-laptop', '.pi', 'agent', 'sessions', '--work-api--', 's.jsonl');
     await place(PI, 'node_modules', 'pkg', 'fixture.jsonl');
-    await place(CLAUDE, 'old-laptop', '.claude', 'projects', '-work-api', 'one', 'subagents', 'agent-a.jsonl');
+    await place(
+      CLAUDE,
+      'old-laptop',
+      '.claude',
+      'projects',
+      '-work-api',
+      'one',
+      'subagents',
+      'agent-a.jsonl',
+    );
     opencode(join(dir.path, 'old-laptop', 'opencode.db'));
     await write(chatgpt, 'exports', 'chatgpt', 'conversations.json');
     await write('{}', 'exports', 'chatgpt', 'user.json');
     // A link back up the tree is not followed.
     await symlink(dir.path, join(dir.path, 'old-laptop', 'loop'));
     const found = await findFiles([{ path: dir.path }]);
-    const summary = found
-      .map((f) => `${f.agent} ${f.file.slice(dir.path.length + 1)}`)
-      .sort();
+    const summary = found.map((f) => `${f.agent} ${f.file.slice(dir.path.length + 1)}`).sort();
     expect(summary).toEqual([
       'chatgpt exports/chatgpt/conversations.json',
       'claude-code old-laptop/.claude/projects/-work-api/one.jsonl',
@@ -213,7 +220,9 @@ test('a conversation from a reader is indexed like any session, with its project
     expect(result.sessions).toEqual(['opencode:ses_a']);
     await indexWhole(db, 'opencode', child);
     const rows = db
-      .prepare('SELECT id, agent, cwd, paused, project IS NOT NULL AS project FROM sessions ORDER BY id')
+      .prepare(
+        'SELECT id, agent, cwd, paused, project IS NOT NULL AS project FROM sessions ORDER BY id',
+      )
       .all();
     expect(rows.map((r) => ({ ...r }))).toEqual([
       { id: 'opencode:ses_a', agent: 'opencode', cwd: '/work/acme/web', paused: 0, project: 1 },

@@ -89,7 +89,8 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
         if (limit) {
           // The model's limit: wait for it, as long as it says, or longer each time.
           limits++;
-          const until = limit.resetAt ?? now() + Math.min(MAX_WAIT_MS, LIMIT_MS * 2 ** (limits - 1));
+          const until =
+            limit.resetAt ?? now() + Math.min(MAX_WAIT_MS, LIMIT_MS * 2 ** (limits - 1));
           await draft.wait(until, message);
           log(`import: the model's limit, waiting until ${new Date(until).toISOString()}`);
           return;
@@ -115,7 +116,10 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
   }
 
   d.lead(() => {
-    timer = setInterval(() => void tick().catch((e) => log(`import: ${errorMessage(e)}`)), options.everyMs ?? 5000);
+    timer = setInterval(
+      () => void tick().catch((e) => log(`import: ${errorMessage(e)}`)),
+      options.everyMs ?? 5000,
+    );
     timer.unref();
   });
   d.addAlive(() => run?.info.state === 'learning' || run?.info.state === 'looking');
@@ -131,7 +135,10 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
   const need = async () => {
     const draft = await current();
     if (!draft)
-      throw new UserError('No import is open.', 'Start one with mypi import, or mypi import FOLDER.');
+      throw new UserError(
+        'No import is open.',
+        'Start one with mypi import, or mypi import FOLDER.',
+      );
     return draft;
   };
 
@@ -164,7 +171,8 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
   });
   routes.set('/import/start', async () => {
     const draft = await need();
-    if (draft.info.state === 'looking') throw new UserError('MyPi is still looking. Start when it is done.');
+    if (draft.info.state === 'looking')
+      throw new UserError('MyPi is still looking. Start when it is done.');
     await draft.setState('learning');
     delete draft.info.waitUntil;
     await draft.save();

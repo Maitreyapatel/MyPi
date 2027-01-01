@@ -60,7 +60,10 @@ const chatgpt = (at: number) =>
             id: 'm1',
             author: { role: 'user' },
             create_time: at / 1000,
-            content: { content_type: 'text', parts: ['Please keep it short: I like short answers.'] },
+            content: {
+              content_type: 'text',
+              parts: ['Please keep it short: I like short answers.'],
+            },
           },
         },
         n2: {
@@ -106,7 +109,12 @@ const model = () =>
       const add = (kind: string, type: string, text: string, quote: string) =>
         user.includes(quote) && ops.push({ op: 'add', kind, type, text, quote, confidence: 0.9 });
       add('project', 'convention', 'Use pnpm, never npm.', 'we use pnpm, never npm');
-      add('project', 'fact', 'The release needs the Mac build before the tag.', 'needs the Mac build');
+      add(
+        'project',
+        'fact',
+        'The release needs the Mac build before the tag.',
+        'needs the Mac build',
+      );
       add('project', 'fact', 'Staging runs on port 4310.', 'Staging runs on port 4310');
       add('profile', 'preference', 'Prefers short answers.', 'I like short answers');
       return JSON.stringify({ ops, episode: { summary: 'Talked about the project.' } });
@@ -115,7 +123,9 @@ const model = () =>
 /** Every table of a database, row by row. */
 function dump(db: Db) {
   const tables = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
     .all() as { name: string }[];
   return Object.fromEntries(
     tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]),
@@ -143,7 +153,13 @@ describe('the draft', () => {
     const run = await ImportRun.create(join(dir.path, 'vault'), T + 30 * day);
     const info = await run.look([{ path: await oldLaptop() }], memory.db);
     expect(info.state).toBe('ready');
-    expect(info.found).toMatchObject({ sessions: 3, known: 1, empty: 1, projects: 2, since: T + 5 * day });
+    expect(info.found).toMatchObject({
+      sessions: 3,
+      known: 1,
+      empty: 1,
+      projects: 2,
+      since: T + 5 * day,
+    });
     expect(info.found.byAgent).toEqual({
       pi: { sessions: 2, projects: 2, since: T + 10 * day },
       chatgpt: { sessions: 1, projects: 0, since: T + 5 * day },
@@ -169,7 +185,13 @@ describe('the draft', () => {
         notes: g.notes.map((n) => n.text),
       })),
     ).toEqual([
-      { name: 'web', isNew: false, team: false, sessions: 1, notes: ['The release needs the Mac build before the tag.'] },
+      {
+        name: 'web',
+        isNew: false,
+        team: false,
+        sessions: 1,
+        notes: ['The release needs the Mac build before the tag.'],
+      },
       { name: 'api', isNew: true, team: false, sessions: 1, notes: ['Staging runs on port 4310.'] },
     ]);
     expect(dump(memory.db)).toEqual(before);
@@ -214,10 +236,14 @@ describe('Keep', () => {
       'project: Use pnpm, never npm. (session:web-old)',
     ]);
     const webProject = memory.project(repo).id;
-    expect(items.filter((i) => i.kind === 'project').every((i) => i.project === webProject)).toBe(true);
+    expect(items.filter((i) => i.kind === 'project').every((i) => i.project === webProject)).toBe(
+      true,
+    );
     // The sessions join search in past sessions, learned: daily learning never takes them again.
     const sessions = memory.db
-      .prepare('SELECT id, agent, project, indexed_offset = extracted_offset AS learned FROM sessions ORDER BY id')
+      .prepare(
+        'SELECT id, agent, project, indexed_offset = extracted_offset AS learned FROM sessions ORDER BY id',
+      )
       .all()
       .map((r) => ({ ...r }));
     expect(sessions).toEqual([
@@ -225,7 +251,9 @@ describe('Keep', () => {
       { id: 'web-new', agent: 'pi', project: webProject, learned: 1 },
       { id: 'web-old', agent: 'pi', project: webProject, learned: 1 },
     ]);
-    const chat = memory.db.prepare("SELECT file FROM sessions WHERE id = 'chatgpt:conv-1'").get() as {
+    const chat = memory.db
+      .prepare("SELECT file FROM sessions WHERE id = 'chatgpt:conv-1'")
+      .get() as {
       file: string;
     };
     expect(chat.file.startsWith(join(vault, 'imports', 'kept'))).toBe(true);
@@ -234,7 +262,10 @@ describe('Keep', () => {
       .prepare("SELECT role, text FROM archive WHERE session = 'web-new' ORDER BY at")
       .all()
       .map((r) => `${r.role}: ${r.text}`);
-    expect(said).toEqual(['user: The release needs the Mac build before the tag.', 'assistant: Understood.']);
+    expect(said).toEqual([
+      'user: The release needs the Mac build before the tag.',
+      'assistant: Understood.',
+    ]);
     // A summary is dated by its session, not by today.
     const summary = memory.db
       .prepare("SELECT ended FROM episodes WHERE session = 'web-new' AND source = 'extract'")
@@ -290,7 +321,9 @@ describe('Keep', () => {
       ['The release needs the Mac build before the tag.', 'private'],
       ['Use pnpm, never npm.', 'private'],
     ]);
-    const waiting = memory.db.prepare('SELECT count(*) AS n FROM team_outbox').get() as { n: number };
+    const waiting = memory.db.prepare('SELECT count(*) AS n FROM team_outbox').get() as {
+      n: number;
+    };
     expect(waiting.n).toBe(0);
     run.close();
   });
@@ -316,18 +349,35 @@ test('after learning, the draft groups a project’s notes into topics and propo
   const vault = join(dir.path, 'vault');
   const root = join(dir.path, 'laptop');
   const facts = [
-    ['Releases need the Mac build before the tag.', 'Tag after CI is green.', 'Release notes list each change.'],
-    ['Staging deploys from main.', 'Production deploys need a second reviewer.', 'Rollbacks use the last tag.'],
+    [
+      'Releases need the Mac build before the tag.',
+      'Tag after CI is green.',
+      'Release notes list each change.',
+    ],
+    [
+      'Staging deploys from main.',
+      'Production deploys need a second reviewer.',
+      'Rollbacks use the last tag.',
+    ],
   ];
   for (const [n, said] of facts.entries())
-    await piSession(join(root, `s${n}.jsonl`), `web-${n}`, repo, T + n * day, [said.join(' '), 'Ok.']);
+    await piSession(join(root, `s${n}.jsonl`), `web-${n}`, repo, T + n * day, [
+      said.join(' '),
+      'Ok.',
+    ]);
   const llm = fakeLlm([
     (_s, user) => {
       if (user.includes('TRANSCRIPT:')) {
         const ops = facts
           .flat()
           .filter((text) => user.includes(text))
-          .map((text) => ({ op: 'add', kind: 'project', type: 'fact', text, quote: text.slice(0, 20) }));
+          .map((text) => ({
+            op: 'add',
+            kind: 'project',
+            type: 'fact',
+            text,
+            quote: text.slice(0, 20),
+          }));
         return JSON.stringify({ ops });
       }
       const ids = [...user.matchAll(/m:(\d+) \[/g)].map((m) => Number(m[1]));
