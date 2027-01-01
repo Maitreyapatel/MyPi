@@ -83,7 +83,14 @@ test('Get started has the three steps, ticks them off from real data, can be hid
       'search',
       'alerts',
       'remote',
+      'import',
     ]);
+    // 0.40: past conversations, into a draft first.
+    expect(start.more?.find((m) => m.id === 'import')).toMatchObject({
+      label: 'Import past conversations',
+      command: 'mypi import',
+      href: '#/memories/import',
+    });
     expect(start.more?.find((m) => m.id === 'learn')).toMatchObject({
       label: 'Remember something',
       command: 'mypi remember "…"',

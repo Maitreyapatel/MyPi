@@ -46,6 +46,8 @@ import { SessionWatch } from './watch.js';
 
 type Row = Record<string, unknown>;
 /** How many ended sessions the list shows. */
+/** Sessions of the agents MyPi works with. A conversation an import brought (0.40) is found by search, and is no session here. */
+const SESSION_AGENTS = "'pi', 'claude-code', 'codex'";
 const RECENT = 30;
 /** A session a page can only watch (another agent's, in a terminal). */
 const WATCH_ONLY: SessionCan = {
@@ -468,7 +470,8 @@ export function sessionsPlugin(d: DaemonContext) {
     if (starting(id)) return startingView(id);
     const row = db
       .prepare(
-        `SELECT id, agent, cwd, project, started, last_activity FROM sessions WHERE id = ? AND forgotten = 0`,
+        `SELECT id, agent, cwd, project, started, last_activity FROM sessions WHERE id = ? AND forgotten = 0
+           AND agent IN (${SESSION_AGENTS})`,
       )
       .get(id) as Row | undefined;
     if (row) return recentView(row);
@@ -1001,7 +1004,7 @@ export function sessionsPlugin(d: DaemonContext) {
            SELECT ? UNION SELECT p.id FROM projects p JOIN same s ON p.merged_into = s.id
          )
          SELECT id, agent, cwd, file, project, started, last_activity FROM sessions
-         WHERE forgotten = 0 AND (? IS NULL OR agent = ?)
+         WHERE forgotten = 0 AND agent IN (${SESSION_AGENTS}) AND (? IS NULL OR agent = ?)
            AND (? IS NULL OR project IN (SELECT id FROM same)
              -- One the index gave no project: kept when its folder is inside this project's.
              OR (project IS NULL AND EXISTS (

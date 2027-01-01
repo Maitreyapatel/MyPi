@@ -59,7 +59,12 @@ test('the summary is written once a day after the chosen hour, and announced', a
   const routes = new Map<string, (b: Record<string, unknown>) => unknown>();
   const d = {
     lead: (start: () => void) => start(),
-    memory: { db, settings: () => ({ summaryHour: 8 }), embedder: undefined },
+    memory: {
+      db,
+      settings: () => ({ summaryHour: 8 }),
+      embedder: undefined,
+      options: { vault: join(dir.path, 'vault') },
+    },
     context: { dirs: { agent: join(dir.path, 'no-pi') } },
     llm: async () => null,
     routes,

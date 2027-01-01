@@ -47,6 +47,8 @@ matched on your other computers.
   investigation saves the facts of its answer.
 - **From Claude Code and Codex.** After `mypi connect`, their sessions are learned from the same way,
   and the agent can save notes with MyPi's tools ([Claude Code and Codex](other-agents.md)).
+- **From past conversations.** `mypi import` learns sessions from before, or from another computer,
+  into a draft first. You keep what you want ([Import past conversations](import.md)).
 
 ## How notes come out
 

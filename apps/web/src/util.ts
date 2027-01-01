@@ -1,3 +1,4 @@
+import { IMPORTED_LABEL, sourceLabel, sourceOf } from '@mypi/shared';
 export function ago(at: number | null | undefined): string {
   if (!at) return 'never';
   const s = Math.max(0, Math.round((Date.now() - at) / 1000));
@@ -34,13 +35,17 @@ export function helpLink(href: string, page: string, site = false): string | nul
   if (site) return `/docs/${match[1]}${anchor ? `#${anchor}` : ''}`;
   return `#/help/${match[1]}${anchor ? `/${anchor}` : ''}`;
 }
-/** "Claude Code" or "Codex" for a session id or note source from another agent; null for Pi's own. */
+/**
+ * "Claude Code" or "Codex" for a session id or note source from another agent, and since 0.40 "OpenCode", "ChatGPT" or
+ * "Claude.ai" for one an import brought; null for Pi's own.
+ */
 export function viaAgent(ref: string | null | undefined): string | null {
   if (!ref) return null;
   const id = ref.replace(/^session:/, '');
   if (id.startsWith('claude:') || ref === 'tool:claude-code') return 'Claude Code';
   if (id.startsWith('codex:') || ref === 'tool:codex') return 'Codex';
-  return null;
+  const imported = sourceOf(ref);
+  return imported && imported in IMPORTED_LABEL ? sourceLabel(imported) : null;
 }
 /** A chart's title: the metric, and which way is better. A Build passes or fails: no direction. */
 export function metricTitle(

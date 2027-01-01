@@ -208,6 +208,33 @@ describe('Codex: a call carries its own result', () => {
       },
     ]);
   });
+  // Codex until late 2025 wrote what was said as `user_message` and `agent_message` events (codex-rs/core/src/rollout/
+  // policy.rs and protocol.rs at rust-v0.46.0). An import reads such old sessions too (0.40).
+  it('reads what was said in the older events, and leaves out the context Codex added', () => {
+    const line = (payload: Record<string, unknown>) => ({
+      timestamp: '2025-10-02T09:00:00.000Z',
+      type: 'event_msg',
+      payload,
+    });
+    const at = Date.parse('2025-10-02T09:00:00.000Z');
+    const read = (payload: Record<string, unknown>) => SOURCES.codex.parse(line(payload)).entries;
+    expect(read({ type: 'user_message', message: 'Use pnpm here.' })).toEqual([
+      { id: expect.any(String), at, kind: 'user', text: 'Use pnpm here.' },
+    ]);
+    expect(read({ type: 'user_message', message: 'Fix it.', kind: 'plain' })?.[0]?.text).toBe(
+      'Fix it.',
+    );
+    expect(read({ type: 'agent_message', message: 'Done.' })).toEqual([
+      { id: expect.any(String), at, kind: 'assistant', text: 'Done.' },
+    ]);
+    for (const kind of ['environment_context', 'user_instructions'])
+      expect(read({ type: 'user_message', message: '<cwd>/work</cwd>', kind })).toBeUndefined();
+    expect(read({ type: 'user_message', message: '  ' })).toBeUndefined();
+    // Two lines of the same second are two entries.
+    const a = read({ type: 'user_message', message: 'One.' })![0]!.id;
+    const b = read({ type: 'user_message', message: 'Two.' })![0]!.id;
+    expect(a).not.toBe(b);
+  });
 });
 
 describe('Pi: calls, results, and the person’s own commands', () => {

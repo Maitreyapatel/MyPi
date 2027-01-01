@@ -1,6 +1,11 @@
 // The words of Agents (0.38, experts in STEP2 of the plans), pure: what an expert rests on, where a note came from, and how
 // the page orders and picks experts. The page draws them (Agents.tsx).
-import { AGENT_LABEL, agentOf, type ExpertState, type ExpertView } from '@mypi/shared';
+import {
+  sourceLabel,
+  sourceOf as sessionSource,
+  type ExpertState,
+  type ExpertView,
+} from '@mypi/shared';
 
 const DAY = 86_400_000;
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -35,8 +40,8 @@ export function sinceWords(e: Pick<ExpertView, 'state' | 'sessionsUsed' | 'fresh
 /** Where a note came from, in words: a session of an agent, a run, or the person. */
 export function sourceOf(source: string): string {
   if (source.startsWith('session:')) {
-    const agent = agentOf(source);
-    return agent ? `a ${AGENT_LABEL[agent]} session` : 'a session';
+    const agent = sessionSource(source);
+    return agent ? `a ${sourceLabel(agent)} session` : 'a session';
   }
   if (source.startsWith('research:')) return 'a research run';
   if (source === 'user' || source.startsWith('tool:')) return 'you or an agent, on purpose';

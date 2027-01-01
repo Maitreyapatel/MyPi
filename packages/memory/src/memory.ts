@@ -16,6 +16,7 @@ import {
   type RecallRequest,
   type RecallResponse,
   type RecallWhy,
+  isOtherAgent,
 } from '@mypi/shared';
 import { callsToday, getMeta, openDb, setMeta, type Db, type Row } from './db.js';
 import type { Embedder } from './embeddings.js';
@@ -399,7 +400,9 @@ export class Memory {
         if (at > piBaseline) live.push(id);
         continue;
       }
-      const state = this.sourceState(agent as OtherAgent);
+      // A session an import brought (OpenCode, a chat export, 0.40) was learned in its draft.
+      if (!isOtherAgent(agent)) continue;
+      const state = this.sourceState(agent);
       if (!state) continue;
       if (at > state.baseline) live.push(id);
       else if (state.backfill && at > state.from) backfill.push(id);

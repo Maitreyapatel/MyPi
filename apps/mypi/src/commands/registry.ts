@@ -33,6 +33,16 @@ const TABLE = `
     --dry-run                   Show what would change and change nothing
     --backfill                  Also learn from the 30 days before, without asking
     --no-backfill               Only learn from sessions from now on
+* import [FOLDER]               Past sessions of Claude Code, Codex, Pi and OpenCode here, or in a folder: a draft first
+  import status                 What the draft found and learned
+  import start                  Learn from all of it, newest first, with no daily cap (daily learning goes first)
+  import pause                  Stop learning for now
+  import show                   What keeping would bring, by project, and the notes about you
+  import keep                   Keep all of it: notes, and sessions for search in past sessions
+    --project NAME              Only this project (give it again for more)
+    --about                     Only the notes about you
+  import drop                   Throw the draft away (what you kept stays)
+  import forget ID              Take an import back: its notes, sessions and lines for search
 - mcp-server                    Internal: MyPi's MCP server, started by Claude Code and Codex
 - hook                          Internal: brings notes to each prompt, run by Claude Code and Codex
 # Memory
@@ -413,10 +423,12 @@ export function suggest(words: string[], prefix: string[] = []): string | null {
   const scoped = candidates.filter((c) => prefix.every((p, i) => c[i] === p));
   const next = (c: string[]) => c[prefix.length]!;
   const close = scoped.filter((c) => distance(next(c), word) <= (word.length > 4 ? 2 : 1));
-  // The same word in two groups (`ask`): the team's first, which a person types by itself.
+  // The same word in two groups: the team's first (`ask`), which a person types by itself; an import's last (`forget`),
+  // which means a note far more often than an import.
+  const rank = (c: string[]) => (c[0] === 'team' ? 0 : c[0] === 'import' ? 2 : 1);
   const elsewhere = (
     prefix.length ? [] : candidates.filter((c) => c.length > 1 && c[1] === word)
-  ).sort((a, b) => Number(b[0] === 'team') - Number(a[0] === 'team'));
+  ).sort((a, b) => rank(a) - rank(b));
   const hit =
     close.sort((a, b) => distance(next(a), word) - distance(next(b), word))[0] ?? elsewhere[0];
   return hit

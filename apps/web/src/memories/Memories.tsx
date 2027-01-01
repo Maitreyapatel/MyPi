@@ -8,6 +8,7 @@ import { inATeam } from '../sync.js';
 import { useCloud } from '../today/cloud.js';
 import { HandbookPage } from './Handbook.js';
 import { History } from './History.js';
+import { ImportPage } from './Import.js';
 import { NoteRow } from './NoteRow.js';
 import { ProjectView } from './ProjectView.js';
 
@@ -162,6 +163,12 @@ export function MemoriesPage({ route }: { route: PageTarget }) {
           >
             History
           </a>
+          <a
+            href={href({ page: 'import' })}
+            aria-current={route.page === 'import' ? 'page' : undefined}
+          >
+            Import
+          </a>
           {map.projects.length > 0 && (
             <>
               <hr />
@@ -189,6 +196,7 @@ export function MemoriesPage({ route }: { route: PageTarget }) {
         )}
         {route.page === 'history' && <History tab={route.tab} />}
         {route.page === 'handbook' && <HandbookPage />}
+        {route.page === 'import' && <ImportPage />}
       </div>
     </div>
   );
