@@ -155,10 +155,20 @@ export class ImportRun {
     const inMemory = memory.prepare('SELECT 1 FROM sessions WHERE id = ?');
     const inDraft = this.db.prepare('SELECT 1 FROM sessions WHERE id = ?');
     const found = this.info.found;
+    // Copies a reader makes lie here while it reads; one an earlier look left (the service stopped) goes now.
+    const scratch = join(this.dir, 'scratch');
+    await rm(scratch, { recursive: true, force: true });
     try {
-      for (const file of await findFiles(folders, signal)) {
+      for (const file of await findFiles(folders, signal, scratch)) {
         signal?.throwIfAborted();
-        if ('reader' in file) await this.lookInFile(file, inMemory, inDraft, signal);
+        if ('reader' in file)
+          await this.lookInFile(file, inMemory, inDraft, scratch, signal).catch(
+            (error: unknown) => {
+              // One file that cannot be read (its write log went meanwhile) ends nothing: it counts as unreadable.
+              if (signal?.aborted) throw error;
+              found.unreadable++;
+            },
+          );
         else if (!file.session) found.unreadable++;
         else if (inMemory.get(file.session)) found.known++;
         else if (!inDraft.get(file.session)) await this.index(file.agent, file.file, found);
@@ -175,15 +185,12 @@ export class ImportRun {
     file: Extract<Found, { reader: unknown }>,
     inMemory: ReturnType<Db['prepare']>,
     inDraft: ReturnType<Db['prepare']>,
+    scratch: string,
     signal?: AbortSignal,
   ) {
     const skipped = { count: 0 };
     const found = this.info.found;
-    for await (const conversation of file.reader.read(
-      file.file,
-      skipped,
-      join(this.dir, 'scratch'),
-    )) {
+    for await (const conversation of file.reader.read(file.file, skipped, scratch)) {
       signal?.throwIfAborted();
       if (inMemory.get(conversation.id)) found.known++;
       else if (!inDraft.get(conversation.id)) {

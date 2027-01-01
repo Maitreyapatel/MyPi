@@ -1,10 +1,9 @@
 // OpenCode keeps its sessions in one SQLite database, as its code at v2.7.0 writes it (github.com/anomalyco/opencode).
 // Current tables: `session_v2`, `session_message`, `session_part`. Older releases wrote `session`, `message` and `part`,
 // which stay in the same file; a session copied from those into the new tables is read once.
-import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { truncate } from '@mypi/shared';
@@ -59,37 +58,50 @@ const json = (value: unknown): Row => {
   }
 };
 /**
- * A database opened as one that does not change: SQLite then writes nothing beside it, not even a shared memory file,
- * which even a read-only open does. What only its write log holds is not seen.
+ * A database with nothing beside it, opened as one that does not change: SQLite then writes nothing in its folder, not
+ * even the shared memory file a read-only open makes. With a write log beside it, SQLite would read that too, and follow
+ * a link to it: such a file is never opened in place.
  */
 function fixed(path: string): DatabaseSync {
   const url = pathToFileURL(resolve(path));
   url.searchParams.set('immutable', '1');
   return new DatabaseSync(url, { readOnly: true });
 }
+/** What lies beside a database: its write log or journal, and whether each is a plain file. */
+async function logsOf(path: string) {
+  const found = await Promise.all(
+    ['-wal', '-journal'].map(async (end) => ({
+      end,
+      info: await lstat(`${path}${end}`).catch(() => null),
+    })),
+  );
+  return found.filter((f) => f.info !== null);
+}
 /**
- * OpenCode's database, to read it whole while leaving its folder as it was. With a write log or a journal beside it
- * (OpenCode is running, or this is a copy of a running one), the file and its log are copied to `scratch`, and the copy
- * is read. Otherwise nothing is writing the file. If OpenCode starts meanwhile, what breaks is this read alone.
+ * OpenCode's database, to read it whole while leaving its folder as it was. Alone, it is read in place. With a write log
+ * or a journal beside it (OpenCode is running, or this is a copy of a running one), the file and its log are copied to a
+ * private folder, and the copy is read. A log that is no plain file (a link, a pipe, a folder) is not copied, nor
+ * opened: a link leads out of the folder, a pipe never ends. Then the file is read alone.
  */
-/** A database this small is copied to look at its tables, when they may be in its write log alone. */
-const SMALL = 16 * 1024 * 1024;
 async function open(path: string, scratch: string | undefined) {
-  const logs = ['-wal', '-journal'].filter((end) => existsSync(`${path}${end}`));
+  const logs = await logsOf(path);
   if (!logs.length) return { db: fixed(path), done: async () => undefined };
+  const plain = logs.every((f) => f.info!.isFile()) ? logs.map((f) => f.end) : [];
   if (scratch) await mkdir(scratch, { recursive: true, mode: 0o700 });
   const dir = await mkdtemp(join(scratch ?? tmpdir(), 'opencode-'));
   const done = () => rm(dir, { recursive: true, force: true });
   try {
     const copy = join(dir, 'copy.db');
     await copyFile(path, copy);
-    for (const end of logs) await copyFile(`${path}${end}`, `${copy}${end}`);
-    return { db: new DatabaseSync(copy), done };
+    for (const end of plain) await copyFile(`${path}${end}`, `${copy}${end}`);
+    return { db: plain.length ? new DatabaseSync(copy) : fixed(copy), done };
   } catch (error) {
     await done();
     throw error;
   }
 }
+/** OpenCode names its database so: `opencode.db`, or `opencode-CHANNEL.db`. */
+const OPENCODE_NAME = /^opencode(-[\w.-]+)?\.db$/i;
 const tables = (db: DatabaseSync) =>
   new Set(
     (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Row[]).map((r) =>
@@ -272,7 +284,7 @@ function readV1(db: DatabaseSync, path: string, session: Row): Conversation {
 export const opencodeReader: ConversationReader = {
   agent: 'opencode',
   /** An SQLite file with OpenCode's tables, whatever its name. The "next" format alone is not read. */
-  async claims(path) {
+  async claims(path, scratch) {
     const start = await head(path, SQLITE.length).catch(() => null);
     if (!start?.equals(SQLITE)) return false;
     const ours = (db: DatabaseSync) => {
@@ -294,11 +306,12 @@ export const opencodeReader: ConversationReader = {
       }
     };
     try {
+      // In place first: opened so, SQLite reads neither a log beside it nor a link there.
       if (await check(async () => ({ db: fixed(path), done: async () => undefined }))) return true;
-      // A new database of a running OpenCode may hold its tables in the write log alone: a small one is read as a copy.
-      const size = (await stat(path)).size;
-      return existsSync(`${path}-wal`) && size <= SMALL
-        ? await check(() => open(path, undefined))
+      // A new database of a running OpenCode may hold its tables in its write log alone: under OpenCode's own name,
+      // it is looked at as a copy. Another program's database is left alone.
+      return (await logsOf(path)).length > 0 && OPENCODE_NAME.test(basename(path))
+        ? await check(() => open(path, scratch))
         : false;
     } catch {
       return false;

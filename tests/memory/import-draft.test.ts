@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
 import { Memory, type Db } from '@mypi/memory';
 import { ImportRun } from '../../packages/memory/src/import/run.js';
+import { opencodeReader } from '../../packages/memory/src/import/readers/index.js';
 import { fakeLlm } from '../helpers/fake-llm.js';
 import { gitRepo, tempDir } from '../helpers/tmp.js';
 
@@ -469,6 +471,33 @@ test('what the import writes is for the person alone', async () => {
   run.close();
 });
 
+test('a file that fails while read ends no look: it counts as unreadable (review of 0.40, R3)', async () => {
+  const root = join(dir.path, 'copies');
+  await mkdir(join(root, 'chatgpt'), { recursive: true });
+  await writeFile(join(root, 'chatgpt', 'conversations.json'), chatgpt(T + 5 * day));
+  const db = new DatabaseSync(join(root, 'opencode.db'));
+  db.exec(
+    'CREATE TABLE session(id TEXT); CREATE TABLE message(id TEXT); CREATE TABLE part(id TEXT);',
+  );
+  db.close();
+  // Its write log went between the look at it and its reading, as when OpenCode quits: reading it fails.
+  const read = opencodeReader.read;
+  opencodeReader.read = async function* () {
+    yield* [];
+    throw new Error('ENOENT: no such file or directory, copyfile opencode.db-wal');
+  };
+  const run = await ImportRun.create(join(dir.path, 'vault'), T + 30 * day);
+  try {
+    const info = await run.look([{ path: root }], memory.db);
+    expect(info.state).toBe('ready');
+    expect(info.found.byAgent.chatgpt?.sessions).toBe(1);
+    expect(info.found.unreadable).toBe(1);
+  } finally {
+    opencodeReader.read = read;
+    run.close();
+  }
+});
+
 test('saves at the same moment take turns (random walks of 0.40, 5)', async () => {
   const run = await ImportRun.create(join(dir.path, 'vault'), T);
   await expect(Promise.all([run.save(), run.save(), run.save()])).resolves.toBeDefined();
@@ -634,6 +663,7 @@ test('Forget takes one import back after its draft is gone: notes, sessions, sea
       .map((i) => i.text)
       .sort(),
   ).toEqual(['Prefers short answers.', 'Works mornings.']);
+  expect(memory.items.get(own.id)?.status).toBe('active');
   // Forget is one batch that undo takes back.
   expect(memory.items.undo(forgot.batch!).changes).toBe(2);
   expect(memory.items.list({ limit: 50 })).toHaveLength(4);

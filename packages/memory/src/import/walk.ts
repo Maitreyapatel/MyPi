@@ -53,7 +53,7 @@ export async function* walkFiles(root: string, signal?: AbortSignal): AsyncGener
 }
 
 /** What a file is, or null when no reader reads it. Never reads more than the start of a file. */
-export async function kindOf(path: string): Promise<Found | null> {
+export async function kindOf(path: string, scratch?: string): Promise<Found | null> {
   const info = await stat(path).catch(() => null);
   if (!info?.isFile() || info.size === 0) return null;
   const base = { file: path, size: info.size, at: info.mtimeMs };
@@ -82,7 +82,7 @@ export async function kindOf(path: string): Promise<Found | null> {
   }
   if (name.endsWith('.json') || name.endsWith('.db'))
     for (const reader of READERS)
-      if (await reader.claims(path).catch(() => false))
+      if (await reader.claims(path, scratch).catch(() => false))
         return { ...base, agent: reader.agent, reader };
   return null;
 }
@@ -118,6 +118,7 @@ export function computerFolders(env: NodeJS.ProcessEnv = process.env) {
 export async function findFiles(
   folders: { path: string; top?: boolean }[],
   signal?: AbortSignal,
+  scratch?: string,
 ): Promise<Found[]> {
   const bySession = new Map<string, Found>();
   const others = new Map<string, Found>();
@@ -126,7 +127,7 @@ export async function findFiles(
     for await (const file of files) {
       signal?.throwIfAborted();
       if (others.has(file)) continue;
-      const found = await kindOf(file);
+      const found = await kindOf(file, scratch);
       if (!found) continue;
       if ('reader' in found || !found.session) {
         others.set(file, found);

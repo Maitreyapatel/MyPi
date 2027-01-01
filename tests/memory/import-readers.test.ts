@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readdir, readFile, readlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, readlink, symlink, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type {
@@ -27,10 +28,10 @@ afterEach(async () => {
 
 /** A made-up moment, in milliseconds. */
 const T = 1_700_000_000_000;
-async function readAll(reader: ConversationReader, path: string) {
+async function readAll(reader: ConversationReader, path: string, scratch?: string) {
   const skipped = { count: 0 };
   const found: Conversation[] = [];
-  for await (const conversation of reader.read(path, skipped)) found.push(conversation);
+  for await (const conversation of reader.read(path, skipped, scratch)) found.push(conversation);
   return { found, skipped: skipped.count };
 }
 const lines = (conversation: Conversation | undefined) =>
@@ -493,6 +494,55 @@ describe('OpenCode', () => {
     } finally {
       starting.close();
     }
+  });
+
+  test('a write log that is no plain file is not followed, and one that cannot be read stops nothing (review of 0.40, R1 to R3)', async () => {
+    // Made while OpenCode runs: the file, and a log holding one more session.
+    const made = join(dir.path, 'made');
+    await mkdir(made);
+    const path = join(made, 'opencode.db');
+    database(path, V2, fillCurrent);
+    const running = new DatabaseSync(path);
+    running.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;');
+    insert(running, 'session_v2', {
+      id: 'ses_outside',
+      directory: '/work/acme/web',
+      time_created: T,
+    });
+    insert(running, 'session_message', {
+      id: 'msg_outside',
+      session_id: 'ses_outside',
+      type: 'user',
+      seq: 1,
+      time_created: T,
+      data: { text: 'Only in the log' },
+    });
+    const outside = join(dir.path, 'outside.db-wal');
+    await copyFile(`${path}-wal`, outside);
+    // The file as it is while OpenCode runs: without what its log holds. Closing writes the log into it.
+    const before = join(dir.path, 'before.db');
+    await copyFile(path, before);
+    running.close();
+    const ids = async (db: string) =>
+      (await readAll(opencodeReader, db)).found.map((c) => c.id).sort();
+    // R1: a log that links out of the folder is left alone; the file itself is read.
+    const linked = join(dir.path, 'linked');
+    await mkdir(linked);
+    await copyFile(before, join(linked, 'opencode.db'));
+    await symlink(outside, join(linked, 'opencode.db-wal'));
+    const scratch = join(dir.path, 'scratch');
+    const fromLinked = (await readAll(opencodeReader, join(linked, 'opencode.db'), scratch)).found;
+    expect(fromLinked.map((c) => c.id)).not.toContain('opencode:ses_outside');
+    expect(fromLinked.length).toBeGreaterThan(0);
+    // R2: a named pipe as its log makes nothing wait.
+    const piped = join(dir.path, 'piped');
+    await mkdir(piped);
+    await copyFile(before, join(piped, 'opencode.db'));
+    execFileSync('mkfifo', [join(piped, 'opencode.db-wal')]);
+    expect(await opencodeReader.claims(join(piped, 'opencode.db'))).toBe(true);
+    expect((await ids(join(piped, 'opencode.db'))).length).toBeGreaterThan(0);
+    // R4: the check of a database copies nothing outside the scratch folder it is given.
+    expect(await readdir(scratch).catch(() => [])).toEqual([]);
   });
 
   test('its data folder', () => {
