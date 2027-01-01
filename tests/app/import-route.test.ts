@@ -200,3 +200,29 @@ test('pause and drop', async () => {
   expect((await status()).run).toBeNull();
   await expect(call('/import/preview')).rejects.toThrow('No import is open.');
 });
+
+test('keep, drop, then forget: the import is taken back, and only by its name', async () => {
+  await call('/import/look', { path: await folder() });
+  await call('/import/start');
+  for (let n = 0; n < 4; n++) await tick();
+  const preview = await call<ImportPreview>('/import/preview');
+  const notes = preview.groups.flatMap((g) => g.notes).map(({ id, v }) => ({ id, v }));
+  expect(notes).toHaveLength(1);
+  await call('/import/keep', { notes });
+  const { run } = await status();
+  await expect(call('/import/forget', { id: run!.id })).rejects.toThrow(
+    'Drop the draft of this import first.',
+  );
+  await call('/import/drop');
+  const { past } = await call<{ past: { id: string; notes: number; sessions: number }[] }>(
+    '/import/status',
+  );
+  expect(past).toEqual([{ id: run!.id, at: expect.any(Number), notes: 1, sessions: 1 }]);
+  events.length = 0;
+  expect(await call('/import/forget', { id: run!.id })).toEqual({ notes: 1, sessions: 1 });
+  expect(events).toEqual(['memory.changed', 'import.changed']);
+  expect(memory.items.list({ limit: 10 })).toEqual([]);
+  expect((await call<{ past: unknown[] }>('/import/status')).past).toEqual([]);
+  await expect(call('/import/forget', { id: 'nope' })).rejects.toThrow('No such import.');
+  await expect(call('/import/forget', {})).rejects.toThrow();
+});

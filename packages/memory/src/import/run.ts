@@ -3,7 +3,7 @@
 // keep notes: those join it in one journal batch that undo takes back. Drop deletes the draft and nothing else.
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   UserError,
@@ -12,6 +12,7 @@ import {
   type ImportPreview,
   type KeepChoice,
   type KeepResult,
+  type PastImport,
   type PreviewGroup,
   type PreviewNote,
 } from '@mypi/shared';
@@ -50,6 +51,24 @@ export interface MemoryParts {
   embedder?: Embedder | undefined;
 }
 const RUN_FILE = 'run.json';
+/**
+ * What one import brought into the memory, in `imports/kept/ID.json`: it stays after the draft is gone, so that Forget
+ * can take it back.
+ */
+interface KeptRecord {
+  id: string;
+  at: number;
+  batches: string[];
+  sessions: string[];
+  notes: number;
+}
+const RUN_ID = /^\d{4}-\d{2}-\d{2}-[0-9a-f]{8}$/;
+const keptHome = (vault: string) => join(ImportRun.home(vault), 'kept');
+async function keptRecord(vault: string, id: string): Promise<KeptRecord | null> {
+  if (!RUN_ID.test(id)) return null;
+  const text = await readFile(join(keptHome(vault), `${id}.json`), 'utf8').catch(() => null);
+  return text ? (JSON.parse(text) as KeptRecord) : null;
+}
 const noteV = (id: number, text: string) =>
   createHash('sha256').update(`${id}\n${text}`).digest('hex').slice(0, 16);
 
@@ -500,10 +519,10 @@ export class ImportRun {
       return projects.get(draft)!;
     };
     let added = 0;
-    let copied = 0;
+    const copied: string[] = [];
     transaction(memory.db, () => {
       for (const id of sessions)
-        copied += this.copySession(memory.db, id, projectFor, files.get(id));
+        if (this.copySession(memory.db, id, projectFor, files.get(id))) copied.push(id);
       for (const row of notes) {
         const project = row.kind === 'profile' ? null : projectFor(row.project as string | null);
         if (row.kind === 'project' && !project) continue;
@@ -526,9 +545,23 @@ export class ImportRun {
     });
     const kept = getMeta<number[]>(this.db, 'import_kept') ?? [];
     setMeta(this.db, 'import_kept', [...kept, ...notes.map((row) => Number(row.id))]);
+    const record = (await keptRecord(vault, this.info.id)) ?? {
+      id: this.info.id,
+      at: Date.now(),
+      batches: [],
+      sessions: [],
+      notes: 0,
+    };
+    if (added) record.batches.push(batch);
+    record.sessions.push(...copied);
+    record.notes += added;
+    await mkdir(keptDir, { recursive: true, mode: 0o700 });
+    await writeFile(join(keptDir, `${this.info.id}.json`), JSON.stringify(record), {
+      mode: 0o600,
+    });
     this.info.learned.notes = this.notes().length;
     await this.save();
-    return { notes: added, sessions: copied, batch: added ? batch : null };
+    return { notes: added, sessions: copied.length, batch: added ? batch : null };
   }
   /** The memory's project for one of the draft's, made when it has none. */
   private projectToMemory(memory: Db, draft: string): string | null {
@@ -604,6 +637,59 @@ export class ImportRun {
         nextStep: (episode.next_step as string | null) ?? null,
       });
     return 1;
+  }
+
+  /** The imports that brought something into the memory, newest first. */
+  static async past(vault: string): Promise<PastImport[]> {
+    const names = await readdir(keptHome(vault)).catch(() => [] as string[]);
+    const records = await Promise.all(
+      names
+        .filter((name) => name.endsWith('.json'))
+        .map((name) => keptRecord(vault, name.slice(0, -'.json'.length))),
+    );
+    return records
+      .filter((r): r is KeptRecord => !!r && (r.notes > 0 || r.sessions.length > 0))
+      .sort((a, b) => b.at - a.at)
+      .map((r) => ({ id: r.id, at: r.at, notes: r.notes, sessions: r.sessions.length }));
+  }
+  /**
+   * Take one import back: its notes as undo does, then its sessions, their lines for search, their summaries and the
+   * copies of their transcripts. Sessions the memory had before stay, as do transcripts where the agents keep them.
+   */
+  static async forget(vault: string, memory: MemoryParts, id: string) {
+    const record = await keptRecord(vault, id);
+    if (!record) throw new UserError('No such import.', undefined, 'NOT_FOUND');
+    const open = (
+      await readFile(join(ImportRun.home(vault), 'open'), 'utf8').catch(() => '')
+    ).trim();
+    if (open === id) throw new UserError('Drop the draft of this import first.');
+    let notes = 0;
+    for (const batch of record.batches) {
+      try {
+        notes += memory.items.undo(batch).changes;
+      } catch (error) {
+        // Taken back already, with `mypi memory undo`.
+        if (!(error instanceof UserError)) throw error;
+      }
+    }
+    const home = keptHome(vault);
+    const files: string[] = [];
+    transaction(memory.db, () => {
+      for (const session of record.sessions) {
+        const row = memory.db.prepare('SELECT file FROM sessions WHERE id = ?').get(session) as
+          | Row
+          | undefined;
+        if (row && inside(home, String(row.file))) files.push(String(row.file));
+        memory.db.prepare('DELETE FROM archive WHERE session = ?').run(session);
+        memory.db.prepare('DELETE FROM episodes WHERE session = ?').run(session);
+        memory.db.prepare('DELETE FROM sessions WHERE id = ?').run(session);
+      }
+    });
+    for (const file of files)
+      if (!memory.db.prepare('SELECT 1 FROM sessions WHERE file = ?').get(file))
+        await rm(file, { force: true });
+    await rm(join(home, `${id}.json`), { force: true });
+    return { notes, sessions: record.sessions.length };
   }
 
   /** Throw the draft away: its folder, and nothing else. Kept notes and sessions stay. */

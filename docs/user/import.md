@@ -27,6 +27,7 @@ mypi import show             # what keeping would bring
 mypi import keep             # keep all of it
 mypi import keep --project acme/api --about
 mypi import drop             # throw the draft away
+mypi import forget ID        # take an earlier import back
 ```
 
 The same is in **Knowledge → Import**, on this computer's own page (`mypi ui --local`).
@@ -40,6 +41,9 @@ The same is in **Knowledge → Import**, on this computer's own page (`mypi ui -
 4. **Keep** a whole project, the notes about you, or the notes you ticked. You can keep while it is still learning.
    The sessions they came from join search in past sessions. `mypi memory undo` takes the kept notes back.
 5. **Drop** the draft when you are done. What you kept stays.
+6. **Forget** takes one import back: its notes, its sessions, their lines for search and their summaries on this
+   computer. `mypi import status` lists the imports that brought something in. Summaries your private space on MyPi
+   Cloud has already stay there.
 
 ## What stays where
 

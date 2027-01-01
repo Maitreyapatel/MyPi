@@ -6,6 +6,7 @@ import {
   sourceLabel,
   type ImportInfo,
   type ImportPreview,
+  type PastImport,
   type PreviewGroup,
   type PreviewNote,
 } from '@mypi/shared';
@@ -24,6 +25,7 @@ const FEW = 8;
 interface Status {
   run: ImportInfo | null;
   folders: string[];
+  past?: PastImport[];
 }
 
 export function ImportPage() {
@@ -184,6 +186,43 @@ export function ImportPage() {
             </button>
           </p>
         </>
+      )}
+      {!!status.past?.length && (
+        <section className="today-part" aria-labelledby="import-past">
+          <h2 id="import-past">Brought in earlier</h2>
+          <ul className="import-found">
+            {status.past.map((p) => (
+              <li key={p.id} className="row spread">
+                <span>
+                  {day(p.at)}: {many(p.notes, 'note')}, {many(p.sessions, 'session')}
+                </span>
+                <button
+                  className="small"
+                  disabled={busy || p.id === run?.id}
+                  title={p.id === run?.id ? 'Drop the draft of this import first.' : undefined}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        'Take this import back: its notes, its sessions and their lines for search?',
+                      )
+                    )
+                      void act(async () => {
+                        const forgot = await api<{ notes: number; sessions: number }>(
+                          'import/forget',
+                          { id: p.id },
+                        );
+                        toast(
+                          `Took back ${many(forgot.notes, 'note')} and ${many(forgot.sessions, 'session')}.`,
+                        );
+                      });
+                  }}
+                >
+                  Forget
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </section>
   );

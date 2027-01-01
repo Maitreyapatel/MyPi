@@ -80,6 +80,13 @@ export interface KeepChoice {
   /** Projects kept whole: all their sessions join search in past sessions, with or without notes. */
   projects?: string[];
 }
+/** An import that brought notes or sessions into the memory: Forget takes it back. */
+export interface PastImport {
+  id: string;
+  at: number;
+  notes: number;
+  sessions: number;
+}
 export interface KeepResult {
   notes: number;
   sessions: number;

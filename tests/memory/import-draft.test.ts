@@ -423,3 +423,45 @@ test('a kept conversation from a reader never trips daily learning', async () =>
   expect(memory.dueSessions(0)).toEqual({ live: [], backfill: [] });
   run.close();
 });
+
+test('Forget takes one import back after its draft is gone: notes, sessions, search lines, summaries, copies', async () => {
+  const vault = join(dir.path, 'vault');
+  const own = memory.items.add(
+    {
+      kind: 'profile',
+      type: 'preference',
+      project: null,
+      text: 'Works mornings.',
+      source: 'user',
+      confidence: 0.9,
+    },
+    'user',
+  );
+  const run = await ImportRun.create(vault, T + 30 * day);
+  await run.look([{ path: await oldLaptop() }], memory.db);
+  await learnAll(run);
+  const preview = run.preview(memory.db);
+  const web = preview.groups.find((g) => g.name === 'web')!;
+  // Kept in two goes: two batches.
+  await run.keep(memory, { notes: preview.about.map(({ id, v }) => ({ id, v })) }, vault);
+  await run.keep(memory, { notes: web.notes.map(({ id, v }) => ({ id, v })) }, vault);
+  await expect(ImportRun.forget(vault, memory, run.info.id)).rejects.toThrow(
+    'Drop the draft of this import first.',
+  );
+  await run.drop(vault);
+  expect(await ImportRun.past(vault)).toEqual([
+    { id: run.info.id, at: expect.any(Number), notes: 3, sessions: 3 },
+  ]);
+  const count = (table: string) =>
+    (memory.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+  expect([count('sessions'), count('archive') > 0, count('episodes') > 0]).toEqual([3, true, true]);
+
+  expect(await ImportRun.forget(vault, memory, run.info.id)).toEqual({ notes: 3, sessions: 3 });
+  expect(memory.items.list({ limit: 50 }).map((i) => i.id)).toEqual([own.id]);
+  expect([count('sessions'), count('archive'), count('episodes')]).toEqual([0, 0, 0]);
+  expect(await readdir(join(vault, 'imports', 'kept'))).toEqual([]);
+  expect(await ImportRun.past(vault)).toEqual([]);
+  // Only an import that is there, by its own name.
+  await expect(ImportRun.forget(vault, memory, run.info.id)).rejects.toThrow('No such import.');
+  await expect(ImportRun.forget(vault, memory, '../../vault')).rejects.toThrow('No such import.');
+});

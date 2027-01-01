@@ -28,6 +28,7 @@ Every command also takes `--json` (where it prints data), `--context NAME` and `
 | `mypi import show`                       | What keeping would bring, by project, and the notes about you                                                                                                                                                                                                                                                              |
 | `mypi import keep`                       | Keep all of it: notes, and sessions for search in past sessions<br>`--project NAME` only this project (give it again for more)<br>`--about` only the notes about you                                                                                                                                                       |
 | `mypi import drop`                       | Throw the draft away (what you kept stays)                                                                                                                                                                                                                                                                                 |
+| `mypi import forget ID`                  | Take an import back: its notes, sessions and lines for search                                                                                                                                                                                                                                                              |
 
 ## Memory
 

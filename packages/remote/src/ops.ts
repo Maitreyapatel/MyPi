@@ -232,6 +232,7 @@ export const OPS: Record<string, OpClass | ((args: Record<string, unknown>) => O
   'import/preview': 'never',
   'import/keep': 'never',
   'import/drop': 'never',
+  'import/forget': 'never',
   'notify/test': 'never',
 };
 export { STANDING_POLICIES };

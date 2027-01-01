@@ -148,6 +148,8 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
       run: draft?.info ?? null,
       // Where the import looks when no folder is named.
       folders: computerFolders().map((f) => f.path),
+      // Imports that brought something in: Forget takes one back.
+      past: await ImportRun.past(vault),
     };
   });
   // Look in a folder (searched to the bottom), or in each tool's own folder on this computer. Free: no model call.
@@ -214,6 +216,13 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
     run = null;
     changed();
     return { dropped: true };
+  });
+  // Take one import back: its notes as undo does, its sessions, their lines for search and their summaries.
+  routes.set('/import/forget', async (b) => {
+    const forgot = await ImportRun.forget(vault, memory, str(b, 'id', 64));
+    d.events.emit('memory.changed', { op: 'import-forget' });
+    changed();
+    return forgot;
   });
   return { tick };
 }

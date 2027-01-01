@@ -4,6 +4,7 @@ import {
   UserError,
   type ImportInfo,
   type ImportPreview,
+  type PastImport,
   type PreviewNote,
 } from '@mypi/shared';
 import type { Contexts } from '../context.js';
@@ -97,6 +98,18 @@ export function previewLines(preview: ImportPreview): string[] {
   return lines;
 }
 
+/** Imports that brought something in, for `status` and `forget`. */
+export function pastLines(past: PastImport[]): string[] {
+  if (!past.length) return [];
+  return [
+    '',
+    'Brought in earlier (take one back with forget ID):',
+    ...past.map(
+      (p) => `  ${p.id}  ${day(p.at)}: ${many(p.notes, 'note')}, ${many(p.sessions, 'session')}`,
+    ),
+  ];
+}
+
 /**
  * `mypi import` (0.40): past sessions of Claude Code, Codex, Pi and OpenCode, or a folder of them or of chat exports, into
  * a draft first. Nothing joins the memory before `keep`.
@@ -106,10 +119,37 @@ export async function importCommand(contexts: Contexts, args: string[]) {
   const flags = parseFlags(projects.rest, ['json', 'about', 'yes']);
   const context = await contexts.require(flag(flags, 'context'));
   const [word, ...more] = flags.positionals;
-  const status = () => call<{ run: ImportInfo | null }>(context, '/import/status');
+  const status = () =>
+    call<{ run: ImportInfo | null; past?: PastImport[] }>(context, '/import/status');
   if (word === 'status') {
-    const { run } = await status();
-    return emit(flags, run, () => statusLines(run));
+    const { run, past = [] } = await status();
+    return emit(flags, run, () => [...statusLines(run), ...pastLines(past)]);
+  }
+  if (word === 'forget') {
+    const [id] = more;
+    if (!id || more.length > 1) {
+      const { past = [] } = await status();
+      throw new UserError(
+        `Usage: ${COMMAND} import forget ID`,
+        past.length ? pastLines(past).join('\n') : 'No import brought anything in yet.',
+      );
+    }
+    const words = 'Take this import back: its notes, its sessions and their lines for search?';
+    if (!(await confirm(words, flags.values.has('yes')))) {
+      if (process.stdin.isTTY) return;
+      throw new UserError(
+        'Taking an import back needs a yes.',
+        `Run ${COMMAND} import forget ${id} --yes.`,
+      );
+    }
+    const forgot = await call<{ notes: number; sessions: number }>(context, '/import/forget', {
+      id,
+    });
+    return emit(
+      flags,
+      forgot,
+      () => `Took back ${many(forgot.notes, 'note')} and ${many(forgot.sessions, 'session')}.`,
+    );
   }
   if (!word || !['start', 'pause', 'show', 'keep', 'drop'].includes(word)) {
     // A folder, or nothing: each tool's own folder on this computer.

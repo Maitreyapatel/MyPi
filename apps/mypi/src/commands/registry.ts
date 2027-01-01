@@ -42,6 +42,7 @@ const TABLE = `
     --project NAME              Only this project (give it again for more)
     --about                     Only the notes about you
   import drop                   Throw the draft away (what you kept stays)
+  import forget ID              Take an import back: its notes, sessions and lines for search
 - mcp-server                    Internal: MyPi's MCP server, started by Claude Code and Codex
 - hook                          Internal: brings notes to each prompt, run by Claude Code and Codex
 # Memory
