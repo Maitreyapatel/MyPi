@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.39.0 (2026-12-31)
 
 - **Your experts come along on all your computers, from 16 January 2027 on MyPi Cloud.** They go to your own private space on the server, never to a team, and MyPi Cloud shows them in **Agents**.
 - **An expert that rests on a note kept to one computer stays there.** Two computers no longer propose the same topic twice.
