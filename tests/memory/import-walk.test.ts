@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { copyFile, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openDb } from '../../packages/memory/src/db.js';
@@ -251,4 +251,14 @@ test('a conversation from a reader is indexed like any session, with its project
   } finally {
     db.close();
   }
+});
+
+test('a folder swapped for a link during the walk is not followed (review of 0.40, round 5, F5-1)', async () => {
+  const inside = await place(PI, 'given', 'sub', 'a.jsonl');
+  expect(await kindOf(inside)).toMatchObject({ agent: 'pi' });
+  const outside = await place(PI, 'outside', 'a.jsonl');
+  // The walk saw `sub` as a folder; another program swaps it before its files are looked at.
+  await rename(dirname(inside), join(dir.path, 'given', 'sub-was'));
+  await symlink(dirname(outside), dirname(inside));
+  expect(await kindOf(inside)).toBeNull();
 });

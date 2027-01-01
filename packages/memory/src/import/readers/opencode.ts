@@ -82,7 +82,7 @@ async function logsOf(path: string) {
  * folder, and the copy is read. Each is copied only as a plain file (`copyPlain`), so a link there is not followed and a
  * pipe never waits. A log that is no plain file, or that went meanwhile, is left out: then the file is read alone.
  */
-async function open(path: string, scratch: string | undefined) {
+async function open(path: string, scratch: string | undefined, max?: number) {
   const logs = await logsOf(path);
   const plain = logs.every((f) => f.info!.isFile()) ? logs.map((f) => f.end) : [];
   if (scratch) await mkdir(scratch, { recursive: true, mode: 0o700 });
@@ -90,10 +90,10 @@ async function open(path: string, scratch: string | undefined) {
   const done = () => rm(dir, { recursive: true, force: true });
   try {
     const copy = join(dir, 'copy.db');
-    await copyPlain(path, copy);
+    await copyPlain(path, copy, max);
     let copied = 0;
     for (const end of plain)
-      copied += await copyPlain(`${path}${end}`, `${copy}${end}`).then(
+      copied += await copyPlain(`${path}${end}`, `${copy}${end}`, max).then(
         () => 1,
         () => 0,
       );
@@ -314,8 +314,9 @@ export const opencodeReader: ConversationReader = {
       // From a copy, never in place: a name swapped for a pipe would make the open wait, and everything with it. So
       // only a database under OpenCode's own name, or a small one under another, is looked at; another program's large
       // database is left alone.
-      if (!OPENCODE_NAME.test(basename(path)) && (await lstat(path)).size > SMALL) return false;
-      return await check(() => open(path, scratch));
+      const named = OPENCODE_NAME.test(basename(path));
+      if (!named && (await lstat(path)).size > SMALL) return false;
+      return await check(() => open(path, scratch, named ? undefined : SMALL));
     } catch {
       return false;
     }

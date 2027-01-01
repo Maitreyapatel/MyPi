@@ -11,8 +11,8 @@ const FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NO
  * The files a look found, by their identity on the disk when the walk saw them. A name opened later must still be that
  * file: a folder on its way swapped for a link would otherwise lead out. One look runs at a time; it clears them after.
  */
-const seen = new Map<string, { dev: number; ino: number }>();
-export const sawFile = (path: string, info: { dev: number; ino: number }) =>
+const seen = new Map<string, { dev: bigint; ino: bigint }>();
+export const sawFile = (path: string, info: { dev: bigint; ino: bigint }) =>
   void seen.set(path, { dev: info.dev, ino: info.ino });
 export const forgetSeen = () => seen.clear();
 
@@ -23,7 +23,7 @@ export const forgetSeen = () => seen.clear();
 export async function openPlain(path: string): Promise<FileHandle> {
   const file = await open(path, FLAGS);
   try {
-    const info = await file.stat();
+    const info = await file.stat({ bigint: true });
     if (!info.isFile()) throw new Error(`Not a plain file: ${path}`);
     const was = seen.get(path);
     if (was && (was.dev !== info.dev || was.ino !== info.ino))
@@ -35,12 +35,21 @@ export async function openPlain(path: string): Promise<FileHandle> {
   }
 }
 
-/** A copy of a plain file, private to the person. A file that is no plain file is not copied. */
-export async function copyPlain(from: string, to: string): Promise<void> {
+/**
+ * A copy of a plain file, private to the person. A file that is no plain file is not copied; nor is one over `max` bytes,
+ * and no more than that is copied of one that grows meanwhile.
+ */
+export async function copyPlain(from: string, to: string, max?: number): Promise<void> {
   const file = await openPlain(from);
   try {
+    if (max !== undefined && (await file.stat()).size > max)
+      throw new Error(`Larger than ${max} bytes: ${from}`);
     await pipeline(
-      file.createReadStream({ autoClose: false, start: 0 }),
+      file.createReadStream({
+        autoClose: false,
+        start: 0,
+        end: max === undefined ? undefined : max - 1,
+      }),
       createWriteStream(to, { flags: 'wx', mode: 0o600 }),
     );
   } catch (error) {
@@ -53,6 +62,9 @@ export async function copyPlain(from: string, to: string): Promise<void> {
 
 /** Whether a name still points to the plain file a handle holds. */
 export async function stillNames(path: string, file: FileHandle): Promise<boolean> {
-  const [now, held] = await Promise.all([lstat(path).catch(() => null), file.stat()]);
+  const [now, held] = await Promise.all([
+    lstat(path, { bigint: true }).catch(() => null),
+    file.stat({ bigint: true }),
+  ]);
   return !!now?.isFile() && now.ino === held.ino && now.dev === held.dev;
 }

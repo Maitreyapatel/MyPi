@@ -579,6 +579,10 @@ describe('OpenCode', () => {
     const scratch = join(dir.path, 'scratch');
     expect(await opencodeReader.claims(big, scratch)).toBe(false);
     expect(await readdir(scratch).catch(() => [])).toEqual([]);
+    // One over 16 MB by the time it is opened (it grew after its size was seen) is not copied.
+    const { copyPlain: copy } = await import('../../packages/memory/src/import/plain.js');
+    await expect(copy(big, join(dir.path, 'part.db'), 16 * 1024 * 1024)).rejects.toThrow();
+    expect(await readdir(dir.path)).not.toContain('part.db');
     // Under OpenCode's own name it is looked at, as a copy.
     const named = join(dir.path, 'opencode.db');
     await copyFile(big, named);

@@ -55,10 +55,12 @@ export async function* walkFiles(root: string, signal?: AbortSignal): AsyncGener
 
 /** What a file is, or null when no reader reads it. Never reads more than the start of a file. */
 export async function kindOf(path: string, scratch?: string): Promise<Found | null> {
-  const info = await lstat(path).catch(() => null);
-  if (!info?.isFile() || info.size === 0) return null;
+  const info = await lstat(path, { bigint: true }).catch(() => null);
+  if (!info?.isFile() || info.size === 0n) return null;
+  // The walk takes real folders only, from a top it resolved: a folder swapped for a link meanwhile shows here.
+  if ((await realpath(path).catch(() => null)) !== path) return null;
   sawFile(path, info);
-  const base = { file: path, size: info.size, at: info.mtimeMs };
+  const base = { file: path, size: Number(info.size), at: Number(info.mtimeMs) };
   const name = basename(path).toLowerCase();
   if (name.endsWith('.jsonl')) {
     // A sub-agent's run, which Claude Code keeps beside its session: not the person's work.
@@ -141,10 +143,13 @@ export async function findFiles(
   }
   return [...bySession.values(), ...others.values()];
 }
-async function* topFiles(path: string): AsyncGenerator<string> {
-  const info = await stat(path).catch(() => null);
-  if (info?.isFile()) yield path;
-  if (!info?.isDirectory()) return;
+async function* topFiles(root: string): AsyncGenerator<string> {
+  // Resolved, as a walk's top is: what lies under it has its real path.
+  const path = await realpath(resolve(root)).catch(() => null);
+  const info = path && (await stat(path).catch(() => null));
+  if (!path || !info) return;
+  if (info.isFile()) yield path;
+  if (!info.isDirectory()) return;
   // Files only: a link there is not followed, as nowhere in a walk.
   const items = await readdir(path, { withFileTypes: true }).catch(() => []);
   for (const item of items.filter((i) => i.isFile()).sort((a, b) => a.name.localeCompare(b.name)))

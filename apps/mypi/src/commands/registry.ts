@@ -423,10 +423,12 @@ export function suggest(words: string[], prefix: string[] = []): string | null {
   const scoped = candidates.filter((c) => prefix.every((p, i) => c[i] === p));
   const next = (c: string[]) => c[prefix.length]!;
   const close = scoped.filter((c) => distance(next(c), word) <= (word.length > 4 ? 2 : 1));
-  // The same word in two groups (`ask`): the team's first, which a person types by itself.
+  // The same word in two groups: the team's first (`ask`), which a person types by itself; an import's last (`forget`),
+  // which means a note far more often than an import.
+  const rank = (c: string[]) => (c[0] === 'team' ? 0 : c[0] === 'import' ? 2 : 1);
   const elsewhere = (
     prefix.length ? [] : candidates.filter((c) => c.length > 1 && c[1] === word)
-  ).sort((a, b) => Number(b[0] === 'team') - Number(a[0] === 'team'));
+  ).sort((a, b) => rank(a) - rank(b));
   const hit =
     close.sort((a, b) => distance(next(a), word) - distance(next(b), word))[0] ?? elsewhere[0];
   return hit
