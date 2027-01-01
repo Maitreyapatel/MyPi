@@ -44,10 +44,14 @@ beforeEach(async () => {
           : [],
       }),
   ]);
-  ({ tick } = importRoutes(
+  ({ tick } = service(routes));
+});
+/** The import's part of the service, with its routes in `into`: a second one is the service after a restart. */
+function service(into: typeof routes) {
+  return importRoutes(
     {
       memory,
-      routes,
+      routes: into,
       log: () => undefined,
       events: { emit: (type: string) => void events.push(type) },
       jobs: { running: false },
@@ -58,8 +62,8 @@ beforeEach(async () => {
       onStop: () => undefined,
     } as unknown as DaemonContext,
     { now: () => clock, idleMs: 0 },
-  ));
-});
+  );
+}
 afterEach(async () => {
   await (routes.get('/import/drop')?.({}) as Promise<unknown> | undefined)?.catch(() => undefined);
   memory.close();
@@ -261,5 +265,41 @@ test('Start and Drop at once take turns (random walks of 0.40, round 2, 1)', asy
     expect(dropped).toMatchObject({ status: 'fulfilled', value: { dropped: true } });
     expect((await status()).run).toBeNull();
     expect(await readdir(join(dir.path, 'vault', 'imports')).catch(() => [])).toEqual([]);
+  }
+});
+
+test('Preview beside Drop shows the draft, or says no import is open (random walks of 0.40, round 3, 1)', async () => {
+  for (let delay = 0; delay < 12; delay++) {
+    await call('/import/look', { path: await folder() });
+    await call('/import/start');
+    const dropped = call('/import/drop');
+    for (let n = 0; n < delay; n++) await Promise.resolve();
+    const previewed = await call('/import/preview').then(
+      () => 'shown',
+      (e: Error) => e.message,
+    );
+    await dropped;
+    expect(['shown', 'No import is open.']).toContain(previewed);
+  }
+});
+
+test('right after a restart, a look goes on with the open draft (random walks of 0.40, round 3, 2)', async () => {
+  await call('/import/look', { path: await folder() });
+  const first = (await status()).run!.id;
+  const drafts = async () =>
+    (await readdir(join(dir.path, 'vault', 'imports'))).filter((name) => /^\d{4}-/.test(name));
+  const path = await folder();
+  for (const delay of [0, 1, 2, 4, 8]) {
+    const again: typeof routes = new Map();
+    service(again);
+    const go = async <T>(route: string, body: Record<string, unknown> = {}) =>
+      (await again.get(route)!(body)) as T;
+    const looked = (async () => {
+      for (let n = 0; n < delay; n++) await Promise.resolve();
+      return go<ImportInfo>('/import/look', { path });
+    })();
+    const [, after] = await Promise.all([go('/import/status'), looked]);
+    expect(after.id).toBe(first);
+    expect(await drafts()).toEqual([first]);
   }
 });

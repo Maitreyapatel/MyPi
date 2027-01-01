@@ -25,7 +25,7 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
   const vault = memory.options.vault;
   const now = options.now ?? Date.now;
   let run: ImportRun | null = null;
-  let opened = false;
+  let loading: Promise<void> | null = null;
   /** The work on the draft that is going on (a look, a call): Drop waits for it. */
   let working: Promise<unknown> | null = null;
   let stop = new AbortController();
@@ -33,11 +33,15 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
   let limits = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
 
+  // The open draft is read from its folder once; whoever asks meanwhile waits for that reading, so nobody takes it for
+  // missing and begins another.
   const current = async () => {
-    if (!opened) {
-      opened = true;
-      run = await ImportRun.open(vault).catch(() => null);
-    }
+    loading ??= ImportRun.open(vault)
+      .catch(() => null)
+      .then((draft) => {
+        run = draft;
+      });
+    await loading;
     return run;
   };
   const changed = () => d.events.emit('import.changed', { state: run?.info.state ?? null });
@@ -206,7 +210,7 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
       return draft.info;
     }),
   );
-  routes.set('/import/preview', async () => (await need()).preview(memory.db));
+  routes.set('/import/preview', () => inTurn(async () => (await need()).preview(memory.db)));
   routes.set('/import/keep', (b) =>
     inTurn(async () => {
       const draft = await need();
@@ -240,7 +244,7 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
       try {
         await draft.drop(vault);
       } catch (error) {
-        opened = false; // read again from the folder, as it is now
+        loading = null; // read again from the folder, as it is now
         throw error;
       }
       changed();
