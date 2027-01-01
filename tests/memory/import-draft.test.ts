@@ -359,3 +359,17 @@ test('after learning, the draft groups a project’s notes into topics and propo
   expect(run.preview(memory.db).groups[0]!.topics[0]).toEqual({ name: 'Releases', notes: 3 });
   run.close();
 });
+
+test('a kept conversation from a reader never trips daily learning', async () => {
+  const vault = join(dir.path, 'vault');
+  const run = await ImportRun.create(vault, T + 30 * day);
+  await run.look([{ path: await oldLaptop() }], memory.db);
+  await learnAll(run);
+  const about = run.preview(memory.db).about;
+  await run.keep(memory, { notes: about.map(({ id, v }) => ({ id, v })) }, vault);
+  // Say its transcript grew: the session is due again.
+  memory.db.prepare("UPDATE sessions SET extracted_offset = 0 WHERE id = 'chatgpt:conv-1'").run();
+  expect(() => memory.dueSessions(0)).not.toThrow();
+  expect(memory.dueSessions(0)).toEqual({ live: [], backfill: [] });
+  run.close();
+});
