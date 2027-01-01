@@ -2,7 +2,8 @@
 // Current tables: `session_v2`, `session_message`, `session_part`. Older releases wrote `session`, `message` and `part`,
 // which stay in the same file; a session copied from those into the new tables is read once.
 import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { copyFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
@@ -58,16 +59,36 @@ const json = (value: unknown): Row => {
   }
 };
 /**
- * OpenCode's database, read-only, leaving nothing in its folder. A plain read-only open writes `-wal` and `-shm` files
- * when none are there. With no write log and no journal beside it, nothing is writing the file: it is read as one that
- * does not change. If OpenCode starts meanwhile, what breaks is this read alone.
+ * A database opened as one that does not change: SQLite then writes nothing beside it, not even a shared memory file,
+ * which even a read-only open does. What only its write log holds is not seen.
  */
-function open(path: string): DatabaseSync {
-  if (existsSync(`${path}-wal`) || existsSync(`${path}-journal`))
-    return new DatabaseSync(path, { readOnly: true });
+function fixed(path: string): DatabaseSync {
   const url = pathToFileURL(resolve(path));
   url.searchParams.set('immutable', '1');
   return new DatabaseSync(url, { readOnly: true });
+}
+/**
+ * OpenCode's database, to read it whole while leaving its folder as it was. With a write log or a journal beside it
+ * (OpenCode is running, or this is a copy of a running one), the file and its log are copied to `scratch`, and the copy
+ * is read. Otherwise nothing is writing the file. If OpenCode starts meanwhile, what breaks is this read alone.
+ */
+/** A database this small is copied to look at its tables, when they may be in its write log alone. */
+const SMALL = 16 * 1024 * 1024;
+async function open(path: string, scratch: string | undefined) {
+  const logs = ['-wal', '-journal'].filter((end) => existsSync(`${path}${end}`));
+  if (!logs.length) return { db: fixed(path), done: async () => undefined };
+  if (scratch) await mkdir(scratch, { recursive: true, mode: 0o700 });
+  const dir = await mkdtemp(join(scratch ?? tmpdir(), 'opencode-'));
+  const done = () => rm(dir, { recursive: true, force: true });
+  try {
+    const copy = join(dir, 'copy.db');
+    await copyFile(path, copy);
+    for (const end of logs) await copyFile(`${path}${end}`, `${copy}${end}`);
+    return { db: new DatabaseSync(copy), done };
+  } catch (error) {
+    await done();
+    throw error;
+  }
 }
 const tables = (db: DatabaseSync) =>
   new Set(
@@ -254,22 +275,37 @@ export const opencodeReader: ConversationReader = {
   async claims(path) {
     const start = await head(path, SQLITE.length).catch(() => null);
     if (!start?.equals(SQLITE)) return false;
-    let db: DatabaseSync | null = null;
-    try {
-      db = open(path);
+    const ours = (db: DatabaseSync) => {
       const names = tables(db);
       return (
         (names.has('session_v2') && names.has('session_message')) ||
         (names.has('session') && names.has('message') && names.has('part'))
       );
+    };
+    const check = async (
+      read: () => Promise<{ db: DatabaseSync; done: () => Promise<unknown> }>,
+    ) => {
+      const { db, done } = await read();
+      try {
+        return ours(db);
+      } finally {
+        db.close();
+        await done();
+      }
+    };
+    try {
+      if (await check(async () => ({ db: fixed(path), done: async () => undefined }))) return true;
+      // A new database of a running OpenCode may hold its tables in the write log alone: a small one is read as a copy.
+      const size = (await stat(path)).size;
+      return existsSync(`${path}-wal`) && size <= SMALL
+        ? await check(() => open(path, undefined))
+        : false;
     } catch {
       return false;
-    } finally {
-      db?.close();
     }
   },
-  async *read(path, skipped = { count: 0 }) {
-    const db = open(path);
+  async *read(path, skipped = { count: 0 }, scratch) {
+    const { db, done } = await open(path, scratch);
     try {
       db.exec('PRAGMA busy_timeout=5000;');
       const names = tables(db);
@@ -309,6 +345,7 @@ export const opencodeReader: ConversationReader = {
       }
     } finally {
       db.close();
+      await done();
     }
   },
 };

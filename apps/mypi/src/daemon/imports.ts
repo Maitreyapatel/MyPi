@@ -196,9 +196,10 @@ export function importRoutes(d: DaemonContext, options: ImportOptions = {}) {
         const note = (n ?? {}) as Record<string, unknown>;
         return { id: int(note, 'id'), v: str(note, 'v', 64) };
       }),
-      projects: (Array.isArray(b.projects) ? b.projects : [])
-        .filter((p): p is string => typeof p === 'string')
-        .slice(0, 1000),
+      projects: (Array.isArray(b.projects) ? b.projects : []).slice(0, 1000).map((p) => {
+        const project = (p ?? {}) as Record<string, unknown>;
+        return { id: str(project, 'id', 200), v: str(project, 'v', 64) };
+      }),
     };
     if (!choice.notes.length && !choice.projects.length)
       throw new UserError('Nothing to keep was chosen.');

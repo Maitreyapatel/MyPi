@@ -63,6 +63,8 @@ export interface PreviewGroup {
   /** It syncs with a team: what is kept stays on this computer until shared. */
   team: boolean;
   sessions: number;
+  /** Binds the sessions counted: Keep of the whole project refuses another set (a later look found more). */
+  v: string;
   notes: PreviewNote[];
   /** How the draft groups them, once learning ended: each topic's name and notes not kept. */
   topics: { name: string; notes: number }[];
@@ -77,8 +79,8 @@ export interface ImportPreview {
 }
 export interface KeepChoice {
   notes: { id: number; v: string }[];
-  /** Projects kept whole: all their sessions join search in past sessions, with or without notes. */
-  projects?: string[];
+  /** Projects kept whole, as shown: all their sessions join search in past sessions, with or without notes. */
+  projects?: { id: string; v: string }[];
 }
 /** An import that brought notes or sessions into the memory: Forget takes it back. */
 export interface PastImport {

@@ -98,6 +98,10 @@ export function previewLines(preview: ImportPreview): string[] {
   return lines;
 }
 
+/** What Forget did, in words: the page says the same. */
+export const forgetLine = (f: { notes: number; sessions: number; stayed?: number }) =>
+  `Took back ${many(f.notes, 'note')} and ${many(f.sessions, 'session')}.${f.stayed ? ` ${many(f.stayed, 'session')} you went on with since stay${f.stayed === 1 ? 's' : ''}.` : ''}`;
+
 /** Imports that brought something in, for `status` and `forget`. */
 export function pastLines(past: PastImport[]): string[] {
   if (!past.length) return [];
@@ -142,14 +146,12 @@ export async function importCommand(contexts: Contexts, args: string[]) {
         `Run ${COMMAND} import forget ${id} --yes.`,
       );
     }
-    const forgot = await call<{ notes: number; sessions: number }>(context, '/import/forget', {
-      id,
-    });
-    return emit(
-      flags,
-      forgot,
-      () => `Took back ${many(forgot.notes, 'note')} and ${many(forgot.sessions, 'session')}.`,
+    const forgot = await call<{ notes: number; sessions: number; stayed?: number }>(
+      context,
+      '/import/forget',
+      { id },
     );
+    return emit(flags, forgot, () => forgetLine(forgot));
   }
   if (!word || !['start', 'pause', 'show', 'keep', 'drop'].includes(word)) {
     // A folder, or nothing: each tool's own folder on this computer.
@@ -210,7 +212,7 @@ export async function importCommand(contexts: Contexts, args: string[]) {
     '/import/keep',
     {
       notes,
-      projects: groups.map((g) => g.project).filter((p): p is string => p !== null),
+      projects: groups.flatMap((g) => (g.project ? [{ id: g.project, v: g.v }] : [])),
     },
   );
   emit(flags, kept, () => [

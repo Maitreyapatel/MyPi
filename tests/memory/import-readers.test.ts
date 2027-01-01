@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createHash } from 'node:crypto';
-import { readdir, readFile, readlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, readlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type {
@@ -70,12 +70,18 @@ describe('OpenCode', () => {
       `INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`,
     ).run(...values);
   }
-  function database(path: string, schema: string, fill: (db: DatabaseSync) => void = () => {}) {
-    const db = new DatabaseSync(path);
+  /** OpenCode's database; `running`: a connection that stays open, so what was written may stay in its write log. */
+  function database(
+    path: string,
+    schema: string,
+    fill: (db: DatabaseSync) => void = () => {},
+    running?: DatabaseSync,
+  ) {
+    const db = running ?? new DatabaseSync(path);
     db.exec('PRAGMA journal_mode=WAL;');
     db.exec(schema);
     fill(db);
-    db.close();
+    if (!running) db.close();
   }
   const tool = (name: string, state: Record<string, unknown>) => ({
     type: 'tool',
@@ -439,8 +445,53 @@ describe('OpenCode', () => {
         'user: Ann asks for the release notes',
       ]);
       expect((await readdir(dir.path)).sort()).toEqual(during);
+      // Not one byte changes either: OpenCode's shared memory file included (review of 0.40, F1).
+      const bytes = await snapshot(dir.path);
+      await readAll(opencodeReader, path);
+      expect(await snapshot(dir.path)).toEqual(bytes);
+      // A backup of a running OpenCode: the database and its write log, no shared memory file.
+      const backup = join(dir.path, 'backup');
+      await mkdir(backup);
+      await copyFile(path, join(backup, 'opencode.db'));
+      await copyFile(`${path}-wal`, join(backup, 'opencode.db-wal'));
+      const copied = await snapshot(backup);
+      expect(await opencodeReader.claims(join(backup, 'opencode.db'))).toBe(true);
+      const fromBackup = await readAll(opencodeReader, join(backup, 'opencode.db'));
+      expect(fromBackup.found.map((c) => c.id)).toContain('opencode:ses_new');
+      expect(await snapshot(backup)).toEqual(copied);
     } finally {
       running.close();
+    }
+    // Another program's database with a write log, in a folder the person names: looked at, left as it was.
+    const other = join(dir.path, 'other');
+    await mkdir(other);
+    const notes = new DatabaseSync(join(other, 'notes.db'));
+    notes.exec(
+      'PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE note(text); INSERT INTO note VALUES (1);',
+    );
+    const elsewhere = join(dir.path, 'elsewhere');
+    await mkdir(elsewhere);
+    await copyFile(join(other, 'notes.db'), join(elsewhere, 'notes.db'));
+    await copyFile(join(other, 'notes.db-wal'), join(elsewhere, 'notes.db-wal'));
+    notes.close();
+    const theirs = await snapshot(elsewhere);
+    expect(await opencodeReader.claims(join(elsewhere, 'notes.db'))).toBe(false);
+    expect(await snapshot(elsewhere)).toEqual(theirs);
+    // A new OpenCode, running: its tables are in the write log alone, and still it is known.
+    const fresh = join(dir.path, 'fresh');
+    await mkdir(fresh);
+    const starting = new DatabaseSync(join(fresh, 'opencode.db'));
+    starting.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;');
+    database(join(fresh, 'opencode.db'), V2, fillCurrent, starting);
+    try {
+      const justMade = await snapshot(fresh);
+      expect(await opencodeReader.claims(join(fresh, 'opencode.db'))).toBe(true);
+      expect(
+        (await readAll(opencodeReader, join(fresh, 'opencode.db'))).found.length,
+      ).toBeGreaterThan(0);
+      expect(await snapshot(fresh)).toEqual(justMade);
+    } finally {
+      starting.close();
     }
   });
 
@@ -451,6 +502,21 @@ describe('OpenCode', () => {
     expect(opencodeData({ HOME: '/home/ann' })).toBe('/home/ann/.local/share/opencode');
   });
 });
+
+/** Each file of a folder, by name, with a hash of its bytes. */
+async function snapshot(folder: string) {
+  const names = (await readdir(folder, { withFileTypes: true })).filter((e) => e.isFile());
+  return Object.fromEntries(
+    await Promise.all(
+      names.map(async (e) => [
+        e.name,
+        createHash('sha256')
+          .update(await readFile(join(folder, e.name)))
+          .digest('hex'),
+      ]),
+    ),
+  );
+}
 
 describe('ChatGPT export', () => {
   const message = (

@@ -42,7 +42,7 @@ The same is in **Knowledge → Import**, on this computer's own page (`mypi ui -
    The sessions they came from join search in past sessions. `mypi memory undo` takes the kept notes back.
 5. **Drop** the draft when you are done. What you kept stays.
 6. **Forget** takes one import back: its notes, its sessions, their lines for search and their summaries on this
-   computer. `mypi import status` lists the imports that brought something in. Summaries your private space on MyPi
+   computer. A session you went on with after Keep stays whole, with what MyPi learned from it since. `mypi import status` lists the imports that brought something in. Summaries your private space on MyPi
    Cloud has already stay there.
 
 ## What stays where

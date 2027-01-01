@@ -189,6 +189,17 @@ test('where each tool keeps its sessions on this computer', () => {
   ]);
 });
 
+test('OpenCode’s data folder is read at its top, and a link there is not followed', async () => {
+  const data = join(dir.path, 'share', 'opencode');
+  await mkdir(join(data, 'snapshot'), { recursive: true });
+  opencode(join(data, 'opencode.db'));
+  opencode(join(dir.path, 'elsewhere.db'));
+  await symlink(join(dir.path, 'elsewhere.db'), join(data, 'linked.db'));
+  opencode(join(data, 'snapshot', 'deep.db'));
+  const found = await findFiles([{ path: data, top: true }]);
+  expect(found.map((f) => f.file)).toEqual([join(data, 'opencode.db')]);
+});
+
 test('a conversation from a reader is indexed like any session, with its project, summary and sub-agents', async () => {
   const db = openDb(join(dir.path, 'draft.sqlite'));
   try {

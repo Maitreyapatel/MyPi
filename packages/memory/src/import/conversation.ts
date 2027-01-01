@@ -32,6 +32,9 @@ export interface ConversationReader {
   agent: ImportAgent;
   /** Whether a file is of this kind, from its name and its first bytes, or a database's tables. Never reads it whole. */
   claims(path: string): Promise<boolean>;
-  /** Each conversation in it. One it cannot read is left out, and `skipped` counts it. */
-  read(path: string, skipped?: { count: number }): AsyncIterable<Conversation>;
+  /**
+   * Each conversation in it. One it cannot read is left out, and `skipped` counts it. `scratch` is a private folder for
+   * copies a reader makes, emptied after; by default one in the system's temporary folder.
+   */
+  read(path: string, skipped?: { count: number }, scratch?: string): AsyncIterable<Conversation>;
 }

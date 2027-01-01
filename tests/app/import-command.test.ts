@@ -66,6 +66,7 @@ test('what keeping would bring, by project', () => {
           isNew: true,
           team: true,
           sessions: 64,
+          v: 'g',
           notes: [{ ...note, id: 1, text: 'The release needs the Mac build before the tag.' }],
           topics: [{ name: 'Releases', notes: 1 }],
           experts: ['Releases'],

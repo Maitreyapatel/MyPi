@@ -219,7 +219,11 @@ test('keep, drop, then forget: the import is taken back, and only by its name', 
   );
   expect(past).toEqual([{ id: run!.id, at: expect.any(Number), notes: 1, sessions: 1 }]);
   events.length = 0;
-  expect(await call('/import/forget', { id: run!.id })).toEqual({ notes: 1, sessions: 1 });
+  expect(await call('/import/forget', { id: run!.id })).toEqual({
+    notes: 1,
+    sessions: 1,
+    stayed: 0,
+  });
   expect(events).toEqual(['memory.changed', 'import.changed']);
   expect(memory.items.list({ limit: 10 })).toEqual([]);
   expect((await call<{ past: unknown[] }>('/import/status')).past).toEqual([]);

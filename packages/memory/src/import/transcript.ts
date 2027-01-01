@@ -16,7 +16,7 @@ export const transcriptName = (id: string) =>
 
 /** Writes the transcript, whole, and returns its path. */
 export async function writeTranscript(dir: string, conversation: Conversation): Promise<string> {
-  await mkdir(dir, { recursive: true });
+  await mkdir(dir, { recursive: true, mode: 0o700 });
   const { entries, ...head } = conversation;
   const lines = [
     JSON.stringify({ type: TRANSCRIPT, version: 1, ...head }),

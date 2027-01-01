@@ -142,5 +142,8 @@ async function* topFiles(path: string): AsyncGenerator<string> {
   const info = await stat(path).catch(() => null);
   if (info?.isFile()) yield path;
   if (!info?.isDirectory()) return;
-  for (const name of (await readdir(path).catch(() => [])).sort()) yield join(path, name);
+  // Files only: a link there is not followed, as nowhere in a walk.
+  const items = await readdir(path, { withFileTypes: true }).catch(() => []);
+  for (const item of items.filter((i) => i.isFile()).sort((a, b) => a.name.localeCompare(b.name)))
+    yield join(path, item.name);
 }

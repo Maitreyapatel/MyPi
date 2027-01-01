@@ -60,6 +60,8 @@ interface KeptRecord {
   at: number;
   batches: string[];
   sessions: string[];
+  /** How far into each session's transcript the import had read: daily learning may go on from there. */
+  offsets?: Record<string, number>;
   notes: number;
 }
 const RUN_ID = /^\d{4}-\d{2}-\d{2}-[0-9a-f]{8}$/;
@@ -69,8 +71,12 @@ async function keptRecord(vault: string, id: string): Promise<KeptRecord | null>
   const text = await readFile(join(keptHome(vault), `${id}.json`), 'utf8').catch(() => null);
   return text ? (JSON.parse(text) as KeptRecord) : null;
 }
-const noteV = (id: number, text: string) =>
-  createHash('sha256').update(`${id}\n${text}`).digest('hex').slice(0, 16);
+/** What the preview showed, bound to this draft: a note with its words and project, or a project's sessions. */
+const shownV = (...parts: (string | number | null)[]) =>
+  createHash('sha256')
+    .update(parts.map((p) => String(p ?? '')).join('\n'))
+    .digest('hex')
+    .slice(0, 16);
 
 export class ImportRun {
   private items: Items;
@@ -115,7 +121,7 @@ export class ImportRun {
     };
     const run = new ImportRun(dir, openDb(join(dir, 'draft.sqlite')), info);
     await run.save();
-    await writeFile(join(home, 'open'), id);
+    await writeFile(join(home, 'open'), id, { mode: 0o600 });
     return run;
   }
   async save() {
@@ -164,7 +170,11 @@ export class ImportRun {
   ) {
     const skipped = { count: 0 };
     const found = this.info.found;
-    for await (const conversation of file.reader.read(file.file, skipped)) {
+    for await (const conversation of file.reader.read(
+      file.file,
+      skipped,
+      join(this.dir, 'scratch'),
+    )) {
       signal?.throwIfAborted();
       if (inMemory.get(conversation.id)) found.known++;
       else if (!inDraft.get(conversation.id)) {
@@ -400,18 +410,31 @@ export class ImportRun {
         .all() as Row[]
     ).filter((row) => !kept.has(Number(row.id)));
   }
+  /** A project's sessions where something was said: what its preview counts, and what keeping it whole brings. */
+  private sessionsIn(project: string | null): string[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT id FROM sessions s WHERE s.project IS ? AND s.paused = 0
+             AND EXISTS (SELECT 1 FROM archive a WHERE a.session = s.id AND a.role = 'user')
+           ORDER BY id`,
+        )
+        .all(project) as Row[]
+    ).map((row) => String(row.id));
+  }
   /** What Keep would bring, by project, and the notes about the person. */
   preview(memory: Db): ImportPreview {
     const groups = new Map<string | null, PreviewGroup>();
     const about: PreviewNote[] = [];
-    const sessionsOf = this.db.prepare(
-      `SELECT count(*) AS n FROM sessions s WHERE s.project IS ? AND s.paused = 0
-         AND EXISTS (SELECT 1 FROM archive a WHERE a.session = s.id AND a.role = 'user')`,
-    );
     for (const row of this.notes()) {
       const note: PreviewNote = {
         id: Number(row.id),
-        v: noteV(Number(row.id), String(row.text)),
+        v: shownV(
+          this.info.id,
+          Number(row.id),
+          (row.project as string | null) ?? null,
+          String(row.text),
+        ),
         text: String(row.text),
         type: String(row.type),
         session: String(row.source ?? '').replace(/^session:/, ''),
@@ -436,7 +459,8 @@ export class ImportRun {
           name: String(info?.name ?? project ?? ''),
           isNew: project !== null && there === null,
           team: there !== null && isTeam(memory, there),
-          sessions: Number((sessionsOf.get(project) as Row).n),
+          sessions: this.sessionsIn(project).length,
+          v: shownV(this.info.id, project, ...this.sessionsIn(project)),
           notes: [],
           topics: [],
           experts: [],
@@ -479,27 +503,25 @@ export class ImportRun {
    */
   async keep(memory: MemoryParts, choice: KeepChoice, vault: string): Promise<KeepResult> {
     const shown = new Map(this.notes().map((row) => [Number(row.id), row]));
+    const changed = () =>
+      new UserError(
+        'The draft changed since you looked.',
+        'Look at it again, then keep what you see.',
+      );
     for (const { id, v } of choice.notes) {
       const row = shown.get(id);
-      if (!row || noteV(id, String(row.text)) !== v)
-        throw new UserError(
-          'The draft changed since you looked.',
-          'Look at it again, then keep what you see.',
-        );
+      const project = (row?.project as string | null) ?? null;
+      if (!row || shownV(this.info.id, id, project, String(row.text)) !== v) throw changed();
     }
+    for (const { id, v } of choice.projects ?? [])
+      if (shownV(this.info.id, id, ...this.sessionsIn(id)) !== v) throw changed();
     const notes = choice.notes.map(({ id }) => shown.get(id)!);
     const sessions = new Set(
       notes.map((row) => String(row.source ?? '').replace(/^session:/, '')).filter(Boolean),
     );
-    // A project kept whole brings the sessions its preview counted: those where something was said.
-    for (const project of choice.projects ?? [])
-      for (const row of this.db
-        .prepare(
-          `SELECT id FROM sessions s WHERE project = ? AND paused = 0
-             AND EXISTS (SELECT 1 FROM archive a WHERE a.session = s.id AND a.role = 'user')`,
-        )
-        .all(project) as Row[])
-        sessions.add(String(row.id));
+    // A project kept whole brings the sessions its preview counted, as checked above.
+    for (const { id } of choice.projects ?? [])
+      for (const session of this.sessionsIn(id)) sessions.add(session);
     // Transcripts of conversations read from a database or an export: a copy stays beside the memory.
     const keptDir = join(ImportRun.home(vault), 'kept');
     const files = new Map<string, string>();
@@ -558,6 +580,12 @@ export class ImportRun {
     };
     if (added) record.batches.push(batch);
     record.sessions.push(...copied);
+    record.offsets ??= {};
+    for (const id of copied)
+      record.offsets[id] = Number(
+        (memory.db.prepare('SELECT indexed_offset FROM sessions WHERE id = ?').get(id) as Row)
+          .indexed_offset,
+      );
     record.notes += added;
     await mkdir(keptDir, { recursive: true, mode: 0o700 });
     await writeFile(join(keptDir, `${this.info.id}.json`), JSON.stringify(record), {
@@ -658,7 +686,8 @@ export class ImportRun {
   }
   /**
    * Take one import back: its notes as undo does, then its sessions, their lines for search, their summaries and the
-   * copies of their transcripts. Sessions the memory had before stay, as do transcripts where the agents keep them.
+   * copies of their transcripts. Sessions the memory had before stay, as do transcripts where the agents keep them. So
+   * does a session the person went on with after Keep: daily learning read more of it, and what it found is theirs.
    */
   static async forget(vault: string, memory: MemoryParts, id: string) {
     const record = await keptRecord(vault, id);
@@ -678,11 +707,17 @@ export class ImportRun {
     }
     const home = keptHome(vault);
     const files: string[] = [];
+    let stayed = 0;
     transaction(memory.db, () => {
       for (const session of record.sessions) {
-        const row = memory.db.prepare('SELECT file FROM sessions WHERE id = ?').get(session) as
-          | Row
-          | undefined;
+        const row = memory.db
+          .prepare('SELECT file, indexed_offset FROM sessions WHERE id = ?')
+          .get(session) as Row | undefined;
+        const kept = record.offsets?.[session];
+        if (row && kept !== undefined && Number(row.indexed_offset) !== kept) {
+          stayed++;
+          continue;
+        }
         if (row && inside(home, String(row.file))) files.push(String(row.file));
         memory.db.prepare('DELETE FROM archive WHERE session = ?').run(session);
         memory.db.prepare('DELETE FROM episodes WHERE session = ?').run(session);
@@ -693,7 +728,7 @@ export class ImportRun {
       if (!memory.db.prepare('SELECT 1 FROM sessions WHERE file = ?').get(file))
         await rm(file, { force: true });
     await rm(join(home, `${id}.json`), { force: true });
-    return { notes, sessions: record.sessions.length };
+    return { notes, sessions: record.sessions.length - stayed, stayed };
   }
 
   /** Throw the draft away: its folder, and nothing else. Kept notes and sessions stay. */

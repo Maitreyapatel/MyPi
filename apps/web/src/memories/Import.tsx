@@ -85,7 +85,7 @@ export function ImportPage() {
     }
   };
   const look = (path?: string) => act(() => api('import/look', path ? { path } : {}));
-  const keep = async (notes: PreviewNote[], projects: string[] = []) => {
+  const keep = async (notes: PreviewNote[], projects: { id: string; v: string }[] = []) => {
     setBusy(true);
     try {
       const kept = await api<{ notes: number; sessions: number; batch: string | null }>(
@@ -207,12 +207,13 @@ export function ImportPage() {
                       )
                     )
                       void act(async () => {
-                        const forgot = await api<{ notes: number; sessions: number }>(
-                          'import/forget',
-                          { id: p.id },
-                        );
+                        const forgot = await api<{
+                          notes: number;
+                          sessions: number;
+                          stayed?: number;
+                        }>('import/forget', { id: p.id });
                         toast(
-                          `Took back ${many(forgot.notes, 'note')} and ${many(forgot.sessions, 'session')}.`,
+                          `Took back ${many(forgot.notes, 'note')} and ${many(forgot.sessions, 'session')}.${forgot.stayed ? ` ${many(forgot.stayed, 'session')} you went on with since stay${forgot.stayed === 1 ? 's' : ''}.` : ''}`,
                         );
                       });
                   }}
@@ -321,7 +322,7 @@ function Draft(props: {
   ticked: (notes: PreviewNote[]) => PreviewNote[];
   unticked: Set<number>;
   toggle: (id: number) => void;
-  keep: (notes: PreviewNote[], projects?: string[]) => void;
+  keep: (notes: PreviewNote[], projects?: { id: string; v: string }[]) => void;
 }) {
   const { preview, busy, ticked, keep } = props;
   const all = [...preview.groups.flatMap((g) => g.notes), ...preview.about];
@@ -374,7 +375,7 @@ function Group(props: {
   ticked: (notes: PreviewNote[]) => PreviewNote[];
   unticked: Set<number>;
   toggle: (id: number) => void;
-  keep: (notes: PreviewNote[], projects?: string[]) => void;
+  keep: (notes: PreviewNote[], projects?: { id: string; v: string }[]) => void;
 }) {
   const { group, busy, ticked, keep } = props;
   const what = [
@@ -392,7 +393,9 @@ function Group(props: {
         </h3>
         <button
           disabled={busy}
-          onClick={() => keep(ticked(group.notes), group.project ? [group.project] : [])}
+          onClick={() =>
+            keep(ticked(group.notes), group.project ? [{ id: group.project, v: group.v }] : [])
+          }
         >
           {group.project ? 'Keep project' : 'Keep'}
         </button>

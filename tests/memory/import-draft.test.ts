@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Memory, type Db } from '@mypi/memory';
 import { ImportRun } from '../../packages/memory/src/import/run.js';
@@ -245,7 +245,7 @@ describe('Keep', () => {
     const chosen = [...web.notes, ...preview.about];
     const kept = await run.keep(
       memory,
-      { notes: chosen.map(({ id, v }) => ({ id, v })), projects: [web.project!] },
+      { notes: chosen.map(({ id, v }) => ({ id, v })), projects: [{ id: web.project!, v: web.v }] },
       vault,
     );
     expect(kept).toMatchObject({ notes: 3, sessions: 3 });
@@ -323,6 +323,45 @@ describe('Keep', () => {
     run.close();
   });
 
+  test('binds what was shown: a project’s sessions, and a note to its draft and project', async () => {
+    const vault = join(dir.path, 'vault');
+    const root = await oldLaptop();
+    const run = await ImportRun.create(vault, T + 30 * day);
+    await run.look([{ path: root }], memory.db);
+    await learnAll(run);
+    const web = run.preview(memory.db).groups.find((g) => g.name === 'web')!;
+    // A later look finds one more session of web: keeping web as shown before is refused (review of 0.40, F3).
+    const later = join(dir.path, 'later');
+    await piSession(join(later, 'd.jsonl'), 'web-later', repo, T + 25 * day, [
+      'Ship on Fridays.',
+      'Ok.',
+    ]);
+    await run.look([{ path: later }], memory.db);
+    const before = dump(memory.db);
+    await expect(
+      run.keep(memory, { notes: [], projects: [{ id: web.project!, v: web.v }] }, vault),
+    ).rejects.toThrow('The draft changed since you looked.');
+    expect(dump(memory.db)).toEqual(before);
+    const now = run.preview(memory.db).groups.find((g) => g.name === 'web')!;
+    expect(now.sessions).toBe(web.sessions + 1);
+    const note = web.notes[0]!;
+    await run.drop(vault);
+    // A page still showing a dropped draft cannot keep the next draft's note of the same id and words.
+    const next = await ImportRun.create(vault, T + 31 * day);
+    await next.look([{ path: root }], memory.db);
+    await learnAll(next);
+    const same = next
+      .preview(memory.db)
+      .groups.flatMap((g) => g.notes)
+      .find((n) => n.text === note.text)!;
+    expect(same.id).toBe(note.id);
+    await expect(next.keep(memory, { notes: [{ id: note.id, v: note.v }] }, vault)).rejects.toThrow(
+      'The draft changed since you looked.',
+    );
+    expect(dump(memory.db)).toEqual(before);
+    next.close();
+  });
+
   test('notes of a team project stay on this computer, and nothing waits to be sent', async () => {
     const vault = join(dir.path, 'vault');
     const web = memory.project(repo).id;
@@ -349,6 +388,31 @@ describe('Keep', () => {
     expect(waiting.n).toBe(0);
     run.close();
   });
+});
+
+test('what the import writes is for the person alone', async () => {
+  const vault = join(dir.path, 'vault');
+  const run = await ImportRun.create(vault, T + 30 * day);
+  await run.look([{ path: await oldLaptop() }], memory.db);
+  await learnAll(run);
+  await run.keep(
+    memory,
+    { notes: run.preview(memory.db).about.map(({ id, v }) => ({ id, v })) },
+    vault,
+  );
+  const home = join(vault, 'imports');
+  const modes: Record<string, string> = {};
+  const walk = async (path: string) => {
+    const info = await stat(path);
+    modes[path.slice(home.length) || '/'] = (info.mode & 0o777).toString(8);
+    if (info.isDirectory()) for (const name of await readdir(path)) await walk(join(path, name));
+  };
+  await walk(home);
+  const loose = Object.entries(modes).filter(([, mode]) => mode !== '600' && mode !== '700');
+  expect(loose).toEqual([]);
+  expect(Object.keys(modes)).toContain('/open');
+  expect(Object.keys(modes).some((p) => p.includes('/conversations/'))).toBe(true);
+  run.close();
 });
 
 test('Drop deletes the draft and nothing else', async () => {
@@ -478,9 +542,36 @@ test('Forget takes one import back after its draft is gone: notes, sessions, sea
     (memory.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
   expect([count('sessions'), count('archive') > 0, count('episodes') > 0]).toEqual([3, true, true]);
 
-  expect(await ImportRun.forget(vault, memory, run.info.id)).toEqual({ notes: 3, sessions: 3 });
+  // Ann went on with web-new after Keep: daily learning read more of it (review of 0.40, F2).
+  memory.db
+    .prepare("UPDATE sessions SET indexed_offset = indexed_offset + 100 WHERE id = 'web-new'")
+    .run();
+  memory.db
+    .prepare(
+      "INSERT INTO archive(session, entry, role, at, text) VALUES ('web-new', 'later', 'user', ?, 'One more thing.')",
+    )
+    .run(T + 40 * day);
+  const webNew = memory.db
+    .prepare("SELECT count(*) AS n FROM archive WHERE session = 'web-new'")
+    .get() as { n: number };
+
+  expect(await ImportRun.forget(vault, memory, run.info.id)).toEqual({
+    notes: 3,
+    sessions: 2,
+    stayed: 1,
+  });
   expect(memory.items.list({ limit: 50 }).map((i) => i.id)).toEqual([own.id]);
-  expect([count('sessions'), count('archive'), count('episodes')]).toEqual([0, 0, 0]);
+  // The session Ann went on with stays whole; the others go, with their lines and summaries.
+  expect(
+    memory.db
+      .prepare('SELECT id FROM sessions')
+      .all()
+      .map((r) => r.id),
+  ).toEqual(['web-new']);
+  expect(count('archive')).toBe(webNew.n);
+  expect(
+    memory.db.prepare("SELECT count(*) AS n FROM episodes WHERE session != 'web-new'").get(),
+  ).toEqual({ n: 0 });
   expect(await readdir(join(vault, 'imports', 'kept'))).toEqual([]);
   expect(await ImportRun.past(vault)).toEqual([]);
   // Only an import that is there, by its own name.
