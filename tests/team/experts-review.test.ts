@@ -629,15 +629,49 @@ it('a name without letters, given at the yes, takes the @name from its record', 
   expect(receivedHere(lap).get(uid)!.slug).toBe(madeHere(desk).get(uid)!.slug);
 });
 
-it('a choice stamped by a clock two days ahead goes once that clock is right, and only once', async () => {
+it('a choice stamped by a clock two days ahead goes once that clock is right, and then no more', async () => {
   const { desk, lap, id, uid } = await deskExpert();
   desk.skew = 2 * 86_400_000;
   await choose(desk, id, { state: 'used' });
   await syncs(desk);
   desk.skew = 0;
+  // The server refuses it once more and the desk stamps it anew; then it goes.
+  await syncs(desk, desk);
   const before = desk.expertOps;
-  await syncs(desk, desk, desk);
-  expect(desk.expertOps - before).toBe(1);
+  await syncs(desk, desk);
+  expect(desk.expertOps - before).toBe(0);
+  expect(record(uid)?.data.state).toBe('used');
   await syncs(lap);
+  expect(receivedHere(lap).get(uid)!.state).toBe('used');
+});
+
+it('a computer whose clock is days behind still makes its choices count', async () => {
+  const { desk, lap, id, uid } = await deskExpert();
+  desk.skew = -3 * 86_400_000;
+  await choose(desk, id, { state: 'aside' });
+  await syncs(desk, lap, desk, lap);
+  expect(madeHere(desk).get(uid)!.state).toBe('aside');
+  expect(receivedHere(lap).get(uid)!.state).toBe('aside');
+  // And on the laptop, days behind too.
+  lap.skew = -3 * 86_400_000;
+  await choose(lap, receivedHere(lap).get(uid)!.id, { state: 'used' });
+  await syncs(lap, desk, lap, desk);
+  expect(madeHere(desk).get(uid)!.state).toBe('used');
+  expect(receivedHere(lap).get(uid)!.state).toBe('used');
+});
+
+it('after its clock ahead is set right, the laptop takes a later choice from the desk', async () => {
+  const { desk, lap, id, uid } = await deskExpert();
+  lap.skew = 2 * 86_400_000;
+  await choose(lap, receivedHere(lap).get(uid)!.id, { state: 'aside' });
+  await syncs(lap);
+  lap.skew = 0;
+  await syncs(lap, lap);
+  expect(record(uid)?.data.state).toBe('aside');
+  await syncs(desk);
+  desk.skew = 5_000;
+  await choose(desk, id, { state: 'used' });
+  await syncs(desk, lap, desk, lap);
+  expect(madeHere(desk).get(uid)!.state).toBe('used');
   expect(receivedHere(lap).get(uid)!.state).toBe('used');
 });

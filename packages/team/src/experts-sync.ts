@@ -22,7 +22,6 @@ import {
   type Row,
 } from '@mypi/memory';
 import {
-  AGENT_AHEAD,
   findSecret,
   getMeta,
   LIMITS,
@@ -106,6 +105,28 @@ function keptHere(db: TeamSync['db'], e: Expert, parts = expertParts(db, e.id, e
   return !!findSecret([projectName(db, e.scope), ...words].filter(Boolean).join('\n'));
 }
 
+/**
+ * The server found this computer's clock ahead (`CLOCK_AHEAD`): what it stamped itself of a record counts from now, at the
+ * latest; of one made here, its parts; of another's, its choice. While the clock is still ahead that changes nothing; once it
+ * is set right, the next push goes. Times that came with records stay.
+ */
+export function expertClockAhead(db: TeamSync['db'], uid: string, now = Date.now()) {
+  db.prepare(
+    `UPDATE experts SET chose_at = min(chose_at, ?1), chosen_at = min(chosen_at, ?1), written_at = min(written_at, ?1)
+     WHERE uid = ?2`,
+  ).run(now, uid);
+  const there = db
+    .prepare('SELECT id, data, chosen_at FROM expert_records WHERE uid = ? AND deleted = 0')
+    .get(uid) as Row | undefined;
+  if (!there || Number(there.chosen_at) <= now) return;
+  const data = JSON.parse(String(there.data)) as Record<string, unknown>;
+  db.prepare('UPDATE expert_records SET chosen_at = ?, data = ? WHERE id = ?').run(
+    now,
+    JSON.stringify({ ...data, chosenAt: now }),
+    Number(there.id),
+  );
+}
+
 /** Once a server keeps experts: all of yours it has, also those made before this computer asked for them. */
 export async function loadExperts(sync: TeamSync): Promise<void> {
   const server = sync.link?.server;
@@ -176,14 +197,6 @@ export function sweepExperts(sync: TeamSync): number {
   // Those that stay here, for any reason (`keptHere`): a reason that goes never names one.
   const byId = new Map(all.map((x) => [x.id, x]));
   const staying = { has: (id: number) => isHere(byId.get(id)!) };
-  // A time stamped by a clock more than a day ahead, set right since: it counts from now, or the server refuses it for good.
-  const soonest = now + AGENT_AHEAD;
-  for (const column of ['chose_at', 'chosen_at', 'written_at'])
-    db.prepare(`UPDATE experts SET ${column} = ? WHERE ${column} > ?`).run(now, soonest);
-  db.prepare('UPDATE expert_records SET chosen_at = ? WHERE chosen_at > ? AND deleted = 0').run(
-    now,
-    soonest,
-  );
   for (const e of all) {
     if (e.received) continue;
     const row = db.prepare('SELECT * FROM experts WHERE id = ?').get(e.id) as Row;

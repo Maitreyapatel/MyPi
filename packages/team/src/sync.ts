@@ -64,7 +64,13 @@ import { forgetTopics, sendTopics, topicsFor } from './topics.js';
 import { forgetUse, shareUse, useFor } from './note-use.js';
 import { liveChannel } from './live.js';
 import { applyAgent, buildAgentOp, clockOf, keepTeams, noteRefused, sweepAgent } from './agent.js';
-import { buildExpertOp, expertPushed, loadExperts, sweepExperts } from './experts-sync.js';
+import {
+  buildExpertOp,
+  expertClockAhead,
+  expertPushed,
+  loadExperts,
+  sweepExperts,
+} from './experts-sync.js';
 import type { Files } from './files.js';
 import type { Goals } from './goals.js';
 import type { Threads } from './threads.js';
@@ -2071,6 +2077,7 @@ export class TeamSync {
                 'UPDATE team_outbox SET attempts = attempts + 1, due = ?, op = ?, error = ? WHERE kind = ? AND uid = ?',
               )
               .run(Date.now() + 300_000, opId(), CLOCK_AHEAD, op.kind, op.uid);
+            if (op.kind === 'expert') expertClockAhead(this.db, op.uid);
             continue;
           }
           this.db
